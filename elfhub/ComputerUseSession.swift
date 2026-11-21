@@ -80,7 +80,7 @@ final class ComputerUseSession: ComputerUseStepExecutor {
     static let notExecutedAfterRunEndedText = "Not executed: this run on the screen has ended."
     /// Told to the model when the guard ends the run (in the last result and
     /// in the system prompt of its final round).
-    static let runEndedInstruction = "this run on the screen is over: don't take any more steps. tell the user in a sentence or two what you did, whether it worked, and what's left for them."
+    static let runEndedInstruction = "this sub-task's steps are over: don't take any more. call report_back now with what you did, what's left, and what you found."
 
     private let screen: ComputerUseScreen
     private let coordinateConvention: ModelCoordinateConvention
@@ -113,6 +113,8 @@ final class ComputerUseSession: ComputerUseStepExecutor {
 
     /// How long this run may go (Settings › Tools & capabilities when it started).
     var limits: ComputerUseRunLimits { loopGuard.limits }
+    /// Steps taken so far (waits don't count), from the loop guard.
+    var stepsTaken: Int { loopGuard.stepsTaken }
 
     init(
         screen: ComputerUseScreen,

@@ -2,18 +2,17 @@
 //  ComputerUseLoopGuard.swift
 //  elfhub
 //
-//  Keeps a multi-step run on the user's screen from going on forever or
-//  going in circles. Pure, so every rule is unit-tested:
+//  Keeps a multi-step run on the user's screen from going on forever. Pure,
+//  so every rule is unit-tested:
 //   - budgets (ComputerUseRunLimits, Settings › Tools & capabilities): 15 steps by
 //     default — up to 250 — with 12 seconds of active time per step (3
 //     minutes at 15). Waiting for something to load or finish is apart:
 //     a round that only waits uses no step and no active time, up to 5
 //     minutes a wait, 30 minutes and 30 such rounds per run;
-//   - three failed steps in a row end the run;
-//   - the same action again and again is nudged at 3 and ends the run at 5;
-//   - three acting steps in a row that changed nothing on screen get a
-//     nudge to try something else or stop and tell the user.
-//  A nudge goes back to the model with that step's result; a stop makes
+//   - three failed steps in a row end the run.
+//  Repeating an action is never a reason to stop: long work (a button
+//  pressed once per page) repeats the same click legitimately.
+//  A note goes back to the model with that step's result; a stop makes
 //  the model sum up what it did, honestly, with no more steps.
 //
 //  ScreenshotFingerprint tells "the screen changed" from "nothing
@@ -56,6 +55,17 @@ nonisolated struct ComputerUseRunLimits: Equatable, Sendable {
 
     static let standard = ComputerUseRunLimits(maximumSteps: defaultMaximumSteps)
 
+    private init(exactMaximumSteps: Int) {
+        self.maximumSteps = exactMaximumSteps
+    }
+
+    /// Limits for one sub-task of the screen agent: any step count from 1 to
+    /// 250, not only the Settings choices (`init` would turn "7 steps left"
+    /// into 15).
+    static func forSubtask(maximumSteps: Int) -> ComputerUseRunLimits {
+        ComputerUseRunLimits(exactMaximumSteps: min(max(maximumSteps, 1), 250))
+    }
+
     static func current(userDefaults: UserDefaults = .standard) -> ComputerUseRunLimits {
         let storedMaximumSteps = userDefaults.object(forKey: maximumStepsKey) as? Int ?? defaultMaximumSteps
         return ComputerUseRunLimits(maximumSteps: storedMaximumSteps)
@@ -85,11 +95,6 @@ nonisolated struct ComputerUseRunLimits: Equatable, Sendable {
 
 struct ComputerUseLoopGuard {
     static let maximumConsecutiveFailures = 3
-    static let repeatedActionNudgeCount = 3
-    static let repeatedActionStopCount = 5
-    static let unchangedScreenNudgeCount = 3
-    /// Clicks this close together count as the same click.
-    static let samePlaceGridInPixels: CGFloat = 10
 
     let startedAt: Date
     let limits: ComputerUseRunLimits
@@ -98,8 +103,6 @@ struct ComputerUseLoopGuard {
     /// Time spent in waits the model asked for; not active time.
     private(set) var totalWaitedSeconds: TimeInterval = 0
     private var consecutiveFailureCount = 0
-    private var consecutiveUnchangedActingStepCount = 0
-    private var occurrenceCountByActionSignature: [String: Int] = [:]
 
     init(startedAt: Date, limits: ComputerUseRunLimits = .standard) {
         self.startedAt = startedAt
@@ -161,22 +164,8 @@ struct ComputerUseLoopGuard {
         stepsTaken += 1
         consecutiveFailureCount = anyStepFailed ? consecutiveFailureCount + 1 : 0
 
-        var highestRepeatCount = 0
-        for action in actions {
-            guard let actionSignature = Self.repetitionSignature(of: action) else { continue }
-            occurrenceCountByActionSignature[actionSignature, default: 0] += 1
-            highestRepeatCount = max(highestRepeatCount, occurrenceCountByActionSignature[actionSignature] ?? 0)
-        }
-
-        if !actions.isEmpty, let screenChanged {
-            consecutiveUnchangedActingStepCount = screenChanged ? 0 : consecutiveUnchangedActingStepCount + 1
-        }
-
         if consecutiveFailureCount >= Self.maximumConsecutiveFailures {
             return .stopAndSummarize(reason: "the last \(Self.maximumConsecutiveFailures) steps failed")
-        }
-        if highestRepeatCount >= Self.repeatedActionStopCount {
-            return .stopAndSummarize(reason: "it kept repeating the same action without getting anywhere")
         }
         if stepsTaken >= limits.maximumSteps {
             return .stopAndSummarize(reason: "it used all \(limits.maximumSteps) steps")
@@ -184,39 +173,10 @@ struct ComputerUseLoopGuard {
         if hasRunOutOfActiveTime(now: now) {
             return .stopAndSummarize(reason: outOfTimeReason)
         }
-        if highestRepeatCount >= Self.repeatedActionNudgeCount {
-            return .keepGoing(note: "you've done this same action \(highestRepeatCount) times. if it isn't working, try a different way (a keyboard shortcut, a menu), or stop and tell the user what's in the way.")
-        }
-        if consecutiveUnchangedActingStepCount >= Self.unchangedScreenNudgeCount {
-            consecutiveUnchangedActingStepCount = 0
-            return .keepGoing(note: "the screen hasn't changed for the last \(Self.unchangedScreenNudgeCount) steps. try a different approach, or stop and tell the user what's in the way.")
-        }
         if stepsTaken == limits.maximumSteps * 3 / 4 {
-            return .keepGoing(note: "you have \(limits.maximumSteps - stepsTaken) steps left. wrap up, or stop and tell the user where things stand.")
+            return .keepGoing(note: "you have \(limits.maximumSteps - stepsTaken) steps left for this sub-task. finish it, or report back with what's left.")
         }
         return .keepGoing(note: nil)
-    }
-
-    /// Which actions count as "the same again". Scrolling and key presses
-    /// are often legitimately repeated, so only pointer actions and typing
-    /// count; positions are compared on a 10-pixel grid.
-    static func repetitionSignature(of action: CompanionScreenAction) -> String? {
-        func gridCell(_ point: CGPoint) -> String {
-            "\(Int((point.x / samePlaceGridInPixels).rounded(.down))),\(Int((point.y / samePlaceGridInPixels).rounded(.down)))"
-        }
-        switch action {
-        case let .click(screenshotPixel, _, _): return "click@" + gridCell(screenshotPixel)
-        case let .doubleClick(screenshotPixel, _, _): return "double@" + gridCell(screenshotPixel)
-        case let .rightClick(screenshotPixel, _, _): return "right@" + gridCell(screenshotPixel)
-        case let .tripleClick(screenshotPixel, _, _): return "triple@" + gridCell(screenshotPixel)
-        case let .drag(startPixel, endPixel, _): return "drag@" + gridCell(startPixel) + ">" + gridCell(endPixel)
-        case let .type(text): return "type:" + text
-        case let .openApplication(name): return "open:" + name.lowercased()
-        case let .openWebsite(url): return "open:" + url.absoluteString
-        case let .withModifierKeys(modifierNames, innerAction):
-            return repetitionSignature(of: innerAction).map { modifierNames.joined(separator: "+") + "+" + $0 }
-        case .scroll, .key, .moveMouse: return nil
-        }
     }
 }
 

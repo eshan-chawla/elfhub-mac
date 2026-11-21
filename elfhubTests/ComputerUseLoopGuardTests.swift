@@ -3,8 +3,8 @@
 //  elfhubTests
 //
 //  A multi-step run stops on its own: at the step and time budgets, after
-//  three failed steps in a row, or when it keeps doing the same thing; it
-//  is nudged first when it repeats itself or the screen stops changing.
+//  three failed steps in a row. Doing the same thing again is fine (a
+//  fixed "next page" button is pressed once per page).
 //  The screenshot fingerprint tells "the screen changed" from "nothing
 //  happened" without being fooled by a blinking text cursor.
 //
@@ -138,37 +138,28 @@ struct ComputerUseLoopGuardTests {
         }
     }
 
-    @Test func repeatingTheSameClickIsNudgedThenStopped() {
-        var loopGuard = ComputerUseLoopGuard(startedAt: runStart)
-        // A few pixels apart is still the same click.
-        let verdicts = (0..<ComputerUseLoopGuard.repeatedActionStopCount).map { attemptNumber in
-            loopGuard.recordStep(actions: [click(300 + attemptNumber, 200)], anyStepFailed: false, screenChanged: true, now: runStart)
-        }
-        #expect(verdicts[0] == .keepGoing(note: nil))
-        guard case let .keepGoing(nudgeNote) = verdicts[ComputerUseLoopGuard.repeatedActionNudgeCount - 1], nudgeNote != nil else {
-            Issue.record("expected a nudge on the third identical click")
-            return
-        }
-        guard case .stopAndSummarize = verdicts.last else {
-            Issue.record("expected a stop on the fifth identical click")
-            return
+    @Test func theSameActionAgainAndAgainIsNeverNudgedOrStopped() {
+        // 250 steps, so the three-quarters "steps left" note (at step 187) isn't reached in 20 steps.
+        var loopGuard = ComputerUseLoopGuard(startedAt: Date(), limits: .forSubtask(maximumSteps: 250))
+        let nextPageClick = CompanionScreenAction.click(screenshotPixel: CGPoint(x: 900, y: 640), label: nil, screenNumber: nil)
+        for _ in 1...20 {
+            #expect(loopGuard.recordStep(actions: [nextPageClick], anyStepFailed: false, screenChanged: true, now: Date()) == .keepGoing(note: nil))
         }
     }
 
-    @Test func aScreenThatStopsChangingIsNudged() {
-        var loopGuard = ComputerUseLoopGuard(startedAt: runStart)
-        _ = loopGuard.recordStep(actions: [click(10, 10)], anyStepFailed: false, screenChanged: false, now: runStart)
-        _ = loopGuard.recordStep(actions: [click(60, 10)], anyStepFailed: false, screenChanged: false, now: runStart)
-        let thirdUnchangedVerdict = loopGuard.recordStep(actions: [click(110, 10)], anyStepFailed: false, screenChanged: false, now: runStart)
-        guard case let .keepGoing(nudgeNote) = thirdUnchangedVerdict, nudgeNote != nil else {
-            Issue.record("expected a nudge after three steps with no change, got \(thirdUnchangedVerdict)")
-            return
+    @Test func anUnchangedScreenIsNotNudged() {
+        var loopGuard = ComputerUseLoopGuard(startedAt: Date(), limits: .forSubtask(maximumSteps: 25))
+        let click = CompanionScreenAction.click(screenshotPixel: CGPoint(x: 10, y: 10), label: nil, screenNumber: nil)
+        for _ in 1...6 {
+            #expect(loopGuard.recordStep(actions: [click], anyStepFailed: false, screenChanged: false, now: Date()) == .keepGoing(note: nil))
         }
-        // Looking (a screenshot, zoom or wait) isn't a step that should change anything.
-        var lookingGuard = ComputerUseLoopGuard(startedAt: runStart)
-        for _ in 0..<4 {
-            #expect(lookingGuard.recordStep(actions: [], anyStepFailed: false, screenChanged: false, now: runStart) == .keepGoing(note: nil))
-        }
+    }
+
+    @Test func subtaskLimitsTakeAnyStepCount() {
+        #expect(ComputerUseRunLimits.forSubtask(maximumSteps: 7).maximumSteps == 7)
+        #expect(ComputerUseRunLimits.forSubtask(maximumSteps: 25).maximumSteps == 25)
+        #expect(ComputerUseRunLimits.forSubtask(maximumSteps: 0).maximumSteps == 1)
+        #expect(ComputerUseRunLimits.forSubtask(maximumSteps: 9_999).maximumSteps == 250)
     }
 
     // MARK: - Fingerprint
