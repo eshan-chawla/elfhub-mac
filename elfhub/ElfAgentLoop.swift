@@ -3,13 +3,17 @@
 //  elfhub
 //
 //  Lets the model use its tools within one turn. Each round streams the
-//  model's reply; calls to the elf's own tools are run and their results
-//  sent back for another round, and guidance calls (point, annotate, act)
-//  are collected to be drawn once at the end, answered with "shown". The
-//  loop stops when the model has answered and needs no result back, or at
-//  the round cap, where it's told to answer with what it has. Every round's
-//  text goes to the same reply; cancellation (Esc) is checked before every
-//  round and every tool.
+//  model's reply; calls to the elf's own tools (hand_to_screen_agent among
+//  them) are run and their results sent back for another round, and
+//  guidance calls (point, annotate) are collected to be drawn once at the
+//  end, answered with "shown". The screen agent's own run uses the same
+//  loop with a ComputerUseStepExecutor, which carries out its screen steps.
+//  The loop stops when the model has answered and needs no result back, or
+//  at the round cap, where it's told to answer with what it has. The
+//  conversation only ever grows between rounds — nothing sent once is
+//  edited later — since Claude 5 models reject changed history. Every
+//  round's text goes to the same reply; cancellation (Esc) is checked
+//  before every round and every tool.
 //
 //  When the user picked "the model's own search" in Settings › Tools & capabilities, an
 //  elf with the web on searches inside the model call (Claude's web search
@@ -55,6 +59,9 @@ enum ElfAgentLoop {
 
     /// Said when the last round asked for screen steps that can't run.
     static let skippedFinalStepsNote = "(i ran out of steps before doing the last part.)"
+
+    /// What a hand-over asked for in the last round gets back instead of a report.
+    static let handoverSkippedOnFinalRoundReason = "no room left to read a report this turn; tell the user what's left."
 
     /// What a guidance call "returns" to the model.
     static let guidanceToolResultText = "shown to the user on their screen"
@@ -114,8 +121,8 @@ enum ElfAgentLoop {
         var roundsUsed = 0
         var outputTokensUsed = 0
         var textOnlyRoundNudgesUsed = 0
-        // Set when a run on the screen was stopped by its guard: the next
-        // round is the model's last, to sum up without acting.
+        // Set when a run on the screen was stopped by its guard: from then on
+        // the model only sums up, without acting.
         var isComputerUseSummaryRound = false
         let providerWebSearch = providerWebSearch(
             toolRegistry: toolRegistry,
@@ -132,11 +139,13 @@ enum ElfAgentLoop {
             let isLastAllowedRound = roundNumber == maximumRounds && roundNumber > 1
             // Told in the newest message rather than the system prompt, so
             // the system prompt (and Claude's prompt cache behind it) stays
-            // the same every round.
+            // the same every round. Only on the last allowed round, which no
+            // round follows: a copy edited for one round and sent unedited
+            // the next is changed history, which Claude 5 models refuse. A
+            // run on the screen that its guard ended needs nothing added —
+            // the last step's result already says to stop and report.
             var roundMessages = messages
-            let finalRoundInstruction = isComputerUseSummaryRound
-                ? ComputerUseSession.runEndedInstruction
-                : (isLastAllowedRound ? answerNowInstruction : nil)
+            let finalRoundInstruction = isLastAllowedRound && !isComputerUseSummaryRound ? answerNowInstruction : nil
             if let finalRoundInstruction, let lastMessage = roundMessages.last {
                 if lastMessage.role == .user {
                     roundMessages[roundMessages.count - 1] = LanguageModelMessage(
@@ -252,6 +261,7 @@ enum ElfAgentLoop {
             var toolResultBlocks: [LanguageModelContentBlock] = []
             var needsAnotherRound = trimmedRoundText.isEmpty
             var aToolEndedTheRun = false
+            var skippedFinalHandoverWasSaid = false
             for toolCall in roundResponse.toolCalls where !computerUseToolCallIdentifiers.contains(toolCall.toolCallIdentifier) {
                 if guidanceToolNames.contains(toolCall.toolName) {
                     toolResultBlocks.append(.toolResult(
@@ -267,7 +277,16 @@ enum ElfAgentLoop {
                 }
                 let toolOutcome: ElfToolOutcome
                 let calledTool = toolRegistry.tool(named: toolCall.toolName)
-                if let calledTool, let toolContext {
+                if isFinalRound, calledTool != nil, toolCall.toolName == HandToScreenAgentTool.toolName {
+                    // Like screen steps in the last round: no round after it
+                    // would read the report, so the screen agent doesn't start.
+                    toolOutcome = .failure(handoverSkippedOnFinalRoundReason)
+                    if !skippedFinalHandoverWasSaid {
+                        skippedFinalHandoverWasSaid = true
+                        onReplyTextDelta((roundReplyTexts.isEmpty ? "" : " ") + skippedFinalStepsNote)
+                        roundReplyTexts.append(skippedFinalStepsNote)
+                    }
+                } else if let calledTool, let toolContext {
                     do {
                         toolOutcome = try await calledTool.run(argumentsJSON: toolCall.argumentsJSON, context: toolContext)
                     } catch {

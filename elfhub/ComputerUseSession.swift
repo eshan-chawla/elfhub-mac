@@ -2,9 +2,10 @@
 //  ComputerUseSession.swift
 //  elfhub
 //
-//  One multi-step run on the user's screen ("open settings and turn on
-//  dark mode"). The agent loop hands it each model round's screen calls;
-//  it carries them out in order and answers every call:
+//  One multi-step run on the user's screen: a screen agent's sub-task
+//  ("open settings and turn on dark mode"). The agent loop hands it each
+//  model round's screen calls; it carries them out in order and answers
+//  every call:
 //   - a step that can't be done (refused, failed) stops the round there,
 //     and the calls after it are answered "Not executed" (the toolset's rule);
 //   - a round that acted or waited ends with one fresh screenshot of the
@@ -13,8 +14,9 @@
 //   - the user saying no, Esc, touching the mouse or keyboard, or a step
 //     that's theirs to do (a password) ends the run at once — no more
 //     model rounds;
-//   - ComputerUseLoopGuard's stop (budgets, failures, going in circles)
-//     leaves the model one round to sum up honestly, without acting.
+//   - ComputerUseLoopGuard's stop (the step budget, time, failures in a
+//     row, waiting too long) is written into the last step's result, which
+//     tells the screen agent to take no more steps and call report_back.
 //  Consent, previews and the actual events are ScreenActionCoordinator's
 //  (through ComputerUseLiveScreen); this type only sequences them, so it is
 //  tested against a pretend screen.

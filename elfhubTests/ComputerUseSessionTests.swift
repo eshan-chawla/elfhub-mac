@@ -640,8 +640,10 @@ struct ComputerUseSessionTests {
             onModelRoundEnded: {}
         )
         #expect(languageModelProvider.receivedRequests.count == ComputerUseRunLimits.standard.maximumSteps + 1)
+        // The last step's own result tells it to stop (nothing is added to
+        // the conversation for just one round).
         let summaryRoundText = languageModelProvider.receivedRequests.last?.messages.last?.content.compactMap { block -> String? in
-            if case let .text(text) = block { return text }
+            if case let .computerToolResult(result) = block { return result.resultText }
             return nil
         }.joined() ?? ""
         #expect(summaryRoundText.contains(ComputerUseSession.runEndedInstruction))

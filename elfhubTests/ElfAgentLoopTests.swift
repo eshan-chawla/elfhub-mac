@@ -107,6 +107,91 @@ struct ElfAgentLoopTests {
         #expect(screenshotCount(in: requests.last!.messages) == stepCount + 1)
     }
 
+    @Test func aSubtaskThatRanOutOfStepsAndRepliedInWordsStillOnlyGrows() async throws {
+        let (toolContext, home) = try makeToolContext(userUtterance: "turn on dark mode")
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let limits = ComputerUseRunLimits.forSubtask(maximumSteps: 2)
+        let session = ComputerUseSession(
+            screen: FakeComputerUseScreen(),
+            firstCapture: FakeComputerUseScreen.capture(imageData: FakeComputerUseScreen.jpegData(withBoxAt: nil)),
+            coordinateConvention: .imagePixels,
+            limits: limits
+        )
+        let clickResponses = (1...2).map { stepNumber in
+            ScriptedLanguageModelProvider.toolCalls([LanguageModelToolCall(
+                toolCallIdentifier: "step-\(stepNumber)",
+                toolName: "left_click",
+                argumentsJSON: #"{"coordinate":[\#(100 + stepNumber * 40),200]}"#,
+                toolsetName: "computer"
+            )])
+        }
+        let languageModelProvider = ScriptedLanguageModelProvider(scriptedResponses: clickResponses + [
+            // The guard ended the run; the model talks instead of reporting,
+            // so it's reminded, and then it reports.
+            ScriptedLanguageModelProvider.reply("i think it's on."),
+            ScriptedLanguageModelProvider.toolCalls([ScriptedLanguageModelProvider.toolCall("end_run", [:])]),
+        ])
+        let screenshotImage = LanguageModelImage(data: FakeComputerUseScreen.jpegData(withBoxAt: nil), label: "screen")
+
+        _ = try await ElfAgentLoop.run(
+            initialRequest: LanguageModelRequest(systemPrompt: "system", userText: "turn on dark mode", images: [screenshotImage]),
+            languageModelProvider: languageModelProvider,
+            toolRegistry: ElfToolRegistry(tools: [RunEndingTestTool()]),
+            toolContext: toolContext,
+            guidanceToolNames: [],
+            maximumRounds: limits.maximumModelRounds + 2,
+            textOnlyRoundNudge: "call end_run.",
+            computerUseExecutor: session,
+            onReplyTextDelta: { _ in },
+            onModelRoundEnded: {}
+        )
+
+        let requests = languageModelProvider.receivedRequests
+        #expect(requests.count == 4)
+        for (earlierRequest, laterRequest) in zip(requests, requests.dropFirst()) {
+            #expect(laterRequest.messages.count > earlierRequest.messages.count)
+            for (messageIndex, earlierMessage) in earlierRequest.messages.enumerated() {
+                #expect(describe(laterRequest.messages[messageIndex]) == describe(earlierMessage))
+            }
+        }
+        // The summing-up round is told to stop by the last step's own result.
+        let summaryRoundLastMessage = try #require(requests[2].messages.last)
+        #expect(describe(summaryRoundLastMessage).contains(ComputerUseSession.runEndedInstruction))
+    }
+
+    @Test func aHandOverInTheLastRoundDoesNotStartTheScreenAgent() async throws {
+        let (toolContext, home) = try makeToolContext(userUtterance: "open Mail")
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let screenWork = ScreenWorkForTurn(
+            totalStepsForRequest: 15,
+            userWords: "open Mail",
+            prepareScreenAgent: { _ in .failure(ScreenWorkUnavailable(reasonForElf: "the screen agent was asked to start.")) }
+        )
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([ScriptedLanguageModelProvider.toolCall("list_files", [:])]),
+            ScriptedLanguageModelProvider.toolCalls(
+                [ScriptedLanguageModelProvider.toolCall(HandToScreenAgentTool.toolName, ["task": "open Mail"])],
+                text: "handing that over."
+            ),
+        ])
+        let loopResult = try await ElfAgentLoop.run(
+            initialRequest: LanguageModelRequest(systemPrompt: "you're an elf", userText: "open Mail"),
+            languageModelProvider: provider,
+            toolRegistry: ElfToolRegistry(tools: ElfFileTools.allTools + [HandToScreenAgentTool(screenWork: screenWork)]),
+            toolContext: toolContext,
+            guidanceToolNames: GuidanceToolDefinitions.toolNames,
+            maximumRounds: 2,
+            onReplyTextDelta: { _ in },
+            onModelRoundEnded: {}
+        )
+        #expect(provider.receivedRequests.count == 2)
+        let handoverOutcome = try #require(loopResult.toolOutcomes.last)
+        #expect(handoverOutcome.isFailure)
+        #expect(handoverOutcome.resultText == "no room left to read a report this turn; tell the user what's left.")
+        #expect(screenWork.handoverCount == 0)
+        #expect(loopResult.replyText == "handing that over. " + ElfAgentLoop.skippedFinalStepsNote)
+    }
+
     private func runLoop(
         provider: ScriptedLanguageModelProvider,
         toolContext: ElfToolContext,

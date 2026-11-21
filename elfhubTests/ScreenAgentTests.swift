@@ -215,7 +215,14 @@ struct ScreenAgentTests {
         #expect(provider.receivedRequests.count == 3)
         let requestAfterSecondStep = provider.receivedRequests[2]
         let lastMessage = try #require(requestAfterSecondStep.messages.last)
-        #expect(textBlocks(of: lastMessage).contains(ComputerUseSession.runEndedInstruction))
+        // Told in the last step's own result, not in text added for one
+        // round (the conversation only ever grows).
+        let stepResultTexts = lastMessage.content.compactMap { block -> String? in
+            if case let .computerToolResult(result) = block { return result.resultText }
+            return nil
+        }
+        #expect(stepResultTexts.last?.contains(ComputerUseSession.runEndedInstruction) == true)
+        #expect(!textBlocks(of: lastMessage).contains(ComputerUseSession.runEndedInstruction))
     }
 
     @Test func aSilentModelIsRemindedThenReportedFor() async throws {
