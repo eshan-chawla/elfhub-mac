@@ -120,12 +120,23 @@ nonisolated struct ScreenAgentReport: Equatable, Sendable {
     // The agent's words may hold the quote marks that frame them; swapping
     // them out means they can't close the quote early.
     private func quotable(_ text: String) -> String {
-        text.replacingOccurrences(of: "«", with: "\"").replacingOccurrences(of: "»", with: "\"")
+        onOneLine(text).replacingOccurrences(of: "«", with: "\"").replacingOccurrences(of: "»", with: "\"")
+    }
+
+    // Step names and reasons come from what was on screen; a line break in
+    // one could start a fake "ended because:" line of its own, so every run
+    // of whitespace holding a line break or tab becomes one space.
+    private func onOneLine(_ text: String) -> String {
+        text.replacingOccurrences(
+            of: #"[ ]*[\t\n\r\x{0B}\x{0C}\x{85}\x{2028}\x{2029}]\s*"#,
+            with: " ",
+            options: .regularExpression
+        )
     }
 
     private var stepsLine: String {
         guard !performedStepDescriptions.isEmpty else { return "steps it took: none" }
-        var listedSteps = Array(performedStepDescriptions.prefix(Self.maximumStepsListed))
+        var listedSteps = performedStepDescriptions.prefix(Self.maximumStepsListed).map { onOneLine($0) }
         let unlistedStepCount = performedStepDescriptions.count - listedSteps.count
         if unlistedStepCount > 0 {
             listedSteps.append("… and \(unlistedStepCount) more")
@@ -137,10 +148,10 @@ nonisolated struct ScreenAgentReport: Equatable, Sendable {
         switch ending {
         case .reported: return "it finished."
         case .didNotReport: return "it stopped without reporting."
-        case .outOfSteps(let reason): return "\(reason)."
+        case .outOfSteps(let reason): return "\(onOneLine(reason))."
         case .stoppedByUser: return "the user stopped it. don't hand over anything else this turn."
-        case .usersStep(let reason): return "the next step is the user's: \(reason) don't hand over anything else this turn; tell them."
-        case .modelFailed(let reason): return "its model failed: \(reason)"
+        case .usersStep(let reason): return "the next step is the user's: \(onOneLine(reason)) don't hand over anything else this turn; tell them."
+        case .modelFailed(let reason): return "its model failed: \(onOneLine(reason))"
         }
     }
 }
