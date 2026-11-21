@@ -2,14 +2,16 @@
 //  ScreenRecipeNotes.swift
 //  elfhub
 //
-//  Remembering how a run did something on the screen. After a run of
-//  three or more steps that ended on its own with no failure in its last
-//  round, the elf (when it takes notes) keeps the request and the steps
-//  that worked — by the real elements' names, typed text only as a length
-//  — in its own folder, `files/screen-recipes/<app>.md`. The note shows up
-//  in the elf's notes index, and the step-by-step instructions tell it to
-//  read the recipe first next time — then still check every step against
-//  the screenshot, since screens change. Nothing is replayed blindly.
+//  Remembering how screen work got something done. After a request whose
+//  sub-tasks took three or more steps in all and whose last screen agent
+//  report said done and finished on its own, the elf (when it takes notes)
+//  keeps the request and the steps that worked — by the real elements'
+//  names, typed text only as a length — in its own folder,
+//  `files/screen-recipes/<app>.md`. The note shows up in the elf's notes
+//  index, and the hand-over instructions tell it to read the recipe first
+//  next time and pass on what's useful to the screen agent, which still
+//  checks every step against the screenshot, since screens change.
+//  Nothing is replayed blindly.
 //  The write goes through the change log, so it's listed under the reply
 //  with Undo like any note the elf makes.
 //

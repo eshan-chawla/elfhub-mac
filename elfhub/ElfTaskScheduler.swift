@@ -10,7 +10,11 @@
 //  the user let use the screen hands that work to the screen agent and
 //  reads its reports. Each run has 25
 //  model rounds and 15 minutes, and a task 80,000 output tokens in all; out
-//  of budget, it stops as failed with its notes kept. A task that asks the
+//  of budget, it stops as failed with its notes kept. Those tokens and that
+//  deadline cover the worker only: the screen agent's tokens aren't counted
+//  and a sub-task isn't cut off at the deadline (it's checked between the
+//  worker's rounds) — the screen agent's work is bounded by its steps and
+//  hand-overs. A task that asks the
 //  user waits until answered. Esc never cancels background work — only the
 //  user's "cancel" (by voice, through the main elf, or in the hub) does.
 //  macOS is told work is under way so App Nap doesn't stall it.
