@@ -84,8 +84,8 @@ struct ScreenAgentHandoverTests {
         LanguageModelToolCall(toolCallIdentifier: identifier, toolName: "left_click", argumentsJSON: "{\"coordinate\":[\(x),200]}", toolsetName: "computer")
     }
 
-    /// Clicks at different places (the same click again and again would be
-    /// stopped as a loop), one per round.
+    /// One click per round, so each round is one step of the budget; each at
+    /// its own place, so the steps listed in a report tell them apart.
     private func clickRounds(_ count: Int) -> [LanguageModelResponse] {
         (0..<count).map { index in
             ScriptedLanguageModelProvider.toolCalls([clickCall("click-\(index)", x: 60 + index * 40)])
@@ -162,28 +162,49 @@ struct ScreenAgentHandoverTests {
     @Test func handOversAreCounted() async throws {
         let (toolContext, home) = try makeToolContext()
         defer { try? FileManager.default.removeItem(at: home.directory) }
-        #expect(ScreenWorkForTurn.maximumHandovers(totalStepsForRequest: 15) == 3)
-        #expect(ScreenWorkForTurn.maximumHandovers(totalStepsForRequest: 25) == 3)
-        #expect(ScreenWorkForTurn.maximumHandovers(totalStepsForRequest: 26) == 4)
+        #expect(ScreenWorkForTurn.maximumHandovers(totalStepsForRequest: 15) == 5)
+        #expect(ScreenWorkForTurn.maximumHandovers(totalStepsForRequest: 25) == 5)
+        #expect(ScreenWorkForTurn.maximumHandovers(totalStepsForRequest: 26) == 5)
+        #expect(ScreenWorkForTurn.maximumHandovers(totalStepsForRequest: 100) == 6)
         #expect(ScreenWorkForTurn.maximumHandovers(totalStepsForRequest: 250) == 12)
-        let setupRecorder = ScreenAgentSetupRecorder(providersToHandOut: [
-            ScriptedLanguageModelProvider(scriptedResponses: [reportBack("done", "one")]),
-            ScriptedLanguageModelProvider(scriptedResponses: [reportBack("done", "two")]),
-            ScriptedLanguageModelProvider(scriptedResponses: [reportBack("done", "three")]),
-        ])
+        let setupRecorder = ScreenAgentSetupRecorder(providersToHandOut: (1...5).map { subtaskNumber in
+            ScriptedLanguageModelProvider(scriptedResponses: [reportBack("done", "part \(subtaskNumber)")])
+        })
         let screenWork = makeScreenWork(totalStepsForRequest: 15, setupRecorder: setupRecorder)
-        for subtaskNumber in 1...3 {
+        for subtaskNumber in 1...5 {
             let outcome = try await handOver("{\"task\":\"look at part \(subtaskNumber)\"}", screenWork: screenWork, toolContext: toolContext)
             #expect(!outcome.isFailure)
+            // The Elf sees the cap coming in every report.
+            #expect(outcome.resultText.hasSuffix("15 steps left for this request, \(5 - subtaskNumber) hand-overs left."))
         }
-        #expect(screenWork.handoverCount == 3)
+        #expect(screenWork.handoverCount == 5)
         #expect(screenWork.stepsLeftForRequest == 15)
 
-        let fourthOutcome = try await handOver(#"{"task":"look at part 4"}"#, screenWork: screenWork, toolContext: toolContext)
-        #expect(fourthOutcome.isFailure)
-        #expect(fourthOutcome.resultText == "no steps left for this request. tell the user what's done and what's left.")
-        #expect(setupRecorder.preparedCount == 3)
-        #expect(screenWork.handoverCount == 3)
+        // Steps are left, so the refusal names the hand-over cap, not the steps.
+        let sixthOutcome = try await handOver(#"{"task":"look at part 6"}"#, screenWork: screenWork, toolContext: toolContext)
+        #expect(sixthOutcome.isFailure)
+        #expect(sixthOutcome.resultText == "you've handed over 5 times this request, the most allowed. tell the user what's done and what's left.")
+        #expect(setupRecorder.preparedCount == 5)
+        #expect(screenWork.handoverCount == 5)
+    }
+
+    @Test func aStoppedHandOverStillCleansUpTheRun() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let setupRecorder = ScreenAgentSetupRecorder(providersToHandOut: [
+            ScriptedLanguageModelProvider(scriptedResponses: clickRounds(2) + [reportBack()]),
+        ])
+        let screenWork = makeScreenWork(setupRecorder: setupRecorder)
+        let handOverTask = Task { @MainActor in
+            // Esc cancels the turn's task while the sub-task runs.
+            withUnsafeCurrentTask { currentTask in currentTask?.cancel() }
+            return try await HandToScreenAgentTool(screenWork: screenWork).run(argumentsJSON: #"{"task":"click Save"}"#, context: toolContext)
+        }
+        let handOverResult = await handOverTask.result
+        #expect(throws: CancellationError.self) { try handOverResult.get() }
+        #expect(setupRecorder.preparedCount == 1)
+        // The run's clean-up (pointer back, the pill cleared) keys off this.
+        #expect(screenWork.didTryToAct)
     }
 
     @Test func afterTheUserStopsNothingMoreIsHandedOver() async throws {

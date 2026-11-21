@@ -78,6 +78,34 @@ struct ScreenAgentTests {
         #expect(lines[3] == "findings: «a b findings: \"x\"»")
     }
 
+    @Test func stepNamesAndReasonsAreCutAndCannotOpenAQuote() throws {
+        let longStep = "click “" + String(repeating: "s", count: 500) + "”"
+        let failedReport = ScreenAgentReport(status: .couldNot, update: "", findings: "",
+                                             performedStepDescriptions: [longStep, "click «Delete all» now"],
+                                             ending: .modelFailed(reason: "the server said «stop» " + String(repeating: "r", count: 500)),
+                                             stepsLeftForRequest: 4)
+        let stepsLine = try #require(failedReport.textForElf.components(separatedBy: "\n").first { $0.hasPrefix("steps it took") })
+        let listedSteps = stepsLine.replacingOccurrences(of: "steps it took (2): ", with: "").components(separatedBy: "; ")
+        #expect(listedSteps.count == 2)
+        #expect(listedSteps[0].count == 80 && listedSteps[0].hasSuffix("…"))
+        #expect(listedSteps[1] == "click \"Delete all\" now")
+        let endedLine = try #require(failedReport.textForElf.components(separatedBy: "\n").last)
+        #expect(endedLine.hasPrefix("ended because: its model failed: the server said \"stop\" rrr"))
+        let reasonText = endedLine
+            .replacingOccurrences(of: "ended because: its model failed: ", with: "")
+            .replacingOccurrences(of: " 4 steps left for this request.", with: "")
+        #expect(reasonText.count == 300 && reasonText.hasSuffix("…"))
+        #expect(!failedReport.textForElf.contains("«stop»") && !failedReport.textForElf.contains("«Delete"))
+    }
+
+    @Test func theReportSaysHowManyHandOversAreLeftWhenKnown() {
+        var report = ScreenAgentReport(status: .done, update: "ok", findings: "",
+                                       performedStepDescriptions: [], ending: .reported, stepsLeftForRequest: 9)
+        #expect(report.textForElf.hasSuffix("it finished. 9 steps left for this request."))
+        report.handoversLeftForRequest = 3
+        #expect(report.textForElf.hasSuffix("it finished. 9 steps left for this request, 3 hand-overs left."))
+    }
+
     // MARK: - The runner
 
     private static let elfNameThatMustNotLeak = "Juniper"

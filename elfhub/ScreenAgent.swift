@@ -62,6 +62,8 @@ nonisolated struct ScreenAgentReport: Equatable, Sendable {
     static let maximumUpdateCharacters = 600
     static let maximumFindingsCharacters = 1_500
     static let maximumStepsListed = 40
+    static let maximumStepDescriptionCharacters = 80
+    static let maximumEndingReasonCharacters = 300
 
     var status: Status
     var update: String
@@ -69,6 +71,9 @@ nonisolated struct ScreenAgentReport: Equatable, Sendable {
     var performedStepDescriptions: [String]
     var ending: Ending
     var stepsLeftForRequest: Int
+    /// Set by the request's `ScreenWorkForTurn` (the runner doesn't know how
+    /// many hand-overs the request has made), so the Elf sees the cap coming.
+    var handoversLeftForRequest: Int?
 
     // Custom because it cuts: a report is short however much the agent wrote.
     init(
@@ -106,7 +111,8 @@ nonisolated struct ScreenAgentReport: Equatable, Sendable {
             lines.append("findings: «\(quotable(findings))»")
         }
         lines.append(stepsLine)
-        lines.append("ended because: \(endingWords) \(stepsLeftForRequest) steps left for this request.")
+        let handoversLeftWords = handoversLeftForRequest.map { ", \($0) hand-overs left" } ?? ""
+        lines.append("ended because: \(endingWords) \(stepsLeftForRequest) steps left for this request\(handoversLeftWords).")
         return lines.joined(separator: "\n")
     }
 
@@ -135,9 +141,20 @@ nonisolated struct ScreenAgentReport: Equatable, Sendable {
         )
     }
 
+    // Step names and reasons carry text read off the screen (a button's
+    // title, a page's name) without a quote around them: kept short, and
+    // free of the marks that frame the agent's quoted words.
+    private func screenTextCutShort(_ text: String, maximumCharacters: Int) -> String {
+        let quotableText = quotable(text)
+        guard quotableText.count > maximumCharacters else { return quotableText }
+        return String(quotableText.prefix(maximumCharacters - 1)) + "…"
+    }
+
     private var stepsLine: String {
         guard !performedStepDescriptions.isEmpty else { return "steps it took: none" }
-        var listedSteps = performedStepDescriptions.prefix(Self.maximumStepsListed).map { onOneLine($0) }
+        var listedSteps = performedStepDescriptions.prefix(Self.maximumStepsListed).map { stepDescription in
+            screenTextCutShort(stepDescription, maximumCharacters: Self.maximumStepDescriptionCharacters)
+        }
         let unlistedStepCount = performedStepDescriptions.count - listedSteps.count
         if unlistedStepCount > 0 {
             listedSteps.append("… and \(unlistedStepCount) more")
@@ -149,11 +166,15 @@ nonisolated struct ScreenAgentReport: Equatable, Sendable {
         switch ending {
         case .reported: return "it finished."
         case .didNotReport: return "it stopped without reporting."
-        case .outOfSteps(let reason): return "\(onOneLine(reason))."
+        case .outOfSteps(let reason): return "\(endingReasonCutShort(reason))."
         case .stoppedByUser: return "the user stopped it. don't hand over anything else this turn."
-        case .usersStep(let reason): return "the next step is the user's: \(onOneLine(reason)) don't hand over anything else this turn; tell them."
-        case .modelFailed(let reason): return "its model failed: \(onOneLine(reason))"
+        case .usersStep(let reason): return "the next step is the user's: \(endingReasonCutShort(reason)) don't hand over anything else this turn; tell them."
+        case .modelFailed(let reason): return "its model failed: \(endingReasonCutShort(reason))"
         }
+    }
+
+    private func endingReasonCutShort(_ reason: String) -> String {
+        screenTextCutShort(reason, maximumCharacters: Self.maximumEndingReasonCharacters)
     }
 }
 

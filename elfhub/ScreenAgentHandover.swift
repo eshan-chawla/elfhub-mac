@@ -26,13 +26,22 @@ final class ScreenWorkForTurn {
 
     static let screenWorkIsOverReason = "screen work is over for this turn. tell the user where things stand."
     static let noStepsLeftReason = "no steps left for this request. tell the user what's done and what's left."
+    static let minimumHandoversPerRequest = 5
+
+    // Its own refusal, so the Elf doesn't read "no steps left" while the
+    // report it just got said steps were left.
+    static func handoverCapReachedReason(handoverCount: Int) -> String {
+        "you've handed over \(handoverCount) times this request, the most allowed. tell the user what's done and what's left."
+    }
 
     /// Enough hand-overs to use every step in full sub-tasks, plus two for
     /// sub-tasks that end early (a look around, a report straight away),
-    /// so an Elf can't keep handing over tiny sub-tasks forever.
+    /// so an Elf can't keep handing over tiny sub-tasks forever. Never fewer
+    /// than five: a small step budget still leaves room for a look, a fix
+    /// and a check.
     static func maximumHandovers(totalStepsForRequest: Int) -> Int {
         let fullSubtasks = (max(totalStepsForRequest, 0) + maximumStepsPerSubtask - 1) / maximumStepsPerSubtask
-        return fullSubtasks + 2
+        return max(minimumHandoversPerRequest, fullSubtasks + 2)
     }
 
     struct ScreenAgentSetup {
@@ -78,8 +87,11 @@ final class ScreenWorkForTurn {
         if isClosedForThisTurn {
             return .failure(Self.screenWorkIsOverReason)
         }
-        if stepsLeftForRequest == 0 || handoverCount >= maximumHandoversForRequest {
+        if stepsLeftForRequest == 0 {
             return .failure(Self.noStepsLeftReason)
+        }
+        if handoverCount >= maximumHandoversForRequest {
+            return .failure(Self.handoverCapReachedReason(handoverCount: handoverCount))
         }
         // Only the user's own words go to consent: the sub-task is the
         // Elf's wording, and a model's words must never authorize a send,
@@ -94,19 +106,30 @@ final class ScreenWorkForTurn {
 
         handoverCount += 1
         let stepsLeftForRequestBeforeThisSubtask = stepsLeftForRequest
-        let runResult = try await ScreenAgentRunner.runSubtask(
-            subtask,
-            userWords: userWords,
-            languageModelProvider: screenAgentSetup.languageModelProvider,
-            screen: screenAgentSetup.screen,
-            firstCapture: screenAgentSetup.firstCapture,
-            limits: .forSubtask(maximumSteps: min(Self.maximumStepsPerSubtask, stepsLeftForRequestBeforeThisSubtask)),
-            stepsLeftForRequestBeforeThisSubtask: stepsLeftForRequestBeforeThisSubtask,
-            toolContext: toolContext,
-            onStepPerformed: onStepPerformed
-        )
+        let runResult: ScreenAgentRunResult
+        do {
+            runResult = try await ScreenAgentRunner.runSubtask(
+                subtask,
+                userWords: userWords,
+                languageModelProvider: screenAgentSetup.languageModelProvider,
+                screen: screenAgentSetup.screen,
+                firstCapture: screenAgentSetup.firstCapture,
+                limits: .forSubtask(maximumSteps: min(Self.maximumStepsPerSubtask, stepsLeftForRequestBeforeThisSubtask)),
+                stepsLeftForRequestBeforeThisSubtask: stepsLeftForRequestBeforeThisSubtask,
+                toolContext: toolContext,
+                onStepPerformed: onStepPerformed
+            )
+        } catch {
+            // Esc throws before the run's result exists. A sub-task that
+            // started may have acted, so the run's clean-up (pointer back,
+            // the pill's "acting" cleared) must still happen; it's harmless
+            // when nothing was done.
+            didTryToAct = true
+            throw error
+        }
 
-        let report = runResult.report
+        var report = runResult.report
+        report.handoversLeftForRequest = max(0, maximumHandoversForRequest - handoverCount)
         stepsLeftForRequest = max(0, stepsLeftForRequest - runResult.stepsTaken)
         performedStepDescriptions.append(contentsOf: report.performedStepDescriptions)
         performedStepApplicationBundleIdentifiers.append(contentsOf: runResult.performedStepApplicationBundleIdentifiers)
