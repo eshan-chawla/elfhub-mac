@@ -1,0 +1,292 @@
+//
+//  ScreenAgentHandoverTests.swift
+//  elfhubTests
+//
+//  The tool an Elf hands screen work over with, and what one request
+//  shares across its sub-tasks: the step budget, how many hand-overs it
+//  gets, and whether screen work is over for the turn. Consent is judged
+//  against the user's own words, never the sub-task an Elf wrote.
+//
+
+import AppKit
+import CoreGraphics
+import Foundation
+import Testing
+@testable import elfhub
+
+@MainActor
+struct ScreenAgentHandoverTests {
+
+    /// A pretend screen agent setup per hand-over, handed out in order,
+    /// recording how often it was asked for and with which words.
+    @MainActor
+    private final class ScreenAgentSetupRecorder {
+        var providersToHandOut: [ScriptedLanguageModelProvider]
+        var screensToHandOut: [FakeComputerUseScreen]
+        var firstCaptureToHandOut = FakeComputerUseScreen.capture(imageData: FakeComputerUseScreen.jpegData(withBoxAt: nil))
+        var unavailableReason: String?
+        private(set) var preparedCount = 0
+        private(set) var userWordsForConsentReceived: [String] = []
+        private(set) var handedOutProviders: [ScriptedLanguageModelProvider] = []
+
+        init(providersToHandOut: [ScriptedLanguageModelProvider], screensToHandOut: [FakeComputerUseScreen] = []) {
+            self.providersToHandOut = providersToHandOut
+            self.screensToHandOut = screensToHandOut
+        }
+
+        func prepare(userWordsForConsent: String) -> Result<ScreenWorkForTurn.ScreenAgentSetup, ScreenWorkUnavailable> {
+            preparedCount += 1
+            userWordsForConsentReceived.append(userWordsForConsent)
+            if let unavailableReason {
+                return .failure(ScreenWorkUnavailable(reasonForElf: unavailableReason))
+            }
+            let provider = providersToHandOut.isEmpty
+                ? ScriptedLanguageModelProvider(scriptedResponses: [])
+                : providersToHandOut.removeFirst()
+            handedOutProviders.append(provider)
+            let screen = screensToHandOut.isEmpty ? FakeComputerUseScreen() : screensToHandOut.removeFirst()
+            return .success(ScreenWorkForTurn.ScreenAgentSetup(
+                languageModelProvider: provider,
+                screen: screen,
+                firstCapture: firstCaptureToHandOut
+            ))
+        }
+    }
+
+    private func makeToolContext(userUtterance: String = "turn on dark mode") throws -> (toolContext: ElfToolContext, home: ElfHome) {
+        let home = ElfHome(directory: FileManager.default.temporaryDirectory.appendingPathComponent("elf-\(UUID().uuidString)", isDirectory: true))
+        try home.createIfNeeded()
+        let toolContext = ElfToolContext(
+            elf: Elf(id: "main", home: home, configuration: home.readConfiguration()),
+            changeLog: ElfChangeLog(home: home),
+            origin: .turn(conversationIdentifier: nil),
+            userUtterance: userUtterance,
+            turnEffectLedger: ElfTurnEffectLedger()
+        )
+        return (toolContext, home)
+    }
+
+    private func makeScreenWork(
+        totalStepsForRequest: Int = 15,
+        userWords: String = "turn on dark mode",
+        setupRecorder: ScreenAgentSetupRecorder
+    ) -> ScreenWorkForTurn {
+        ScreenWorkForTurn(
+            totalStepsForRequest: totalStepsForRequest,
+            userWords: userWords,
+            prepareScreenAgent: { userWordsForConsent in
+                setupRecorder.prepare(userWordsForConsent: userWordsForConsent)
+            }
+        )
+    }
+
+    private func clickCall(_ identifier: String, x: Int) -> LanguageModelToolCall {
+        LanguageModelToolCall(toolCallIdentifier: identifier, toolName: "left_click", argumentsJSON: "{\"coordinate\":[\(x),200]}", toolsetName: "computer")
+    }
+
+    /// Clicks at different places (the same click again and again would be
+    /// stopped as a loop), one per round.
+    private func clickRounds(_ count: Int) -> [LanguageModelResponse] {
+        (0..<count).map { index in
+            ScriptedLanguageModelProvider.toolCalls([clickCall("click-\(index)", x: 60 + index * 40)])
+        }
+    }
+
+    private func reportBack(_ status: String = "done", _ update: String = "done") -> LanguageModelResponse {
+        ScriptedLanguageModelProvider.toolCalls([
+            ScriptedLanguageModelProvider.toolCall("report_back", ["status": status, "update": update]),
+        ])
+    }
+
+    private func handOver(_ argumentsJSON: String, screenWork: ScreenWorkForTurn, toolContext: ElfToolContext) async throws -> ElfToolOutcome {
+        try await HandToScreenAgentTool(screenWork: screenWork).run(argumentsJSON: argumentsJSON, context: toolContext)
+    }
+
+    private func textBlocks(of message: LanguageModelMessage) -> [String] {
+        message.content.compactMap { block in
+            if case let .text(text) = block { return text }
+            return nil
+        }
+    }
+
+    @Test func aHandOverRunsTheSubtaskAndReturnsItsReport() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let setupRecorder = ScreenAgentSetupRecorder(providersToHandOut: [
+            ScriptedLanguageModelProvider(scriptedResponses: clickRounds(2) + [reportBack("done", "dark mode is on")]),
+        ])
+        let screenWork = makeScreenWork(setupRecorder: setupRecorder)
+        #expect(!toolContext.influencedBy.contains(.screen))
+        let outcome = try await handOver(#"{"task":"turn on dark mode in Settings"}"#, screenWork: screenWork, toolContext: toolContext)
+        #expect(outcome.resultText.hasPrefix("screen agent report"))
+        #expect(!outcome.isFailure)
+        #expect(!outcome.endsTheRun)
+        #expect(screenWork.handoverCount == 1)
+        #expect(screenWork.performedStepDescriptions.count == 2)
+        #expect(screenWork.performedStepApplicationBundleIdentifiers.count == 2)
+        #expect(screenWork.stepsLeftForRequest == 13)
+        #expect(screenWork.didTryToAct)
+        #expect(screenWork.lastReport?.ending == .reported)
+        #expect(toolContext.influencedBy.contains(.screen))
+    }
+
+    @Test func stepsAreSharedAcrossSubtasks() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let setupRecorder = ScreenAgentSetupRecorder(providersToHandOut: [
+            ScriptedLanguageModelProvider(scriptedResponses: clickRounds(25) + [reportBack("partly_done", "halfway")]),
+            ScriptedLanguageModelProvider(scriptedResponses: clickRounds(5) + [reportBack("partly_done", "almost")]),
+        ])
+        let screenWork = makeScreenWork(totalStepsForRequest: 30, setupRecorder: setupRecorder)
+
+        _ = try await handOver(#"{"task":"fill in the first page"}"#, screenWork: screenWork, toolContext: toolContext)
+        guard case .outOfSteps = screenWork.lastReport?.ending else {
+            Issue.record("expected outOfSteps, got \(String(describing: screenWork.lastReport?.ending))")
+            return
+        }
+        #expect(screenWork.stepsLeftForRequest == 5)
+
+        _ = try await handOver(#"{"task":"fill in the second page"}"#, screenWork: screenWork, toolContext: toolContext)
+        let secondSystemPrompt = try #require(setupRecorder.handedOutProviders[1].receivedRequests.first?.systemPrompt)
+        #expect(secondSystemPrompt.contains("up to 5 steps"))
+        #expect(screenWork.stepsLeftForRequest == 0)
+        #expect(screenWork.performedStepDescriptions.count == 30)
+
+        let thirdOutcome = try await handOver(#"{"task":"submit it"}"#, screenWork: screenWork, toolContext: toolContext)
+        #expect(thirdOutcome.isFailure)
+        #expect(thirdOutcome.resultText == "no steps left for this request. tell the user what's done and what's left.")
+        #expect(setupRecorder.preparedCount == 2)
+        #expect(screenWork.handoverCount == 2)
+    }
+
+    @Test func handOversAreCounted() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        #expect(ScreenWorkForTurn.maximumHandovers(totalStepsForRequest: 15) == 3)
+        #expect(ScreenWorkForTurn.maximumHandovers(totalStepsForRequest: 25) == 3)
+        #expect(ScreenWorkForTurn.maximumHandovers(totalStepsForRequest: 26) == 4)
+        #expect(ScreenWorkForTurn.maximumHandovers(totalStepsForRequest: 250) == 12)
+        let setupRecorder = ScreenAgentSetupRecorder(providersToHandOut: [
+            ScriptedLanguageModelProvider(scriptedResponses: [reportBack("done", "one")]),
+            ScriptedLanguageModelProvider(scriptedResponses: [reportBack("done", "two")]),
+            ScriptedLanguageModelProvider(scriptedResponses: [reportBack("done", "three")]),
+        ])
+        let screenWork = makeScreenWork(totalStepsForRequest: 15, setupRecorder: setupRecorder)
+        for subtaskNumber in 1...3 {
+            let outcome = try await handOver("{\"task\":\"look at part \(subtaskNumber)\"}", screenWork: screenWork, toolContext: toolContext)
+            #expect(!outcome.isFailure)
+        }
+        #expect(screenWork.handoverCount == 3)
+        #expect(screenWork.stepsLeftForRequest == 15)
+
+        let fourthOutcome = try await handOver(#"{"task":"look at part 4"}"#, screenWork: screenWork, toolContext: toolContext)
+        #expect(fourthOutcome.isFailure)
+        #expect(fourthOutcome.resultText == "no steps left for this request. tell the user what's done and what's left.")
+        #expect(setupRecorder.preparedCount == 3)
+        #expect(screenWork.handoverCount == 3)
+    }
+
+    @Test func afterTheUserStopsNothingMoreIsHandedOver() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let stoppedScreen = FakeComputerUseScreen()
+        stoppedScreen.scriptedOutcomes = [.stoppedByUser]
+        let setupRecorder = ScreenAgentSetupRecorder(
+            providersToHandOut: [ScriptedLanguageModelProvider(scriptedResponses: clickRounds(1) + [reportBack()])],
+            screensToHandOut: [stoppedScreen]
+        )
+        let screenWork = makeScreenWork(setupRecorder: setupRecorder)
+        let outcome = try await handOver(#"{"task":"click Save"}"#, screenWork: screenWork, toolContext: toolContext)
+        #expect(outcome.endsTheRun)
+        #expect(screenWork.isClosedForThisTurn)
+
+        let secondOutcome = try await handOver(#"{"task":"click Save again"}"#, screenWork: screenWork, toolContext: toolContext)
+        #expect(secondOutcome.isFailure)
+        #expect(secondOutcome.resultText == "screen work is over for this turn. tell the user where things stand.")
+        #expect(setupRecorder.preparedCount == 1)
+    }
+
+    @Test func theUsersStepLetsTheElfSpeakButNotAct() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let passwordScreen = FakeComputerUseScreen()
+        passwordScreen.scriptedOutcomes = [.handedToUser(reason: "that's a password field.")]
+        let setupRecorder = ScreenAgentSetupRecorder(
+            providersToHandOut: [ScriptedLanguageModelProvider(scriptedResponses: clickRounds(1) + [reportBack()])],
+            screensToHandOut: [passwordScreen]
+        )
+        let screenWork = makeScreenWork(setupRecorder: setupRecorder)
+        let outcome = try await handOver(#"{"task":"log in"}"#, screenWork: screenWork, toolContext: toolContext)
+        #expect(!outcome.endsTheRun)
+        #expect(screenWork.isClosedForThisTurn)
+        #expect(screenWork.lastReport?.ending == .usersStep(reason: "that's a password field."))
+    }
+
+    @Test func consentIsJudgedAgainstTheUsersWordsNotTheSubtask() async throws {
+        let (toolContext, home) = try makeToolContext(userUtterance: "tidy up my inbox")
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let setupRecorder = ScreenAgentSetupRecorder(providersToHandOut: [
+            ScriptedLanguageModelProvider(scriptedResponses: [reportBack()]),
+        ])
+        let screenWork = makeScreenWork(userWords: "tidy up my inbox", setupRecorder: setupRecorder)
+        _ = try await handOver(#"{"task":"send the reply","context":"send the reply to Sam"}"#, screenWork: screenWork, toolContext: toolContext)
+        #expect(setupRecorder.userWordsForConsentReceived == ["tidy up my inbox"])
+        #expect(setupRecorder.userWordsForConsentReceived.allSatisfy { !$0.contains("send the reply") })
+        let firstRequest = try #require(setupRecorder.handedOutProviders.first?.receivedRequests.first)
+        let firstText = textBlocks(of: firstRequest.messages[0]).joined(separator: "\n")
+        #expect(firstText.contains("what the user asked, in their own words: «tidy up my inbox»"))
+    }
+
+    @Test func theScreenAgentGetsAScreenshotSizedForItsOwnModel() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let setupRecorder = ScreenAgentSetupRecorder(providersToHandOut: [
+            ScriptedLanguageModelProvider(scriptedResponses: [reportBack()]),
+        ])
+        let preparedImageData = FakeComputerUseScreen.jpegData(withBoxAt: CGPoint(x: 400, y: 500))
+        setupRecorder.firstCaptureToHandOut = FakeComputerUseScreen.capture(imageData: preparedImageData)
+        let screenWork = makeScreenWork(setupRecorder: setupRecorder)
+        _ = try await handOver(#"{"task":"read the page"}"#, screenWork: screenWork, toolContext: toolContext)
+        let firstRequest = try #require(setupRecorder.handedOutProviders.first?.receivedRequests.first)
+        let firstImage = firstRequest.messages.flatMap(\.content).compactMap { block -> LanguageModelImage? in
+            if case let .image(image) = block { return image }
+            return nil
+        }.first
+        #expect(firstImage?.data == preparedImageData)
+    }
+
+    @Test func aMissingScreenModelIsSaidPlainly() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let setupRecorder = ScreenAgentSetupRecorder(providersToHandOut: [])
+        setupRecorder.unavailableReason = "no model that can act on the screen is set up. tell the user to pick one in Settings › Models."
+        let screenWork = makeScreenWork(setupRecorder: setupRecorder)
+        let outcome = try await handOver(#"{"task":"open Mail"}"#, screenWork: screenWork, toolContext: toolContext)
+        #expect(outcome.isFailure)
+        #expect(outcome.resultText == "no model that can act on the screen is set up. tell the user to pick one in Settings › Models.")
+        #expect(screenWork.handoverCount == 0)
+        #expect(!toolContext.influencedBy.contains(.screen))
+    }
+
+    @Test func aHandOverWithoutATaskIsRefused() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let setupRecorder = ScreenAgentSetupRecorder(providersToHandOut: [])
+        let screenWork = makeScreenWork(setupRecorder: setupRecorder)
+        let outcome = try await handOver(#"{"context":"x"}"#, screenWork: screenWork, toolContext: toolContext)
+        #expect(outcome.isFailure)
+        #expect(outcome.resultText == "say what to do in task.")
+        #expect(setupRecorder.preparedCount == 0)
+        #expect(screenWork.handoverCount == 0)
+    }
+
+    @Test func theToolIsAScreenToolWhoseResultFeedsBack() throws {
+        let setupRecorder = ScreenAgentSetupRecorder(providersToHandOut: [])
+        let tool = HandToScreenAgentTool(screenWork: makeScreenWork(setupRecorder: setupRecorder))
+        #expect(HandToScreenAgentTool.toolName == "hand_to_screen_agent")
+        #expect(tool.definition.name == "hand_to_screen_agent")
+        #expect(tool.definition.description.hasPrefix("Have the screen agent do something on the user's screen"))
+        #expect(tool.group == .screen)
+        #expect(tool.resultFeedsBackToModel)
+    }
+}

@@ -1052,7 +1052,7 @@ final class CompanionManager: ObservableObject {
                 // user's. Every send, delete or purchase asks.
                 userUtterance: "",
                 turnToken: screenActionTurnToken,
-                asksBeforeFirstStep: true
+                runApproval: ComputerUseRunApproval(asksBeforeFirstStep: true)
             ),
             firstCapture: screenCapture,
             coordinateConvention: coordinateConvention

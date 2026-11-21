@@ -551,7 +551,8 @@ final class CompanionTurnPipeline {
                         visionProfile: capabilities.visionProfile,
                         displayID: firstCapture.displayID,
                         userUtterance: userText,
-                        turnToken: screenActionTurnToken
+                        turnToken: screenActionTurnToken,
+                        runApproval: ComputerUseRunApproval()
                     ),
                     firstCapture: firstCapture,
                     coordinateConvention: coordinateConvention

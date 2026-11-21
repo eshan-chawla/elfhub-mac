@@ -461,9 +461,11 @@ final class ComputerUseLiveScreen: ComputerUseScreen {
         displayID: CGDirectDisplayID,
         userUtterance: String,
         turnToken: ScreenActionTurnToken,
-        asksBeforeFirstStep: Bool = false
+        // Shared by every sub-task of one request, so "Ask first" asks once
+        // per app for the request, not once per sub-task.
+        runApproval: ComputerUseRunApproval
     ) {
-        self.runApproval = ComputerUseRunApproval(asksBeforeFirstStep: asksBeforeFirstStep)
+        self.runApproval = runApproval
         self.screenActionCoordinator = screenActionCoordinator
         self.visionProfile = visionProfile
         self.displayID = displayID
