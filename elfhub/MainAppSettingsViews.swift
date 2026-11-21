@@ -212,6 +212,8 @@ private struct ToolsAndCapabilitiesSettingsContent: View {
             SettingsRowDivider()
             ComputerUseStepLimitSettingsRow()
             SettingsRowDivider()
+            ScreenAgentModelSettingsRow(providerConfigurationStore: companionManager.providerConfigurationStore)
+            SettingsRowDivider()
             SpokenStopSettingsRow()
 
             // Only shown while a step waits for a yes.
@@ -742,6 +744,58 @@ struct ComputerUseStepLimitSettingsRow: View {
                 .pointerCursor()
             }
             Text("Up to \(limits.maximumSteps) steps and \(limits.activeDurationDescription) of work per task, plus up to \(Int(ComputerUseRunLimits.maximumTotalWaitInSeconds / 60)) minutes of waiting for things to load or finish (waiting uses no steps). Press Esc to stop at any time. More steps can mean more model usage.")
+                .font(SettingsRowMetrics.detailFont(usesSettingsListStyle: usesSettingsListStyle))
+                .foregroundColor(SettingsRowMetrics.detailColor(usesSettingsListStyle: usesSettingsListStyle))
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.leading, usesSettingsListStyle ? 0 : 24)
+        }
+        .padding(.vertical, SettingsRowMetrics.verticalPadding(usesSettingsListStyle: usesSettingsListStyle))
+    }
+}
+
+/// "Model for screen work": which model the screen agent uses. Nothing
+/// chosen means the Elf's own model; only models that see images and call
+/// tools are offered.
+struct ScreenAgentModelSettingsRow: View {
+    @ObservedObject var providerConfigurationStore: ProviderConfigurationStore
+
+    @State private var chosenConfigurationIdentifier = ScreenAgentSettings.chosenConfigurationIdentifier()
+    @Environment(\.usesSettingsListStyle) private var usesSettingsListStyle
+
+    private var modelsThatCanAct: [ProviderConfiguration] {
+        providerConfigurationStore.configurations.filter(ScreenAgentSettings.canActOnScreen)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: usesSettingsListStyle ? 3 : 4) {
+            HStack {
+                HStack(spacing: 8) {
+                    SettingsRowIcon(systemName: "cursorarrow.click.2")
+                    Text("Model for screen work")
+                        .font(SettingsRowMetrics.titleFont(usesSettingsListStyle: usesSettingsListStyle))
+                        .foregroundColor(SettingsRowMetrics.titleColor(usesSettingsListStyle: usesSettingsListStyle))
+                }
+                Spacer()
+                Picker("", selection: Binding(
+                    get: { chosenConfigurationIdentifier },
+                    set: { newChosenConfigurationIdentifier in
+                        chosenConfigurationIdentifier = newChosenConfigurationIdentifier
+                        ScreenAgentSettings.setChosenConfigurationIdentifier(newChosenConfigurationIdentifier)
+                    }
+                )) {
+                    Text("Same as the Elf (default)").tag(UUID?.none)
+                    ForEach(modelsThatCanAct) { modelConfiguration in
+                        Text(modelConfiguration.displayName).tag(UUID?.some(modelConfiguration.id))
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .fixedSize()
+                .pointerCursor()
+            }
+            Text(modelsThatCanAct.isEmpty
+                 ? "Acting on the screen needs a model that can see images and call tools. Add one in Settings › Models."
+                 : "The screen agent does the clicking and typing. A faster, cheaper model here makes long tasks quicker; the Elf still plans and talks with its own model.")
                 .font(SettingsRowMetrics.detailFont(usesSettingsListStyle: usesSettingsListStyle))
                 .foregroundColor(SettingsRowMetrics.detailColor(usesSettingsListStyle: usesSettingsListStyle))
                 .fixedSize(horizontal: false, vertical: true)
