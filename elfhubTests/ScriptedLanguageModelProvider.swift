@@ -26,6 +26,8 @@ final class ScriptedLanguageModelProvider: LanguageModelProvider {
     var streamingTimeAfterAnnouncedCallsInSeconds: Double = 0
     /// How many screen steps had been done when each reply ended.
     var onReplyEnded: (() -> Void)?
+    /// Fails this request (1 = the first) with this error instead of answering.
+    var errorToThrowOnRequestNumber: (requestNumber: Int, error: Error)?
 
     /// Whether it can search the web itself (like Claude with its web
     /// search tool).
@@ -47,6 +49,9 @@ final class ScriptedLanguageModelProvider: LanguageModelProvider {
     ) async throws -> LanguageModelResponse {
         receivedRequests.append(request)
         beforeEachResponse?()
+        if let errorToThrowOnRequestNumber, errorToThrowOnRequestNumber.requestNumber == receivedRequests.count {
+            throw errorToThrowOnRequestNumber.error
+        }
         if responseDelayInSeconds > 0 {
             try await Task.sleep(nanoseconds: UInt64(responseDelayInSeconds * 1_000_000_000))
         }

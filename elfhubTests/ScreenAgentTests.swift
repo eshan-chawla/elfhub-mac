@@ -4,13 +4,18 @@
 //
 //  The hand-over to the screen agent: the sub-task an Elf sends (cut, never
 //  refused, when long) and the short report it reads back, quoted so
-//  nothing the agent read on screen can pass as an instruction.
+//  nothing the agent read on screen can pass as an instruction. Then the
+//  runner, against a pretend screen and a scripted model: a fresh
+//  conversation per sub-task, its steps, and a report however it ends.
 //
 
+import AppKit
+import CoreGraphics
 import Foundation
 import Testing
 @testable import elfhub
 
+@MainActor
 struct ScreenAgentTests {
     @Test func aSubtaskNeedsATask() {
         #expect(ScreenAgentSubtask(argumentsJSON: #"{"context":"x"}"#) == nil)
@@ -71,5 +76,228 @@ struct ScreenAgentTests {
         #expect(lines.filter { $0.hasPrefix("ended because:") }.count == 1)
         #expect(lines.filter { $0.hasPrefix("status:") }.count == 1)
         #expect(lines[3] == "findings: «a b findings: \"x\"»")
+    }
+
+    // MARK: - The runner
+
+    private static let elfNameThatMustNotLeak = "Juniper"
+
+    private func makeToolContext(userUtterance: String = "turn on dark mode, please") throws -> (toolContext: ElfToolContext, home: ElfHome) {
+        let home = ElfHome(directory: FileManager.default.temporaryDirectory.appendingPathComponent("elf-\(UUID().uuidString)", isDirectory: true))
+        try home.createIfNeeded()
+        var configuration = home.readConfiguration()
+        configuration.identity.name = Self.elfNameThatMustNotLeak
+        let toolContext = ElfToolContext(
+            elf: Elf(id: "main", home: home, configuration: configuration),
+            changeLog: ElfChangeLog(home: home),
+            origin: .turn(conversationIdentifier: nil),
+            userUtterance: userUtterance,
+            turnEffectLedger: ElfTurnEffectLedger()
+        )
+        return (toolContext, home)
+    }
+
+    private func clickCall(_ identifier: String, x: Int = 100) -> LanguageModelToolCall {
+        LanguageModelToolCall(toolCallIdentifier: identifier, toolName: "left_click", argumentsJSON: "{\"coordinate\":[\(x),200]}", toolsetName: "computer")
+    }
+
+    private func reportBack(_ status: String, _ update: String, _ findings: String = "") -> LanguageModelResponse {
+        ScriptedLanguageModelProvider.toolCalls([
+            ScriptedLanguageModelProvider.toolCall("report_back", ["status": status, "update": update, "findings": findings]),
+        ])
+    }
+
+    private func textBlocks(of message: LanguageModelMessage) -> [String] {
+        message.content.compactMap { block in
+            if case let .text(text) = block { return text }
+            return nil
+        }
+    }
+
+    private func runSubtask(
+        provider: ScriptedLanguageModelProvider,
+        screen: FakeComputerUseScreen,
+        limits: ComputerUseRunLimits = .forSubtask(maximumSteps: 15),
+        stepsLeftForRequestBeforeThisSubtask: Int = 15,
+        toolContext: ElfToolContext
+    ) async throws -> ScreenAgentRunResult {
+        try await ScreenAgentRunner.runSubtask(
+            ScreenAgentSubtask(task: "open Settings", contextFromElf: "the user wants dark mode", doneWhen: "Appearance shows Dark"),
+            userWords: "turn on dark mode, please",
+            languageModelProvider: provider,
+            screen: screen,
+            firstCapture: FakeComputerUseScreen.capture(imageData: FakeComputerUseScreen.jpegData(withBoxAt: nil)),
+            limits: limits,
+            stepsLeftForRequestBeforeThisSubtask: stepsLeftForRequestBeforeThisSubtask,
+            toolContext: toolContext,
+            onStepPerformed: { _ in }
+        )
+    }
+
+    @Test func theScreenAgentStartsFromAFreshConversation() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [reportBack("done", "Settings is open")])
+        _ = try await runSubtask(provider: provider, screen: FakeComputerUseScreen(), toolContext: toolContext)
+        let firstRequest = try #require(provider.receivedRequests.first)
+        #expect(firstRequest.messages.count == 1)
+        let firstText = textBlocks(of: firstRequest.messages[0]).joined(separator: "\n")
+        #expect(firstText.hasPrefix("sub-task: open Settings"))
+        #expect(firstText.contains("what the Elf already knows: the user wants dark mode"))
+        #expect(firstText.contains("done when: Appearance shows Dark"))
+        #expect(firstText.contains("«turn on dark mode, please»"))
+        #expect(firstRequest.messages[0].content.contains { block in
+            if case .image = block { return true }
+            return false
+        })
+        #expect(firstRequest.systemPrompt.contains("report_back"))
+        #expect(!firstRequest.systemPrompt.contains(Self.elfNameThatMustNotLeak))
+        #expect(firstRequest.tools.map(\.name) == ["perform_screen_action", "open_app_or_website", "report_back"])
+        #expect(firstRequest.reasoningEffort == .medium)
+    }
+
+    @Test func itsRequestsCountAsScreenWork() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [reportBack("done", "Settings is open")])
+        _ = try await runSubtask(provider: provider, screen: FakeComputerUseScreen(), toolContext: toolContext)
+        #expect(!provider.receivedRequests.isEmpty)
+        #expect(provider.receivedRequests.allSatisfy { $0.usageCategory == .screenWork })
+    }
+
+    @Test func aReportedSubtaskComesBackWithItsSteps() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([clickCall("a", x: 100)]),
+            ScriptedLanguageModelProvider.toolCalls([clickCall("b", x: 300)]),
+            reportBack("done", "dark mode is on", "it was under Appearance"),
+        ])
+        var stepsHeardLive: [String] = []
+        let runResult = try await ScreenAgentRunner.runSubtask(
+            ScreenAgentSubtask(task: "turn on dark mode"),
+            userWords: nil,
+            languageModelProvider: provider,
+            screen: FakeComputerUseScreen(),
+            firstCapture: FakeComputerUseScreen.capture(imageData: FakeComputerUseScreen.jpegData(withBoxAt: nil)),
+            limits: .forSubtask(maximumSteps: 15),
+            stepsLeftForRequestBeforeThisSubtask: 15,
+            toolContext: toolContext,
+            onStepPerformed: { stepsHeardLive.append($0) }
+        )
+        #expect(runResult.report.status == .done)
+        #expect(runResult.report.update == "dark mode is on")
+        #expect(runResult.report.findings == "it was under Appearance")
+        #expect(runResult.report.performedStepDescriptions.count == 2)
+        #expect(stepsHeardLive.count == 2)
+        #expect(runResult.report.ending == .reported)
+        #expect(runResult.stepsTaken == 2)
+        #expect(runResult.report.stepsLeftForRequest == 13)
+        #expect(runResult.didTryToAct)
+        #expect(runResult.performedStepApplicationBundleIdentifiers.count == 2)
+    }
+
+    @Test func runningOutOfStepsStillReports() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([clickCall("a", x: 100)]),
+            ScriptedLanguageModelProvider.toolCalls([clickCall("b", x: 300)]),
+            reportBack("partly_done", "Settings is open, Appearance not found yet"),
+        ])
+        let runResult = try await runSubtask(provider: provider, screen: FakeComputerUseScreen(), limits: .forSubtask(maximumSteps: 2), toolContext: toolContext)
+        guard case .outOfSteps = runResult.report.ending else {
+            Issue.record("expected outOfSteps, got \(runResult.report.ending)")
+            return
+        }
+        #expect(runResult.report.status == .partlyDone)
+        #expect(runResult.report.stepsLeftForRequest == 13)
+        #expect(provider.receivedRequests.count == 3)
+        let requestAfterSecondStep = provider.receivedRequests[2]
+        let lastMessage = try #require(requestAfterSecondStep.messages.last)
+        #expect(textBlocks(of: lastMessage).contains(ComputerUseSession.runEndedInstruction))
+    }
+
+    @Test func aSilentModelIsRemindedThenReportedFor() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([clickCall("a")]),
+            ScriptedLanguageModelProvider.reply("still looking."),
+            ScriptedLanguageModelProvider.reply("almost there."),
+            ScriptedLanguageModelProvider.reply("i think it's on."),
+        ])
+        let runResult = try await runSubtask(provider: provider, screen: FakeComputerUseScreen(), toolContext: toolContext)
+        let requestsCarryingTheReminder = provider.receivedRequests.filter { request in
+            request.messages.contains { textBlocks(of: $0).contains(ScreenAgentPrompt.reportReminder) }
+        }
+        #expect(requestsCarryingTheReminder.count == 2)
+        #expect(runResult.report.status == .partlyDone)
+        #expect(runResult.report.ending == .didNotReport)
+        #expect(runResult.report.update == "still looking. almost there. i think it's on.")
+        #expect(runResult.report.performedStepDescriptions.count == 1)
+    }
+
+    @Test func theUserStoppingEndsTheSubtask() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([clickCall("a")]),
+            reportBack("done", "should never be asked for"),
+        ])
+        let screen = FakeComputerUseScreen()
+        screen.scriptedOutcomes = [.stoppedByUser]
+        let runResult = try await runSubtask(provider: provider, screen: screen, toolContext: toolContext)
+        #expect(runResult.report.ending == .stoppedByUser)
+        #expect(runResult.report.status == .couldNot)
+        #expect(runResult.report.closesScreenWorkForThisTurn)
+        #expect(provider.receivedRequests.count == 1)
+    }
+
+    @Test func theUsersStepIsReportedWithItsReason() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([clickCall("a")]),
+            reportBack("done", "should never be asked for"),
+        ])
+        let screen = FakeComputerUseScreen()
+        screen.scriptedOutcomes = [.handedToUser(reason: "that's a password field.")]
+        let runResult = try await runSubtask(provider: provider, screen: screen, toolContext: toolContext)
+        #expect(runResult.report.ending == .usersStep(reason: "that's a password field."))
+        #expect(runResult.report.status == .couldNot)
+        #expect(provider.receivedRequests.count == 1)
+    }
+
+    @Test func aFailingModelBecomesAReport() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([clickCall("a")]),
+        ])
+        provider.errorToThrowOnRequestNumber = (requestNumber: 2, error: LanguageModelProviderError.streamFailed("overloaded"))
+        let runResult = try await runSubtask(provider: provider, screen: FakeComputerUseScreen(), toolContext: toolContext)
+        guard case .modelFailed = runResult.report.ending else {
+            Issue.record("expected modelFailed, got \(runResult.report.ending)")
+            return
+        }
+        #expect(runResult.report.status == .partlyDone)
+        #expect(runResult.report.performedStepDescriptions.count == 1)
+        #expect(runResult.stepsTaken == 1)
+    }
+
+    @Test func cancellingIsNotReportedAsAFailure() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([clickCall("a")]),
+            reportBack("done", "done"),
+        ])
+        let screen = FakeComputerUseScreen()
+        let runTask = Task { @MainActor in
+            try await runSubtask(provider: provider, screen: screen, toolContext: toolContext)
+        }
+        provider.beforeEachResponse = { runTask.cancel() }
+        await #expect(throws: (any Error).self) { try await runTask.value }
     }
 }

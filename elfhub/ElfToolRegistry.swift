@@ -25,6 +25,8 @@ nonisolated enum ElfToolGroup: String, Codable, CaseIterable, Sendable {
     case worker
     case web
     case userFolders
+    /// The screen agent reporting back to the Elf that handed it a sub-task.
+    case screen
 }
 
 @MainActor
