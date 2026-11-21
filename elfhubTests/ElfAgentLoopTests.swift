@@ -32,6 +32,81 @@ struct ElfAgentLoopTests {
         return (toolContext, home)
     }
 
+    private func describe(_ message: LanguageModelMessage) -> String {
+        let roleName = message.role == .user ? "user" : "assistant"
+        let blockDescriptions = message.content.map { block -> String in
+            switch block {
+            case let .text(text): return "text:\(text)"
+            case .image: return "image"
+            case let .toolCall(toolCall): return "call:\(toolCall.toolCallIdentifier):\(toolCall.toolName):\(toolCall.argumentsJSON)"
+            case let .toolResult(toolCallIdentifier, toolName, resultText): return "toolResult:\(toolCallIdentifier):\(toolName):\(resultText)"
+            case let .computerToolResult(result): return "result:\(result.toolCallIdentifier):\(result.image != nil):\(result.resultText)"
+            case let .anthropicRawBlock(rawBlock): return "anthropicRaw:\(rawBlock)"
+            case let .openAIResponsesRawItem(rawItem): return "responsesRaw:\(rawItem)"
+            }
+        }
+        return roleName + "|" + blockDescriptions.joined(separator: "|")
+    }
+
+    private func screenshotCount(in messages: [LanguageModelMessage]) -> Int {
+        messages.flatMap(\.content).filter { block in
+            switch block {
+            case .image: return true
+            case let .computerToolResult(result): return result.image != nil
+            default: return false
+            }
+        }.count
+    }
+
+    @Test func aRunsConversationOnlyEverGrows() async throws {
+        let screen = FakeComputerUseScreen()
+        let session = ComputerUseSession(
+            screen: screen,
+            firstCapture: FakeComputerUseScreen.capture(imageData: FakeComputerUseScreen.jpegData(withBoxAt: nil)),
+            coordinateConvention: .imagePixels,
+            limits: .forSubtask(maximumSteps: 25)
+        )
+        let stepCount = 20
+        var scriptedResponses: [LanguageModelResponse] = (1...stepCount).map { stepNumber in
+            ScriptedLanguageModelProvider.toolCalls([LanguageModelToolCall(
+                toolCallIdentifier: "step-\(stepNumber)",
+                toolName: "left_click",
+                argumentsJSON: #"{"coordinate":[\#(100 + stepNumber * 10),200]}"#,
+                toolsetName: "computer"
+            )])
+        }
+        scriptedResponses.append(ScriptedLanguageModelProvider.reply("all done."))
+        let languageModelProvider = ScriptedLanguageModelProvider(scriptedResponses: scriptedResponses)
+        let screenshotImage = LanguageModelImage(data: FakeComputerUseScreen.jpegData(withBoxAt: nil), label: "screen")
+
+        let loopResult = try await ElfAgentLoop.run(
+            initialRequest: LanguageModelRequest(systemPrompt: "system", userText: "do a long job", images: [screenshotImage]),
+            languageModelProvider: languageModelProvider,
+            toolRegistry: ElfToolRegistry(tools: []),
+            toolContext: nil,
+            guidanceToolNames: GuidanceToolDefinitions.toolNames,
+            maximumRounds: stepCount + 5,
+            computerUseExecutor: session,
+            onReplyTextDelta: { _ in },
+            onModelRoundEnded: {}
+        )
+
+        #expect(loopResult.replyText.contains("all done."))
+        #expect(screen.performedActions.count == stepCount)
+        let requests = languageModelProvider.receivedRequests
+        #expect(requests.count == stepCount + 1)
+        for (earlierRequest, laterRequest) in zip(requests, requests.dropFirst()) {
+            // Every message of the earlier request is still there, unchanged,
+            // at the same place: Claude 5 models reject edited history.
+            #expect(laterRequest.messages.count > earlierRequest.messages.count)
+            for (messageIndex, earlierMessage) in earlierRequest.messages.enumerated() {
+                #expect(describe(laterRequest.messages[messageIndex]) == describe(earlierMessage))
+            }
+        }
+        // The first screenshot and one per step are all still in the last request.
+        #expect(screenshotCount(in: requests.last!.messages) == stepCount + 1)
+    }
+
     private func runLoop(
         provider: ScriptedLanguageModelProvider,
         toolContext: ElfToolContext,

@@ -215,8 +215,7 @@ enum AccessibilitySnapshotFormatter {
         String(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(8)).lowercased()
     }
 
-    /// How the controls list begins (`ComputerUseContextPruner` finds it
-    /// by this to drop it from older steps).
+    /// How the controls list begins.
     static let controlsListIntroduction = "the window in front and its controls"
 
     static func promptText(

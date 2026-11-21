@@ -155,6 +155,13 @@ struct ComputerUseSessionTests {
         #expect(computerResults(stepResult).last?.resultText.hasSuffix("- button “Export” at (124, 98)") == true)
     }
 
+    @Test func stepsTakenCountsTheRoundsThatActed() async {
+        let session = makeSession(screen: FakeComputerUseScreen())
+        _ = await session.runStep([toolsetCall("a", "left_click", #"{"coordinate":[100,200]}"#)])
+        _ = await session.runStep([toolsetCall("b", "left_click", #"{"coordinate":[100,200]}"#)])
+        #expect(session.stepsTaken == 2)
+    }
+
     @Test func aClickWhoseTargetChangedSinceTheScreenshotIsntFired() async {
         let screen = FakeComputerUseScreen()
         screen.targetRegionHasChanged = true

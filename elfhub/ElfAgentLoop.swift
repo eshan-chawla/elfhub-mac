@@ -349,11 +349,6 @@ enum ElfAgentLoop {
             guard needsAnotherRound, roundNumber < maximumRounds, !aToolEndedTheRun else { break }
             appendAssistantContent(roundResponse.assistantContent, to: &messages)
             messages.append(LanguageModelMessage(role: .user, content: toolResultBlocks))
-            // A long run on the screen would otherwise send every screenshot
-            // it took again each round. Pruned in batches, so the start of
-            // the conversation (and the provider's prompt cache) stays the
-            // same between prunes.
-            messages = ComputerUseContextPruner.prunedMessages(messages)
         }
 
         return ElfAgentLoopResult(

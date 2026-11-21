@@ -23,6 +23,11 @@ struct ComputerUseLoopGuardTests {
         .click(screenshotPixel: CGPoint(x: x, y: y), label: nil, screenNumber: nil)
     }
 
+    @Test func aLookingStepKeepsGoingWithoutANote() {
+        var loopGuard = ComputerUseLoopGuard(startedAt: runStart)
+        #expect(loopGuard.recordStep(actions: [], anyStepFailed: false, screenChanged: false, now: runStart) == .keepGoing(note: nil))
+    }
+
     @Test func stopsAtTheStepBudget() {
         var loopGuard = ComputerUseLoopGuard(startedAt: runStart)
         var verdicts: [ComputerUseGuardVerdict] = []
