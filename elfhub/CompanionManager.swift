@@ -1073,7 +1073,7 @@ final class CompanionManager: ObservableObject {
             extraToolDefinitions: (usesAnthropicComputerToolset ? [] : [GuidanceToolDefinitions.computerUseStepToolDefinition])
                 + [GuidanceToolDefinitions.openAppOrWebsiteToolDefinition],
             systemPromptAddition: "coordinates:\n" + coordinateConvention.systemPromptCoordinateDescription
-                + "\n\n" + CompanionPromptBuilder.stepByStepActionInstructions,
+                + "\n\n" + ScreenAgentPrompt.stepByStepRules(limits: .current()),
             firstInterfaceDescription: await ComputerUseLiveScreen.interfaceDescription(on: screenCapture, convention: coordinateConvention),
             finish: { [weak self] in
                 guard let self else { return }

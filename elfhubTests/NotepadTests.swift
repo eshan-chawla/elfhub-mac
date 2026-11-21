@@ -232,7 +232,7 @@ struct NotepadTests {
             let systemPrompt = CompanionPromptBuilder.systemPrompt(
                 coordinateConvention: .imagePixels,
                 guidanceEncoding: guidanceEncoding,
-                includesScreenActions: false
+                handsScreenWorkToScreenAgent: false
             )
             #expect(systemPrompt.contains("[NOTEPAD:"))
             #expect(systemPrompt.contains("[NOTEPAD_LINE:"))

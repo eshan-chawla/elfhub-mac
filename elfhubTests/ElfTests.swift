@@ -616,7 +616,7 @@ struct ElfTests {
         let systemPrompt = CompanionPromptBuilder.systemPrompt(
             coordinateConvention: .imagePixels,
             guidanceEncoding: .nativeTools,
-            includesScreenActions: false
+            handsScreenWorkToScreenAgent: false
         )
         #expect(systemPrompt.hasPrefix("you're elf, the user's main Elf"))
         #expect(systemPrompt.contains("all lowercase, casual, warm. no emojis."))
@@ -637,7 +637,7 @@ struct ElfTests {
         let systemPrompt = CompanionPromptBuilder.systemPrompt(
             coordinateConvention: .imagePixels,
             guidanceEncoding: .textTags,
-            includesScreenActions: false,
+            handsScreenWorkToScreenAgent: false,
             elfPromptContext: elfPromptContext
         )
         #expect(systemPrompt.hasPrefix("you're Pip, the user's main Elf"))

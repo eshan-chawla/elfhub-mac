@@ -461,33 +461,29 @@ struct ComputerUseSessionTests {
         #expect(loopResult.replyText.hasSuffix(ElfAgentLoop.skippedFinalStepsNote))
     }
 
-    // MARK: - When a turn acts in steps
+    // MARK: - When a turn hands screen work over
 
-    @Test func aTurnActsInStepsOnlyWithActionModeToolsAndVision() {
-        #expect(CompanionTurnPipeline.actsInSteps(isActionModeEnabled: true, supportsToolCalling: true, supportsVision: true, hasScreenCapture: true))
-        #expect(!CompanionTurnPipeline.actsInSteps(isActionModeEnabled: false, supportsToolCalling: true, supportsVision: true, hasScreenCapture: true))
-        #expect(!CompanionTurnPipeline.actsInSteps(isActionModeEnabled: true, supportsToolCalling: false, supportsVision: true, hasScreenCapture: true))
-        #expect(!CompanionTurnPipeline.actsInSteps(isActionModeEnabled: true, supportsToolCalling: true, supportsVision: false, hasScreenCapture: true))
-        #expect(!CompanionTurnPipeline.actsInSteps(isActionModeEnabled: true, supportsToolCalling: true, supportsVision: true, hasScreenCapture: false))
+    @Test func handOverIsOfferedOnlyWithAModelThatCanAct() {
+        let capableConfiguration = ProviderConfiguration(
+            kind: .anthropic,
+            displayName: "screen agent",
+            baseURL: "https://api.anthropic.com",
+            model: "claude-opus-5-5",
+            supportsVision: true,
+            supportsToolCalling: true
+        )
+        #expect(CompanionTurnPipeline.handsScreenWorkToScreenAgent(isActionModeEnabled: true, elfSupportsToolCalling: true, screenAgentConfiguration: capableConfiguration))
+        #expect(!CompanionTurnPipeline.handsScreenWorkToScreenAgent(isActionModeEnabled: false, elfSupportsToolCalling: true, screenAgentConfiguration: capableConfiguration))
+        #expect(!CompanionTurnPipeline.handsScreenWorkToScreenAgent(isActionModeEnabled: true, elfSupportsToolCalling: false, screenAgentConfiguration: capableConfiguration))
+        #expect(!CompanionTurnPipeline.handsScreenWorkToScreenAgent(isActionModeEnabled: true, elfSupportsToolCalling: true, screenAgentConfiguration: nil))
     }
 
-    @Test func theStepByStepPromptGivesTheStepLimitAndSaysToWaitInsteadOfPolling() {
-        let prompt = CompanionPromptBuilder.stepByStepActionInstructions(limits: ComputerUseRunLimits(maximumSteps: 100))
+    @Test func theScreenAgentsPromptGivesTheStepLimitAndSaysToWaitInsteadOfPolling() {
+        let prompt = ScreenAgentPrompt.systemPrompt(coordinateConvention: .imagePixels, limits: ComputerUseRunLimits(maximumSteps: 100))
         #expect(prompt.contains("you have up to 100 steps"))
         #expect(prompt.contains("use wait with about how long it should take"))
         #expect(prompt.contains("instead of taking screenshot after screenshot"))
         #expect(prompt.contains("waiting doesn't use up your steps"))
-    }
-
-    @Test func theStepByStepPromptReplacesTheOneShotActionInstructions() {
-        let stepPrompt = CompanionPromptBuilder.systemPrompt(
-            coordinateConvention: .imagePixels, guidanceEncoding: .nativeTools, includesScreenActions: true, actsInSteps: true
-        )
-        let oneShotPrompt = CompanionPromptBuilder.systemPrompt(
-            coordinateConvention: .imagePixels, guidanceEncoding: .nativeTools, includesScreenActions: true
-        )
-        #expect(stepPrompt.contains(CompanionPromptBuilder.stepByStepActionInstructions))
-        #expect(!oneShotPrompt.contains(CompanionPromptBuilder.stepByStepActionInstructions))
     }
 
     // MARK: - In the agent loop

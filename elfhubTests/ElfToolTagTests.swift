@@ -92,7 +92,7 @@ struct ElfToolTagTests {
         let tagSystemPrompt = CompanionPromptBuilder.systemPrompt(
             coordinateConvention: .imagePixels,
             guidanceEncoding: .textTags,
-            includesScreenActions: false,
+            handsScreenWorkToScreenAgent: false,
             includesElfFileTags: true
         )
         #expect(tagSystemPrompt.contains("[FILE:files/"))
@@ -100,7 +100,7 @@ struct ElfToolTagTests {
         let toolSystemPrompt = CompanionPromptBuilder.systemPrompt(
             coordinateConvention: .imagePixels,
             guidanceEncoding: .nativeTools,
-            includesScreenActions: false,
+            handsScreenWorkToScreenAgent: false,
             includesElfFileTags: false
         )
         #expect(!toolSystemPrompt.contains("[FILE:"))

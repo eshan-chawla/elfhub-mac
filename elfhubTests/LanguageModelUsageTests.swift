@@ -251,27 +251,27 @@ struct LanguageModelUsageTests {
         #expect(usageLedger.entries.first?.totals.inputTokens == 300)
     }
 
-    @Test func aChatTurnThatWorksOnTheScreenCountsAsScreenWork() async throws {
-        let screen = FakeComputerUseScreen()
-        let session = ComputerUseSession(
-            screen: screen,
-            firstCapture: FakeComputerUseScreen.capture(imageData: FakeComputerUseScreen.jpegData(withBoxAt: nil)),
-            coordinateConvention: .imagePixels,
-            limits: .standard
+    // The screen agent's own requests count as screen work (ScreenAgentTests);
+    // the Elf that hands work to it is still chatting.
+    @Test func anElfTurnThatCanHandOverScreenWorkStillCountsAsChat() async throws {
+        let screenWork = ScreenWorkForTurn(
+            totalStepsForRequest: ComputerUseRunLimits.standard.maximumSteps,
+            userWords: "click it",
+            prepareScreenAgent: { _ in .failure(ScreenWorkUnavailable(reasonForElf: "no screen in tests")) }
         )
         let languageModelProvider = ScriptedLanguageModelProvider(scriptedResponses: [ScriptedLanguageModelProvider.reply("done.")])
         _ = try await ElfAgentLoop.run(
-            initialRequest: LanguageModelRequest(systemPrompt: "s", userText: "click it"),
+            initialRequest: LanguageModelRequest(systemPrompt: "s", userText: "click it", tools: [HandToScreenAgentTool.toolDefinition]),
             languageModelProvider: languageModelProvider,
-            toolRegistry: ElfToolRegistry(tools: []),
+            toolRegistry: ElfToolRegistry(tools: [HandToScreenAgentTool(screenWork: screenWork)]),
             toolContext: nil,
             guidanceToolNames: GuidanceToolDefinitions.toolNames,
             maximumRounds: 3,
-            computerUseExecutor: session,
+            computerUseExecutor: nil,
             onReplyTextDelta: { _ in },
             onModelRoundEnded: {}
         )
-        #expect(languageModelProvider.receivedRequests.first?.usageCategory == .screenWork)
+        #expect(languageModelProvider.receivedRequests.first?.usageCategory == .chat)
     }
 
     @Test func amountsAndTokenCountsReadNaturally() {

@@ -140,22 +140,20 @@ enum TagGuidanceDecoder {
 // MARK: - Native Tool Calling
 
 /// Guidance as native function tools, for providers configured with tool
-/// calling. Same vocabulary as the tags: a point, annotations, actions.
+/// calling. Same vocabulary as the tags: a point and annotations.
 enum GuidanceToolDefinitions {
     static let pointToolName = "point_at"
     static let annotateToolName = "annotate"
+    /// The screen agent's step tool (`computerUseStepToolDefinition`); Elfs
+    /// never get it — they hand screen work to the screen agent.
     static let screenActionToolName = "perform_screen_action"
     /// Every guidance tool's name — calls to these are drawn on screen, not run.
-    static let toolNames: Set<String> = [pointToolName, annotateToolName, screenActionToolName]
+    static let toolNames: Set<String> = [pointToolName, annotateToolName]
 
-    /// The tools offered this turn. Screen actions are only offered when the
-    /// user has turned action mode on — observation stays free, acting is opt-in.
-    static func toolDefinitions(includingScreenActions: Bool) -> [LanguageModelToolDefinition] {
-        var toolDefinitions = [pointToolDefinition, annotateToolDefinition]
-        if includingScreenActions {
-            toolDefinitions.append(screenActionToolDefinition)
-        }
-        return toolDefinitions
+    /// The tools an Elf gets for showing things on screen. Acting isn't one
+    /// of them: an Elf hands that to the screen agent.
+    static func toolDefinitions() -> [LanguageModelToolDefinition] {
+        [pointToolDefinition, annotateToolDefinition]
     }
 
     static let pointToolDefinition = LanguageModelToolDefinition(
@@ -188,24 +186,6 @@ enum GuidanceToolDefinitions {
                 "label": ["type": "string", "description": "optional short caption for the mark"],
             ],
             "required": ["shape", "x", "y"],
-        ]
-    )
-
-    static let screenActionToolDefinition = LanguageModelToolDefinition(
-        name: screenActionToolName,
-        description: "Actually operate the user's screen. Only when the user clearly asked you to DO something. Call once per action, in order; the user previews each and can stop you.",
-        inputSchema: [
-            "type": "object",
-            "properties": [
-                "action": ["type": "string", "enum": ["click", "double_click", "scroll", "type", "key"]],
-                "x": ["type": "number", "description": "click/double_click/scroll target x"],
-                "y": ["type": "number", "description": "click/double_click/scroll target y"],
-                "label": ["type": "string", "description": "short name of the click target"],
-                "direction": ["type": "string", "enum": ["up", "down", "left", "right"]],
-                "text": ["type": "string", "description": "literal text to type into the focused field"],
-                "keys": ["type": "string", "description": "shortcut such as cmd+s, return, tab, esc"],
-            ],
-            "required": ["action"],
         ]
     )
 }

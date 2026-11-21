@@ -116,7 +116,7 @@ struct ElfAgentLoopTests {
         let initialRequest = LanguageModelRequest(
             systemPrompt: "you're an elf",
             userText: "note that I prefer metric",
-            tools: GuidanceToolDefinitions.toolDefinitions(includingScreenActions: false)
+            tools: GuidanceToolDefinitions.toolDefinitions()
                 + ElfToolRegistry.standard().toolDefinitions(for: .mainForeground, configuration: toolContext.elf.configuration)
         )
         return try await ElfAgentLoop.run(

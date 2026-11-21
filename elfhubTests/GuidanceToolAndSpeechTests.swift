@@ -64,11 +64,25 @@ struct GuidanceToolAndSpeechTests {
         #expect(result.actions.count == ScreenActionParser.maximumActionsPerResponse)
     }
 
-    @Test func screenActionToolIsOnlyOfferedInActionMode() {
-        let withoutActions = GuidanceToolDefinitions.toolDefinitions(includingScreenActions: false).map(\.name)
-        let withActions = GuidanceToolDefinitions.toolDefinitions(includingScreenActions: true).map(\.name)
-        #expect(!withoutActions.contains("perform_screen_action"))
-        #expect(withActions.contains("perform_screen_action"))
+    @Test func elfsAreOnlyOfferedPointingAndAnnotating() {
+        #expect(GuidanceToolDefinitions.toolDefinitions().map(\.name) == ["point_at", "annotate"])
+        #expect(GuidanceToolDefinitions.toolNames == ["point_at", "annotate"])
+    }
+
+    @Test func theElfsPromptHandsOverInsteadOfActing() {
+        let prompt = CompanionPromptBuilder.systemPrompt(coordinateConvention: .imagePixels, guidanceEncoding: .nativeTools, handsScreenWorkToScreenAgent: true)
+        #expect(prompt.contains("call hand_to_screen_agent"))
+        #expect(!prompt.contains("perform_screen_action") && !prompt.contains("you act one step at a time"))
+    }
+
+    @Test func withoutHandingOverThePromptDoesNotMentionActing() {
+        let prompt = CompanionPromptBuilder.systemPrompt(coordinateConvention: .imagePixels, guidanceEncoding: .nativeTools, handsScreenWorkToScreenAgent: false)
+        #expect(!prompt.contains("hand_to_screen_agent"))
+    }
+
+    @Test func tagModelsAreNotToldAboutActionTags() {
+        let prompt = CompanionPromptBuilder.systemPrompt(coordinateConvention: .imagePixels, guidanceEncoding: .textTags, handsScreenWorkToScreenAgent: true)
+        #expect(!prompt.contains("[CLICK:") && !prompt.contains("hand_to_screen_agent"))
     }
 
     // Only the screen under the cursor is captured, so the model is never
@@ -78,7 +92,7 @@ struct GuidanceToolAndSpeechTests {
             let systemPrompt = CompanionPromptBuilder.systemPrompt(
                 coordinateConvention: .imagePixels,
                 guidanceEncoding: guidanceEncoding,
-                includesScreenActions: true
+                handsScreenWorkToScreenAgent: true
             )
             #expect(!systemPrompt.contains("screenN"))
             #expect(!systemPrompt.contains("primary focus"))
@@ -87,7 +101,7 @@ struct GuidanceToolAndSpeechTests {
     }
 
     @MainActor @Test func guidanceToolsHaveNoScreenParameter() {
-        for toolDefinition in GuidanceToolDefinitions.toolDefinitions(includingScreenActions: true) {
+        for toolDefinition in GuidanceToolDefinitions.toolDefinitions() {
             let toolProperties = toolDefinition.inputSchema["properties"] as? [String: Any]
             #expect(toolProperties?["screen"] == nil)
         }
