@@ -44,6 +44,32 @@ nonisolated enum ScreenAgentSettings {
         }
         return canActOnScreen(elfTurnConfiguration) ? elfTurnConfiguration : nil
     }
+
+    static let mainModelCannotCallToolsDetail = "Your main model can't call tools, so Elfs can point but not hand work to the screen agent. Pick a model that can call tools in Settings › Models."
+    static let noModelCanActDetail = "Acting on the screen needs a model that can see images and call tools. Add one in Settings › Models."
+    static let mainModelCannotActDetail = "Your main model can't act on the screen. Pick a model here for screen work."
+    static let screenAgentExplanationDetail = "The screen agent does the clicking and typing. A faster, cheaper model here makes long tasks quicker; the Elf still plans and talks with its own model."
+
+    /// The line under "Model for screen work". It says why acting is
+    /// unavailable when it is, since nothing else in Settings would: the
+    /// hand-over is a tool, so the main model must call tools whatever is
+    /// chosen here; and with nothing chosen, the main model itself acts.
+    static func settingsDetail(
+        mainConfiguration: ProviderConfiguration?,
+        chosenConfiguration: ProviderConfiguration?,
+        modelsThatCanAct: [ProviderConfiguration]
+    ) -> String {
+        if let mainConfiguration, !mainConfiguration.supportsToolCalling {
+            return mainModelCannotCallToolsDetail
+        }
+        if modelsThatCanAct.isEmpty {
+            return noModelCanActDetail
+        }
+        if chosenConfiguration == nil, let mainConfiguration, !canActOnScreen(mainConfiguration) {
+            return mainModelCannotActDetail
+        }
+        return screenAgentExplanationDetail
+    }
 }
 
 extension ProviderConfigurationStore {

@@ -73,6 +73,24 @@ struct ScreenAgentSettingsTests {
         #expect(screenAgentConfiguration == nil)
     }
 
+    @Test func settingsSayWhenActingIsUnavailable() {
+        let ableModel = makeConfiguration(name: "able-model")
+        let noTools = makeConfiguration(name: "no-tools", supportsToolCalling: false)
+        let textOnly = makeConfiguration(name: "text-only", supportsVision: false)
+
+        // The hand-over is a tool: without tool calling nothing chosen here helps.
+        #expect(ScreenAgentSettings.settingsDetail(mainConfiguration: noTools, chosenConfiguration: ableModel, modelsThatCanAct: [ableModel])
+                == "Your main model can't call tools, so Elfs can point but not hand work to the screen agent. Pick a model that can call tools in Settings › Models.")
+        #expect(ScreenAgentSettings.settingsDetail(mainConfiguration: textOnly, chosenConfiguration: nil, modelsThatCanAct: [])
+                == ScreenAgentSettings.noModelCanActDetail)
+        #expect(ScreenAgentSettings.settingsDetail(mainConfiguration: textOnly, chosenConfiguration: nil, modelsThatCanAct: [ableModel])
+                == "Your main model can't act on the screen. Pick a model here for screen work.")
+        #expect(ScreenAgentSettings.settingsDetail(mainConfiguration: textOnly, chosenConfiguration: ableModel, modelsThatCanAct: [ableModel])
+                == ScreenAgentSettings.screenAgentExplanationDetail)
+        #expect(ScreenAgentSettings.settingsDetail(mainConfiguration: ableModel, chosenConfiguration: nil, modelsThatCanAct: [ableModel])
+                == ScreenAgentSettings.screenAgentExplanationDetail)
+    }
+
     @Test func theChoiceIsRemembered() throws {
         let suiteName = "ScreenAgentSettingsTests-\(UUID().uuidString)"
         let userDefaults = try #require(UserDefaults(suiteName: suiteName))

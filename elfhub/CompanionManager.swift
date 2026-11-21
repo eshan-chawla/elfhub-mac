@@ -1105,7 +1105,7 @@ final class CompanionManager: ObservableObject {
         ))
     }
 
-    private static let userIsBusyForBackgroundScreenWorkReason = "the user is busy with elfhub right now. ask for the screen again a bit later."
+    private static let userIsBusyForBackgroundScreenWorkReason = "the user is busy with elfhub right now. try again in a moment, or finish and say what's left."
 
     /// A background task's run on the screen, begun on its first hand-over
     /// and shared by the later ones.

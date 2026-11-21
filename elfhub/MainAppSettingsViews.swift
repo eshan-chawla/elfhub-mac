@@ -766,6 +766,13 @@ struct ScreenAgentModelSettingsRow: View {
         providerConfigurationStore.configurations.filter(ScreenAgentSettings.canActOnScreen)
     }
 
+    // A remembered model that was removed, or can no longer act, isn't
+    // used (the Elf's own model is), so it shows as the default.
+    private var chosenModelThatCanAct: ProviderConfiguration? {
+        guard let chosenConfigurationIdentifier else { return nil }
+        return modelsThatCanAct.first { $0.id == chosenConfigurationIdentifier }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: usesSettingsListStyle ? 3 : 4) {
             HStack {
@@ -777,7 +784,7 @@ struct ScreenAgentModelSettingsRow: View {
                 }
                 Spacer()
                 Picker("", selection: Binding(
-                    get: { chosenConfigurationIdentifier },
+                    get: { chosenModelThatCanAct?.id },
                     set: { newChosenConfigurationIdentifier in
                         chosenConfigurationIdentifier = newChosenConfigurationIdentifier
                         ScreenAgentSettings.setChosenConfigurationIdentifier(newChosenConfigurationIdentifier)
@@ -793,9 +800,11 @@ struct ScreenAgentModelSettingsRow: View {
                 .fixedSize()
                 .pointerCursor()
             }
-            Text(modelsThatCanAct.isEmpty
-                 ? "Acting on the screen needs a model that can see images and call tools. Add one in Settings › Models."
-                 : "The screen agent does the clicking and typing. A faster, cheaper model here makes long tasks quicker; the Elf still plans and talks with its own model.")
+            Text(ScreenAgentSettings.settingsDetail(
+                mainConfiguration: providerConfigurationStore.activeConfiguration,
+                chosenConfiguration: chosenModelThatCanAct,
+                modelsThatCanAct: modelsThatCanAct
+            ))
                 .font(SettingsRowMetrics.detailFont(usesSettingsListStyle: usesSettingsListStyle))
                 .foregroundColor(SettingsRowMetrics.detailColor(usesSettingsListStyle: usesSettingsListStyle))
                 .fixedSize(horizontal: false, vertical: true)
