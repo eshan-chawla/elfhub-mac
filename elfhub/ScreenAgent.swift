@@ -176,8 +176,7 @@ enum ScreenAgentPrompt {
 
     // The step-by-step rules Elfs had when they acted themselves, without
     // the lines on speaking to the user (the agent doesn't) and on recipes.
-    // A background task's run on the screen uses them too.
-    static func stepByStepRules(limits: ComputerUseRunLimits) -> String {
+    private static func stepByStepRules(limits: ComputerUseRunLimits) -> String {
         """
         how: you act one step at a time, and after each step you get a fresh screenshot showing what happened — look at it before deciding the next step. for something that takes several steps (open an app, find a setting, fill in a form), keep going step by step until it's done; you have up to \(limits.maximumSteps) steps.
         - waiting: when something needs time — a page or app loading, a download, an install, a build or script running, an AI writing its answer, a video processing — use wait with about how long it should take (up to \(Int(ComputerUseRunLimits.maximumSingleWaitInSeconds)) seconds at a time) instead of taking screenshot after screenshot to check. waiting doesn't use up your steps, and you get a fresh screenshot when it's over; if it isn't done yet, wait again. a run can wait \(Int(ComputerUseRunLimits.maximumTotalWaitInSeconds / 60)) minutes in all.

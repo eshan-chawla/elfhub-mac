@@ -6,7 +6,9 @@
 //  per elf, three in all — and runs the agent loop as that elf in its
 //  background-worker role: its own notes, files and skills, plus the
 //  worker's tools (report progress, ask the user, finish), and never the
-//  screen (pointing, acting) or the main elf's task tools. Each run has 25
+//  screen itself (pointing, acting) or the main elf's task tools — a run
+//  the user let use the screen hands that work to the screen agent and
+//  reads its reports. Each run has 25
 //  model rounds and 15 minutes, and a task 80,000 output tokens in all; out
 //  of budget, it stops as failed with its notes kept. A task that asks the
 //  user waits until answered. Esc never cancels background work — only the
@@ -18,18 +20,12 @@ import Combine
 import Foundation
 
 /// What a background task gets for one run on the user's screen, after the
-/// user said yes to its request_screen: the step-by-step session, the
-/// screen as it is now, how to offer the steps to its model, and the
-/// clean-up for when the run ends (the pointer back, the pill, the screen
-/// back to the main elf).
+/// user said yes to its request_screen: the screen work it hands to the
+/// screen agent (the worker never sees or acts on the screen itself), and
+/// the clean-up for when the run ends (the pointer back, the pill, the
+/// screen back to the main elf).
 struct ElfWorkerScreenAccess {
-    let session: ComputerUseSession
-    let firstScreenshot: LanguageModelImage
-    let usesAnthropicComputerToolset: Bool
-    let extraToolDefinitions: [LanguageModelToolDefinition]
-    let systemPromptAddition: String
-    /// The window in front's controls, sent with the first screenshot.
-    var firstInterfaceDescription: String? = nil
+    let screenWork: ScreenWorkForTurn
     let finish: @MainActor () -> Void
 }
 
@@ -408,14 +404,13 @@ final class ElfTaskScheduler: ObservableObject {
         }
         defer { screenAccess?.finish() }
 
-        var systemPromptSections = elfPromptContext.promptSections + [Self.workerInstructions]
-        if let screenAccess {
-            systemPromptSections.append(screenAccess.systemPromptAddition)
-        }
-        let systemPrompt = systemPromptSections.joined(separator: "\n\n")
+        let systemPrompt = (elfPromptContext.promptSections + [Self.workerInstructions]).joined(separator: "\n\n")
+        // With the screen, the worker hands screen work to the screen agent
+        // and reads its reports.
         let workerToolRegistry = Self.workerToolRegistry(
             session: workerSession,
-            outsideTools: outsideToolsForElf(workingElf),
+            outsideTools: outsideToolsForElf(workingElf)
+                + (screenAccess.map { [HandToScreenAgentTool(screenWork: $0.screenWork)] } ?? []),
             mayRequestScreen: screenAccess == nil
         )
         let turnEffectLedger = ElfTurnEffectLedger()
@@ -429,10 +424,8 @@ final class ElfTaskScheduler: ObservableObject {
             turnEffectLedger: turnEffectLedger
         )
         toolContext.usedResources = runningTask.usedResources
-        // What it saw on the screen can steer what it writes afterwards.
-        if screenAccess != nil {
-            toolContext.influencedBy.insert(.screen)
-        }
+        // A hand-over marks the run screen-influenced once a report comes
+        // back: what the screen agent read can steer what it writes after.
         // Whatever happens, the next run (and the hub) know what this one used.
         defer {
             if var endedTask = task(withIdentifier: taskIdentifier) {
@@ -445,11 +438,8 @@ final class ElfTaskScheduler: ObservableObject {
             }
         }
         var workerUserText = Self.workerUserText(for: runningTask)
-        if let screenAccess {
+        if screenAccess != nil {
             workerUserText += "\n\n" + Self.screenGrantedNote
-            if let firstInterfaceDescription = screenAccess.firstInterfaceDescription {
-                workerUserText += "\n\n" + firstInterfaceDescription
-            }
         } else if let screenUnavailableReason {
             workerUserText += "\n\nthe user said you may use their screen, but it can't be used right now: \(screenUnavailableReason) carry on another way, or finish and say what's left."
         }
@@ -457,15 +447,21 @@ final class ElfTaskScheduler: ObservableObject {
             systemPrompt: systemPrompt,
             history: runningTask.conversationExcerpt.map { LanguageModelHistoryTurn(userText: $0.userText, assistantText: $0.assistantText) },
             userText: workerUserText,
-            images: screenAccess.map { [$0.firstScreenshot] } ?? [],
+            images: [],
             tools: workerToolRegistry.toolDefinitions(
                 for: .backgroundWorker(taskInstruction: taskInstruction),
                 configuration: workingElf.configuration
-            ) + (screenAccess?.extraToolDefinitions ?? [])
+            )
         )
-        initialRequest.usesAnthropicComputerToolset = screenAccess?.usesAnthropicComputerToolset ?? false
         initialRequest.usageCategory = .backgroundTask
         let remainingOutputTokens = max(0, maximumOutputTokensPerTask - runningTask.budgetUsage.outputTokens)
+        // A run with the screen gets a round per hand-over it may make (the
+        // next round reads the report), and time for every step and wait
+        // chosen in Settings › Tools & capabilities.
+        let maximumRounds = Self.maximumWorkerRounds
+            + (screenAccess.map { ScreenWorkForTurn.maximumHandovers(totalStepsForRequest: $0.screenWork.stepsLeftForRequest) } ?? 0)
+        let runDurationInSeconds = Self.maximumDurationPerRunInSeconds
+            + (screenAccess == nil ? 0 : ComputerUseRunLimits.current().maximumWholeRunDurationInSeconds)
 
         do {
             let loopResult = try await ElfAgentLoop.run(
@@ -474,17 +470,13 @@ final class ElfTaskScheduler: ObservableObject {
                 toolRegistry: workerToolRegistry,
                 toolContext: toolContext,
                 guidanceToolNames: [],
-                // A run with the screen gets room for every step and wait
-                // chosen in Settings › Tools & capabilities.
-                maximumRounds: screenAccess.map { max(Self.maximumWorkerRounds, $0.session.limits.maximumModelRounds + 5) } ?? Self.maximumWorkerRounds,
+                maximumRounds: maximumRounds,
                 budget: ElfAgentLoopBudget(
                     maximumOutputTokens: remainingOutputTokens,
-                    deadline: Date(timeIntervalSinceNow: screenAccess.map {
-                        max(Self.maximumDurationPerRunInSeconds, $0.session.limits.maximumWholeRunDurationInSeconds + 120)
-                    } ?? Self.maximumDurationPerRunInSeconds)
+                    deadline: Date(timeIntervalSinceNow: runDurationInSeconds)
                 ),
                 textOnlyRoundNudge: Self.finishNudge,
-                computerUseExecutor: screenAccess?.session,
+                computerUseExecutor: nil,
                 onReplyTextDelta: { _ in },
                 onModelRoundEnded: {}
             )
@@ -512,9 +504,10 @@ final class ElfTaskScheduler: ObservableObject {
             }
             // The user stopped it (or it reached their step) on the screen:
             // it asks how to go on rather than failing.
-            if workerSession.result == nil, case let .stopNow(spokenReason) = screenAccess?.session.ending {
-                let question = spokenReason.map { $0 + " should i carry on another way, or leave it there?" } ?? Self.stoppedOnTheScreenQuestion
-                parkForAnswer(&runningTask, question: question, isAskingForTheScreen: false)
+            if workerSession.result == nil, let screenStopQuestion = Self.questionAfterScreenWorkStopped(
+                screenAgentEnding: screenAccess?.screenWork.lastReport?.ending
+            ) {
+                parkForAnswer(&runningTask, question: screenStopQuestion, isAskingForTheScreen: false)
                 return
             }
             // Only finish_task finishes a task; talking about it doesn't.
@@ -544,7 +537,20 @@ final class ElfTaskScheduler: ObservableObject {
     }
 
     /// What a worker is told when the user let it use the screen.
-    static let screenGrantedNote = "the user said yes: you may use their screen now. here it is. work on it step by step with the screen tools, then call finish_task. you only have it for this run."
+    static let screenGrantedNote = "the user said yes: you may use their screen now, through hand_to_screen_agent. hand over the part that needs the screen, read the report, then carry on or call finish_task. you only have it for this run."
+
+    /// What a task asks when its last hand-over ended with the user
+    /// stopping it, or at a step only the user may take; nil otherwise.
+    static func questionAfterScreenWorkStopped(screenAgentEnding: ScreenAgentReport.Ending?) -> String? {
+        switch screenAgentEnding {
+        case .stoppedByUser:
+            return stoppedOnTheScreenQuestion
+        case let .usersStep(reason):
+            return reason + " should i carry on another way, or leave it there?"
+        default:
+            return nil
+        }
+    }
 
     private func parkForAnswer(_ parkedTask: inout ElfTask, question: String, isAskingForTheScreen: Bool) {
         try? parkedTask.move(to: .needsInput)
@@ -688,8 +694,8 @@ private struct AskUserTool: WorkerOnlyTool {
 }
 
 /// Asks the user to let the elf use their screen for a while (click, type,
-/// scroll in their apps). The task waits for the answer; a yes gives the
-/// next run the screen, step by step, with the user watching.
+/// scroll in their apps). The task waits for the answer; a yes lets the
+/// next run hand screen work to the screen agent, with the user watching.
 private struct RequestScreenTool: WorkerOnlyTool {
     let session: ElfWorkerSession
     let group = ElfToolGroup.worker

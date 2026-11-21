@@ -3,11 +3,12 @@
 //  elfhubTests
 //
 //  A background task that needs the user's screen asks for it
-//  (request_screen) and waits; a yes lets its next run work on the screen
-//  step by step (the same ComputerUseSession as the foreground), a no lets
-//  it carry on without; the user stopping it on the screen parks it with a
-//  question instead of failing it; and when the screen can't be used the
-//  task is told why.
+//  (request_screen) and waits; a yes lets its next run hand screen work to
+//  the screen agent (hand_to_screen_agent) and read its reports — the
+//  worker itself never sees or acts on the screen — a no lets it carry on
+//  without; the user stopping it on the screen parks it with a question
+//  instead of failing it; and when the screen can't be used the task is
+//  told why.
 //
 
 import Foundation
@@ -21,8 +22,11 @@ struct ElfTaskScreenTests {
     private final class ScreenAccessRecorder {
         var requestCount = 0
         var finishCount = 0
+        var preparedCount = 0
         var screen = FakeComputerUseScreen()
         var unavailableReason: String?
+        /// The screen agent's own model, apart from the worker's.
+        var screenAgentProvider = ScriptedLanguageModelProvider(scriptedResponses: [])
     }
 
     private func makeScheduler(
@@ -41,13 +45,20 @@ struct ElfTaskScreenTests {
                 if let unavailableReason = recorder.unavailableReason {
                     return .unavailable(reason: unavailableReason)
                 }
-                let firstCapture = FakeComputerUseScreen.capture(imageData: FakeComputerUseScreen.jpegData(withBoxAt: nil))
+                let screenWork = ScreenWorkForTurn(
+                    totalStepsForRequest: 15,
+                    userWords: "",
+                    prepareScreenAgent: { _ in
+                        recorder.preparedCount += 1
+                        return .success(ScreenWorkForTurn.ScreenAgentSetup(
+                            languageModelProvider: recorder.screenAgentProvider,
+                            screen: recorder.screen,
+                            firstCapture: FakeComputerUseScreen.capture(imageData: FakeComputerUseScreen.jpegData(withBoxAt: nil))
+                        ))
+                    }
+                )
                 return .granted(ElfWorkerScreenAccess(
-                    session: ComputerUseSession(screen: recorder.screen, firstCapture: firstCapture, coordinateConvention: .imagePixels),
-                    firstScreenshot: LanguageModelImage(data: firstCapture.imageData, label: "the user's screen"),
-                    usesAnthropicComputerToolset: true,
-                    extraToolDefinitions: [],
-                    systemPromptAddition: "act step by step",
+                    screenWork: screenWork,
                     finish: { recorder.finishCount += 1 }
                 ))
             }
@@ -59,12 +70,28 @@ struct ElfTaskScreenTests {
         ScriptedLanguageModelProvider.toolCall("request_screen", ["reason": "export the sheet from Numbers"])
     }
 
+    private func handOverCall() -> LanguageModelToolCall {
+        ScriptedLanguageModelProvider.toolCall("hand_to_screen_agent", ["task": "export the sheet from Numbers as a PDF"])
+    }
+
     private func clickCall() -> LanguageModelToolCall {
         LanguageModelToolCall(toolCallIdentifier: "toolu_click", toolName: "left_click", argumentsJSON: #"{"coordinate":[100,200]}"#, toolsetName: "computer")
     }
 
+    private func reportBack(_ status: String = "done", _ update: String = "exported it to the Desktop") -> LanguageModelResponse {
+        ScriptedLanguageModelProvider.toolCalls([
+            ScriptedLanguageModelProvider.toolCall("report_back", ["status": status, "update": update]),
+        ])
+    }
+
     private func finishCall(_ summary: String) -> LanguageModelToolCall {
         ScriptedLanguageModelProvider.toolCall("finish_task", ["summary": summary])
+    }
+
+    private func hasImage(_ request: LanguageModelRequest) -> Bool {
+        request.messages.contains { message in
+            message.content.contains { if case .image = $0 { return true }; return false }
+        }
     }
 
     @Test func askingForTheScreenParksTheTaskWithAQuestion() async throws {
@@ -83,11 +110,15 @@ struct ElfTaskScreenTests {
         #expect(recorder.requestCount == 0)
     }
 
-    @Test func aYesLetsTheNextRunWorkOnTheScreenStepByStep() async throws {
+    @Test func aGrantedTaskHandsOverInsteadOfActing() async throws {
         let recorder = ScreenAccessRecorder()
+        recorder.screenAgentProvider = ScriptedLanguageModelProvider(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([clickCall()]),
+            reportBack(),
+        ])
         let (scheduler, provider, cleanUp) = try makeScheduler(scriptedResponses: [
             ScriptedLanguageModelProvider.toolCalls([requestScreenCall()]),
-            ScriptedLanguageModelProvider.toolCalls([clickCall()]),
+            ScriptedLanguageModelProvider.toolCalls([handOverCall()]),
             ScriptedLanguageModelProvider.toolCalls([finishCall("Exported it to your Desktop.")]),
         ], recorder: recorder)
         defer { cleanUp() }
@@ -101,15 +132,48 @@ struct ElfTaskScreenTests {
         #expect(!finishedTask.screenGrantedForNextRun)
         #expect(recorder.requestCount == 1)
         #expect(recorder.finishCount == 1)
+        #expect(recorder.preparedCount == 1)
         #expect(recorder.screen.performedActions.count == 1)
+        #expect(!recorder.screenAgentProvider.receivedRequests.isEmpty)
+
         let screenRunRequest = provider.receivedRequests[1]
-        #expect(screenRunRequest.usesAnthropicComputerToolset)
-        #expect(screenRunRequest.systemPrompt.contains("act step by step"))
-        let hasScreenshot = screenRunRequest.messages.last?.content.contains { if case .image = $0 { return true }; return false } ?? false
-        #expect(hasScreenshot)
-        // It doesn't ask for the screen it already has.
         let screenRunToolNames = Set(screenRunRequest.tools.map(\.name))
+        #expect(screenRunToolNames.contains("hand_to_screen_agent"))
+        #expect(!screenRunToolNames.contains("perform_screen_action"))
+        // It doesn't ask for the screen it already has.
         #expect(!screenRunToolNames.contains("request_screen"))
+        #expect(!hasImage(screenRunRequest))
+        #expect(!screenRunRequest.usesAnthropicComputerToolset)
+        let screenRunText = screenRunRequest.messages.last?.content.compactMap { if case let .text(text) = $0 { return text }; return nil }.joined() ?? ""
+        #expect(screenRunText.contains(ElfTaskScheduler.screenGrantedNote))
+    }
+
+    @Test func theWorkerReadsTheReport() async throws {
+        let recorder = ScreenAccessRecorder()
+        recorder.screenAgentProvider = ScriptedLanguageModelProvider(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([clickCall()]),
+            reportBack(),
+        ])
+        let (scheduler, provider, cleanUp) = try makeScheduler(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([requestScreenCall()]),
+            ScriptedLanguageModelProvider.toolCalls([handOverCall()]),
+            ScriptedLanguageModelProvider.toolCalls([finishCall("Exported it to your Desktop.")]),
+        ], recorder: recorder)
+        defer { cleanUp() }
+        let elfTask = try scheduler.enqueue(elfIdentifier: "juniper", instruction: "export my budget")
+        await scheduler.waitUntilIdle()
+        try scheduler.answer(taskIdentifier: elfTask.id, answer: "yes")
+        await scheduler.waitUntilIdle()
+
+        // The screen run's second request: after the hand-over.
+        let requestAfterHandOver = provider.receivedRequests[2]
+        let toolResultTexts = requestAfterHandOver.messages.flatMap(\.content).compactMap { block -> String? in
+            if case let .toolResult(_, toolName, resultText) = block, toolName == "hand_to_screen_agent" { return resultText }
+            return nil
+        }
+        #expect(toolResultTexts.count == 1)
+        #expect(toolResultTexts.first?.hasPrefix("screen agent report") == true)
+        #expect(!hasImage(requestAfterHandOver))
     }
 
     @Test func aNoLetsItCarryOnWithoutTheScreen() async throws {
@@ -128,12 +192,31 @@ struct ElfTaskScreenTests {
         #expect(scheduler.task(withIdentifier: elfTask.id)?.status == .done)
     }
 
-    @Test func theUserStoppingItOnTheScreenParksTheTaskInsteadOfFailingIt() async throws {
+    @Test func withoutAGrantTheWorkerHasNoHandOver() async throws {
+        let recorder = ScreenAccessRecorder()
+        let (scheduler, provider, cleanUp) = try makeScheduler(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([finishCall("Done without the screen.")]),
+        ], recorder: recorder)
+        defer { cleanUp() }
+        let elfTask = try scheduler.enqueue(elfIdentifier: "juniper", instruction: "summarize my notes")
+        await scheduler.waitUntilIdle()
+        let firstRunToolNames = Set(provider.receivedRequests[0].tools.map(\.name))
+        #expect(!firstRunToolNames.contains("hand_to_screen_agent"))
+        #expect(firstRunToolNames.contains("request_screen"))
+        #expect(recorder.requestCount == 0)
+        #expect(scheduler.task(withIdentifier: elfTask.id)?.status == .done)
+    }
+
+    @Test func stoppedOnTheScreenAsksHowToGoOn() async throws {
         let recorder = ScreenAccessRecorder()
         recorder.screen.scriptedOutcomes = [.stoppedByUser]
+        recorder.screenAgentProvider = ScriptedLanguageModelProvider(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([clickCall()]),
+            reportBack(),
+        ])
         let (scheduler, _, cleanUp) = try makeScheduler(scriptedResponses: [
             ScriptedLanguageModelProvider.toolCalls([requestScreenCall()]),
-            ScriptedLanguageModelProvider.toolCalls([clickCall()]),
+            ScriptedLanguageModelProvider.toolCalls([handOverCall()]),
         ], recorder: recorder)
         defer { cleanUp() }
         let elfTask = try scheduler.enqueue(elfIdentifier: "juniper", instruction: "export my budget")
@@ -145,6 +228,28 @@ struct ElfTaskScreenTests {
         #expect(parkedTask.pendingQuestion == ElfTaskScheduler.stoppedOnTheScreenQuestion)
         #expect(!parkedTask.isWaitingForTheScreen)
         #expect(recorder.finishCount == 1)
+    }
+
+    @Test func theUsersStepOnTheScreenAsksHowToGoOn() async throws {
+        let recorder = ScreenAccessRecorder()
+        recorder.screen.scriptedOutcomes = [.handedToUser(reason: "that's a password field.")]
+        recorder.screenAgentProvider = ScriptedLanguageModelProvider(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([clickCall()]),
+            reportBack(),
+        ])
+        // After the report the worker only talks, so it never finishes.
+        let (scheduler, _, cleanUp) = try makeScheduler(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([requestScreenCall()]),
+            ScriptedLanguageModelProvider.toolCalls([handOverCall()]),
+        ], recorder: recorder)
+        defer { cleanUp() }
+        let elfTask = try scheduler.enqueue(elfIdentifier: "juniper", instruction: "export my budget")
+        await scheduler.waitUntilIdle()
+        try scheduler.answer(taskIdentifier: elfTask.id, answer: "yes")
+        await scheduler.waitUntilIdle()
+        let parkedTask = try #require(scheduler.task(withIdentifier: elfTask.id))
+        #expect(parkedTask.status == .needsInput)
+        #expect(parkedTask.pendingQuestion == "that's a password field. should i carry on another way, or leave it there?")
     }
 
     @Test func whenTheScreenCantBeUsedTheTaskIsToldWhy() async throws {
@@ -162,5 +267,7 @@ struct ElfTaskScreenTests {
         let secondRunText = provider.receivedRequests[1].messages.last?.content.compactMap { if case let .text(text) = $0 { return text }; return nil }.joined() ?? ""
         #expect(secondRunText.contains("acting on the screen is switched off"))
         #expect(scheduler.task(withIdentifier: elfTask.id)?.status == .done)
+        let secondRunToolNames = Set(provider.receivedRequests[1].tools.map(\.name))
+        #expect(!secondRunToolNames.contains("hand_to_screen_agent"))
     }
 }

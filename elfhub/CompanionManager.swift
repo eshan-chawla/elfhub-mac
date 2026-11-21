@@ -157,13 +157,9 @@ final class CompanionManager: ObservableObject {
             self?.languageModelProviderForBackgroundWork(of: workingElf)
         },
         outsideToolsForElf: { [weak self] workingElf in self?.outsideTools(for: workingElf) ?? [] },
-        screenAccessForWorker: { [weak self] workingElf, elfTask, languageModelProvider in
+        screenAccessForWorker: { [weak self] workingElf, elfTask, _ in
             guard let self else { return .unavailable(reason: "elfhub is closing.") }
-            return await self.screenAccessForBackgroundTask(
-                workingElf: workingElf,
-                elfTask: elfTask,
-                languageModelProvider: languageModelProvider
-            )
+            return await self.screenAccessForBackgroundTask(workingElf: workingElf, elfTask: elfTask)
         }
     )
 
@@ -200,14 +196,18 @@ final class CompanionManager: ObservableObject {
     /// The model an elf works with in the background: its own (when it has
     /// one set up) or the main one — whichever can use tools.
     private func languageModelProviderForBackgroundWork(of workingElf: Elf) -> LanguageModelProvider? {
+        guard let workerConfiguration = workerConfigurationForBackgroundWork(of: workingElf) else { return nil }
+        return try? providerConfigurationStore.makeProvider(for: workerConfiguration)
+    }
+
+    private func workerConfigurationForBackgroundWork(of workingElf: Elf) -> ProviderConfiguration? {
         let elfPreferredConfigurationIdentifier = workingElf.id == ElfManager.mainElfIdentifier
             ? nil
             : workingElf.home.readLocalSettings().languageModelConfigurationIdentifier
-        guard let workerConfiguration = ElfTaskScheduler.workerConfiguration(
+        return ElfTaskScheduler.workerConfiguration(
             elfPreferredConfiguration: providerConfigurationStore.configurationForNextTurn(preferredConfigurationIdentifier: elfPreferredConfigurationIdentifier),
             mainConfiguration: providerConfigurationStore.configurationForNextTurn()
-        ) else { return nil }
-        return try? providerConfigurationStore.makeProvider(for: workerConfiguration)
+        )
     }
 
     /// One turn of capture → model → guidance → consent → placement.
@@ -997,17 +997,17 @@ final class CompanionManager: ObservableObject {
 
     /// A turn starts: the elf answering it holds the screen, and the pill
     /// names it while it acts (nil: the main elf).
-    /// Sets up one run on the user's screen for a background task the user
-    /// said yes to: the same step-by-step session as a foreground turn, on
-    /// the display the pointer is on, with the elf holding the screen (the
-    /// pill names it). Only the user's own "yes" counts as their words, so
-    /// anything consequential still asks. Starting it stops whatever was on
-    /// screen before; a new turn, Esc, or the user touching the mouse or
-    /// keyboard stops it.
+    /// Sets up a background task's run on the user's screen after the user
+    /// said yes: its worker hands screen work to the screen agent, as a
+    /// foreground Elf does. Only the user's own "yes" counts as their
+    /// words, so anything consequential still asks. Nothing is captured or
+    /// taken here: the run begins on the worker's first hand-over (on the
+    /// display the pointer is on, the elf holding the screen and the pill
+    /// naming it), which stops whatever was on screen before; a new turn,
+    /// Esc, or the user touching the mouse or keyboard stops it.
     private func screenAccessForBackgroundTask(
         workingElf: Elf,
-        elfTask: ElfTask,
-        languageModelProvider: LanguageModelProvider
+        elfTask: ElfTask
     ) async -> ElfWorkerScreenAccessOutcome {
         guard screenActionCoordinator.isActionModeEnabled else {
             return .unavailable(reason: "acting on the screen is switched off (the user can turn it on in elfhub's menu bar panel).")
@@ -1015,74 +1015,105 @@ final class CompanionManager: ObservableObject {
         guard hasAccessibilityPermission else {
             return .unavailable(reason: "elfhub doesn't have Accessibility permission, which acting on the screen needs.")
         }
-        let capabilities = languageModelProvider.capabilities
-        guard capabilities.supportsVision, capabilities.supportsToolCalling else {
-            return .unavailable(reason: "the model you work with can't see the screen.")
+        guard let workerConfiguration = workerConfigurationForBackgroundWork(of: workingElf),
+              let screenAgentConfiguration = providerConfigurationStore.screenAgentConfiguration(elfTurnConfiguration: workerConfiguration) else {
+            return .unavailable(reason: "no model that can act on the screen is set up.")
         }
         guard isScreenFreeForBackgroundWork else {
-            return .unavailable(reason: "the user is busy with elfhub right now. ask for the screen again a bit later.")
+            return .unavailable(reason: Self.userIsBusyForBackgroundScreenWorkReason)
         }
-        let screenCapture: CompanionScreenCapture
-        do {
-            guard let cursorScreenCapture = try await CompanionScreenCaptureUtility.captureCursorScreenAsJPEG(
-                visionProfile: capabilities.visionProfile
-            ).first else {
-                return .unavailable(reason: "the screen couldn't be captured.")
+
+        let backgroundScreenRun = BackgroundTaskScreenRun()
+        // One approval for the whole task run, and the first step always
+        // shows the card.
+        let runApproval = ComputerUseRunApproval(asksBeforeFirstStep: true)
+        let providerConfigurationStore = providerConfigurationStore
+        let screenActionCoordinator = screenActionCoordinator
+        let screenWork = ScreenWorkForTurn(
+            totalStepsForRequest: ComputerUseRunLimits.current().maximumSteps,
+            // No words of the user's authorize anything consequential: the
+            // yes only lets the task use the screen, and the task's own
+            // wording (written by a model) must never count as the user's.
+            // Every send, delete or purchase asks.
+            userWords: "",
+            prepareScreenAgent: { [weak self] userWordsForConsent in
+                guard let self else { return .failure(ScreenWorkUnavailable(reasonForElf: "elfhub is closing.")) }
+                let screenAgentProvider: LanguageModelProvider
+                do {
+                    screenAgentProvider = try providerConfigurationStore.makeProvider(for: screenAgentConfiguration)
+                } catch {
+                    return .failure(ScreenWorkUnavailable(
+                        reasonForElf: "the screen agent's model couldn't be set up (\(error.localizedDescription))."
+                    ))
+                }
+                let isFirstHandover = backgroundScreenRun.computerUseRunIdentifier == nil
+                // Once the run has begun it is the one using the screen.
+                if isFirstHandover, !self.isScreenFreeForBackgroundWork {
+                    return .failure(ScreenWorkUnavailable(reasonForElf: Self.userIsBusyForBackgroundScreenWorkReason))
+                }
+                let firstCapture: CompanionScreenCapture
+                do {
+                    // The first hand-over captures the pointer's display;
+                    // later ones stay on it.
+                    firstCapture = try await CompanionScreenCaptureUtility.captureDisplayAsJPEG(
+                        displayID: backgroundScreenRun.displayID,
+                        visionProfile: screenAgentConfiguration.visionProfile
+                    )
+                } catch {
+                    return .failure(ScreenWorkUnavailable(
+                        reasonForElf: "the screen couldn't be captured (\(error.localizedDescription))."
+                    ))
+                }
+                if isFirstHandover {
+                    // The capture took a moment: the user may have started something.
+                    guard self.isScreenFreeForBackgroundWork else {
+                        return .failure(ScreenWorkUnavailable(reasonForElf: Self.userIsBusyForBackgroundScreenWorkReason))
+                    }
+                    backgroundScreenRun.turnToken = screenActionCoordinator.beginTurn()
+                    backgroundScreenRun.computerUseRunIdentifier = screenActionCoordinator.beginComputerUseRun(watchesForTakeoverFromStart: true)
+                    backgroundScreenRun.displayID = firstCapture.displayID
+                    self.handOverScreen(to: workingElf)
+                }
+                guard let turnToken = backgroundScreenRun.turnToken else {
+                    return .failure(ScreenWorkUnavailable(reasonForElf: Self.userIsBusyForBackgroundScreenWorkReason))
+                }
+                return .success(ScreenWorkForTurn.ScreenAgentSetup(
+                    languageModelProvider: screenAgentProvider,
+                    screen: ComputerUseLiveScreen(
+                        screenActionCoordinator: screenActionCoordinator,
+                        visionProfile: screenAgentConfiguration.visionProfile,
+                        displayID: firstCapture.displayID,
+                        userUtterance: userWordsForConsent,
+                        turnToken: turnToken,
+                        runApproval: runApproval
+                    ),
+                    firstCapture: firstCapture
+                ))
             }
-            screenCapture = cursorScreenCapture
-        } catch {
-            return .unavailable(reason: "the screen couldn't be captured (\(error.localizedDescription)).")
-        }
-
-        // The capture took a moment: the user may have started something.
-        guard isScreenFreeForBackgroundWork else {
-            return .unavailable(reason: "the user is busy with elfhub right now. ask for the screen again a bit later.")
-        }
-
-        let screenActionTurnToken = screenActionCoordinator.beginTurn()
-        let coordinateConvention = capabilities.visionProfile.coordinateConvention
-        let computerUseSession = ComputerUseSession(
-            screen: ComputerUseLiveScreen(
-                screenActionCoordinator: screenActionCoordinator,
-                visionProfile: capabilities.visionProfile,
-                displayID: screenCapture.displayID,
-                // No words of the user's authorize anything consequential:
-                // the yes only lets the task use the screen, and the task's
-                // own wording (written by a model) must never count as the
-                // user's. Every send, delete or purchase asks.
-                userUtterance: "",
-                turnToken: screenActionTurnToken,
-                runApproval: ComputerUseRunApproval(asksBeforeFirstStep: true)
-            ),
-            firstCapture: screenCapture,
-            coordinateConvention: coordinateConvention
         )
-        let computerUseRunIdentifier = screenActionCoordinator.beginComputerUseRun(watchesForTakeoverFromStart: true)
-        handOverScreen(to: workingElf)
-        let usesAnthropicComputerToolset = languageModelProvider.supportsAnthropicComputerToolset
         return .granted(ElfWorkerScreenAccess(
-            session: computerUseSession,
-            firstScreenshot: LanguageModelImage(
-                data: screenCapture.imageData,
-                label: screenCapture.label + coordinateConvention.screenshotLabelSuffix(
-                    sentImageWidthInPixels: screenCapture.screenshotWidthInPixels,
-                    sentImageHeightInPixels: screenCapture.screenshotHeightInPixels
-                )
-            ),
-            usesAnthropicComputerToolset: usesAnthropicComputerToolset,
-            extraToolDefinitions: (usesAnthropicComputerToolset ? [] : [GuidanceToolDefinitions.computerUseStepToolDefinition])
-                + [GuidanceToolDefinitions.openAppOrWebsiteToolDefinition],
-            systemPromptAddition: "coordinates:\n" + coordinateConvention.systemPromptCoordinateDescription
-                + "\n\n" + ScreenAgentPrompt.stepByStepRules(limits: .current()),
-            firstInterfaceDescription: await ComputerUseLiveScreen.interfaceDescription(on: screenCapture, convention: coordinateConvention),
+            screenWork: screenWork,
             finish: { [weak self] in
-                guard let self else { return }
-                self.screenActionCoordinator.finishComputerUseRun(computerUseRunIdentifier, didTryToAct: computerUseSession.didTryToAct)
+                // A run that never handed over took nothing, so there's
+                // nothing to give back.
+                guard let self, let computerUseRunIdentifier = backgroundScreenRun.computerUseRunIdentifier else { return }
+                self.screenActionCoordinator.finishComputerUseRun(computerUseRunIdentifier, didTryToAct: screenWork.didTryToAct)
                 if self.elfScreenHolder.returnToMainElf() {
                     self.companionEventBus.emit(.screenHolderChanged(elfName: nil))
                 }
             }
         ))
+    }
+
+    private static let userIsBusyForBackgroundScreenWorkReason = "the user is busy with elfhub right now. ask for the screen again a bit later."
+
+    /// A background task's run on the screen, begun on its first hand-over
+    /// and shared by the later ones.
+    @MainActor
+    private final class BackgroundTaskScreenRun {
+        var computerUseRunIdentifier: UUID?
+        var turnToken: ScreenActionTurnToken?
+        var displayID: CGDirectDisplayID?
     }
 
     /// Nothing else is using or about to use the screen: no voice turn, no

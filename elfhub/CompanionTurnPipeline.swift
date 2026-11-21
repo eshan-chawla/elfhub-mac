@@ -405,6 +405,10 @@ final class CompanionTurnPipeline {
         // once for the whole turn (the user's pick, else the Elf's own).
         // The hand-over is one of the Elf's tools, so it needs an Elf.
         var screenWork: ScreenWorkForTurn?
+        // The run on the screen begins with the first hand-over, not with
+        // the turn: a turn that only answers never watches for Esc or the
+        // user taking over as a run, and keeps the spoken-stop microphone off.
+        var computerUseRunIdentifier: UUID?
         if elfToolContextForTurn != nil,
            let screenAgentConfiguration = providerConfigurationStore.screenAgentConfiguration(elfTurnConfiguration: turnConfiguration),
            Self.handsScreenWorkToScreenAgent(
@@ -417,6 +421,11 @@ final class CompanionTurnPipeline {
                 userText: userText,
                 requestedDisplayID: capturedScreenCaptures.first?.displayID,
                 screenActionTurnToken: screenActionTurnToken,
+                onScreenAgentReady: { [screenActionCoordinator] in
+                    if computerUseRunIdentifier == nil {
+                        computerUseRunIdentifier = screenActionCoordinator.beginComputerUseRun()
+                    }
+                },
                 onScreenStepPerformed: onScreenStepPerformed
             )
         }
@@ -545,17 +554,18 @@ final class CompanionTurnPipeline {
             ? elfTurnSetup.maximumModelRounds
                 + (screenWork.map { ScreenWorkForTurn.maximumHandovers(totalStepsForRequest: $0.stepsLeftForRequest) } ?? 0)
             : 1
-        // While the Elf may hand over, Esc and the user taking over are
-        // watched for the whole turn, as for a run on the screen.
-        let computerUseRunIdentifier = screenWork == nil ? nil : screenActionCoordinator.beginComputerUseRun()
         defer {
             // Runs on a throw too: a turn whose screen agent already acted
             // is never replayed on the ChatGPT plan's fallback model.
-            if let screenWork, let computerUseRunIdentifier {
+            if let screenWork {
                 if screenWork.didTryToAct {
                     turnEffectLedger.didActOnScreen = true
                 }
-                screenActionCoordinator.finishComputerUseRun(computerUseRunIdentifier, didTryToAct: screenWork.didTryToAct)
+                // From the first hand-over on, Esc and the user taking over
+                // were watched as for a run on the screen.
+                if let computerUseRunIdentifier {
+                    screenActionCoordinator.finishComputerUseRun(computerUseRunIdentifier, didTryToAct: screenWork.didTryToAct)
+                }
             }
         }
         let agentLoopResult = try await ElfAgentLoop.run(
@@ -696,6 +706,8 @@ final class CompanionTurnPipeline {
         userText: String,
         requestedDisplayID: CGDirectDisplayID?,
         screenActionTurnToken: ScreenActionTurnToken,
+        /// Called each time a sub-task is about to start on the screen.
+        onScreenAgentReady: @escaping @MainActor () -> Void,
         onScreenStepPerformed: @escaping @MainActor (_ stepDescription: String) -> Void
     ) -> ScreenWorkForTurn {
         // One approval for the whole request, so "Ask first" asks once per
@@ -707,9 +719,13 @@ final class CompanionTurnPipeline {
             totalStepsForRequest: ComputerUseRunLimits.current().maximumSteps,
             userWords: userText,
             prepareScreenAgent: { userWordsForConsent in
-                guard let screenAgentProvider = try? providerConfigurationStore.makeProvider(for: screenAgentConfiguration) else {
+                let screenAgentProvider: LanguageModelProvider
+                do {
+                    screenAgentProvider = try providerConfigurationStore.makeProvider(for: screenAgentConfiguration)
+                } catch {
+                    // The real reason (a missing key, say), so the user can fix it.
                     return .failure(ScreenWorkUnavailable(
-                        reasonForElf: "acting on the screen needs a model that can see images and call tools. the user can pick one in Settings › Tools & capabilities."
+                        reasonForElf: "the screen agent's model couldn't be set up (\(error.localizedDescription))."
                     ))
                 }
                 // Each sub-task starts from a fresh screenshot at the screen
@@ -725,6 +741,7 @@ final class CompanionTurnPipeline {
                         reasonForElf: "the screen couldn't be captured (\(error.localizedDescription))."
                     ))
                 }
+                onScreenAgentReady()
                 return .success(ScreenWorkForTurn.ScreenAgentSetup(
                     languageModelProvider: screenAgentProvider,
                     screen: ComputerUseLiveScreen(
