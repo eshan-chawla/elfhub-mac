@@ -27,6 +27,11 @@ struct ElfTaskScreenTests {
         var unavailableReason: String?
         /// The screen agent's own model, apart from the worker's.
         var screenAgentProvider = ScriptedLanguageModelProvider(scriptedResponses: [])
+        /// The deadline the scheduler gave the screen work.
+        var screenWorkDeadlineReceived: Date?
+        /// Seconds from when the screen is granted to the screen work's
+        /// deadline, in place of the scheduler's (to reach it in a test).
+        var screenWorkDeadlineFromNowOverride: TimeInterval?
     }
 
     private func makeScheduler(
@@ -40,14 +45,16 @@ struct ElfTaskScreenTests {
         let scheduler = ElfTaskScheduler(
             elfManager: elfManager,
             languageModelProviderForWorker: { _ in provider },
-            screenAccessForWorker: { _, _, _, _ in
+            screenAccessForWorker: { _, _, _, screenWorkDeadline in
                 recorder.requestCount += 1
+                recorder.screenWorkDeadlineReceived = screenWorkDeadline
                 if let unavailableReason = recorder.unavailableReason {
                     return .unavailable(reason: unavailableReason)
                 }
                 let screenWork = ScreenWorkForTurn(
                     totalStepsForRequest: 15,
                     userWords: "",
+                    deadline: recorder.screenWorkDeadlineFromNowOverride.map { Date().addingTimeInterval($0) } ?? screenWorkDeadline,
                     prepareScreenAgent: { _ in
                         recorder.preparedCount += 1
                         return .success(ScreenWorkForTurn.ScreenAgentSetup(
@@ -174,6 +181,55 @@ struct ElfTaskScreenTests {
         #expect(toolResultTexts.count == 1)
         #expect(toolResultTexts.first?.hasPrefix("screen agent report") == true)
         #expect(!hasImage(requestAfterHandOver))
+    }
+
+    /// The screen work's deadline comes before the run's, so a worker whose
+    /// screen agent ran out of time still reads its report and finishes.
+    @Test func aWorkerWhoseScreenWorkHitsItsDeadlineStillReadsTheReportAndFinishes() async throws {
+        #expect(ElfTaskScheduler.workerTimeAfterScreenWorkInSeconds == ComputerUseRunLimits.maximumSingleWaitInSeconds + 3 * 60)
+        let runDeadline = Date(timeIntervalSince1970: 10_000)
+        #expect(ElfTaskScheduler.screenWorkDeadline(runDeadline: runDeadline) == runDeadline.addingTimeInterval(-ElfTaskScheduler.workerTimeAfterScreenWorkInSeconds))
+
+        let recorder = ScreenAccessRecorder()
+        // The screen work's deadline passes while its screen agent waits.
+        recorder.screenWorkDeadlineFromNowOverride = 2
+        recorder.screen.waitTakesRealTime = true
+        recorder.screenAgentProvider = ScriptedLanguageModelProvider(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([clickCall()]),
+            ScriptedLanguageModelProvider.toolCalls([
+                LanguageModelToolCall(toolCallIdentifier: "toolu_wait", toolName: "wait", argumentsJSON: #"{"duration":2.5}"#, toolsetName: "computer"),
+            ]),
+            reportBack(),
+        ])
+        let (scheduler, provider, cleanUp) = try makeScheduler(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([requestScreenCall()]),
+            ScriptedLanguageModelProvider.toolCalls([handOverCall()]),
+            ScriptedLanguageModelProvider.toolCalls([finishCall("Got partway; the export itself is left.")]),
+        ], recorder: recorder)
+        defer { cleanUp() }
+        let elfTask = try scheduler.enqueue(elfIdentifier: "juniper", instruction: "export my budget")
+        await scheduler.waitUntilIdle()
+        let answeredAt = Date()
+        try scheduler.answer(taskIdentifier: elfTask.id, answer: "yes")
+        await scheduler.waitUntilIdle()
+
+        let finishedTask = try #require(scheduler.task(withIdentifier: elfTask.id))
+        #expect(finishedTask.status == .done)
+        let requestAfterHandOver = try #require(provider.receivedRequests.count > 2 ? provider.receivedRequests[2] : nil)
+        let handOverResultText = requestAfterHandOver.messages.flatMap(\.content).compactMap { block -> String? in
+            if case let .toolResult(_, toolName, resultText) = block, toolName == "hand_to_screen_agent" { return resultText }
+            return nil
+        }.joined()
+        #expect(handOverResultText.contains(ScreenAgentRunner.requestTimeRanOutReason))
+        #expect(recorder.screenAgentProvider.receivedRequests.count <= 2, "the screen agent's report_back round never came")
+
+        // The scheduler's own deadline for the screen work leaves the run
+        // time for a wait under way and the worker's last rounds.
+        let screenWorkDeadline = try #require(recorder.screenWorkDeadlineReceived)
+        let expectedSecondsFromAnswer = ElfTaskScheduler.maximumDurationPerRunInSeconds
+            + ComputerUseRunLimits.current().maximumWholeRunDurationInSeconds
+            - ElfTaskScheduler.workerTimeAfterScreenWorkInSeconds
+        #expect(abs(screenWorkDeadline.timeIntervalSince(answeredAt) - expectedSecondsFromAnswer) < 30)
     }
 
     @Test func aNoLetsItCarryOnWithoutTheScreen() async throws {

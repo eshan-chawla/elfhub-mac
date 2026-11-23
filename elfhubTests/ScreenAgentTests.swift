@@ -156,7 +156,7 @@ struct ScreenAgentTests {
             screen: screen,
             firstCapture: FakeComputerUseScreen.capture(imageData: FakeComputerUseScreen.jpegData(withBoxAt: nil)),
             limits: limits,
-            stepsLeftForRequestBeforeThisSubtask: stepsLeftForRequestBeforeThisSubtask,
+            requestBudget: ComputerUseRequestBudget(totalSteps: stepsLeftForRequestBeforeThisSubtask, deadline: nil),
             toolContext: toolContext,
             onStepPerformed: { _ in }
         )
@@ -209,7 +209,7 @@ struct ScreenAgentTests {
             screen: FakeComputerUseScreen(),
             firstCapture: FakeComputerUseScreen.capture(imageData: FakeComputerUseScreen.jpegData(withBoxAt: nil)),
             limits: .forSubtask(maximumSteps: 15),
-            stepsLeftForRequestBeforeThisSubtask: 15,
+            requestBudget: ComputerUseRequestBudget(totalSteps: 15, deadline: nil),
             toolContext: toolContext,
             onStepPerformed: { stepsHeardLive.append($0) }
         )

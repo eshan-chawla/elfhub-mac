@@ -116,7 +116,6 @@ final class ScreenWorkForTurn {
         }
 
         handoverCount += 1
-        let stepsLeftForRequestBeforeThisSubtask = stepsLeftForRequest
         let runResult: ScreenAgentRunResult
         do {
             runResult = try await ScreenAgentRunner.runSubtask(
@@ -125,8 +124,7 @@ final class ScreenWorkForTurn {
                 languageModelProvider: screenAgentSetup.languageModelProvider,
                 screen: screenAgentSetup.screen,
                 firstCapture: screenAgentSetup.firstCapture,
-                limits: .forSubtask(maximumSteps: min(Self.maximumStepsPerSubtask, stepsLeftForRequestBeforeThisSubtask)),
-                stepsLeftForRequestBeforeThisSubtask: stepsLeftForRequestBeforeThisSubtask,
+                limits: .forSubtask(maximumSteps: min(Self.maximumStepsPerSubtask, stepsLeftForRequest)),
                 requestBudget: requestBudget,
                 toolContext: toolContext,
                 onStepPerformed: onStepPerformed

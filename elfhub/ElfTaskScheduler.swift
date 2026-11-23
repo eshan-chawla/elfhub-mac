@@ -45,6 +45,15 @@ final class ElfTaskScheduler: ObservableObject {
     static let maximumWorkerRounds = 25
     static let maximumOutputTokensPerTask = 80_000
     static let maximumDurationPerRunInSeconds: TimeInterval = 15 * 60
+    /// What a run keeps after its screen work's deadline: time for a wait
+    /// already under way to end, and for the worker to read the screen
+    /// agent's report and finish — the run's own deadline would otherwise
+    /// stop the worker before it reads a report that ended for time.
+    static let workerTimeAfterScreenWorkInSeconds: TimeInterval = ComputerUseRunLimits.maximumSingleWaitInSeconds + 3 * 60
+
+    static func screenWorkDeadline(runDeadline: Date) -> Date {
+        runDeadline.addingTimeInterval(-workerTimeAfterScreenWorkInSeconds)
+    }
 
     /// Every elf's tasks, oldest first.
     @Published private(set) var tasks: [ElfTask] = []
@@ -67,7 +76,7 @@ final class ElfTaskScheduler: ObservableObject {
     /// Tasks of a deleted elf: stopped, never saved or reported again.
     private var forgottenTaskIdentifiers: Set<UUID> = []
     /// Sets up a run on the user's screen for a task the user let use it;
-    /// the date is the run's deadline, which its screen work shares.
+    /// the date is its screen work's deadline (`screenWorkDeadline`).
     private let screenAccessForWorker: (Elf, ElfTask, LanguageModelProvider, Date) async -> ElfWorkerScreenAccessOutcome
 
     /// What a task asks after the user stopped it on the screen.
@@ -391,7 +400,8 @@ final class ElfTaskScheduler: ObservableObject {
             ElfPromptContext.reading(home: workingElfHome, role: .backgroundWorker(taskInstruction: taskInstruction))
         }.value
         // A run with the screen gets time for every step and wait chosen in
-        // Settings › Tools & capabilities; its screen work ends with the run.
+        // Settings › Tools & capabilities; its screen work ends a little
+        // before the run, so the worker can still read the last report.
         let runStartedAt = Date()
         let runDeadlineWithoutScreen = runStartedAt.addingTimeInterval(Self.maximumDurationPerRunInSeconds)
         let runDeadlineWithScreen = runDeadlineWithoutScreen.addingTimeInterval(ComputerUseRunLimits.current().maximumWholeRunDurationInSeconds)
@@ -402,7 +412,7 @@ final class ElfTaskScheduler: ObservableObject {
             runningTask.screenGrantedAt = nil
             store(runningTask)
             if Self.isScreenGrantStillValid(grantedAt: screenGrantedAt, now: Date()) {
-                switch await screenAccessForWorker(workingElf, runningTask, languageModelProvider, runDeadlineWithScreen) {
+                switch await screenAccessForWorker(workingElf, runningTask, languageModelProvider, Self.screenWorkDeadline(runDeadline: runDeadlineWithScreen)) {
                 case let .granted(grantedScreenAccess):
                     screenAccess = grantedScreenAccess
                 case let .unavailable(reason):

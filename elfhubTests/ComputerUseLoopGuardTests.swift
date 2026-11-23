@@ -139,7 +139,7 @@ struct ComputerUseLoopGuardTests {
         var secondSubtaskGuard = ComputerUseLoopGuard(limits: .forSubtask(maximumSteps: 5), requestBudget: requestBudget)
         #expect(requestBudget.stepsLeft == 29)
         #expect(requestBudget.refusalForWait(seconds: 60) == nil)
-        #expect(requestBudget.refusalForWait(seconds: 61)?.contains("1 minutes of waiting left") == true)
+        #expect(requestBudget.refusalForWait(seconds: 61)?.contains("1 minute of waiting left") == true)
         requestBudget.recordWait(seconds: 10)
         guard case .stopAndSummarize = secondSubtaskGuard.recordStep(actions: [], anyStepFailed: false, screenChanged: nil, onlyWaited: true) else {
             Issue.record("expected the request's 30th wait-only round to end the second sub-task")
@@ -168,7 +168,12 @@ struct ComputerUseLoopGuardTests {
         #expect(requestBudget.refusalForWait(seconds: 0) != nil)
         requestBudget.recordWait(seconds: ComputerUseRunLimits.maximumTotalWaitInSeconds - 60)
         #expect(requestBudget.refusalForWait(seconds: 60) == nil)
-        #expect(requestBudget.refusalForWait(seconds: 61)?.contains("1 minutes of waiting left") == true)
+        #expect(requestBudget.refusalForWait(seconds: 61)?.contains("this request has 1 minute of waiting left") == true)
+        // Under a minute left is said in seconds, never "0 minutes".
+        requestBudget.recordWait(seconds: 15)
+        let nearlyUsedUpRefusal = requestBudget.refusalForWait(seconds: 50)
+        #expect(nearlyUsedUpRefusal?.contains("45 seconds of waiting left") == true)
+        #expect(nearlyUsedUpRefusal?.contains("0 minutes") == false)
     }
 
     @Test func stopsAfterThreeFailedStepsInARow() {

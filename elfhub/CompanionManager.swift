@@ -157,9 +157,9 @@ final class CompanionManager: ObservableObject {
             self?.languageModelProviderForBackgroundWork(of: workingElf)
         },
         outsideToolsForElf: { [weak self] workingElf in self?.outsideTools(for: workingElf) ?? [] },
-        screenAccessForWorker: { [weak self] workingElf, elfTask, _, runDeadline in
+        screenAccessForWorker: { [weak self] workingElf, elfTask, _, screenWorkDeadline in
             guard let self else { return .unavailable(reason: "elfhub is closing.") }
-            return await self.screenAccessForBackgroundTask(workingElf: workingElf, elfTask: elfTask, runDeadline: runDeadline)
+            return await self.screenAccessForBackgroundTask(workingElf: workingElf, elfTask: elfTask, screenWorkDeadline: screenWorkDeadline)
         }
     )
 
@@ -1008,8 +1008,9 @@ final class CompanionManager: ObservableObject {
     private func screenAccessForBackgroundTask(
         workingElf: Elf,
         elfTask: ElfTask,
-        /// The worker run's deadline: its screen work can't outlast it.
-        runDeadline: Date
+        /// Set by the scheduler before the worker run's own deadline, so
+        /// the worker can still read the last report.
+        screenWorkDeadline: Date
     ) async -> ElfWorkerScreenAccessOutcome {
         guard screenActionCoordinator.isActionModeEnabled else {
             return .unavailable(reason: "acting on the screen is switched off (the user can turn it on in elfhub's menu bar panel).")
@@ -1038,7 +1039,7 @@ final class CompanionManager: ObservableObject {
             // wording (written by a model) must never count as the user's.
             // Every send, delete or purchase asks.
             userWords: "",
-            deadline: runDeadline,
+            deadline: screenWorkDeadline,
             prepareScreenAgent: { [weak self] userWordsForConsent in
                 guard let self else { return .failure(ScreenWorkUnavailable(reasonForElf: "elfhub is closing.")) }
                 let screenAgentProvider: LanguageModelProvider

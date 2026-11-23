@@ -502,18 +502,42 @@ struct ComputerUseSessionTests {
     }
 
     @Test func theScreenAgentsPromptGivesTheStepLimitAndSaysToWaitInsteadOfPolling() {
-        let requestBudget = ComputerUseRequestBudget(totalSteps: 100, deadline: nil)
-        requestBudget.recordWait(seconds: 600)
-        requestBudget.recordActiveTime(seconds: 60)
-        let prompt = ScreenAgentPrompt.systemPrompt(coordinateConvention: .imagePixels, limits: ComputerUseRunLimits(maximumSteps: 100), requestBudget: requestBudget)
-        #expect(prompt.contains("you have up to 100 steps"))
+        let prompt = ScreenAgentPrompt.systemPrompt(coordinateConvention: .imagePixels)
         #expect(prompt.contains("use wait with about how long it should take"))
         #expect(prompt.contains("instead of taking screenshot after screenshot"))
         #expect(prompt.contains("waiting doesn't use up your steps"))
-        // What's left of the request, not a fixed half hour per sub-task.
-        #expect(prompt.contains("this request can still wait 20 minutes in all"))
-        #expect(prompt.contains("19 minutes of work on the screen left"))
         #expect(!prompt.contains("a run can wait 30 minutes"))
+
+        // What's left of the request goes in the sub-task's first message,
+        // so every sub-task gets the same system prompt.
+        let requestBudget = ComputerUseRequestBudget(totalSteps: 100, deadline: nil)
+        requestBudget.recordWait(seconds: 600)
+        requestBudget.recordActiveTime(seconds: 60)
+        let firstUserText = ScreenAgentPrompt.firstUserText(
+            subtask: ScreenAgentSubtask(task: "export the sheet"),
+            userWords: nil,
+            interfaceDescription: nil,
+            limits: ComputerUseRunLimits(maximumSteps: 100),
+            requestBudget: requestBudget
+        )
+        #expect(firstUserText.contains("you have up to 100 steps"))
+        #expect(firstUserText.contains("about 19 minutes of work on the screen left"))
+        #expect(firstUserText.contains("can still wait 20 minutes in all"))
+
+        // Under a minute is said in seconds, never "0 minutes".
+        let nearlyUsedUpBudget = ComputerUseRequestBudget(totalSteps: 15, deadline: nil)
+        nearlyUsedUpBudget.recordWait(seconds: ComputerUseRunLimits.maximumTotalWaitInSeconds - 45)
+        nearlyUsedUpBudget.recordActiveTime(seconds: nearlyUsedUpBudget.activeSecondsAllowed - 20)
+        let nearlyUsedUpText = ScreenAgentPrompt.firstUserText(
+            subtask: ScreenAgentSubtask(task: "export the sheet"),
+            userWords: nil,
+            interfaceDescription: nil,
+            limits: .forSubtask(maximumSteps: 2),
+            requestBudget: nearlyUsedUpBudget
+        )
+        #expect(nearlyUsedUpText.contains("about 20 seconds of work on the screen left"))
+        #expect(nearlyUsedUpText.contains("can still wait 45 seconds in all"))
+        #expect(!nearlyUsedUpText.contains("0 minutes"))
     }
 
     // MARK: - In the agent loop
@@ -777,24 +801,37 @@ struct ComputerUseSessionTests {
         let screen = FakeComputerUseScreen()
         let session = makeSession(screen: screen)
         _ = await session.runStep([toolsetCall("a", "left_click", #"{"coordinate":[100,200]}"#)])
-        try await Task.sleep(nanoseconds: 1_000_000_000)
+        try await Task.sleep(nanoseconds: 2_000_000_000)
         _ = await session.runStep([toolsetCall("b", "left_click", #"{"coordinate":[300,200]}"#)])
         #expect(session.requestBudget.stepsUsed == 2)
         #expect(session.requestBudget.activeSecondsUsed > 0, "acting and looking count")
-        #expect(session.requestBudget.activeSecondsUsed < 0.5, "the second between rounds doesn't")
+        #expect(session.requestBudget.activeSecondsUsed < 1, "the two seconds between rounds don't")
+    }
+
+    /// A round that only waits uses no active time: not the wait, and not
+    /// the look at the screen after it.
+    @Test func aRoundThatOnlyWaitsUsesNoActiveTime() async {
+        let session = makeSession(screen: FakeComputerUseScreen())
+        let waitResult = await session.runStep([toolsetCall("w", "wait", #"{"duration":30}"#)])
+        #expect(computerResults(waitResult).last?.image != nil, "it still gets a fresh screenshot")
+        #expect(session.requestBudget.waitedSeconds == 30)
+        #expect(session.requestBudget.waitOnlyRoundsUsed == 1)
+        #expect(session.requestBudget.activeSecondsUsed == 0)
+        _ = await session.runStep([toolsetCall("a", "left_click", #"{"coordinate":[100,200]}"#)])
+        #expect(session.requestBudget.activeSecondsUsed > 0, "a round that acts does count")
     }
 
     @Test func approvalWaitIsNotActiveTime() async {
         for stepOutcome in [ComputerUseActionOutcome.performed, .notPerformed(reason: "the screen changed while waiting for the user's okay")] {
             let screen = FakeComputerUseScreen()
             screen.approvalWaitTakesRealTime = true
-            screen.scriptedApprovalWaitSeconds = [1]
+            screen.scriptedApprovalWaitSeconds = [2]
             screen.scriptedOutcomes = [stepOutcome]
             let session = makeSession(screen: screen)
             _ = await session.runStep([toolsetCall("a", "left_click", #"{"coordinate":[100,200]}"#)])
-            #expect(session.requestBudget.approvalWaitSeconds >= 1)
+            #expect(session.requestBudget.approvalWaitSeconds >= 2)
             #expect(session.requestBudget.approvalsAsked == 1)
-            #expect(session.requestBudget.activeSecondsUsed < 0.5, "the card's second isn't the run's own time (\(stepOutcome))")
+            #expect(session.requestBudget.activeSecondsUsed < 1, "the card's two seconds aren't the run's own time (\(stepOutcome))")
         }
     }
 

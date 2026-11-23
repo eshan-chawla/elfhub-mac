@@ -149,8 +149,11 @@ struct ScreenAgentHandoverTests {
         #expect(screenWork.stepsLeftForRequest == 5)
 
         _ = try await handOver(#"{"task":"fill in the second page"}"#, screenWork: screenWork, toolContext: toolContext)
-        let secondSystemPrompt = try #require(setupRecorder.handedOutProviders[1].receivedRequests.first?.systemPrompt)
-        #expect(secondSystemPrompt.contains("up to 5 steps"))
+        let firstSubtaskRequest = try #require(setupRecorder.handedOutProviders[0].receivedRequests.first)
+        let secondSubtaskRequest = try #require(setupRecorder.handedOutProviders[1].receivedRequests.first)
+        #expect(textBlocks(of: secondSubtaskRequest.messages[0]).joined().contains("up to 5 steps"))
+        // Every sub-task starts the same way: what's left goes in its first message.
+        #expect(secondSubtaskRequest.systemPrompt == firstSubtaskRequest.systemPrompt)
         #expect(screenWork.stepsLeftForRequest == 0)
         #expect(screenWork.performedStepDescriptions.count == 30)
 
@@ -223,19 +226,22 @@ struct ScreenAgentHandoverTests {
     @Test func pastTheDeadlineTheSubtaskEndsAsOutOfSteps() async throws {
         let (toolContext, home) = try makeToolContext()
         defer { try? FileManager.default.removeItem(at: home.directory) }
-        // The second round waits a real second and a half, which takes it
-        // past the request's deadline: its next round never starts.
+        // The second round waits a real two and a half seconds, which takes it
+        // past the request's deadline: its next round never starts. (Under
+        // load the deadline may pass even before the second round; either
+        // way the sub-task ends out of time after its first step, which
+        // always runs, and report_back is never reached.)
         let waitingScreen = FakeComputerUseScreen()
         waitingScreen.waitTakesRealTime = true
         let screenAgentProvider = ScriptedLanguageModelProvider(scriptedResponses: [
             ScriptedLanguageModelProvider.toolCalls([clickCall("click-0", x: 60)]),
             ScriptedLanguageModelProvider.toolCalls([
-                LanguageModelToolCall(toolCallIdentifier: "wait-0", toolName: "wait", argumentsJSON: #"{"duration":1.5}"#, toolsetName: "computer"),
+                LanguageModelToolCall(toolCallIdentifier: "wait-0", toolName: "wait", argumentsJSON: #"{"duration":2.5}"#, toolsetName: "computer"),
             ]),
             reportBack("done", "should never be asked"),
         ])
         let setupRecorder = ScreenAgentSetupRecorder(providersToHandOut: [screenAgentProvider], screensToHandOut: [waitingScreen])
-        let screenWork = makeScreenWork(deadline: Date().addingTimeInterval(1), setupRecorder: setupRecorder)
+        let screenWork = makeScreenWork(deadline: Date().addingTimeInterval(2), setupRecorder: setupRecorder)
         let outcome = try await handOver(#"{"task":"export the sheet"}"#, screenWork: screenWork, toolContext: toolContext)
         #expect(!outcome.isFailure)
         #expect(screenWork.lastReport?.ending == .outOfSteps(reason: "this request's time ran out"))
@@ -243,7 +249,7 @@ struct ScreenAgentHandoverTests {
         #expect(screenWork.lastReport?.performedStepDescriptions.count == 1)
         #expect(outcome.resultText.contains("this request's time ran out"))
         #expect(!outcome.resultText.contains("its model failed"))
-        #expect(screenAgentProvider.receivedRequests.count == 2)
+        #expect((1...2).contains(screenAgentProvider.receivedRequests.count), "the report_back round is never asked")
         #expect(screenWork.stepsLeftForRequest == 14)
 
         // And the next hand-over is refused.

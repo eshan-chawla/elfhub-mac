@@ -392,10 +392,13 @@ final class ComputerUseSession: ComputerUseStepExecutor {
             }
         }
         let timeSpentLooking = Date().timeIntervalSince(lookingStartedAt)
-        requestBudget.recordActiveTime(seconds: timeSpentLooking)
+        let onlyWaited = round.waited && !round.didSomethingOtherThanWait && !round.aStepFailed
+        // A round that only waited uses no active time, its look included.
+        if !onlyWaited {
+            requestBudget.recordActiveTime(seconds: timeSpentLooking)
+        }
 
         if round.ending == nil {
-            let onlyWaited = round.waited && !round.didSomethingOtherThanWait && !round.aStepFailed
             switch loopGuard.recordStep(
                 actions: round.performedActions,
                 anyStepFailed: round.aStepFailed,

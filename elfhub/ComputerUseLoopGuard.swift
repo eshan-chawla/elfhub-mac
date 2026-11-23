@@ -157,13 +157,14 @@ final class ComputerUseRequestBudget {
         "it ran out of time (this request's \(Self.durationDescription(seconds: activeSecondsAllowed)) of work on the screen)"
     }
 
-    /// "24 seconds", "1 minute", "3 minutes".
+    /// "24 seconds", "1 minute", "3 minutes" — never "0 minutes". Whole
+    /// minutes round down, so time said to be left is never more than there is.
     nonisolated static func durationDescription(seconds: TimeInterval) -> String {
         let wholeSeconds = Int(max(0, seconds).rounded())
         if wholeSeconds < 60 {
             return wholeSeconds == 1 ? "1 second" : "\(wholeSeconds) seconds"
         }
-        let minutes = Int((Double(wholeSeconds) / 60).rounded())
+        let minutes = wholeSeconds / 60
         return minutes == 1 ? "1 minute" : "\(minutes) minutes"
     }
 
@@ -174,8 +175,7 @@ final class ComputerUseRequestBudget {
             return "wait between 1 second and \(Int(ComputerUseRunLimits.maximumSingleWaitInSeconds / 60)) minutes at a time."
         }
         guard seconds <= waitingSecondsLeft else {
-            let minutesLeft = Int(waitingSecondsLeft / 60)
-            return "this request has \(minutesLeft) minutes of waiting left. wait less, or stop and tell the user what you're waiting for."
+            return "this request has \(Self.durationDescription(seconds: waitingSecondsLeft)) of waiting left. wait less, or stop and tell the user what you're waiting for."
         }
         return nil
     }
