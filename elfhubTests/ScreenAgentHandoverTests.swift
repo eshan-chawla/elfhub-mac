@@ -380,4 +380,55 @@ struct ScreenAgentHandoverTests {
         #expect(tool.group == .screen)
         #expect(tool.resultFeedsBackToModel)
     }
+
+    @Test func everyReportIsKept() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let setupRecorder = ScreenAgentSetupRecorder(providersToHandOut: [
+            ScriptedLanguageModelProvider(scriptedResponses: clickRounds(1) + [reportBack("partly_done", "Settings is open")]),
+            ScriptedLanguageModelProvider(scriptedResponses: clickRounds(1) + [reportBack("done", "dark mode is on")]),
+        ])
+        let screenWork = makeScreenWork(setupRecorder: setupRecorder)
+        #expect(screenWork.reports.isEmpty)
+        _ = try await handOver(#"{"task":"open Settings"}"#, screenWork: screenWork, toolContext: toolContext)
+        _ = try await handOver(#"{"task":"turn on dark mode"}"#, screenWork: screenWork, toolContext: toolContext)
+        #expect(screenWork.reports.map(\.status) == [.partlyDone, .done])
+        #expect(screenWork.reports.map(\.update) == ["Settings is open", "dark mode is on"])
+        #expect(screenWork.reports.last == screenWork.lastReport)
+    }
+
+    @Test func aRecipeNeedsEverySubtaskDone() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let partlyThenDoneRecorder = ScreenAgentSetupRecorder(providersToHandOut: [
+            ScriptedLanguageModelProvider(scriptedResponses: clickRounds(1) + [reportBack("partly_done", "Settings is open")]),
+            ScriptedLanguageModelProvider(scriptedResponses: clickRounds(1) + [reportBack("done", "dark mode is on")]),
+        ])
+        let partlyThenDoneWork = makeScreenWork(setupRecorder: partlyThenDoneRecorder)
+        // Nothing handed over: nothing worked.
+        #expect(!partlyThenDoneWork.everySubtaskWasDoneAndReported)
+        _ = try await handOver(#"{"task":"open Settings"}"#, screenWork: partlyThenDoneWork, toolContext: toolContext)
+        _ = try await handOver(#"{"task":"turn on dark mode"}"#, screenWork: partlyThenDoneWork, toolContext: toolContext)
+        // The last one finished, but the first didn't.
+        #expect(partlyThenDoneWork.lastReport?.status == .done)
+        #expect(!partlyThenDoneWork.everySubtaskWasDoneAndReported)
+
+        let bothDoneRecorder = ScreenAgentSetupRecorder(providersToHandOut: [
+            ScriptedLanguageModelProvider(scriptedResponses: clickRounds(1) + [reportBack("done", "Settings is open")]),
+            ScriptedLanguageModelProvider(scriptedResponses: clickRounds(1) + [reportBack("done", "dark mode is on")]),
+        ])
+        let bothDoneWork = makeScreenWork(setupRecorder: bothDoneRecorder)
+        _ = try await handOver(#"{"task":"open Settings"}"#, screenWork: bothDoneWork, toolContext: toolContext)
+        _ = try await handOver(#"{"task":"turn on dark mode"}"#, screenWork: bothDoneWork, toolContext: toolContext)
+        #expect(bothDoneWork.everySubtaskWasDoneAndReported)
+
+        // Done, but out of steps rather than reported: not a recipe.
+        let outOfStepsRecorder = ScreenAgentSetupRecorder(providersToHandOut: [
+            ScriptedLanguageModelProvider(scriptedResponses: clickRounds(2) + [reportBack("done", "dark mode is on")]),
+        ])
+        let outOfStepsWork = makeScreenWork(totalStepsForRequest: 2, setupRecorder: outOfStepsRecorder)
+        _ = try await handOver(#"{"task":"turn on dark mode"}"#, screenWork: outOfStepsWork, toolContext: toolContext)
+        #expect(outOfStepsWork.lastReport?.status == .done)
+        #expect(!outOfStepsWork.everySubtaskWasDoneAndReported)
+    }
 }

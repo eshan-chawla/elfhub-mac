@@ -193,6 +193,7 @@ enum ScreenAgentPrompt {
             stepByStepRules,
             "do the sub-task and nothing beyond it. if it needs a password, a login or a payment, or it isn't clear what's wanted, stop and report back.",
             "report_back: status done, partly_done or could_not; update = what you did and how things stand now, in a sentence or two; findings = facts you read on the screen that the Elf will need (names, numbers, what's on the page), only what's relevant.",
+            reportBackAloneRule,
             ElfPromptContext.screenContentSafetyRule,
         ].joined(separator: "\n\n")
     }
@@ -244,6 +245,14 @@ enum ScreenAgentPrompt {
 
     /// Sent when the agent replies with words only: nobody reads them, so
     /// it's reminded that only a report gets back to the Elf.
+    /// Added to the newest message of the agent's last allowed round: no
+    /// round follows to read another step's result, so it reports instead.
+    static let reportNowInstruction = "you've used all your rounds for this sub-task. take no more steps: call report_back now with what you did, what's left, and what you found."
+
+    /// Steps in the same reply as report_back may never run (the sub-task
+    /// ends with the report), so it goes out on its own.
+    static let reportBackAloneRule = "call report_back on its own, in a reply with no steps, after you've seen your last step's result: a step in the same reply as report_back may not be carried out."
+
     static let reportReminder = "nobody reads what you write here; only report_back reaches the Elf. take the next step, or call report_back now if the sub-task is done or you can't go on."
 }
 
@@ -344,6 +353,8 @@ enum ScreenAgentRunner {
                 budget: requestDeadlineBudget,
                 textOnlyRoundNudge: ScreenAgentPrompt.reportReminder,
                 computerUseExecutor: computerUseSession,
+                lastRoundInstruction: ScreenAgentPrompt.reportNowInstruction,
+                runEndingToolNames: [Self.reportBackToolName],
                 // Nobody hears the screen agent: only its report goes back.
                 onReplyTextDelta: { _ in },
                 onModelRoundEnded: {}

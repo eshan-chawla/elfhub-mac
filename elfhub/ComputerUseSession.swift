@@ -50,7 +50,9 @@ protocol ComputerUseStepExecutor: AnyObject {
     /// The same, a call at a time as the reply arrives.
     func beginRound()
     func runCallInCurrentRound(_ toolCall: LanguageModelToolCall) async
-    func finishRound() async -> ComputerUseStepResult
+    /// `looksAtTheScreen` false skips the fresh screenshot after acting, for
+    /// a round no model round follows (the run ended with a report).
+    func finishRound(looksAtTheScreen: Bool) async -> ComputerUseStepResult
 }
 
 /// The screen a run works on: capturing it and acting on it.
@@ -359,7 +361,7 @@ final class ComputerUseSession: ComputerUseStepExecutor {
 
     /// Ends the current round: one fresh look at the screen after acting
     /// (on the last result), the guard's verdict, and every call's result.
-    func finishRound() async -> ComputerUseStepResult {
+    func finishRound(looksAtTheScreen: Bool = true) async -> ComputerUseStepResult {
         guard var round = roundInProgress else {
             return ComputerUseStepResult(resultBlocks: [], ending: nil)
         }
@@ -373,7 +375,7 @@ final class ComputerUseSession: ComputerUseStepExecutor {
 
         var screenChanged: Bool?
         let lookingStartedAt = Date()
-        if round.needsFreshScreenshot, round.ending == nil, !round.results.isEmpty {
+        if looksAtTheScreen, round.needsFreshScreenshot, round.ending == nil, !round.results.isEmpty {
             do {
                 latestCapture = try await screen.captureScreenAfterSettling(previousCapture: latestCapture)
                 if let fingerprintBeforeRound = round.fingerprintBeforeRound,

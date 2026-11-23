@@ -19,9 +19,10 @@ final class ScriptedLanguageModelProvider: LanguageModelProvider {
     var beforeEachResponse: (() -> Void)?
     /// How long each answer takes (to test time limits).
     var responseDelayInSeconds: Double = 0
-    /// Like Claude with its computer toolset: announce each screen call as
-    /// soon as it's complete, then keep "streaming" this long before the
-    /// reply ends (so work started on the announced calls can be seen).
+    /// Like Claude: announce each tool call, in order, as soon as it's
+    /// complete (the loop starts only the screen calls), then keep
+    /// "streaming" this long before the reply ends (so work started on the
+    /// announced calls can be seen).
     var announcesComputerCallsWhileStreaming = false
     var streamingTimeAfterAnnouncedCallsInSeconds: Double = 0
     /// How many screen steps had been done when each reply ended.
@@ -63,7 +64,7 @@ final class ScriptedLanguageModelProvider: LanguageModelProvider {
             onStreamEvent(.textDelta(scriptedResponse.text))
         }
         if announcesComputerCallsWhileStreaming {
-            for toolCall in scriptedResponse.toolCalls where toolCall.toolsetName == "computer" {
+            for toolCall in scriptedResponse.toolCalls {
                 onStreamEvent(.toolCallCompleted(toolCall))
             }
             if streamingTimeAfterAnnouncedCallsInSeconds > 0 {

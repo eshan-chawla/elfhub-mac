@@ -64,6 +64,16 @@ final class ScreenWorkForTurn {
     private(set) var stepLeftWaitingForApproval: String?
     private(set) var didTryToAct = false
     private(set) var lastReport: ScreenAgentReport?
+    /// Every sub-task's report, in order.
+    private(set) var reports: [ScreenAgentReport] = []
+
+    /// Whether the request's screen work worked (what a recipe needs): every
+    /// sub-task finished, said done and reported — not only the last one.
+    var everySubtaskWasDoneAndReported: Bool {
+        !reports.isEmpty && reports.allSatisfy { report in
+            report.status == .done && report.ending == .reported
+        }
+    }
 
     private let maximumHandoversForRequest: Int
     private let prepareScreenAgent: @MainActor (_ userWordsForConsent: String) async -> Result<ScreenAgentSetup, ScreenWorkUnavailable>
@@ -149,6 +159,7 @@ final class ScreenWorkForTurn {
             isClosedForThisTurn = true
         }
         lastReport = report
+        reports.append(report)
         toolContext.influencedBy.insert(.screen)
         // The user's step leaves the Elf one more round to tell them what's
         // theirs to do; only the user stopping it ends the Elf's turn.

@@ -796,8 +796,8 @@ final class CompanionTurnPipeline {
 
     /// Saves the request's screen steps as a recipe (ScreenRecipeNotes) when
     /// they worked, through the change log so it's listed under the reply
-    /// with Undo. Whether it worked is the screen agent's last report — it
-    /// finished and said done — not how the Elf's reply sounds.
+    /// with Undo. Whether it worked is the screen agent's reports — every
+    /// sub-task finished and said done — not how the Elf's reply sounds.
     private static func rememberScreenRecipeIfItWorked(
         screenWork: ScreenWorkForTurn,
         elf: Elf,
@@ -805,9 +805,7 @@ final class CompanionTurnPipeline {
         conversationIdentifier: UUID?,
         turnEffectLedger: ElfTurnEffectLedger
     ) {
-        guard let lastReport = screenWork.lastReport,
-              lastReport.status == .done,
-              lastReport.ending == .reported,
+        guard screenWork.everySubtaskWasDoneAndReported,
               elf.configuration.behaviour.takesNotes,
               screenWork.performedStepDescriptions.count >= ScreenRecipeNotes.minimumStepCount,
               let recipeApplicationBundleIdentifier = ScreenRecipeNotes.applicationBundleIdentifierForRecipe(

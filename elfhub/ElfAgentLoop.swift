@@ -111,6 +111,12 @@ enum ElfAgentLoop {
         textOnlyRoundNudge: String? = nil,
         maximumTextOnlyRoundNudges: Int = 2,
         computerUseExecutor: ComputerUseStepExecutor? = nil,
+        /// Added to the newest message of the last allowed round (the
+        /// screen agent is told to report instead of to answer).
+        lastRoundInstruction: String = answerNowInstruction,
+        /// Tools whose call ends the run (the screen agent's report_back):
+        /// screen steps announced after one in the stream never start.
+        runEndingToolNames: Set<String> = [],
         onReplyTextDelta: @escaping @MainActor @Sendable (String) -> Void,
         onModelRoundEnded: @MainActor () -> Void
     ) async throws -> ElfAgentLoopResult {
@@ -145,7 +151,7 @@ enum ElfAgentLoop {
             // run on the screen that its guard ended needs nothing added —
             // the last step's result already says to stop and report.
             var roundMessages = messages
-            let finalRoundInstruction = isLastAllowedRound && !isComputerUseSummaryRound ? answerNowInstruction : nil
+            let finalRoundInstruction = isLastAllowedRound && !isComputerUseSummaryRound ? lastRoundInstruction : nil
             if let finalRoundInstruction, let lastMessage = roundMessages.last {
                 if lastMessage.role == .user {
                     roundMessages[roundMessages.count - 1] = LanguageModelMessage(
@@ -186,6 +192,13 @@ enum ElfAgentLoop {
                         case let .textDelta(textDelta):
                             onReplyTextDelta(textDelta)
                         case let .toolCallCompleted(completedToolCall):
+                            // The run ends with this call (report_back): a
+                            // step after it would act once the report is
+                            // written, unseen by anyone.
+                            if runEndingToolNames.contains(completedToolCall.toolName) {
+                                streamedRound.closeToNewSteps()
+                                return
+                            }
                             guard mayStartStepsWhileStreaming,
                                   let computerUseExecutor,
                                   ComputerUseToolCallTranslator.isComputerUseCall(completedToolCall) else { return }
@@ -307,6 +320,23 @@ enum ElfAgentLoop {
                     resultText: toolOutcome.resultText
                 ))
             }
+            // A tool ended the run (the screen agent's report_back): steps
+            // that started while the reply arrived finish and count against
+            // the budget, but nobody would see a look at the screen after
+            // them, so none is taken; the round's other screen calls never
+            // run. No request follows, so they need no results.
+            if aToolEndedTheRun {
+                if let computerUseExecutor, streamedRound.hasBegun {
+                    await withTaskCancellationHandler {
+                        await streamedRound.waitUntilStartedStepsAreDone()
+                    } onCancel: {
+                        streamedRound.cancelFromAnyThread()
+                    }
+                    _ = await computerUseExecutor.finishRound(looksAtTheScreen: false)
+                    try Task.checkCancellation()
+                }
+                break
+            }
             // The round's steps on the screen, in order, each answered (with
             // a fresh screenshot after acting).
             // Say so rather than let "i clicked it" stand.
@@ -334,7 +364,7 @@ enum ElfAgentLoop {
                     for toolCall in computerUseToolCalls where !streamedRound.startedCallIdentifiers.contains(toolCall.toolCallIdentifier) {
                         await computerUseExecutor.runCallInCurrentRound(toolCall)
                     }
-                    computerUseStepResult = await computerUseExecutor.finishRound()
+                    computerUseStepResult = await computerUseExecutor.finishRound(looksAtTheScreen: true)
                 } else {
                     computerUseStepResult = await computerUseExecutor.runStep(computerUseToolCalls)
                 }
@@ -389,10 +419,11 @@ enum ElfAgentLoop {
 final class StreamedComputerUseRound {
     private(set) var hasBegun = false
     private(set) var startedCallIdentifiers: [String] = []
+    private var isClosedToNewSteps = false
     nonisolated private let stepTaskList = CancellableStepTaskList()
 
     func start(_ toolCall: LanguageModelToolCall, on computerUseExecutor: ComputerUseStepExecutor) {
-        guard !stepTaskList.isCancelled else { return }
+        guard !stepTaskList.isCancelled, !isClosedToNewSteps else { return }
         if !hasBegun {
             computerUseExecutor.beginRound()
             hasBegun = true
@@ -403,6 +434,11 @@ final class StreamedComputerUseRound {
             await stepBeforeThisOne?.value
             await computerUseExecutor.runCallInCurrentRound(toolCall)
         })
+    }
+
+    /// Steps already started go on; no later call starts.
+    func closeToNewSteps() {
+        isClosedToNewSteps = true
     }
 
     nonisolated func cancelFromAnyThread() {

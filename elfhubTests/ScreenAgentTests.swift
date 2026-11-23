@@ -335,4 +335,107 @@ struct ScreenAgentTests {
         provider.beforeEachResponse = { runTask.cancel() }
         await #expect(throws: (any Error).self) { try await runTask.value }
     }
+
+    // MARK: - How a sub-task ends
+
+    private func reportBackCall(_ status: String, _ update: String) -> LanguageModelToolCall {
+        ScriptedLanguageModelProvider.toolCall("report_back", ["status": status, "update": update])
+    }
+
+    private func waitCall(_ identifier: String, seconds: Double) -> LanguageModelToolCall {
+        LanguageModelToolCall(toolCallIdentifier: identifier, toolName: "wait", argumentsJSON: "{\"duration\":\(seconds)}", toolsetName: "computer")
+    }
+
+    @Test func theScreenAgentIsToldToReportOnItsLastRound() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let limits = ComputerUseRunLimits.forSubtask(maximumSteps: 1)
+        // A tool it doesn't have fails, so every round asks for another,
+        // until the last one.
+        let roundsUntilTheLast = (0..<(limits.maximumModelRounds + 2)).map { _ in
+            ScriptedLanguageModelProvider.toolCalls([ScriptedLanguageModelProvider.toolCall("look_around", [:])])
+        }
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: roundsUntilTheLast)
+        _ = try await runSubtask(provider: provider, screen: FakeComputerUseScreen(), limits: limits, toolContext: toolContext)
+        let lastRequestLastMessage = try #require(provider.receivedRequests.last?.messages.last)
+        let lastMessageTexts = textBlocks(of: lastRequestLastMessage)
+        #expect(lastMessageTexts.contains(ScreenAgentPrompt.reportNowInstruction))
+        #expect(!lastMessageTexts.contains(ElfAgentLoop.answerNowInstruction))
+    }
+
+    @Test func theScreenAgentIsToldToReportBackAlone() {
+        let systemPrompt = ScreenAgentPrompt.systemPrompt(coordinateConvention: .imagePixels)
+        #expect(systemPrompt.contains(ScreenAgentPrompt.reportBackAloneRule))
+    }
+
+    @Test func stepsAfterReportBackInTheStreamDoNotStart() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([
+                clickCall("a", x: 100),
+                reportBackCall("done", "clicked it"),
+                clickCall("b", x: 300),
+            ]),
+            reportBack("done", "should never be asked for"),
+        ])
+        provider.announcesComputerCallsWhileStreaming = true
+        provider.streamingTimeAfterAnnouncedCallsInSeconds = 0.2
+        let screen = FakeComputerUseScreen()
+        let runResult = try await runSubtask(provider: provider, screen: screen, toolContext: toolContext)
+        #expect(screen.performedActions.count == 1)
+        #expect(runResult.report.performedStepDescriptions.count == 1)
+        #expect(runResult.report.ending == .reported)
+        #expect(runResult.report.update == "clicked it")
+        #expect(provider.receivedRequests.count == 1)
+    }
+
+    @Test func stepsStartedBeforeReportBackFinishAndAreCounted() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([
+                waitCall("a", seconds: 0.3),
+                clickCall("b", x: 300),
+                reportBackCall("done", "waited, then clicked it"),
+            ]),
+            reportBack("done", "should never be asked for"),
+        ])
+        provider.announcesComputerCallsWhileStreaming = true
+        let screen = FakeComputerUseScreen()
+        screen.waitTakesRealTime = true
+        let runResult = try await runSubtask(provider: provider, screen: screen, toolContext: toolContext)
+        // The wait was still going when the reply ended: both steps finished.
+        #expect(screen.waitedSeconds == [0.3])
+        #expect(screen.performedActions.count == 1)
+        #expect(runResult.report.performedStepDescriptions.count == 1)
+        // The round counts against the budget...
+        #expect(runResult.stepsTaken == 1)
+        #expect(runResult.report.stepsLeftForRequest == 14)
+        // ...without a look at the screen nobody would see.
+        #expect(screen.captureCount == 0)
+        #expect(runResult.report.ending == .reported)
+        #expect(provider.receivedRequests.count == 1)
+    }
+
+    @Test func nothingUnstartedRunsInAReportBackRound() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        // A model whose calls only arrive with the whole reply: none started.
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([
+                clickCall("a", x: 100),
+                reportBackCall("done", "clicked it"),
+            ]),
+            reportBack("done", "should never be asked for"),
+        ])
+        let screen = FakeComputerUseScreen()
+        let runResult = try await runSubtask(provider: provider, screen: screen, toolContext: toolContext)
+        #expect(screen.performedActions.isEmpty)
+        #expect(screen.captureCount == 0)
+        #expect(runResult.stepsTaken == 0)
+        #expect(runResult.report.stepsLeftForRequest == 15)
+        #expect(runResult.report.ending == .reported)
+        #expect(provider.receivedRequests.count == 1)
+    }
 }

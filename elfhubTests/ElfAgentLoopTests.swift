@@ -286,6 +286,43 @@ struct ElfAgentLoopTests {
         #expect(loopResult.replyText == "here's what I have.")
     }
 
+    @Test func theLastRoundUsesTheGivenInstruction() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let listCall = { ScriptedLanguageModelProvider.toolCall("list_files", [:]) }
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([listCall()]),
+            ScriptedLanguageModelProvider.toolCalls([listCall()], text: "here's what I have."),
+        ])
+        let lastRoundInstruction = "report what you have now."
+        _ = try await ElfAgentLoop.run(
+            initialRequest: LanguageModelRequest(systemPrompt: "system", userText: "what's in my folder?"),
+            languageModelProvider: provider,
+            toolRegistry: ElfToolRegistry.standard(),
+            toolContext: toolContext,
+            guidanceToolNames: GuidanceToolDefinitions.toolNames,
+            maximumRounds: 2,
+            lastRoundInstruction: lastRoundInstruction,
+            onReplyTextDelta: { _ in },
+            onModelRoundEnded: {}
+        )
+        let lastRoundMessageTexts = provider.receivedRequests.last?.messages.last?.content.compactMap { block -> String? in
+            if case let .text(text) = block { return text }
+            return nil
+        } ?? []
+        #expect(lastRoundMessageTexts.contains(lastRoundInstruction))
+        #expect(!lastRoundMessageTexts.contains(ElfAgentLoop.answerNowInstruction))
+        // Added to a copy for that round only: the first round's request
+        // didn't carry it, and the conversation kept nothing edited.
+        let firstRoundCarriedIt = provider.receivedRequests[0].messages.contains { message in
+            message.content.contains { block in
+                if case let .text(text) = block { return text == lastRoundInstruction }
+                return false
+            }
+        }
+        #expect(!firstRoundCarriedIt)
+    }
+
     @Test func guidanceFromEveryRoundIsMergedAndAToolsOnlyReplyIsAskedOnceMore() async throws {
         let (toolContext, home) = try makeToolContext()
         defer { try? FileManager.default.removeItem(at: home.directory) }
