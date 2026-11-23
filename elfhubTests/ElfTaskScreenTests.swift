@@ -11,6 +11,7 @@
 //  told why.
 //
 
+import Combine
 import Foundation
 import Testing
 @testable import elfhub
@@ -153,6 +154,48 @@ struct ElfTaskScreenTests {
         #expect(!screenRunRequest.usesAnthropicComputerToolset)
         let screenRunText = screenRunRequest.messages.last?.content.compactMap { if case let .text(text) = $0 { return text }; return nil }.joined() ?? ""
         #expect(screenRunText.contains(ElfTaskScheduler.screenGrantedNote))
+    }
+
+    /// Its screen work is saved with the task as it goes — open while the
+    /// sub-task runs, then with its report — so the hub can show it.
+    @Test func aBackgroundTaskKeepsItsScreenWorkRecord() async throws {
+        let recorder = ScreenAccessRecorder()
+        recorder.screenAgentProvider = ScriptedLanguageModelProvider(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([clickCall()]),
+            reportBack("done", "exported it to the Desktop"),
+        ])
+        let (scheduler, _, cleanUp) = try makeScheduler(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([requestScreenCall()]),
+            ScriptedLanguageModelProvider.toolCalls([handOverCall()]),
+            ScriptedLanguageModelProvider.toolCalls([finishCall("Exported it to your Desktop.")]),
+        ], recorder: recorder)
+        defer { cleanUp() }
+        let elfTask = try scheduler.enqueue(elfIdentifier: "juniper", instruction: "export my budget")
+        await scheduler.waitUntilIdle()
+        #expect(scheduler.task(withIdentifier: elfTask.id)?.screenAgentRuns.isEmpty == true)
+
+        var publishedRuns: [[SavedScreenAgentRun]] = []
+        let tasksSubscription = scheduler.$tasks.sink { publishedTasks in
+            if let publishedTask = publishedTasks.first(where: { $0.id == elfTask.id }) {
+                publishedRuns.append(publishedTask.screenAgentRuns)
+            }
+        }
+        defer { tasksSubscription.cancel() }
+        try scheduler.answer(taskIdentifier: elfTask.id, answer: "yes")
+        await scheduler.waitUntilIdle()
+
+        let finishedTask = try #require(scheduler.task(withIdentifier: elfTask.id))
+        #expect(finishedTask.status == .done)
+        #expect(finishedTask.screenAgentRuns.count == 1)
+        let savedSubtask = try #require(finishedTask.screenAgentRuns.first?.subtasks.first)
+        #expect(savedSubtask.task == "export the sheet from Numbers as a PDF")
+        #expect(savedSubtask.status == "done")
+        #expect(savedSubtask.update == "exported it to the Desktop")
+        #expect(savedSubtask.ending == .reported)
+        #expect(savedSubtask.steps.count == 1)
+        #expect(savedSubtask.stepsTaken == 1)
+        // It was stored while the sub-task was still going.
+        #expect(publishedRuns.contains { runs in runs.first?.subtasks.first?.ending == nil && runs.first?.subtasks.isEmpty == false })
     }
 
     @Test func theWorkerReadsTheReport() async throws {

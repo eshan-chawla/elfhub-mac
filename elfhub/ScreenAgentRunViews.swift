@@ -1,0 +1,260 @@
+//
+//  ScreenAgentRunViews.swift
+//  elfhub
+//
+//  The "Screen agent" card under a reply and on a background task: every
+//  sub-task the Elf handed to the screen agent, which model ran it, what
+//  it reported, each step's receipt, how it ended, and what it used of the
+//  request's steps, active time and waits. Collapsed to one line by
+//  default. Everything read from the screen (updates, findings, receipts,
+//  reasons) is shown as plain text — never as markdown or links.
+//
+
+import SwiftUI
+
+/// The words the card uses, apart from the view so they're tested.
+enum ScreenAgentRunWording {
+    /// "Screen agent · 2 sub-tasks · 7 of 15 steps · 21 s active · waited 1 min 5 s · 1 approval".
+    static func headerText(for run: SavedScreenAgentRun) -> String {
+        var parts = [
+            "Screen agent",
+            run.subtasks.count == 1 ? "1 sub-task" : "\(run.subtasks.count) sub-tasks",
+            "\(run.stepsTaken) of \(run.stepsAllowed) steps",
+            "\(compactDuration(seconds: run.activeSeconds)) active",
+            "waited \(compactDuration(seconds: run.waitedSeconds))",
+        ]
+        if run.approvalsAsked > 0 {
+            parts.append(approvalsWords(count: run.approvalsAsked))
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    /// "0 s", "12 s", "2 min", "2 min 5 s" — whole seconds.
+    static func compactDuration(seconds: TimeInterval) -> String {
+        let wholeSeconds = Int(max(0, seconds).rounded())
+        guard wholeSeconds >= 60 else { return "\(wholeSeconds) s" }
+        let minutes = wholeSeconds / 60
+        let secondsPastTheMinute = wholeSeconds % 60
+        return secondsPastTheMinute == 0 ? "\(minutes) min" : "\(minutes) min \(secondsPastTheMinute) s"
+    }
+
+    static func approvalsWords(count: Int) -> String {
+        count == 1 ? "1 approval" : "\(count) approvals"
+    }
+
+    /// What one sub-task used: "3 steps · 4 s active · waited 0 s · 1 approval".
+    static func usageText(for subtask: SavedScreenAgentSubtask) -> String {
+        var parts = [
+            subtask.stepsTaken == 1 ? "1 step" : "\(subtask.stepsTaken) steps",
+            "\(compactDuration(seconds: subtask.activeSeconds)) active",
+            "waited \(compactDuration(seconds: subtask.waitedSeconds))",
+        ]
+        if subtask.approvalsAsked > 0 {
+            parts.append(approvalsWords(count: subtask.approvalsAsked))
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    /// The report's status in words; nil before it reported.
+    static func statusWords(for status: String?) -> String? {
+        switch status {
+        case nil: return nil
+        case "done": return "Done"
+        case "partly_done": return "Partly done"
+        case "could_not": return "Couldn't do it"
+        case let otherStatus?: return otherStatus
+        }
+    }
+
+    /// How it ended. A sub-task still open reads "Running…" only while its
+    /// reply streams or its task runs; otherwise it was cut off.
+    static func endingWords(for ending: SavedScreenAgentSubtask.Ending?, isLive: Bool) -> String {
+        switch ending {
+        case nil: return isLive ? "Running…" : "Stopped"
+        case .reported: return "Reported back"
+        case .didNotReport: return "Stopped without reporting"
+        case .outOfSteps: return "Ran out of steps"
+        case .stoppedByUser: return "You stopped it"
+        case .usersStep: return "The next step was yours"
+        case .modelFailed: return "Its model failed"
+        case .interrupted: return "Interrupted"
+        }
+    }
+
+    static func statusTone(for subtask: SavedScreenAgentSubtask, isLive: Bool) -> DSStatusTone {
+        switch subtask.ending {
+        case nil: return isLive ? .info : .neutral
+        case .stoppedByUser, .interrupted: return .neutral
+        case .usersStep, .outOfSteps, .didNotReport: return .warning
+        case .modelFailed: return .danger
+        case .reported:
+            switch subtask.status {
+            case "done": return .success
+            case "could_not": return .danger
+            default: return .warning
+            }
+        }
+    }
+}
+
+/// One request's screen work, collapsed to its header line until opened.
+struct ScreenAgentRunCard: View {
+    let run: SavedScreenAgentRun
+    /// The reply is still streaming, or the task is still running: an open
+    /// sub-task is really running, not cut off.
+    let isLive: Bool
+
+    @State private var isExpanded: Bool
+    @State private var isHeaderHovered = false
+
+    init(run: SavedScreenAgentRun, isLive: Bool, startsExpanded: Bool = false) {
+        self.run = run
+        self.isLive = isLive
+        self._isExpanded = State(initialValue: startsExpanded)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button(action: {
+                withAnimation(.easeOut(duration: 0.15)) {
+                    isExpanded.toggle()
+                }
+            }) {
+                HStack(spacing: 5) {
+                    Image(systemName: "chevron.right")
+                        .font(DS.Typography.interface(size: 9, weight: .semibold))
+                        .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                    Image(systemName: "cursorarrow.click.2")
+                        .font(DS.Typography.interface(size: 10, weight: .medium))
+                    Text(verbatim: ScreenAgentRunWording.headerText(for: run))
+                        .font(DS.Typography.interface(size: 11, weight: .medium))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+                .foregroundColor(isHeaderHovered ? DS.Colors.textSecondary : DS.Colors.textTertiary)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 3)
+                .background(
+                    RoundedRectangle(cornerRadius: DS.CornerRadius.small, style: .continuous)
+                        .fill(DS.Colors.contrastTint.opacity(isHeaderHovered ? 0.06 : 0))
+                )
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(isExpanded ? "Hide what the screen agent did" : "Show what the screen agent did")
+            .onHover { isHeaderHovered = $0 }
+            .pointerCursor()
+
+            if isExpanded {
+                VStack(alignment: .leading, spacing: 12) {
+                    ForEach(Array(run.subtasks.enumerated()), id: \.element.id) { subtaskIndex, subtask in
+                        if subtaskIndex > 0 {
+                            Rectangle()
+                                .fill(DS.Colors.borderSubtle)
+                                .frame(height: 1)
+                        }
+                        ScreenAgentSubtaskSection(subtaskNumber: subtaskIndex + 1, subtask: subtask, isLive: isLive)
+                    }
+                }
+                .padding(12)
+                .frame(maxWidth: 520, alignment: .leading)
+                .background(
+                    RoundedRectangle(cornerRadius: DS.CornerRadius.large, style: .continuous)
+                        .fill(DS.Colors.contrastTint.opacity(0.04))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: DS.CornerRadius.large, style: .continuous)
+                        .stroke(DS.Colors.borderSubtle, lineWidth: 1)
+                )
+                .transition(.opacity)
+            }
+        }
+    }
+}
+
+/// One sub-task inside the card. Every text from the Elf or the screen is
+/// `Text(verbatim:)`, so nothing in it is read as markdown or a link.
+private struct ScreenAgentSubtaskSection: View {
+    let subtaskNumber: Int
+    let subtask: SavedScreenAgentSubtask
+    let isLive: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(verbatim: "\(subtaskNumber).")
+                    .font(DS.Typography.interface(size: 12, weight: .semibold))
+                    .foregroundColor(DS.Colors.textTertiary)
+                Text(verbatim: "“\(subtask.task)”")
+                    .font(DS.Typography.interface(size: 12, weight: .semibold))
+                    .foregroundColor(DS.Colors.textPrimary)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 8)
+                DSStatusBadge(
+                    text: ScreenAgentRunWording.statusWords(for: subtask.status)
+                        ?? ScreenAgentRunWording.endingWords(for: subtask.ending, isLive: isLive),
+                    tone: ScreenAgentRunWording.statusTone(for: subtask, isLive: isLive)
+                )
+            }
+
+            if let contextFromElf = subtask.contextFromElf, !contextFromElf.isEmpty {
+                labeledLine(label: "Context", value: contextFromElf)
+            }
+            if let doneWhen = subtask.doneWhen, !doneWhen.isEmpty {
+                labeledLine(label: "Done when", value: doneWhen)
+            }
+            if !subtask.modelName.isEmpty {
+                labeledLine(label: "Model", value: subtask.modelName)
+            }
+            if !subtask.update.isEmpty {
+                labeledLine(label: "Update", value: subtask.update)
+            }
+            if !subtask.findings.isEmpty {
+                labeledLine(label: "Findings", value: subtask.findings)
+            }
+
+            if !subtask.steps.isEmpty {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(Array(subtask.steps.enumerated()), id: \.offset) { stepIndex, stepReceipt in
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Text(verbatim: "\(stepIndex + 1).")
+                                .font(DS.Typography.interface(size: 11, weight: .medium))
+                                .foregroundColor(DS.Colors.textTertiary)
+                                .frame(minWidth: 18, alignment: .trailing)
+                            Text(verbatim: stepReceipt)
+                                .font(DS.Typography.interface(size: 11))
+                                .foregroundColor(DS.Colors.textSecondary)
+                                .textSelection(.enabled)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+                .padding(.leading, 2)
+            }
+
+            labeledLine(
+                label: "Ended",
+                value: [ScreenAgentRunWording.endingWords(for: subtask.ending, isLive: isLive), subtask.endingReason]
+                    .compactMap { $0 }
+                    .filter { !$0.isEmpty }
+                    .joined(separator: ": ")
+            )
+            labeledLine(label: "Used", value: ScreenAgentRunWording.usageText(for: subtask))
+        }
+    }
+
+    private func labeledLine(label: String, value: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(verbatim: label)
+                .font(DS.Typography.interface(size: 11, weight: .medium))
+                .foregroundColor(DS.Colors.textTertiary)
+                .frame(width: 66, alignment: .leading)
+            Text(verbatim: value)
+                .font(DS.Typography.interface(size: 11))
+                .foregroundColor(DS.Colors.textSecondary)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}

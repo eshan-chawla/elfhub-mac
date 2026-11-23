@@ -10,7 +10,9 @@
 //  stopped it, or the next step is theirs). After a sub-task that acted, an
 //  Elf that can see images gets a fresh screenshot with the report, and its
 //  earlier pointing no longer counts. Consent is only ever judged
-//  against the user's own words, never the sub-task an Elf wrote.
+//  against the user's own words, never the sub-task an Elf wrote. Every
+//  sub-task is also kept in an audit record (SavedScreenAgentRun), sent
+//  live as it runs so the reply or task that holds it never loses it.
 //
 
 import CoreGraphics
@@ -53,6 +55,22 @@ final class ScreenWorkForTurn {
         var languageModelProvider: LanguageModelProvider
         var screen: ComputerUseScreen
         var firstCapture: CompanionScreenCapture
+        /// The screen agent's model as the user knows it, for the record.
+        var modelName: String = ""
+    }
+
+    /// "Claude · claude-opus-5-5": the name the user gave the model and,
+    /// when that doesn't already say it, which model it is.
+    static func screenAgentModelName(for screenAgentConfiguration: ProviderConfiguration) -> String {
+        let displayName = screenAgentConfiguration.displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let modelIdentifier = screenAgentConfiguration.model.trimmingCharacters(in: .whitespacesAndNewlines)
+        if modelIdentifier.isEmpty || displayName.localizedCaseInsensitiveContains(modelIdentifier) {
+            return displayName
+        }
+        if displayName.isEmpty {
+            return modelIdentifier
+        }
+        return displayName + " · " + modelIdentifier
     }
 
     let userWords: String
@@ -83,9 +101,17 @@ final class ScreenWorkForTurn {
     /// before any, and again when the screen changed and couldn't be captured.
     private(set) var captureShownToElf: CompanionScreenCapture?
 
+    /// The request's audit record: every sub-task handed over, kept current
+    /// as each one runs. Nil until the first sub-task starts.
+    private(set) var savedRun: SavedScreenAgentRun?
+    /// Told whenever the record changes, besides `onScreenAgentProgress`;
+    /// a background task sets it after its screen grant to keep the record.
+    var onRunChanged: ((SavedScreenAgentRun) -> Void)?
+
     private let maximumHandoversForRequest: Int
     private let prepareScreenAgent: @MainActor (_ userWordsForConsent: String) async -> Result<ScreenAgentSetup, ScreenWorkUnavailable>
-    private let onStepPerformed: (String) -> Void
+    private let onScreenAgentProgress: (ScreenAgentProgress) -> Void
+    private let requestStartedAt = Date()
     private let captureScreenForElf: (@MainActor (_ displayID: CGDirectDisplayID) async -> CompanionScreenCapture?)?
     private let elfCoordinateConvention: ModelCoordinateConvention
 
@@ -99,7 +125,9 @@ final class ScreenWorkForTurn {
         /// screen it acts through. `userWordsForConsent` is the only text that may be given to consent.
         /// A reason when it can't.
         prepareScreenAgent: @escaping @MainActor (_ userWordsForConsent: String) async -> Result<ScreenAgentSetup, ScreenWorkUnavailable>,
-        onStepPerformed: @escaping (String) -> Void = { _ in },
+        /// Each step and each change to the record, as it happens, so a
+        /// reply stopped with Esc (or elfhub quitting) still keeps them.
+        onScreenAgentProgress: @escaping (ScreenAgentProgress) -> Void = { _ in },
         /// Captures the display the screen agent worked on, at the Elf's own
         /// image size and with the privacy checks, to send the Elf with the
         /// report. Nil when the Elf can't see images (a background worker,
@@ -112,7 +140,7 @@ final class ScreenWorkForTurn {
         self.requestBudget = ComputerUseRequestBudget(totalSteps: totalStepsForRequest, deadline: deadline)
         self.maximumHandoversForRequest = Self.maximumHandovers(totalStepsForRequest: totalStepsForRequest)
         self.prepareScreenAgent = prepareScreenAgent
-        self.onStepPerformed = onStepPerformed
+        self.onScreenAgentProgress = onScreenAgentProgress
         self.captureScreenForElf = captureScreenForElf
         self.elfCoordinateConvention = elfCoordinateConvention
     }
@@ -145,6 +173,8 @@ final class ScreenWorkForTurn {
         }
 
         handoverCount += 1
+        let budgetAtSubtaskStart = RequestBudgetReading(requestBudget)
+        let subtaskRecordIdentifier = beginSubtaskRecord(for: subtask, modelName: screenAgentSetup.modelName)
         let runResult: ScreenAgentRunResult
         do {
             runResult = try await ScreenAgentRunner.runSubtask(
@@ -156,7 +186,13 @@ final class ScreenWorkForTurn {
                 limits: .forSubtask(maximumSteps: min(Self.maximumStepsPerSubtask, stepsLeftForRequest)),
                 requestBudget: requestBudget,
                 toolContext: toolContext,
-                onStepPerformed: onStepPerformed
+                onStepPerformed: { [weak self] stepDescription in
+                    guard let self else { return }
+                    self.onScreenAgentProgress(.stepPerformed(stepDescription))
+                    self.updateSubtaskRecord(withIdentifier: subtaskRecordIdentifier, budgetAtSubtaskStart: budgetAtSubtaskStart) { subtaskRecord in
+                        subtaskRecord.steps.append(stepDescription)
+                    }
+                }
             )
         } catch {
             // Esc throws before the run's result exists. A sub-task that
@@ -164,7 +200,19 @@ final class ScreenWorkForTurn {
             // the pill's "acting" cleared) must still happen; it's harmless
             // when nothing was done.
             didTryToAct = true
+            // The record says where it stopped before the error goes on,
+            // so the reply saved as stopped carries it.
+            let wasStoppedByUser = error is CancellationError || Task.isCancelled
+            updateSubtaskRecord(withIdentifier: subtaskRecordIdentifier, budgetAtSubtaskStart: budgetAtSubtaskStart) { subtaskRecord in
+                subtaskRecord.ending = wasStoppedByUser ? .stoppedByUser : .interrupted
+                subtaskRecord.finishedAt = Date()
+            }
             throw error
+        }
+
+        updateSubtaskRecord(withIdentifier: subtaskRecordIdentifier, budgetAtSubtaskStart: budgetAtSubtaskStart) { subtaskRecord in
+            Self.fill(subtaskRecord: &subtaskRecord, from: runResult.report)
+            subtaskRecord.finishedAt = Date()
         }
 
         var report = runResult.report
@@ -208,6 +256,101 @@ final class ScreenWorkForTurn {
         outcome.resultText += "\n\nhere's the screen now, after the screen agent's work; point_at and annotate now refer to this screenshot" + coordinateDescription + "."
         return outcome
     }
+
+    // MARK: Keeping the record
+
+    /// The request budget's counters at one moment. A sub-task's own use is
+    /// the difference from the reading taken when it started, so it's right
+    /// whenever the record is updated, even when Esc ends it partway.
+    private struct RequestBudgetReading {
+        let stepsUsed: Int
+        let activeSecondsUsed: TimeInterval
+        let waitedSeconds: TimeInterval
+        let approvalsAsked: Int
+
+        init(_ requestBudget: ComputerUseRequestBudget) {
+            stepsUsed = requestBudget.stepsUsed
+            activeSecondsUsed = requestBudget.activeSecondsUsed
+            waitedSeconds = requestBudget.waitedSeconds
+            approvalsAsked = requestBudget.approvalsAsked
+        }
+    }
+
+    /// Adds the sub-task to the record, open, and sends the record.
+    private func beginSubtaskRecord(for subtask: ScreenAgentSubtask, modelName: String) -> UUID {
+        var run = savedRun ?? SavedScreenAgentRun(
+            stepsAllowed: requestBudget.totalSteps,
+            activeSecondsAllowed: requestBudget.activeSecondsAllowed,
+            waitSecondsAllowed: ComputerUseRunLimits.maximumTotalWaitInSeconds,
+            startedAt: requestStartedAt
+        )
+        let subtaskRecord = SavedScreenAgentSubtask(
+            task: subtask.task,
+            contextFromElf: subtask.contextFromElf.isEmpty ? nil : subtask.contextFromElf,
+            doneWhen: subtask.doneWhen.isEmpty ? nil : subtask.doneWhen,
+            modelName: modelName,
+            startedAt: Date()
+        )
+        run.subtasks.append(subtaskRecord)
+        savedRun = run
+        sendRecord(run)
+        return subtaskRecord.id
+    }
+
+    /// Changes one sub-task's record, brings its use of the budget up to
+    /// date, and sends the record.
+    private func updateSubtaskRecord(
+        withIdentifier subtaskRecordIdentifier: UUID,
+        budgetAtSubtaskStart: RequestBudgetReading,
+        _ change: (inout SavedScreenAgentSubtask) -> Void
+    ) {
+        guard var run = savedRun,
+              let subtaskIndex = run.subtasks.firstIndex(where: { $0.id == subtaskRecordIdentifier }) else { return }
+        change(&run.subtasks[subtaskIndex])
+        let budgetNow = RequestBudgetReading(requestBudget)
+        run.subtasks[subtaskIndex].stepsTaken = max(0, budgetNow.stepsUsed - budgetAtSubtaskStart.stepsUsed)
+        run.subtasks[subtaskIndex].activeSeconds = max(0, budgetNow.activeSecondsUsed - budgetAtSubtaskStart.activeSecondsUsed)
+        run.subtasks[subtaskIndex].waitedSeconds = max(0, budgetNow.waitedSeconds - budgetAtSubtaskStart.waitedSeconds)
+        run.subtasks[subtaskIndex].approvalsAsked = max(0, budgetNow.approvalsAsked - budgetAtSubtaskStart.approvalsAsked)
+        savedRun = run
+        sendRecord(run)
+    }
+
+    private func sendRecord(_ run: SavedScreenAgentRun) {
+        onScreenAgentProgress(.runChanged(run))
+        onRunChanged?(run)
+    }
+
+    /// The report as the record keeps it: the same cut-short words the Elf
+    /// read, every step's receipt, and how it ended.
+    private static func fill(subtaskRecord: inout SavedScreenAgentSubtask, from report: ScreenAgentReport) {
+        subtaskRecord.status = report.status.rawValue
+        subtaskRecord.update = report.update
+        subtaskRecord.findings = report.findings
+        subtaskRecord.steps = report.performedStepDescriptions
+        let endingReason: String?
+        switch report.ending {
+        case .reported:
+            subtaskRecord.ending = .reported
+            endingReason = nil
+        case .didNotReport:
+            subtaskRecord.ending = .didNotReport
+            endingReason = nil
+        case let .outOfSteps(reason):
+            subtaskRecord.ending = .outOfSteps
+            endingReason = reason
+        case .stoppedByUser:
+            subtaskRecord.ending = .stoppedByUser
+            endingReason = nil
+        case let .usersStep(reason):
+            subtaskRecord.ending = .usersStep
+            endingReason = reason
+        case let .modelFailed(reason):
+            subtaskRecord.ending = .modelFailed
+            endingReason = reason
+        }
+        subtaskRecord.endingReason = endingReason.map { String($0.prefix(ScreenAgentReport.maximumEndingReasonCharacters)) }
+    }
 }
 
 /// The Elf's way onto the screen: it sees the screen but can't act on it
@@ -243,5 +386,175 @@ struct HandToScreenAgentTool: ElfTool {
             return .failure(Self.missingTaskReason)
         }
         return try await screenWork.handOver(subtask, toolContext: context)
+    }
+}
+
+// MARK: - The audit record
+
+/// What the request's screen work tells whoever keeps its record (the
+/// reply in chat, or the background task), as it happens.
+enum ScreenAgentProgress: Equatable {
+    /// One step done on the screen (its receipt's description, typed text
+    /// only as its length), for the reply's flat step list.
+    case stepPerformed(String)
+    /// The whole record, after a sub-task started, after each step, and
+    /// when a sub-task ended (or was stopped).
+    case runChanged(SavedScreenAgentRun)
+}
+
+/// One request's screen work, kept with the reply (or the background task)
+/// so the user can see what the screen agent did for it. Never sent to a
+/// model and never exported. Decoded field by field with defaults, so an
+/// older or newer record still opens.
+nonisolated struct SavedScreenAgentRun: Codable, Equatable, Sendable, Identifiable {
+    let id: UUID
+    var stepsAllowed: Int
+    var activeSecondsAllowed: TimeInterval
+    var waitSecondsAllowed: TimeInterval
+    var startedAt: Date
+    var subtasks: [SavedScreenAgentSubtask]
+
+    init(
+        id: UUID = UUID(),
+        stepsAllowed: Int,
+        activeSecondsAllowed: TimeInterval,
+        waitSecondsAllowed: TimeInterval,
+        startedAt: Date,
+        subtasks: [SavedScreenAgentSubtask] = []
+    ) {
+        self.id = id
+        self.stepsAllowed = stepsAllowed
+        self.activeSecondsAllowed = activeSecondsAllowed
+        self.waitSecondsAllowed = waitSecondsAllowed
+        self.startedAt = startedAt
+        self.subtasks = subtasks
+    }
+
+    var stepsTaken: Int { subtasks.reduce(0) { $0 + $1.stepsTaken } }
+    var activeSeconds: TimeInterval { subtasks.reduce(0) { $0 + $1.activeSeconds } }
+    var waitedSeconds: TimeInterval { subtasks.reduce(0) { $0 + $1.waitedSeconds } }
+    var approvalsAsked: Int { subtasks.reduce(0) { $0 + $1.approvalsAsked } }
+    var hasOpenSubtask: Bool { subtasks.contains { $0.ending == nil } }
+
+    /// Ends every sub-task still open — the reply or task ended without it
+    /// saying how (Esc, an error, elfhub quitting) — so it never reads as
+    /// still running.
+    mutating func closeOpenSubtasks(as ending: SavedScreenAgentSubtask.Ending, at finishedAt: Date) {
+        for subtaskIndex in subtasks.indices where subtasks[subtaskIndex].ending == nil {
+            subtasks[subtaskIndex].ending = ending
+            subtasks[subtaskIndex].finishedAt = finishedAt
+        }
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, stepsAllowed, activeSecondsAllowed, waitSecondsAllowed, startedAt, subtasks
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = (try? container.decodeIfPresent(UUID.self, forKey: .id)) ?? UUID()
+        stepsAllowed = (try? container.decodeIfPresent(Int.self, forKey: .stepsAllowed)) ?? 0
+        activeSecondsAllowed = (try? container.decodeIfPresent(TimeInterval.self, forKey: .activeSecondsAllowed)) ?? 0
+        waitSecondsAllowed = (try? container.decodeIfPresent(TimeInterval.self, forKey: .waitSecondsAllowed)) ?? 0
+        startedAt = (try? container.decodeIfPresent(Date.self, forKey: .startedAt)) ?? Date(timeIntervalSince1970: 0)
+        // Not try?: sub-tasks that aren't a list mean the record is damaged,
+        // and the reply or task holding it drops it whole.
+        subtasks = try container.decodeIfPresent([SavedScreenAgentSubtask].self, forKey: .subtasks) ?? []
+    }
+}
+
+/// One sub-task an Elf handed over, and how it went.
+nonisolated struct SavedScreenAgentSubtask: Codable, Equatable, Sendable, Identifiable {
+    /// How a sub-task ended; nil on the record while it runs.
+    enum Ending: String, Codable, Sendable {
+        case reported
+        case didNotReport
+        case outOfSteps
+        case stoppedByUser
+        case usersStep
+        case modelFailed
+        /// The reply or task ended (an error, elfhub quitting) before it said how.
+        case interrupted
+    }
+
+    let id: UUID
+    /// The Elf's wording of the sub-task.
+    var task: String
+    var contextFromElf: String?
+    var doneWhen: String?
+    /// The screen agent's model, as Settings › Models names it.
+    var modelName: String
+    /// The report's status ("done", "partly_done", "could_not"); nil until it reports.
+    var status: String?
+    var update: String
+    var findings: String
+    /// Each step's receipt ("click “Export…”"), typed text only as its length.
+    var steps: [String]
+    var ending: Ending?
+    var endingReason: String?
+    /// What this sub-task used of the request's budget.
+    var stepsTaken: Int
+    var activeSeconds: TimeInterval
+    var waitedSeconds: TimeInterval
+    var approvalsAsked: Int
+    var startedAt: Date
+    var finishedAt: Date?
+
+    init(
+        id: UUID = UUID(),
+        task: String,
+        contextFromElf: String? = nil,
+        doneWhen: String? = nil,
+        modelName: String,
+        startedAt: Date
+    ) {
+        self.id = id
+        self.task = task
+        self.contextFromElf = contextFromElf
+        self.doneWhen = doneWhen
+        self.modelName = modelName
+        self.status = nil
+        self.update = ""
+        self.findings = ""
+        self.steps = []
+        self.ending = nil
+        self.endingReason = nil
+        self.stepsTaken = 0
+        self.activeSeconds = 0
+        self.waitedSeconds = 0
+        self.approvalsAsked = 0
+        self.startedAt = startedAt
+        self.finishedAt = nil
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, task, contextFromElf, doneWhen, modelName, status, update, findings, steps, ending, endingReason
+        case stepsTaken, activeSeconds, waitedSeconds, approvalsAsked, startedAt, finishedAt
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = (try? container.decodeIfPresent(UUID.self, forKey: .id)) ?? UUID()
+        task = (try? container.decodeIfPresent(String.self, forKey: .task)) ?? ""
+        contextFromElf = try? container.decodeIfPresent(String.self, forKey: .contextFromElf)
+        doneWhen = try? container.decodeIfPresent(String.self, forKey: .doneWhen)
+        modelName = (try? container.decodeIfPresent(String.self, forKey: .modelName)) ?? ""
+        status = try? container.decodeIfPresent(String.self, forKey: .status)
+        update = (try? container.decodeIfPresent(String.self, forKey: .update)) ?? ""
+        findings = (try? container.decodeIfPresent(String.self, forKey: .findings)) ?? ""
+        steps = (try? container.decodeIfPresent([String].self, forKey: .steps)) ?? []
+        // An ending a newer build wrote still ended: it must not read as running.
+        if let endingRawValue = try? container.decodeIfPresent(String.self, forKey: .ending) {
+            ending = Ending(rawValue: endingRawValue) ?? .interrupted
+        } else {
+            ending = nil
+        }
+        endingReason = try? container.decodeIfPresent(String.self, forKey: .endingReason)
+        stepsTaken = (try? container.decodeIfPresent(Int.self, forKey: .stepsTaken)) ?? 0
+        activeSeconds = (try? container.decodeIfPresent(TimeInterval.self, forKey: .activeSeconds)) ?? 0
+        waitedSeconds = (try? container.decodeIfPresent(TimeInterval.self, forKey: .waitedSeconds)) ?? 0
+        approvalsAsked = (try? container.decodeIfPresent(Int.self, forKey: .approvalsAsked)) ?? 0
+        startedAt = (try? container.decodeIfPresent(Date.self, forKey: .startedAt)) ?? Date(timeIntervalSince1970: 0)
+        finishedAt = try? container.decodeIfPresent(Date.self, forKey: .finishedAt)
     }
 }

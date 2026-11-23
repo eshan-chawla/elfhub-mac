@@ -451,6 +451,58 @@ struct VisualSnapshotTests {
         }
     }
 
+    /// The "Screen agent" card under a reply, folded and open: a sub-task
+    /// that reported back with findings, and one still running.
+    @Test(.enabled(if: VisualSnapshotTests.snapshotDirectory != nil))
+    func screenAgentRunCard() async throws {
+        var reportedSubtask = SavedScreenAgentSubtask(
+            task: "open System Settings and go to Appearance",
+            contextFromElf: "the user wants dark mode on",
+            doneWhen: "the Appearance pane is showing",
+            modelName: "Claude · claude-opus-5-5",
+            startedAt: Date(timeIntervalSince1970: 1_000)
+        )
+        reportedSubtask.status = "done"
+        reportedSubtask.update = "Appearance is open in System Settings."
+        reportedSubtask.findings = "Current setting: Light. Options: Light, Dark, Auto."
+        reportedSubtask.steps = ["open the app “System Settings”", "click “Appearance” (row) in System Settings"]
+        reportedSubtask.ending = .reported
+        reportedSubtask.stepsTaken = 2
+        reportedSubtask.activeSeconds = 6.4
+        reportedSubtask.approvalsAsked = 1
+        reportedSubtask.finishedAt = Date(timeIntervalSince1970: 1_020)
+        var runningSubtask = SavedScreenAgentSubtask(
+            task: "choose Dark",
+            modelName: "Claude · claude-opus-5-5",
+            startedAt: Date(timeIntervalSince1970: 1_030)
+        )
+        runningSubtask.steps = ["click “Dark” (radio button) in System Settings"]
+        runningSubtask.stepsTaken = 1
+        runningSubtask.activeSeconds = 2.1
+        runningSubtask.waitedSeconds = 65
+        let run = SavedScreenAgentRun(
+            stepsAllowed: 15,
+            activeSecondsAllowed: 180,
+            waitSecondsAllowed: 1_800,
+            startedAt: Date(timeIntervalSince1970: 990),
+            subtasks: [reportedSubtask, runningSubtask]
+        )
+        for appearanceName in [NSAppearance.Name.aqua, .darkAqua] {
+            for startsExpanded in [false, true] {
+                try await writeSnapshot(
+                    of: ScreenAgentRunCard(run: run, isLive: true, startsExpanded: startsExpanded)
+                        .padding(20)
+                        .frame(width: 600, alignment: .topLeading)
+                        .frame(maxHeight: .infinity, alignment: .top)
+                        .background(DS.Colors.surface1),
+                    named: startsExpanded ? "screen-agent-card-expanded" : "screen-agent-card-collapsed",
+                    size: NSSize(width: 600, height: startsExpanded ? 560 : 80),
+                    appearanceName: appearanceName
+                )
+            }
+        }
+    }
+
     /// A ledger with a month of made-up usage, for the Usage and cost card.
     private static func sampleUsageLedger() -> LanguageModelUsageLedger {
         let usageLedger = LanguageModelUsageLedger(

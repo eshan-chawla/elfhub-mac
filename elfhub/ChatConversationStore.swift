@@ -59,6 +59,10 @@ struct StoredChatMessage: Codable, Identifiable, Equatable {
     /// On a reply: the user stopped it (Esc, or speaking again). Its text and
     /// steps are what arrived before that point.
     var wasStoppedByUser: Bool
+    /// On a reply: every sub-task it handed to the screen agent and how each
+    /// went, saved as the work ran. Shown in chat, never sent to a model,
+    /// never exported.
+    var screenAgentRun: SavedScreenAgentRun?
 
     enum Kind: String, Codable {
         /// A question or its reply.
@@ -86,6 +90,7 @@ struct StoredChatMessage: Codable, Identifiable, Equatable {
         speakingElfIdentifier: String? = nil,
         screenSteps: [String] = [],
         wasStoppedByUser: Bool = false,
+        screenAgentRun: SavedScreenAgentRun? = nil,
         kind: Kind = .exchange,
         taskIdentifier: UUID? = nil
     ) {
@@ -103,12 +108,13 @@ struct StoredChatMessage: Codable, Identifiable, Equatable {
         self.speakingElfIdentifier = speakingElfIdentifier
         self.screenSteps = screenSteps
         self.wasStoppedByUser = wasStoppedByUser
+        self.screenAgentRun = screenAgentRun
         self.kind = kind
         self.taskIdentifier = taskIdentifier
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, role, text, createdAt, isError, inputSource, screenshotFileName, screenGuidance, userInk, notepad, fileChanges, speakingElfIdentifier, screenSteps, wasStoppedByUser, kind, taskIdentifier
+        case id, role, text, createdAt, isError, inputSource, screenshotFileName, screenGuidance, userInk, notepad, fileChanges, speakingElfIdentifier, screenSteps, wasStoppedByUser, screenAgentRun, kind, taskIdentifier
     }
 
     init(from decoder: Decoder) throws {
@@ -130,6 +136,8 @@ struct StoredChatMessage: Codable, Identifiable, Equatable {
         // Replies saved before steps and stops were recorded.
         screenSteps = try container.decodeIfPresent([String].self, forKey: .screenSteps) ?? []
         wasStoppedByUser = try container.decodeIfPresent(Bool.self, forKey: .wasStoppedByUser) ?? false
+        // A damaged or unreadable record is dropped, never the chat.
+        screenAgentRun = (try? container.decodeIfPresent(SavedScreenAgentRun.self, forKey: .screenAgentRun)) ?? nil
         kind = (try? container.decodeIfPresent(Kind.self, forKey: .kind)) ?? .exchange
         taskIdentifier = try container.decodeIfPresent(UUID.self, forKey: .taskIdentifier)
     }
@@ -348,6 +356,24 @@ struct ChatConversation: Codable, Identifiable, Equatable {
     mutating func recordScreenStep(_ stepDescription: String, assistantMessageIdentifier: UUID) {
         guard let assistantMessageIndex = messages.firstIndex(where: { $0.id == assistantMessageIdentifier }) else { return }
         messages[assistantMessageIndex].screenSteps.append(stepDescription)
+    }
+
+    /// The reply's record of its screen work, replaced whole each time it
+    /// changes (the newest copy has everything the earlier ones had).
+    mutating func recordScreenAgentRun(_ screenAgentRun: SavedScreenAgentRun, assistantMessageIdentifier: UUID) {
+        guard let assistantMessageIndex = messages.firstIndex(where: { $0.id == assistantMessageIdentifier }) else { return }
+        messages[assistantMessageIndex].screenAgentRun = screenAgentRun
+    }
+
+    /// The reply ended with a sub-task still open: it ends the same way.
+    mutating func closeOpenScreenAgentSubtasks(
+        assistantMessageIdentifier: UUID,
+        as ending: SavedScreenAgentSubtask.Ending,
+        at finishedAt: Date
+    ) {
+        guard let assistantMessageIndex = messages.firstIndex(where: { $0.id == assistantMessageIdentifier }),
+              messages[assistantMessageIndex].screenAgentRun?.hasOpenSubtask == true else { return }
+        messages[assistantMessageIndex].screenAgentRun?.closeOpenSubtasks(as: ending, at: finishedAt)
     }
 
     mutating func markStoppedByUser(assistantMessageIdentifier: UUID) {

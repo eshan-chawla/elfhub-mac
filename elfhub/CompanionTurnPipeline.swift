@@ -214,7 +214,7 @@ final class CompanionTurnPipeline {
         onReplyTextDelta: @escaping @MainActor @Sendable (String) -> Void,
         onModelRoundEnded: @escaping @MainActor () -> Void = {},
         onElfFileChanged: @escaping @MainActor (_ fileChange: ElfChangeLogEntry, _ elfIdentifier: String) -> Void = { _, _ in },
-        onScreenStepPerformed: @escaping @MainActor (_ stepDescription: String) -> Void = { _ in },
+        onScreenAgentProgress: @escaping @MainActor (ScreenAgentProgress) -> Void = { _ in },
         onLanguageModelSwitched: @escaping @MainActor (LanguageModelSwitchNotice) -> Void = { _ in }
     ) async throws -> TurnResult {
         let mainElf = elfForToolsProvider()
@@ -280,7 +280,7 @@ final class CompanionTurnPipeline {
                 conversationIdentifier: conversationIdentifier,
                 onReplyTextDelta: onReplyTextDelta,
                 onModelRoundEnded: onModelRoundEnded,
-                onScreenStepPerformed: onScreenStepPerformed
+                onScreenAgentProgress: onScreenAgentProgress
             )
             if turnConfiguration.kind == .chatGPTPlan, providerConfigurationStore.chatGPTPlanUnavailableSince != nil {
                 providerConfigurationStore.clearChatGPTPlanUnavailable()
@@ -343,7 +343,7 @@ final class CompanionTurnPipeline {
                 conversationIdentifier: conversationIdentifier,
                 onReplyTextDelta: onReplyTextDelta,
                 onModelRoundEnded: onModelRoundEnded,
-                onScreenStepPerformed: onScreenStepPerformed
+                onScreenAgentProgress: onScreenAgentProgress
             )
         }
     }
@@ -398,7 +398,7 @@ final class CompanionTurnPipeline {
         conversationIdentifier: UUID?,
         onReplyTextDelta: @escaping @MainActor @Sendable (String) -> Void,
         onModelRoundEnded: @escaping @MainActor () -> Void,
-        onScreenStepPerformed: @escaping @MainActor (_ stepDescription: String) -> Void
+        onScreenAgentProgress: @escaping @MainActor (ScreenAgentProgress) -> Void
     ) async throws -> TurnResult {
         let capabilities = languageModelProvider.capabilities
         let coordinateConvention = capabilities.visionProfile.coordinateConvention
@@ -433,7 +433,7 @@ final class CompanionTurnPipeline {
                         computerUseRunIdentifier = screenActionCoordinator.beginComputerUseRun()
                     }
                 },
-                onScreenStepPerformed: onScreenStepPerformed
+                onScreenAgentProgress: onScreenAgentProgress
             )
         }
         // The main elf also manages its elfs (tasks) and searches chats.
@@ -732,7 +732,7 @@ final class CompanionTurnPipeline {
         screenActionTurnToken: ScreenActionTurnToken,
         /// Called each time a sub-task is about to start on the screen.
         onScreenAgentReady: @escaping @MainActor () -> Void,
-        onScreenStepPerformed: @escaping @MainActor (_ stepDescription: String) -> Void
+        onScreenAgentProgress: @escaping @MainActor (ScreenAgentProgress) -> Void
     ) -> ScreenWorkForTurn {
         // One approval for the whole request, so "Ask first" asks once per
         // app for the request, not once per sub-task.
@@ -779,12 +779,14 @@ final class CompanionTurnPipeline {
                         turnToken: screenActionTurnToken,
                         runApproval: runApproval
                     ),
-                    firstCapture: firstCapture
+                    firstCapture: firstCapture,
+                    modelName: ScreenWorkForTurn.screenAgentModelName(for: screenAgentConfiguration)
                 ))
             },
-            // Each step is reported as it's done, like file changes, so a
-            // run stopped with Esc still shows its steps under the reply.
-            onStepPerformed: { stepDescription in onScreenStepPerformed(stepDescription) },
+            // Each step and each change to the record is reported as it's
+            // done, like file changes, so a run stopped with Esc still shows
+            // its steps and sub-tasks under the reply.
+            onScreenAgentProgress: { screenAgentProgress in onScreenAgentProgress(screenAgentProgress) },
             // With the same privacy checks as every screenshot that leaves
             // the Mac; a failed capture leaves the Elf with the report alone.
             captureScreenForElf: elfVisionProfile.map { elfVisionProfile in

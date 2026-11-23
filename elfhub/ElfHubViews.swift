@@ -727,6 +727,7 @@ struct ElfTaskRow: View {
     @State private var answerDraft = ""
     @State private var answerErrorMessage: String?
     @State private var isShowingNotes = false
+    @State private var isShowingScreenWork = false
 
     private var statusText: String {
         switch elfTask.status {
@@ -802,6 +803,24 @@ struct ElfTaskRow: View {
                     }
                 } label: {
                     Text("Notes (\(elfTask.progressNotes.count))")
+                        .font(DS.Typography.interface(size: 11))
+                        .foregroundColor(DS.Colors.textTertiary)
+                }
+                .pointerCursor()
+            }
+            if !elfTask.screenAgentRuns.isEmpty {
+                DisclosureGroup(isExpanded: $isShowingScreenWork) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(elfTask.screenAgentRuns) { screenAgentRun in
+                            // Only the newest run can still be going.
+                            ScreenAgentRunCard(
+                                run: screenAgentRun,
+                                isLive: elfTask.status == .running && screenAgentRun.id == elfTask.screenAgentRuns.last?.id
+                            )
+                        }
+                    }
+                } label: {
+                    Text("Screen work (\(elfTask.screenAgentRuns.count))")
                         .font(DS.Typography.interface(size: 11))
                         .foregroundColor(DS.Colors.textTertiary)
                 }

@@ -1091,7 +1091,8 @@ final class CompanionManager: ObservableObject {
                         turnToken: turnToken,
                         runApproval: runApproval
                     ),
-                    firstCapture: firstCapture
+                    firstCapture: firstCapture,
+                    modelName: ScreenWorkForTurn.screenAgentModelName(for: screenAgentConfiguration)
                 ))
             }
         )
@@ -1823,8 +1824,8 @@ final class CompanionManager: ObservableObject {
                     onElfFileChanged: { [textChatViewModel] fileChange, elfIdentifier in
                         textChatViewModel.recordFileChange(fileChange, elfIdentifier: elfIdentifier, for: recordedVoiceExchange)
                     },
-                    onScreenStepPerformed: { [textChatViewModel] stepDescription in
-                        textChatViewModel.recordScreenStep(stepDescription, for: recordedVoiceExchange)
+                    onScreenAgentProgress: { [textChatViewModel] screenAgentProgress in
+                        textChatViewModel.recordScreenAgentProgress(screenAgentProgress, for: recordedVoiceExchange)
                     },
                     onLanguageModelSwitched: { [weak self] switchNotice in
                         guard let self else { return }
@@ -1917,7 +1918,7 @@ final class CompanionManager: ObservableObject {
         conversationIdentifier: UUID? = nil,
         onTextChunk: @escaping @MainActor @Sendable (String) -> Void,
         onElfFileChanged: @escaping @MainActor (_ fileChange: ElfChangeLogEntry, _ elfIdentifier: String) -> Void = { _, _ in },
-        onScreenStepPerformed: @escaping @MainActor (_ stepDescription: String) -> Void = { _ in },
+        onScreenAgentProgress: @escaping @MainActor (ScreenAgentProgress) -> Void = { _ in },
         onLanguageModelSwitched: @escaping @MainActor (LanguageModelSwitchNotice) -> Void = { _ in }
     ) async throws -> CompanionTurnPipeline.TurnResult {
         // One turn at a time: a spoken reply still running is cancelled (its
@@ -1969,7 +1970,7 @@ final class CompanionManager: ObservableObject {
                     onTextChunk("\n")
                 },
                 onElfFileChanged: onElfFileChanged,
-                onScreenStepPerformed: onScreenStepPerformed,
+                onScreenAgentProgress: onScreenAgentProgress,
                 onLanguageModelSwitched: { [weak self] switchNotice in
                     guard let self else { return }
                     self.companionEventBus.emit(.hintRequested(switchNotice.message))

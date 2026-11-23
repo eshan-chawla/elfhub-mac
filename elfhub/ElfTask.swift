@@ -4,8 +4,8 @@
 //
 //  A piece of work the main elf handed to an elf (or a background copy of
 //  itself) to do in the background: what to do, what the main elf passed
-//  along, the elf's progress notes, a question waiting for the user, and
-//  the result. Tasks are kept in the elf's app-owned folder
+//  along, the elf's progress notes, a question waiting for the user, what
+//  the screen agent did for it, and the result. Tasks are kept in the elf's app-owned folder
 //  (.elfhub/tasks/<id>.json, never exported); one running when elfhub quit
 //  is queued again on the next launch, with its notes.
 //
@@ -103,6 +103,9 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
     /// True when the main Elf handed this out (assign_task); false when the
     /// user asked a side Elf directly. The main Elf's page lists these.
     var wasAssignedByMainElf: Bool
+    /// What each run with the user's screen had the screen agent do, one
+    /// record per run, saved as the work ran.
+    var screenAgentRuns: [SavedScreenAgentRun]
 
     init(
         id: UUID = UUID(),
@@ -134,6 +137,7 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
         self.usedResources = []
         self.influencedBy = []
         self.wasAssignedByMainElf = wasAssignedByMainElf
+        self.screenAgentRuns = []
     }
 
     /// Moves the task to a new status, or throws when that move isn't allowed.
@@ -144,10 +148,20 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
         status = newStatus
     }
 
+    /// Saves a run's record: replaces the earlier copy of the same run,
+    /// else adds it after the others.
+    mutating func recordScreenAgentRun(_ screenAgentRun: SavedScreenAgentRun) {
+        if let existingRunIndex = screenAgentRuns.firstIndex(where: { $0.id == screenAgentRun.id }) {
+            screenAgentRuns[existingRunIndex] = screenAgentRun
+        } else {
+            screenAgentRuns.append(screenAgentRun)
+        }
+    }
+
     private enum CodingKeys: String, CodingKey {
         case id, elfIdentifier, instruction, contextFromMain, conversationExcerpt, originConversationIdentifier, status
         case progressNotes, pendingQuestion, isWaitingForTheScreen, screenGrantedAt, answers, result, failureReason, budgetUsage
-        case reportedToUser, createdAt, usedResources, influencedBy, wasAssignedByMainElf
+        case reportedToUser, createdAt, usedResources, influencedBy, wasAssignedByMainElf, screenAgentRuns
     }
 
     /// Fields missing from older files get their defaults.
@@ -173,6 +187,8 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
         usedResources = (try? container.decodeIfPresent(Set<ElfOutsideResource>.self, forKey: .usedResources)) ?? []
         influencedBy = (try? container.decodeIfPresent(Set<ElfChangeLogEntry.Influence>.self, forKey: .influencedBy)) ?? []
         wasAssignedByMainElf = try container.decodeIfPresent(Bool.self, forKey: .wasAssignedByMainElf) ?? false
+        // A damaged or unreadable record is dropped, never the task.
+        screenAgentRuns = (try? container.decodeIfPresent([SavedScreenAgentRun].self, forKey: .screenAgentRuns)) ?? []
     }
 }
 
@@ -232,6 +248,11 @@ nonisolated struct ElfTaskStore {
         for var interruptedTask in tasks() where interruptedTask.status == .running {
             // Not a normal move (running → queued): the run it was in is gone.
             interruptedTask.status = .queued
+            // Screen work that was going when elfhub quit never said how it
+            // ended; it mustn't read as running when the task runs again.
+            for runIndex in interruptedTask.screenAgentRuns.indices {
+                interruptedTask.screenAgentRuns[runIndex].closeOpenSubtasks(as: .interrupted, at: Date())
+            }
             try save(interruptedTask)
             requeuedTasks.append(interruptedTask)
         }

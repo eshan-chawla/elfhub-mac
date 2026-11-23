@@ -128,6 +128,8 @@ enum ElfExporter {
                     // Nothing taken from the screen: no marks, no drawing.
                     cleanedMessage.screenGuidance = nil
                     cleanedMessage.userInk = nil
+                    // The screen agent's record is this Mac's, like the action log.
+                    cleanedMessage.screenAgentRun = nil
                     keptMessages.append(cleanedMessage)
                 }
                 pendingQuestion = nil

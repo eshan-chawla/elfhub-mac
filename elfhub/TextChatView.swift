@@ -28,6 +28,9 @@ final class TextChatViewModel: ObservableObject {
     /// even while a run is responding.
     @Published private(set) var isScreenActionWaitingForAnswer = false
     private var pendingScreenActionConsentCancellable: AnyCancellable?
+    /// The reply whose screen agent is working right now, typed or spoken:
+    /// its open sub-task reads "running". Any other open one was cut off.
+    @Published private(set) var replyIdentifierWithLiveScreenWork: UUID?
 
     /// The composer can send while idle, or to answer a waiting action.
     var canSendDraft: Bool { !isResponding || isScreenActionWaitingForAnswer }
@@ -284,8 +287,8 @@ final class TextChatViewModel: ObservableObject {
                     onElfFileChanged: { fileChange, elfIdentifier in
                         self.recordFileChange(fileChange, elfIdentifier: elfIdentifier, for: recordedExchange)
                     },
-                    onScreenStepPerformed: { stepDescription in
-                        self.recordScreenStep(stepDescription, for: recordedExchange)
+                    onScreenAgentProgress: { screenAgentProgress in
+                        self.recordScreenAgentProgress(screenAgentProgress, for: recordedExchange)
                     },
                     onLanguageModelSwitched: { switchNotice in
                         self.showLanguageModelSwitchNotice(
@@ -469,7 +472,15 @@ final class TextChatViewModel: ObservableObject {
             if wasStoppedByUser {
                 conversation.markStoppedByUser(assistantMessageIdentifier: recordedExchange.assistantMessageIdentifier)
             }
+            // A finished turn closes its sub-tasks itself; one still open
+            // here ended without saying how.
+            conversation.closeOpenScreenAgentSubtasks(
+                assistantMessageIdentifier: recordedExchange.assistantMessageIdentifier,
+                as: wasStoppedByUser ? .stoppedByUser : .interrupted,
+                at: Date()
+            )
         }
+        endLiveScreenWork(for: recordedExchange)
         generateTitleIfNeeded(forConversationWithIdentifier: recordedExchange.conversationIdentifier)
     }
 
@@ -609,13 +620,49 @@ final class TextChatViewModel: ObservableObject {
             if wasStoppedByUser {
                 conversation.markStoppedByUser(assistantMessageIdentifier: recordedExchange.assistantMessageIdentifier)
             }
+            conversation.closeOpenScreenAgentSubtasks(
+                assistantMessageIdentifier: recordedExchange.assistantMessageIdentifier,
+                as: wasStoppedByUser ? .stoppedByUser : .interrupted,
+                at: Date()
+            )
         }
+        endLiveScreenWork(for: recordedExchange)
     }
 
     /// A step a screen run just took, listed under the reply as it happens.
     func recordScreenStep(_ stepDescription: String, for recordedExchange: RecordedExchange) {
         updateConversation(withIdentifier: recordedExchange.conversationIdentifier, savingToDisk: true) { conversation in
             conversation.recordScreenStep(stepDescription, assistantMessageIdentifier: recordedExchange.assistantMessageIdentifier)
+        }
+    }
+
+    /// The screen agent's record of the reply's screen work, saved to disk
+    /// each time it changes so Esc or quitting keeps it.
+    func recordScreenAgentRun(_ screenAgentRun: SavedScreenAgentRun, for recordedExchange: RecordedExchange) {
+        updateConversation(withIdentifier: recordedExchange.conversationIdentifier, savingToDisk: true) { conversation in
+            conversation.recordScreenAgentRun(screenAgentRun, assistantMessageIdentifier: recordedExchange.assistantMessageIdentifier)
+        }
+        if screenAgentRun.hasOpenSubtask {
+            replyIdentifierWithLiveScreenWork = recordedExchange.assistantMessageIdentifier
+        } else {
+            endLiveScreenWork(for: recordedExchange)
+        }
+    }
+
+    private func endLiveScreenWork(for recordedExchange: RecordedExchange) {
+        if replyIdentifierWithLiveScreenWork == recordedExchange.assistantMessageIdentifier {
+            replyIdentifierWithLiveScreenWork = nil
+        }
+    }
+
+    /// The flat step list is still written: older builds and the bubble's
+    /// own text read it.
+    func recordScreenAgentProgress(_ screenAgentProgress: ScreenAgentProgress, for recordedExchange: RecordedExchange) {
+        switch screenAgentProgress {
+        case let .stepPerformed(stepDescription):
+            recordScreenStep(stepDescription, for: recordedExchange)
+        case let .runChanged(screenAgentRun):
+            recordScreenAgentRun(screenAgentRun, for: recordedExchange)
         }
     }
 
@@ -686,7 +733,13 @@ final class TextChatViewModel: ObservableObject {
             if let assistantMessageIndex = conversation.messages.firstIndex(where: { $0.id == recordedExchange.assistantMessageIdentifier }) {
                 conversation.messages[assistantMessageIndex].isError = true
             }
+            conversation.closeOpenScreenAgentSubtasks(
+                assistantMessageIdentifier: recordedExchange.assistantMessageIdentifier,
+                as: .interrupted,
+                at: Date()
+            )
         }
+        endLiveScreenWork(for: recordedExchange)
     }
 
     /// A background task's report, in the chat it came from (or the open
@@ -1010,7 +1063,18 @@ struct TextChatView: View {
                     }
                 }
 
-                if !isFromUser, !message.screenSteps.isEmpty || message.wasStoppedByUser {
+                if !isFromUser, let screenAgentRun = message.screenAgentRun {
+                    // The card lists every step itself; only where the
+                    // reply stopped is still said below it.
+                    ScreenAgentRunCard(
+                        run: screenAgentRun,
+                        isLive: viewModel.replyIdentifierWithLiveScreenWork == message.id
+                    )
+                    if message.wasStoppedByUser {
+                        ReplyScreenStepsAndStopView(screenSteps: [], wasStoppedByUser: true)
+                    }
+                } else if !isFromUser, !message.screenSteps.isEmpty || message.wasStoppedByUser {
+                    // Replies saved before the screen agent's record.
                     ReplyScreenStepsAndStopView(
                         screenSteps: message.screenSteps,
                         wasStoppedByUser: message.wasStoppedByUser

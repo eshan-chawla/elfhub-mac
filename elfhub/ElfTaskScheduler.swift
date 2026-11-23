@@ -415,6 +415,13 @@ final class ElfTaskScheduler: ObservableObject {
                 switch await screenAccessForWorker(workingElf, runningTask, languageModelProvider, Self.screenWorkDeadline(runDeadline: runDeadlineWithScreen)) {
                 case let .granted(grantedScreenAccess):
                     screenAccess = grantedScreenAccess
+                    // What the screen agent does is kept with the task as it
+                    // happens, so a stopped run or a quit still shows it.
+                    grantedScreenAccess.screenWork.onRunChanged = { [weak self] changedRun in
+                        guard var taskWithScreenWork = self?.task(withIdentifier: taskIdentifier) else { return }
+                        taskWithScreenWork.recordScreenAgentRun(changedRun)
+                        self?.store(taskWithScreenWork)
+                    }
                 case let .unavailable(reason):
                     screenUnavailableReason = reason
                 }
