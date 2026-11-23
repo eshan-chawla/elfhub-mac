@@ -499,6 +499,143 @@ struct ElfAgentLoopTests {
         #expect(loopResult.roundsUsed == 1)
         #expect(provider.receivedRequests.count == 1)
     }
+
+    // MARK: - A fresh screenshot after a hand-over
+
+    private func runLoopWithScreenshotTool(
+        provider: ScriptedLanguageModelProvider,
+        toolContext: ElfToolContext,
+        screenshotTool: ScreenshotReturningTestTool
+    ) async throws -> ElfAgentLoopResult {
+        try await ElfAgentLoop.run(
+            initialRequest: LanguageModelRequest(
+                systemPrompt: "you're an elf",
+                userText: "open Settings and show me dark mode",
+                tools: GuidanceToolDefinitions.toolDefinitions() + [screenshotTool.definition]
+            ),
+            languageModelProvider: provider,
+            toolRegistry: ElfToolRegistry(tools: ElfFileTools.allTools + [screenshotTool]),
+            toolContext: toolContext,
+            guidanceToolNames: GuidanceToolDefinitions.toolNames,
+            maximumRounds: 5,
+            onReplyTextDelta: { _ in },
+            onModelRoundEnded: {}
+        )
+    }
+
+    private func pointCall(_ label: String) -> LanguageModelToolCall {
+        ScriptedLanguageModelProvider.toolCall(GuidanceToolDefinitions.pointToolName, ["x": 10, "y": 20, "label": label])
+    }
+
+    private func guidanceResultTexts(in message: LanguageModelMessage?) -> [String] {
+        message?.content.compactMap { block -> String? in
+            if case let .toolResult(_, toolName, resultText) = block, GuidanceToolDefinitions.toolNames.contains(toolName) {
+                return resultText
+            }
+            return nil
+        } ?? []
+    }
+
+    @Test func anImageOutcomeIsSentAsAComputerToolResultWithoutToolset() async throws {
+        let (toolContext, home) = try makeToolContext(userUtterance: "open Settings")
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let screenshotTool = ScreenshotReturningTestTool(invalidatesEarlierGuidance: false)
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([ScriptedLanguageModelProvider.toolCall(ScreenshotReturningTestTool.toolName, [:])]),
+            ScriptedLanguageModelProvider.reply("it's open."),
+        ])
+        _ = try await runLoopWithScreenshotTool(provider: provider, toolContext: toolContext, screenshotTool: screenshotTool)
+        let resultBlocks = try #require(provider.receivedRequests.last?.messages.last?.content)
+        guard case let .computerToolResult(handoverResult) = resultBlocks.first else {
+            Issue.record("expected a result with an image, got \(resultBlocks)")
+            return
+        }
+        #expect(handoverResult.toolName == ScreenshotReturningTestTool.toolName)
+        #expect(handoverResult.toolsetName == nil)
+        #expect(!handoverResult.isError)
+        #expect(handoverResult.image?.data == ScreenshotReturningTestTool.screenshotJPEGData)
+        #expect(handoverResult.resultText == ScreenshotReturningTestTool.resultText)
+    }
+
+    @Test func anInvalidatingOutcomeClearsEarlierAndSameRoundGuidance() async throws {
+        let (toolContext, home) = try makeToolContext(userUtterance: "open Settings")
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let screenshotTool = ScreenshotReturningTestTool(invalidatesEarlierGuidance: true)
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([pointCall("before"), ScriptedLanguageModelProvider.toolCall("list_files", [:])]),
+            ScriptedLanguageModelProvider.toolCalls([
+                pointCall("same round, before the hand-over"),
+                ScriptedLanguageModelProvider.toolCall(ScreenshotReturningTestTool.toolName, [:]),
+                pointCall("same round, after the hand-over"),
+            ]),
+            ScriptedLanguageModelProvider.toolCalls([pointCall("on the new screen")], text: "there's dark mode."),
+        ])
+        let loopResult = try await runLoopWithScreenshotTool(provider: provider, toolContext: toolContext, screenshotTool: screenshotTool)
+        #expect(loopResult.guidanceWasInvalidated)
+        #expect(loopResult.guidanceToolCalls.map(\.argumentsDictionary).compactMap { $0["label"] as? String } == ["on the new screen"])
+        // The round that handed over is told its pointing wasn't shown.
+        let invalidatingRoundResults = guidanceResultTexts(in: provider.receivedRequests[2].messages.last)
+        #expect(invalidatingRoundResults == [ElfAgentLoop.guidanceNotShownAfterScreenChangedText, ElfAgentLoop.guidanceNotShownAfterScreenChangedText])
+        // The round before it was already answered "shown"; that stays as sent.
+        #expect(guidanceResultTexts(in: provider.receivedRequests[1].messages.last) == [ElfAgentLoop.guidanceToolResultText])
+
+        // Without invalidation nothing changes.
+        let (otherToolContext, otherHome) = try makeToolContext(userUtterance: "open Settings")
+        defer { try? FileManager.default.removeItem(at: otherHome.directory) }
+        let keepingProvider = ScriptedLanguageModelProvider(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([pointCall("before"), ScriptedLanguageModelProvider.toolCall(ScreenshotReturningTestTool.toolName, [:])]),
+            ScriptedLanguageModelProvider.reply("there."),
+        ])
+        let keepingResult = try await runLoopWithScreenshotTool(
+            provider: keepingProvider,
+            toolContext: otherToolContext,
+            screenshotTool: ScreenshotReturningTestTool(invalidatesEarlierGuidance: false)
+        )
+        #expect(!keepingResult.guidanceWasInvalidated)
+        #expect(keepingResult.guidanceToolCalls.count == 1)
+    }
+
+    @Test func theConversationStillOnlyGrowsAfterInvalidation() async throws {
+        let (toolContext, home) = try makeToolContext(userUtterance: "open Settings")
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let screenshotTool = ScreenshotReturningTestTool(invalidatesEarlierGuidance: true)
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([pointCall("first"), ScriptedLanguageModelProvider.toolCall("list_files", [:])]),
+            ScriptedLanguageModelProvider.toolCalls([pointCall("second"), ScriptedLanguageModelProvider.toolCall(ScreenshotReturningTestTool.toolName, [:])]),
+            ScriptedLanguageModelProvider.toolCalls([ScriptedLanguageModelProvider.toolCall(ScreenshotReturningTestTool.toolName, [:])]),
+            ScriptedLanguageModelProvider.toolCalls([pointCall("third")], text: "done."),
+        ])
+        _ = try await runLoopWithScreenshotTool(provider: provider, toolContext: toolContext, screenshotTool: screenshotTool)
+        let requests = provider.receivedRequests
+        #expect(requests.count == 4)
+        for (earlierRequest, laterRequest) in zip(requests, requests.dropFirst()) {
+            #expect(laterRequest.messages.count > earlierRequest.messages.count)
+            for (messageIndex, earlierMessage) in earlierRequest.messages.enumerated() {
+                #expect(describe(laterRequest.messages[messageIndex]) == describe(earlierMessage))
+            }
+        }
+    }
+}
+
+/// Stands in for hand_to_screen_agent: answers with a screenshot, and may
+/// say the screen changed.
+@MainActor
+private struct ScreenshotReturningTestTool: ElfTool {
+    static let toolName = "screenshot_returning_tool"
+    static let screenshotJPEGData = Data([0xFF, 0xD8, 0xFF, 0xE0, 0x07, 0x07])
+    static let resultText = "screen agent report: done. here's the screen now."
+    let invalidatesEarlierGuidance: Bool
+    let definition = LanguageModelToolDefinition(name: toolName, description: "hands over", inputSchema: ["type": "object"])
+    let group = ElfToolGroup.screen
+    let resultFeedsBackToModel = true
+    func isAvailable(for role: ElfPromptRole, configuration: ElfConfiguration) -> Bool { true }
+    func run(argumentsJSON: String, context: ElfToolContext) async throws -> ElfToolOutcome {
+        ElfToolOutcome(
+            resultText: Self.resultText,
+            image: LanguageModelImage(data: Self.screenshotJPEGData, label: "screen now"),
+            invalidatesEarlierGuidance: invalidatesEarlierGuidance
+        )
+    }
 }
 
 /// A tool whose outcome ends the run (like finish_task or ask_user).

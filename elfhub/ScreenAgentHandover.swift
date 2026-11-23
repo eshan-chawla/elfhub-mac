@@ -7,10 +7,13 @@
 //  the sub-tasks it hands over — one budget of steps, active time and
 //  waits (ComputerUseRequestBudget) with a deadline, a cap on hand-overs, the
 //  steps done, and whether screen work is over for the turn (the user
-//  stopped it, or the next step is theirs). Consent is only ever judged
+//  stopped it, or the next step is theirs). After a sub-task that acted, an
+//  Elf that can see images gets a fresh screenshot with the report, and its
+//  earlier pointing no longer counts. Consent is only ever judged
 //  against the user's own words, never the sub-task an Elf wrote.
 //
 
+import CoreGraphics
 import Foundation
 
 /// Why the screen agent can't start (no model that can act, no screen),
@@ -75,9 +78,16 @@ final class ScreenWorkForTurn {
         }
     }
 
+    /// The newest screenshot the Elf was sent with a report (the screen after
+    /// the screen agent acted); the Elf's later pointing refers to it. Nil
+    /// before any, and again when the screen changed and couldn't be captured.
+    private(set) var captureShownToElf: CompanionScreenCapture?
+
     private let maximumHandoversForRequest: Int
     private let prepareScreenAgent: @MainActor (_ userWordsForConsent: String) async -> Result<ScreenAgentSetup, ScreenWorkUnavailable>
     private let onStepPerformed: (String) -> Void
+    private let captureScreenForElf: (@MainActor (_ displayID: CGDirectDisplayID) async -> CompanionScreenCapture?)?
+    private let elfCoordinateConvention: ModelCoordinateConvention
 
     init(
         totalStepsForRequest: Int,
@@ -89,13 +99,22 @@ final class ScreenWorkForTurn {
         /// screen it acts through. `userWordsForConsent` is the only text that may be given to consent.
         /// A reason when it can't.
         prepareScreenAgent: @escaping @MainActor (_ userWordsForConsent: String) async -> Result<ScreenAgentSetup, ScreenWorkUnavailable>,
-        onStepPerformed: @escaping (String) -> Void = { _ in }
+        onStepPerformed: @escaping (String) -> Void = { _ in },
+        /// Captures the display the screen agent worked on, at the Elf's own
+        /// image size and with the privacy checks, to send the Elf with the
+        /// report. Nil when the Elf can't see images (a background worker,
+        /// a text-only model): it gets the report alone.
+        captureScreenForElf: (@MainActor (_ displayID: CGDirectDisplayID) async -> CompanionScreenCapture?)? = nil,
+        /// How the Elf gives coordinates, for that screenshot's description.
+        elfCoordinateConvention: ModelCoordinateConvention = .imagePixels
     ) {
         self.userWords = userWords
         self.requestBudget = ComputerUseRequestBudget(totalSteps: totalStepsForRequest, deadline: deadline)
         self.maximumHandoversForRequest = Self.maximumHandovers(totalStepsForRequest: totalStepsForRequest)
         self.prepareScreenAgent = prepareScreenAgent
         self.onStepPerformed = onStepPerformed
+        self.captureScreenForElf = captureScreenForElf
+        self.elfCoordinateConvention = elfCoordinateConvention
     }
 
     /// Runs one sub-task, or says why it can't. Throws only on cancellation.
@@ -163,7 +182,31 @@ final class ScreenWorkForTurn {
         toolContext.influencedBy.insert(.screen)
         // The user's step leaves the Elf one more round to tell them what's
         // theirs to do; only the user stopping it ends the Elf's turn.
-        return ElfToolOutcome(resultText: report.textForElf, endsTheRun: report.ending == .stoppedByUser)
+        let endsTheElfsRun = report.ending == .stoppedByUser
+        var outcome = ElfToolOutcome(resultText: report.textForElf, endsTheRun: endsTheElfsRun)
+        // A sub-task that only looked left the screen as the Elf saw it.
+        guard runResult.didTryToAct else { return outcome }
+        // Whatever the Elf pointed at before may have moved, even when no
+        // new screenshot can be sent.
+        outcome.invalidatesEarlierGuidance = true
+        captureShownToElf = nil
+        // No round follows a run that ended, so nobody would see it.
+        guard !endsTheElfsRun, let captureScreenForElf else { return outcome }
+        let captureAfterWork = await captureScreenForElf(screenAgentSetup.firstCapture.displayID)
+        try Task.checkCancellation()
+        guard let captureAfterWork else { return outcome }
+        captureShownToElf = captureAfterWork
+        let coordinateDescription = elfCoordinateConvention.screenshotLabelSuffix(
+            sentImageWidthInPixels: captureAfterWork.screenshotWidthInPixels,
+            sentImageHeightInPixels: captureAfterWork.screenshotHeightInPixels
+        )
+        outcome.image = LanguageModelImage(
+            data: captureAfterWork.imageData,
+            label: captureAfterWork.label + coordinateDescription
+        )
+        // Said in the text too: Claude drops an image's label inside a tool result.
+        outcome.resultText += "\n\nhere's the screen now, after the screen agent's work; point_at and annotate now refer to this screenshot" + coordinateDescription + "."
+        return outcome
     }
 }
 

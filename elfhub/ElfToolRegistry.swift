@@ -110,6 +110,14 @@ struct ElfToolOutcome {
     var isFailure = false
     /// The run stops after this round (a worker finished, or asked the user).
     var endsTheRun = false
+    /// A screenshot sent back with the result (the screen after the screen
+    /// agent's work); `resultText` says what it is, since Claude drops an
+    /// image's label inside a tool result.
+    var image: LanguageModelImage? = nil
+    /// The screen changed under the turn's earlier screenshots (the screen
+    /// agent acted), so pointing made against them would land on the wrong
+    /// thing.
+    var invalidatesEarlierGuidance = false
 
     static func failure(_ reason: String) -> ElfToolOutcome {
         ElfToolOutcome(resultText: reason, isFailure: true)

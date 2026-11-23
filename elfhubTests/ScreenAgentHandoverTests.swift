@@ -70,7 +70,8 @@ struct ScreenAgentHandoverTests {
         totalStepsForRequest: Int = 15,
         userWords: String = "turn on dark mode",
         deadline: Date? = nil,
-        setupRecorder: ScreenAgentSetupRecorder
+        setupRecorder: ScreenAgentSetupRecorder,
+        captureScreenForElf: (@MainActor (_ displayID: CGDirectDisplayID) async -> CompanionScreenCapture?)? = nil
     ) -> ScreenWorkForTurn {
         ScreenWorkForTurn(
             totalStepsForRequest: totalStepsForRequest,
@@ -78,7 +79,8 @@ struct ScreenAgentHandoverTests {
             deadline: deadline,
             prepareScreenAgent: { userWordsForConsent in
                 setupRecorder.prepare(userWordsForConsent: userWordsForConsent)
-            }
+            },
+            captureScreenForElf: captureScreenForElf
         )
     }
 
@@ -430,5 +432,101 @@ struct ScreenAgentHandoverTests {
         _ = try await handOver(#"{"task":"turn on dark mode"}"#, screenWork: outOfStepsWork, toolContext: toolContext)
         #expect(outOfStepsWork.lastReport?.status == .done)
         #expect(!outOfStepsWork.everySubtaskWasDoneAndReported)
+    }
+
+    // MARK: - A fresh screenshot for the Elf
+
+    @Test func aHandOverThatActedReturnsAFreshScreenshotForTheElf() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let setupRecorder = ScreenAgentSetupRecorder(providersToHandOut: [
+            ScriptedLanguageModelProvider(scriptedResponses: clickRounds(1) + [reportBack("done", "dark mode is on")]),
+        ])
+        let freshImageData = FakeComputerUseScreen.jpegData(withBoxAt: CGPoint(x: 300, y: 300))
+        var capturedDisplayIdentifiers: [CGDirectDisplayID] = []
+        let screenWork = makeScreenWork(setupRecorder: setupRecorder, captureScreenForElf: { displayID in
+            capturedDisplayIdentifiers.append(displayID)
+            return FakeComputerUseScreen.capture(imageData: freshImageData)
+        })
+        #expect(screenWork.captureShownToElf == nil)
+
+        let outcome = try await handOver(#"{"task":"turn on dark mode"}"#, screenWork: screenWork, toolContext: toolContext)
+        // Of the display the screen agent worked on.
+        #expect(capturedDisplayIdentifiers == [setupRecorder.firstCaptureToHandOut.displayID])
+        #expect(outcome.image?.data == freshImageData)
+        #expect(outcome.invalidatesEarlierGuidance)
+        #expect(!outcome.isFailure)
+        #expect(screenWork.captureShownToElf?.imageData == freshImageData)
+        // Claude drops an image's label inside a tool result, so the text says what it is.
+        #expect(outcome.resultText.hasPrefix("screen agent report"))
+        #expect(outcome.resultText.contains("here's the screen now, after the screen agent's work; point_at and annotate now refer to this screenshot (image dimensions: 1280x800 pixels)"))
+        #expect(outcome.image?.label.contains("image dimensions: 1280x800 pixels") == true)
+    }
+
+    @Test func noScreenshotWhenNothingWasTriedOrNoCallback() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+
+        // Only looked: the screen is as the Elf saw it, so nothing is captured.
+        var captureCount = 0
+        let lookingRecorder = ScreenAgentSetupRecorder(providersToHandOut: [
+            ScriptedLanguageModelProvider(scriptedResponses: [reportBack("done", "Settings is already open")]),
+        ])
+        let lookingWork = makeScreenWork(setupRecorder: lookingRecorder, captureScreenForElf: { _ in
+            captureCount += 1
+            return FakeComputerUseScreen.capture(imageData: FakeComputerUseScreen.jpegData(withBoxAt: nil))
+        })
+        let lookingOutcome = try await handOver(#"{"task":"check Settings"}"#, screenWork: lookingWork, toolContext: toolContext)
+        #expect(captureCount == 0)
+        #expect(lookingOutcome.image == nil)
+        #expect(!lookingOutcome.invalidatesEarlierGuidance)
+        #expect(lookingWork.captureShownToElf == nil)
+
+        // No callback (a background worker, or an Elf that can't see
+        // images): no image, but its pointing is still stale.
+        let blindRecorder = ScreenAgentSetupRecorder(providersToHandOut: [
+            ScriptedLanguageModelProvider(scriptedResponses: clickRounds(1) + [reportBack()]),
+        ])
+        let blindWork = makeScreenWork(setupRecorder: blindRecorder)
+        let blindOutcome = try await handOver(#"{"task":"click Save"}"#, screenWork: blindWork, toolContext: toolContext)
+        #expect(blindOutcome.image == nil)
+        #expect(blindOutcome.invalidatesEarlierGuidance)
+        #expect(!blindOutcome.resultText.contains("here's the screen now"))
+
+        // The capture failed: still stale, and an earlier screenshot no longer counts.
+        let failingRecorder = ScreenAgentSetupRecorder(providersToHandOut: [
+            ScriptedLanguageModelProvider(scriptedResponses: clickRounds(1) + [reportBack()]),
+            ScriptedLanguageModelProvider(scriptedResponses: clickRounds(1) + [reportBack()]),
+        ])
+        var capturesSucceed = true
+        let failingWork = makeScreenWork(setupRecorder: failingRecorder, captureScreenForElf: { _ in
+            capturesSucceed ? FakeComputerUseScreen.capture(imageData: FakeComputerUseScreen.jpegData(withBoxAt: nil)) : nil
+        })
+        _ = try await handOver(#"{"task":"click Save"}"#, screenWork: failingWork, toolContext: toolContext)
+        #expect(failingWork.captureShownToElf != nil)
+        capturesSucceed = false
+        let failedCaptureOutcome = try await handOver(#"{"task":"click Close"}"#, screenWork: failingWork, toolContext: toolContext)
+        #expect(failedCaptureOutcome.image == nil)
+        #expect(failedCaptureOutcome.invalidatesEarlierGuidance)
+        #expect(failingWork.captureShownToElf == nil)
+
+        // The user stopped it: the Elf's turn ends, so nothing is captured,
+        // but what it pointed at before may have moved.
+        let stoppedScreen = FakeComputerUseScreen()
+        stoppedScreen.scriptedOutcomes = [.stoppedByUser]
+        var stoppedCaptureCount = 0
+        let stoppedRecorder = ScreenAgentSetupRecorder(
+            providersToHandOut: [ScriptedLanguageModelProvider(scriptedResponses: clickRounds(1) + [reportBack()])],
+            screensToHandOut: [stoppedScreen]
+        )
+        let stoppedWork = makeScreenWork(setupRecorder: stoppedRecorder, captureScreenForElf: { _ in
+            stoppedCaptureCount += 1
+            return nil
+        })
+        let stoppedOutcome = try await handOver(#"{"task":"click Save"}"#, screenWork: stoppedWork, toolContext: toolContext)
+        #expect(stoppedOutcome.endsTheRun)
+        #expect(stoppedCaptureCount == 0)
+        #expect(stoppedOutcome.image == nil)
+        #expect(stoppedOutcome.invalidatesEarlierGuidance)
     }
 }

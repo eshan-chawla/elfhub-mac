@@ -172,4 +172,42 @@ struct ComputerUseProviderTests {
         let imageParts = try #require(imageMessage["content"] as? [[String: Any]])
         #expect(imageParts.contains { $0["type"] as? String == "input_image" })
     }
+
+    // MARK: - A function tool's result with an image (the Elf's fresh screenshot)
+
+    @Test func aFunctionToolResultWithAnImageSerializesOnEveryProvider() throws {
+        let handoverResult = LanguageModelComputerToolResult(
+            toolCallIdentifier: "toolu_1",
+            toolName: "hand_to_screen_agent",
+            resultText: "screen agent report: done. here's the screen now.",
+            image: LanguageModelImage(data: screenshotJPEGData, label: "screen after the screen agent's work"),
+            isError: false,
+            toolsetName: nil
+        )
+        let request = followUpRequest(result: handoverResult)
+
+        let claudeBody = ClaudeAPI.buildRequestBody(model: "claude-opus-5-5", request: request, isDirectToAnthropic: true)
+        let claudeResultBlock = try #require(((claudeBody["messages"] as? [[String: Any]])?.last?["content"] as? [[String: Any]])?.first)
+        #expect(claudeResultBlock["type"] as? String == "tool_result")
+        #expect(claudeResultBlock["toolset_name"] == nil)
+        #expect((claudeResultBlock["content"] as? [[String: Any]])?.map { $0["type"] as? String } == ["text", "image"])
+
+        let openAICompatibleBody = OpenAICompatibleLanguageModelProvider.buildRequestBody(model: "m", request: request, includeImages: true)
+        let openAICompatibleMessages = Array(try #require(openAICompatibleBody["messages"] as? [[String: Any]]).suffix(2))
+        #expect(openAICompatibleMessages.first?["role"] as? String == "tool")
+        #expect(openAICompatibleMessages.first?["content"] as? String == "screen agent report: done. here's the screen now.")
+        #expect(openAICompatibleMessages.last?["role"] as? String == "user")
+        #expect((openAICompatibleMessages.last?["content"] as? [[String: Any]])?.contains { $0["type"] as? String == "image_url" } == true)
+
+        let responsesBody = OpenAIResponsesLanguageModelProvider.buildRequestBody(model: "m", request: request, includeImages: true)
+        let responsesItems = try #require(responsesBody["input"] as? [[String: Any]])
+        let outputIndex = try #require(responsesItems.firstIndex { $0["type"] as? String == "function_call_output" })
+        #expect(responsesItems[outputIndex]["output"] as? String == "screen agent report: done. here's the screen now.")
+        #expect((responsesItems[outputIndex + 1]["content"] as? [[String: Any]])?.contains { $0["type"] as? String == "input_image" } == true)
+
+        let geminiBody = GeminiLanguageModelProvider.buildRequestBody(request: request, includeImages: true)
+        let geminiParts = try #require((geminiBody["contents"] as? [[String: Any]])?.last?["parts"] as? [[String: Any]])
+        #expect(geminiParts.first?["functionResponse"] != nil)
+        #expect(geminiParts.contains { $0["inline_data"] != nil })
+    }
 }

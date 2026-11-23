@@ -414,6 +414,88 @@ struct ChatHistoryTests {
         #expect(conversation.screenshotExchange(containingMessageWithIdentifier: UUID()) == nil)
     }
 
+    @Test func theReplyKeepsItsOwnScreenshotForMarks() throws {
+        let isolatedChatStorage = IsolatedChatStorage()
+        defer { isolatedChatStorage.removeEverything() }
+        let chatConversationStore = isolatedChatStorage.makeStore()
+        chatConversationStore.setSavingChatsEnabled(true)
+        chatConversationStore.setSavingScreenshotsEnabled(true)
+        let textChatViewModel = TextChatViewModel(companionManager: CompanionManager.shared, chatConversationStore: chatConversationStore)
+        let questionScreenshotJPEGData = Data([0xFF, 0xD8, 0x01, 0xFF, 0xD9])
+        let afterScreenshotJPEGData = Data([0xFF, 0xD8, 0x02, 0xFF, 0xD9])
+        let savedUserInk = try #require(SavedUserInk(
+            userInkStrokes: [UserInkStroke(startingAt: CGPoint(x: 5, y: 5))],
+            displayFrame: CGRect(x: 0, y: 0, width: 100, height: 100)
+        ))
+
+        // The screen agent changed the screen, and the Elf pointed on the
+        // screenshot it got after: the marks belong to that image.
+        let recordedExchange = textChatViewModel.beginExchange(userText: "turn on dark mode and show me", inputSource: .typed)
+        textChatViewModel.completeExchange(recordedExchange, with: CompanionTurnPipeline.TurnResult(
+            spokenText: "it's on, here.",
+            consentCardIsPending: false,
+            originalScreenshotJPEGData: questionScreenshotJPEGData,
+            shownUserInk: savedUserInk,
+            shownScreenGuidance: sampleGuidance,
+            shownNotepad: nil,
+            guidanceScreenshotJPEGData: afterScreenshotJPEGData
+        ))
+        let savedConversation = try #require(chatConversationStore.conversation(withIdentifier: recordedExchange.conversationIdentifier))
+        let questionMessage = try #require(savedConversation.messages.first { $0.id == recordedExchange.userMessageIdentifier })
+        let replyMessage = try #require(savedConversation.messages.first { $0.id == recordedExchange.assistantMessageIdentifier })
+        let questionScreenshotURL = try #require(chatConversationStore.screenshotFileURL(for: questionMessage, inConversationWithIdentifier: savedConversation.id))
+        let replyScreenshotURL = try #require(chatConversationStore.screenshotFileURL(for: replyMessage, inConversationWithIdentifier: savedConversation.id))
+        #expect(try Data(contentsOf: questionScreenshotURL) == questionScreenshotJPEGData)
+        #expect(try Data(contentsOf: replyScreenshotURL) == afterScreenshotJPEGData)
+        #expect(questionMessage.userInk == savedUserInk)
+        #expect(replyMessage.screenGuidance == sampleGuidance)
+
+        // The reply's row draws its marks over its own image, without the
+        // user's drawing (that was on the earlier screen).
+        let markedScreenshot = try #require(savedConversation.markedScreenshot(forReplyWithIdentifier: replyMessage.id))
+        #expect(markedScreenshot.imageMessage.id == replyMessage.id)
+        #expect(markedScreenshot.userInk == nil)
+        #expect(markedScreenshot.screenGuidance == sampleGuidance)
+
+        // An ordinary reply's marks are drawn over its question's image, with the user's drawing.
+        let ordinaryExchange = textChatViewModel.beginExchange(userText: "where's Save?", inputSource: .typed)
+        textChatViewModel.completeExchange(ordinaryExchange, with: CompanionTurnPipeline.TurnResult(
+            spokenText: "there.",
+            consentCardIsPending: false,
+            originalScreenshotJPEGData: questionScreenshotJPEGData,
+            shownUserInk: savedUserInk,
+            shownScreenGuidance: sampleGuidance,
+            shownNotepad: nil
+        ))
+        let ordinaryConversation = try #require(chatConversationStore.conversation(withIdentifier: ordinaryExchange.conversationIdentifier))
+        let ordinaryReply = try #require(ordinaryConversation.messages.first { $0.id == ordinaryExchange.assistantMessageIdentifier })
+        #expect(ordinaryReply.screenshotFileName == nil)
+        let ordinaryMarkedScreenshot = try #require(ordinaryConversation.markedScreenshot(forReplyWithIdentifier: ordinaryReply.id))
+        #expect(ordinaryMarkedScreenshot.imageMessage.id == ordinaryExchange.userMessageIdentifier)
+        #expect(ordinaryMarkedScreenshot.userInk == savedUserInk)
+
+        // Exports leave both images out.
+        let exportedConversation = try #require(ElfExporter.conversationWithOnlyExchanges(of: ElfManager.mainElfIdentifier, from: savedConversation))
+        #expect(exportedConversation.messages.allSatisfy { $0.screenshotFileName == nil && $0.screenGuidance == nil })
+
+        // Screenshots off: nothing is saved, and marks never exist without an image.
+        chatConversationStore.setSavingScreenshotsEnabled(false)
+        let unsavedExchange = textChatViewModel.beginExchange(userText: "and the other one", inputSource: .typed)
+        textChatViewModel.completeExchange(unsavedExchange, with: CompanionTurnPipeline.TurnResult(
+            spokenText: "here.",
+            consentCardIsPending: false,
+            originalScreenshotJPEGData: questionScreenshotJPEGData,
+            shownUserInk: nil,
+            shownScreenGuidance: sampleGuidance,
+            shownNotepad: nil,
+            guidanceScreenshotJPEGData: afterScreenshotJPEGData
+        ))
+        let unsavedConversation = try #require(chatConversationStore.conversation(withIdentifier: unsavedExchange.conversationIdentifier))
+        let unsavedReply = try #require(unsavedConversation.messages.first { $0.id == unsavedExchange.assistantMessageIdentifier })
+        #expect(unsavedReply.screenshotFileName == nil)
+        #expect(unsavedReply.screenGuidance == nil)
+    }
+
     // MARK: - The user's own drawing (before / after, from one image)
 
     @Test func userInkIsSavedRelativeToTheCapturedDisplay() throws {

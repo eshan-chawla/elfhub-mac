@@ -37,9 +37,12 @@ struct StoredChatMessage: Codable, Identifiable, Equatable {
     var inputSource: InputSource
     /// File name of the screenshot sent with this (user) message, when the
     /// user chose to keep screenshots. Resolved by ChatConversationStore.
+    /// A reply has one only when its marks were placed on a later screen
+    /// (after the screen agent changed it).
     var screenshotFileName: String?
-    /// On a reply: the pointer and marks it drew on that screenshot, saved as
-    /// data and drawn over the question's screenshot — never a second image.
+    /// On a reply: the pointer and marks it drew, saved as data and drawn
+    /// over the question's screenshot — or over the reply's own, when it has
+    /// one.
     var screenGuidance: SavedScreenGuidance?
     /// On a question: what the user drew while asking, redrawn over the
     /// saved (original) screenshot for the "after" view.
@@ -271,6 +274,37 @@ struct ChatConversation: Codable, Identifiable, Equatable {
         if let assistantMessageIndex = messages.firstIndex(where: { $0.id == assistantMessageIdentifier }) {
             messages[assistantMessageIndex].screenGuidance = screenGuidance
         }
+    }
+
+    /// A reply whose marks were placed on a later screenshot (the one its
+    /// Elf got after the screen agent changed the screen) keeps that image
+    /// as its own, with its marks. Without a saved file nothing is recorded.
+    mutating func recordReplyScreenshot(
+        fileName replyScreenshotFileName: String?,
+        screenGuidance: SavedScreenGuidance?,
+        assistantMessageIdentifier: UUID
+    ) {
+        guard let replyScreenshotFileName,
+              let assistantMessageIndex = messages.firstIndex(where: { $0.id == assistantMessageIdentifier }) else { return }
+        messages[assistantMessageIndex].screenshotFileName = replyScreenshotFileName
+        messages[assistantMessageIndex].screenGuidance = screenGuidance
+    }
+
+    /// What a reply's "Screenshot with marks" shows: its own image when it
+    /// has one (a later screen, so without the user's drawing), else its
+    /// question's image with the user's drawing. Nil when it drew nothing
+    /// or there's no image to draw it on.
+    func markedScreenshot(
+        forReplyWithIdentifier replyMessageIdentifier: UUID
+    ) -> (imageMessage: StoredChatMessage, userInk: SavedUserInk?, screenGuidance: SavedScreenGuidance)? {
+        guard let replyMessage = messages.first(where: { $0.id == replyMessageIdentifier }),
+              replyMessage.role == .assistant,
+              let replyScreenGuidance = replyMessage.screenGuidance else { return nil }
+        if replyMessage.screenshotFileName != nil {
+            return (replyMessage, nil, replyScreenGuidance)
+        }
+        guard let screenshotExchange = screenshotExchange(containingMessageWithIdentifier: replyMessageIdentifier) else { return nil }
+        return (screenshotExchange.questionMessage, screenshotExchange.questionMessage.userInk, replyScreenGuidance)
     }
 
     /// Keeps the notepad a reply wrote with that reply.

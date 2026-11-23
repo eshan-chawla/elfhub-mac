@@ -45,6 +45,10 @@ final class CompanionTurnPipeline {
         var elfFileChanges: [ElfChangeLogEntry] = []
         /// The elf whose folder those changes are in.
         var elfIdentifier: String? = nil
+        /// The screenshot the pointer and marks were placed on when it isn't
+        /// the question's — the one the Elf got after the screen agent
+        /// changed the screen. Nil otherwise, and when nothing was drawn.
+        var guidanceScreenshotJPEGData: Data? = nil
     }
 
     private let providerConfigurationStore: ProviderConfigurationStore
@@ -420,6 +424,9 @@ final class CompanionTurnPipeline {
                 screenAgentConfiguration: screenAgentConfiguration,
                 userText: userText,
                 requestedDisplayID: capturedScreenCaptures.first?.displayID,
+                // This call's model, so a ChatGPT-plan fallback gets
+                // screenshots at its own size — and none when it can't see.
+                elfVisionProfile: capabilities.supportsVision ? capabilities.visionProfile : nil,
                 screenActionTurnToken: screenActionTurnToken,
                 onScreenAgentReady: { [screenActionCoordinator] in
                     if computerUseRunIdentifier == nil {
@@ -603,10 +610,17 @@ final class CompanionTurnPipeline {
         }
         let replyText = usesElfFileTags ? ElfToolTags.textWithoutElfTags(agentLoopResult.replyText) : agentLoopResult.replyText
 
+        let guidanceWasInvalidated = agentLoopResult.guidanceWasInvalidated
+        let guidanceCaptures = Self.guidanceCaptures(
+            guidanceWasInvalidated: guidanceWasInvalidated,
+            captureShownToElf: screenWork?.captureShownToElf,
+            turnScreenCaptures: screenCaptures
+        )
         let guidanceDecodeResult = Self.decodeGuidance(
             replyText: replyText,
             toolCalls: toolCalls,
-            usesNativeGuidanceTools: usesNativeGuidanceTools
+            usesNativeGuidanceTools: usesNativeGuidanceTools,
+            keepsTagCommands: !guidanceWasInvalidated
         )
         let spokenText = guidanceDecodeResult.spokenText
         let shownNotepad = NotepadTagParser.notepad(fromResponseText: replyText)
@@ -619,7 +633,7 @@ final class CompanionTurnPipeline {
                     command,
                     convention: coordinateConvention,
                     sentImageSizeForScreenNumber: { screenNumber in
-                        CompanionScreenCapture.targetCapture(screenNumber: screenNumber, in: screenCaptures)?.sentImageSize
+                        CompanionScreenCapture.targetCapture(screenNumber: screenNumber, in: guidanceCaptures)?.sentImageSize
                     }
                 )
             },
@@ -630,9 +644,23 @@ final class CompanionTurnPipeline {
         // is dropped here, and only the pointer and marks are drawn.
         let placedGuidance = await placeGuidance(
             from: screenshotPixelDecodeResult,
-            screenCaptures: screenCaptures,
+            screenCaptures: guidanceCaptures,
             includePointer: true
         )
+        let shownScreenGuidance: SavedScreenGuidance? = capabilities.supportsVision
+            ? guidanceCaptures.first.flatMap { guidanceCapture in
+                SavedScreenGuidance(
+                    pointer: placedGuidance.pointer,
+                    annotations: placedGuidance.annotations,
+                    displayFrame: guidanceCapture.displayFrame
+                )
+            }
+            : nil
+        // Marks placed on a screenshot taken after the screen agent's work
+        // are kept with that image, not over the question's.
+        let guidanceScreenshotJPEGData = guidanceWasInvalidated && shownScreenGuidance != nil
+            ? guidanceCaptures.first?.imageData
+            : nil
 
         // Screen work that worked is remembered as a recipe in the elf's
         // notes, so the same task goes quicker next time.
@@ -683,18 +711,11 @@ final class CompanionTurnPipeline {
             consentCardIsPending: screenActionCoordinator.pendingConsent != nil,
             originalScreenshotJPEGData: originalScreenshotJPEGData,
             shownUserInk: shownUserInk,
-            shownScreenGuidance: capabilities.supportsVision
-                ? screenCaptures.first.flatMap { sentCapture in
-                    SavedScreenGuidance(
-                        pointer: placedGuidance.pointer,
-                        annotations: placedGuidance.annotations,
-                        displayFrame: sentCapture.displayFrame
-                    )
-                }
-                : nil,
+            shownScreenGuidance: shownScreenGuidance,
             shownNotepad: shownNotepad,
             elfFileChanges: turnFileChanges,
-            elfIdentifier: elfToolContextForTurn?.id
+            elfIdentifier: elfToolContextForTurn?.id,
+            guidanceScreenshotJPEGData: guidanceScreenshotJPEGData
         )
     }
 
@@ -705,6 +726,9 @@ final class CompanionTurnPipeline {
         screenAgentConfiguration: ProviderConfiguration,
         userText: String,
         requestedDisplayID: CGDirectDisplayID?,
+        /// The Elf's own image limits, for the screenshot it gets after a
+        /// sub-task that acted; nil when the Elf can't see images.
+        elfVisionProfile: ModelVisionProfile?,
         screenActionTurnToken: ScreenActionTurnToken,
         /// Called each time a sub-task is about to start on the screen.
         onScreenAgentReady: @escaping @MainActor () -> Void,
@@ -760,7 +784,18 @@ final class CompanionTurnPipeline {
             },
             // Each step is reported as it's done, like file changes, so a
             // run stopped with Esc still shows its steps under the reply.
-            onStepPerformed: { stepDescription in onScreenStepPerformed(stepDescription) }
+            onStepPerformed: { stepDescription in onScreenStepPerformed(stepDescription) },
+            // With the same privacy checks as every screenshot that leaves
+            // the Mac; a failed capture leaves the Elf with the report alone.
+            captureScreenForElf: elfVisionProfile.map { elfVisionProfile in
+                { displayID in
+                    try? await CompanionScreenCaptureUtility.captureDisplayAsJPEG(
+                        displayID: displayID,
+                        visionProfile: elfVisionProfile
+                    )
+                }
+            },
+            elfCoordinateConvention: elfVisionProfile?.coordinateConvention ?? .imagePixels
         )
     }
 
@@ -833,6 +868,19 @@ final class CompanionTurnPipeline {
         turnEffectLedger.recordFileChange(recipeChange)
     }
 
+    /// The screenshots the Elf's pointer and marks are placed on: the turn's
+    /// own — until the screen agent changed the screen. Then what's left was
+    /// made on the newest screenshot the Elf got with a report, or, when
+    /// none could be taken, on nothing that's still true, so none is drawn.
+    static func guidanceCaptures(
+        guidanceWasInvalidated: Bool,
+        captureShownToElf: CompanionScreenCapture?,
+        turnScreenCaptures: [CompanionScreenCapture]
+    ) -> [CompanionScreenCapture] {
+        guard guidanceWasInvalidated else { return turnScreenCaptures }
+        return captureShownToElf.map { [$0] } ?? []
+    }
+
     /// Whether a turn whose model failed may start over on the fallback
     /// model: not once it acted on the screen — replaying from the first
     /// screenshot would redo steps (type again, flip a switch back).
@@ -868,10 +916,17 @@ final class CompanionTurnPipeline {
     nonisolated static func decodeGuidance(
         replyText: String,
         toolCalls: [LanguageModelToolCall],
-        usesNativeGuidanceTools: Bool
+        usesNativeGuidanceTools: Bool,
+        /// False once the screen agent changed the screen: a tag can't say
+        /// which screenshot it was written against, so none is drawn (tags
+        /// are still kept out of speech).
+        keepsTagCommands: Bool = true
     ) -> GuidanceDecodeResult {
         let replyTextWithoutNotepad = NotepadTagParser.removingNotepadTags(from: replyText)
-        let tagDecodeResult = TagGuidanceDecoder.decode(responseText: replyTextWithoutNotepad)
+        let decodedTagResult = TagGuidanceDecoder.decode(responseText: replyTextWithoutNotepad)
+        let tagDecodeResult = keepsTagCommands
+            ? decodedTagResult
+            : GuidanceDecodeResult(spokenText: decodedTagResult.spokenText, commands: [], pointLabel: nil)
         guard usesNativeGuidanceTools else { return tagDecodeResult }
 
         let toolDecodeResult = ToolCallGuidanceDecoder.decode(responseText: tagDecodeResult.spokenText, toolCalls: toolCalls)

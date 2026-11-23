@@ -425,6 +425,16 @@ final class TextChatViewModel: ObservableObject {
                 inConversationWithIdentifier: recordedExchange.conversationIdentifier
             )
         }
+        // Marks placed on the screen after the screen agent's work are kept
+        // with that image, as the reply's own.
+        let replyScreenshotFileName = turnResult.guidanceScreenshotJPEGData.flatMap { guidanceScreenshotJPEGData in
+            chatConversationStore.saveScreenshot(
+                guidanceScreenshotJPEGData,
+                forMessageWithIdentifier: recordedExchange.assistantMessageIdentifier,
+                inConversationWithIdentifier: recordedExchange.conversationIdentifier
+            )
+        }
+        let marksAreOnTheirOwnScreenshot = turnResult.guidanceScreenshotJPEGData != nil
         updateConversation(withIdentifier: recordedExchange.conversationIdentifier, savingToDisk: true) { conversation in
             conversation.setText(
                 // A stopped reply with no text says so in its bubble instead.
@@ -433,9 +443,15 @@ final class TextChatViewModel: ObservableObject {
             )
             conversation.recordScreenshot(
                 fileName: screenshotFileName,
-                screenGuidance: turnResult.shownScreenGuidance,
+                // Never drawn over the question's image when they were placed on a later one.
+                screenGuidance: marksAreOnTheirOwnScreenshot ? nil : turnResult.shownScreenGuidance,
                 userInk: turnResult.shownUserInk,
                 userMessageIdentifier: recordedExchange.userMessageIdentifier,
+                assistantMessageIdentifier: recordedExchange.assistantMessageIdentifier
+            )
+            conversation.recordReplyScreenshot(
+                fileName: replyScreenshotFileName,
+                screenGuidance: turnResult.shownScreenGuidance,
                 assistantMessageIdentifier: recordedExchange.assistantMessageIdentifier
             )
             conversation.recordNotepad(turnResult.shownNotepad, assistantMessageIdentifier: recordedExchange.assistantMessageIdentifier)
@@ -890,21 +906,29 @@ struct TextChatView: View {
 
     private func messageBubble(_ message: StoredChatMessage) -> some View {
         let isFromUser = message.role == .user
-        // The one saved screenshot lives on the question; the reply carries
-        // only the marks it drew. Either bubble finds both.
-        let screenshotExchange = viewModel.activeConversation.screenshotExchange(containingMessageWithIdentifier: message.id)
-        let exchangeScreenshotFileURL = screenshotExchange.flatMap { screenshotExchange in
-            chatConversationStore.screenshotFileURL(
-                for: screenshotExchange.questionMessage,
-                inConversationWithIdentifier: viewModel.activeConversation.id
-            )
+        // The question's screenshot lives on the question, and its "after"
+        // shows only what the user drew. A reply's row draws elfhub's marks
+        // over that image (with the user's drawing) — or over the reply's
+        // own image, when it pointed at the screen as the screen agent left it.
+        let screenshotFileURLForThisRow: URL?
+        let userInkForThisRow: SavedUserInk?
+        let screenGuidanceForThisRow: SavedScreenGuidance?
+        if isFromUser {
+            let questionWithScreenshot = viewModel.activeConversation
+                .screenshotExchange(containingMessageWithIdentifier: message.id)?.questionMessage
+            screenshotFileURLForThisRow = questionWithScreenshot.flatMap { questionMessage in
+                chatConversationStore.screenshotFileURL(for: questionMessage, inConversationWithIdentifier: viewModel.activeConversation.id)
+            }
+            userInkForThisRow = questionWithScreenshot?.userInk
+            screenGuidanceForThisRow = nil
+        } else {
+            let markedScreenshot = viewModel.activeConversation.markedScreenshot(forReplyWithIdentifier: message.id)
+            screenshotFileURLForThisRow = markedScreenshot.flatMap { markedScreenshot in
+                chatConversationStore.screenshotFileURL(for: markedScreenshot.imageMessage, inConversationWithIdentifier: viewModel.activeConversation.id)
+            }
+            userInkForThisRow = markedScreenshot?.userInk
+            screenGuidanceForThisRow = markedScreenshot?.screenGuidance
         }
-        let exchangeScreenGuidance = screenshotExchange?.replyMessage?.screenGuidance
-        let exchangeUserInk = screenshotExchange?.questionMessage.userInk
-        // The question's "after" shows only what the user drew; the reply's
-        // adds elfhub's pointer and marks on top.
-        let screenGuidanceForThisRow = isFromUser ? nil : exchangeScreenGuidance
-        let showsScreenshotRow = isFromUser || message.screenGuidance != nil
         return HStack(alignment: .top, spacing: 10) {
             // An Elf is a rounded square, a person a circle (brand chapter 07).
             if isFromUser {
@@ -993,16 +1017,16 @@ struct TextChatView: View {
                     )
                 }
 
-                if showsScreenshotRow, let exchangeScreenshotFileURL {
+                if let screenshotFileURLForThisRow {
                     CollapsibleScreenshotRow(
                         title: isFromUser ? "Screenshot" : "Screenshot with marks",
-                        screenshotFileURL: exchangeScreenshotFileURL,
-                        userInk: exchangeUserInk,
+                        screenshotFileURL: screenshotFileURLForThisRow,
+                        userInk: userInkForThisRow,
                         screenGuidance: screenGuidanceForThisRow,
                         onOpenViewer: { showsMarks in
                             screenshotViewerRequest = ScreenshotViewerRequest(
-                                screenshotFileURL: exchangeScreenshotFileURL,
-                                userInk: exchangeUserInk,
+                                screenshotFileURL: screenshotFileURLForThisRow,
+                                userInk: userInkForThisRow,
                                 screenGuidance: screenGuidanceForThisRow,
                                 initiallyShowsMarks: showsMarks
                             )

@@ -6,7 +6,9 @@
 //  model's reply; calls to the elf's own tools (hand_to_screen_agent among
 //  them) are run and their results sent back for another round, and
 //  guidance calls (point, annotate) are collected to be drawn once at the
-//  end, answered with "shown". The screen agent's own run uses the same
+//  end, answered with "shown" — until a tool changes the screen (a
+//  hand-over that acted, which sends back a fresh screenshot): then the
+//  ones made so far are dropped. The screen agent's own run uses the same
 //  loop with a ComputerUseStepExecutor, which carries out its screen steps.
 //  The loop stops when the model has answered and needs no result back, or
 //  at the round cap, where it's told to answer with what it has. The
@@ -55,6 +57,10 @@ struct ElfAgentLoopResult {
     var screenCallsNotCarriedOut = 0
     /// Whether a screen step of that round failed; the model never saw its result.
     var screenStepFailedInEndingRound = false
+    /// A tool changed the screen (the screen agent acted): guidance from
+    /// before it was dropped, and what's left refers to the newest
+    /// screenshot a tool sent back.
+    var guidanceWasInvalidated = false
 }
 
 @MainActor
@@ -70,6 +76,10 @@ enum ElfAgentLoop {
 
     /// What a guidance call "returns" to the model.
     static let guidanceToolResultText = "shown to the user on their screen"
+
+    /// What a guidance call gets back when a tool in the same round changed
+    /// the screen: it was made against the old screenshot.
+    static let guidanceNotShownAfterScreenChangedText = "not shown: the screen changed; point again on the new screenshot"
 
     /// Searches the model may run itself within one request.
     static let providerWebSearchesPerRequest = 5
@@ -134,6 +144,7 @@ enum ElfAgentLoop {
         var textOnlyRoundNudgesUsed = 0
         var screenCallsNotCarriedOut = 0
         var screenStepFailedInEndingRound = false
+        var guidanceWasInvalidated = false
         // Set when a run on the screen was stopped by its guard: from then on
         // the model only sums up, without acting.
         var isComputerUseSummaryRound = false
@@ -282,6 +293,7 @@ enum ElfAgentLoop {
             var needsAnotherRound = trimmedRoundText.isEmpty
             var aToolEndedTheRun = false
             var skippedFinalHandoverWasSaid = false
+            var roundChangedTheScreen = false
             for toolCall in roundResponse.toolCalls where !computerUseToolCallIdentifiers.contains(toolCall.toolCallIdentifier) {
                 if guidanceToolNames.contains(toolCall.toolName) {
                     toolResultBlocks.append(.toolResult(
@@ -318,14 +330,48 @@ enum ElfAgentLoop {
                 }
                 toolOutcomes.append(toolOutcome)
                 aToolEndedTheRun = aToolEndedTheRun || toolOutcome.endsTheRun
+                roundChangedTheScreen = roundChangedTheScreen || toolOutcome.invalidatesEarlierGuidance
                 if toolOutcome.isFailure || calledTool?.resultFeedsBackToModel == true {
                     needsAnotherRound = true
                 }
-                toolResultBlocks.append(.toolResult(
-                    toolCallIdentifier: toolCall.toolCallIdentifier,
-                    toolName: toolCall.toolName,
-                    resultText: toolOutcome.resultText
-                ))
+                if let resultImage = toolOutcome.image {
+                    // The one result form that carries an image; without a
+                    // toolset name every provider sends it as a plain
+                    // function result followed by the image.
+                    toolResultBlocks.append(.computerToolResult(LanguageModelComputerToolResult(
+                        toolCallIdentifier: toolCall.toolCallIdentifier,
+                        toolName: toolCall.toolName,
+                        resultText: toolOutcome.resultText,
+                        image: resultImage,
+                        isError: toolOutcome.isFailure,
+                        toolsetName: nil
+                    )))
+                } else {
+                    toolResultBlocks.append(.toolResult(
+                        toolCallIdentifier: toolCall.toolCallIdentifier,
+                        toolName: toolCall.toolName,
+                        resultText: toolOutcome.resultText
+                    ))
+                }
+            }
+            // The screen changed: every pointer and mark so far was made
+            // against an old screenshot. Earlier rounds were already told
+            // "shown" and stay as sent (the conversation only grows); this
+            // round's answers aren't sent yet, so they say it wasn't shown —
+            // also for calls written after the hand-over in the same reply,
+            // which the model wrote before it saw the new screen.
+            if roundChangedTheScreen {
+                guidanceWasInvalidated = true
+                guidanceToolCalls.removeAll()
+                toolResultBlocks = toolResultBlocks.map { toolResultBlock in
+                    guard case let .toolResult(toolCallIdentifier, toolName, _) = toolResultBlock,
+                          guidanceToolNames.contains(toolName) else { return toolResultBlock }
+                    return .toolResult(
+                        toolCallIdentifier: toolCallIdentifier,
+                        toolName: toolName,
+                        resultText: guidanceNotShownAfterScreenChangedText
+                    )
+                }
             }
             // A tool ended the run (the screen agent's report_back): steps
             // that started while the reply arrived finish and count against
@@ -423,7 +469,8 @@ enum ElfAgentLoop {
             roundsUsed: roundsUsed,
             outputTokensUsed: outputTokensUsed,
             screenCallsNotCarriedOut: screenCallsNotCarriedOut,
-            screenStepFailedInEndingRound: screenStepFailedInEndingRound
+            screenStepFailedInEndingRound: screenStepFailedInEndingRound,
+            guidanceWasInvalidated: guidanceWasInvalidated
         )
     }
 }
