@@ -206,7 +206,7 @@ struct ComputerUseSessionTests {
         let screen = FakeComputerUseScreen()
         let session = makeSession(screen: screen)
         var reportedSteps: [String] = []
-        session.onStepPerformed = { stepDescription in reportedSteps.append(stepDescription) }
+        session.onStepPerformed = { performedStep in reportedSteps.append(performedStep.historyDescription) }
         _ = await session.runStep([
             toolsetCall("a", "left_click", #"{"coordinate":[100,200]}"#),
             toolsetCall("b", "key", #"{"text":"tab","repeat":2}"#),
@@ -751,6 +751,9 @@ struct ComputerUseSessionTests {
         #expect(resultText.hasPrefix("did: click “Export…” (button) in Numbers (example.com). the screen changed."))
         #expect(!resultText.hasPrefix("OK."))
         #expect(session.performedStepDescriptions == ["click “Export…”"])
+        // The audit record's line names the role, app and site too.
+        #expect(session.performedStepRecordLines == ["click “Export…” (button) in Numbers (example.com)"])
+        #expect(exportReceipt.recordLine(repeatCount: 3) == "click “Export…” (button) in Numbers (example.com) ×3")
         #expect(session.performedStepApplicationBundleIdentifiers == ["com.apple.iWork.Numbers"])
 
         // A key pressed three times: one receipt, ×3.
@@ -877,9 +880,9 @@ struct ComputerUseSessionTests {
                 hidesPersonalNumbers: false
             )
             #expect(receipt.actionDescription == "type 14 characters")
-            let encodedReceipt = String(decoding: try JSONEncoder().encode(receipt), as: UTF8.self)
-            #expect(!encodedReceipt.contains("hunter2"))
+            #expect(!String(describing: receipt).contains("hunter2"))
             #expect(!receipt.textForModel(repeatCount: 1).contains("hunter2"))
+            #expect(!receipt.recordLine(repeatCount: 1).contains("hunter2"))
             #expect(receipt.targetRoleName == "text field")
             #expect(receipt.applicationName == "Finder")
             #expect(receipt.applicationBundleIdentifier == "com.apple.finder")

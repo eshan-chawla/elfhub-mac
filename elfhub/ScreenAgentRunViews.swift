@@ -14,7 +14,7 @@ import SwiftUI
 
 /// The words the card uses, apart from the view so they're tested.
 enum ScreenAgentRunWording {
-    /// "Screen agent · 2 sub-tasks · 7 of 15 steps · 21 s active · waited 1 min 5 s · 1 approval".
+    /// "Screen agent · 2 sub-tasks · 7 of 15 steps · 21 s active · waited 1 min 5 s · asked 1 time".
     static func headerText(for run: SavedScreenAgentRun) -> String {
         var parts = [
             "Screen agent",
@@ -24,7 +24,7 @@ enum ScreenAgentRunWording {
             "waited \(compactDuration(seconds: run.waitedSeconds))",
         ]
         if run.approvalsAsked > 0 {
-            parts.append(approvalsWords(count: run.approvalsAsked))
+            parts.append(timesAskedWords(count: run.approvalsAsked))
         }
         return parts.joined(separator: " · ")
     }
@@ -38,11 +38,12 @@ enum ScreenAgentRunWording {
         return secondsPastTheMinute == 0 ? "\(minutes) min" : "\(minutes) min \(secondsPastTheMinute) s"
     }
 
-    static func approvalsWords(count: Int) -> String {
-        count == 1 ? "1 approval" : "\(count) approvals"
+    /// How many approval cards it showed: "asked 1 time", "asked 3 times".
+    static func timesAskedWords(count: Int) -> String {
+        count == 1 ? "asked 1 time" : "asked \(count) times"
     }
 
-    /// What one sub-task used: "3 steps · 4 s active · waited 0 s · 1 approval".
+    /// What one sub-task used: "3 steps · 4 s active · waited 0 s · asked 1 time".
     static func usageText(for subtask: SavedScreenAgentSubtask) -> String {
         var parts = [
             subtask.stepsTaken == 1 ? "1 step" : "\(subtask.stepsTaken) steps",
@@ -50,7 +51,7 @@ enum ScreenAgentRunWording {
             "waited \(compactDuration(seconds: subtask.waitedSeconds))",
         ]
         if subtask.approvalsAsked > 0 {
-            parts.append(approvalsWords(count: subtask.approvalsAsked))
+            parts.append(timesAskedWords(count: subtask.approvalsAsked))
         }
         return parts.joined(separator: " · ")
     }
@@ -73,7 +74,8 @@ enum ScreenAgentRunWording {
         case nil: return isLive ? "Running…" : "Stopped"
         case .reported: return "Reported back"
         case .didNotReport: return "Stopped without reporting"
-        case .outOfSteps: return "Ran out of steps"
+        // Steps, time, waits or failures in a row: not always steps.
+        case .outOfSteps: return "Stopped at a limit"
         case .stoppedByUser: return "You stopped it"
         case .usersStep: return "The next step was yours"
         case .modelFailed: return "Its model failed"

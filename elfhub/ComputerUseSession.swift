@@ -42,6 +42,15 @@ struct ComputerUseStepResult {
     var ending: ComputerUseRunEnding?
 }
 
+/// One action done on the screen, told as it's performed.
+struct PerformedComputerUseStep: Equatable {
+    /// "click “Export”": for the Elf's report, the history and recipes.
+    var historyDescription: String
+    /// "click “Export” (button) in Numbers (example.com) ×2": for the
+    /// screen agent's audit record.
+    var recordLine: String
+}
+
 /// Runs a model round's screen calls (the agent loop's view of a run).
 @MainActor
 protocol ComputerUseStepExecutor: AnyObject {
@@ -97,6 +106,9 @@ final class ComputerUseSession: ComputerUseStepExecutor {
     /// What it did on the screen, in order ("click “Export”"), for the
     /// conversation history — typed text only as its length.
     private(set) var performedStepDescriptions: [String] = []
+    /// The same steps with the role, app and site each hit, for the audit
+    /// record — typed text still only as its length.
+    private(set) var performedStepRecordLines: [String] = []
     /// The step the run stopped at because the user said no or didn't
     /// answer the approval in time; nil when it ended any other way.
     private(set) var stepLeftWaitingForApproval: String?
@@ -108,10 +120,9 @@ final class ComputerUseSession: ComputerUseStepExecutor {
     private var clickTargetsHeldBackAsChanged: [CGPoint] = []
     /// Whether the last finished round had a step that failed.
     private(set) var lastRoundHadFailure = false
-    /// Told about each step as it's performed (its history description), so
-    /// the chat lists the run's steps live — and a run stopped with Esc
-    /// still shows how far it got.
-    var onStepPerformed: (String) -> Void = { _ in }
+    /// Told about each step as it's performed, so the chat lists the run's
+    /// steps live — and a run stopped with Esc still shows how far it got.
+    var onStepPerformed: (PerformedComputerUseStep) -> Void = { _ in }
 
     /// How long this run may go (Settings › Tools & capabilities when it started).
     var limits: ComputerUseRunLimits { loopGuard.limits }
@@ -157,6 +168,9 @@ final class ComputerUseSession: ComputerUseStepExecutor {
         /// such a round uses no step.
         var waited = false
         var didSomethingOtherThanWait = false
+        /// Its first performed action counted it as a step, so a round the
+        /// user ends partway (Esc, a declined card, their step) still counts.
+        var countedAsStep = false
         let stepNumber: Int
         let fingerprintBeforeRound: ScreenshotFingerprint?
         /// The run had already ended when this round began: nothing runs.
@@ -254,7 +268,7 @@ final class ComputerUseSession: ComputerUseStepExecutor {
             }
 
         case let .wait(seconds):
-            if let waitRefusal = requestBudget.refusalForWait(seconds: seconds) {
+            if let waitRefusal = requestBudget.refusalForWait(seconds: seconds, now: Date()) {
                 round.aStepFailed = true
                 round.results.append((toolCall, "Error: " + waitRefusal, nil, true))
                 break
@@ -328,9 +342,15 @@ final class ComputerUseSession: ComputerUseStepExecutor {
                 } else {
                     receipt = ComputerUseStepReceipt(actionDescription: action.humanReadableDescription)
                 }
+                if !round.countedAsStep {
+                    loopGuard.countRoundAsStep()
+                    round.countedAsStep = true
+                }
                 let historyDescription = repeatCount > 1 ? "\(receipt.actionDescription) ×\(repeatCount)" : receipt.actionDescription
+                let recordLine = receipt.recordLine(repeatCount: repeatCount)
                 performedStepDescriptions.append(historyDescription)
-                onStepPerformed(historyDescription)
+                performedStepRecordLines.append(recordLine)
+                onStepPerformed(PerformedComputerUseStep(historyDescription: historyDescription, recordLine: recordLine))
                 performedStepApplicationBundleIdentifiers.append(receipt.applicationBundleIdentifier)
                 round.needsFreshScreenshot = true
                 round.results.append((toolCall, receipt.textForModel(repeatCount: repeatCount), nil, false))
@@ -405,7 +425,8 @@ final class ComputerUseSession: ComputerUseStepExecutor {
                 actions: round.performedActions,
                 anyStepFailed: round.aStepFailed,
                 screenChanged: screenChanged,
-                onlyWaited: onlyWaited
+                onlyWaited: onlyWaited,
+                alreadyCountedAsStep: round.countedAsStep
             ) {
             case let .keepGoing(note):
                 if let note, !round.results.isEmpty {

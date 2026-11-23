@@ -138,8 +138,8 @@ struct ComputerUseLoopGuardTests {
         // …so the next sub-task starts with a minute of waiting and one wait-only round left.
         var secondSubtaskGuard = ComputerUseLoopGuard(limits: .forSubtask(maximumSteps: 5), requestBudget: requestBudget)
         #expect(requestBudget.stepsLeft == 29)
-        #expect(requestBudget.refusalForWait(seconds: 60) == nil)
-        #expect(requestBudget.refusalForWait(seconds: 61)?.contains("1 minute of waiting left") == true)
+        #expect(requestBudget.refusalForWait(seconds: 60, now: Date()) == nil)
+        #expect(requestBudget.refusalForWait(seconds: 61, now: Date())?.contains("1 minute of waiting left") == true)
         requestBudget.recordWait(seconds: 10)
         guard case .stopAndSummarize = secondSubtaskGuard.recordStep(actions: [], anyStepFailed: false, screenChanged: nil, onlyWaited: true) else {
             Issue.record("expected the request's 30th wait-only round to end the second sub-task")
@@ -163,17 +163,29 @@ struct ComputerUseLoopGuardTests {
 
     @Test func waitsAreRefusedPastFiveMinutesOrPastTheRunsHalfHour() {
         let requestBudget = ComputerUseRequestBudget(totalSteps: 15, deadline: nil)
-        #expect(requestBudget.refusalForWait(seconds: 300) == nil)
-        #expect(requestBudget.refusalForWait(seconds: 301) != nil)
-        #expect(requestBudget.refusalForWait(seconds: 0) != nil)
+        #expect(requestBudget.refusalForWait(seconds: 300, now: Date()) == nil)
+        #expect(requestBudget.refusalForWait(seconds: 301, now: Date()) != nil)
+        #expect(requestBudget.refusalForWait(seconds: 0, now: Date()) != nil)
         requestBudget.recordWait(seconds: ComputerUseRunLimits.maximumTotalWaitInSeconds - 60)
-        #expect(requestBudget.refusalForWait(seconds: 60) == nil)
-        #expect(requestBudget.refusalForWait(seconds: 61)?.contains("this request has 1 minute of waiting left") == true)
+        #expect(requestBudget.refusalForWait(seconds: 60, now: Date()) == nil)
+        #expect(requestBudget.refusalForWait(seconds: 61, now: Date())?.contains("this request has 1 minute of waiting left") == true)
         // Under a minute left is said in seconds, never "0 minutes".
         requestBudget.recordWait(seconds: 15)
-        let nearlyUsedUpRefusal = requestBudget.refusalForWait(seconds: 50)
+        let nearlyUsedUpRefusal = requestBudget.refusalForWait(seconds: 50, now: Date())
         #expect(nearlyUsedUpRefusal?.contains("45 seconds of waiting left") == true)
         #expect(nearlyUsedUpRefusal?.contains("0 minutes") == false)
+    }
+
+    @Test func aWaitThatWouldEndPastTheRequestsDeadlineIsRefused() {
+        let now = Date(timeIntervalSince1970: 10_000)
+        let requestBudget = ComputerUseRequestBudget(totalSteps: 15, deadline: now.addingTimeInterval(90))
+        #expect(requestBudget.refusalForWait(seconds: 90, now: now) == nil)
+        let pastDeadlineRefusal = requestBudget.refusalForWait(seconds: 120, now: now)
+        #expect(pastDeadlineRefusal == "this request's time on the screen ends in 1 minute, before that wait would. wait less, or stop and tell the user what you're waiting for.")
+        // Already past it: every wait is refused, in seconds.
+        #expect(requestBudget.refusalForWait(seconds: 1, now: now.addingTimeInterval(100))?.hasPrefix("this request's time on the screen ends in 0 seconds") == true)
+        // Without a deadline, only the waiting budget limits it.
+        #expect(ComputerUseRequestBudget(totalSteps: 15, deadline: nil).refusalForWait(seconds: 300, now: now) == nil)
     }
 
     @Test func stopsAfterThreeFailedStepsInARow() {

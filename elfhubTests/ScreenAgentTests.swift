@@ -147,6 +147,7 @@ struct ScreenAgentTests {
         screen: FakeComputerUseScreen,
         limits: ComputerUseRunLimits = .forSubtask(maximumSteps: 15),
         stepsLeftForRequestBeforeThisSubtask: Int = 15,
+        requestBudget: ComputerUseRequestBudget? = nil,
         toolContext: ElfToolContext
     ) async throws -> ScreenAgentRunResult {
         try await ScreenAgentRunner.runSubtask(
@@ -156,7 +157,7 @@ struct ScreenAgentTests {
             screen: screen,
             firstCapture: FakeComputerUseScreen.capture(imageData: FakeComputerUseScreen.jpegData(withBoxAt: nil)),
             limits: limits,
-            requestBudget: ComputerUseRequestBudget(totalSteps: stepsLeftForRequestBeforeThisSubtask, deadline: nil),
+            requestBudget: requestBudget ?? ComputerUseRequestBudget(totalSteps: stepsLeftForRequestBeforeThisSubtask, deadline: nil),
             toolContext: toolContext,
             onStepPerformed: { _ in }
         )
@@ -201,7 +202,8 @@ struct ScreenAgentTests {
             ScriptedLanguageModelProvider.toolCalls([clickCall("b", x: 300)]),
             reportBack("done", "dark mode is on", "it was under Appearance"),
         ])
-        var stepsHeardLive: [String] = []
+        var stepsHeardLive: [PerformedComputerUseStep] = []
+        let requestBudget = ComputerUseRequestBudget(totalSteps: 15, deadline: nil)
         let runResult = try await ScreenAgentRunner.runSubtask(
             ScreenAgentSubtask(task: "turn on dark mode"),
             userWords: nil,
@@ -209,7 +211,7 @@ struct ScreenAgentTests {
             screen: FakeComputerUseScreen(),
             firstCapture: FakeComputerUseScreen.capture(imageData: FakeComputerUseScreen.jpegData(withBoxAt: nil)),
             limits: .forSubtask(maximumSteps: 15),
-            requestBudget: ComputerUseRequestBudget(totalSteps: 15, deadline: nil),
+            requestBudget: requestBudget,
             toolContext: toolContext,
             onStepPerformed: { stepsHeardLive.append($0) }
         )
@@ -217,9 +219,10 @@ struct ScreenAgentTests {
         #expect(runResult.report.update == "dark mode is on")
         #expect(runResult.report.findings == "it was under Appearance")
         #expect(runResult.report.performedStepDescriptions.count == 2)
-        #expect(stepsHeardLive.count == 2)
+        #expect(stepsHeardLive.map(\.historyDescription) == runResult.report.performedStepDescriptions)
+        #expect(stepsHeardLive.map(\.recordLine) == runResult.performedStepRecordLines)
         #expect(runResult.report.ending == .reported)
-        #expect(runResult.stepsTaken == 2)
+        #expect(requestBudget.stepsUsed == 2)
         #expect(runResult.report.stepsLeftForRequest == 13)
         #expect(runResult.didTryToAct)
         #expect(runResult.performedStepApplicationBundleIdentifiers.count == 2)
@@ -311,14 +314,15 @@ struct ScreenAgentTests {
             ScriptedLanguageModelProvider.toolCalls([clickCall("a")]),
         ])
         provider.errorToThrowOnRequestNumber = (requestNumber: 2, error: LanguageModelProviderError.streamFailed("overloaded"))
-        let runResult = try await runSubtask(provider: provider, screen: FakeComputerUseScreen(), toolContext: toolContext)
+        let requestBudget = ComputerUseRequestBudget(totalSteps: 15, deadline: nil)
+        let runResult = try await runSubtask(provider: provider, screen: FakeComputerUseScreen(), requestBudget: requestBudget, toolContext: toolContext)
         guard case .modelFailed = runResult.report.ending else {
             Issue.record("expected modelFailed, got \(runResult.report.ending)")
             return
         }
         #expect(runResult.report.status == .partlyDone)
         #expect(runResult.report.performedStepDescriptions.count == 1)
-        #expect(runResult.stepsTaken == 1)
+        #expect(requestBudget.stepsUsed == 1)
     }
 
     @Test func cancellingIsNotReportedAsAFailure() async throws {
@@ -406,13 +410,14 @@ struct ScreenAgentTests {
         provider.announcesComputerCallsWhileStreaming = true
         let screen = FakeComputerUseScreen()
         screen.waitTakesRealTime = true
-        let runResult = try await runSubtask(provider: provider, screen: screen, toolContext: toolContext)
+        let requestBudget = ComputerUseRequestBudget(totalSteps: 15, deadline: nil)
+        let runResult = try await runSubtask(provider: provider, screen: screen, requestBudget: requestBudget, toolContext: toolContext)
         // The wait was still going when the reply ended: both steps finished.
         #expect(screen.waitedSeconds == [0.3])
         #expect(screen.performedActions.count == 1)
         #expect(runResult.report.performedStepDescriptions.count == 1)
         // The round counts against the budget...
-        #expect(runResult.stepsTaken == 1)
+        #expect(requestBudget.stepsUsed == 1)
         #expect(runResult.report.stepsLeftForRequest == 14)
         // ...without a look at the screen nobody would see.
         #expect(screen.captureCount == 0)
@@ -435,10 +440,11 @@ struct ScreenAgentTests {
             reportBack("done", "should never be asked for"),
         ])
         let screen = FakeComputerUseScreen()
-        let runResult = try await runSubtask(provider: provider, screen: screen, toolContext: toolContext)
+        let requestBudget = ComputerUseRequestBudget(totalSteps: 15, deadline: nil)
+        let runResult = try await runSubtask(provider: provider, screen: screen, requestBudget: requestBudget, toolContext: toolContext)
         #expect(screen.performedActions.isEmpty)
         #expect(screen.captureCount == 0)
-        #expect(runResult.stepsTaken == 0)
+        #expect(requestBudget.stepsUsed == 0)
         #expect(runResult.report.stepsLeftForRequest == 15)
         #expect(runResult.report.ending == .reported)
         #expect(provider.receivedRequests.count == 1)

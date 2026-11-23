@@ -137,7 +137,7 @@ enum ComputerUseActionOutcome: Equatable {
 /// of a bare "OK." so it knows whether the click landed where it meant.
 /// Built from the step as it fired (never kept between steps), with typed
 /// text only as its length and screen text cleaned and cut short.
-nonisolated struct ComputerUseStepReceipt: Codable, Equatable, Sendable {
+nonisolated struct ComputerUseStepReceipt: Equatable, Sendable {
     /// "click “Export…”", "type 12 characters".
     var actionDescription: String
     /// "button", "text field"; nil when the role isn't one elfhub names.
@@ -150,7 +150,13 @@ nonisolated struct ComputerUseStepReceipt: Codable, Equatable, Sendable {
     /// "did: click “Export…” (button) in Numbers (example.com) ×3." —
     /// parts that aren't known are left out.
     func textForModel(repeatCount: Int) -> String {
-        var text = "did: " + actionDescription
+        "did: " + recordLine(repeatCount: repeatCount) + "."
+    }
+
+    /// "click “Export…” (button) in Numbers (example.com) ×3": the step as
+    /// the screen agent's audit record lists it.
+    func recordLine(repeatCount: Int) -> String {
+        var text = actionDescription
         if let targetRoleName {
             text += " (\(targetRoleName))"
         }
@@ -163,7 +169,7 @@ nonisolated struct ComputerUseStepReceipt: Codable, Equatable, Sendable {
         if repeatCount > 1 {
             text += " ×\(repeatCount)"
         }
-        return text + "."
+        return text
     }
 }
 

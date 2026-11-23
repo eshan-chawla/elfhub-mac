@@ -630,8 +630,12 @@ final class TextChatViewModel: ObservableObject {
     }
 
     /// A step a screen run just took, listed under the reply as it happens.
+    /// In the open chat it's only kept in memory: the record's change that
+    /// follows each step at once writes both (and so does Esc's). A chat
+    /// that isn't open has no copy in memory to hold it, so it's written.
     func recordScreenStep(_ stepDescription: String, for recordedExchange: RecordedExchange) {
-        updateConversation(withIdentifier: recordedExchange.conversationIdentifier, savingToDisk: true) { conversation in
+        let isInTheOpenChat = activeConversation.id == recordedExchange.conversationIdentifier
+        updateConversation(withIdentifier: recordedExchange.conversationIdentifier, savingToDisk: !isInTheOpenChat) { conversation in
             conversation.recordScreenStep(stepDescription, assistantMessageIdentifier: recordedExchange.assistantMessageIdentifier)
         }
     }

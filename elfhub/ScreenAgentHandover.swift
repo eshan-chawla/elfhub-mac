@@ -7,9 +7,9 @@
 //  the sub-tasks it hands over — one budget of steps, active time and
 //  waits (ComputerUseRequestBudget) with a deadline, a cap on hand-overs, the
 //  steps done, and whether screen work is over for the turn (the user
-//  stopped it, or the next step is theirs). After a sub-task that acted, an
-//  Elf that can see images gets a fresh screenshot with the report, and its
-//  earlier pointing no longer counts. Consent is only ever judged
+//  stopped it, or the next step is theirs). After a sub-task that acted or
+//  waited, an Elf that can see images gets a fresh screenshot with the
+//  report (or is told none came), and its earlier pointing no longer counts. Consent is only ever judged
 //  against the user's own words, never the sub-task an Elf wrote. Every
 //  sub-task is also kept in an audit record (SavedScreenAgentRun), sent
 //  live as it runs so the reply or task that holds it never loses it.
@@ -34,6 +34,9 @@ final class ScreenWorkForTurn {
     static let noStepsLeftReason = "no steps left for this request. tell the user what's done and what's left."
     static let requestTimeUsedUpReason = "this request's time on the screen is used up. tell the user what's done and what's left."
     static let minimumHandoversPerRequest = 5
+    /// Added to a report when the screen may have changed but no screenshot
+    /// of it could be sent, so the Elf doesn't point from its old one.
+    static let noFreshScreenshotNote = "no new screenshot came with this report, so don't point; describe what the report says instead."
 
     // Its own refusal, so the Elf doesn't read "no steps left" while the
     // report it just got said steps were left.
@@ -186,11 +189,11 @@ final class ScreenWorkForTurn {
                 limits: .forSubtask(maximumSteps: min(Self.maximumStepsPerSubtask, stepsLeftForRequest)),
                 requestBudget: requestBudget,
                 toolContext: toolContext,
-                onStepPerformed: { [weak self] stepDescription in
+                onStepPerformed: { [weak self] performedStep in
                     guard let self else { return }
-                    self.onScreenAgentProgress(.stepPerformed(stepDescription))
+                    self.onScreenAgentProgress(.stepPerformed(performedStep.historyDescription))
                     self.updateSubtaskRecord(withIdentifier: subtaskRecordIdentifier, budgetAtSubtaskStart: budgetAtSubtaskStart) { subtaskRecord in
-                        subtaskRecord.steps.append(stepDescription)
+                        subtaskRecord.steps.append(performedStep.recordLine)
                     }
                 }
             )
@@ -212,6 +215,7 @@ final class ScreenWorkForTurn {
 
         updateSubtaskRecord(withIdentifier: subtaskRecordIdentifier, budgetAtSubtaskStart: budgetAtSubtaskStart) { subtaskRecord in
             Self.fill(subtaskRecord: &subtaskRecord, from: runResult.report)
+            subtaskRecord.steps = runResult.performedStepRecordLines
             subtaskRecord.finishedAt = Date()
         }
 
@@ -232,17 +236,28 @@ final class ScreenWorkForTurn {
         // theirs to do; only the user stopping it ends the Elf's turn.
         let endsTheElfsRun = report.ending == .stoppedByUser
         var outcome = ElfToolOutcome(resultText: report.textForElf, endsTheRun: endsTheElfsRun)
-        // A sub-task that only looked left the screen as the Elf saw it.
-        guard runResult.didTryToAct else { return outcome }
+        // A sub-task that only looked can't have changed the screen through
+        // its own doing. One that waited may have: whatever it waited for
+        // (a page loading, a download) happened meanwhile.
+        let subtaskWaited = requestBudget.waitedSeconds > budgetAtSubtaskStart.waitedSeconds
+        guard runResult.didTryToAct || subtaskWaited else { return outcome }
         // Whatever the Elf pointed at before may have moved, even when no
         // new screenshot can be sent.
         outcome.invalidatesEarlierGuidance = true
         captureShownToElf = nil
         // No round follows a run that ended, so nobody would see it.
-        guard !endsTheElfsRun, let captureScreenForElf else { return outcome }
+        guard !endsTheElfsRun else { return outcome }
+        guard let captureScreenForElf else {
+            outcome.resultText += "\n\n" + Self.noFreshScreenshotNote
+            return outcome
+        }
+        try Task.checkCancellation()
         let captureAfterWork = await captureScreenForElf(screenAgentSetup.firstCapture.displayID)
         try Task.checkCancellation()
-        guard let captureAfterWork else { return outcome }
+        guard let captureAfterWork else {
+            outcome.resultText += "\n\n" + Self.noFreshScreenshotNote
+            return outcome
+        }
         captureShownToElf = captureAfterWork
         let coordinateDescription = elfCoordinateConvention.screenshotLabelSuffix(
             sentImageWidthInPixels: captureAfterWork.screenshotWidthInPixels,
@@ -322,12 +337,12 @@ final class ScreenWorkForTurn {
     }
 
     /// The report as the record keeps it: the same cut-short words the Elf
-    /// read, every step's receipt, and how it ended.
+    /// read, and how it ended. Its steps are the record's own fuller lines,
+    /// kept as each step ran.
     private static func fill(subtaskRecord: inout SavedScreenAgentSubtask, from report: ScreenAgentReport) {
         subtaskRecord.status = report.status.rawValue
         subtaskRecord.update = report.update
         subtaskRecord.findings = report.findings
-        subtaskRecord.steps = report.performedStepDescriptions
         let endingReason: String?
         switch report.ending {
         case .reported:
@@ -488,7 +503,8 @@ nonisolated struct SavedScreenAgentSubtask: Codable, Equatable, Sendable, Identi
     var status: String?
     var update: String
     var findings: String
-    /// Each step's receipt ("click “Export…”"), typed text only as its length.
+    /// Each step's receipt ("click “Export…” (button) in Numbers"), typed
+    /// text only as its length.
     var steps: [String]
     var ending: Ending?
     var endingReason: String?

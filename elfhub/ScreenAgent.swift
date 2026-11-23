@@ -261,7 +261,8 @@ enum ScreenAgentPrompt {
 @MainActor
 struct ScreenAgentRunResult {
     var report: ScreenAgentReport
-    var stepsTaken: Int
+    /// The report's steps with the role, app and site each hit, for the audit record.
+    var performedStepRecordLines: [String]
     var performedStepApplicationBundleIdentifiers: [String?]
     var stepLeftWaitingForApproval: String?
     var didTryToAct: Bool
@@ -295,7 +296,7 @@ enum ScreenAgentRunner {
         /// The request's budget, shared with its other sub-tasks.
         requestBudget: ComputerUseRequestBudget,
         toolContext: ElfToolContext,
-        onStepPerformed: @escaping (String) -> Void
+        onStepPerformed: @escaping (PerformedComputerUseStep) -> Void
     ) async throws -> ScreenAgentRunResult {
         let coordinateConvention = languageModelProvider.capabilities.visionProfile.coordinateConvention
         let computerUseSession = ComputerUseSession(
@@ -338,7 +339,7 @@ enum ScreenAgentRunner {
         func runResult(with report: ScreenAgentReport) -> ScreenAgentRunResult {
             ScreenAgentRunResult(
                 report: report,
-                stepsTaken: computerUseSession.stepsTaken,
+                performedStepRecordLines: computerUseSession.performedStepRecordLines,
                 performedStepApplicationBundleIdentifiers: computerUseSession.performedStepApplicationBundleIdentifiers,
                 stepLeftWaitingForApproval: computerUseSession.stepLeftWaitingForApproval,
                 didTryToAct: computerUseSession.didTryToAct

@@ -465,7 +465,11 @@ struct VisualSnapshotTests {
         reportedSubtask.status = "done"
         reportedSubtask.update = "Appearance is open in System Settings."
         reportedSubtask.findings = "Current setting: Light. Options: Light, Dark, Auto."
-        reportedSubtask.steps = ["open the app “System Settings”", "click “Appearance” (row) in System Settings"]
+        // The lines the record keeps, built the way a run builds them.
+        reportedSubtask.steps = [
+            ComputerUseStepReceipt(actionDescription: "open the app “System Settings”").recordLine(repeatCount: 1),
+            ComputerUseStepReceipt(actionDescription: "click “Appearance”", targetRoleName: "row", applicationName: "System Settings").recordLine(repeatCount: 1),
+        ]
         reportedSubtask.ending = .reported
         reportedSubtask.stepsTaken = 2
         reportedSubtask.activeSeconds = 6.4
@@ -476,7 +480,9 @@ struct VisualSnapshotTests {
             modelName: "Claude · claude-opus-5-5",
             startedAt: Date(timeIntervalSince1970: 1_030)
         )
-        runningSubtask.steps = ["click “Dark” (radio button) in System Settings"]
+        runningSubtask.steps = [
+            ComputerUseStepReceipt(actionDescription: "click “Dark”", targetRoleName: "radio button", applicationName: "System Settings").recordLine(repeatCount: 1),
+        ]
         runningSubtask.stepsTaken = 1
         runningSubtask.activeSeconds = 2.1
         runningSubtask.waitedSeconds = 65

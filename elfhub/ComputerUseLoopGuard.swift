@@ -168,14 +168,23 @@ final class ComputerUseRequestBudget {
         return minutes == 1 ? "1 minute" : "\(minutes) minutes"
     }
 
-    /// Why a wait can't be done (too long, or the request's waiting is used
-    /// up), told to the model; nil when it can.
-    func refusalForWait(seconds: TimeInterval) -> String? {
+    /// Why a wait can't be done (too long, the request's waiting is used
+    /// up, or it would end past the request's deadline), told to the model;
+    /// nil when it can.
+    func refusalForWait(seconds: TimeInterval, now: Date) -> String? {
         guard seconds > 0, seconds <= ComputerUseRunLimits.maximumSingleWaitInSeconds else {
             return "wait between 1 second and \(Int(ComputerUseRunLimits.maximumSingleWaitInSeconds / 60)) minutes at a time."
         }
         guard seconds <= waitingSecondsLeft else {
             return "this request has \(Self.durationDescription(seconds: waitingSecondsLeft)) of waiting left. wait less, or stop and tell the user what you're waiting for."
+        }
+        // Waiting past the deadline would only end in the request being cut
+        // off mid-wait, with nothing reported.
+        if let deadline {
+            let secondsUntilDeadline = deadline.timeIntervalSince(now)
+            guard seconds <= secondsUntilDeadline else {
+                return "this request's time on the screen ends in \(Self.durationDescription(seconds: secondsUntilDeadline)), before that wait would. wait less, or stop and tell the user what you're waiting for."
+            }
         }
         return nil
     }
@@ -223,15 +232,26 @@ struct ComputerUseLoopGuard {
         self.requestBudget = requestBudget ?? ComputerUseRequestBudget(totalSteps: limits.maximumSteps, deadline: nil)
     }
 
+    /// Counts one round as a step. A run calls it the moment a round's
+    /// first action is performed, so a round the user ends partway (Esc, a
+    /// declined card, a step that's theirs) still counts beside the action
+    /// it listed; otherwise `recordStep` does when the round finishes.
+    mutating func countRoundAsStep() {
+        stepsTaken += 1
+        requestBudget.recordStep()
+    }
+
     /// Records one step (one model round's batch) and says whether to go on.
     /// `actions` are what it did on screen (empty when it only looked);
     /// `screenChanged` is nil when that wasn't measured.
     /// `onlyWaited`: the round did nothing but wait — it uses no step.
+    /// `alreadyCountedAsStep`: `countRoundAsStep` counted it already.
     mutating func recordStep(
         actions: [CompanionScreenAction],
         anyStepFailed: Bool,
         screenChanged: Bool?,
-        onlyWaited: Bool = false
+        onlyWaited: Bool = false,
+        alreadyCountedAsStep: Bool = false
     ) -> ComputerUseGuardVerdict {
         if onlyWaited {
             if !requestBudget.recordWaitOnlyRound() {
@@ -242,8 +262,9 @@ struct ComputerUseLoopGuard {
             }
             return .keepGoing(note: nil)
         }
-        stepsTaken += 1
-        requestBudget.recordStep()
+        if !alreadyCountedAsStep {
+            countRoundAsStep()
+        }
         consecutiveFailureCount = anyStepFailed ? consecutiveFailureCount + 1 : 0
 
         if consecutiveFailureCount >= Self.maximumConsecutiveFailures {

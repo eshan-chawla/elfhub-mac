@@ -168,7 +168,10 @@ struct ScreenAgentRunRecordTests {
         #expect(ScreenAgentRunWording.headerText(for: run) == "Screen agent · 2 sub-tasks · 2 of 15 steps · 2 s active · waited 0 s")
         run.subtasks[1].waitedSeconds = 65
         run.subtasks[1].approvalsAsked = 2
-        #expect(ScreenAgentRunWording.headerText(for: run) == "Screen agent · 2 sub-tasks · 2 of 15 steps · 2 s active · waited 1 min 5 s · 2 approvals")
+        #expect(ScreenAgentRunWording.headerText(for: run) == "Screen agent · 2 sub-tasks · 2 of 15 steps · 2 s active · waited 1 min 5 s · asked 2 times")
+        #expect(ScreenAgentRunWording.usageText(for: run.subtasks[1]) == "1 step · 0 s active · waited 1 min 5 s · asked 2 times")
+        #expect(ScreenAgentRunWording.timesAskedWords(count: 1) == "asked 1 time")
+        #expect(ScreenAgentRunWording.endingWords(for: .outOfSteps, isLive: false) == "Stopped at a limit")
         #expect(ScreenAgentRunWording.compactDuration(seconds: 120) == "2 min")
         #expect(ScreenAgentRunWording.usageText(for: run.subtasks[0]) == "1 step · 2 s active · waited 0 s")
         // An open sub-task is running only while its reply or task is.
@@ -276,8 +279,9 @@ struct ScreenAgentRunRecordTests {
         #expect(stoppedSubtask.ending == .stoppedByUser)
         #expect(stoppedSubtask.finishedAt != nil)
         #expect(stoppedSubtask.steps.count == 1)
-        // Its numbers are its own, not the request's.
-        #expect(stoppedSubtask.stepsTaken <= 1)
+        // Its numbers are its own, not the request's; the round Esc ended
+        // still counts, beside the step it listed.
+        #expect(stoppedSubtask.stepsTaken == 1)
         #expect(stoppedSubtask.approvalsAsked == 0)
         #expect(stoppedRun.subtasks[0].stepsTaken == 2)
         // The closed record went out before the error did.
@@ -286,6 +290,42 @@ struct ScreenAgentRunRecordTests {
             return
         }
         #expect(lastRunSent == stoppedRun)
+    }
+
+    @Test func recordedStepsNameTheRoleAppAndSiteWhileTheReportKeepsItsShortLines() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let receiptScreen = FakeComputerUseScreen()
+        receiptScreen.receiptsToReturn = [
+            ComputerUseStepReceipt(actionDescription: "click “Appearance”", targetRoleName: "button", applicationName: "System Settings"),
+            ComputerUseStepReceipt(actionDescription: "click “Dark”", targetRoleName: "radio button", applicationName: "System Settings", webPageHost: "example.com"),
+        ]
+        var stepsSentLive: [String] = []
+        let screenWork = ScreenWorkForTurn(
+            totalStepsForRequest: 15,
+            userWords: "turn on dark mode",
+            prepareScreenAgent: { _ in
+                .success(ScreenWorkForTurn.ScreenAgentSetup(
+                    languageModelProvider: ScriptedLanguageModelProvider(scriptedResponses: self.clickRounds(2) + [self.reportBack("done", "dark mode is on")]),
+                    screen: receiptScreen,
+                    firstCapture: FakeComputerUseScreen.capture(imageData: FakeComputerUseScreen.jpegData(withBoxAt: nil))
+                ))
+            },
+            onScreenAgentProgress: { progress in
+                if case let .stepPerformed(stepDescription) = progress { stepsSentLive.append(stepDescription) }
+            }
+        )
+        _ = try await HandToScreenAgentTool(screenWork: screenWork).run(argumentsJSON: #"{"task":"turn on dark mode"}"#, context: toolContext)
+
+        let recordedSubtask = try #require(screenWork.savedRun?.subtasks.first)
+        #expect(recordedSubtask.steps == [
+            "click “Appearance” (button) in System Settings",
+            "click “Dark” (radio button) in System Settings (example.com)",
+        ])
+        // The Elf's report, the reply's step list and recipes keep the short ones.
+        #expect(screenWork.performedStepDescriptions == ["click “Appearance”", "click “Dark”"])
+        #expect(stepsSentLive == screenWork.performedStepDescriptions)
+        #expect(recordedSubtask.stepsTaken == 2)
     }
 
     @Test func aSubtaskThatCannotStartLeavesNoRecord() async throws {
@@ -360,15 +400,48 @@ struct ScreenAgentRunRecordTests {
         #expect(try savedReply(failedExchange).screenAgentRun?.hasOpenSubtask == false)
     }
 
+    @Test func aStepIsWrittenWithTheRecordChangeThatFollowsIt() throws {
+        let isolatedChatStorage = IsolatedChatStorage()
+        defer { isolatedChatStorage.removeEverything() }
+        let chatConversationStore = isolatedChatStorage.makeStore()
+        chatConversationStore.setSavingChatsEnabled(true)
+        let textChatViewModel = TextChatViewModel(companionManager: CompanionManager.shared, chatConversationStore: chatConversationStore)
+        let recordedExchange = textChatViewModel.beginExchange(userText: "turn on dark mode", inputSource: .typed)
+        func savedReply() throws -> StoredChatMessage {
+            let savedConversation = try #require(chatConversationStore.conversation(withIdentifier: recordedExchange.conversationIdentifier))
+            return try #require(savedConversation.messages.first { $0.id == recordedExchange.assistantMessageIdentifier })
+        }
+        func replyInTheOpenChat() throws -> StoredChatMessage {
+            try #require(textChatViewModel.activeConversation.messages.first { $0.id == recordedExchange.assistantMessageIdentifier })
+        }
+
+        // The step shows at once, but isn't written on its own…
+        textChatViewModel.recordScreenAgentProgress(.stepPerformed("click “Appearance”"), for: recordedExchange)
+        #expect(try replyInTheOpenChat().screenSteps == ["click “Appearance”"])
+        #expect(try savedReply().screenSteps.isEmpty)
+        // …the record's change that follows it writes both.
+        textChatViewModel.recordScreenAgentProgress(.runChanged(sampleRun()), for: recordedExchange)
+        #expect(try savedReply().screenSteps == ["click “Appearance”"])
+        #expect(try savedReply().screenAgentRun == sampleRun())
+
+        // Esc right after a step: the interrupted reply keeps it.
+        textChatViewModel.recordScreenAgentProgress(.stepPerformed("click “Dark”"), for: recordedExchange)
+        textChatViewModel.saveInterruptedExchange(recordedExchange, rawReplyTextSoFar: "on it")
+        #expect(try savedReply().screenSteps == ["click “Appearance”", "click “Dark”"])
+    }
+
     @Test func exportDropsTheRunRecord() throws {
         var conversation = ChatConversation()
         let exchangeIdentifiers = conversation.appendExchange(userText: "turn on dark mode", inputSource: .typed)
         conversation.messages[1].text = "it's on."
         conversation.recordScreenAgentRun(sampleRun(withOpenSubtask: false), assistantMessageIdentifier: exchangeIdentifiers.assistantMessageIdentifier)
+        conversation.messages[1].screenSteps = ["click “Appearance”", "click “Dark”"]
         #expect(conversation.messages[1].screenAgentRun != nil)
         let exportedConversation = try #require(ElfExporter.conversationWithOnlyExchanges(of: ElfManager.mainElfIdentifier, from: conversation))
         #expect(exportedConversation.messages.count == 2)
         #expect(exportedConversation.messages.allSatisfy { $0.screenAgentRun == nil })
+        // The steps listed under the reply go with it.
+        #expect(exportedConversation.messages.allSatisfy { $0.screenSteps.isEmpty })
         #expect(exportedConversation.messages[1].text == "it's on.")
     }
 

@@ -9,6 +9,7 @@
 //
 
 import AppKit
+import Combine
 import CoreGraphics
 import Foundation
 import Testing
@@ -228,22 +229,23 @@ struct ScreenAgentHandoverTests {
     @Test func pastTheDeadlineTheSubtaskEndsAsOutOfSteps() async throws {
         let (toolContext, home) = try makeToolContext()
         defer { try? FileManager.default.removeItem(at: home.directory) }
-        // The second round waits a real two and a half seconds, which takes it
-        // past the request's deadline: its next round never starts. (Under
-        // load the deadline may pass even before the second round; either
-        // way the sub-task ends out of time after its first step, which
-        // always runs, and report_back is never reached.)
-        let waitingScreen = FakeComputerUseScreen()
-        waitingScreen.waitTakesRealTime = true
+        // The model "thinks" through the deadline on its first round (its
+        // thinking isn't counted, so the deadline is what stops it): that
+        // round's step still runs, and the next round never starts. The
+        // delay is measured from the deadline itself, so it holds however
+        // late the first round starts.
+        let deadline = Date().addingTimeInterval(5)
         let screenAgentProvider = ScriptedLanguageModelProvider(scriptedResponses: [
             ScriptedLanguageModelProvider.toolCalls([clickCall("click-0", x: 60)]),
-            ScriptedLanguageModelProvider.toolCalls([
-                LanguageModelToolCall(toolCallIdentifier: "wait-0", toolName: "wait", argumentsJSON: #"{"duration":2.5}"#, toolsetName: "computer"),
-            ]),
             reportBack("done", "should never be asked"),
         ])
-        let setupRecorder = ScreenAgentSetupRecorder(providersToHandOut: [screenAgentProvider], screensToHandOut: [waitingScreen])
-        let screenWork = makeScreenWork(deadline: Date().addingTimeInterval(2), setupRecorder: setupRecorder)
+        screenAgentProvider.beforeEachResponse = {
+            screenAgentProvider.responseDelayInSeconds = screenAgentProvider.receivedRequests.count == 1
+                ? max(0, deadline.timeIntervalSinceNow) + 0.2
+                : 0
+        }
+        let setupRecorder = ScreenAgentSetupRecorder(providersToHandOut: [screenAgentProvider])
+        let screenWork = makeScreenWork(deadline: deadline, setupRecorder: setupRecorder)
         let outcome = try await handOver(#"{"task":"export the sheet"}"#, screenWork: screenWork, toolContext: toolContext)
         #expect(!outcome.isFailure)
         #expect(screenWork.lastReport?.ending == .outOfSteps(reason: "this request's time ran out"))
@@ -251,7 +253,7 @@ struct ScreenAgentHandoverTests {
         #expect(screenWork.lastReport?.performedStepDescriptions.count == 1)
         #expect(outcome.resultText.contains("this request's time ran out"))
         #expect(!outcome.resultText.contains("its model failed"))
-        #expect((1...2).contains(screenAgentProvider.receivedRequests.count), "the report_back round is never asked")
+        #expect(screenAgentProvider.receivedRequests.count == 1, "the report_back round is never asked")
         #expect(screenWork.stepsLeftForRequest == 14)
 
         // And the next hand-over is refused.
@@ -492,6 +494,8 @@ struct ScreenAgentHandoverTests {
         #expect(blindOutcome.image == nil)
         #expect(blindOutcome.invalidatesEarlierGuidance)
         #expect(!blindOutcome.resultText.contains("here's the screen now"))
+        #expect(blindOutcome.resultText.hasSuffix("\n\n" + ScreenWorkForTurn.noFreshScreenshotNote))
+        #expect(!lookingOutcome.resultText.contains(ScreenWorkForTurn.noFreshScreenshotNote))
 
         // The capture failed: still stale, and an earlier screenshot no longer counts.
         let failingRecorder = ScreenAgentSetupRecorder(providersToHandOut: [
@@ -509,6 +513,9 @@ struct ScreenAgentHandoverTests {
         #expect(failedCaptureOutcome.image == nil)
         #expect(failedCaptureOutcome.invalidatesEarlierGuidance)
         #expect(failingWork.captureShownToElf == nil)
+        // Told so, or it would point from the screenshot it had before.
+        #expect(failedCaptureOutcome.resultText.hasSuffix("\n\n" + ScreenWorkForTurn.noFreshScreenshotNote))
+        #expect(failedCaptureOutcome.resultText.contains("no new screenshot came with this report, so don't point; describe what the report says instead."))
 
         // The user stopped it: the Elf's turn ends, so nothing is captured,
         // but what it pointed at before may have moved.
@@ -528,5 +535,119 @@ struct ScreenAgentHandoverTests {
         #expect(stoppedCaptureCount == 0)
         #expect(stoppedOutcome.image == nil)
         #expect(stoppedOutcome.invalidatesEarlierGuidance)
+        #expect(!stoppedOutcome.resultText.contains(ScreenWorkForTurn.noFreshScreenshotNote))
+    }
+
+    @Test func aSubtaskThatOnlyWaitedAlsoSendsAFreshScreenshot() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let waitingScreen = FakeComputerUseScreen()
+        let setupRecorder = ScreenAgentSetupRecorder(
+            providersToHandOut: [ScriptedLanguageModelProvider(scriptedResponses: [
+                ScriptedLanguageModelProvider.toolCalls([
+                    LanguageModelToolCall(toolCallIdentifier: "wait-0", toolName: "wait", argumentsJSON: #"{"duration":20}"#, toolsetName: "computer"),
+                ]),
+                reportBack("done", "the export finished"),
+            ])],
+            screensToHandOut: [waitingScreen]
+        )
+        let freshImageData = FakeComputerUseScreen.jpegData(withBoxAt: CGPoint(x: 500, y: 200))
+        var captureCount = 0
+        let screenWork = makeScreenWork(setupRecorder: setupRecorder, captureScreenForElf: { _ in
+            captureCount += 1
+            return FakeComputerUseScreen.capture(imageData: freshImageData)
+        })
+        let outcome = try await handOver(#"{"task":"wait for the export to finish"}"#, screenWork: screenWork, toolContext: toolContext)
+        #expect(waitingScreen.waitedSeconds == [20])
+        #expect(waitingScreen.performedActions.isEmpty)
+        #expect(!screenWork.didTryToAct)
+        // What it waited for happened meanwhile: earlier pointing no longer counts.
+        #expect(outcome.invalidatesEarlierGuidance)
+        #expect(captureCount == 1)
+        #expect(outcome.image?.data == freshImageData)
+        #expect(screenWork.captureShownToElf?.imageData == freshImageData)
+    }
+
+    @Test func escAfterTheSubtaskEndsTakesNoScreenshotForTheElf() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let setupRecorder = ScreenAgentSetupRecorder(providersToHandOut: [
+            ScriptedLanguageModelProvider(scriptedResponses: clickRounds(1) + [reportBack("done", "clicked it")]),
+        ])
+        final class TaskHolder { var handOverTask: Task<ElfToolOutcome, Error>? }
+        let taskHolder = TaskHolder()
+        var captureCount = 0
+        let screenWork = ScreenWorkForTurn(
+            totalStepsForRequest: 15,
+            userWords: "turn on dark mode",
+            prepareScreenAgent: { userWordsForConsent in setupRecorder.prepare(userWordsForConsent: userWordsForConsent) },
+            onScreenAgentProgress: { progress in
+                // Esc lands just as the finished sub-task's record goes out.
+                if case let .runChanged(run) = progress, run.subtasks.last?.ending == .reported {
+                    taskHolder.handOverTask?.cancel()
+                }
+            },
+            captureScreenForElf: { _ in
+                captureCount += 1
+                return FakeComputerUseScreen.capture(imageData: FakeComputerUseScreen.jpegData(withBoxAt: nil))
+            }
+        )
+        taskHolder.handOverTask = Task { @MainActor in
+            try await HandToScreenAgentTool(screenWork: screenWork).run(argumentsJSON: #"{"task":"click Save"}"#, context: toolContext)
+        }
+        let handOverResult = await taskHolder.handOverTask!.result
+        #expect(throws: CancellationError.self) { try handOverResult.get() }
+        #expect(captureCount == 0, "nobody would see it")
+    }
+
+    // MARK: - The pointer after a hand-over
+
+    private func makeOverlayModel() -> (CompanionEventBus, ScreenGuidanceOverlayModel) {
+        let companionEventBus = CompanionEventBus()
+        let overlayModel = ScreenGuidanceOverlayModel(
+            eventBus: companionEventBus,
+            audioPowerLevelPublisher: Just(CGFloat(0)).eraseToAnyPublisher()
+        )
+        return (companionEventBus, overlayModel)
+    }
+
+    /// The model receives events on the main queue; let them arrive.
+    private func letEventsArrive(seconds: Double = 0.05) async {
+        try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+    }
+
+    private func samplePointer() -> PlacedPointer {
+        PlacedPointer(appKitGlobalPoint: CGPoint(x: 200, y: 300), displayFrame: CGRect(x: 0, y: 0, width: 1440, height: 900), label: "Dark", highlightedElementFrame: nil)
+    }
+
+    @Test func pointingAfterTheScreenAgentActedStaysUpWhileTheElfSpeaks() async {
+        let (companionEventBus, overlayModel) = makeOverlayModel()
+        companionEventBus.emit(.turnStarted(primaryFocusScreenFrame: CGRect(x: 0, y: 0, width: 1440, height: 900)))
+        companionEventBus.emit(.actionsStarted(summary: "clicking Dark"))
+        companionEventBus.emit(.speechStarted)
+        // The Elf points on the fresh screenshot; the run ends after (the pipeline's clean-up).
+        let pointer = samplePointer()
+        companionEventBus.emit(.guidancePlaced(pointer: pointer, annotations: []))
+        companionEventBus.emit(.actionsFinished)
+        await letEventsArrive(seconds: 1.2)
+        #expect(overlayModel.activePointer == pointer, "the action preview's 0.8 s hide is not for the Elf's own pointing")
+
+        // Speech ending applies the usual rules: at least 3 s since it was placed.
+        companionEventBus.emit(.speechFinished)
+        await letEventsArrive(seconds: 0.3)
+        #expect(overlayModel.activePointer == pointer)
+    }
+
+    @Test func anActionPreviewPointerGoesSoonAfterActing() async {
+        let (companionEventBus, overlayModel) = makeOverlayModel()
+        companionEventBus.emit(.turnStarted(primaryFocusScreenFrame: CGRect(x: 0, y: 0, width: 1440, height: 900)))
+        companionEventBus.emit(.actionsStarted(summary: "clicking Dark"))
+        companionEventBus.emit(.speechStarted)
+        companionEventBus.emit(.actionPreviewed(samplePointer()))
+        companionEventBus.emit(.actionsFinished)
+        await letEventsArrive()
+        #expect(overlayModel.activePointer != nil)
+        await letEventsArrive(seconds: 1.1)
+        #expect(overlayModel.activePointer == nil)
     }
 }

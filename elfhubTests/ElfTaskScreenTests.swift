@@ -33,6 +33,8 @@ struct ElfTaskScreenTests {
         /// Seconds from when the screen is granted to the screen work's
         /// deadline, in place of the scheduler's (to reach it in a test).
         var screenWorkDeadlineFromNowOverride: TimeInterval?
+        /// The deadline the screen work was given: the scheduler's, or the override.
+        var screenWorkDeadlineUsed: Date?
     }
 
     private func makeScheduler(
@@ -52,10 +54,12 @@ struct ElfTaskScreenTests {
                 if let unavailableReason = recorder.unavailableReason {
                     return .unavailable(reason: unavailableReason)
                 }
+                let screenWorkDeadlineUsed = recorder.screenWorkDeadlineFromNowOverride.map { Date().addingTimeInterval($0) } ?? screenWorkDeadline
+                recorder.screenWorkDeadlineUsed = screenWorkDeadlineUsed
                 let screenWork = ScreenWorkForTurn(
                     totalStepsForRequest: 15,
                     userWords: "",
-                    deadline: recorder.screenWorkDeadlineFromNowOverride.map { Date().addingTimeInterval($0) } ?? screenWorkDeadline,
+                    deadline: screenWorkDeadlineUsed,
                     prepareScreenAgent: { _ in
                         recorder.preparedCount += 1
                         return .success(ScreenWorkForTurn.ScreenAgentSetup(
@@ -234,16 +238,22 @@ struct ElfTaskScreenTests {
         #expect(ElfTaskScheduler.screenWorkDeadline(runDeadline: runDeadline) == runDeadline.addingTimeInterval(-ElfTaskScheduler.workerTimeAfterScreenWorkInSeconds))
 
         let recorder = ScreenAccessRecorder()
-        // The screen work's deadline passes while its screen agent waits.
-        recorder.screenWorkDeadlineFromNowOverride = 2
-        recorder.screen.waitTakesRealTime = true
-        recorder.screenAgentProvider = ScriptedLanguageModelProvider(scriptedResponses: [
+        // The screen work's deadline passes while its screen agent thinks
+        // about its first step (measured from the deadline itself, so it
+        // holds however late that round starts): the step runs, and the
+        // next round never starts.
+        recorder.screenWorkDeadlineFromNowOverride = 5
+        let screenAgentProvider = ScriptedLanguageModelProvider(scriptedResponses: [
             ScriptedLanguageModelProvider.toolCalls([clickCall()]),
-            ScriptedLanguageModelProvider.toolCalls([
-                LanguageModelToolCall(toolCallIdentifier: "toolu_wait", toolName: "wait", argumentsJSON: #"{"duration":2.5}"#, toolsetName: "computer"),
-            ]),
             reportBack(),
         ])
+        screenAgentProvider.beforeEachResponse = {
+            let secondsUntilDeadline = recorder.screenWorkDeadlineUsed.map { $0.timeIntervalSinceNow } ?? 0
+            screenAgentProvider.responseDelayInSeconds = screenAgentProvider.receivedRequests.count == 1
+                ? max(0, secondsUntilDeadline) + 0.2
+                : 0
+        }
+        recorder.screenAgentProvider = screenAgentProvider
         let (scheduler, provider, cleanUp) = try makeScheduler(scriptedResponses: [
             ScriptedLanguageModelProvider.toolCalls([requestScreenCall()]),
             ScriptedLanguageModelProvider.toolCalls([handOverCall()]),
@@ -264,7 +274,7 @@ struct ElfTaskScreenTests {
             return nil
         }.joined()
         #expect(handOverResultText.contains(ScreenAgentRunner.requestTimeRanOutReason))
-        #expect(recorder.screenAgentProvider.receivedRequests.count <= 2, "the screen agent's report_back round never came")
+        #expect(recorder.screenAgentProvider.receivedRequests.count == 1, "the screen agent's report_back round never came")
 
         // The scheduler's own deadline for the screen work leaves the run
         // time for a wait under way and the worker's last rounds.
