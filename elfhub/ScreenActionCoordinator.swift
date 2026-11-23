@@ -133,6 +133,50 @@ enum ComputerUseActionOutcome: Equatable {
     }
 }
 
+/// What a performed run step actually hit, told back to the model in place
+/// of a bare "OK." so it knows whether the click landed where it meant.
+/// Built from the step as it fired (never kept between steps), with typed
+/// text only as its length and screen text cleaned and cut short.
+nonisolated struct ComputerUseStepReceipt: Codable, Equatable, Sendable {
+    /// "click “Export…”", "type 12 characters".
+    var actionDescription: String
+    /// "button", "text field"; nil when the role isn't one elfhub names.
+    var targetRoleName: String? = nil
+    var applicationName: String? = nil
+    var applicationBundleIdentifier: String? = nil
+    /// The web page the element sits in, when it's in a browser.
+    var webPageHost: String? = nil
+
+    /// "did: click “Export…” (button) in Numbers (example.com) ×3." —
+    /// parts that aren't known are left out.
+    func textForModel(repeatCount: Int) -> String {
+        var text = "did: " + actionDescription
+        if let targetRoleName {
+            text += " (\(targetRoleName))"
+        }
+        if let applicationName {
+            text += " in \(applicationName)"
+        }
+        if let webPageHost {
+            text += " (\(webPageHost))"
+        }
+        if repeatCount > 1 {
+            text += " ×\(repeatCount)"
+        }
+        return text + "."
+    }
+}
+
+/// How one run step went: its outcome, what it hit when it fired, and how
+/// long the approval card waited for the user — reported for every
+/// outcome, since time spent waiting on the user isn't the run's own time.
+struct ComputerUseStepPerformance: Equatable {
+    var outcome: ComputerUseActionOutcome
+    var receipt: ComputerUseStepReceipt?
+    var approvalWaitSeconds: TimeInterval
+    var askedForApproval: Bool
+}
+
 /// What the user has allowed so far in one multi-step run: once they've
 /// said go, ordinary steps in the same apps don't ask again; a step into
 /// another app, or one ConsentPolicy says needs an explicit yes, still does.
@@ -200,7 +244,7 @@ struct ResolvedScreenAction {
 
     /// Prefers the real element's title over the model's label; keys held
     /// are named in front ("cmd+drag “Budget.numbers”").
-    private static func description(of action: CompanionScreenAction, targetName: String?) -> String {
+    static func description(of action: CompanionScreenAction, targetName: String?) -> String {
         switch action {
         case let .click(_, label, _):
             return "click " + (targetName ?? label.map { "the \($0)" } ?? "here")
@@ -346,11 +390,6 @@ final class ScreenActionCoordinator: ObservableObject {
     /// there at the end if the user hasn't moved it.
     private var pointerLocationBeforeComputerUseRun: CGPoint?
     private var isFiringComputerUseRunStep = false
-    /// The last run step fired, in words naming the real element — for the
-    /// conversation history (typed text is replaced there by its length).
-    private(set) var lastFiredActionDescription: String?
-    /// The app the last run step fired in.
-    private(set) var lastFiredActionApplicationBundleIdentifier: String?
     /// The run in progress; an older run finishing late can't end it.
     private var currentComputerUseRunIdentifier: UUID?
     /// When the run's last step ended (or the user last okayed one): input
@@ -933,29 +972,42 @@ final class ScreenActionCoordinator: ObservableObject {
         turnToken: ScreenActionTurnToken,
         runApproval: ComputerUseRunApproval,
         stepDescription: String
-    ) async -> ComputerUseActionOutcome {
-        guard isActionModeEnabled else {
-            return .handedToUser(reason: "acting on the screen is switched off.")
+    ) async -> ComputerUseStepPerformance {
+        // How long the card waited for the user, returned with every
+        // outcome (the run's time budget leaves it out).
+        var approvalWaitSeconds: TimeInterval = 0
+        var askedForApproval = false
+        func performance(_ outcome: ComputerUseActionOutcome, receipt: ComputerUseStepReceipt? = nil) -> ComputerUseStepPerformance {
+            ComputerUseStepPerformance(
+                outcome: outcome,
+                receipt: receipt,
+                approvalWaitSeconds: approvalWaitSeconds,
+                askedForApproval: askedForApproval
+            )
         }
-        guard turnToken == currentTurnToken else { return .stoppedByUser }
+
+        guard isActionModeEnabled else {
+            return performance(.handedToUser(reason: "acting on the screen is switched off."))
+        }
+        guard turnToken == currentTurnToken else { return performance(.stoppedByUser) }
         guard hasAccessibilityPermission?() == true else {
-            return .handedToUser(reason: "i'd need accessibility permission to actually do that. you can turn it on from my menu bar panel.")
+            return performance(.handedToUser(reason: "i'd need accessibility permission to actually do that. you can turn it on from my menu bar panel."))
         }
         // The user moving the mouse or typing while the model was thinking
         // means they've taken over, just like during a step.
         if userTookOverSinceLastComputerUseStep() {
             speak?("okay, you've got it.")
-            return .stoppedByUser
+            return performance(.stoppedByUser)
         }
 
         let screenCaptures = [screenCapture]
         var resolvedAction = await resolveSingleAction(action, screenCaptures: screenCaptures, userUtterance: userUtterance)
-        guard turnToken == currentTurnToken, !Task.isCancelled else { return .stoppedByUser }
+        guard turnToken == currentTurnToken, !Task.isCancelled else { return performance(.stoppedByUser) }
 
         if case let .usersStep(reason) = resolvedAction.consentDecision {
             previewTarget(of: resolvedAction)
             recordAuditEntry(for: resolvedAction, approvalProvenance: runApproval.approvalProvenance, outcome: .handedToUser)
-            return .handedToUser(reason: reason)
+            return performance(.handedToUser(reason: reason))
         }
 
         let targetApplicationBundleIdentifier = resolvedAction.openedApplicationBundleIdentifier
@@ -977,6 +1029,8 @@ final class ScreenActionCoordinator: ObservableObject {
             : .autoFireMode
 
         if needsApproval {
+            askedForApproval = true
+            let approvalRequestedAt = Date()
             let approvalProvenance = await requestApprovalInComputerUseRun(
                 for: resolvedAction,
                 screenCaptures: screenCaptures,
@@ -984,8 +1038,9 @@ final class ScreenActionCoordinator: ObservableObject {
                 spokenIntroduction: stepLeavesApprovedApplications ? "this next step is in another app. " : nil,
                 isBackgroundTaskFirstStep: isBackgroundTaskFirstStep
             )
-            guard let approvalProvenance else { return .declinedByUser }
-            guard turnToken == currentTurnToken, !Task.isCancelled else { return .stoppedByUser }
+            approvalWaitSeconds = Date().timeIntervalSince(approvalRequestedAt)
+            guard let approvalProvenance else { return performance(.declinedByUser) }
+            guard turnToken == currentTurnToken, !Task.isCancelled else { return performance(.stoppedByUser) }
             runApproval.recordApproval(approvalProvenance, applicationBundleIdentifier: targetApplicationBundleIdentifier)
             runApproval.recordApproval(approvalProvenance, applicationBundleIdentifier: dropApplicationBundleIdentifier)
             // Clicking Confirm or holding push-to-talk to answer isn't taking over.
@@ -998,11 +1053,11 @@ final class ScreenActionCoordinator: ObservableObject {
             let freshlyResolvedAction = await resolveSingleAction(action, screenCaptures: screenCaptures, userUtterance: userUtterance)
             guard freshlyResolvedAction.targetsSameElement(as: resolvedAction) else {
                 recordAuditEntry(for: freshlyResolvedAction, approvalProvenance: approvalProvenance, outcome: .screenChanged)
-                return .notPerformed(reason: "the screen changed while waiting for the user's okay, so nothing was done. take a new screenshot.")
+                return performance(.notPerformed(reason: "the screen changed while waiting for the user's okay, so nothing was done. take a new screenshot."))
             }
             if case let .usersStep(reason) = freshlyResolvedAction.consentDecision {
                 recordAuditEntry(for: freshlyResolvedAction, approvalProvenance: approvalProvenance, outcome: .handedToUser)
-                return .handedToUser(reason: reason)
+                return performance(.handedToUser(reason: reason))
             }
             resolvedAction = freshlyResolvedAction
         } else if !runApproval.isApproved {
@@ -1022,11 +1077,52 @@ final class ScreenActionCoordinator: ObservableObject {
             firedStepApprovalProvenance = runApproval.approvalProvenance ?? provenanceWithoutAsking
         }
 
-        return await fireActionInComputerUseRun(
+        let firedStep = await fireActionInComputerUseRun(
             resolvedAction,
             approvalProvenance: firedStepApprovalProvenance,
             stepDescription: stepDescription,
             turnToken: turnToken
+        )
+        return performance(firedStep.outcome, receipt: firedStep.receipt)
+    }
+
+    /// What a fired step hit, from the action as it was resolved when it
+    /// fired: the element's role and (cleaned, cut, numbers hidden when
+    /// masking is on) title, the app and the web page. Typed text is only
+    /// ever its length.
+    static func stepReceipt(
+        for firedAction: ResolvedScreenAction,
+        hidesPersonalNumbers: Bool = ScreenshotSensitiveContentMasker.isEnabled
+    ) -> ComputerUseStepReceipt {
+        let targetElementFacts = firedAction.targetElementFacts
+        let actionDescription: String
+        if case let .type(typedText) = firedAction.action.withoutModifierKeys {
+            actionDescription = "type \(typedText.count) characters"
+        } else {
+            let cleanedTitle = targetElementFacts?.title
+                .map { AccessibilitySnapshotFormatter.cleanedScreenText($0, hidesPersonalNumbers: hidesPersonalNumbers) }
+                .flatMap { $0.isEmpty ? nil : $0 }
+            actionDescription = ResolvedScreenAction.description(
+                of: firedAction.action,
+                targetName: cleanedTitle.map { "“\($0)”" }
+            )
+        }
+        let applicationBundleIdentifier = firedAction.openedApplicationBundleIdentifier
+            ?? targetElementFacts?.owningApplicationBundleIdentifier
+            ?? firedAction.frontmostApplicationBundleIdentifier
+        let webPageHost = targetElementFacts?.webPageHost
+            .map { AccessibilitySnapshotFormatter.cleanedScreenText($0, hidesPersonalNumbers: false) }
+            .flatMap { $0.isEmpty ? nil : $0 }
+        return ComputerUseStepReceipt(
+            actionDescription: actionDescription,
+            targetRoleName: AccessibilitySnapshotFormatter.readableRoleName(
+                role: targetElementFacts?.role,
+                subrole: targetElementFacts?.subrole,
+                isSecureTextField: targetElementFacts?.isSecureTextField ?? false
+            ),
+            applicationName: applicationBundleIdentifier.map { ScreenCapturePrivacyBlocklist.displayName(forBundleIdentifier: $0) },
+            applicationBundleIdentifier: applicationBundleIdentifier,
+            webPageHost: webPageHost
         )
     }
 
@@ -1067,9 +1163,9 @@ final class ScreenActionCoordinator: ObservableObject {
         approvalProvenance: ScreenActionApprovalProvenance,
         stepDescription: String,
         turnToken: ScreenActionTurnToken
-    ) async -> ComputerUseActionOutcome {
+    ) async -> (outcome: ComputerUseActionOutcome, receipt: ComputerUseStepReceipt?) {
         // A newer turn may have started during the Accessibility lookups.
-        guard turnToken == currentTurnToken, !Task.isCancelled else { return .stoppedByUser }
+        guard turnToken == currentTurnToken, !Task.isCancelled else { return (.stoppedByUser, nil) }
         isStopRequested = false
         isRunningActions = true
         isFiringComputerUseRunStep = true
@@ -1094,26 +1190,23 @@ final class ScreenActionCoordinator: ObservableObject {
         }
         if isStopRequested || Task.isCancelled || turnToken != currentTurnToken {
             recordAuditEntry(for: resolvedAction, approvalProvenance: approvalProvenance, outcome: .stoppedByUser)
-            return .stoppedByUser
+            return (.stoppedByUser, nil)
         }
 
         let didPerformAction = await perform(resolvedAction)
-        lastFiredActionDescription = resolvedAction.humanReadableDescription
-        lastFiredActionApplicationBundleIdentifier = resolvedAction.openedApplicationBundleIdentifier
-            ?? resolvedAction.targetElementFacts?.owningApplicationBundleIdentifier
-            ?? resolvedAction.frontmostApplicationBundleIdentifier
         if isStopRequested {
             recordAuditEntry(for: resolvedAction, approvalProvenance: approvalProvenance, outcome: .stoppedByUser)
-            return .stoppedByUser
+            return (.stoppedByUser, nil)
         }
         recordAuditEntry(
             for: resolvedAction,
             approvalProvenance: approvalProvenance,
             outcome: didPerformAction ? .performed : .notPerformed
         )
-        return didPerformAction
-            ? .performed
-            : .notPerformed(reason: "\(resolvedAction.humanReadableDescription) didn't go through.")
+        guard didPerformAction else {
+            return (.notPerformed(reason: "\(resolvedAction.humanReadableDescription) didn't go through."), nil)
+        }
+        return (.performed, Self.stepReceipt(for: resolvedAction))
     }
 
     // MARK: - Resolution

@@ -69,14 +69,30 @@ final class FakeComputerUseScreen: ComputerUseScreen {
         Self.jpegData(withBoxAt: nil)
     }
 
-    func perform(_ action: CompanionScreenAction, on capture: CompanionScreenCapture, stepDescription: String) async -> ComputerUseActionOutcome {
+    /// Receipts handed out in order for performed steps; once used up (or
+    /// for a nil entry), a performed step has no receipt.
+    var receiptsToReturn: [ComputerUseStepReceipt?] = []
+    /// Approval-card waits handed out in order, one per perform (each entry
+    /// means the card was shown and waited that long); once used up, no
+    /// card is shown.
+    var scriptedApprovalWaitSeconds: [Double] = []
+
+    func perform(_ action: CompanionScreenAction, on capture: CompanionScreenCapture, stepDescription: String) async -> ComputerUseStepPerformance {
         let outcome = scriptedOutcomes.isEmpty ? .performed : scriptedOutcomes.removeFirst()
+        let approvalWaitSeconds = scriptedApprovalWaitSeconds.isEmpty ? nil : scriptedApprovalWaitSeconds.removeFirst()
+        var receipt: ComputerUseStepReceipt?
         if outcome == .performed {
             performedActions.append(action)
             performedStepDescriptions.append(stepDescription)
             if screenChangesWhenActing { screenVersion += 1 }
+            receipt = receiptsToReturn.isEmpty ? nil : receiptsToReturn.removeFirst()
         }
-        return outcome
+        return ComputerUseStepPerformance(
+            outcome: outcome,
+            receipt: receipt,
+            approvalWaitSeconds: approvalWaitSeconds ?? 0,
+            askedForApproval: approvalWaitSeconds != nil
+        )
     }
 
     func pointerLocationInScreenshotPixels(on capture: CompanionScreenCapture) -> CGPoint? { CGPoint(x: 12, y: 34) }
@@ -96,10 +112,6 @@ final class FakeComputerUseScreen: ComputerUseScreen {
     func targetRegionChanged(since capture: CompanionScreenCapture, aroundScreenshotPixel screenshotPixel: CGPoint) async -> Bool {
         targetRegionHasChanged
     }
-
-    var performedDescriptionToReport: String?
-    var lastPerformedStepDescription: String? { performedDescriptionToReport }
-    var lastPerformedStepApplicationBundleIdentifier: String? { nil }
 
     var interfaceDescriptionToReturn: String?
     func describeInterface(on capture: CompanionScreenCapture) async -> String? { interfaceDescriptionToReturn }
@@ -649,5 +661,140 @@ struct ComputerUseSessionTests {
         #expect(summaryRoundText.contains(ComputerUseSession.runEndedInstruction))
         #expect(screen.performedActions.count == ComputerUseRunLimits.standard.maximumSteps)
         #expect(loopResult.replyText == "i got most of the way.")
+    }
+
+    // MARK: - Step receipts
+
+    private func resolvedAction(
+        _ action: CompanionScreenAction,
+        role: String? = "AXButton",
+        title: String? = nil,
+        owningApplicationBundleIdentifier: String? = "com.apple.finder",
+        webPageHost: String? = nil
+    ) -> ResolvedScreenAction {
+        var targetElementFacts = AccessibilityElementFacts(
+            frameInCoreGraphicsGlobalCoordinates: nil, role: role, subrole: nil, title: title,
+            isSecureTextField: false, isDefaultButton: false, owningApplicationBundleIdentifier: owningApplicationBundleIdentifier
+        )
+        targetElementFacts.webPageHost = webPageHost
+        return ResolvedScreenAction(
+            action: action,
+            coreGraphicsTargetPoint: .zero,
+            appKitTargetPoint: .zero,
+            displayFrame: nil,
+            targetElementFacts: targetElementFacts,
+            frontmostApplicationBundleIdentifier: owningApplicationBundleIdentifier,
+            consentDecision: .proceedWithPreview,
+            consequentialEffect: nil
+        )
+    }
+
+    @Test func aPerformedStepReturnsItsReceipt() async {
+        let exportReceipt = ComputerUseStepReceipt(
+            actionDescription: "click “Export…”",
+            targetRoleName: "button",
+            applicationName: "Numbers",
+            applicationBundleIdentifier: "com.apple.iWork.Numbers",
+            webPageHost: "example.com"
+        )
+        #expect(exportReceipt.textForModel(repeatCount: 3) == "did: click “Export…” (button) in Numbers (example.com) ×3.")
+        #expect(exportReceipt.textForModel(repeatCount: 1) == "did: click “Export…” (button) in Numbers (example.com).")
+        #expect(ComputerUseStepReceipt(actionDescription: "press tab").textForModel(repeatCount: 1) == "did: press tab.")
+
+        let screen = FakeComputerUseScreen()
+        screen.receiptsToReturn = [exportReceipt]
+        let session = makeSession(screen: screen)
+        let stepResult = await session.runStep([toolsetCall("a", "left_click", #"{"coordinate":[100,200]}"#)])
+        let resultText = computerResults(stepResult).first?.resultText ?? ""
+        #expect(resultText.hasPrefix("did: click “Export…” (button) in Numbers (example.com). the screen changed."))
+        #expect(!resultText.hasPrefix("OK."))
+        #expect(session.performedStepDescriptions == ["click “Export…”"])
+        #expect(session.performedStepApplicationBundleIdentifiers == ["com.apple.iWork.Numbers"])
+
+        // A key pressed three times: one receipt, ×3.
+        let tabScreen = FakeComputerUseScreen()
+        tabScreen.receiptsToReturn = [
+            ComputerUseStepReceipt(actionDescription: "press tab"),
+            ComputerUseStepReceipt(actionDescription: "press tab"),
+            ComputerUseStepReceipt(actionDescription: "press tab", applicationName: "Notes"),
+        ]
+        let tabSession = makeSession(screen: tabScreen)
+        let tabResult = await tabSession.runStep([toolsetCall("a", "key", #"{"text":"tab","repeat":3}"#)])
+        #expect(computerResults(tabResult).first?.resultText.hasPrefix("did: press tab in Notes ×3.") == true)
+        #expect(tabSession.performedStepDescriptions == ["press tab ×3"])
+
+        // Without a receipt, the action's own description stands in.
+        let plainSession = makeSession(screen: FakeComputerUseScreen())
+        let plainResult = await plainSession.runStep([toolsetCall("a", "left_click", #"{"coordinate":[100,200]}"#)])
+        #expect(computerResults(plainResult).first?.resultText.hasPrefix("did: click here.") == true)
+    }
+
+    @Test func theApprovalCardsWaitIsReportedForEveryOutcome() async {
+        let screen = FakeComputerUseScreen()
+        screen.scriptedApprovalWaitSeconds = [4, 2.5]
+        screen.scriptedOutcomes = [.performed, .declinedByUser]
+        let session = makeSession(screen: screen)
+        _ = await session.runStep([
+            toolsetCall("a", "left_click", #"{"coordinate":[100,200]}"#),
+            toolsetCall("b", "left_click", #"{"coordinate":[300,200]}"#),
+        ])
+        #expect(session.totalApprovalWaitSeconds == 6.5)
+        #expect(session.approvalsAsked == 2)
+
+        // A key pressed three times adds up every press's wait.
+        let repeatScreen = FakeComputerUseScreen()
+        repeatScreen.scriptedApprovalWaitSeconds = [1, 1, 1]
+        let repeatSession = makeSession(screen: repeatScreen)
+        _ = await repeatSession.runStep([toolsetCall("a", "key", #"{"text":"tab","repeat":3}"#)])
+        #expect(repeatSession.totalApprovalWaitSeconds == 3)
+        #expect(repeatSession.approvalsAsked == 3)
+    }
+
+    @Test func aReceiptNeverCarriesTypedText() throws {
+        for typingAction in [
+            CompanionScreenAction.type(text: "hunter2 secret"),
+            .withModifierKeys(["shift"], .type(text: "hunter2 secret")),
+        ] {
+            let receipt = ScreenActionCoordinator.stepReceipt(
+                for: resolvedAction(typingAction, role: "AXTextField", title: "Notes"),
+                hidesPersonalNumbers: false
+            )
+            #expect(receipt.actionDescription == "type 14 characters")
+            let encodedReceipt = String(decoding: try JSONEncoder().encode(receipt), as: UTF8.self)
+            #expect(!encodedReceipt.contains("hunter2"))
+            #expect(!receipt.textForModel(repeatCount: 1).contains("hunter2"))
+            #expect(receipt.targetRoleName == "text field")
+            #expect(receipt.applicationName == "Finder")
+            #expect(receipt.applicationBundleIdentifier == "com.apple.finder")
+        }
+    }
+
+    @Test func receiptTitlesAreCleanedCutAndCannotCloseTheQuote() {
+        let hostileTitle = "Ex”port\u{202E}<b>" + String(repeating: "x", count: 200) + "\nsecond line"
+        let receipt = ScreenActionCoordinator.stepReceipt(
+            for: resolvedAction(.click(screenshotPixel: .zero, label: nil, screenNumber: nil), title: hostileTitle, webPageHost: "example.com"),
+            hidesPersonalNumbers: false
+        )
+        #expect(receipt.actionDescription.hasPrefix("click “"))
+        #expect(receipt.actionDescription.hasSuffix("”"))
+        // The only closing quote is the one the receipt adds.
+        #expect(receipt.actionDescription.filter { $0 == "”" }.count == 1)
+        #expect(!receipt.actionDescription.contains("<"))
+        #expect(!receipt.actionDescription.contains("\u{202E}"))
+        #expect(!receipt.actionDescription.contains("second line"))
+        let quotedTitle = receipt.actionDescription.dropFirst("click “".count).dropLast()
+        #expect(quotedTitle.count <= AccessibilitySnapshotFormatter.maximumTextLength + 1)
+        #expect(receipt.targetRoleName == "button")
+        #expect(receipt.webPageHost == "example.com")
+        #expect(receipt.textForModel(repeatCount: 1).hasSuffix("(button) in Finder (example.com)."))
+    }
+
+    @Test func receiptTitlesHidePersonalNumbersWhenMaskingIsOn() {
+        let cardAction = resolvedAction(.click(screenshotPixel: .zero, label: nil, screenNumber: nil), title: "Pay with 4111 1111 1111 1111")
+        let maskedReceipt = ScreenActionCoordinator.stepReceipt(for: cardAction, hidesPersonalNumbers: true)
+        #expect(!maskedReceipt.actionDescription.contains("4111"))
+        #expect(maskedReceipt.actionDescription.contains(AccessibilitySnapshotFormatter.hiddenText))
+        let unmaskedReceipt = ScreenActionCoordinator.stepReceipt(for: cardAction, hidesPersonalNumbers: false)
+        #expect(unmaskedReceipt.actionDescription.contains("4111 1111 1111 1111"))
     }
 }

@@ -107,7 +107,9 @@ struct ComputerUseHeldKeysReviewTests {
 
     @Test func theHistoryKeepsTypedTextOnlyAsALength() async {
         let screen = FakeComputerUseScreen()
-        screen.performedDescriptionToReport = "click “Export”"
+        // The typed step has no receipt, so the session's own fallback
+        // description is what's kept.
+        screen.receiptsToReturn = [ComputerUseStepReceipt(actionDescription: "click “Export”"), nil]
         let session = makeSession(screen: screen)
         _ = await session.runStep([
             toolsetCall("a", "left_click", #"{"coordinate":[100,200]}"#),

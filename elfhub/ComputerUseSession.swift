@@ -60,7 +60,9 @@ protocol ComputerUseScreen: AnyObject {
     /// After acting: waits until the screen stops changing, then captures it.
     func captureScreenAfterSettling(previousCapture: CompanionScreenCapture) async throws -> CompanionScreenCapture
     func captureZoomedRegion(_ regionInScreenshotPixels: CGRect, of capture: CompanionScreenCapture) async throws -> Data
-    func perform(_ action: CompanionScreenAction, on capture: CompanionScreenCapture, stepDescription: String) async -> ComputerUseActionOutcome
+    /// Carries out one step: its outcome, its receipt when it fired, and how
+    /// long an approval card waited for the user (for every outcome).
+    func perform(_ action: CompanionScreenAction, on capture: CompanionScreenCapture, stepDescription: String) async -> ComputerUseStepPerformance
     func pointerLocationInScreenshotPixels(on capture: CompanionScreenCapture) -> CGPoint?
     func wait(seconds: Double) async throws
     /// The window in front's controls, as text to send beside this
@@ -69,10 +71,6 @@ protocol ComputerUseScreen: AnyObject {
     /// Whether the part of the screen around this point changed a lot since
     /// `capture` was taken (false when that can't be told).
     func targetRegionChanged(since capture: CompanionScreenCapture, aroundScreenshotPixel screenshotPixel: CGPoint) async -> Bool
-    /// The last performed step in words, naming the real element when known.
-    var lastPerformedStepDescription: String? { get }
-    /// The app the last performed step worked in, when known.
-    var lastPerformedStepApplicationBundleIdentifier: String? { get }
 }
 
 @MainActor
@@ -108,6 +106,10 @@ final class ComputerUseSession: ComputerUseStepExecutor {
     private var clickTargetsHeldBackAsChanged: [CGPoint] = []
     /// Whether the last finished round had a step that failed.
     private(set) var lastRoundHadFailure = false
+    /// Time approval cards spent waiting for the user in this run, and how
+    /// many cards were shown — waiting on the user isn't the run's own time.
+    private(set) var totalApprovalWaitSeconds: TimeInterval = 0
+    private(set) var approvalsAsked = 0
     /// Told about each step as it's performed (its history description), so
     /// the chat lists the run's steps live — and a run stopped with Esc
     /// still shows how far it got.
@@ -159,6 +161,8 @@ final class ComputerUseSession: ComputerUseStepExecutor {
         let runWasOverAtStart: Bool
         let startedAt = Date()
         var timeSpentActing: TimeInterval = 0
+        /// The part of `timeSpentActing` an approval card waited for the user.
+        var approvalWaitSeconds: TimeInterval = 0
     }
 
     private var roundInProgress: RoundInProgress?
@@ -282,28 +286,40 @@ final class ComputerUseSession: ComputerUseStepExecutor {
             }
             let stepDescription = "step \(round.stepNumber) of \(loopGuard.limits.maximumSteps) · \(action.humanReadableDescription)"
             var lastOutcome = ComputerUseActionOutcome.performed
+            var lastReceipt: ComputerUseStepReceipt?
             didTryToAct = true
             let actingStartedAt = Date()
             for _ in 0..<repeatCount {
-                lastOutcome = await screen.perform(action, on: latestCapture, stepDescription: stepDescription)
+                let stepPerformance = await screen.perform(action, on: latestCapture, stepDescription: stepDescription)
+                totalApprovalWaitSeconds += stepPerformance.approvalWaitSeconds
+                round.approvalWaitSeconds += stepPerformance.approvalWaitSeconds
+                if stepPerformance.askedForApproval {
+                    approvalsAsked += 1
+                }
+                lastOutcome = stepPerformance.outcome
+                lastReceipt = stepPerformance.receipt
                 guard lastOutcome == .performed else { break }
             }
             round.timeSpentActing += Date().timeIntervalSince(actingStartedAt)
             switch lastOutcome {
             case .performed:
                 round.performedActions.append(action)
-                let performedDescription: String
-                if case let .type(typedText) = action.withoutModifierKeys {
-                    performedDescription = "type \(typedText.count) characters"
+                // Without a receipt, the action's own description, typed
+                // text only as its length.
+                let receipt: ComputerUseStepReceipt
+                if let lastReceipt {
+                    receipt = lastReceipt
+                } else if case let .type(typedText) = action.withoutModifierKeys {
+                    receipt = ComputerUseStepReceipt(actionDescription: "type \(typedText.count) characters")
                 } else {
-                    performedDescription = screen.lastPerformedStepDescription ?? action.humanReadableDescription
+                    receipt = ComputerUseStepReceipt(actionDescription: action.humanReadableDescription)
                 }
-                let stepDescription = repeatCount > 1 ? "\(performedDescription) ×\(repeatCount)" : performedDescription
-                performedStepDescriptions.append(stepDescription)
-                onStepPerformed(stepDescription)
-                performedStepApplicationBundleIdentifiers.append(screen.lastPerformedStepApplicationBundleIdentifier)
+                let historyDescription = repeatCount > 1 ? "\(receipt.actionDescription) ×\(repeatCount)" : receipt.actionDescription
+                performedStepDescriptions.append(historyDescription)
+                onStepPerformed(historyDescription)
+                performedStepApplicationBundleIdentifiers.append(receipt.applicationBundleIdentifier)
                 round.needsFreshScreenshot = true
-                round.results.append((toolCall, "OK.", nil, false))
+                round.results.append((toolCall, receipt.textForModel(repeatCount: repeatCount), nil, false))
             case let .notPerformed(reason):
                 round.aStepFailed = true
                 round.needsFreshScreenshot = true
@@ -390,7 +406,7 @@ final class ComputerUseSession: ComputerUseStepExecutor {
         lastRoundHadFailure = round.aStepFailed
 
         // Where a step's time goes, for tuning (never what's on screen).
-        companionLogger.info("Computer use step \(round.stepNumber, privacy: .public): \(round.results.count, privacy: .public) calls, acting \(Int(round.timeSpentActing * 1000), privacy: .public) ms, settling and looking \(Int(timeSpentLooking * 1000), privacy: .public) ms, whole step \(Int(Date().timeIntervalSince(round.startedAt) * 1000), privacy: .public) ms")
+        companionLogger.info("Computer use step \(round.stepNumber, privacy: .public): \(round.results.count, privacy: .public) calls, acting \(Int(round.timeSpentActing * 1000), privacy: .public) ms (approval cards \(Int(round.approvalWaitSeconds * 1000), privacy: .public) ms), settling and looking \(Int(timeSpentLooking * 1000), privacy: .public) ms, whole step \(Int(Date().timeIntervalSince(round.startedAt) * 1000), privacy: .public) ms")
 
         return ComputerUseStepResult(
             resultBlocks: round.results.map { Self.resultBlock(for: $0.toolCall, text: $0.text, image: $0.image, isError: $0.isError) },
@@ -505,15 +521,6 @@ final class ComputerUseLiveScreen: ComputerUseScreen {
         )
     }
 
-    /// The real element the last step acted on, in words ("click “Export”").
-    var lastPerformedStepDescription: String? {
-        screenActionCoordinator.lastFiredActionDescription
-    }
-
-    var lastPerformedStepApplicationBundleIdentifier: String? {
-        screenActionCoordinator.lastFiredActionApplicationBundleIdentifier
-    }
-
     func captureScreenAfterSettling(previousCapture: CompanionScreenCapture) async throws -> CompanionScreenCapture {
         // Frames compared while waiting skip the privacy checks (they're
         // only compared, never sent); the one that's sent is taken after.
@@ -538,7 +545,7 @@ final class ComputerUseLiveScreen: ComputerUseScreen {
         try await CompanionScreenCaptureUtility.captureZoomedRegionAsJPEG(of: capture, regionInScreenshotPixels: regionInScreenshotPixels)
     }
 
-    func perform(_ action: CompanionScreenAction, on capture: CompanionScreenCapture, stepDescription: String) async -> ComputerUseActionOutcome {
+    func perform(_ action: CompanionScreenAction, on capture: CompanionScreenCapture, stepDescription: String) async -> ComputerUseStepPerformance {
         await screenActionCoordinator.performActionInComputerUseRun(
             action,
             screenCapture: capture,

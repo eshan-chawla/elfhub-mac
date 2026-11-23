@@ -301,10 +301,16 @@ enum AccessibilitySnapshotFormatter {
     }
 
     private static func readableRoleName(for element: AccessibilitySnapshotElement) -> String? {
-        if element.isSecureTextField { return "password field" }
-        if element.subrole == "AXSearchField" { return "search field" }
-        if element.subrole == "AXTabButton" { return "tab" }
-        return readableRoleNames[element.role]
+        readableRoleName(role: element.role, subrole: element.subrole, isSecureTextField: element.isSecureTextField)
+    }
+
+    /// What a role is called ("button"), or nil for roles not listed. Also
+    /// names the element in a step's receipt.
+    static func readableRoleName(role: String?, subrole: String?, isSecureTextField: Bool) -> String? {
+        if isSecureTextField { return "password field" }
+        if subrole == "AXSearchField" { return "search field" }
+        if subrole == "AXTabButton" { return "tab" }
+        return role.flatMap { readableRoleNames[$0] }
     }
 
     /// A field's text, a checkbox's state; never a password field's value,
@@ -337,7 +343,7 @@ enum AccessibilitySnapshotFormatter {
     /// One line, cut short, with no angle brackets (so it can't close the
     /// fence), no invisible formatting characters (direction overrides,
     /// zero-width spaces), and — when asked — personal numbers hidden.
-    private static func cleanedScreenText(_ screenText: String, hidesPersonalNumbers: Bool) -> String {
+    static func cleanedScreenText(_ screenText: String, hidesPersonalNumbers: Bool) -> String {
         var visibleText = String(String.UnicodeScalarView(screenText.unicodeScalars.filter { $0.properties.generalCategory != .format }))
         if hidesPersonalNumbers {
             for sensitiveRange in SensitiveIdentifierDetector.sensitiveRanges(in: visibleText).reversed() {
