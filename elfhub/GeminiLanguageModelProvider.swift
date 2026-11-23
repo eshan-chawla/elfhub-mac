@@ -175,23 +175,20 @@ final class GeminiLanguageModelProvider: LanguageModelProvider {
         return body
     }
 
+    /// Every function response comes first in its turn, then the rest in
+    /// order — a screenshot a result returned among them — as the
+    /// OpenAI-compatible and Responses providers send them: one response
+    /// per call, together, before anything else.
     private static func partsJSON(for message: LanguageModelMessage, includeImages: Bool) -> [[String: Any]] {
-        message.content.flatMap { contentBlock -> [[String: Any]] in
+        var functionResponseParts: [[String: Any]] = []
+        var otherParts: [[String: Any]] = []
+        for contentBlock in message.content {
             switch contentBlock {
             case let .text(text):
-                return [["text": text]]
+                otherParts.append(["text": text])
             case let .image(image):
-                guard includeImages else { return [] }
-                let imagePart: [String: Any] = [
-                    "inline_data": [
-                        "mime_type": LanguageModelWireFormatSupport.detectImageMediaType(for: image.data),
-                        "data": image.data.base64EncodedString(),
-                    ],
-                ]
-                // The label says which screen this is and that coordinates
-                // are on the 0-999 grid, so it goes right after the image.
-                guard !image.label.isEmpty else { return [imagePart] }
-                return [imagePart, ["text": image.label]]
+                guard includeImages else { continue }
+                otherParts.append(contentsOf: imagePartsJSON(for: image))
             case let .toolCall(toolCall):
                 var functionCallPart: [String: Any] = ["functionCall": ["name": toolCall.toolName, "args": toolCall.argumentsDictionary]]
                 // Gemini 3 refuses a function call sent back without the
@@ -199,31 +196,35 @@ final class GeminiLanguageModelProvider: LanguageModelProvider {
                 if let thoughtSignature = toolCall.providerSignature {
                     functionCallPart["thoughtSignature"] = thoughtSignature
                 }
-                return [functionCallPart]
+                otherParts.append(functionCallPart)
             case let .toolResult(_, toolName, resultText):
-                return [["functionResponse": ["name": toolName, "response": ["result": resultText]]]]
+                functionResponseParts.append(["functionResponse": ["name": toolName, "response": ["result": resultText]]])
             case let .computerToolResult(computerToolResult):
-                var resultParts: [[String: Any]] = [[
+                functionResponseParts.append([
                     "functionResponse": ["name": computerToolResult.toolName, "response": ["result": computerToolResult.resultText]],
-                ]]
-                // The screenshot the step returned rides along as an image
-                // part right after the function's answer.
+                ])
+                // The screenshot the step returned goes after the function responses.
                 if includeImages, let image = computerToolResult.image {
-                    resultParts.append([
-                        "inline_data": [
-                            "mime_type": LanguageModelWireFormatSupport.detectImageMediaType(for: image.data),
-                            "data": image.data.base64EncodedString(),
-                        ],
-                    ])
-                    if !image.label.isEmpty {
-                        resultParts.append(["text": image.label])
-                    }
+                    otherParts.append(contentsOf: imagePartsJSON(for: image))
                 }
-                return resultParts
             case .anthropicRawBlock, .openAIResponsesRawItem:
-                return []
+                continue
             }
         }
+        return functionResponseParts + otherParts
+    }
+
+    private static func imagePartsJSON(for image: LanguageModelImage) -> [[String: Any]] {
+        let imagePart: [String: Any] = [
+            "inline_data": [
+                "mime_type": LanguageModelWireFormatSupport.detectImageMediaType(for: image.data),
+                "data": image.data.base64EncodedString(),
+            ],
+        ]
+        // The label says which screen this is and that coordinates
+        // are on the 0-999 grid, so it goes right after the image.
+        guard !image.label.isEmpty else { return [imagePart] }
+        return [imagePart, ["text": image.label]]
     }
 
     struct ParsedStreamChunk: Equatable {

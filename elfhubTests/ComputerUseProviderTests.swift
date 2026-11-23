@@ -209,5 +209,31 @@ struct ComputerUseProviderTests {
         let geminiParts = try #require((geminiBody["contents"] as? [[String: Any]])?.last?["parts"] as? [[String: Any]])
         #expect(geminiParts.first?["functionResponse"] != nil)
         #expect(geminiParts.contains { $0["inline_data"] != nil })
+
+        // A guidance call answered after the hand-over in the same round:
+        // every function response first, then the screenshot with its label.
+        let handoverCall = LanguageModelToolCall(toolCallIdentifier: "toolu_1", toolName: "hand_to_screen_agent", argumentsJSON: #"{"task":"turn on dark mode"}"#)
+        let pointCall = LanguageModelToolCall(toolCallIdentifier: "toolu_2", toolName: "point_at", argumentsJSON: #"{"x":10,"y":20}"#)
+        let twoResultsRequest = LanguageModelRequest(
+            systemPrompt: "system",
+            messages: [
+                LanguageModelMessage(role: .user, content: [.text("turn on dark mode")]),
+                LanguageModelMessage(role: .assistant, content: [.toolCall(handoverCall), .toolCall(pointCall)]),
+                LanguageModelMessage(role: .user, content: [.computerToolResult(handoverResult), .toolResult(toolCallIdentifier: "toolu_2", toolName: "point_at", resultText: "shown")]),
+            ]
+        )
+        let geminiTwoResultsBody = GeminiLanguageModelProvider.buildRequestBody(request: twoResultsRequest, includeImages: true)
+        let geminiTwoResultsParts = try #require((geminiTwoResultsBody["contents"] as? [[String: Any]])?.last?["parts"] as? [[String: Any]])
+        let geminiPartKinds = geminiTwoResultsParts.map { part -> String in
+            if let functionResponse = part["functionResponse"] as? [String: Any] { return "response:" + (functionResponse["name"] as? String ?? "") }
+            if part["inline_data"] != nil { return "image" }
+            if let text = part["text"] as? String { return "text:" + text }
+            return "other"
+        }
+        #expect(geminiPartKinds == ["response:hand_to_screen_agent", "response:point_at", "image", "text:screen after the screen agent's work"])
+
+        let openAICompatibleTwoResultsBody = OpenAICompatibleLanguageModelProvider.buildRequestBody(model: "m", request: twoResultsRequest, includeImages: true)
+        let openAICompatibleTwoResultsRoles = try #require(openAICompatibleTwoResultsBody["messages"] as? [[String: Any]]).suffix(3).map { $0["role"] as? String }
+        #expect(openAICompatibleTwoResultsRoles == ["tool", "tool", "user"])
     }
 }
