@@ -1,0 +1,96 @@
+# elfhub key architecture decisions
+
+<!-- Moved verbatim out of AGENTS.md (which CLAUDE.md links to) to keep the always-loaded instructions small. Long lines are only re-wrapped. Keep this file current: see "Self-Update Instructions" in AGENTS.md. -->
+
+**Desktop-first, no server**: Every request goes from the app straight to the user's chosen API (with their key from the Keychain, or their
+ChatGPT sign-in: `auth.openai.com` for sign-in, renewal, signing keys and sign-out, `api.openai.com` for models and replies) or to a server
+on their Mac. The ChatGPT sign-in's loopback listener binds only to `127.0.0.1` and runs only during a sign-in. Elfs with the web on (side
+Elfs by default, main only if switched on) also send their search words to the web search picked in Settings › Tools & capabilities
+(`WebSearchSettings`: DuckDuckGo with no key by default, Firecrawl, Brave, Tavily, Exa, the user's SearXNG or Firecrawl server, or off) —
+or, when the user picked "the model's own search" and the elf runs on Claude with the user's key, search inside the model call with Claude's
+web search tool (`web_search_20260209`, run by Anthropic, `ElfAgentLoop.providerWebSearch`; Elfs on other models use DuckDuckGo; the ChatGPT
+plan's and Gemini's own search aren't wired yet) — and fetch the pages they were led to (`FetchPageURLPolicy`; hosts resolved and checked so
+nothing on the user's network is reached). The main Elf's memory and chat titles send chat text to that same chosen model in the background
+(both switchable in Settings › Privacy & permissions). Nothing else is contacted — no account or analytics — except the update check below,
+the balance check the user presses in Settings › Accounts (OpenRouter, DeepSeek, ElevenLabs, with the key already saved for them), and
+Hugging Face when the user presses Download on an on-device speech or voice model (anonymously: `OnDeviceVoiceModelStore` never sends a
+Hugging Face token). "Get a key" / "Get Ollama" links open in the user's browser; the app never fetches them.
+
+**Updates (Sparkle)**: only the published app (`com.elfhub.os`, `AppUpdatePolicy.isSelfUpdatingBuild`) runs the updater; Xcode and
+contributor builds never update (a release would replace them with a different app). `Info.plist` sets `SUFeedURL`
+(`https://github.com/eshan-chawla/elfhub-mac/releases/latest/download/appcast.xml` — the newest release's asset), `SUPublicEDKey`, daily
+checks on without asking (`SUEnableAutomaticChecks`), automatic installs off (`SUAutomaticallyUpdate`; Sparkle's window shows the notes with
+Install / Remind me later / Skip) and `SUVerifyUpdateBeforeExtraction`. Every update must match the EdDSA key and the same Developer ID.
+`AppUpdateController` (owned by `CompanionManager`) wraps `SPUStandardUpdaterController` for the app menu's "Check for Updates…" and the
+Updates card in Settings › General; the defaults key `ElfhubUpdateFeedURL` points it at a local test feed. `scripts/release.sh` signs the
+stapled DMG with `sign_update` (private key in the maintainer's login Keychain; it stops if that key doesn't match `SUPublicEDKey`), writes
+`appcast.xml` with `scripts/sparkle/make-appcast.swift` (one item, markdown notes from `ELFHUB_RELEASE_NOTES_FILE`) and uploads both; build
+numbers come from the previous appcast so they only go up. The app is Apple-silicon only, so each appcast item carries
+`sparkle:hardwareRequirements arm64` and an Intel Mac is never offered it. "Get a key" / "Get Ollama" links open in the user's browser; the
+app never fetches them.
+
+**Menu Bar Panel Pattern**: The companion panel uses `NSStatusItem` for the menu bar icon (the igloo glyph, `MenuBarIcon` in the asset
+catalog — a vector SVG template image built by `scripts/icon/make-menu-bar-icon.swift`, matching the app icon) and a custom borderless
+`NSPanel` for the floating control panel. This gives full control over appearance (dark, rounded corners, custom shadow) and avoids the
+standard macOS menu/popover chrome. The panel is non-activating so it doesn't steal focus. A global event monitor auto-dismisses it on
+outside clicks. Until setup is complete it only offers "Finish setup", which opens the main window (`MainWindowPresenter`, which creates the
+window again if needed).
+
+**Guidance Overlay**: One full-screen, transparent, click-through `OverlayWindow` per screen hosts `ScreenGuidanceOverlayView` (pointer at
+target, annotations, status pill). It's non-activating, joins all Spaces, is hidden from Accessibility, never steals focus, and is mounted
+whenever the app is ready (onboarded + required permissions) so pointing works from voice and text chat alike. It draws nothing when there
+is no guidance. Windows rebuild on display changes.
+
+**Global Push-To-Talk Shortcut**: Background push-to-talk uses a listen-only `CGEvent` tap instead of an AppKit global monitor so
+modifier-based shortcuts like `ctrl + option` are detected more reliably while the app is running in the background. The chosen shortcut is
+cached in memory (`BuddyPushToTalkShortcut.currentShortcutOption`) because the tap reads it on every key event.
+
+**Shared URLSession for AssemblyAI**: A single long-lived `URLSession` is shared across all AssemblyAI streaming sessions (owned by the
+provider, not the session). Creating and invalidating a URLSession per session corrupts the OS connection pool and causes "Socket is not
+connected" errors after a few rapid reconnections.
+
+**Guidance Lifetime**: `ScreenGuidanceOverlayModel` keeps the pointer up ≥3 s and until speech ends + 1 s; annotations linger 8 s after
+speech; everything clears on the next turn or Esc. Esc stops everything, not just marks (`CompanionManager.stopEverythingOnEscape`): a
+push-to-talk recording is dropped unsent, a voice or typed reply that is thinking or streaming is cancelled (saved as interrupted: the text
+that streamed stays in its bubble, the screen steps already taken stay listed under it — `StoredChatMessage.screenSteps`, reported live
+through `runTurn(onScreenStepPerformed:)` / `ComputerUseSession.onStepPerformed` — and "You stopped it here, after N steps on screen" marks
+the point, `wasStoppedByUser`, `ReplyScreenStepsAndStopView`; a request stopped mid-stream throws URLSession's "cancelled", so
+`ReplyStopDetection` treats any error from a cancelled turn as a stop, never an error bubble, spoken error or error report), speech stops
+and the pill clears; the listen-only Esc tap runs only while something can be stopped (`shouldListenForEscape`: guidance visible, voice
+state not idle, or a typed reply streaming) (`UserInterruptionMonitor`, listen-only while only marks are visible).
+
+**Action Safety**: Actions are resolved against the real UI before firing (Accessibility title/role, password fields, default buttons, the
+web page host inside browsers; keystrokes are judged by the focused element), judged by pure `ConsentPolicy` (scoped to the user's words —
+negated ("don't send it") and noun ("draft a reply") uses don't authorize; a typed newline counts as Return; the model's label can only add
+caution; secrets, Secure Event Input and privacy-blocked apps are always the user's step), previewed with the pointer for ~350 ms, and
+stoppable instantly: while acting, `UserInterruptionMonitor` runs an active tap that consumes Esc and treats any untagged physical input as
+the user taking over. Approval is bound to what was shown: every action is re-resolved right before it fires; if the first target is no
+longer the approved element nothing fires, and if a later action became riskier (`ConsentPolicy.requiresFreshApproval`) the chain pauses and
+re-arms the card. Only the newest turn may act (`ScreenActionCoordinator.beginTurn` token, called by `CompanionTurnPipeline.runTurn`; a new
+chain waits for a stopped one to unwind). A spoken answer to a card goes through `SpokenConfirmationParser` (any "no" wins; a consequential
+action needs its verb said back, "yes, send it"). Most precise channel first: native buttons are pressed with `AXPress` and long plain text
+is inserted with Accessibility (`AccessibilityElementActions`, never in web content), else tagged synthetic events; key combos are strict
+(unknown keys refused), follow the current keyboard layout (`UCKeyTranslate`) and press real modifier keys; the pointer returns where the
+user left it if they didn't move it. Every decision and outcome goes to the local action log (`ComputerUseAuditLog`, `ActionLog.jsonl`,
+never typed text; Settings › Privacy & permissions). Typing clears modifier flags and yields between characters.
+
+**Dual-Hosted UI, Shared Components**: The main window hosts `MainAppView` (chat first: the sidebar is the chat list, with a Tutorial row
+while it runs, and the detail pane the active chat; a banner in the chat links to Settings › Models while no model is ready; Support and
+Settings buttons at the bottom of the sidebar, Settings last; Settings — also ⌘, — swaps the sidebar to `SettingsCategory` pages with a
+"Back to …" row (and Esc / ⌘[) to the chat, Elf page or tutorial via `MainAppNavigation`; every page except the chat uses `MainAppPage`, one
+fixed reading column centered in the pane, so content never shifts; onboarding takes over the detail pane until setup completes), while the
+menu bar panel hosts compact `CompanionPanelView` via `NSHostingView`. Both share row-level components from
+`CompanionPanelComponents.swift`; the model-layer UI (`ModelLayerCard`, `SpeechToTextLayerSection`, `LanguageModelLayerSection`,
+`TextToSpeechLayerSection`, `OnDeviceLanguageModelAssistantView`, `PushToTalkShortcutPicker`) lives in `ModelLayerComponents.swift` and is
+shared by onboarding and the Models section. Other surfaces deep-link into the main window via `CompanionManager.showMainWindow(section:)`.
+
+**Provider Configuration**: `LanguageModelProvider` protocol decouples `CompanionManager` from any specific LLM. `ProviderConfiguration`
+models a user-editable endpoint (optionally tagged with its catalog `presetIdentifier`); its key is the service's account
+(`ServiceAccountStore.key(forLanguageModel:)`, Keychain only — never in UserDefaults or the bundle). The ChatGPT plan configuration has no
+key: its provider asks `ChatGPTPlanAccount` for a fresh token per request, and its readiness is the sign-in (`ProviderConfigurationStore`
+re-publishes the account's changes). Saved choices from earlier builds keep loading (legacy raw values / ignored hosted fields).
+
+**Screen Action Consent**: screen actions only execute through `ScreenActionCoordinator`'s per-turn consent gate — context alone is never
+consent; the user's own words must ask elfhub to *do* something (the screen agent's steps are judged against them, never the sub-task an Elf
+wrote; an Elf's own CLICK/KEY tags are dropped, and `handleParsedActions` is no longer reached from a turn). Parsing lives in pure,
+unit-testable `ScreenActionParsing`; how much consent each action needs is decided only by `ConsentPolicy` from the real target.
