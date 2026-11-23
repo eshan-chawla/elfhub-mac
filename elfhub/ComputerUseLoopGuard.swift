@@ -6,9 +6,13 @@
 //  so every rule is unit-tested:
 //   - budgets (ComputerUseRunLimits, Settings › Tools & capabilities): 15 steps by
 //     default — up to 250 — with 12 seconds of active time per step (3
-//     minutes at 15). Waiting for something to load or finish is apart:
-//     a round that only waits uses no step and no active time, up to 5
-//     minutes a wait, 30 minutes and 30 such rounds per run;
+//     minutes at 15), pooled across every sub-task of one request
+//     (ComputerUseRequestBudget). Active time is the app's own time on the
+//     screen; the model's thinking and approval cards don't count, and a
+//     wall-clock deadline per request is the backstop. Waiting for
+//     something to load or finish is apart: a round that only waits uses
+//     no step and no active time, up to 5 minutes a wait, 30 minutes and
+//     30 such rounds per request;
 //   - three failed steps in a row end the run.
 //  Repeating an action is never a reason to stop: long work (a button
 //  pressed once per page) repeats the same click legitimately.
@@ -38,7 +42,8 @@ nonisolated struct ComputerUseRunLimits: Equatable, Sendable {
     static let defaultMaximumSteps = 15
     /// What Settings offers; anything else stored falls back to the default.
     static let stepChoices = [15, 30, 50, 100, 250]
-    /// Active time per step (thinking, acting, settling): 15 steps → 3 minutes.
+    /// Active time per step (acting, settling, looking; not the model's
+    /// thinking): 15 steps → 3 minutes, pooled across a request.
     static let secondsOfActiveTimePerStep: TimeInterval = 12
     /// Waiting for something to load or finish, apart from active time.
     static let maximumSingleWaitInSeconds: TimeInterval = 300
@@ -75,7 +80,8 @@ nonisolated struct ComputerUseRunLimits: Equatable, Sendable {
         Double(maximumSteps) * Self.secondsOfActiveTimePerStep
     }
 
-    /// The longest a run can take in all, active time plus waiting.
+    /// Active time plus waiting (a background task's run adds this to its
+    /// own time).
     var maximumWholeRunDurationInSeconds: TimeInterval {
         maximumActiveDurationInSeconds + Self.maximumTotalWaitInSeconds
     }
@@ -93,51 +99,128 @@ nonisolated struct ComputerUseRunLimits: Equatable, Sendable {
     }
 }
 
-struct ComputerUseLoopGuard {
-    static let maximumConsecutiveFailures = 3
+/// What one user request may spend on the screen, shared by every sub-task
+/// it hands to the screen agent: steps, active time (the app's own time on
+/// the screen — acting, settling, looking — never the model's thinking or
+/// an approval card waiting for the user), waiting, and a wall-clock
+/// deadline as the backstop for everything that isn't counted.
+/// Deterministic: callers measure and pass in seconds, so every rule is
+/// tested without a clock.
+@MainActor
+final class ComputerUseRequestBudget {
+    /// The model's thinking isn't active time; the foreground deadline
+    /// leaves it this long per step instead.
+    static let modelSecondsAllowedPerStep: TimeInterval = 20
 
-    let startedAt: Date
-    let limits: ComputerUseRunLimits
-    private(set) var stepsTaken = 0
-    private(set) var waitOnlyRoundsTaken = 0
+    let totalSteps: Int
+    let deadline: Date?
+    private(set) var stepsUsed = 0
+    private(set) var activeSecondsUsed: TimeInterval = 0
     /// Time spent in waits the model asked for; not active time.
-    private(set) var totalWaitedSeconds: TimeInterval = 0
-    private var consecutiveFailureCount = 0
+    private(set) var waitedSeconds: TimeInterval = 0
+    private(set) var waitOnlyRoundsUsed = 0
+    /// Time approval cards waited for the user, and how many were shown.
+    private(set) var approvalWaitSeconds: TimeInterval = 0
+    private(set) var approvalsAsked = 0
 
-    init(startedAt: Date, limits: ComputerUseRunLimits = .standard) {
-        self.startedAt = startedAt
-        self.limits = limits
+    init(totalSteps: Int, deadline: Date?) {
+        self.totalSteps = max(totalSteps, 0)
+        self.deadline = deadline
     }
 
-    /// Time the run has been working, leaving out the waits.
-    func activeSeconds(now: Date) -> TimeInterval {
-        now.timeIntervalSince(startedAt) - totalWaitedSeconds
+    /// A foreground request's deadline: its active time, every wait it may
+    /// make, and time for the model to think about each step.
+    nonisolated static func foregroundDeadline(startingAt requestStartedAt: Date, totalSteps: Int) -> Date {
+        let stepCount = Double(max(totalSteps, 0))
+        return requestStartedAt.addingTimeInterval(
+            stepCount * ComputerUseRunLimits.secondsOfActiveTimePerStep
+                + ComputerUseRunLimits.maximumTotalWaitInSeconds
+                + stepCount * modelSecondsAllowedPerStep
+        )
     }
 
-    func hasRunOutOfActiveTime(now: Date) -> Bool {
-        activeSeconds(now: now) >= limits.maximumActiveDurationInSeconds
+    var activeSecondsAllowed: TimeInterval {
+        Double(totalSteps) * ComputerUseRunLimits.secondsOfActiveTimePerStep
+    }
+
+    var activeSecondsLeft: TimeInterval { max(0, activeSecondsAllowed - activeSecondsUsed) }
+    var waitingSecondsLeft: TimeInterval { max(0, ComputerUseRunLimits.maximumTotalWaitInSeconds - waitedSeconds) }
+    var stepsLeft: Int { max(0, totalSteps - stepsUsed) }
+    var hasRunOutOfActiveTime: Bool { activeSecondsUsed >= activeSecondsAllowed }
+
+    func isPastDeadline(now: Date) -> Bool {
+        guard let deadline else { return false }
+        return now >= deadline
     }
 
     var outOfTimeReason: String {
-        "it ran out of time (\(limits.activeDurationDescription))"
+        "it ran out of time (this request's \(Self.durationDescription(seconds: activeSecondsAllowed)) of work on the screen)"
     }
 
-    /// Why a wait can't be done (too long, or the run's waiting is used
+    /// "24 seconds", "1 minute", "3 minutes".
+    nonisolated static func durationDescription(seconds: TimeInterval) -> String {
+        let wholeSeconds = Int(max(0, seconds).rounded())
+        if wholeSeconds < 60 {
+            return wholeSeconds == 1 ? "1 second" : "\(wholeSeconds) seconds"
+        }
+        let minutes = Int((Double(wholeSeconds) / 60).rounded())
+        return minutes == 1 ? "1 minute" : "\(minutes) minutes"
+    }
+
+    /// Why a wait can't be done (too long, or the request's waiting is used
     /// up), told to the model; nil when it can.
     func refusalForWait(seconds: TimeInterval) -> String? {
         guard seconds > 0, seconds <= ComputerUseRunLimits.maximumSingleWaitInSeconds else {
             return "wait between 1 second and \(Int(ComputerUseRunLimits.maximumSingleWaitInSeconds / 60)) minutes at a time."
         }
-        let waitingLeft = ComputerUseRunLimits.maximumTotalWaitInSeconds - totalWaitedSeconds
-        guard seconds <= waitingLeft else {
-            let minutesLeft = Int(max(0, waitingLeft) / 60)
-            return "this run has \(minutesLeft) minutes of waiting left. wait less, or stop and tell the user what you're waiting for."
+        guard seconds <= waitingSecondsLeft else {
+            let minutesLeft = Int(waitingSecondsLeft / 60)
+            return "this request has \(minutesLeft) minutes of waiting left. wait less, or stop and tell the user what you're waiting for."
         }
         return nil
     }
 
-    mutating func recordWait(seconds: TimeInterval) {
-        totalWaitedSeconds += max(0, seconds)
+    func recordActiveTime(seconds: TimeInterval) {
+        activeSecondsUsed += max(0, seconds)
+    }
+
+    func recordWait(seconds: TimeInterval) {
+        waitedSeconds += max(0, seconds)
+    }
+
+    func recordApprovalWait(seconds: TimeInterval, askedForApproval: Bool) {
+        approvalWaitSeconds += max(0, seconds)
+        if askedForApproval {
+            approvalsAsked += 1
+        }
+    }
+
+    func recordStep() {
+        stepsUsed += 1
+    }
+
+    /// Counts a round that only waited; true while the request may still
+    /// have another (tiny waits one after another, polling, run out).
+    func recordWaitOnlyRound() -> Bool {
+        waitOnlyRoundsUsed += 1
+        return waitOnlyRoundsUsed < ComputerUseRunLimits.maximumWaitOnlyRounds
+    }
+}
+
+/// One sub-task's guard: its own step limit and failures in a row, against
+/// the request's shared budget for time and waiting.
+struct ComputerUseLoopGuard {
+    static let maximumConsecutiveFailures = 3
+
+    let limits: ComputerUseRunLimits
+    let requestBudget: ComputerUseRequestBudget
+    private(set) var stepsTaken = 0
+    private var consecutiveFailureCount = 0
+
+    /// Without a request budget, the sub-task gets one of its own sized by `limits`.
+    init(limits: ComputerUseRunLimits = .standard, requestBudget: ComputerUseRequestBudget? = nil) {
+        self.limits = limits
+        self.requestBudget = requestBudget ?? ComputerUseRequestBudget(totalSteps: limits.maximumSteps, deadline: nil)
     }
 
     /// Records one step (one model round's batch) and says whether to go on.
@@ -148,20 +231,19 @@ struct ComputerUseLoopGuard {
         actions: [CompanionScreenAction],
         anyStepFailed: Bool,
         screenChanged: Bool?,
-        onlyWaited: Bool = false,
-        now: Date
+        onlyWaited: Bool = false
     ) -> ComputerUseGuardVerdict {
         if onlyWaited {
-            waitOnlyRoundsTaken += 1
-            if waitOnlyRoundsTaken >= ComputerUseRunLimits.maximumWaitOnlyRounds {
+            if !requestBudget.recordWaitOnlyRound() {
                 return .stopAndSummarize(reason: "it waited \(ComputerUseRunLimits.maximumWaitOnlyRounds) times")
             }
-            if hasRunOutOfActiveTime(now: now) {
-                return .stopAndSummarize(reason: outOfTimeReason)
+            if requestBudget.hasRunOutOfActiveTime {
+                return .stopAndSummarize(reason: requestBudget.outOfTimeReason)
             }
             return .keepGoing(note: nil)
         }
         stepsTaken += 1
+        requestBudget.recordStep()
         consecutiveFailureCount = anyStepFailed ? consecutiveFailureCount + 1 : 0
 
         if consecutiveFailureCount >= Self.maximumConsecutiveFailures {
@@ -170,8 +252,8 @@ struct ComputerUseLoopGuard {
         if stepsTaken >= limits.maximumSteps {
             return .stopAndSummarize(reason: "it used all \(limits.maximumSteps) steps")
         }
-        if hasRunOutOfActiveTime(now: now) {
-            return .stopAndSummarize(reason: outOfTimeReason)
+        if requestBudget.hasRunOutOfActiveTime {
+            return .stopAndSummarize(reason: requestBudget.outOfTimeReason)
         }
         if stepsTaken == limits.maximumSteps * 3 / 4 {
             return .keepGoing(note: "you have \(limits.maximumSteps - stepsTaken) steps left for this sub-task. finish it, or report back with what's left.")

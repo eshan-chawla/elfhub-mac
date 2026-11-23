@@ -4,7 +4,8 @@
 //
 //  How an Elf hands screen work to the screen agent: the
 //  hand_to_screen_agent tool, and what one user request shares across all
-//  the sub-tasks it hands over — one step budget, a cap on hand-overs, the
+//  the sub-tasks it hands over — one budget of steps, active time and
+//  waits (ComputerUseRequestBudget) with a deadline, a cap on hand-overs, the
 //  steps done, and whether screen work is over for the turn (the user
 //  stopped it, or the next step is theirs). Consent is only ever judged
 //  against the user's own words, never the sub-task an Elf wrote.
@@ -26,6 +27,7 @@ final class ScreenWorkForTurn {
 
     static let screenWorkIsOverReason = "screen work is over for this turn. tell the user where things stand."
     static let noStepsLeftReason = "no steps left for this request. tell the user what's done and what's left."
+    static let requestTimeUsedUpReason = "this request's time on the screen is used up. tell the user what's done and what's left."
     static let minimumHandoversPerRequest = 5
 
     // Its own refusal, so the Elf doesn't read "no steps left" while the
@@ -51,7 +53,10 @@ final class ScreenWorkForTurn {
     }
 
     let userWords: String
-    private(set) var stepsLeftForRequest: Int
+    /// Steps, active time, waits and approval cards for the whole request,
+    /// shared by every sub-task.
+    let requestBudget: ComputerUseRequestBudget
+    var stepsLeftForRequest: Int { requestBudget.stepsLeft }
     private(set) var handoverCount = 0
     private(set) var isClosedForThisTurn = false
     private(set) var performedStepDescriptions: [String] = []
@@ -67,6 +72,9 @@ final class ScreenWorkForTurn {
     init(
         totalStepsForRequest: Int,
         userWords: String,
+        /// When the request's time is up whatever was counted (the model's
+        /// thinking isn't); nil for none.
+        deadline: Date? = nil,
         /// Resolves the screen agent's model, captures the screen at that model's size, and builds the
         /// screen it acts through. `userWordsForConsent` is the only text that may be given to consent.
         /// A reason when it can't.
@@ -74,7 +82,7 @@ final class ScreenWorkForTurn {
         onStepPerformed: @escaping (String) -> Void = { _ in }
     ) {
         self.userWords = userWords
-        self.stepsLeftForRequest = max(totalStepsForRequest, 0)
+        self.requestBudget = ComputerUseRequestBudget(totalSteps: totalStepsForRequest, deadline: deadline)
         self.maximumHandoversForRequest = Self.maximumHandovers(totalStepsForRequest: totalStepsForRequest)
         self.prepareScreenAgent = prepareScreenAgent
         self.onStepPerformed = onStepPerformed
@@ -89,6 +97,9 @@ final class ScreenWorkForTurn {
         }
         if stepsLeftForRequest == 0 {
             return .failure(Self.noStepsLeftReason)
+        }
+        if requestBudget.hasRunOutOfActiveTime || requestBudget.isPastDeadline(now: Date()) {
+            return .failure(Self.requestTimeUsedUpReason)
         }
         if handoverCount >= maximumHandoversForRequest {
             return .failure(Self.handoverCapReachedReason(handoverCount: handoverCount))
@@ -116,6 +127,7 @@ final class ScreenWorkForTurn {
                 firstCapture: screenAgentSetup.firstCapture,
                 limits: .forSubtask(maximumSteps: min(Self.maximumStepsPerSubtask, stepsLeftForRequestBeforeThisSubtask)),
                 stepsLeftForRequestBeforeThisSubtask: stepsLeftForRequestBeforeThisSubtask,
+                requestBudget: requestBudget,
                 toolContext: toolContext,
                 onStepPerformed: onStepPerformed
             )
@@ -130,7 +142,6 @@ final class ScreenWorkForTurn {
 
         var report = runResult.report
         report.handoversLeftForRequest = max(0, maximumHandoversForRequest - handoverCount)
-        stepsLeftForRequest = max(0, stepsLeftForRequest - runResult.stepsTaken)
         performedStepDescriptions.append(contentsOf: report.performedStepDescriptions)
         performedStepApplicationBundleIdentifiers.append(contentsOf: runResult.performedStepApplicationBundleIdentifiers)
         // The newest sub-task's waiting step is the one "continue" picks up.

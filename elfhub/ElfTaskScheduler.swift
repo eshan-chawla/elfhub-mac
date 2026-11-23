@@ -66,8 +66,9 @@ final class ElfTaskScheduler: ObservableObject {
     private var taskIdentifiersBeingCancelled: Set<UUID> = []
     /// Tasks of a deleted elf: stopped, never saved or reported again.
     private var forgottenTaskIdentifiers: Set<UUID> = []
-    /// Sets up a run on the user's screen for a task the user let use it.
-    private let screenAccessForWorker: (Elf, ElfTask, LanguageModelProvider) async -> ElfWorkerScreenAccessOutcome
+    /// Sets up a run on the user's screen for a task the user let use it;
+    /// the date is the run's deadline, which its screen work shares.
+    private let screenAccessForWorker: (Elf, ElfTask, LanguageModelProvider, Date) async -> ElfWorkerScreenAccessOutcome
 
     /// What a task asks after the user stopped it on the screen.
     static let stoppedOnTheScreenQuestion = "you stopped me while i was using your screen. should i carry on another way, or leave it there?"
@@ -79,7 +80,7 @@ final class ElfTaskScheduler: ObservableObject {
         languageModelProviderForWorker: @escaping (Elf) -> LanguageModelProvider?,
         maximumOutputTokensPerTask: Int = ElfTaskScheduler.maximumOutputTokensPerTask,
         outsideToolsForElf: @escaping (Elf) -> [ElfTool] = { _ in [] },
-        screenAccessForWorker: @escaping (Elf, ElfTask, LanguageModelProvider) async -> ElfWorkerScreenAccessOutcome = { _, _, _ in
+        screenAccessForWorker: @escaping (Elf, ElfTask, LanguageModelProvider, Date) async -> ElfWorkerScreenAccessOutcome = { _, _, _, _ in
             .unavailable(reason: "the screen isn't available to background work here.")
         }
     ) {
@@ -389,6 +390,11 @@ final class ElfTaskScheduler: ObservableObject {
         let elfPromptContext = await Task.detached(priority: .utility) {
             ElfPromptContext.reading(home: workingElfHome, role: .backgroundWorker(taskInstruction: taskInstruction))
         }.value
+        // A run with the screen gets time for every step and wait chosen in
+        // Settings › Tools & capabilities; its screen work ends with the run.
+        let runStartedAt = Date()
+        let runDeadlineWithoutScreen = runStartedAt.addingTimeInterval(Self.maximumDurationPerRunInSeconds)
+        let runDeadlineWithScreen = runDeadlineWithoutScreen.addingTimeInterval(ComputerUseRunLimits.current().maximumWholeRunDurationInSeconds)
         // The user said yes to this task using their screen: this run gets it.
         var screenAccess: ElfWorkerScreenAccess?
         var screenUnavailableReason: String?
@@ -396,7 +402,7 @@ final class ElfTaskScheduler: ObservableObject {
             runningTask.screenGrantedAt = nil
             store(runningTask)
             if Self.isScreenGrantStillValid(grantedAt: screenGrantedAt, now: Date()) {
-                switch await screenAccessForWorker(workingElf, runningTask, languageModelProvider) {
+                switch await screenAccessForWorker(workingElf, runningTask, languageModelProvider, runDeadlineWithScreen) {
                 case let .granted(grantedScreenAccess):
                     screenAccess = grantedScreenAccess
                 case let .unavailable(reason):
@@ -460,12 +466,10 @@ final class ElfTaskScheduler: ObservableObject {
         initialRequest.usageCategory = .backgroundTask
         let remainingOutputTokens = max(0, maximumOutputTokensPerTask - runningTask.budgetUsage.outputTokens)
         // A run with the screen gets a round per hand-over it may make (the
-        // next round reads the report), and time for every step and wait
-        // chosen in Settings › Tools & capabilities.
+        // next round reads the report).
         let maximumRounds = Self.maximumWorkerRounds
             + (screenAccess.map { ScreenWorkForTurn.maximumHandovers(totalStepsForRequest: $0.screenWork.stepsLeftForRequest) } ?? 0)
-        let runDurationInSeconds = Self.maximumDurationPerRunInSeconds
-            + (screenAccess == nil ? 0 : ComputerUseRunLimits.current().maximumWholeRunDurationInSeconds)
+        let runDeadline = screenAccess == nil ? runDeadlineWithoutScreen : runDeadlineWithScreen
 
         do {
             let loopResult = try await ElfAgentLoop.run(
@@ -477,7 +481,7 @@ final class ElfTaskScheduler: ObservableObject {
                 maximumRounds: maximumRounds,
                 budget: ElfAgentLoopBudget(
                     maximumOutputTokens: remainingOutputTokens,
-                    deadline: Date(timeIntervalSinceNow: runDurationInSeconds)
+                    deadline: runDeadline
                 ),
                 textOnlyRoundNudge: Self.finishNudge,
                 computerUseExecutor: nil,

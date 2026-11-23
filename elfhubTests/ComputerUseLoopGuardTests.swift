@@ -15,24 +15,23 @@ import Foundation
 import Testing
 @testable import elfhub
 
+@MainActor
 struct ComputerUseLoopGuardTests {
-
-    private let runStart = Date(timeIntervalSince1970: 1_000)
 
     private func click(_ x: Int, _ y: Int) -> CompanionScreenAction {
         .click(screenshotPixel: CGPoint(x: x, y: y), label: nil, screenNumber: nil)
     }
 
     @Test func aLookingStepKeepsGoingWithoutANote() {
-        var loopGuard = ComputerUseLoopGuard(startedAt: runStart)
-        #expect(loopGuard.recordStep(actions: [], anyStepFailed: false, screenChanged: false, now: runStart) == .keepGoing(note: nil))
+        var loopGuard = ComputerUseLoopGuard()
+        #expect(loopGuard.recordStep(actions: [], anyStepFailed: false, screenChanged: false) == .keepGoing(note: nil))
     }
 
     @Test func stopsAtTheStepBudget() {
-        var loopGuard = ComputerUseLoopGuard(startedAt: runStart)
+        var loopGuard = ComputerUseLoopGuard()
         var verdicts: [ComputerUseGuardVerdict] = []
         for stepNumber in 1...loopGuard.limits.maximumSteps {
-            verdicts.append(loopGuard.recordStep(actions: [click(stepNumber * 40, 10)], anyStepFailed: false, screenChanged: true, now: runStart))
+            verdicts.append(loopGuard.recordStep(actions: [click(stepNumber * 40, 10)], anyStepFailed: false, screenChanged: true))
         }
         #expect(verdicts.dropLast().allSatisfy { if case .keepGoing = $0 { return true }; return false })
         guard case .stopAndSummarize = verdicts.last else {
@@ -42,15 +41,36 @@ struct ComputerUseLoopGuardTests {
     }
 
     @Test func stopsWhenTimeRunsOut() {
-        var loopGuard = ComputerUseLoopGuard(startedAt: runStart)
-        let lateVerdict = loopGuard.recordStep(
-            actions: [click(1, 1)], anyStepFailed: false, screenChanged: true,
-            now: runStart.addingTimeInterval(loopGuard.limits.maximumActiveDurationInSeconds + 1)
-        )
+        var loopGuard = ComputerUseLoopGuard()
+        #expect(loopGuard.requestBudget.activeSecondsAllowed == loopGuard.limits.maximumActiveDurationInSeconds)
+        loopGuard.requestBudget.recordActiveTime(seconds: loopGuard.requestBudget.activeSecondsAllowed + 1)
+        #expect(loopGuard.requestBudget.hasRunOutOfActiveTime)
+        let lateVerdict = loopGuard.recordStep(actions: [click(1, 1)], anyStepFailed: false, screenChanged: true)
         guard case .stopAndSummarize = lateVerdict else {
             Issue.record("expected a time-out, got \(lateVerdict)")
             return
         }
+    }
+
+    @Test func theOutOfTimeReasonNamesTheRequestsAllowance() {
+        let requestBudget = ComputerUseRequestBudget(totalSteps: 15, deadline: nil)
+        #expect(requestBudget.activeSecondsAllowed == 180)
+        #expect(requestBudget.outOfTimeReason.contains("this request"))
+        #expect(requestBudget.outOfTimeReason.contains("3 minutes"))
+        // A tiny request still names its allowance (not "0 minutes").
+        #expect(ComputerUseRequestBudget(totalSteps: 2, deadline: nil).outOfTimeReason.contains("24 seconds"))
+    }
+
+    @Test func theDeadlineIsCheckedOnlyAgainstTheTimeGiven() {
+        let deadline = Date(timeIntervalSince1970: 5_000)
+        let requestBudget = ComputerUseRequestBudget(totalSteps: 15, deadline: deadline)
+        #expect(!requestBudget.isPastDeadline(now: deadline.addingTimeInterval(-1)))
+        #expect(requestBudget.isPastDeadline(now: deadline))
+        #expect(!ComputerUseRequestBudget(totalSteps: 15, deadline: nil).isPastDeadline(now: .distantFuture))
+        // Foreground: the active allowance, every wait, and 20 s a step for the model.
+        let requestStart = Date(timeIntervalSince1970: 1_000)
+        let foregroundDeadline = ComputerUseRequestBudget.foregroundDeadline(startingAt: requestStart, totalSteps: 15)
+        #expect(foregroundDeadline.timeIntervalSince(requestStart) == 180 + ComputerUseRunLimits.maximumTotalWaitInSeconds + 15 * 20)
     }
 
     // MARK: - Limits from Settings
@@ -78,9 +98,9 @@ struct ComputerUseLoopGuardTests {
     }
 
     @Test func aLongerLimitIsntStoppedAtFifteen() {
-        var loopGuard = ComputerUseLoopGuard(startedAt: runStart, limits: ComputerUseRunLimits(maximumSteps: 30))
+        var loopGuard = ComputerUseLoopGuard(limits: ComputerUseRunLimits(maximumSteps: 30))
         for stepNumber in 1...20 {
-            let verdict = loopGuard.recordStep(actions: [click(stepNumber * 40, 10)], anyStepFailed: false, screenChanged: true, now: runStart)
+            let verdict = loopGuard.recordStep(actions: [click(stepNumber * 40, 10)], anyStepFailed: false, screenChanged: true)
             guard case .keepGoing = verdict else {
                 Issue.record("step \(stepNumber) of 30 stopped the run: \(verdict)")
                 return
@@ -91,28 +111,49 @@ struct ComputerUseLoopGuardTests {
     // MARK: - Waiting
 
     @Test func waitingUsesNoStepsAndNoActiveTime() {
-        var loopGuard = ComputerUseLoopGuard(startedAt: runStart)
+        var loopGuard = ComputerUseLoopGuard()
         // Ten four-minute waits: far past 3 minutes of clock time…
         for waitNumber in 1...10 {
-            loopGuard.recordWait(seconds: 240)
-            let verdict = loopGuard.recordStep(
-                actions: [], anyStepFailed: false, screenChanged: true, onlyWaited: true,
-                now: runStart.addingTimeInterval(Double(waitNumber) * 245)
-            )
+            loopGuard.requestBudget.recordWait(seconds: 240)
+            let verdict = loopGuard.recordStep(actions: [], anyStepFailed: false, screenChanged: true, onlyWaited: true)
             #expect(verdict == .keepGoing(note: nil), "wait \(waitNumber)")
         }
-        // …but only 50 seconds of active time and no steps.
+        // …but no active time and no steps.
         #expect(loopGuard.stepsTaken == 0)
-        #expect(loopGuard.activeSeconds(now: runStart.addingTimeInterval(2_450)) == 50)
-        #expect(!loopGuard.hasRunOutOfActiveTime(now: runStart.addingTimeInterval(2_450)))
+        #expect(loopGuard.requestBudget.stepsUsed == 0)
+        #expect(loopGuard.requestBudget.waitedSeconds == 2_400)
+        #expect(loopGuard.requestBudget.activeSecondsUsed == 0)
+        #expect(!loopGuard.requestBudget.hasRunOutOfActiveTime)
+    }
+
+    @Test func waitsAndWaitOnlyRoundsArePooledAcrossSubtasks() {
+        let requestBudget = ComputerUseRequestBudget(totalSteps: 30, deadline: nil)
+        var firstSubtaskGuard = ComputerUseLoopGuard(limits: .forSubtask(maximumSteps: 25), requestBudget: requestBudget)
+        // The first sub-task waits a minute 29 times…
+        for _ in 1...(ComputerUseRunLimits.maximumWaitOnlyRounds - 1) {
+            requestBudget.recordWait(seconds: 60)
+            #expect(firstSubtaskGuard.recordStep(actions: [], anyStepFailed: false, screenChanged: nil, onlyWaited: true) == .keepGoing(note: nil))
+        }
+        _ = firstSubtaskGuard.recordStep(actions: [click(1, 1)], anyStepFailed: false, screenChanged: true)
+        // …so the next sub-task starts with a minute of waiting and one wait-only round left.
+        var secondSubtaskGuard = ComputerUseLoopGuard(limits: .forSubtask(maximumSteps: 5), requestBudget: requestBudget)
+        #expect(requestBudget.stepsLeft == 29)
+        #expect(requestBudget.refusalForWait(seconds: 60) == nil)
+        #expect(requestBudget.refusalForWait(seconds: 61)?.contains("1 minutes of waiting left") == true)
+        requestBudget.recordWait(seconds: 10)
+        guard case .stopAndSummarize = secondSubtaskGuard.recordStep(actions: [], anyStepFailed: false, screenChanged: nil, onlyWaited: true) else {
+            Issue.record("expected the request's 30th wait-only round to end the second sub-task")
+            return
+        }
+        #expect(requestBudget.waitOnlyRoundsUsed == ComputerUseRunLimits.maximumWaitOnlyRounds)
     }
 
     @Test func tooManyWaitsInARowStillEndTheRun() {
-        var loopGuard = ComputerUseLoopGuard(startedAt: runStart)
+        var loopGuard = ComputerUseLoopGuard()
         var lastVerdict = ComputerUseGuardVerdict.keepGoing(note: nil)
         for _ in 1...ComputerUseRunLimits.maximumWaitOnlyRounds {
-            loopGuard.recordWait(seconds: 1)
-            lastVerdict = loopGuard.recordStep(actions: [], anyStepFailed: false, screenChanged: nil, onlyWaited: true, now: runStart)
+            loopGuard.requestBudget.recordWait(seconds: 1)
+            lastVerdict = loopGuard.recordStep(actions: [], anyStepFailed: false, screenChanged: nil, onlyWaited: true)
         }
         guard case .stopAndSummarize = lastVerdict else {
             Issue.record("expected polling with tiny waits to run out, got \(lastVerdict)")
@@ -121,22 +162,22 @@ struct ComputerUseLoopGuardTests {
     }
 
     @Test func waitsAreRefusedPastFiveMinutesOrPastTheRunsHalfHour() {
-        var loopGuard = ComputerUseLoopGuard(startedAt: runStart)
-        #expect(loopGuard.refusalForWait(seconds: 300) == nil)
-        #expect(loopGuard.refusalForWait(seconds: 301) != nil)
-        #expect(loopGuard.refusalForWait(seconds: 0) != nil)
-        loopGuard.recordWait(seconds: ComputerUseRunLimits.maximumTotalWaitInSeconds - 60)
-        #expect(loopGuard.refusalForWait(seconds: 60) == nil)
-        #expect(loopGuard.refusalForWait(seconds: 61)?.contains("1 minutes of waiting left") == true)
+        let requestBudget = ComputerUseRequestBudget(totalSteps: 15, deadline: nil)
+        #expect(requestBudget.refusalForWait(seconds: 300) == nil)
+        #expect(requestBudget.refusalForWait(seconds: 301) != nil)
+        #expect(requestBudget.refusalForWait(seconds: 0) != nil)
+        requestBudget.recordWait(seconds: ComputerUseRunLimits.maximumTotalWaitInSeconds - 60)
+        #expect(requestBudget.refusalForWait(seconds: 60) == nil)
+        #expect(requestBudget.refusalForWait(seconds: 61)?.contains("1 minutes of waiting left") == true)
     }
 
     @Test func stopsAfterThreeFailedStepsInARow() {
-        var loopGuard = ComputerUseLoopGuard(startedAt: runStart)
-        #expect(loopGuard.recordStep(actions: [click(1, 1)], anyStepFailed: true, screenChanged: false, now: runStart) == .keepGoing(note: nil))
-        _ = loopGuard.recordStep(actions: [click(50, 1)], anyStepFailed: false, screenChanged: true, now: runStart)
-        _ = loopGuard.recordStep(actions: [click(100, 1)], anyStepFailed: true, screenChanged: false, now: runStart)
-        _ = loopGuard.recordStep(actions: [click(150, 1)], anyStepFailed: true, screenChanged: false, now: runStart)
-        let thirdFailureVerdict = loopGuard.recordStep(actions: [click(200, 1)], anyStepFailed: true, screenChanged: false, now: runStart)
+        var loopGuard = ComputerUseLoopGuard()
+        #expect(loopGuard.recordStep(actions: [click(1, 1)], anyStepFailed: true, screenChanged: false) == .keepGoing(note: nil))
+        _ = loopGuard.recordStep(actions: [click(50, 1)], anyStepFailed: false, screenChanged: true)
+        _ = loopGuard.recordStep(actions: [click(100, 1)], anyStepFailed: true, screenChanged: false)
+        _ = loopGuard.recordStep(actions: [click(150, 1)], anyStepFailed: true, screenChanged: false)
+        let thirdFailureVerdict = loopGuard.recordStep(actions: [click(200, 1)], anyStepFailed: true, screenChanged: false)
         guard case .stopAndSummarize = thirdFailureVerdict else {
             Issue.record("expected a stop after three failures in a row, got \(thirdFailureVerdict)")
             return
@@ -145,18 +186,18 @@ struct ComputerUseLoopGuardTests {
 
     @Test func theSameActionAgainAndAgainIsNeverNudgedOrStopped() {
         // 250 steps, so the three-quarters "steps left" note (at step 187) isn't reached in 20 steps.
-        var loopGuard = ComputerUseLoopGuard(startedAt: Date(), limits: .forSubtask(maximumSteps: 250))
+        var loopGuard = ComputerUseLoopGuard(limits: .forSubtask(maximumSteps: 250))
         let nextPageClick = CompanionScreenAction.click(screenshotPixel: CGPoint(x: 900, y: 640), label: nil, screenNumber: nil)
         for _ in 1...20 {
-            #expect(loopGuard.recordStep(actions: [nextPageClick], anyStepFailed: false, screenChanged: true, now: Date()) == .keepGoing(note: nil))
+            #expect(loopGuard.recordStep(actions: [nextPageClick], anyStepFailed: false, screenChanged: true) == .keepGoing(note: nil))
         }
     }
 
     @Test func anUnchangedScreenIsNotNudged() {
-        var loopGuard = ComputerUseLoopGuard(startedAt: Date(), limits: .forSubtask(maximumSteps: 25))
+        var loopGuard = ComputerUseLoopGuard(limits: .forSubtask(maximumSteps: 25))
         let click = CompanionScreenAction.click(screenshotPixel: CGPoint(x: 10, y: 10), label: nil, screenNumber: nil)
         for _ in 1...6 {
-            #expect(loopGuard.recordStep(actions: [click], anyStepFailed: false, screenChanged: false, now: Date()) == .keepGoing(note: nil))
+            #expect(loopGuard.recordStep(actions: [click], anyStepFailed: false, screenChanged: false) == .keepGoing(note: nil))
         }
     }
 

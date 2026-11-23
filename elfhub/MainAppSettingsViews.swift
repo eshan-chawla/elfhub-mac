@@ -743,7 +743,7 @@ struct ComputerUseStepLimitSettingsRow: View {
                 .fixedSize()
                 .pointerCursor()
             }
-            Text("Up to \(limits.maximumSteps) steps and \(limits.activeDurationDescription) of work per task, plus up to \(Int(ComputerUseRunLimits.maximumTotalWaitInSeconds / 60)) minutes of waiting for things to load or finish (waiting uses no steps). Press Esc to stop at any time. More steps can mean more model usage.")
+            Text("Up to \(limits.maximumSteps) steps and \(limits.activeDurationDescription) of work on the screen per request, shared by every part an Elf hands over, plus up to \(Int(ComputerUseRunLimits.maximumTotalWaitInSeconds / 60)) minutes of waiting for things to load or finish (waiting uses no steps, and the model's thinking isn't counted). Press Esc to stop at any time. More steps can mean more model usage.")
                 .font(SettingsRowMetrics.detailFont(usesSettingsListStyle: usesSettingsListStyle))
                 .foregroundColor(SettingsRowMetrics.detailColor(usesSettingsListStyle: usesSettingsListStyle))
                 .fixedSize(horizontal: false, vertical: true)

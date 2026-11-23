@@ -69,11 +69,13 @@ struct ScreenAgentHandoverTests {
     private func makeScreenWork(
         totalStepsForRequest: Int = 15,
         userWords: String = "turn on dark mode",
+        deadline: Date? = nil,
         setupRecorder: ScreenAgentSetupRecorder
     ) -> ScreenWorkForTurn {
         ScreenWorkForTurn(
             totalStepsForRequest: totalStepsForRequest,
             userWords: userWords,
+            deadline: deadline,
             prepareScreenAgent: { userWordsForConsent in
                 setupRecorder.prepare(userWordsForConsent: userWordsForConsent)
             }
@@ -186,6 +188,68 @@ struct ScreenAgentHandoverTests {
         #expect(sixthOutcome.resultText == "you've handed over 5 times this request, the most allowed. tell the user what's done and what's left.")
         #expect(setupRecorder.preparedCount == 5)
         #expect(screenWork.handoverCount == 5)
+    }
+
+    @Test func aRefusedHandOverWhenTheRequestsTimeIsUsedUp() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+
+        // Out of active time: refused before anything is prepared.
+        let outOfTimeRecorder = ScreenAgentSetupRecorder(providersToHandOut: [])
+        let outOfTimeScreenWork = makeScreenWork(setupRecorder: outOfTimeRecorder)
+        outOfTimeScreenWork.requestBudget.recordActiveTime(seconds: outOfTimeScreenWork.requestBudget.activeSecondsAllowed)
+        let outOfTimeOutcome = try await handOver(#"{"task":"open Mail"}"#, screenWork: outOfTimeScreenWork, toolContext: toolContext)
+        #expect(outOfTimeOutcome.isFailure)
+        #expect(outOfTimeOutcome.resultText == ScreenWorkForTurn.requestTimeUsedUpReason)
+        #expect(outOfTimeRecorder.preparedCount == 0)
+        #expect(outOfTimeScreenWork.handoverCount == 0)
+        #expect(outOfTimeScreenWork.stepsLeftForRequest == 15, "steps are still there; the time isn't")
+
+        // Past the request's deadline: the same.
+        let lateRecorder = ScreenAgentSetupRecorder(providersToHandOut: [])
+        let lateScreenWork = makeScreenWork(deadline: Date().addingTimeInterval(-1), setupRecorder: lateRecorder)
+        let lateOutcome = try await handOver(#"{"task":"open Mail"}"#, screenWork: lateScreenWork, toolContext: toolContext)
+        #expect(lateOutcome.isFailure)
+        #expect(lateOutcome.resultText == ScreenWorkForTurn.requestTimeUsedUpReason)
+        #expect(lateRecorder.preparedCount == 0)
+
+        // The order stays: a closed turn or no steps is said first.
+        let noStepsRecorder = ScreenAgentSetupRecorder(providersToHandOut: [])
+        let noStepsScreenWork = makeScreenWork(totalStepsForRequest: 0, deadline: Date().addingTimeInterval(-1), setupRecorder: noStepsRecorder)
+        let noStepsOutcome = try await handOver(#"{"task":"open Mail"}"#, screenWork: noStepsScreenWork, toolContext: toolContext)
+        #expect(noStepsOutcome.resultText == ScreenWorkForTurn.noStepsLeftReason)
+    }
+
+    @Test func pastTheDeadlineTheSubtaskEndsAsOutOfSteps() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        // The second round waits a real second and a half, which takes it
+        // past the request's deadline: its next round never starts.
+        let waitingScreen = FakeComputerUseScreen()
+        waitingScreen.waitTakesRealTime = true
+        let screenAgentProvider = ScriptedLanguageModelProvider(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([clickCall("click-0", x: 60)]),
+            ScriptedLanguageModelProvider.toolCalls([
+                LanguageModelToolCall(toolCallIdentifier: "wait-0", toolName: "wait", argumentsJSON: #"{"duration":1.5}"#, toolsetName: "computer"),
+            ]),
+            reportBack("done", "should never be asked"),
+        ])
+        let setupRecorder = ScreenAgentSetupRecorder(providersToHandOut: [screenAgentProvider], screensToHandOut: [waitingScreen])
+        let screenWork = makeScreenWork(deadline: Date().addingTimeInterval(1), setupRecorder: setupRecorder)
+        let outcome = try await handOver(#"{"task":"export the sheet"}"#, screenWork: screenWork, toolContext: toolContext)
+        #expect(!outcome.isFailure)
+        #expect(screenWork.lastReport?.ending == .outOfSteps(reason: "this request's time ran out"))
+        #expect(screenWork.lastReport?.status == .partlyDone)
+        #expect(screenWork.lastReport?.performedStepDescriptions.count == 1)
+        #expect(outcome.resultText.contains("this request's time ran out"))
+        #expect(!outcome.resultText.contains("its model failed"))
+        #expect(screenAgentProvider.receivedRequests.count == 2)
+        #expect(screenWork.stepsLeftForRequest == 14)
+
+        // And the next hand-over is refused.
+        let nextOutcome = try await handOver(#"{"task":"save it"}"#, screenWork: screenWork, toolContext: toolContext)
+        #expect(nextOutcome.resultText == ScreenWorkForTurn.requestTimeUsedUpReason)
+        #expect(setupRecorder.preparedCount == 1)
     }
 
     @Test func aStoppedHandOverStillCleansUpTheRun() async throws {

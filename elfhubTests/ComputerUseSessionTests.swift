@@ -77,9 +77,18 @@ final class FakeComputerUseScreen: ComputerUseScreen {
     /// card is shown.
     var scriptedApprovalWaitSeconds: [Double] = []
 
+    /// The approval card really waits that long, and reports the time that
+    /// passed, as the real one does (to tell its time apart from the step's own).
+    var approvalWaitTakesRealTime = false
+
     func perform(_ action: CompanionScreenAction, on capture: CompanionScreenCapture, stepDescription: String) async -> ComputerUseStepPerformance {
         let outcome = scriptedOutcomes.isEmpty ? .performed : scriptedOutcomes.removeFirst()
-        let approvalWaitSeconds = scriptedApprovalWaitSeconds.isEmpty ? nil : scriptedApprovalWaitSeconds.removeFirst()
+        var approvalWaitSeconds = scriptedApprovalWaitSeconds.isEmpty ? nil : scriptedApprovalWaitSeconds.removeFirst()
+        if approvalWaitTakesRealTime, let scriptedApprovalWait = approvalWaitSeconds {
+            let approvalRequestedAt = Date()
+            try? await Task.sleep(nanoseconds: UInt64(scriptedApprovalWait * 1_000_000_000))
+            approvalWaitSeconds = Date().timeIntervalSince(approvalRequestedAt)
+        }
         var receipt: ComputerUseStepReceipt?
         if outcome == .performed {
             performedActions.append(action)
@@ -434,11 +443,13 @@ struct ComputerUseSessionTests {
 
     @Test func theTimeLimitStopsARoundBeforeItsNextAction() async {
         let screen = FakeComputerUseScreen()
+        let requestBudget = ComputerUseRequestBudget(totalSteps: 15, deadline: nil)
+        requestBudget.recordActiveTime(seconds: requestBudget.activeSecondsAllowed + 1)
         let session = ComputerUseSession(
             screen: screen,
             firstCapture: FakeComputerUseScreen.capture(imageData: FakeComputerUseScreen.jpegData(withBoxAt: nil)),
             coordinateConvention: .imagePixels,
-            startedAt: Date().addingTimeInterval(-ComputerUseRunLimits.standard.maximumActiveDurationInSeconds - 1),
+            requestBudget: requestBudget,
             limits: .standard
         )
         let stepResult = await session.runStep([toolsetCall("a", "left_click", #"{"coordinate":[100,200]}"#)])
@@ -491,11 +502,18 @@ struct ComputerUseSessionTests {
     }
 
     @Test func theScreenAgentsPromptGivesTheStepLimitAndSaysToWaitInsteadOfPolling() {
-        let prompt = ScreenAgentPrompt.systemPrompt(coordinateConvention: .imagePixels, limits: ComputerUseRunLimits(maximumSteps: 100))
+        let requestBudget = ComputerUseRequestBudget(totalSteps: 100, deadline: nil)
+        requestBudget.recordWait(seconds: 600)
+        requestBudget.recordActiveTime(seconds: 60)
+        let prompt = ScreenAgentPrompt.systemPrompt(coordinateConvention: .imagePixels, limits: ComputerUseRunLimits(maximumSteps: 100), requestBudget: requestBudget)
         #expect(prompt.contains("you have up to 100 steps"))
         #expect(prompt.contains("use wait with about how long it should take"))
         #expect(prompt.contains("instead of taking screenshot after screenshot"))
         #expect(prompt.contains("waiting doesn't use up your steps"))
+        // What's left of the request, not a fixed half hour per sub-task.
+        #expect(prompt.contains("this request can still wait 20 minutes in all"))
+        #expect(prompt.contains("19 minutes of work on the screen left"))
+        #expect(!prompt.contains("a run can wait 30 minutes"))
     }
 
     // MARK: - In the agent loop
@@ -738,16 +756,78 @@ struct ComputerUseSessionTests {
             toolsetCall("a", "left_click", #"{"coordinate":[100,200]}"#),
             toolsetCall("b", "left_click", #"{"coordinate":[300,200]}"#),
         ])
-        #expect(session.totalApprovalWaitSeconds == 6.5)
-        #expect(session.approvalsAsked == 2)
+        #expect(session.requestBudget.approvalWaitSeconds == 6.5)
+        #expect(session.requestBudget.approvalsAsked == 2)
+    }
 
+    @Test func repeatedActionsSumTheirApprovalWaits() async {
         // A key pressed three times adds up every press's wait.
         let repeatScreen = FakeComputerUseScreen()
         repeatScreen.scriptedApprovalWaitSeconds = [1, 1, 1]
         let repeatSession = makeSession(screen: repeatScreen)
         _ = await repeatSession.runStep([toolsetCall("a", "key", #"{"text":"tab","repeat":3}"#)])
-        #expect(repeatSession.totalApprovalWaitSeconds == 3)
-        #expect(repeatSession.approvalsAsked == 3)
+        #expect(repeatSession.requestBudget.approvalWaitSeconds == 3)
+        #expect(repeatSession.requestBudget.approvalsAsked == 3)
+    }
+
+    // MARK: - Active time
+
+    /// Time between rounds is the model thinking: it never counts.
+    @Test func modelThinkingIsNotActiveTime() async throws {
+        let screen = FakeComputerUseScreen()
+        let session = makeSession(screen: screen)
+        _ = await session.runStep([toolsetCall("a", "left_click", #"{"coordinate":[100,200]}"#)])
+        try await Task.sleep(nanoseconds: 1_000_000_000)
+        _ = await session.runStep([toolsetCall("b", "left_click", #"{"coordinate":[300,200]}"#)])
+        #expect(session.requestBudget.stepsUsed == 2)
+        #expect(session.requestBudget.activeSecondsUsed > 0, "acting and looking count")
+        #expect(session.requestBudget.activeSecondsUsed < 0.5, "the second between rounds doesn't")
+    }
+
+    @Test func approvalWaitIsNotActiveTime() async {
+        for stepOutcome in [ComputerUseActionOutcome.performed, .notPerformed(reason: "the screen changed while waiting for the user's okay")] {
+            let screen = FakeComputerUseScreen()
+            screen.approvalWaitTakesRealTime = true
+            screen.scriptedApprovalWaitSeconds = [1]
+            screen.scriptedOutcomes = [stepOutcome]
+            let session = makeSession(screen: screen)
+            _ = await session.runStep([toolsetCall("a", "left_click", #"{"coordinate":[100,200]}"#)])
+            #expect(session.requestBudget.approvalWaitSeconds >= 1)
+            #expect(session.requestBudget.approvalsAsked == 1)
+            #expect(session.requestBudget.activeSecondsUsed < 0.5, "the card's second isn't the run's own time (\(stepOutcome))")
+        }
+    }
+
+    @Test func aSecondSessionSharingTheBudgetStartsOutOfTime() async {
+        let requestBudget = ComputerUseRequestBudget(totalSteps: 15, deadline: nil)
+        let firstCapture = FakeComputerUseScreen.capture(imageData: FakeComputerUseScreen.jpegData(withBoxAt: nil))
+        let firstSession = ComputerUseSession(screen: FakeComputerUseScreen(), firstCapture: firstCapture, coordinateConvention: .imagePixels, requestBudget: requestBudget, limits: .forSubtask(maximumSteps: 15))
+        _ = await firstSession.runStep([toolsetCall("a", "left_click", #"{"coordinate":[100,200]}"#)])
+        // Its waits use the request's half hour.
+        for waitNumber in 1...6 {
+            _ = await firstSession.runStep([toolsetCall("w\(waitNumber)", "wait", #"{"duration":300}"#)])
+        }
+        #expect(requestBudget.stepsUsed == 1)
+        #expect(requestBudget.waitedSeconds == ComputerUseRunLimits.maximumTotalWaitInSeconds)
+        #expect(requestBudget.activeSecondsUsed > 0)
+
+        let secondScreen = FakeComputerUseScreen()
+        let secondSession = ComputerUseSession(screen: secondScreen, firstCapture: firstCapture, coordinateConvention: .imagePixels, requestBudget: requestBudget, limits: .forSubtask(maximumSteps: 14))
+        let refusedWait = await secondSession.runStep([toolsetCall("x", "wait", #"{"duration":30}"#)])
+        #expect(secondScreen.waitedSeconds.isEmpty)
+        #expect(computerResults(refusedWait).first?.resultText.contains("waiting left") == true)
+
+        // The first sub-task used up the request's active time.
+        requestBudget.recordActiveTime(seconds: requestBudget.activeSecondsAllowed)
+        let thirdScreen = FakeComputerUseScreen()
+        let thirdSession = ComputerUseSession(screen: thirdScreen, firstCapture: firstCapture, coordinateConvention: .imagePixels, requestBudget: requestBudget, limits: .forSubtask(maximumSteps: 14))
+        let stepResult = await thirdSession.runStep([toolsetCall("b", "left_click", #"{"coordinate":[300,200]}"#)])
+        #expect(thirdScreen.performedActions.isEmpty)
+        guard case let .summarize(reason) = stepResult.ending else {
+            Issue.record("expected the second session to start out of time, got \(String(describing: stepResult.ending))")
+            return
+        }
+        #expect(reason == requestBudget.outOfTimeReason)
     }
 
     @Test func aReceiptNeverCarriesTypedText() throws {

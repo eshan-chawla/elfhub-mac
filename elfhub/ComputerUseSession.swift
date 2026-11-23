@@ -106,10 +106,6 @@ final class ComputerUseSession: ComputerUseStepExecutor {
     private var clickTargetsHeldBackAsChanged: [CGPoint] = []
     /// Whether the last finished round had a step that failed.
     private(set) var lastRoundHadFailure = false
-    /// Time approval cards spent waiting for the user in this run, and how
-    /// many cards were shown — waiting on the user isn't the run's own time.
-    private(set) var totalApprovalWaitSeconds: TimeInterval = 0
-    private(set) var approvalsAsked = 0
     /// Told about each step as it's performed (its history description), so
     /// the chat lists the run's steps live — and a run stopped with Esc
     /// still shows how far it got.
@@ -119,18 +115,22 @@ final class ComputerUseSession: ComputerUseStepExecutor {
     var limits: ComputerUseRunLimits { loopGuard.limits }
     /// Steps taken so far (waits don't count), from the loop guard.
     var stepsTaken: Int { loopGuard.stepsTaken }
+    /// What the whole request may spend — active time, waits, approval
+    /// cards — shared with its other sub-tasks.
+    var requestBudget: ComputerUseRequestBudget { loopGuard.requestBudget }
 
+    /// Without a request budget, the run gets one of its own sized by `limits`.
     init(
         screen: ComputerUseScreen,
         firstCapture: CompanionScreenCapture,
         coordinateConvention: ModelCoordinateConvention,
-        startedAt: Date = Date(),
+        requestBudget: ComputerUseRequestBudget? = nil,
         limits: ComputerUseRunLimits = .current()
     ) {
         self.screen = screen
         self.latestCapture = firstCapture
         self.coordinateConvention = coordinateConvention
-        self.loopGuard = ComputerUseLoopGuard(startedAt: startedAt, limits: limits)
+        self.loopGuard = ComputerUseLoopGuard(limits: limits, requestBudget: requestBudget)
     }
 
     /// One model round's screen calls, in order: begin, each call, finish.
@@ -179,7 +179,18 @@ final class ComputerUseSession: ComputerUseStepExecutor {
     func runCallInCurrentRound(_ toolCall: LanguageModelToolCall) async {
         if roundInProgress == nil { beginRound() }
         guard var round = roundInProgress else { return }
-        defer { roundInProgress = round }
+        // This call's own time on the screen is active time; the waits it
+        // made and approval cards waiting for the user aren't. Calls run one
+        // after another (streamed ones are chained), so none is counted
+        // twice, and the model's thinking between them never is.
+        let callStartedAt = Date()
+        var secondsWaitedInThisCall: TimeInterval = 0
+        var approvalWaitSecondsInThisCall: TimeInterval = 0
+        defer {
+            roundInProgress = round
+            let elapsedSeconds = Date().timeIntervalSince(callStartedAt)
+            requestBudget.recordActiveTime(seconds: elapsedSeconds - secondsWaitedInThisCall - approvalWaitSecondsInThisCall)
+        }
         if round.runWasOverAtStart {
             round.results.append((toolCall, Self.notExecutedAfterRunEndedText, nil, true))
             return
@@ -193,10 +204,10 @@ final class ComputerUseSession: ComputerUseStepExecutor {
             round.results.append((toolCall, Self.notExecutedAfterRunEndedText, nil, true))
             return
         }
-        // The time limit holds within a round too (cards add up; waits the
-        // model asked for don't count).
-        if loopGuard.hasRunOutOfActiveTime(now: Date()) {
-            let timeLimitReason = loopGuard.outOfTimeReason
+        // The request's time limit holds within a round too, and for a
+        // sub-task that starts after another used it up.
+        if requestBudget.hasRunOutOfActiveTime {
+            let timeLimitReason = requestBudget.outOfTimeReason
             round.ending = .summarize(reason: timeLimitReason)
             round.results.append((toolCall, Self.notExecutedAfterRunEndedText + " the run stopped because \(timeLimitReason). " + Self.runEndedInstruction, nil, true))
             return
@@ -241,7 +252,7 @@ final class ComputerUseSession: ComputerUseStepExecutor {
             }
 
         case let .wait(seconds):
-            if let waitRefusal = loopGuard.refusalForWait(seconds: seconds) {
+            if let waitRefusal = requestBudget.refusalForWait(seconds: seconds) {
                 round.aStepFailed = true
                 round.results.append((toolCall, "Error: " + waitRefusal, nil, true))
                 break
@@ -250,13 +261,16 @@ final class ComputerUseSession: ComputerUseStepExecutor {
             do {
                 try await screen.wait(seconds: seconds)
                 // A finished wait counts as the time asked for.
-                loopGuard.recordWait(seconds: seconds)
+                requestBudget.recordWait(seconds: seconds)
+                secondsWaitedInThisCall = seconds
                 round.results.append((toolCall, "waited \(seconds.formatted()) seconds.", nil, false))
                 round.needsFreshScreenshot = true
                 round.waited = true
             } catch {
                 // Stopped partway (Esc): only the time that passed.
-                loopGuard.recordWait(seconds: Date().timeIntervalSince(waitStartedAt))
+                let secondsWaitedBeforeStopping = Date().timeIntervalSince(waitStartedAt)
+                requestBudget.recordWait(seconds: secondsWaitedBeforeStopping)
+                secondsWaitedInThisCall = secondsWaitedBeforeStopping
                 round.ending = .stopNow(spokenReason: nil)
                 round.results.append((toolCall, Self.notExecutedAfterRunEndedText, nil, true))
             }
@@ -291,11 +305,9 @@ final class ComputerUseSession: ComputerUseStepExecutor {
             let actingStartedAt = Date()
             for _ in 0..<repeatCount {
                 let stepPerformance = await screen.perform(action, on: latestCapture, stepDescription: stepDescription)
-                totalApprovalWaitSeconds += stepPerformance.approvalWaitSeconds
+                requestBudget.recordApprovalWait(seconds: stepPerformance.approvalWaitSeconds, askedForApproval: stepPerformance.askedForApproval)
+                approvalWaitSecondsInThisCall += stepPerformance.approvalWaitSeconds
                 round.approvalWaitSeconds += stepPerformance.approvalWaitSeconds
-                if stepPerformance.askedForApproval {
-                    approvalsAsked += 1
-                }
                 lastOutcome = stepPerformance.outcome
                 lastReceipt = stepPerformance.receipt
                 guard lastOutcome == .performed else { break }
@@ -380,6 +392,7 @@ final class ComputerUseSession: ComputerUseStepExecutor {
             }
         }
         let timeSpentLooking = Date().timeIntervalSince(lookingStartedAt)
+        requestBudget.recordActiveTime(seconds: timeSpentLooking)
 
         if round.ending == nil {
             let onlyWaited = round.waited && !round.didSomethingOtherThanWait && !round.aStepFailed
@@ -387,8 +400,7 @@ final class ComputerUseSession: ComputerUseStepExecutor {
                 actions: round.performedActions,
                 anyStepFailed: round.aStepFailed,
                 screenChanged: screenChanged,
-                onlyWaited: onlyWaited,
-                now: Date()
+                onlyWaited: onlyWaited
             ) {
             case let .keepGoing(note):
                 if let note, !round.results.isEmpty {

@@ -40,7 +40,7 @@ struct ElfTaskScreenTests {
         let scheduler = ElfTaskScheduler(
             elfManager: elfManager,
             languageModelProviderForWorker: { _ in provider },
-            screenAccessForWorker: { _, _, _ in
+            screenAccessForWorker: { _, _, _, _ in
                 recorder.requestCount += 1
                 if let unavailableReason = recorder.unavailableReason {
                     return .unavailable(reason: unavailableReason)

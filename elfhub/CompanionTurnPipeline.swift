@@ -699,7 +699,7 @@ final class CompanionTurnPipeline {
     }
 
     /// What one request shares across the sub-tasks its Elf hands to the
-    /// screen agent: the step budget, one approval, and how each sub-task
+    /// screen agent: the budget and its deadline, one approval, and how each sub-task
     /// gets its model, screenshot and screen.
     private func makeScreenWorkForTurn(
         screenAgentConfiguration: ProviderConfiguration,
@@ -715,9 +715,11 @@ final class CompanionTurnPipeline {
         let runApproval = ComputerUseRunApproval()
         let providerConfigurationStore = providerConfigurationStore
         let screenActionCoordinator = screenActionCoordinator
+        let totalStepsForRequest = ComputerUseRunLimits.current().maximumSteps
         return ScreenWorkForTurn(
-            totalStepsForRequest: ComputerUseRunLimits.current().maximumSteps,
+            totalStepsForRequest: totalStepsForRequest,
             userWords: userText,
+            deadline: ComputerUseRequestBudget.foregroundDeadline(startingAt: Date(), totalSteps: totalStepsForRequest),
             prepareScreenAgent: { userWordsForConsent in
                 let screenAgentProvider: LanguageModelProvider
                 do {
