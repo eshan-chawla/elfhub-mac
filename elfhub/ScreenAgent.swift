@@ -243,8 +243,6 @@ enum ScreenAgentPrompt {
         return firstUserText
     }
 
-    /// Sent when the agent replies with words only: nobody reads them, so
-    /// it's reminded that only a report gets back to the Elf.
     /// Added to the newest message of the agent's last allowed round: no
     /// round follows to read another step's result, so it reports instead.
     static let reportNowInstruction = "you've used all your rounds for this sub-task. take no more steps: call report_back now with what you did, what's left, and what you found."
@@ -253,6 +251,8 @@ enum ScreenAgentPrompt {
     /// ends with the report), so it goes out on its own.
     static let reportBackAloneRule = "call report_back on its own, in a reply with no steps, after you've seen your last step's result: a step in the same reply as report_back may not be carried out."
 
+    /// Sent when the agent replies with words only: nobody reads them, so
+    /// it's reminded that only a report gets back to the Elf.
     static let reportReminder = "nobody reads what you write here; only report_back reaches the Elf. take the next step, or call report_back now if the sub-task is done or you can't go on."
 }
 
@@ -271,6 +271,18 @@ struct ScreenAgentRunResult {
 enum ScreenAgentRunner {
     static let reportBackToolName = "report_back"
     static let requestTimeRanOutReason = "this request's time ran out"
+
+    /// Added to a report's update when steps sent with report_back never
+    /// ran: the agent wrote the report as if they had.
+    static func stepsSentWithTheReportNotCarriedOutNote(count: Int) -> String {
+        count == 1
+            ? "(1 step sent with the report wasn't carried out.)"
+            : "(\(count) steps sent with the report weren't carried out.)"
+    }
+
+    /// Added when a step sent with report_back failed: the agent never saw
+    /// its result.
+    static let stepSentWithTheReportFailedNote = "(a step sent with the report failed.)"
 
     /// One sub-task, start to report. Throws only when the turn is cancelled.
     static func runSubtask(
@@ -401,9 +413,31 @@ enum ScreenAgentRunner {
                 stepsLeftForRequest: stepsLeftForRequest()
             )
         } else if let reportedStatus = reportBackRecord.status {
+            // Steps sent with the report that never ran, or failed unseen:
+            // the agent wrote it as if they'd worked, so "done" can't stand
+            // (and no recipe is saved from it). No request is spent asking again.
+            var notesOnStepsSentWithTheReport: [String] = []
+            if loopResult.screenCallsNotCarriedOut > 0 {
+                notesOnStepsSentWithTheReport.append(Self.stepsSentWithTheReportNotCarriedOutNote(count: loopResult.screenCallsNotCarriedOut))
+            }
+            if loopResult.screenStepFailedInEndingRound {
+                notesOnStepsSentWithTheReport.append(Self.stepSentWithTheReportFailedNote)
+            }
+            var correctedStatus = reportedStatus
+            var correctedUpdate = reportBackRecord.update
+            if !notesOnStepsSentWithTheReport.isEmpty {
+                if correctedStatus == .done {
+                    correctedStatus = .partlyDone
+                }
+                let notesText = notesOnStepsSentWithTheReport.joined(separator: " ")
+                // The agent's words are cut, not the notes, so a long update keeps them.
+                let roomForAgentsUpdate = max(0, ScreenAgentReport.maximumUpdateCharacters - notesText.count - 1)
+                let agentsUpdate = String(correctedUpdate.prefix(roomForAgentsUpdate))
+                correctedUpdate = agentsUpdate.isEmpty ? notesText : agentsUpdate + " " + notesText
+            }
             report = ScreenAgentReport(
-                status: reportedStatus,
-                update: reportBackRecord.update,
+                status: correctedStatus,
+                update: correctedUpdate,
                 findings: reportBackRecord.findings,
                 performedStepDescriptions: computerUseSession.performedStepDescriptions,
                 ending: outOfStepsReason.map { ScreenAgentReport.Ending.outOfSteps(reason: $0) } ?? .reported,

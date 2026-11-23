@@ -50,6 +50,11 @@ struct ElfAgentLoopResult {
     var toolOutcomes: [ElfToolOutcome]
     var roundsUsed: Int
     var outputTokensUsed: Int = 0
+    /// Screen calls of the round a tool ended the run in that never ran (they
+    /// hadn't started when the run-ending call came).
+    var screenCallsNotCarriedOut = 0
+    /// Whether a screen step of that round failed; the model never saw its result.
+    var screenStepFailedInEndingRound = false
 }
 
 @MainActor
@@ -127,6 +132,8 @@ enum ElfAgentLoop {
         var roundsUsed = 0
         var outputTokensUsed = 0
         var textOnlyRoundNudgesUsed = 0
+        var screenCallsNotCarriedOut = 0
+        var screenStepFailedInEndingRound = false
         // Set when a run on the screen was stopped by its guard: from then on
         // the model only sums up, without acting.
         var isComputerUseSummaryRound = false
@@ -325,6 +332,8 @@ enum ElfAgentLoop {
             // the budget, but nobody would see a look at the screen after
             // them, so none is taken; the round's other screen calls never
             // run. No request follows, so they need no results.
+            // The caller hears what didn't run or failed, so a report
+            // written as if it all worked can be corrected.
             if aToolEndedTheRun {
                 if let computerUseExecutor, streamedRound.hasBegun {
                     await withTaskCancellationHandler {
@@ -332,9 +341,16 @@ enum ElfAgentLoop {
                     } onCancel: {
                         streamedRound.cancelFromAnyThread()
                     }
-                    _ = await computerUseExecutor.finishRound(looksAtTheScreen: false)
+                    let endingRoundResult = await computerUseExecutor.finishRound(looksAtTheScreen: false)
                     try Task.checkCancellation()
+                    screenStepFailedInEndingRound = endingRoundResult.resultBlocks.contains { resultBlock in
+                        if case let .computerToolResult(stepResult) = resultBlock { return stepResult.isError }
+                        return false
+                    }
                 }
+                screenCallsNotCarriedOut = computerUseToolCalls.filter { toolCall in
+                    !streamedRound.startedCallIdentifiers.contains(toolCall.toolCallIdentifier)
+                }.count
                 break
             }
             // The round's steps on the screen, in order, each answered (with
@@ -405,7 +421,9 @@ enum ElfAgentLoop {
             guidanceToolCalls: guidanceToolCalls,
             toolOutcomes: toolOutcomes,
             roundsUsed: roundsUsed,
-            outputTokensUsed: outputTokensUsed
+            outputTokensUsed: outputTokensUsed,
+            screenCallsNotCarriedOut: screenCallsNotCarriedOut,
+            screenStepFailedInEndingRound: screenStepFailedInEndingRound
         )
     }
 }

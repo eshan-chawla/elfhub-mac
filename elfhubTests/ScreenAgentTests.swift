@@ -386,7 +386,9 @@ struct ScreenAgentTests {
         #expect(screen.performedActions.count == 1)
         #expect(runResult.report.performedStepDescriptions.count == 1)
         #expect(runResult.report.ending == .reported)
-        #expect(runResult.report.update == "clicked it")
+        // The step after the report never ran, so the report says so.
+        #expect(runResult.report.status == .partlyDone)
+        #expect(runResult.report.update == "clicked it " + ScreenAgentRunner.stepsSentWithTheReportNotCarriedOutNote(count: 1))
         #expect(provider.receivedRequests.count == 1)
     }
 
@@ -415,6 +417,9 @@ struct ScreenAgentTests {
         // ...without a look at the screen nobody would see.
         #expect(screen.captureCount == 0)
         #expect(runResult.report.ending == .reported)
+        // Every step sent with the report ran and worked: "done" stands.
+        #expect(runResult.report.status == .done)
+        #expect(runResult.report.update == "waited, then clicked it")
         #expect(provider.receivedRequests.count == 1)
     }
 
@@ -437,5 +442,62 @@ struct ScreenAgentTests {
         #expect(runResult.report.stepsLeftForRequest == 15)
         #expect(runResult.report.ending == .reported)
         #expect(provider.receivedRequests.count == 1)
+        // "done" can't stand for a step that never ran.
+        #expect(runResult.report.status == .partlyDone)
+        #expect(runResult.report.update == "clicked it " + ScreenAgentRunner.stepsSentWithTheReportNotCarriedOutNote(count: 1))
+    }
+
+    @Test func aStepThatFailedWithTheReportIsNotReportedDone() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([
+                clickCall("a", x: 100),
+                reportBackCall("done", "clicked it"),
+            ]),
+            reportBack("done", "should never be asked for"),
+        ])
+        provider.announcesComputerCallsWhileStreaming = true
+        let screen = FakeComputerUseScreen()
+        screen.scriptedOutcomes = [.notPerformed(reason: "nothing to click there.")]
+        let runResult = try await runSubtask(provider: provider, screen: screen, toolContext: toolContext)
+        #expect(screen.performedActions.isEmpty)
+        #expect(runResult.report.ending == .reported)
+        #expect(runResult.report.status == .partlyDone)
+        #expect(runResult.report.update == "clicked it " + ScreenAgentRunner.stepSentWithTheReportFailedNote)
+        #expect(provider.receivedRequests.count == 1)
+    }
+
+    @Test func aFailureTheAgentSawBeforeReportingDoesNotCountAgainstIt() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([clickCall("a", x: 100)]),
+            ScriptedLanguageModelProvider.toolCalls([clickCall("b", x: 300)]),
+            reportBack("done", "clicked the other one"),
+        ])
+        let screen = FakeComputerUseScreen()
+        screen.scriptedOutcomes = [.notPerformed(reason: "nothing to click there.")]
+        let runResult = try await runSubtask(provider: provider, screen: screen, toolContext: toolContext)
+        #expect(screen.performedActions.count == 1)
+        #expect(runResult.report.status == .done)
+        #expect(runResult.report.update == "clicked the other one")
+    }
+
+    @Test func aLongUpdateKeepsTheNoteAboutStepsNotCarriedOut() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let longUpdate = String(repeating: "x", count: ScreenAgentReport.maximumUpdateCharacters + 50)
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([
+                clickCall("a", x: 100),
+                clickCall("b", x: 300),
+                reportBackCall("done", longUpdate),
+            ]),
+        ])
+        let runResult = try await runSubtask(provider: provider, screen: FakeComputerUseScreen(), toolContext: toolContext)
+        let note = ScreenAgentRunner.stepsSentWithTheReportNotCarriedOutNote(count: 2)
+        #expect(runResult.report.update.hasSuffix(" " + note))
+        #expect(runResult.report.update.count <= ScreenAgentReport.maximumUpdateCharacters)
     }
 }
