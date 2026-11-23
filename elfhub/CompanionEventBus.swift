@@ -150,7 +150,28 @@ final class ScreenGuidanceOverlayModel: ObservableObject {
     private var eventSubscription: AnyCancellable?
     private var audioPowerLevelSubscription: AnyCancellable?
 
-    init(eventBus: CompanionEventBus, audioPowerLevelPublisher: AnyPublisher<CGFloat, Never>) {
+    /// Runs an action after a delay unless the returned task is cancelled
+    /// first. Every hide goes through it.
+    typealias DelayedActionScheduler = @MainActor (_ delaySeconds: TimeInterval, _ action: @escaping @MainActor () -> Void) -> Task<Void, Never>
+    private let scheduleDelayedAction: DelayedActionScheduler
+
+    /// The real clock: sleep, then act unless cancelled meanwhile.
+    static let sleepingScheduler: DelayedActionScheduler = { delaySeconds, action in
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: UInt64(delaySeconds * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            action()
+        }
+    }
+
+    init(
+        eventBus: CompanionEventBus,
+        audioPowerLevelPublisher: AnyPublisher<CGFloat, Never>,
+        // Tests pass one they fire by hand, so the timing rules are checked
+        // without racing real timers.
+        scheduleDelayedAction: @escaping DelayedActionScheduler = ScreenGuidanceOverlayModel.sleepingScheduler
+    ) {
+        self.scheduleDelayedAction = scheduleDelayedAction
         eventSubscription = eventBus.events
             .receive(on: DispatchQueue.main)
             .sink { [weak self] event in
@@ -396,11 +417,7 @@ final class ScreenGuidanceOverlayModel: ObservableObject {
     }
 
     private func delayedTask(seconds: TimeInterval, perform action: @escaping @MainActor () -> Void) -> Task<Void, Never> {
-        Task { @MainActor in
-            try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
-            guard !Task.isCancelled else { return }
-            action()
-        }
+        scheduleDelayedAction(seconds, action)
     }
 
     /// The screen under the mouse right now. Read once when a turn starts to

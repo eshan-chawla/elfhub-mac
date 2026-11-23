@@ -602,18 +602,67 @@ struct ScreenAgentHandoverTests {
 
     // MARK: - The pointer after a hand-over
 
-    private func makeOverlayModel() -> (CompanionEventBus, ScreenGuidanceOverlayModel) {
-        let companionEventBus = CompanionEventBus()
-        let overlayModel = ScreenGuidanceOverlayModel(
-            eventBus: companionEventBus,
-            audioPowerLevelPublisher: Just(CGFloat(0)).eraseToAnyPublisher()
-        )
-        return (companionEventBus, overlayModel)
+    /// Hides the overlay model scheduled, fired by hand instead of by the
+    /// clock, so the timing rules are checked without racing real timers.
+    @MainActor
+    private final class ManualHideScheduler {
+        private struct ScheduledHide {
+            let delaySeconds: TimeInterval
+            let action: @MainActor () -> Void
+            /// What the model holds and cancels; it never runs the action itself.
+            let placeholderTask: Task<Void, Never>
+        }
+
+        private var scheduledHides: [ScheduledHide] = []
+
+        func schedule(delaySeconds: TimeInterval, action: @escaping @MainActor () -> Void) -> Task<Void, Never> {
+            // Sleeps until cancelled (by the model, or by `cancelEverything`),
+            // so `isCancelled` tells whether the model called the hide off.
+            let placeholderTask = Task<Void, Never> {
+                try? await Task.sleep(nanoseconds: 3_600_000_000_000)
+            }
+            scheduledHides.append(ScheduledHide(delaySeconds: delaySeconds, action: action, placeholderTask: placeholderTask))
+            return placeholderTask
+        }
+
+        /// Runs, in the order they were scheduled, the hides still standing
+        /// whose delay is at most `seconds`; each runs once.
+        func fireHides(dueWithin seconds: TimeInterval) {
+            let dueHides = scheduledHides.filter { !$0.placeholderTask.isCancelled && $0.delaySeconds <= seconds }
+            scheduledHides.removeAll { !$0.placeholderTask.isCancelled && $0.delaySeconds <= seconds }
+            for dueHide in dueHides {
+                dueHide.placeholderTask.cancel()
+                dueHide.action()
+            }
+        }
+
+        func cancelEverything() {
+            for scheduledHide in scheduledHides {
+                scheduledHide.placeholderTask.cancel()
+            }
+            scheduledHides = []
+        }
     }
 
-    /// The model receives events on the main queue; let them arrive.
-    private func letEventsArrive(seconds: Double = 0.05) async {
-        try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+    private func makeOverlayModel() -> (CompanionEventBus, ScreenGuidanceOverlayModel, ManualHideScheduler) {
+        let companionEventBus = CompanionEventBus()
+        let manualHideScheduler = ManualHideScheduler()
+        let overlayModel = ScreenGuidanceOverlayModel(
+            eventBus: companionEventBus,
+            audioPowerLevelPublisher: Just(CGFloat(0)).eraseToAnyPublisher(),
+            scheduleDelayedAction: { delaySeconds, action in
+                manualHideScheduler.schedule(delaySeconds: delaySeconds, action: action)
+            }
+        )
+        return (companionEventBus, overlayModel, manualHideScheduler)
+    }
+
+    /// The model receives events on the main queue, in order; a block queued
+    /// after them runs once they all have.
+    private func letEventsArrive() async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            DispatchQueue.main.async { continuation.resume() }
+        }
     }
 
     private func samplePointer() -> PlacedPointer {
@@ -621,7 +670,8 @@ struct ScreenAgentHandoverTests {
     }
 
     @Test func pointingAfterTheScreenAgentActedStaysUpWhileTheElfSpeaks() async {
-        let (companionEventBus, overlayModel) = makeOverlayModel()
+        let (companionEventBus, overlayModel, manualHideScheduler) = makeOverlayModel()
+        defer { manualHideScheduler.cancelEverything() }
         companionEventBus.emit(.turnStarted(primaryFocusScreenFrame: CGRect(x: 0, y: 0, width: 1440, height: 900)))
         companionEventBus.emit(.actionsStarted(summary: "clicking Dark"))
         companionEventBus.emit(.speechStarted)
@@ -629,17 +679,48 @@ struct ScreenAgentHandoverTests {
         let pointer = samplePointer()
         companionEventBus.emit(.guidancePlaced(pointer: pointer, annotations: []))
         companionEventBus.emit(.actionsFinished)
-        await letEventsArrive(seconds: 1.2)
+        await letEventsArrive()
+        manualHideScheduler.fireHides(dueWithin: 0.8)
         #expect(overlayModel.activePointer == pointer, "the action preview's 0.8 s hide is not for the Elf's own pointing")
-
-        // Speech ending applies the usual rules: at least 3 s since it was placed.
-        companionEventBus.emit(.speechFinished)
-        await letEventsArrive(seconds: 0.3)
+        // While the Elf speaks, nothing hides it at all.
+        manualHideScheduler.fireHides(dueWithin: 3_600)
         #expect(overlayModel.activePointer == pointer)
+
+        // Speech ending applies the usual rules: at least a second, up to
+        // the 3 s minimum since it was placed.
+        companionEventBus.emit(.speechFinished)
+        await letEventsArrive()
+        manualHideScheduler.fireHides(dueWithin: 0.8)
+        #expect(overlayModel.activePointer == pointer)
+        manualHideScheduler.fireHides(dueWithin: 3)
+        #expect(overlayModel.activePointer == nil)
+    }
+
+    @Test func aPointerWhoseHideCameDueWhileActingGoesByTheGuidanceRulesAfterwards() async {
+        let (companionEventBus, overlayModel, manualHideScheduler) = makeOverlayModel()
+        defer { manualHideScheduler.cancelEverything() }
+        companionEventBus.emit(.turnStarted(primaryFocusScreenFrame: CGRect(x: 0, y: 0, width: 1440, height: 900)))
+        companionEventBus.emit(.actionsStarted(summary: "clicking Dark"))
+        // Placed while the run is still on, with no speech: its hide is set…
+        let pointer = samplePointer()
+        companionEventBus.emit(.guidancePlaced(pointer: pointer, annotations: []))
+        await letEventsArrive()
+        // …and comes due while acting, so it's skipped.
+        manualHideScheduler.fireHides(dueWithin: 3)
+        #expect(overlayModel.activePointer == pointer)
+
+        // The run ends: set again by the guidance rules, not the preview's 0.8 s.
+        companionEventBus.emit(.actionsFinished)
+        await letEventsArrive()
+        manualHideScheduler.fireHides(dueWithin: 0.8)
+        #expect(overlayModel.activePointer == pointer)
+        manualHideScheduler.fireHides(dueWithin: 3)
+        #expect(overlayModel.activePointer == nil, "it doesn't stay up forever")
     }
 
     @Test func anActionPreviewPointerGoesSoonAfterActing() async {
-        let (companionEventBus, overlayModel) = makeOverlayModel()
+        let (companionEventBus, overlayModel, manualHideScheduler) = makeOverlayModel()
+        defer { manualHideScheduler.cancelEverything() }
         companionEventBus.emit(.turnStarted(primaryFocusScreenFrame: CGRect(x: 0, y: 0, width: 1440, height: 900)))
         companionEventBus.emit(.actionsStarted(summary: "clicking Dark"))
         companionEventBus.emit(.speechStarted)
@@ -647,7 +728,7 @@ struct ScreenAgentHandoverTests {
         companionEventBus.emit(.actionsFinished)
         await letEventsArrive()
         #expect(overlayModel.activePointer != nil)
-        await letEventsArrive(seconds: 1.1)
+        manualHideScheduler.fireHides(dueWithin: 0.8)
         #expect(overlayModel.activePointer == nil)
     }
 }
