@@ -133,6 +133,10 @@ final class ScreenGuidanceOverlayModel: ObservableObject {
     private static let userInkMaximumSecondsWithoutReply: TimeInterval = 20
 
     private var pointerPlacedDate: Date?
+    /// Whether the pointer up now previews an action (it goes 0.8 s after
+    /// acting ends) rather than pointing at something the Elf is talking
+    /// about (that one follows the guidance rules, speech included).
+    private var activePointerIsActionPreview = false
     private var isSpeaking = false
     private var isActing = false
     /// The side elf holding the screen, named in the pill while it acts.
@@ -166,6 +170,7 @@ final class ScreenGuidanceOverlayModel: ObservableObject {
         case let .turnStarted(primaryFocusScreenFrame):
             cancelAllHideTasks()
             activePointer = nil
+            activePointerIsActionPreview = false
             activeAnnotations = []
             activeUserInkStrokes = []
             liveCaptionTranscript = nil
@@ -211,6 +216,7 @@ final class ScreenGuidanceOverlayModel: ObservableObject {
         case let .guidancePlaced(pointer, annotations):
             if let pointer {
                 activePointer = pointer
+                activePointerIsActionPreview = false
                 pointerPlacedDate = Date()
             }
             activeAnnotations = annotations
@@ -238,6 +244,7 @@ final class ScreenGuidanceOverlayModel: ObservableObject {
         case let .actionPreviewed(pointer):
             pointerHideTask?.cancel()
             activePointer = pointer
+            activePointerIsActionPreview = true
             pointerPlacedDate = Date()
 
         case let .actionsStarted(summary):
@@ -256,7 +263,15 @@ final class ScreenGuidanceOverlayModel: ObservableObject {
 
         case .actionsFinished:
             isActing = false
-            schedulePointerHide(afterSeconds: 0.8)
+            if activePointerIsActionPreview {
+                schedulePointerHide(afterSeconds: 0.8)
+            } else if !isSpeaking {
+                // The Elf pointed after the screen agent acted (the run ends
+                // after its reply's guidance is placed). A hide that came due
+                // while acting was skipped, so it's set again by the usual
+                // rules; while the Elf speaks, speech ending sets it.
+                schedulePointerHideByGuidanceRules()
+            }
             scheduleStatusPillHideIfIdle()
 
         case .turnFinished:
@@ -275,6 +290,7 @@ final class ScreenGuidanceOverlayModel: ObservableObject {
         case .allGuidanceDismissed:
             cancelAllHideTasks()
             activePointer = nil
+            activePointerIsActionPreview = false
             activeAnnotations = []
             activeUserInkStrokes = []
             liveCaptionTranscript = nil
@@ -311,9 +327,7 @@ final class ScreenGuidanceOverlayModel: ObservableObject {
     // MARK: Hide scheduling
 
     private func scheduleGuidanceHides() {
-        let secondsSincePointerPlaced = pointerPlacedDate.map { Date().timeIntervalSince($0) } ?? 0
-        let remainingMinimumDisplaySeconds = max(0, Self.minimumPointerDisplaySeconds - secondsSincePointerPlaced)
-        schedulePointerHide(afterSeconds: max(remainingMinimumDisplaySeconds, Self.pointerLingerAfterSpeechSeconds))
+        schedulePointerHideByGuidanceRules()
 
         // The user's ink fades with the annotations: once the reply is done.
         if !activeUserInkStrokes.isEmpty {
@@ -328,6 +342,13 @@ final class ScreenGuidanceOverlayModel: ObservableObject {
         annotationsHideTask = delayedTask(seconds: Self.annotationLingerAfterSpeechSeconds) { [weak self] in
             self?.activeAnnotations = []
         }
+    }
+
+    /// At least the minimum display time since it was placed, and a moment after speech.
+    private func schedulePointerHideByGuidanceRules() {
+        let secondsSincePointerPlaced = pointerPlacedDate.map { Date().timeIntervalSince($0) } ?? 0
+        let remainingMinimumDisplaySeconds = max(0, Self.minimumPointerDisplaySeconds - secondsSincePointerPlaced)
+        schedulePointerHide(afterSeconds: max(remainingMinimumDisplaySeconds, Self.pointerLingerAfterSpeechSeconds))
     }
 
     private func schedulePointerHide(afterSeconds delaySeconds: TimeInterval) {

@@ -72,7 +72,8 @@ struct GuidanceToolAndSpeechTests {
     @Test func theElfsPromptHandsOverInsteadOfActing() {
         let prompt = CompanionPromptBuilder.systemPrompt(coordinateConvention: .imagePixels, guidanceEncoding: .nativeTools, handsScreenWorkToScreenAgent: true)
         #expect(prompt.contains("call hand_to_screen_agent"))
-        #expect(prompt.contains("- after a hand-over, your screenshot is out of date: don't point or annotate from it; describe what the report says instead."))
+        #expect(prompt.contains("- after a hand-over that changed the screen, a fresh screenshot comes with the report: point or annotate only on that one. if no screenshot came with it, don't point; describe what the report says instead."))
+        #expect(!prompt.contains("your screenshot is out of date"))
         #expect(!prompt.contains("perform_screen_action") && !prompt.contains("you act one step at a time"))
     }
 
