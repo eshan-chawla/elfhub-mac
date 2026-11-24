@@ -327,9 +327,50 @@ struct ScreenAgentHandoverTests {
         _ = try await handOver(#"{"task":"send the reply","context":"send the reply to Sam"}"#, screenWork: screenWork, toolContext: toolContext)
         #expect(setupRecorder.userWordsForConsentReceived == ["tidy up my inbox"])
         #expect(setupRecorder.userWordsForConsentReceived.allSatisfy { !$0.contains("send the reply") })
+    }
+
+    @Test func theScreenAgentNeverSeesTheUsersWords() async throws {
+        let (toolContext, home) = try makeToolContext(userUtterance: "tidy up my inbox")
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let setupRecorder = ScreenAgentSetupRecorder(providersToHandOut: [
+            ScriptedLanguageModelProvider(scriptedResponses: [reportBack()]),
+        ])
+        let screenWork = makeScreenWork(userWords: "tidy up my inbox", setupRecorder: setupRecorder)
+        _ = try await handOver(#"{"task":"archive the newsletters","context":"they are from Acme"}"#, screenWork: screenWork, toolContext: toolContext)
+        let firstRequest = try #require(setupRecorder.handedOutProviders.first?.receivedRequests.first)
+        let everythingTheModelWasSent = ([firstRequest.systemPrompt] + firstRequest.messages.flatMap { textBlocks(of: $0) }).joined(separator: "\n")
+        #expect(!everythingTheModelWasSent.contains("tidy up my inbox"))
+        #expect(!everythingTheModelWasSent.contains("in their own words"))
+    }
+
+    @Test func consentStillUsesTheUsersWords() async throws {
+        let (toolContext, home) = try makeToolContext(userUtterance: "tidy up my inbox")
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let setupRecorder = ScreenAgentSetupRecorder(providersToHandOut: [
+            ScriptedLanguageModelProvider(scriptedResponses: [reportBack()]),
+        ])
+        let screenWork = makeScreenWork(userWords: "tidy up my inbox", setupRecorder: setupRecorder)
+        _ = try await handOver(#"{"task":"archive the newsletters"}"#, screenWork: screenWork, toolContext: toolContext)
+        #expect(setupRecorder.userWordsForConsentReceived == ["tidy up my inbox"])
         let firstRequest = try #require(setupRecorder.handedOutProviders.first?.receivedRequests.first)
         let firstText = textBlocks(of: firstRequest.messages[0]).joined(separator: "\n")
-        #expect(firstText.contains("what the user asked, in their own words: «tidy up my inbox»"))
+        #expect(!firstText.contains("tidy up my inbox"))
+    }
+
+    @Test func theFirstMessageHoldsOnlyTheSubtaskContextDoneWhenBudgetAndControls() {
+        let firstUserText = ScreenAgentPrompt.firstUserText(
+            subtask: ScreenAgentSubtask(task: "archive the newsletters", contextFromElf: "they are from Acme", doneWhen: "the inbox has none"),
+            interfaceDescription: "controls: Archive button at (10, 20)",
+            limits: .forSubtask(maximumSteps: 15),
+            requestBudget: ComputerUseRequestBudget(totalSteps: 15, deadline: nil)
+        )
+        let lines = firstUserText.components(separatedBy: "\n").filter { !$0.isEmpty }
+        #expect(lines.count == 5)
+        #expect(lines[0] == "sub-task: archive the newsletters")
+        #expect(lines[1] == "what the Elf already knows: they are from Acme")
+        #expect(lines[2] == "done when: the inbox has none")
+        #expect(lines[3].hasPrefix("budget: you have up to 15 steps."))
+        #expect(lines[4] == "controls: Archive button at (10, 20)")
     }
 
     @Test func theScreenAgentGetsAScreenshotSizedForItsOwnModel() async throws {

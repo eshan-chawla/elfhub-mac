@@ -182,7 +182,6 @@ final class ScreenWorkForTurn {
         do {
             runResult = try await ScreenAgentRunner.runSubtask(
                 subtask,
-                userWords: userWords,
                 languageModelProvider: screenAgentSetup.languageModelProvider,
                 screen: screenAgentSetup.screen,
                 firstCapture: screenAgentSetup.firstCapture,

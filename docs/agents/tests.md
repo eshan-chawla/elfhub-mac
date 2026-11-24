@@ -120,7 +120,7 @@ One entry per test file, with what it covers.
 - `ScreenAgentHandoverTests` (a hand-over returns the report and marks the turn screen-influenced, steps shared across sub-tasks, a
   hand-over refused once the request's time is used up or past its deadline, a sub-task past the deadline ending out of steps, hand-overs
   counted with the cap's own refusal and hand-overs left in each report, a hand-over stopped by Esc still cleans up the run, nothing more
-  after the user stops it, the user's step lets the Elf speak but not act, consent from the user's words never the sub-task, the screen
+  after the user stops it, the user's step lets the Elf speak but not act, consent from the user's words never the sub-task (and the screen agent's first message never holds them), the screen
   agent's own screenshot, an unavailable screen model said plainly, a hand-over without a task refused, a fresh screenshot after a sub-task
   that only waited, the no-screenshot note when none came, no capture once Esc lands, the Elf's own pointer kept up after acting — and set
   again by the guidance rules when its hide came due while acting — while an action preview's goes, with hides fired by hand)

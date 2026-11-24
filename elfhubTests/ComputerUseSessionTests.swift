@@ -515,7 +515,6 @@ struct ComputerUseSessionTests {
         requestBudget.recordActiveTime(seconds: 60)
         let firstUserText = ScreenAgentPrompt.firstUserText(
             subtask: ScreenAgentSubtask(task: "export the sheet"),
-            userWords: nil,
             interfaceDescription: nil,
             limits: ComputerUseRunLimits(maximumSteps: 100),
             requestBudget: requestBudget
@@ -530,7 +529,6 @@ struct ComputerUseSessionTests {
         nearlyUsedUpBudget.recordActiveTime(seconds: nearlyUsedUpBudget.activeSecondsAllowed - 20)
         let nearlyUsedUpText = ScreenAgentPrompt.firstUserText(
             subtask: ScreenAgentSubtask(task: "export the sheet"),
-            userWords: nil,
             interfaceDescription: nil,
             limits: .forSubtask(maximumSteps: 2),
             requestBudget: nearlyUsedUpBudget

@@ -386,7 +386,8 @@
   one extra model round per hand-over it may make; the steps and the "Screen agent" card (`ScreenAgentRunCard`: every sub-task, its model,
   report, step receipts, ending and use of the budget) show live under the reply (`onScreenAgentProgress`). Actions go through
   `ScreenActionCoordinator` → `ConsentPolicy` → `ScreenActionSynthesizer`, judged only against the user's own words, never the Elf's
-  sub-task. The screen agent acts **step by step** (computer use): each step runs right away and the model gets the result with a fresh
+  sub-task. The screen agent never sees the user's words (only the Elf's task, context and done-when, its budget and the controls): the
+  Elf's hand-over instructions tell it to put the exact names, values and limits into the hand-over. The screen agent acts **step by step** (computer use): each step runs right away and the model gets the result with a fresh
   screenshot before the next (`ComputerUseSession`, run from `ElfAgentLoop`; each screenshot comes with the window's controls and where to
   click them, `AccessibilitySnapshot`; Claude 5 models on the Claude API use Claude's `computer_toolset_20260801`, others the extended
   `perform_screen_action`; limits from `ComputerUseRunLimits` — Settings › Tools & capabilities "Steps per task"

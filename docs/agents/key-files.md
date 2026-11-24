@@ -310,7 +310,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   user's). The runner: `ScreenAgentPrompt` (the system prompt from app-owned text only — what it is, coordinates, the step-by-step rules
   without speaking or recipes, the same for every sub-task (`stepByStepRules`, private to it), the sub-task's scope, the report contract,
   `reportBackAloneRule` (report_back alone in its reply, after the last step's result), the screen-text safety rule; never the Elf's name,
-  soul or notes — the first message: sub-task, what the Elf knows, done when, the user's own words, the budget line (its steps, the
+  soul or notes — the first message: sub-task, what the Elf knows, done when, the budget line (its steps, the
   request's active time and waiting left), the controls list, with the first screenshot; `reportReminder` for a model that only talks,
   `reportNowInstruction` on its last allowed round) and `ScreenAgentRunner.runSubtask` (a fresh conversation per sub-task: `ElfAgentLoop`
   with a new `ComputerUseSession`, the computer toolset or `perform_screen_action`, `open_app_or_website` and its own `report_back` tool
