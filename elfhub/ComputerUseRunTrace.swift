@@ -361,6 +361,9 @@ nonisolated final class ComputerUseRunTraceStore: Sendable {
 
     let rootFolderURL: URL
     let maximumTotalSizeInBytes: Int64
+    /// Traces a recorder is writing now: their frames are on disk before
+    /// trace.json, so they aren't taken for leftovers.
+    private let traceIdentifiersBeingRecorded = OSAllocatedUnfairLock<Set<UUID>>(initialState: [])
 
     init(
         rootFolderURL: URL = ComputerUseRunTraceStore.defaultRootFolderURL,
@@ -389,6 +392,16 @@ nonisolated final class ComputerUseRunTraceStore: Sendable {
 
     // MARK: Writing
 
+    func beginRecording(traceWithIdentifier traceIdentifier: UUID) {
+        traceIdentifiersBeingRecorded.withLock { traceIdentifiers in _ = traceIdentifiers.insert(traceIdentifier) }
+    }
+
+    /// After trace.json is written, or couldn't be (its frames are then
+    /// leftovers, removed with the next listing).
+    func endRecording(traceWithIdentifier traceIdentifier: UUID) {
+        traceIdentifiersBeingRecorded.withLock { traceIdentifiers in _ = traceIdentifiers.remove(traceIdentifier) }
+    }
+
     func writeFrame(_ imageData: Data, named fileName: String, inTraceWithIdentifier traceIdentifier: UUID) throws {
         let traceFolderURL = folderURL(forTraceWithIdentifier: traceIdentifier)
         try FileManager.default.createDirectory(at: traceFolderURL, withIntermediateDirectories: true)
@@ -408,7 +421,8 @@ nonisolated final class ComputerUseRunTraceStore: Sendable {
 
     /// Every trace that loads, newest first.
     func listTraces() -> [ComputerUseRunTrace] {
-        traceFolderURLs()
+        removeLeftoverTraceFolders()
+        return traceFolderURLs()
             .compactMap { traceFolderURL in UUID(uuidString: traceFolderURL.lastPathComponent).flatMap(loadTrace(withIdentifier:)) }
             .sorted { $0.startedAt > $1.startedAt }
     }
@@ -444,7 +458,8 @@ nonisolated final class ComputerUseRunTraceStore: Sendable {
     }
 
     func totalSizeInBytes() -> Int64 {
-        traceFolderURLs().reduce(0) { totalSizeInBytes, traceFolderURL in totalSizeInBytes + Self.sizeInBytes(ofFolder: traceFolderURL) }
+        removeLeftoverTraceFolders()
+        return traceFolderURLs().reduce(0) { totalSizeInBytes, traceFolderURL in totalSizeInBytes + Self.sizeInBytes(ofFolder: traceFolderURL) }
     }
 
     /// One trace's space on disk (trace.json and its screenshots), for the
@@ -474,6 +489,7 @@ nonisolated final class ComputerUseRunTraceStore: Sendable {
     /// Deletes whole traces, oldest first, until the total is under the cap.
     /// The trace just finished is never the one deleted.
     func deleteOldestTracesWhileOverSizeCap(keepingTraceWithIdentifier keptTraceIdentifier: UUID? = nil) {
+        removeLeftoverTraceFolders()
         let traceFolderURLsOldestFirst = traceFolderURLs().sorted { firstFolderURL, secondFolderURL in
             Self.creationDate(of: firstFolderURL) < Self.creationDate(of: secondFolderURL)
         }
@@ -494,6 +510,19 @@ nonisolated final class ComputerUseRunTraceStore: Sendable {
     }
 
     // MARK: Helpers
+
+    /// Frames with no trace.json (elfhub quit mid-run, or trace.json
+    /// couldn't be written) can't be replayed and would only take space:
+    /// they're removed, except the trace a recorder is writing now.
+    private func removeLeftoverTraceFolders() {
+        let traceIdentifiersBeingRecorded = traceIdentifiersBeingRecorded.withLock { $0 }
+        for traceFolderURL in traceFolderURLs() {
+            guard let traceIdentifier = UUID(uuidString: traceFolderURL.lastPathComponent),
+                  !traceIdentifiersBeingRecorded.contains(traceIdentifier),
+                  !FileManager.default.fileExists(atPath: traceFolderURL.appendingPathComponent(Self.traceFileName).path) else { continue }
+            try? FileManager.default.removeItem(at: traceFolderURL)
+        }
+    }
 
     /// Only folders named like a trace: nothing else in the folder is touched.
     private func traceFolderURLs() -> [URL] {
@@ -561,6 +590,14 @@ final class ComputerUseRunTraceRecorder {
     /// What this round's type steps typed — kept only in memory, so the
     /// round's words can be stored without it; never written.
     private var typedTextsInRoundInProgress: [String] = []
+    /// What every type step of the whole run typed — kept only in memory and
+    /// never written — because the model can mention it in a round before
+    /// or after the one that typed it, or the sub-task can carry it.
+    private var typedTextsInWholeRun: [String] = []
+    /// Each step's round words before they were cut to 1,000 characters
+    /// (only in memory), so `finish` takes typed text out before cutting and
+    /// no half of a typed string is left at the cut.
+    private var uncutModelTextByStepIndex: [Int: String] = [:]
     private var pendingWrites: Task<Void, Never>?
     private var hasFinished = false
 
@@ -589,6 +626,8 @@ final class ComputerUseRunTraceRecorder {
             screenshotWidthInPixels: firstCapture.screenshotWidthInPixels,
             screenshotHeightInPixels: firstCapture.screenshotHeightInPixels
         )
+        // Before any frame is written, so they're never taken for leftovers.
+        store.beginRecording(traceWithIdentifier: identity.traceIdentifier)
     }
 
     // MARK: The model's words
@@ -658,17 +697,21 @@ final class ComputerUseRunTraceRecorder {
         var storedOutcomeReason = outcomeReason
         if let typedText, !typedText.isEmpty {
             // Whatever built these words, typed text never reaches the trace.
+            // Only its quoted form counts ("type \"…\"", as the step's
+            // description quotes it): a short typed string like "a" is inside
+            // most reasons, and "the screen locked." must stay as it is.
             let lengthOnlyRecordLine = "type \(typedText.count) characters"
-            if storedRecordLine.contains(typedText) {
+            if Self.containsQuoted(typedText, in: storedRecordLine) {
                 storedRecordLine = lengthOnlyRecordLine
             }
-            if let outcomeReason, outcomeReason.contains(typedText) {
+            if let outcomeReason, Self.containsQuoted(typedText, in: outcomeReason) {
                 storedOutcomeReason = outcome == .failed
                     ? lengthOnlyRecordLine + " didn't go through."
                     : lengthOnlyRecordLine + " wasn't carried out."
             }
             if typedText.count >= Self.minimumTypedTextCharactersKeptOutOfModelText {
                 typedTextsInRoundInProgress.append(typedText)
+                typedTextsInWholeRun.append(typedText)
             }
         }
         let stepIndex = trace.steps.count + 1
@@ -750,14 +793,18 @@ final class ComputerUseRunTraceRecorder {
             attachModelTextToRoundInProgress()
         }
         stepIndexAwaitingAfterFrame = nil
+        takeTypedTextAndPersonalNumbersOutOfStoredWords()
         trace.ending = ending
-        trace.endingReason = endingReason.map { String($0.prefix(ScreenAgentReport.maximumEndingReasonCharacters)) }
+        trace.endingReason = endingReason.map { reason in
+            String(textWithQuotedTypedTextReplaced(reason).prefix(ScreenAgentReport.maximumEndingReasonCharacters))
+        }
         trace.finishedAt = finishedAt
         let finishedTrace = trace
         let store = store
         let framesWritten = pendingWrites
         return await Task.detached(priority: .utility) {
             await framesWritten?.value
+            defer { store.endRecording(traceWithIdentifier: finishedTrace.id) }
             do {
                 try store.writeTrace(finishedTrace)
             } catch {
@@ -790,6 +837,69 @@ final class ComputerUseRunTraceRecorder {
     /// every "the" or "ok" would garble them, and they say little.
     static let minimumTypedTextCharactersKeptOutOfModelText = 4
     static let typedTextPlaceholder = "[typed text]"
+    static let personalNumberPlaceholder = "[hidden number]"
+
+    /// `text` with every string the run typed replaced, whatever its case,
+    /// longest first so a typed string inside another is replaced whole.
+    private func textWithTypedTextReplaced(_ text: String) -> String {
+        var replacedText = text
+        for typedText in Set(typedTextsInWholeRun).sorted(by: { $0.count > $1.count }) {
+            replacedText = replacedText.replacingOccurrences(of: typedText, with: Self.typedTextPlaceholder, options: .caseInsensitive)
+        }
+        return replacedText
+    }
+
+    /// `text` without what the run typed and without personal numbers (card,
+    /// social insurance, health card numbers — what screenshots are masked for).
+    private func textWithTypedTextAndPersonalNumbersReplaced(_ text: String) -> String {
+        var replacedText = textWithTypedTextReplaced(text)
+        for sensitiveRange in SensitiveIdentifierDetector.sensitiveRanges(in: replacedText).reversed() {
+            replacedText.replaceSubrange(sensitiveRange, with: Self.personalNumberPlaceholder)
+        }
+        return replacedText
+    }
+
+    /// Run once the whole run's typed text is known: a round's words can
+    /// mention what another round typed ("i'll type …" before, "typed …"
+    /// after), and the Elf's wording of the sub-task can carry it too.
+    private func takeTypedTextAndPersonalNumbersOutOfStoredWords() {
+        for (stepIndex, uncutModelText) in uncutModelTextByStepIndex where trace.steps.indices.contains(stepIndex) {
+            trace.steps[stepIndex].modelText = String(
+                textWithTypedTextAndPersonalNumbersReplaced(uncutModelText).prefix(ComputerUseRunTraceStep.maximumModelTextCharacters)
+            )
+        }
+        // A later step's line can quote what an earlier one typed (a field
+        // labelled with its new value).
+        for stepIndex in trace.steps.indices {
+            trace.steps[stepIndex].recordLine = textWithQuotedTypedTextReplaced(trace.steps[stepIndex].recordLine)
+            trace.steps[stepIndex].outcomeReason = trace.steps[stepIndex].outcomeReason.map(textWithQuotedTypedTextReplaced)
+        }
+        trace.subtaskTask = textWithTypedTextAndPersonalNumbersReplaced(trace.subtaskTask)
+    }
+
+    /// The quotes the app's own lines and reasons put around content: the
+    /// step's description ("type \"…\"") and a control's name (“…”).
+    private static let quotePairs: [(opening: String, closing: String)] = [("\"", "\""), ("“", "”")]
+
+    static func containsQuoted(_ typedText: String, in text: String) -> Bool {
+        quotePairs.contains { quotePair in text.contains(quotePair.opening + typedText + quotePair.closing) }
+    }
+
+    /// An app-built line or reason with each typed string replaced only where
+    /// it's quoted, so its own words ("the screen locked.") are never touched.
+    private func textWithQuotedTypedTextReplaced(_ text: String) -> String {
+        var replacedText = text
+        for typedText in Set(typedTextsInWholeRun).sorted(by: { $0.count > $1.count }) {
+            for quotePair in Self.quotePairs {
+                replacedText = replacedText.replacingOccurrences(
+                    of: quotePair.opening + typedText + quotePair.closing,
+                    with: quotePair.opening + Self.typedTextPlaceholder + quotePair.closing,
+                    options: .caseInsensitive
+                )
+            }
+        }
+        return replacedText
+    }
 
     /// The round's words, with what its type steps typed replaced (so "i'll
     /// type …" doesn't keep it), then cut to 1,000 characters.
@@ -803,6 +913,7 @@ final class ComputerUseRunTraceRecorder {
         storedModelText = String(storedModelText.prefix(ComputerUseRunTraceStep.maximumModelTextCharacters))
         for stepIndex in stepIndicesInRoundInProgress where trace.steps[stepIndex].modelText == nil {
             trace.steps[stepIndex].modelText = storedModelText
+            uncutModelTextByStepIndex[stepIndex] = textOfLastEndedModelRound
         }
         self.textOfLastEndedModelRound = nil
     }

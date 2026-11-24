@@ -67,10 +67,15 @@ struct ComputerUseRunReplayTests {
         playback.togglePlaying()
         var framesShown = [playback.currentFrame]
         // The last advance finds nothing after the last frame and stops there.
-        while playback.isPlaying {
+        // Capped, so playback that never stops fails here instead of hanging.
+        let maximumAdvances = 20
+        var advanceCount = 0
+        while playback.isPlaying, advanceCount < maximumAdvances {
             playback.advancePlaybackFrame()
             framesShown.append(playback.currentFrame)
+            advanceCount += 1
         }
+        #expect(!playback.isPlaying, "playback should stop on the last frame")
         #expect(framesShown.removingAdjacentDuplicates() == [
             .init(stepIndex: 0, side: .before),
             .init(stepIndex: 0, side: .after),

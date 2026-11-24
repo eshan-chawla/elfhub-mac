@@ -99,13 +99,14 @@ struct ComputerUseRunTraceTests {
 
     private func makeRecordedSession(
         screen: TraceRecordingFakeScreen,
-        store: ComputerUseRunTraceStore
+        store: ComputerUseRunTraceStore,
+        subtaskTask: String = "turn on dark mode"
     ) -> (session: ComputerUseSession, recorder: ComputerUseRunTraceRecorder) {
         let firstCapture = TraceRecordingFakeScreen.capture(frameNumber: 0)
         let recorder = ComputerUseRunTraceRecorder(
             identity: ComputerUseRunTraceIdentity(traceIdentifier: UUID(), runIdentifier: UUID(), modelName: "Claude · claude-opus-5-5"),
             elfName: "Juniper",
-            subtaskTask: "turn on dark mode",
+            subtaskTask: subtaskTask,
             firstCapture: firstCapture,
             store: store
         )
@@ -346,6 +347,38 @@ struct ComputerUseRunTraceTests {
         #expect(!traceFileText.contains(typedSecret))
     }
 
+    @Test func typedTextMentionedInAnotherRoundOrTheSubtaskIsNeverStored() async throws {
+        let store = makeThrowawayStore()
+        defer { store.deleteAllTraces() }
+        let typedEmailAddress = "john@example.com"
+        let screen = TraceRecordingFakeScreen()
+        let (session, recorder) = makeRecordedSession(
+            screen: screen,
+            store: store,
+            subtaskTask: "put \(typedEmailAddress) in the email field"
+        )
+        // The round before the type step says what it will type…
+        recorder.modelReplyTextArrived("next I'll type John@Example.com into the email field.")
+        recorder.modelRoundEnded()
+        _ = await session.runStep([toolsetCall("a", "left_click", #"{"coordinate":[100,200]}"#)])
+        // …the type step's round says nothing…
+        _ = await session.runStep([toolsetCall("b", "type", "{\"text\":\"\(typedEmailAddress)\"}")])
+        // …and the round after names it again, with a card number on screen.
+        recorder.modelReplyTextArrived("typed JOHN@EXAMPLE.COM; the card 4111 1111 1111 1111 is on file.")
+        recorder.modelRoundEnded()
+        _ = await session.runStep([toolsetCall("c", "key", #"{"text":"return"}"#)])
+        await recorder.finish(ending: .reported, endingReason: nil)
+
+        let trace = try #require(store.loadTrace(withIdentifier: recorder.trace.id))
+        #expect(trace.steps.count == 3)
+        #expect(trace.steps[0].modelText == "next I'll type [typed text] into the email field.")
+        #expect(trace.steps[2].modelText == "typed [typed text]; the card [hidden number] is on file.")
+        #expect(trace.subtaskTask == "put [typed text] in the email field")
+        let traceFileText = try String(contentsOf: store.folderURL(forTraceWithIdentifier: trace.id).appendingPathComponent(ComputerUseRunTraceStore.traceFileName), encoding: .utf8)
+        #expect(!traceFileText.lowercased().contains(typedEmailAddress))
+        #expect(!traceFileText.contains("4111"))
+    }
+
     @Test func aReportRoundsLastActionGetsAPlainCapture() async throws {
         let store = makeThrowawayStore()
         defer { store.deleteAllTraces() }
@@ -386,6 +419,24 @@ struct ComputerUseRunTraceTests {
         #expect(!failedTraceFileText.contains("hunter2"))
         let traceFileText = try String(contentsOf: store.folderURL(forTraceWithIdentifier: trace.id).appendingPathComponent(ComputerUseRunTraceStore.traceFileName), encoding: .utf8)
         #expect(!traceFileText.contains("hunter2"))
+    }
+
+    @Test func aShortTypedTextNeverOverwritesTheReasonTheRunEnded() async throws {
+        let store = makeThrowawayStore()
+        defer { store.deleteAllTraces() }
+        let screen = TraceRecordingFakeScreen()
+        // "a" is inside "the Mac went to sleep.", but not quoted there.
+        let sleepReason = ComputerUseScreenUnavailability.wentToSleep.reason
+        screen.scriptedOutcomes = [.handedToUser(reason: sleepReason)]
+        let (session, recorder) = makeRecordedSession(screen: screen, store: store)
+        _ = await session.runStep([toolsetCall("a", "type", #"{"text":"a"}"#)])
+        await recorder.finish(ending: .usersStep, endingReason: sleepReason)
+        let trace = try #require(store.loadTrace(withIdentifier: recorder.trace.id))
+        let typeStep = try #require(trace.steps.first)
+        #expect(typeStep.outcomeReason == sleepReason)
+        #expect(trace.endingReason == sleepReason)
+        // The replay still shows it as the run's end.
+        #expect(ComputerUseRunReplayWording.screenUnavailability(endingStep: typeStep) == .wentToSleep)
     }
 
     @Test func onlyMaskedImagesAreStored() async throws {
@@ -510,6 +561,9 @@ struct ComputerUseRunTraceTests {
         let traceIdentifiersOldestFirst = [UUID(), UUID(), UUID()]
         for (traceNumber, traceIdentifier) in traceIdentifiersOldestFirst.enumerated() {
             try store.writeFrame(Data(repeating: 7, count: 100), named: "001-before.jpg", inTraceWithIdentifier: traceIdentifier)
+            // An empty trace.json, so the folder counts as a finished trace
+            // (not a leftover) and adds nothing to the sizes.
+            try store.writeFrame(Data(), named: ComputerUseRunTraceStore.traceFileName, inTraceWithIdentifier: traceIdentifier)
             try FileManager.default.setAttributes(
                 [.creationDate: Date(timeIntervalSince1970: 1_000_000 + Double(traceNumber) * 60)],
                 ofItemAtPath: store.folderURL(forTraceWithIdentifier: traceIdentifier).path
@@ -520,6 +574,28 @@ struct ComputerUseRunTraceTests {
         #expect(store.totalSizeInBytes() == 200)
         let remainingFolderNames = try FileManager.default.contentsOfDirectory(atPath: store.rootFolderURL.path)
         #expect(Set(remainingFolderNames) == Set(traceIdentifiersOldestFirst.suffix(2).map(\.uuidString)))
+    }
+
+    @Test func framesLeftWithoutATraceAreRemovedButNotTheOneBeingRecorded() async throws {
+        let store = makeThrowawayStore()
+        defer { store.deleteAllTraces() }
+        // elfhub quit mid-run: frames on disk, never a trace.json.
+        let leftoverTraceIdentifier = UUID()
+        try store.writeFrame(Data(repeating: 7, count: 100), named: "001-before.jpg", inTraceWithIdentifier: leftoverTraceIdentifier)
+        // A run being recorded right now has frames and no trace.json yet either.
+        let screen = TraceRecordingFakeScreen()
+        let (session, recorder) = makeRecordedSession(screen: screen, store: store)
+        _ = await session.runStep([toolsetCall("a", "left_click", #"{"coordinate":[100,200]}"#)])
+        // The listing (and sizing, and pruning) clears the leftover.
+        #expect(store.listTraces().isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: store.folderURL(forTraceWithIdentifier: leftoverTraceIdentifier).path))
+        _ = store.totalSizeInBytes()
+        store.deleteOldestTracesWhileOverSizeCap()
+        // The frames of the run in progress stay, and it finishes as a trace.
+        await recorder.finish(ending: .reported, endingReason: nil)
+        let finishedTrace = try #require(store.listTraces().first)
+        #expect(finishedTrace.id == recorder.trace.id)
+        #expect(store.beforeImageURL(of: try #require(finishedTrace.steps.first), inTraceWithIdentifier: finishedTrace.id) != nil)
     }
 
     @Test func deleteAllEmptiesTheFolder() throws {
