@@ -350,7 +350,9 @@ enum UserInkDescriber {
         }
         guard !markDescriptions.isEmpty else { return nil }
 
-        return "[while speaking, the user drew on their screen in blue ink, which you can see in the screenshot: they "
+        // The inked screenshot always goes with the message, even to an Elf
+        // that otherwise looks only when it asks (look_at_screen).
+        return "[while speaking, the user drew on their screen in blue ink, which you can see in the screenshot attached to this message: they "
             + markDescriptions.joined(separator: ", then ")
             + ". when they say \"this\", \"that\" or \"here\", they most likely mean what they marked. the blue ink is theirs, not part of what's on screen.]"
     }

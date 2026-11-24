@@ -35,8 +35,24 @@ final class ScreenWorkForTurn {
     static let requestTimeUsedUpReason = "this request's time on the screen is used up. tell the user what's done and what's left."
     static let minimumHandoversPerRequest = 5
     /// Added to a report when the screen may have changed but no screenshot
-    /// of it could be sent, so the Elf doesn't point from its old one.
+    /// of it could be sent, so the Elf doesn't point from its old one. This
+    /// one for an Elf that can't look (a background worker, a text-only
+    /// model), or when the screen can't be looked at (asleep, locked).
     static let noFreshScreenshotNote = "no new screenshot came with this report, so don't point; describe what the report says instead."
+    /// What the Elf is told instead of anything about pointing when the user
+    /// has the pointer and marks switched off while acting.
+    static let marksAreOffNote = "on-screen marks are off while acting: don't point or annotate; describe what the report says instead."
+    /// The same for an Elf that can look at the screen itself.
+    static let noFreshScreenshotLookFirstNote = "no new screenshot came with this report; call look_at_screen before pointing."
+
+    /// A hand-over refused because the screen can't be worked on right now.
+    static func screenUnavailableReason(_ screenUnavailability: ComputerUseScreenUnavailability) -> String {
+        "the screen can't be used right now: \(screenUnavailability.reason) tell the user."
+    }
+
+    /// What the Elf says when the Mac went to sleep during screen work: no
+    /// model round follows (the request would be cut off by the sleep).
+    static let macWentToSleepReply = "The Mac went to sleep, so I stopped there. Say continue when you want me to pick it up."
 
     // Its own refusal, so the Elf doesn't read "no steps left" while the
     // report it just got said steps were left.
@@ -82,6 +98,10 @@ final class ScreenWorkForTurn {
     let requestBudget: ComputerUseRequestBudget
     var stepsLeftForRequest: Int { requestBudget.stepsLeft }
     private(set) var handoverCount = 0
+    /// The user's "Show pointer and marks while acting" setting as it was at
+    /// the start of the turn; off changes what a report tells the Elf about
+    /// pointing.
+    var showsMarksWhileActing = true
     private(set) var isClosedForThisTurn = false
     private(set) var performedStepDescriptions: [String] = []
     private(set) var performedStepApplicationBundleIdentifiers: [String?] = []
@@ -90,6 +110,15 @@ final class ScreenWorkForTurn {
     private(set) var lastReport: ScreenAgentReport?
     /// Every sub-task's report, in order.
     private(set) var reports: [ScreenAgentReport] = []
+    /// The Mac sleeping, the screen locking or the user switching away that
+    /// ended a sub-task, so the Elf's history says why it stopped.
+    private(set) var screenUnavailabilityThatStoppedTheWork: ComputerUseScreenUnavailability?
+
+    /// The Mac itself went to sleep (not only its display): the turn ends
+    /// with a fixed reply and no further model request.
+    var stoppedBecauseTheMacWentToSleep: Bool {
+        endsTheElfsRunWhenTheMacSleeps && screenUnavailabilityThatStoppedTheWork == .wentToSleep
+    }
 
     /// Whether the request's screen work worked (what a recipe needs): every
     /// sub-task finished, said done and reported — not only the last one.
@@ -117,6 +146,13 @@ final class ScreenWorkForTurn {
     private let requestStartedAt = Date()
     private let captureScreenForElf: (@MainActor (_ displayID: CGDirectDisplayID) async -> CompanionScreenCapture?)?
     private let elfCoordinateConvention: ModelCoordinateConvention
+    /// What the turn's Elf has seen of the screen; the screenshot it gets
+    /// after a sub-task that acted becomes the newest one it saw.
+    private let screenLook: ScreenLookForTurn?
+    private let runTraceStore: ComputerUseRunTraceStore
+    private let recordsRunTraces: () -> Bool
+    private let currentScreenUnavailability: () -> ComputerUseScreenUnavailability?
+    private let endsTheElfsRunWhenTheMacSleeps: Bool
 
     init(
         totalStepsForRequest: Int,
@@ -137,9 +173,26 @@ final class ScreenWorkForTurn {
         /// a text-only model): it gets the report alone.
         captureScreenForElf: (@MainActor (_ displayID: CGDirectDisplayID) async -> CompanionScreenCapture?)? = nil,
         /// How the Elf gives coordinates, for that screenshot's description.
-        elfCoordinateConvention: ModelCoordinateConvention = .imagePixels
+        elfCoordinateConvention: ModelCoordinateConvention = .imagePixels,
+        /// The turn's screen on request; nil for a background worker.
+        screenLook: ScreenLookForTurn? = nil,
+        /// Where sub-tasks' run traces go, and whether to record them —
+        /// read at each hand-over (Settings › "Record screen agent runs").
+        runTraceStore: ComputerUseRunTraceStore = .shared,
+        recordsRunTraces: @escaping () -> Bool = { ComputerUseRunTraceSettings.recordsRunTraces() },
+        /// The login session as it is now (locked, or another user's): no
+        /// hand-over starts then, so nothing is captured.
+        currentScreenUnavailability: @escaping () -> ComputerUseScreenUnavailability? = { nil },
+        /// A foreground turn ends at once when the Mac goes to sleep; a
+        /// background task asks its question after the report as before.
+        endsTheElfsRunWhenTheMacSleeps: Bool = false
     ) {
+        self.runTraceStore = runTraceStore
+        self.recordsRunTraces = recordsRunTraces
+        self.currentScreenUnavailability = currentScreenUnavailability
+        self.endsTheElfsRunWhenTheMacSleeps = endsTheElfsRunWhenTheMacSleeps
         self.userWords = userWords
+        self.screenLook = screenLook
         self.requestBudget = ComputerUseRequestBudget(totalSteps: totalStepsForRequest, deadline: deadline)
         self.maximumHandoversForRequest = Self.maximumHandovers(totalStepsForRequest: totalStepsForRequest)
         self.prepareScreenAgent = prepareScreenAgent
@@ -164,6 +217,11 @@ final class ScreenWorkForTurn {
         if handoverCount >= maximumHandoversForRequest {
             return .failure(Self.handoverCapReachedReason(handoverCount: handoverCount))
         }
+        // Before the first capture: a locked screen or another user's
+        // session is never captured or acted on.
+        if let screenUnavailability = currentScreenUnavailability() {
+            return .failure(Self.screenUnavailableReason(screenUnavailability))
+        }
         // Only the user's own words go to consent: the sub-task is the
         // Elf's wording, and a model's words must never authorize a send,
         // delete or purchase.
@@ -182,13 +240,19 @@ final class ScreenWorkForTurn {
         do {
             runResult = try await ScreenAgentRunner.runSubtask(
                 subtask,
-                userWords: userWords,
                 languageModelProvider: screenAgentSetup.languageModelProvider,
                 screen: screenAgentSetup.screen,
                 firstCapture: screenAgentSetup.firstCapture,
                 limits: .forSubtask(maximumSteps: min(Self.maximumStepsPerSubtask, stepsLeftForRequest)),
                 requestBudget: requestBudget,
                 toolContext: toolContext,
+                traceIdentity: ComputerUseRunTraceIdentity(
+                    traceIdentifier: subtaskRecordIdentifier,
+                    runIdentifier: savedRun?.id,
+                    modelName: screenAgentSetup.modelName
+                ),
+                runTraceStore: runTraceStore,
+                recordsRunTraces: recordsRunTraces(),
                 onStepPerformed: { [weak self] performedStep in
                     guard let self else { return }
                     self.onScreenAgentProgress(.stepPerformed(performedStep.historyDescription))
@@ -206,17 +270,21 @@ final class ScreenWorkForTurn {
             // The record says where it stopped before the error goes on,
             // so the reply saved as stopped carries it.
             let wasStoppedByUser = error is CancellationError || Task.isCancelled
+            let subtaskHasTrace = runTraceStore.containsTrace(withIdentifier: subtaskRecordIdentifier)
             updateSubtaskRecord(withIdentifier: subtaskRecordIdentifier, budgetAtSubtaskStart: budgetAtSubtaskStart) { subtaskRecord in
                 subtaskRecord.ending = wasStoppedByUser ? .stoppedByUser : .interrupted
                 subtaskRecord.finishedAt = Date()
+                subtaskRecord.hasTrace = subtaskHasTrace
             }
             throw error
         }
 
+        let subtaskHasTrace = runTraceStore.containsTrace(withIdentifier: subtaskRecordIdentifier)
         updateSubtaskRecord(withIdentifier: subtaskRecordIdentifier, budgetAtSubtaskStart: budgetAtSubtaskStart) { subtaskRecord in
             Self.fill(subtaskRecord: &subtaskRecord, from: runResult.report)
             subtaskRecord.steps = runResult.performedStepRecordLines
             subtaskRecord.finishedAt = Date()
+            subtaskRecord.hasTrace = subtaskHasTrace
         }
 
         var report = runResult.report
@@ -229,12 +297,17 @@ final class ScreenWorkForTurn {
         if report.closesScreenWorkForThisTurn {
             isClosedForThisTurn = true
         }
+        if let screenUnavailabilityThatEndedTheRun = runResult.screenUnavailabilityThatEndedTheRun {
+            screenUnavailabilityThatStoppedTheWork = screenUnavailabilityThatEndedTheRun
+        }
         lastReport = report
         reports.append(report)
         toolContext.influencedBy.insert(.screen)
         // The user's step leaves the Elf one more round to tell them what's
-        // theirs to do; only the user stopping it ends the Elf's turn.
-        let endsTheElfsRun = report.ending == .stoppedByUser
+        // theirs to do; only the user stopping it ends the Elf's turn — and
+        // the Mac going to sleep, since that round's request would be cut
+        // off by the sleep (the turn ends with a fixed reply instead).
+        let endsTheElfsRun = report.ending == .stoppedByUser || stoppedBecauseTheMacWentToSleep
         var outcome = ElfToolOutcome(resultText: report.textForElf, endsTheRun: endsTheElfsRun)
         // A sub-task that only looked can't have changed the screen through
         // its own doing. One that waited may have: whatever it waited for
@@ -244,21 +317,27 @@ final class ScreenWorkForTurn {
         // Whatever the Elf pointed at before may have moved, even when no
         // new screenshot can be sent.
         outcome.invalidatesEarlierGuidance = true
-        captureShownToElf = nil
+        recordCaptureShownToElf(nil)
         // No round follows a run that ended, so nobody would see it.
         guard !endsTheElfsRun else { return outcome }
-        guard let captureScreenForElf else {
+        // A sleeping or locked screen, or another user's, is never captured;
+        // looking won't work either until the user is back.
+        guard runResult.screenUnavailabilityThatEndedTheRun == nil else {
             outcome.resultText += "\n\n" + Self.noFreshScreenshotNote
+            return outcome
+        }
+        guard let captureScreenForElf else {
+            outcome.resultText += "\n\n" + noFreshScreenshotNoteForThisElf
             return outcome
         }
         try Task.checkCancellation()
         let captureAfterWork = await captureScreenForElf(screenAgentSetup.firstCapture.displayID)
         try Task.checkCancellation()
         guard let captureAfterWork else {
-            outcome.resultText += "\n\n" + Self.noFreshScreenshotNote
+            outcome.resultText += "\n\n" + noFreshScreenshotNoteForThisElf
             return outcome
         }
-        captureShownToElf = captureAfterWork
+        recordCaptureShownToElf(captureAfterWork)
         let coordinateDescription = elfCoordinateConvention.screenshotLabelSuffix(
             sentImageWidthInPixels: captureAfterWork.screenshotWidthInPixels,
             sentImageHeightInPixels: captureAfterWork.screenshotHeightInPixels
@@ -268,8 +347,25 @@ final class ScreenWorkForTurn {
             label: captureAfterWork.label + coordinateDescription
         )
         // Said in the text too: Claude drops an image's label inside a tool result.
-        outcome.resultText += "\n\nhere's the screen now, after the screen agent's work; point_at and annotate now refer to this screenshot" + coordinateDescription + "."
+        if showsMarksWhileActing {
+            outcome.resultText += "\n\nhere's the screen now, after the screen agent's work; point_at and annotate now refer to this screenshot" + coordinateDescription + "."
+        } else {
+            outcome.resultText += "\n\nhere's the screen now, after the screen agent's work. " + Self.marksAreOffNote
+        }
         return outcome
+    }
+
+    /// An Elf that can look is told to look; one that can't, not to point.
+    private var noFreshScreenshotNoteForThisElf: String {
+        if !showsMarksWhileActing { return Self.marksAreOffNote }
+        return screenLook == nil ? Self.noFreshScreenshotNote : Self.noFreshScreenshotLookFirstNote
+    }
+
+    /// One "newest screen the Elf saw" for the whole turn: a later
+    /// look_at_screen takes a fresh capture, and pointing lands on this one.
+    private func recordCaptureShownToElf(_ shownCapture: CompanionScreenCapture?) {
+        captureShownToElf = shownCapture
+        screenLook?.recordScreenAfterScreenAgentWork(shownCapture)
     }
 
     // MARK: Keeping the record
@@ -343,28 +439,9 @@ final class ScreenWorkForTurn {
         subtaskRecord.status = report.status.rawValue
         subtaskRecord.update = report.update
         subtaskRecord.findings = report.findings
-        let endingReason: String?
-        switch report.ending {
-        case .reported:
-            subtaskRecord.ending = .reported
-            endingReason = nil
-        case .didNotReport:
-            subtaskRecord.ending = .didNotReport
-            endingReason = nil
-        case let .outOfSteps(reason):
-            subtaskRecord.ending = .outOfSteps
-            endingReason = reason
-        case .stoppedByUser:
-            subtaskRecord.ending = .stoppedByUser
-            endingReason = nil
-        case let .usersStep(reason):
-            subtaskRecord.ending = .usersStep
-            endingReason = reason
-        case let .modelFailed(reason):
-            subtaskRecord.ending = .modelFailed
-            endingReason = reason
-        }
-        subtaskRecord.endingReason = endingReason.map { String($0.prefix(ScreenAgentReport.maximumEndingReasonCharacters)) }
+        let recordedEnding = SavedScreenAgentSubtask.Ending.recordedEnding(for: report.ending)
+        subtaskRecord.ending = recordedEnding.ending
+        subtaskRecord.endingReason = recordedEnding.reason.map { String($0.prefix(ScreenAgentReport.maximumEndingReasonCharacters)) }
     }
 }
 
@@ -377,7 +454,7 @@ struct HandToScreenAgentTool: ElfTool {
 
     static let toolDefinition = LanguageModelToolDefinition(
         name: toolName,
-        description: "Have the screen agent do something on the user's screen: click, type, scroll, open apps and websites. You can see the screen but can't act on it yourself. Give one clear sub-task; you get a short report back with what it did and what it found. For a long job, hand over one part at a time.",
+        description: "Have the screen agent do something on the user's screen: click, type, scroll, open apps and websites. You can look at the screen but can't act on it yourself. Give one clear sub-task; you get a short report back with what it did and what it found. For a long job, hand over one part at a time.",
         inputSchema: [
             "type": "object",
             "properties": [
@@ -490,6 +567,19 @@ nonisolated struct SavedScreenAgentSubtask: Codable, Equatable, Sendable, Identi
         case modelFailed
         /// The reply or task ended (an error, elfhub quitting) before it said how.
         case interrupted
+
+        /// How a report's ending is kept (the record and the run trace),
+        /// with its reason when it has one.
+        static func recordedEnding(for reportEnding: ScreenAgentReport.Ending) -> (ending: Ending, reason: String?) {
+            switch reportEnding {
+            case .reported: return (.reported, nil)
+            case .didNotReport: return (.didNotReport, nil)
+            case let .outOfSteps(reason): return (.outOfSteps, reason)
+            case .stoppedByUser: return (.stoppedByUser, nil)
+            case let .usersStep(reason): return (.usersStep, reason)
+            case let .modelFailed(reason): return (.modelFailed, reason)
+            }
+        }
     }
 
     let id: UUID
@@ -515,6 +605,9 @@ nonisolated struct SavedScreenAgentSubtask: Codable, Equatable, Sendable, Identi
     var approvalsAsked: Int
     var startedAt: Date
     var finishedAt: Date?
+    /// A run trace of this sub-task was kept (Settings › "Record screen
+    /// agent runs"), so its card can offer the replay.
+    var hasTrace: Bool
 
     init(
         id: UUID = UUID(),
@@ -541,11 +634,12 @@ nonisolated struct SavedScreenAgentSubtask: Codable, Equatable, Sendable, Identi
         self.approvalsAsked = 0
         self.startedAt = startedAt
         self.finishedAt = nil
+        self.hasTrace = false
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, task, contextFromElf, doneWhen, modelName, status, update, findings, steps, ending, endingReason
-        case stepsTaken, activeSeconds, waitedSeconds, approvalsAsked, startedAt, finishedAt
+        case stepsTaken, activeSeconds, waitedSeconds, approvalsAsked, startedAt, finishedAt, hasTrace
     }
 
     init(from decoder: Decoder) throws {
@@ -572,5 +666,6 @@ nonisolated struct SavedScreenAgentSubtask: Codable, Equatable, Sendable, Identi
         approvalsAsked = (try? container.decodeIfPresent(Int.self, forKey: .approvalsAsked)) ?? 0
         startedAt = (try? container.decodeIfPresent(Date.self, forKey: .startedAt)) ?? Date(timeIntervalSince1970: 0)
         finishedAt = try? container.decodeIfPresent(Date.self, forKey: .finishedAt)
+        hasTrace = (try? container.decodeIfPresent(Bool.self, forKey: .hasTrace)) ?? false
     }
 }

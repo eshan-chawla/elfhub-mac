@@ -181,6 +181,13 @@ struct ComputerUseStepPerformance: Equatable {
     var receipt: ComputerUseStepReceipt?
     var approvalWaitSeconds: TimeInterval
     var askedForApproval: Bool
+    /// Set when the step was refused because the Mac slept, the screen
+    /// locked or the user switched away (the outcome is then the user's step).
+    var screenUnavailability: ComputerUseScreenUnavailability? = nil
+    /// Where the step was aimed once resolved (snapped to the real control),
+    /// in the screenshot's pixels — for the run trace's marker. Nil for
+    /// steps without a point, or that never got that far.
+    var resolvedTargetScreenshotPixel: CGPoint? = nil
 }
 
 /// What the user has allowed so far in one multi-step run: once they've
@@ -345,6 +352,33 @@ final class ScreenActionCoordinator: ObservableObject {
     var speakWhileStillWanted: ((String, @escaping @MainActor () -> Bool) -> Void)?
     /// Live Accessibility check; posting synthetic events is impossible without it.
     var hasAccessibilityPermission: (() -> Bool)?
+    /// Read live before each step: whether the pointer lands on the target
+    /// (and rests there a moment) before the step fires. Off skips only that
+    /// preview; the approval card's pointer and the user's own steps keep
+    /// theirs, since they are part of a question to the user.
+    var showsMarksWhileActing: () -> Bool = { true }
+    /// Read live each time a line would be said while a run or an approval
+    /// card is in progress: off leaves those lines unsaid (the card's
+    /// prompt, the takeover, "stopped.", a declined card and the rest); the
+    /// card's chime and its words on screen stand in for its prompt. A run
+    /// that times out on its card still says so.
+    var speaksUpdatesWhileActing: () -> Bool = { true }
+    /// The "needs your okay" chime; replaced in tests so none plays.
+    var playNeedsConfirmationChime: () -> Void = {
+        CompanionEarcon.needsConfirmation.play()
+    }
+    /// The card the chime last played for, so one card chimes once — when
+    /// its prompt was left unsaid, or when the turn that armed it ended.
+    private var consentIdentifierLastChimedFor: UUID?
+    /// Keeps the Mac awake during a run and reports sleep, lock and user
+    /// switching. Inert in the unit-test host; its own deinit releases an
+    /// assertion still held when this coordinator goes away.
+    let wakeGuard: ComputerUseWakeGuarding
+
+    /// Without a guard, the real one (an inert one in the unit-test host).
+    init(wakeGuard: ComputerUseWakeGuarding? = nil) {
+        self.wakeGuard = wakeGuard ?? ComputerUseWakeGuards.forThisProcess()
+    }
 
     // MARK: - Preferences (persisted)
 
@@ -395,6 +429,10 @@ final class ScreenActionCoordinator: ObservableObject {
     /// Where the pointer was when the current run started, so it goes back
     /// there at the end if the user hasn't moved it.
     private var pointerLocationBeforeComputerUseRun: CGPoint?
+    /// Puts the pointer back when a run ends; replaced in tests so none is moved.
+    var restorePointerIfUntouched: (CGPoint) -> Void = { originalPointerLocation in
+        ScreenActionSynthesizer.restorePointerIfUntouched(to: originalPointerLocation)
+    }
     private var isFiringComputerUseRunStep = false
     /// The run in progress; an older run finishing late can't end it.
     private var currentComputerUseRunIdentifier: UUID?
@@ -411,6 +449,8 @@ final class ScreenActionCoordinator: ObservableObject {
     /// Long enough to read the approval popup and decide; the target is
     /// checked again before anything fires, so waiting can't misfire.
     nonisolated static let pendingConsentTimeout: TimeInterval = 60
+    /// The timeout used; shortened in tests so one can run out.
+    var pendingConsentTimeoutSeconds: TimeInterval = ScreenActionCoordinator.pendingConsentTimeout
 
     // MARK: - Execution state
 
@@ -518,7 +558,9 @@ final class ScreenActionCoordinator: ObservableObject {
     }
 
     /// Shows the consent card for these actions and asks out loud.
-    private func armPendingConsent(
+    /// Internal, not private, only so tests can drive it: it skips the
+    /// turn-token, action-mode and Accessibility checks its callers make.
+    func armPendingConsent(
         resolvedActions: [ResolvedScreenAction],
         screenCaptures: [CompanionScreenCapture],
         userUtterance: String,
@@ -552,9 +594,40 @@ final class ScreenActionCoordinator: ObservableObject {
         startPendingConsentTimeout(for: newPendingConsent.id)
     }
 
+    /// Whether a line said now would be a spoken update during screen work
+    /// the user switched off: only while a run or an approval card is in
+    /// progress. Lines outside screen work are said as always.
+    var silencesSpokenUpdatesNow: Bool {
+        (isComputerUseRunActive || pendingConsent != nil) && !speaksUpdatesWhileActing()
+    }
+
+    /// Says a line through the normal TTS path, unless spoken updates are
+    /// off and it would be said during screen work. A line that hands a
+    /// step to the user (a password, a missing permission) is always said
+    /// with `speak` directly: they have to act on it.
+    func speakUnlessScreenWorkIsQuiet(_ text: String) {
+        guard !silencesSpokenUpdatesNow else { return }
+        speak?(text)
+    }
+
+    /// Plays the "needs your okay" chime unless it already played for the
+    /// card waiting now. With spoken updates off the card chimes as it's
+    /// armed, so the chime at the end of the turn that armed it would be
+    /// the same card's second one.
+    func playNeedsConfirmationChimeOncePerCard() {
+        if let pendingConsent, pendingConsent.id == consentIdentifierLastChimedFor { return }
+        consentIdentifierLastChimedFor = pendingConsent?.id
+        playNeedsConfirmationChime()
+    }
+
     /// Asks out loud only while this card is still waiting: once the user has
-    /// clicked Go ahead or Cancel, the prompt for it is no longer said.
+    /// clicked Go ahead or Cancel, the prompt for it is no longer said. With
+    /// spoken updates off it isn't said at all; the card chimes once instead.
     private func speakWhileConsentIsPending(_ text: String, consentIdentifier: UUID) {
+        if silencesSpokenUpdatesNow {
+            playNeedsConfirmationChimeOncePerCard()
+            return
+        }
         guard let speakWhileStillWanted else {
             speak?(text)
             return
@@ -567,12 +640,14 @@ final class ScreenActionCoordinator: ObservableObject {
     private func startPendingConsentTimeout(for consentID: UUID?) {
         pendingConsentTimeoutTask?.cancel()
         pendingConsentTimeoutTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: UInt64(Self.pendingConsentTimeout * 1_000_000_000))
+            try? await Task.sleep(nanoseconds: UInt64(pendingConsentTimeoutSeconds * 1_000_000_000))
             guard !Task.isCancelled else { return }
             // Only cancel if it's still the SAME pending card (the user didn't
             // already confirm/cancel or arm a newer one).
             guard pendingConsent?.id == consentID else { return }
             // A run waiting on this card stops; say so rather than go quiet.
+            // Said even with spoken updates off: the user didn't cause this
+            // ending, and nothing else would tell them the work stopped.
             if pendingRunApprovalContinuation != nil {
                 speak?("i didn't hear a yes, so i stopped there.")
             }
@@ -606,8 +681,15 @@ final class ScreenActionCoordinator: ObservableObject {
     /// it, and give them the full time again to answer.
     func askToRestateConsequentialVerb() {
         guard let pendingConsent else { return }
-        let verb = pendingConsent.confirmationEffects.first?.spokenVerb ?? "do"
-        speakWhileConsentIsPending("just to be sure, say \"\(verb) it\" and i'll do it, or say no.", consentIdentifier: pendingConsent.id)
+        if silencesSpokenUpdatesNow {
+            // With spoken updates off the card chimes again — past the
+            // once-per-card rule — so the yes doesn't seem ignored; the card
+            // already shows what to say ("yes, send it").
+            playNeedsConfirmationChime()
+        } else {
+            let verb = pendingConsent.confirmationEffects.first?.spokenVerb ?? "do"
+            speakWhileConsentIsPending("just to be sure, say \"\(verb) it\" and i'll do it, or say no.", consentIdentifier: pendingConsent.id)
+        }
         startPendingConsentTimeout(for: pendingConsent.id)
     }
 
@@ -621,7 +703,7 @@ final class ScreenActionCoordinator: ObservableObject {
             return
         }
         if speakDenial {
-            speak?(reason ?? "okay, i won't. i was going to \(pendingConsent.summary).")
+            speakUnlessScreenWorkIsQuiet(reason ?? "okay, i won't. i was going to \(pendingConsent.summary).")
         }
         for resolvedAction in pendingConsent.resolvedActions {
             recordAuditEntry(for: resolvedAction, approvalProvenance: nil, outcome: .declinedOrDropped)
@@ -647,7 +729,7 @@ final class ScreenActionCoordinator: ObservableObject {
         guard isRunningActions, !isStopRequested else { return }
         isStopRequested = true
         if let spokenReason {
-            speak?(spokenReason)
+            speakUnlessScreenWorkIsQuiet(spokenReason)
         }
     }
 
@@ -724,7 +806,7 @@ final class ScreenActionCoordinator: ObservableObject {
             // The first target is the one the user saw and approved. If
             // something else is under the pointer now, don't fire.
             if actionIndex == 0 && !currentAction.targetsSameElement(as: approvedAction) {
-                speak?("the screen changed since i checked, so i stopped before doing anything. ask me again if you still want it.")
+                speakUnlessScreenWorkIsQuiet("the screen changed since i checked, so i stopped before doing anything. ask me again if you still want it.")
                 recordAuditEntry(for: currentAction, approvalProvenance: approvalProvenance, outcome: .screenChanged)
                 break
             }
@@ -748,13 +830,10 @@ final class ScreenActionCoordinator: ObservableObject {
             }
 
             // Show, then do: the pointer lands on the exact target first.
-            if currentAction.appKitTargetPoint != nil {
-                previewTarget(of: currentAction)
-                try? await Task.sleep(nanoseconds: Self.previewBeforeFiringNanoseconds)
-                if isStopRequested {
-                    recordAuditEntry(for: currentAction, approvalProvenance: approvalProvenance, outcome: .stoppedByUser)
-                    break
-                }
+            await previewTargetBeforeFiring(of: currentAction)
+            if isStopRequested {
+                recordAuditEntry(for: currentAction, approvalProvenance: approvalProvenance, outcome: .stoppedByUser)
+                break
             }
 
             let didPerformAction = await perform(currentAction)
@@ -860,7 +939,7 @@ final class ScreenActionCoordinator: ObservableObject {
                 // In a run the model hears about it in the step's result
                 // and can try another way.
                 if !isFiringComputerUseRunStep {
-                    speak?("i couldn't work out how to press \(comboString), so i stopped there.")
+                    speakUnlessScreenWorkIsQuiet("i couldn't work out how to press \(comboString), so i stopped there.")
                 }
                 return false
             }
@@ -903,7 +982,87 @@ final class ScreenActionCoordinator: ObservableObject {
         computerUseRunLastStepEndedAt = watchesForTakeoverFromStart ? Date() : nil
         isComputerUseRunActive = true
         computerUseRunShowedWaiting = false
+        // The whole run — steps, waits, approval cards, the model thinking —
+        // keeps the Mac awake. A run this one replaced without finishing
+        // gives up its assertion here (keepAwake releases a held one first).
+        screenUnavailability = nil
+        wakeGuard.keepAwake()
+        wakeGuard.startWatching { [weak self] unavailability in
+            self?.screenBecameUnavailable(reason: unavailability)
+        }
         return runIdentifier
+    }
+
+    /// Set when the Mac slept, the screen locked or the user switched to
+    /// another user during the run; cleared when the next run begins.
+    /// While it's set, every step is refused as the user's step.
+    private(set) var screenUnavailability: ComputerUseScreenUnavailability?
+    /// The run's waits in progress, ended at once when the screen goes away.
+    private var computerUseRunWaitTasks: [UUID: Task<Void, Error>] = [:]
+
+    /// The Mac went to sleep, the screen locked, or the user switched away
+    /// during the run: a waiting card is dropped, a step being fired stops
+    /// before its next event, and a wait ends — each run step then ends as
+    /// the user's step with the reason. The first reason is kept.
+    func screenBecameUnavailable(reason unavailability: ComputerUseScreenUnavailability) {
+        guard isComputerUseRunActive else { return }
+        if screenUnavailability == nil {
+            screenUnavailability = unavailability
+        }
+        // Answered with no provenance, not through cancelPendingActions:
+        // the step then records itself as the user's step with the reason
+        // instead of as declined.
+        if let pendingRunApprovalContinuation {
+            self.pendingRunApprovalContinuation = nil
+            clearPending()
+            pendingRunApprovalContinuation.resume(returning: nil)
+        }
+        if isFiringComputerUseRunStep {
+            stopRunningActions(spokenReason: nil)
+        }
+        for waitTask in computerUseRunWaitTasks.values {
+            waitTask.cancel()
+        }
+    }
+
+    /// Why the screen can't be acted on right now: what the watchers saw
+    /// during the run, or the session found locked or switched away from
+    /// (checked before every step, so none fires on the lock screen even
+    /// if a notification was missed).
+    func currentScreenUnavailability() -> ComputerUseScreenUnavailability? {
+        if let screenUnavailability { return screenUnavailability }
+        guard let sessionUnavailability = wakeGuard.currentSessionUnavailability() else { return nil }
+        if isComputerUseRunActive {
+            screenUnavailability = sessionUnavailability
+        }
+        return sessionUnavailability
+    }
+
+    /// A run's wait (the model's `wait`): ends early, like Esc ends it, when
+    /// the screen goes away — then it throws ComputerUseScreenUnavailableError.
+    func waitInComputerUseRun(seconds: Double) async throws {
+        if let screenUnavailability {
+            throw ComputerUseScreenUnavailableError(unavailability: screenUnavailability)
+        }
+        let waitIdentifier = UUID()
+        let waitTask = Task<Void, Error> {
+            try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+        }
+        computerUseRunWaitTasks[waitIdentifier] = waitTask
+        defer { computerUseRunWaitTasks[waitIdentifier] = nil }
+        do {
+            // Esc cancels the turn's task, which cancels this wait too.
+            try await withTaskCancellationHandler {
+                try await waitTask.value
+            } onCancel: {
+                waitTask.cancel()
+            }
+        } catch {
+            if let screenUnavailability {
+                throw ComputerUseScreenUnavailableError(unavailability: screenUnavailability)
+            }
+            throw error
+        }
     }
 
     /// Whether the current run put "waiting … for the screen" in the pill.
@@ -922,12 +1081,19 @@ final class ScreenActionCoordinator: ObservableObject {
     /// Does nothing for a run a newer one replaced.
     func finishComputerUseRun(_ runIdentifier: UUID, didTryToAct: Bool = true) {
         guard runIdentifier == currentComputerUseRunIdentifier else { return }
+        // Read while the run is still active, so the sleep or lock the run
+        // saw counts as well as the session's state now.
+        let screenIsUnavailable = currentScreenUnavailability() != nil
         currentComputerUseRunIdentifier = nil
         computerUseRunLastStepEndedAt = nil
         isComputerUseRunActive = false
-        if didTryToAct {
+        wakeGuard.allowSleep()
+        wakeGuard.stopWatching()
+        // Putting the pointer back is a synthetic event too: none is posted
+        // on a sleeping or locked screen, or into another user's session.
+        if didTryToAct && !screenIsUnavailable {
             if let pointerLocationBeforeComputerUseRun {
-                ScreenActionSynthesizer.restorePointerIfUntouched(to: pointerLocationBeforeComputerUseRun)
+                restorePointerIfUntouched(pointerLocationBeforeComputerUseRun)
             }
         }
         if didTryToAct || computerUseRunShowedWaiting {
@@ -983,15 +1149,38 @@ final class ScreenActionCoordinator: ObservableObject {
         // outcome (the run's time budget leaves it out).
         var approvalWaitSeconds: TimeInterval = 0
         var askedForApproval = false
+        var resolvedTargetScreenshotPixel: CGPoint?
         func performance(_ outcome: ComputerUseActionOutcome, receipt: ComputerUseStepReceipt? = nil) -> ComputerUseStepPerformance {
             ComputerUseStepPerformance(
                 outcome: outcome,
                 receipt: receipt,
                 approvalWaitSeconds: approvalWaitSeconds,
-                askedForApproval: askedForApproval
+                askedForApproval: askedForApproval,
+                resolvedTargetScreenshotPixel: resolvedTargetScreenshotPixel
             )
         }
+        // Asleep, locked or another user's session: refused as the user's
+        // step with the reason, so the sub-task ends and the Elf tells them.
+        func refusalForUnavailableScreen(
+            _ unavailability: ComputerUseScreenUnavailability,
+            resolvedAction: ResolvedScreenAction?
+        ) -> ComputerUseStepPerformance {
+            recordAuditEntryForUnavailableScreen(
+                action: action,
+                resolvedAction: resolvedAction,
+                approvalProvenance: runApproval.approvalProvenance,
+                unavailability: unavailability
+            )
+            var refusal = performance(.handedToUser(reason: unavailability.reason))
+            refusal.screenUnavailability = unavailability
+            return refusal
+        }
 
+        // Checked first: after an unlock, the password the user typed must
+        // never read as them taking over, and nothing fires on a lock screen.
+        if let unavailability = currentScreenUnavailability() {
+            return refusalForUnavailableScreen(unavailability, resolvedAction: nil)
+        }
         guard isActionModeEnabled else {
             return performance(.handedToUser(reason: "acting on the screen is switched off."))
         }
@@ -1002,12 +1191,13 @@ final class ScreenActionCoordinator: ObservableObject {
         // The user moving the mouse or typing while the model was thinking
         // means they've taken over, just like during a step.
         if userTookOverSinceLastComputerUseStep() {
-            speak?("okay, you've got it.")
+            speakUnlessScreenWorkIsQuiet("okay, you've got it.")
             return performance(.stoppedByUser)
         }
 
         let screenCaptures = [screenCapture]
         var resolvedAction = await resolveSingleAction(action, screenCaptures: screenCaptures, userUtterance: userUtterance)
+        resolvedTargetScreenshotPixel = resolvedAction.appKitTargetPoint.map { screenCapture.screenshotPixel(fromAppKitGlobalPoint: $0) }
         guard turnToken == currentTurnToken, !Task.isCancelled else { return performance(.stoppedByUser) }
 
         if case let .usersStep(reason) = resolvedAction.consentDecision {
@@ -1045,6 +1235,10 @@ final class ScreenActionCoordinator: ObservableObject {
                 isBackgroundTaskFirstStep: isBackgroundTaskFirstStep
             )
             approvalWaitSeconds = Date().timeIntervalSince(approvalRequestedAt)
+            // The card was dropped because the Mac slept or locked.
+            if let screenUnavailability {
+                return refusalForUnavailableScreen(screenUnavailability, resolvedAction: resolvedAction)
+            }
             guard let approvalProvenance else { return performance(.declinedByUser) }
             guard turnToken == currentTurnToken, !Task.isCancelled else { return performance(.stoppedByUser) }
             runApproval.recordApproval(approvalProvenance, applicationBundleIdentifier: targetApplicationBundleIdentifier)
@@ -1066,6 +1260,7 @@ final class ScreenActionCoordinator: ObservableObject {
                 return performance(.handedToUser(reason: reason))
             }
             resolvedAction = freshlyResolvedAction
+            resolvedTargetScreenshotPixel = resolvedAction.appKitTargetPoint.map { screenCapture.screenshotPixel(fromAppKitGlobalPoint: $0) }
         } else if !runApproval.isApproved {
             // Firing without a card: the standing "do it without asking" mode.
             runApproval.recordApproval(provenanceWithoutAsking, applicationBundleIdentifier: targetApplicationBundleIdentifier)
@@ -1089,7 +1284,12 @@ final class ScreenActionCoordinator: ObservableObject {
             stepDescription: stepDescription,
             turnToken: turnToken
         )
-        return performance(firedStep.outcome, receipt: firedStep.receipt)
+        var firedStepPerformance = performance(firedStep.outcome, receipt: firedStep.receipt)
+        // Firing only hands a step to the user when the screen went away.
+        if case .handedToUser = firedStep.outcome {
+            firedStepPerformance.screenUnavailability = screenUnavailability
+        }
+        return firedStepPerformance
     }
 
     /// What a fired step hit, from the action as it was resolved when it
@@ -1134,8 +1334,9 @@ final class ScreenActionCoordinator: ObservableObject {
 
     /// Shows the consent card for one run step and waits for the answer:
     /// the provenance of a yes, or nil for no, a timeout, a newer turn or
-    /// the run being cancelled.
-    private func requestApprovalInComputerUseRun(
+    /// the run being cancelled. Internal, not private, only so tests can
+    /// drive it: it skips the checks `performActionInComputerUseRun` makes.
+    func requestApprovalInComputerUseRun(
         for resolvedAction: ResolvedScreenAction,
         screenCaptures: [CompanionScreenCapture],
         userUtterance: String,
@@ -1145,6 +1346,13 @@ final class ScreenActionCoordinator: ObservableObject {
         guard !Task.isCancelled else { return nil }
         // An older card (a run can't have two) is dropped first.
         cancelPendingActions(speakDenial: false)
+        defer {
+            // With marks off nothing else clears the card's pointer until the
+            // run ends, so it would sit on this target through later steps.
+            if !showsMarksWhileActing() {
+                emitCompanionEvent?(.actionPreviewDismissed)
+            }
+        }
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
                 pendingRunApprovalContinuation = continuation
@@ -1190,9 +1398,16 @@ final class ScreenActionCoordinator: ObservableObject {
             computerUseRunLastStepEndedAt = Date()
         }
 
-        if resolvedAction.appKitTargetPoint != nil {
-            previewTarget(of: resolvedAction)
-            try? await Task.sleep(nanoseconds: Self.previewBeforeFiringNanoseconds)
+        await previewTargetBeforeFiring(of: resolvedAction)
+        // The last check before any event is posted.
+        if let unavailability = currentScreenUnavailability() {
+            recordAuditEntryForUnavailableScreen(
+                action: resolvedAction.action,
+                resolvedAction: resolvedAction,
+                approvalProvenance: approvalProvenance,
+                unavailability: unavailability
+            )
+            return (.handedToUser(reason: unavailability.reason), nil)
         }
         if isStopRequested || Task.isCancelled || turnToken != currentTurnToken {
             recordAuditEntry(for: resolvedAction, approvalProvenance: approvalProvenance, outcome: .stoppedByUser)
@@ -1200,6 +1415,16 @@ final class ScreenActionCoordinator: ObservableObject {
         }
 
         let didPerformAction = await perform(resolvedAction)
+        // Stopped partway because the Mac slept or locked.
+        if isStopRequested, let screenUnavailability {
+            recordAuditEntryForUnavailableScreen(
+                action: resolvedAction.action,
+                resolvedAction: resolvedAction,
+                approvalProvenance: approvalProvenance,
+                unavailability: screenUnavailability
+            )
+            return (.handedToUser(reason: screenUnavailability.reason), nil)
+        }
         if isStopRequested {
             recordAuditEntry(for: resolvedAction, approvalProvenance: approvalProvenance, outcome: .stoppedByUser)
             return (.stoppedByUser, nil)
@@ -1210,7 +1435,9 @@ final class ScreenActionCoordinator: ObservableObject {
             outcome: didPerformAction ? .performed : .notPerformed
         )
         guard didPerformAction else {
-            return (.notPerformed(reason: "\(resolvedAction.humanReadableDescription) didn't go through."), nil)
+            // Typed text only as its length: the reason is kept in the run's
+            // record and trace, not only told to the model.
+            return (.notPerformed(reason: "\(ComputerUseAuditEntry.summaryWithoutTypedText(of: resolvedAction)) didn't go through."), nil)
         }
         return (.performed, Self.stepReceipt(for: resolvedAction))
     }
@@ -1375,6 +1602,16 @@ final class ScreenActionCoordinator: ObservableObject {
 
     // MARK: - Preview & summaries
 
+    /// The pointer lands on the target and rests a moment before a step
+    /// fires, so the user sees where it will land. Skipped when the user has
+    /// marks switched off while acting; approval cards and the user's own
+    /// steps preview through `previewTarget` directly and are not affected.
+    func previewTargetBeforeFiring(of resolvedAction: ResolvedScreenAction) async {
+        guard resolvedAction.appKitTargetPoint != nil, showsMarksWhileActing() else { return }
+        previewTarget(of: resolvedAction)
+        try? await Task.sleep(nanoseconds: Self.previewBeforeFiringNanoseconds)
+    }
+
     private func previewTarget(of resolvedAction: ResolvedScreenAction) {
         guard let appKitTargetPoint = resolvedAction.appKitTargetPoint,
               let displayFrame = resolvedAction.displayFrame else { return }
@@ -1430,5 +1667,30 @@ final class ScreenActionCoordinator: ObservableObject {
             approvalProvenance: approvalProvenance,
             outcome: outcome
         ))
+    }
+
+    /// A step refused because the Mac slept, the screen locked or the user
+    /// switched away: logged as the user's step with that reason. Before
+    /// the step was resolved, only the action itself is known.
+    private func recordAuditEntryForUnavailableScreen(
+        action: CompanionScreenAction,
+        resolvedAction: ResolvedScreenAction?,
+        approvalProvenance: ScreenActionApprovalProvenance?,
+        unavailability: ComputerUseScreenUnavailability
+    ) {
+        let refusedAction = ResolvedScreenAction(
+            action: resolvedAction?.action ?? action,
+            coreGraphicsTargetPoint: resolvedAction?.coreGraphicsTargetPoint,
+            appKitTargetPoint: resolvedAction?.appKitTargetPoint,
+            displayFrame: resolvedAction?.displayFrame,
+            targetElementFacts: resolvedAction?.targetElementFacts,
+            frontmostApplicationBundleIdentifier: resolvedAction?.frontmostApplicationBundleIdentifier,
+            consentDecision: .usersStep(reason: unavailability.reason),
+            consequentialEffect: resolvedAction?.consequentialEffect,
+            coreGraphicsDragEndPoint: resolvedAction?.coreGraphicsDragEndPoint,
+            dragDropTargetElementFacts: resolvedAction?.dragDropTargetElementFacts,
+            openedApplicationBundleIdentifier: resolvedAction?.openedApplicationBundleIdentifier
+        )
+        recordAuditEntry(for: refusedAction, approvalProvenance: approvalProvenance, outcome: .handedToUser)
     }
 }

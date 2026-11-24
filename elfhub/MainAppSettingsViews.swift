@@ -228,6 +228,12 @@ private struct ToolsAndCapabilitiesSettingsContent: View {
             ScreenAgentModelSettingsRow(providerConfigurationStore: companionManager.providerConfigurationStore)
             SettingsRowDivider()
             SpokenStopSettingsRow()
+            SettingsRowDivider()
+            SpeakUpdatesWhileActingSettingsRow()
+            SettingsRowDivider()
+            ShowMarksWhileActingSettingsRow()
+            SettingsRowDivider()
+            RunTraceRecordingSettingsRow()
 
             // Only shown while a step waits for a yes.
             ScreenActionConsentCard(
@@ -307,6 +313,10 @@ private struct PrivacySettingsContent: View {
 
         SettingsSection(title: "Action log") {
             ComputerUseAuditLogSettingsSection(computerUseAuditLog: ComputerUseAuditLog.shared)
+        }
+
+        SettingsSection(title: "Run traces") {
+            RunTraceStorageSettingsSection(runTraceStore: ComputerUseRunTraceStore.shared)
         }
     }
 }
@@ -524,6 +534,70 @@ struct ComputerUseAuditLogSettingsSection: View {
     }
 }
 
+/// Settings › Privacy & permissions: the screen agent runs kept for replay
+/// (recorded only while "Record screen agent runs" is on).
+struct RunTraceStorageSettingsSection: View {
+    let runTraceStore: ComputerUseRunTraceStore
+    @State private var traceStorageSizeInBytes: Int64 = 0
+    @State private var isConfirmingDeleteAllTraces = false
+    @State private var isShowingReplays = false
+
+    /// Adding up every screenshot's size reads the disk: off the main actor.
+    private func refreshTraceStorageSize() {
+        let runTraceStore = runTraceStore
+        Task { @MainActor in
+            traceStorageSizeInBytes = await Task.detached(priority: .utility) { runTraceStore.totalSizeInBytes() }.value
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Button("Replays…") { isShowingReplays = true }
+                .dsSecondaryButtonStyle(size: .small)
+                .disabled(traceStorageSizeInBytes == 0)
+                .pointerCursor(isEnabled: traceStorageSizeInBytes > 0)
+            Button("Show in Finder") { runTraceStore.revealInFinder() }
+                .pointerCursor()
+            Text(traceStorageSizeInBytes > 0
+                 ? "Traces use \(ByteCountFormatter.string(fromByteCount: traceStorageSizeInBytes, countStyle: .file))"
+                 : "No runs recorded")
+                .font(DS.Typography.interface(size: 12))
+                .foregroundColor(DS.Colors.textSecondary)
+            Spacer()
+            Button("Delete all traces…") { isConfirmingDeleteAllTraces = true }
+                .dsDestructiveSecondaryButtonStyle()
+                .pointerCursor()
+                .disabled(traceStorageSizeInBytes == 0)
+        }
+        .padding(.vertical, 10)
+        .onAppear { refreshTraceStorageSize() }
+        // A trace finishing while Settings is open (or traces deleted)
+        // updates the size, so "Delete all traces…" enables at once.
+        .onReceive(NotificationCenter.default.publisher(for: ComputerUseRunTraceStore.tracesDidChangeNotification).receive(on: RunLoop.main)) { _ in
+            refreshTraceStorageSize()
+        }
+        .sheet(isPresented: $isShowingReplays) {
+            ComputerUseRunTraceListSheet(runTraceStore: runTraceStore)
+        }
+        .confirmationDialog(
+            "Delete all run traces?",
+            isPresented: $isConfirmingDeleteAllTraces,
+            titleVisibility: .visible
+        ) {
+            Button("Delete all traces", role: .destructive) {
+                let runTraceStore = runTraceStore
+                // Deleting many screenshots can take a moment: off the main actor.
+                Task { @MainActor in
+                    await Task.detached(priority: .userInitiated) { runTraceStore.deleteAllTraces() }.value
+                    refreshTraceStorageSize()
+                }
+            }
+        } message: {
+            Text("This removes every recorded run and its screenshots from this Mac. Your chats and action log stay. It can't be undone.")
+        }
+    }
+}
+
 // MARK: - Web search
 
 /// How elfs search the web (Settings › Tools & capabilities): DuckDuckGo with no key by
@@ -690,6 +764,48 @@ struct SpokenStopSettingsRow: View {
             }
         }
         .onAppear { unavailableReason = SpokenStopListener.unavailableReason }
+    }
+}
+
+/// Settings › Tools & capabilities: whether the Elf speaks updates while it works on the screen (on by default).
+struct SpeakUpdatesWhileActingSettingsRow: View {
+    @AppStorage(ComputerUseFeedbackSettings.speaksUpdatesWhileActingKey) private var speaksUpdatesWhileActing = true
+
+    var body: some View {
+        SettingsToggleRow(
+            iconName: "speaker.wave.2",
+            title: "Speak updates while acting",
+            detail: "Off: the Elf works quietly and only says how it went at the end. Approval requests still appear on screen, with a chime when sound cues are on.",
+            isOn: $speaksUpdatesWhileActing
+        )
+    }
+}
+
+/// Settings › Tools & capabilities: whether the pointer and marks are drawn while the Elf works on the screen (on by default).
+struct ShowMarksWhileActingSettingsRow: View {
+    @AppStorage(ComputerUseFeedbackSettings.showsMarksWhileActingKey) private var showsMarksWhileActing = true
+
+    var body: some View {
+        SettingsToggleRow(
+            iconName: "cursorarrow.rays",
+            title: "Show pointer and marks while acting",
+            detail: "Off: no pointer before each step and no drawing on the result. The status pill and approval cards still show.",
+            isOn: $showsMarksWhileActing
+        )
+    }
+}
+
+/// Settings › Tools & capabilities: keeping screen agent runs for replay (off by default).
+struct RunTraceRecordingSettingsRow: View {
+    @AppStorage(ComputerUseRunTraceSettings.recordsRunTracesKey) private var recordsRunTraces = false
+
+    var body: some View {
+        SettingsToggleRow(
+            iconName: "film.stack",
+            title: "Record screen agent runs",
+            detail: "Saves every step with a screenshot before and after it, on this Mac only, so you can replay the run.",
+            isOn: $recordsRunTraces
+        )
     }
 }
 

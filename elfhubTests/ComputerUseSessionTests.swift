@@ -81,7 +81,14 @@ final class FakeComputerUseScreen: ComputerUseScreen {
     /// passed, as the real one does (to tell its time apart from the step's own).
     var approvalWaitTakesRealTime = false
 
+    /// When set, each step is asked here first (a real coordinator, say);
+    /// a nil answer falls back to the scripted outcomes.
+    var performThrough: ((CompanionScreenAction, CompanionScreenCapture, String) async -> ComputerUseStepPerformance?)?
+
     func perform(_ action: CompanionScreenAction, on capture: CompanionScreenCapture, stepDescription: String) async -> ComputerUseStepPerformance {
+        if let performThrough, let performance = await performThrough(action, capture, stepDescription) {
+            return performance
+        }
         let outcome = scriptedOutcomes.isEmpty ? .performed : scriptedOutcomes.removeFirst()
         var approvalWaitSeconds = scriptedApprovalWaitSeconds.isEmpty ? nil : scriptedApprovalWaitSeconds.removeFirst()
         if approvalWaitTakesRealTime, let scriptedApprovalWait = approvalWaitSeconds {
@@ -477,7 +484,7 @@ struct ComputerUseSessionTests {
             maximumRounds: 2,
             computerUseExecutor: session,
             onReplyTextDelta: { _ in },
-            onModelRoundEnded: {}
+            onModelRoundEnded: { _ in }
         )
         // The model would never see what the second click did.
         #expect(screen.performedActions.count == 1)
@@ -515,7 +522,6 @@ struct ComputerUseSessionTests {
         requestBudget.recordActiveTime(seconds: 60)
         let firstUserText = ScreenAgentPrompt.firstUserText(
             subtask: ScreenAgentSubtask(task: "export the sheet"),
-            userWords: nil,
             interfaceDescription: nil,
             limits: ComputerUseRunLimits(maximumSteps: 100),
             requestBudget: requestBudget
@@ -530,7 +536,6 @@ struct ComputerUseSessionTests {
         nearlyUsedUpBudget.recordActiveTime(seconds: nearlyUsedUpBudget.activeSecondsAllowed - 20)
         let nearlyUsedUpText = ScreenAgentPrompt.firstUserText(
             subtask: ScreenAgentSubtask(task: "export the sheet"),
-            userWords: nil,
             interfaceDescription: nil,
             limits: .forSubtask(maximumSteps: 2),
             requestBudget: nearlyUsedUpBudget
@@ -561,7 +566,7 @@ struct ComputerUseSessionTests {
             maximumRounds: 3 + ComputerUseRunLimits.standard.maximumSteps,
             computerUseExecutor: session,
             onReplyTextDelta: { _ in },
-            onModelRoundEnded: {}
+            onModelRoundEnded: { _ in }
         )
         #expect(loopResult.replyText == "opening it. done, it's open.")
         #expect(screen.performedActions.count == 2)
@@ -602,7 +607,7 @@ struct ComputerUseSessionTests {
             maximumRounds: 3 + ComputerUseRunLimits.standard.maximumSteps,
             computerUseExecutor: session,
             onReplyTextDelta: { _ in },
-            onModelRoundEnded: {}
+            onModelRoundEnded: { _ in }
         )
         // Both steps were done before the first reply had even finished...
         #expect(stepsDoneWhenEachReplyEnded.first == 2)
@@ -637,7 +642,7 @@ struct ComputerUseSessionTests {
                 maximumRounds: 3 + ComputerUseRunLimits.standard.maximumSteps,
                 computerUseExecutor: session,
                 onReplyTextDelta: { _ in },
-                onModelRoundEnded: {}
+                onModelRoundEnded: { _ in }
             )
         }
         // Stop while the first step (the wait) is still going, after the reply ended.
@@ -666,7 +671,7 @@ struct ComputerUseSessionTests {
             maximumRounds: 3 + ComputerUseRunLimits.standard.maximumSteps,
             computerUseExecutor: session,
             onReplyTextDelta: { textDelta in spokenText += textDelta },
-            onModelRoundEnded: {}
+            onModelRoundEnded: { _ in }
         )
         #expect(languageModelProvider.receivedRequests.count == 1)
         #expect(loopResult.replyText.hasSuffix("that's a password field, so please fill it in yourself."))
@@ -691,7 +696,7 @@ struct ComputerUseSessionTests {
             maximumRounds: 3 + ComputerUseRunLimits.standard.maximumSteps,
             computerUseExecutor: session,
             onReplyTextDelta: { _ in },
-            onModelRoundEnded: {}
+            onModelRoundEnded: { _ in }
         )
         #expect(languageModelProvider.receivedRequests.count == ComputerUseRunLimits.standard.maximumSteps + 1)
         // The last step's own result tells it to stop (nothing is added to

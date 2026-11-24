@@ -6,10 +6,12 @@
 //  sub-task the Elf handed to the screen agent, which model ran it, what
 //  it reported, each step's receipt, how it ended, and what it used of the
 //  request's steps, active time and waits. Collapsed to one line by
-//  default. Everything read from the screen (updates, findings, receipts,
+//  default. A sub-task whose run trace is still kept offers "Replay"
+//  (ComputerUseRunReplayView). Everything read from the screen (updates, findings, receipts,
 //  reasons) is shown as plain text — never as markdown or links.
 //
 
+import Combine
 import SwiftUI
 
 /// The words the card uses, apart from the view so they're tested.
@@ -106,13 +108,46 @@ struct ScreenAgentRunCard: View {
     /// sub-task is really running, not cut off.
     let isLive: Bool
 
+    /// Where the sub-tasks' run traces are kept, for "Replay".
+    let runTraceStore: ComputerUseRunTraceStore
+
     @State private var isExpanded: Bool
     @State private var isHeaderHovered = false
+    /// Sub-tasks whose trace is still on this Mac (`hasTrace` alone can
+    /// outlive a trace that "Delete all" or the 1 GB cap removed).
+    @State private var subtaskIdentifiersWithReplay: Set<UUID> = []
+    @State private var replayedTrace: ComputerUseRunTrace?
 
-    init(run: SavedScreenAgentRun, isLive: Bool, startsExpanded: Bool = false) {
+    init(run: SavedScreenAgentRun, isLive: Bool, startsExpanded: Bool = false, runTraceStore: ComputerUseRunTraceStore = .shared) {
         self.run = run
         self.isLive = isLive
+        self.runTraceStore = runTraceStore
         self._isExpanded = State(initialValue: startsExpanded)
+    }
+
+    /// Checking the trace folders reads the disk: off the main actor.
+    private func refreshSubtasksWithReplay() async {
+        let run = run
+        let runTraceStore = runTraceStore
+        subtaskIdentifiersWithReplay = await Task.detached(priority: .utility) {
+            ComputerUseRunReplayAvailability.subtaskIdentifiersWithReplay(in: run, runTraceStore: runTraceStore)
+        }.value
+    }
+
+    /// Loads the trace off the main actor and opens the replay; a trace
+    /// deleted since just hides the button.
+    private func openReplay(ofSubtaskWithIdentifier subtaskIdentifier: UUID) {
+        let runTraceStore = runTraceStore
+        Task { @MainActor in
+            let loadedTrace = await Task.detached(priority: .userInitiated) {
+                runTraceStore.loadTrace(withIdentifier: subtaskIdentifier)
+            }.value
+            if let loadedTrace {
+                replayedTrace = loadedTrace
+            } else {
+                await refreshSubtasksWithReplay()
+            }
+        }
     }
 
     var body: some View {
@@ -155,7 +190,13 @@ struct ScreenAgentRunCard: View {
                                 .fill(DS.Colors.borderSubtle)
                                 .frame(height: 1)
                         }
-                        ScreenAgentSubtaskSection(subtaskNumber: subtaskIndex + 1, subtask: subtask, isLive: isLive)
+                        ScreenAgentSubtaskSection(
+                            subtaskNumber: subtaskIndex + 1,
+                            subtask: subtask,
+                            isLive: isLive,
+                            showsReplayButton: subtaskIdentifiersWithReplay.contains(subtask.id),
+                            onReplay: { openReplay(ofSubtaskWithIdentifier: subtask.id) }
+                        )
                     }
                 }
                 .padding(12)
@@ -171,6 +212,17 @@ struct ScreenAgentRunCard: View {
                 .transition(.opacity)
             }
         }
+        // Re-checked when a sub-task ends with a trace, and when traces are
+        // written or deleted anywhere.
+        .task(id: run.subtasks.filter(\.hasTrace).map(\.id)) {
+            await refreshSubtasksWithReplay()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: ComputerUseRunTraceStore.tracesDidChangeNotification).receive(on: RunLoop.main)) { _ in
+            Task { await refreshSubtasksWithReplay() }
+        }
+        .sheet(item: $replayedTrace) { replayedTrace in
+            ComputerUseRunReplayView(trace: replayedTrace, runTraceStore: runTraceStore)
+        }
     }
 }
 
@@ -180,6 +232,9 @@ private struct ScreenAgentSubtaskSection: View {
     let subtaskNumber: Int
     let subtask: SavedScreenAgentSubtask
     let isLive: Bool
+    /// Its run trace was kept and is still on this Mac.
+    let showsReplayButton: Bool
+    let onReplay: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -233,6 +288,15 @@ private struct ScreenAgentSubtaskSection: View {
                     }
                 }
                 .padding(.leading, 2)
+            }
+
+            if showsReplayButton {
+                Button(action: onReplay) {
+                    Label("Replay", systemImage: "play.rectangle")
+                }
+                .dsSecondaryButtonStyle(size: .small)
+                .help("Step through what the screen agent did, with the screen before and after each step")
+                .pointerCursor()
             }
 
             labeledLine(

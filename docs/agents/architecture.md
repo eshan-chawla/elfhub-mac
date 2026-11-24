@@ -124,14 +124,23 @@
   `hand_to_screen_agent` (see Point · Annotate · Act); others use text tags (`TagGuidanceDecoder`) and only point and annotate. Models with
   tool calling also get the elf's own tools (`ElfFileTools`); `ElfAgentLoop` runs them and feeds results back over up to three rounds;
   guidance calls are answered "shown" and a tools-only reply is asked once more, replaying the assistant turn verbatim (Claude thinking
-  blocks preserved via `anthropicRawBlock`). Each round's held-back speech is flushed (`StreamingReplyPresenter.markEndOfModelRound`);
+  blocks preserved via `anthropicRawBlock`). Each round's held-back speech is flushed (`StreamingReplyPresenter.markEndOfModelRound`,
+  told the round's called tool names by `onModelRoundEnded(calledToolNames)`);
   history stays one exchange per turn with a footnote of the files changed.
 - **Turn Pipeline**: `CompanionTurnPipeline` runs capture → model (with the hand-over to the screen agent in action mode) → decode →
   normalize → placement → history for both voice and chat; `CompanionPromptBuilder` builds the prompt per coordinate convention, guidance
   encoding and whether the Elf hands screen work over (`screenAgentHandoverInstructions`). The Elf's own decoded actions are dropped — the
-  pipeline never calls `ScreenActionCoordinator.handleParsedActions`. Screenshots are prefetched at push-to-talk key-down and retaken if the
-  cursor moved to another display before the turn is sent (`shouldReusePrefetchedScreenCaptures`). Reopening a saved chat replaces the
-  pipeline history with that chat's recent exchanges (`replaceConversationHistory`).
+  pipeline never calls `ScreenActionCoordinator.handleParsedActions`. The turn's screenshot is taken when the request ends — at
+  push-to-talk key-up (`CompanionManager.takesHeldScreenshot`), or at Send for typed chat — and retaken if the cursor moved to another
+  display before the turn is sent (`PendingHeldScreenCapture.isStillOnTheUsersScreen`, from the display id taken at key-up). It's held
+  in memory and sent only as Point · Annotate · Act describes (the screen on request). A voice turn doesn't wait for the key-up capture
+  (`PendingHeldScreenCapture`, still being taken perhaps): it's awaited up front only when needed now — the user drew, or the model can't
+  ask (`pendingHeldCaptureUse`) — and otherwise handed to `ScreenLookForTurn`, whose first look awaits it (a fresh capture when it failed
+  or was sized for another model). A key-up screenshot no turn takes (nothing said, an answer to a consent card, Esc) is dropped
+  (`HeldVoiceScreenCapture`, dropped when dictation goes idle). When it can't be taken, a turn whose Elf looks on request runs with none
+  held (`turnMayGoWithoutAHeldCapture`, `heldScreenCaptures`; a look then tries a fresh capture); a turn whose first message must carry an
+  image (the user drew, or a model without tool calling) fails as before. Reopening a saved chat replaces the pipeline history with that
+  chat's recent exchanges (`replaceConversationHistory`).
 - **Speech-to-Text**: runtime-switchable `TranscriptionProviderChoice` — on-device Apple (`SpeechAnalyzerTranscriptionProvider` on macOS
   26+, `AppleSpeechTranscriptionProvider` before; the default), AssemblyAI with your key, ElevenLabs Scribe with your ElevenLabs key
   (`ElevenLabsScribeTranscriptionProvider`: the realtime websocket, `scribe_v2_realtime`, 16 kHz PCM in base64 chunks, manual commit when
@@ -159,7 +168,16 @@
   unit-test host's `ServiceAccountStore.shared` keeps keys in memory.
 - **Text-to-Speech**: streaming and sentence-by-sentence — `StreamingReplyPresenter` feeds `SpokenSentenceSegmenter` (strips guidance tags,
   holds back half-written ones) into `StreamingSpeechPlayer`, which prepares the next sentence while the current one plays and falls back to
-  the on-device voice on failure. Voices: Apple on-device (`AVSpeechSynthesizer`, voice picked in the `SystemVoiceChooserSheet` and stored
+  the on-device voice on failure. With "Speak updates while acting" off and `hand_to_screen_agent` offered this turn
+  (`CompanionTurnPipeline.holdsSpeechForScreenWork`, reported through `runTurn`'s `onSpeechHeldForScreenWorkDecided` before the first
+  round and kept for the ChatGPT-plan fallback's presenter), the presenter's `holdsSpeechForScreenWork` holds each round's sentences:
+  at round end a round that called the hand-over is left unsaid (its notepad lines show at once); after a hand-over any other round
+  stays held at its own end, whatever tools it called (the loop may stop after pointing, saving a file or the last allowed round), and
+  is left unsaid only when a later round ends; before any hand-over the round is said then. `finish` says the round still held (the
+  closing summary), `abandon` drops it. The system prompt's "before handing over, say in one short sentence…" line becomes "hand over without
+  announcing it; the user has spoken updates switched off." (only the system prompt differs). The chat still gets every word; the cost
+  is that the first words wait for the end of the model round. Voice off: unchanged.
+  Voices: Apple on-device (`AVSpeechSynthesizer`, voice picked in the `SystemVoiceChooserSheet` and stored
   in `SystemVoiceSettings`; the default — with no voice picked it speaks with the most natural installed voice for the user's language,
   `SystemVoiceCatalog.mostNaturalVoice`: Premium before Enhanced, their region first, never novelty, else the system default; shown as
   "Automatic (name)"), ElevenLabs with your key (voices chosen from `ElevenLabsVoicePicker`, never a bare ID field: Automatic, the
@@ -228,7 +246,7 @@
   shown under the reply in chat (`SavedElfFileChange`, Undo) and in the elf's Changes card. Side Elfs answer when called by name
   (`ElfAddressRouter` in `CompanionManager.addressedElf`): `CompanionTurnPipeline.runTurn(…, speakingElf:)` uses that elf's folder, prompt
   (`.sideElfForeground`), tools, four model rounds, its own model (`configurationForNextTurn(preferredConfigurationIdentifier:)`, with a new
-  screenshot when the key-down one is too big for it) and voice (`CompanionManager.speechProvider(for:)`), and the last six exchanges with
+  screenshot when the key-up one is too big for it) and voice (`CompanionManager.speechProvider(for:)`), and the last six exchanges with
   other Elfs' replies marked "[Name]" (`historyTurns(forSpeakingElfName:…)`). Chat shows who answered
   (`StoredChatMessage.speakingElfIdentifier`, emoji + name above the reply), the composer's elf picker (`ChatComposerElfSelection`)
   overrides the name and resets after sending, and the speech recognizer listens for every elf's names
@@ -318,11 +336,14 @@
   type —, is decoded with `try?` so a damaged or newer one never makes a chat unreadable, is never sent to a model (memory, titles and the
   history budget read only the text) and is left out of `.elf` exports. In chat the `ScreenAgentRunCard` replaces the flat step list when a
   reply has a record (the stop note stays); older replies keep `ReplyScreenStepsAndStopView`. Optional, off by default: "Save screenshots
-  with chats" keeps the screenshot each turn sent to the model (`TurnResult.originalScreenshotJPEGData`, before the user's ink) under
+  with chats" keeps the held screenshot (or the inked one) when the Elf saw it (`TurnResult.originalScreenshotJPEGData`, before the
+  user's ink; `CompanionTurnPipeline.savedTurnScreenshots`) — nothing when it never looked, or its first look came after the screen agent
+  changed the screen — under
   `Conversations/Screenshots/<conversation id>/<message id>.jpg`. One image is stored per question: the pointer and marks a reply drew are
   saved as vector data on the reply (`SavedScreenGuidance`, display-local AppKit points from `TurnResult.shownScreenGuidance`) and redrawn
-  over that image with the overlay's own views in static mode (`animatesAppearance: false`). The one exception: when the screen agent
-  changed the screen and the Elf pointed on the screenshot it got afterwards, that image (`TurnResult.guidanceScreenshotJPEGData`) is saved
+  over that image with the overlay's own views in static mode (`animatesAppearance: false`). The one exception: when the Elf pointed on a
+  later screenshot than the question's (a later look, or the one it got after the screen agent changed the screen), that image
+  (`TurnResult.guidanceScreenshotJPEGData`) is saved
   as the reply's own (`StoredChatMessage.screenshotFileName` on the reply, `recordReplyScreenshot`) and its marks are drawn over it, without
   the user's drawing (`ChatConversation.markedScreenshot(forReplyWithIdentifier:)`); deleting chats or screenshots and `.elf` exports treat
   it like the question's. The user's own drawing is stored the same way (`SavedUserInk` on the question). In chat, the question gets a
@@ -363,32 +384,59 @@
 - **Point · Annotate · Act**: An Elf embeds `[POINT:...]` and annotation (`[HIGHLIGHT|CIRCLE|ARROW|UNDERLINE|NOTE:...]`) tags, or calls
   `point_at` / `annotate`. `TagGuidanceDecoder` turns them into `ScreenGuidanceCommand`s; `ScreenGuidanceCoordinateNormalizer` converts the
   model's coordinate convention (pixels / 0–999 / 0–1000) to screenshot pixels; `ScreenGuidancePlacement` maps them to screen points and
-  refines them with Accessibility (`AccessibilityElementLocator`). **Elfs see the screen but never act**: action tags (`[CLICK|…]`) an Elf
-  writes anyway are dropped. With action mode on, an Elf whose model calls tools gets `hand_to_screen_agent` (`HandToScreenAgentTool`,
+  refines them with Accessibility (`AccessibilityElementLocator`). **The screen on request**: the turn holds the screenshot taken when
+  the request ended (`ScreenLookForTurn.heldCaptures`, in memory, dropped with the turn unless shown). An Elf whose model sees images and
+  calls tools, answering in the foreground (`CompanionTurnPipeline.offersLookAtScreen`; background workers never), gets no screenshot
+  with the message: it calls `look_at_screen` (`LookAtScreenTool`, no arguments, `ScreenLookTool.swift`) — the first look returns the held
+  capture if nothing was shown yet, every later one a fresh capture of that display at the Elf's size with the privacy checks
+  (`captureFreshScreen`); the outcome is an image result (`.computerToolResult` without a toolset name, the text saying what the image is
+  and its size), marks the turn `influencedBy .screen`, and `invalidatesEarlierGuidance`; a failed capture says "couldn't capture the
+  screen: …" with no image. A look in the last allowed round isn't taken (`ElfAgentLoop.lookSkippedOnFinalRoundReason`), and the Elf gets
+  one extra model round when it may look. When the user drew, the inked screenshot always goes with the first message and counts as
+  shown; models without tool calling that see images still get the screenshot with every message
+  (`screenCapturesAttachedToFirstMessage`); text-only models get none. `ScreenLookForTurn.latestCaptureShownToElf` is the one "newest
+  screen the Elf saw" for the turn (looks, the attached screenshot, and a hand-over's fresh screenshot): pointing and marks, tools and
+  tags alike, land on it (`CompanionTurnPipeline.guidanceCaptures`) and nowhere when there's none. Pointing made before the Elf saw any
+  screenshot (`ElfAgentLoop.run(…, reasonGuidanceIsNotShown:)` returns `guidanceNotShownBeforeLookingText`) is answered "not shown: look
+  at the screen first (look_at_screen)", isn't drawn, and gets the Elf another round (with marks off after a hand-over the reason is the
+  marks-off one instead, with no extra round; see Quiet screen work). The prompt says so (`ElfPromptContext.looksAtScreenOnRequest`,
+  `CompanionPromptBuilder.lookFirstInstruction`, `systemPromptCoordinateDescriptionForScreenshotsOnRequest`,
+  `screenAgentHandoverInstructionsForScreenOnRequest`), and its how line (`toolGuidanceHowLineForScreenOnRequest`) has the Elf call
+  look_at_screen first when the question needs the screen and answer after, instead of replying in full before any tool; the tag-model
+  prompt is unchanged. **Elfs look at the screen but never act**:
+  action tags (`[CLICK|…]`) an Elf writes anyway are dropped. With action mode on, an Elf whose model calls tools gets
+  `hand_to_screen_agent` (`HandToScreenAgentTool`,
   offered when `CompanionTurnPipeline.handsScreenWorkToScreenAgent`: action mode on, the Elf's model calls tools, and there's a screen agent
   model that sees images and calls tools — the user's pick or the Elf's own, `ScreenAgentSettings`, resolved once per turn) and
   `screenAgentHandoverInstructions` in its prompt: it hands one sub-task at a time to the **screen agent** (`ScreenAgentRunner`: a fresh
-  conversation per sub-task with its own app-owned prompt and model, a fresh screenshot at that model's size) and gets a short report back.
+  conversation per sub-task with its own app-owned prompt and model — its screen-text safety rule speaks of its sub-task, not the user
+  (`ScreenAgentPrompt.screenContentSafetyRule`) —, a fresh screenshot at that model's size, of the held capture's display or else the
+  one under the cursor) and gets a short report back.
   After a sub-task that tried to act or waited (whatever it waited for happened meanwhile), an Elf whose model sees images also gets a fresh
   screenshot of that display at its own size, with the privacy checks (`ScreenWorkForTurn.captureScreenForElf`, kept as
-  `captureShownToElf`), sent as an image tool result (`ElfToolOutcome.image` → `.computerToolResult` without a toolset name, the text saying
+  `captureShownToElf` and as `ScreenLookForTurn.latestCaptureShownToElf`), sent as an image tool result (`ElfToolOutcome.image` →
+  `.computerToolResult` without a toolset name, the text saying
   what the image is, since Claude drops the label); the hand-over marks its outcome `invalidatesEarlierGuidance`, so `ElfAgentLoop` drops
   every pointer and mark collected so far, answers that round's guidance calls "not shown: the screen changed; point again on the new
   screenshot" (earlier rounds stay as sent), and sets `guidanceWasInvalidated`; the pipeline then places what's left on that newest
-  screenshot (`CompanionTurnPipeline.guidanceCaptures` — nothing when it couldn't be taken) and draws no `[POINT]`/annotation tags
-  (`decodeGuidance(…, keepsTagCommands: false)`, still kept out of speech). Its prompt says to point only on a screenshot that came with the
-  report. Background workers and text-only Elfs get the report alone, and they and an Elf whose capture failed are told no screenshot came,
-  so don't point (`ScreenWorkForTurn.noFreshScreenshotNote`); a turn stopped by then takes none (cancellation is checked before and after
-  the capture). A pointer the Elf placed stays when the run ends; only an action preview's pointer goes 0.8 s after acting
-  (`ScreenGuidanceOverlayModel`). One request shares one `ScreenWorkForTurn` (one `ComputerUseRequestBudget` of steps from "Steps per task",
-  active time and waits, at most 25 steps a sub-task, a deadline, capped hand-overs, the steps done, closed for the turn once the user stops
-  it or a step is theirs) and one `ComputerUseRunApproval` (so Ask first asks once per app for the request, not per sub-task); the Elf gets
+  screenshot (`CompanionTurnPipeline.guidanceCaptures` — nothing when it couldn't be taken). Its prompt says to point only on a screenshot
+  that came with the report (or, for an Elf that looks on request, to look again). Background workers and text-only Elfs get the report
+  alone, and they and an Elf whose capture failed are told no screenshot came, so don't point
+  (`ScreenWorkForTurn.noFreshScreenshotNote`) — or, for an Elf that can look, to call look_at_screen before pointing
+  (`noFreshScreenshotLookFirstNote`); a turn stopped by then takes none (cancellation is checked before and after the capture), nor a
+  sub-task the Mac sleeping or locking ended (`ScreenAgentRunResult.screenUnavailabilityThatEndedTheRun`). A pointer the Elf placed
+  stays when the run ends; only an action preview's pointer goes 0.8 s after acting (`ScreenGuidanceOverlayModel`). One request
+  shares one `ScreenWorkForTurn` (one `ComputerUseRequestBudget` of steps from "Steps per task", active time and waits, at most 25
+  steps a sub-task, a deadline, capped hand-overs, the steps done, closed for the turn once the user stops it or a step is theirs) and
+  one `ComputerUseRunApproval` (so Ask first asks once per app for the request, not per sub-task); the Elf gets
   one extra model round per hand-over it may make; the steps and the "Screen agent" card (`ScreenAgentRunCard`: every sub-task, its model,
   report, step receipts, ending and use of the budget) show live under the reply (`onScreenAgentProgress`). Actions go through
   `ScreenActionCoordinator` → `ConsentPolicy` → `ScreenActionSynthesizer`, judged only against the user's own words, never the Elf's
-  sub-task. The screen agent acts **step by step** (computer use): each step runs right away and the model gets the result with a fresh
-  screenshot before the next (`ComputerUseSession`, run from `ElfAgentLoop`; each screenshot comes with the window's controls and where to
-  click them, `AccessibilitySnapshot`; Claude 5 models on the Claude API use Claude's `computer_toolset_20260801`, others the extended
+  sub-task. The screen agent never sees the user's words (only the Elf's task, context and done-when, its budget and the controls): the
+  Elf's hand-over instructions tell it to put the exact names, values and limits into the hand-over. The screen agent acts **step by
+  step** (computer use): each step runs right away and the model gets the result with a fresh screenshot before the next
+  (`ComputerUseSession`, run from `ElfAgentLoop`; each screenshot comes with the window's controls and where to click them,
+  `AccessibilitySnapshot`; Claude 5 models on the Claude API use Claude's `computer_toolset_20260801`, others the extended
   `perform_screen_action`; limits from `ComputerUseRunLimits` — Settings › Tools & capabilities "Steps per task"
   (`ComputerUseStepLimitSettingsRow`, 15 by default, or 30 / 50 / 100 / 250), 12 s of active time per step (3 minutes at 15), all pooled per
   request across its sub-tasks (`ComputerUseRequestBudget`) and enforced by each sub-task's `ComputerUseLoopGuard`; active time is the app's
@@ -420,6 +468,94 @@
   ends it before the next, a newer turn stops it before its next event, and a ChatGPT-plan fallback never replays a turn whose screen agent
   already acted (`mayRestartTurnOnFallbackModel`, `ElfTurnEffectLedger.didActOnScreen` set even when the turn throws). Esc and takeover are
   watched for the whole Elf turn while it may hand over. Models without tool calling only point and annotate.
+- **Awake during a run, safe when it sleeps anyway** (`ComputerUseWakeGuard.swift`): `beginComputerUseRun` holds one IOKit assertion
+  (`kIOPMAssertionTypePreventUserIdleDisplaySleep`, "elfhub is working on your screen" — no display or idle system sleep) for the whole run,
+  foreground or background — steps, waits, approval cards, the model's thinking — and `finishComputerUseRun` releases it (a newer begin
+  first releases one still held; the guard's deinit too). During the run it watches `NSWorkspace` `willSleep`, `screensDidSleep` and
+  `sessionDidResignActive` and the distributed `com.apple.screenIsLocked`; one firing sets `ScreenActionCoordinator.screenUnavailability`
+  (`screenBecameUnavailable(reason:)`, cleared at the next begin): a waiting approval card is dropped, a step being fired stops, a wait ends
+  at once (`waitInComputerUseRun`, cancelled like Esc ends it, throwing `ComputerUseScreenUnavailableError`). Before every step (first, so an
+  unlock password is never read as taking over) and again right before it fires, the flag and `CGSessionCopyCurrentDictionary`
+  (`CGSSessionScreenIsLocked`, `kCGSessionOnConsoleKey`) are checked; then the step is refused as the user's step ("the Mac went to sleep.",
+  "the screen locked.", "you switched to another user." — `ComputerUseStepPerformance.screenUnavailability`), logged as `handedToUser` with
+  that reason, and the sub-task ends `.usersStep` (not spoken by the run; the Elf is told, hand-overs close for the turn, a background task
+  asks how to go on). Nothing resumes on its own: the refused step is kept as `stepLeftWaitingForApproval` for "continue", and
+  `ComputerUseSession` / `ScreenAgentRunResult.screenUnavailabilityThatEndedTheRun` say why; `ScreenWorkForTurn`
+  (`screenUnavailabilityThatStoppedTheWork`) passes it to the Elf's history: "(you stopped before: … — the screen locked; carry on if they
+  ask, …)", or "(the screen work stopped while waiting: …)" when a wait ended. A real system sleep (`willSleep`, `.wentToSleep`) ends the
+  Elf's run like a stop (`endsTheElfsRunWhenTheMacSleeps`, foreground only) and the turn finishes locally with
+  `ScreenWorkForTurn.macWentToSleepReply` and no further model request; a lock, another user or only the display sleeping
+  (`screensDidSleep`, `.displayWentToSleep`, same wording) keep the Elf's round. Outside a run, `look_at_screen` (`ScreenLookForTurn`) and a
+  hand-over (`ScreenWorkForTurn.currentScreenUnavailability`, before the first capture; foreground turns and background tasks alike,
+  so a task that starts while the Mac is locked never captures the lock screen) check the session as it is now —
+  `wakeGuard.currentSessionUnavailability()`, never the run's remembered flag — and answer "couldn't look: …" / refuse with the reason;
+  `finishComputerUseRun` doesn't put the pointer back (`restorePointerIfUntouched`) while the screen is unavailable. The unit-test host
+  gets `InertComputerUseWakeGuard` (no assertion, no observers); tests inject a fake.
+- **Quiet screen work** (`ComputerUseFeedbackSettings`; two switches under Settings › Tools & capabilities › Acting on your screen,
+  both on by default, with both on nothing differs from before). "Show pointer and marks while acting" off: `ScreenActionCoordinator`
+  (`showsMarksWhileActing`, read live, wired in `wireScreenActionCoordinator`) skips the pointer preview and its 350 ms pause before each
+  fired step (`previewTargetBeforeFiring`); the approval card's preview and a user's-step preview stay, as they are part of a question —
+  and once a run's card is answered (approved, declined, timed out, cancelled) `requestApprovalInComputerUseRun` emits
+  `CompanionEvent.actionPreviewDismissed`, which hides only an action-preview pointer (never the Elf's own pointing), so it doesn't sit
+  on that target through later steps. The hand-over report's "point_at and annotate now refer to this screenshot" sentence, and the
+  look-first note, are replaced by `ScreenWorkForTurn.marksAreOffNote` (`showsMarksWhileActing` set from the turn's snapshot).
+  `CompanionTurnPipeline` reads the setting once per turn: if the turn handed over (`ScreenWorkForTurn.handoverCount > 0`) the guidance
+  commands are emptied before `placeGuidance`, `point_at` / `annotate` are answered "not shown: on-screen marks are off during screen
+  work; describe it instead" (`ElfAgentLoop`'s `reasonGuidanceIsNotShown`, the widened look-first pre-check), and the system prompt's
+  hand-over line says not to point or annotate (only the prompt differs; earlier messages are never edited). Background tasks use the
+  same coordinator and follow the same rule.
+  "Speak updates while acting" off (the row says approval requests still appear "with a chime when sound cues are on"): `ScreenActionCoordinator.speaksUpdatesWhileActing` (read live) makes `speakUnlessScreenWorkIsQuiet`
+  drop its line while a run or an approval card is in progress (`silencesSpokenUpdatesNow`: `isComputerUseRunActive || pendingConsent !=
+  nil`) — the approval prompt, the takeover, "stopped." and a declined card's denial (lines the user caused). A run's card timing
+  out still says "i didn't hear a yes, so i stopped there." (straight to `speak`: nothing else would tell them), and a line that hands
+  a step to the user (password, Secure Event Input, Accessibility) still goes straight to `speak`. In place of the card's prompt
+  `CompanionEarcon.needsConfirmation` plays once for that card (`playNeedsConfirmationChimeOncePerCard`, injectable as
+  `playNeedsConfirmationChime`); the chime at the end of a turn whose card is still pending goes through the same method, so it isn't
+  doubled. A bare "yes" to a consequential card (`askToRestateConsequentialVerb`) chimes again each time instead of asking for the verb
+  aloud (past the once-per-card rule), so the yes doesn't seem ignored. The spoken stop's "stopped." (`spokenStopListener.onStopHeard`) follows `silencesSpokenUpdatesNow`. A background
+  task's first-step card goes silent the same way; the finished-task report keeps its own setting. The Elf's side: see Text-to-Speech.
+- **Run traces** (`ComputerUseRunTrace.swift`): with "Record screen agent runs" on (Settings › Tools & capabilities › Acting on your
+  screen; `ComputerUseRunTraceSettings`, key `recordsComputerUseRunTraces`, off by default), `ScreenAgentRunner.runSubtask` makes one
+  `ComputerUseRunTraceRecorder` per sub-task and passes it to `ComputerUseSession(traceRecorder:)`; off, there is no recorder, no extra
+  capture and no file. The trace's id is the `SavedScreenAgentSubtask.id` (from `beginSubtaskRecord`) plus the run's id, with the Elf's
+  name, the model, the sub-task, start and finish, the ending and reason (Task 2's sleep or lock is `.usersStep` with why), the display's
+  size and scale and the screenshot size. Each step (actions, waits, screenshot calls, refused / declined / user's-step / failed / stopped
+  ones with their reason) keeps its round, time, kind, the receipt's record line, the target in screenshot pixels — where the click really
+  landed (`ComputerUseStepPerformance.resolvedTargetScreenshotPixel`, from the resolved action's AppKit point), else the model's point —, a
+  drag's end, seconds waited, the round's visible model text (from `ElfAgentLoop`'s `onReplyTextDelta` / `onModelRoundEnded`; what the
+  run's type steps typed, 4+ characters and whatever its case, replaced with "[typed text]" in every round's words and in the sub-task's
+  wording once the run ends, then personal numbers (`SensitiveIdentifierDetector`) with "[hidden number]", then cut to 1,000
+  characters; the typed strings are only ever in memory), typed text only as a length (a line or reason quoting it — `"…"` or `“…”`,
+  never a bare substring, so "the screen locked." stays — falls back to "type N characters …"; the coordinator's "didn't go through."
+  reason is length-only too), and
+  before / after frames: the before is the screenshot the model saw (or, for a round's later step, the one capture taken after the step
+  before it — only while recording, never while `ComputerUseScreen.currentScreenUnavailability()` reports sleep or a lock, and never
+  replacing `latestCapture`); the
+  after is the round's settled capture, that in-between capture, or a plain capture when no look follows (the report round, a run that
+  ended — never after Esc or once the Mac slept or locked). Only the masked, privacy-filtered `imageData` is stored, never
+  `comparisonImageData`. `ComputerUseRunTraceStore` keeps `~/Library/Application Support/elfhub/RunTraces/<sub-task id>/` (`trace.json`,
+  `NNN-before.jpg`, `NNN-after.jpg`; a shared frame is one file), written off the main actor and atomically (a failure is logged, never
+  failing the run); after each trace, whole traces go oldest first until under 1 GB; frames left without a `trace.json` (elfhub quit
+  mid-run) are removed when traces are listed, sized or pruned, except the trace a recorder is writing (`beginRecording` /
+  `endRecording`); the test host uses a throwaway folder named with the process id. Traces live apart from chats and Elfs (no `.elf`
+  export holds them; deleting chats leaves them); Settings › Privacy & permissions › Run traces shows the space used (read off the
+  main actor, refreshed on `tracesDidChangeNotification`), Show in Finder and Delete all traces… (off the main actor). A refused
+  call's model-given name and reason are cut to 200 characters.
+  `SavedScreenAgentSubtask.hasTrace` (default false) says a trace was kept.
+- **Replay** (`ComputerUseRunReplayView.swift`): a sheet over one trace — header (sub-task, model, date, ending and reason), the steps
+  on the left (receipt line and outcome badge; a type step reads "typed 12 characters"; a step the Mac sleeping, locking or switching
+  user ended reads "Run ended" with a moon / lock icon, and a last row says how the run ended), the frame on the right with
+  `BeforeAfterPicker` (loaded off the main actor with `SavedScreenshotImageLoader`; the last frame stays, unmarked, while the next
+  loads; a frame the cap or Delete all removed is a quiet placeholder), and the step's line, reason and the round's words as plain text.
+  A marker shows the target from the step's screenshot-pixel point — a ring and crosshair for clicks and moves, a line with an arrowhead
+  for drags and scrolls (a scroll's direction is read from its receipt's words) — in plain ink `DS.Colors.accent` on a
+  `textOnAccent` edge, never Annotation Orange or the user's Igloo Blue ink. `ComputerUseRunReplayPlayback` (pure) plays each step's
+  before, then its after, then the next step, 1.5 s a frame, skipping sides with no screenshot; stepping by hand pauses; playing from
+  the end starts over. ← / → step, space plays or pauses, Esc closes. "Replay" shows on a sub-task in `ScreenAgentRunCard` (chats and
+  task rows) only when `hasTrace` and the store still has the trace (`ComputerUseRunReplayAvailability`, checked off the main actor,
+  again on `tracesDidChangeNotification`); the trace is loaded off the main actor when pressed. Settings › Privacy & permissions › Run
+  traces › "Replays…" (`ComputerUseRunTraceListSheet`) lists every trace newest first (Elf, sub-task, steps, date, size) with Replay
+  and Delete… (asks first), so runs whose chat wasn't saved can still be replayed.
 - **Screenshot Geometry**: `ScreenshotGeometry` sizes every capture to the active model's image limits (`ModelVisionProfile`, derived from
   `ProviderConfiguration`) — never larger, since oversized images are silently resized by providers and coordinates drift.
 - **Event Bus**: `CompanionEventBus` carries turn/speech/guidance/action events from `CompanionManager` and `ScreenActionCoordinator` to

@@ -504,7 +504,7 @@ final class ElfTaskScheduler: ObservableObject {
                 textOnlyRoundNudge: Self.finishNudge,
                 computerUseExecutor: nil,
                 onReplyTextDelta: { _ in },
-                onModelRoundEnded: {}
+                onModelRoundEnded: { _ in }
             )
             runningTask = task(withIdentifier: taskIdentifier) ?? runningTask
             runningTask.progressNotes = workerSession.progressNotes

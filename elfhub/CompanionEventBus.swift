@@ -31,6 +31,9 @@ enum CompanionEvent {
     case speechFinished
     /// The pointer moved to where an action is about to land.
     case actionPreviewed(PlacedPointer)
+    /// The pointer an approval card showed is no longer needed (the card was
+    /// answered). Hides only an action preview, never the Elf's own pointing.
+    case actionPreviewDismissed
     case actionsStarted(summary: String)
     /// The screen changed hands: a side elf (by name) holds it, or nil for
     /// the main elf.
@@ -278,6 +281,13 @@ final class ScreenGuidanceOverlayModel: ObservableObject {
                 statusPillScreenFrame = Self.screenFrameContainingMouse()
             }
             statusPillPhase = .acting(summary: Self.actingSummary(summary, screenHolderElfName: screenHolderElfName))
+
+        case .actionPreviewDismissed:
+            if activePointerIsActionPreview {
+                pointerHideTask?.cancel()
+                activePointer = nil
+                activePointerIsActionPreview = false
+            }
 
         case let .screenHolderChanged(elfName):
             screenHolderElfName = elfName

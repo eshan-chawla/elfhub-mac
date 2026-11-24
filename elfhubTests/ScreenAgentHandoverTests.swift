@@ -327,9 +327,50 @@ struct ScreenAgentHandoverTests {
         _ = try await handOver(#"{"task":"send the reply","context":"send the reply to Sam"}"#, screenWork: screenWork, toolContext: toolContext)
         #expect(setupRecorder.userWordsForConsentReceived == ["tidy up my inbox"])
         #expect(setupRecorder.userWordsForConsentReceived.allSatisfy { !$0.contains("send the reply") })
+    }
+
+    @Test func theScreenAgentNeverSeesTheUsersWords() async throws {
+        let (toolContext, home) = try makeToolContext(userUtterance: "tidy up my inbox")
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let setupRecorder = ScreenAgentSetupRecorder(providersToHandOut: [
+            ScriptedLanguageModelProvider(scriptedResponses: [reportBack()]),
+        ])
+        let screenWork = makeScreenWork(userWords: "tidy up my inbox", setupRecorder: setupRecorder)
+        _ = try await handOver(#"{"task":"archive the newsletters","context":"they are from Acme"}"#, screenWork: screenWork, toolContext: toolContext)
+        let firstRequest = try #require(setupRecorder.handedOutProviders.first?.receivedRequests.first)
+        let everythingTheModelWasSent = ([firstRequest.systemPrompt] + firstRequest.messages.flatMap { textBlocks(of: $0) }).joined(separator: "\n")
+        #expect(!everythingTheModelWasSent.contains("tidy up my inbox"))
+        #expect(!everythingTheModelWasSent.contains("in their own words"))
+    }
+
+    @Test func consentStillUsesTheUsersWords() async throws {
+        let (toolContext, home) = try makeToolContext(userUtterance: "tidy up my inbox")
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let setupRecorder = ScreenAgentSetupRecorder(providersToHandOut: [
+            ScriptedLanguageModelProvider(scriptedResponses: [reportBack()]),
+        ])
+        let screenWork = makeScreenWork(userWords: "tidy up my inbox", setupRecorder: setupRecorder)
+        _ = try await handOver(#"{"task":"archive the newsletters"}"#, screenWork: screenWork, toolContext: toolContext)
+        #expect(setupRecorder.userWordsForConsentReceived == ["tidy up my inbox"])
         let firstRequest = try #require(setupRecorder.handedOutProviders.first?.receivedRequests.first)
         let firstText = textBlocks(of: firstRequest.messages[0]).joined(separator: "\n")
-        #expect(firstText.contains("what the user asked, in their own words: «tidy up my inbox»"))
+        #expect(!firstText.contains("tidy up my inbox"))
+    }
+
+    @Test func theFirstMessageHoldsOnlyTheSubtaskContextDoneWhenBudgetAndControls() {
+        let firstUserText = ScreenAgentPrompt.firstUserText(
+            subtask: ScreenAgentSubtask(task: "archive the newsletters", contextFromElf: "they are from Acme", doneWhen: "the inbox has none"),
+            interfaceDescription: "controls: Archive button at (10, 20)",
+            limits: .forSubtask(maximumSteps: 15),
+            requestBudget: ComputerUseRequestBudget(totalSteps: 15, deadline: nil)
+        )
+        let lines = firstUserText.components(separatedBy: "\n").filter { !$0.isEmpty }
+        #expect(lines.count == 5)
+        #expect(lines[0] == "sub-task: archive the newsletters")
+        #expect(lines[1] == "what the Elf already knows: they are from Acme")
+        #expect(lines[2] == "done when: the inbox has none")
+        #expect(lines[3].hasPrefix("budget: you have up to 15 steps."))
+        #expect(lines[4] == "controls: Archive button at (10, 20)")
     }
 
     @Test func theScreenAgentGetsAScreenshotSizedForItsOwnModel() async throws {
@@ -600,6 +641,191 @@ struct ScreenAgentHandoverTests {
         #expect(captureCount == 0, "nobody would see it")
     }
 
+    @Test func anElfThatCanLookIsToldToLookWhenNoScreenshotCame() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let setupRecorder = ScreenAgentSetupRecorder(providersToHandOut: [
+            ScriptedLanguageModelProvider(scriptedResponses: clickRounds(1) + [reportBack()]),
+        ])
+        let screenWork = ScreenWorkForTurn(
+            totalStepsForRequest: 15,
+            userWords: "click Save",
+            prepareScreenAgent: { userWordsForConsent in setupRecorder.prepare(userWordsForConsent: userWordsForConsent) },
+            captureScreenForElf: { _ in nil },
+            screenLook: ScreenLookForTurn(
+                heldCaptures: [],
+                coordinateConvention: .imagePixels,
+                captureFreshScreen: { FakeComputerUseScreen.capture(imageData: FakeComputerUseScreen.jpegData(withBoxAt: nil)) }
+            )
+        )
+        let outcome = try await handOver(#"{"task":"click Save"}"#, screenWork: screenWork, toolContext: toolContext)
+        #expect(outcome.resultText.hasSuffix("\n\n" + ScreenWorkForTurn.noFreshScreenshotLookFirstNote))
+        #expect(ScreenWorkForTurn.noFreshScreenshotLookFirstNote == "no new screenshot came with this report; call look_at_screen before pointing.")
+    }
+
+    // MARK: - The Mac sleeping or locking
+
+    /// A screen whose second step finds the screen gone, as the coordinator
+    /// reports it: the user's step, with why.
+    private func screenThatBecomesUnavailable(_ screenUnavailability: ComputerUseScreenUnavailability) -> FakeComputerUseScreen {
+        let screen = FakeComputerUseScreen()
+        var performCount = 0
+        screen.performThrough = { _, _, _ in
+            performCount += 1
+            guard performCount >= 2 else { return nil }
+            return ComputerUseStepPerformance(
+                outcome: .handedToUser(reason: screenUnavailability.reason),
+                receipt: nil,
+                approvalWaitSeconds: 0,
+                askedForApproval: false,
+                screenUnavailability: screenUnavailability
+            )
+        }
+        return screen
+    }
+
+    private func makeScreenWorkThatMayEndOnSleep(
+        setupRecorder: ScreenAgentSetupRecorder,
+        captureCount: @escaping () -> Void
+    ) -> ScreenWorkForTurn {
+        ScreenWorkForTurn(
+            totalStepsForRequest: 15,
+            userWords: "export the budget",
+            prepareScreenAgent: { userWordsForConsent in setupRecorder.prepare(userWordsForConsent: userWordsForConsent) },
+            captureScreenForElf: { _ in
+                captureCount()
+                return FakeComputerUseScreen.capture(imageData: FakeComputerUseScreen.jpegData(withBoxAt: nil))
+            },
+            endsTheElfsRunWhenTheMacSleeps: true
+        )
+    }
+
+    @Test func aLockedScreenRefusesTheHandOverWithoutCapturing() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let setupRecorder = ScreenAgentSetupRecorder(providersToHandOut: [
+            ScriptedLanguageModelProvider(scriptedResponses: clickRounds(1) + [reportBack()]),
+        ])
+        var sessionUnavailability: ComputerUseScreenUnavailability? = .screenLocked
+        let screenWork = ScreenWorkForTurn(
+            totalStepsForRequest: 15,
+            userWords: "click Save",
+            prepareScreenAgent: { userWordsForConsent in setupRecorder.prepare(userWordsForConsent: userWordsForConsent) },
+            currentScreenUnavailability: { sessionUnavailability }
+        )
+        let lockedOutcome = try await handOver(#"{"task":"click Save"}"#, screenWork: screenWork, toolContext: toolContext)
+        #expect(lockedOutcome.isFailure)
+        #expect(lockedOutcome.resultText == "the screen can't be used right now: the screen locked. tell the user.")
+        // Nothing was prepared, so no screenshot of the lock screen was taken.
+        #expect(setupRecorder.preparedCount == 0)
+        #expect(screenWork.handoverCount == 0)
+
+        // Once the user is back, it works: the session as it is now counts.
+        sessionUnavailability = nil
+        let unlockedOutcome = try await handOver(#"{"task":"click Save"}"#, screenWork: screenWork, toolContext: toolContext)
+        #expect(!unlockedOutcome.isFailure)
+        #expect(setupRecorder.preparedCount == 1)
+    }
+
+    @Test func aSubtaskEndedByALockTakesNoScreenshotForTheElf() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let setupRecorder = ScreenAgentSetupRecorder(
+            providersToHandOut: [ScriptedLanguageModelProvider(scriptedResponses: clickRounds(2) + [reportBack()])],
+            screensToHandOut: [screenThatBecomesUnavailable(.screenLocked)]
+        )
+        var captureCount = 0
+        let screenWork = makeScreenWorkThatMayEndOnSleep(setupRecorder: setupRecorder, captureCount: { captureCount += 1 })
+        let outcome = try await handOver(#"{"task":"export the budget"}"#, screenWork: screenWork, toolContext: toolContext)
+        #expect(captureCount == 0)
+        #expect(outcome.image == nil)
+        #expect(outcome.invalidatesEarlierGuidance)
+        #expect(outcome.resultText.hasSuffix("\n\n" + ScreenWorkForTurn.noFreshScreenshotNote))
+        // A lock leaves the Elf its round to tell the user.
+        #expect(!outcome.endsTheRun)
+        #expect(screenWork.screenUnavailabilityThatStoppedTheWork == .screenLocked)
+        #expect(!screenWork.stoppedBecauseTheMacWentToSleep)
+    }
+
+    @Test func theMacGoingToSleepEndsTheElfsRunWithoutAnotherRequest() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let setupRecorder = ScreenAgentSetupRecorder(
+            providersToHandOut: [ScriptedLanguageModelProvider(scriptedResponses: clickRounds(2) + [reportBack()])],
+            screensToHandOut: [screenThatBecomesUnavailable(.wentToSleep)]
+        )
+        var captureCount = 0
+        let screenWork = makeScreenWorkThatMayEndOnSleep(setupRecorder: setupRecorder, captureCount: { captureCount += 1 })
+        let handOverTool = HandToScreenAgentTool(screenWork: screenWork)
+        let elfProvider = ScriptedLanguageModelProvider(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls(
+                [ScriptedLanguageModelProvider.toolCall(handOverTool.definition.name, ["task": "export the budget"])],
+                text: "on it."
+            ),
+            ScriptedLanguageModelProvider.toolCalls([], text: "should never be asked for"),
+        ])
+        let loopResult = try await ElfAgentLoop.run(
+            initialRequest: LanguageModelRequest(systemPrompt: "you're an elf", userText: "export the budget", tools: [handOverTool.definition]),
+            languageModelProvider: elfProvider,
+            toolRegistry: ElfToolRegistry(tools: [handOverTool]),
+            toolContext: toolContext,
+            guidanceToolNames: GuidanceToolDefinitions.toolNames,
+            maximumRounds: 5,
+            onReplyTextDelta: { _ in },
+            onModelRoundEnded: { _ in }
+        )
+        // The request after the report would be cut off by the sleep, so none is sent.
+        #expect(elfProvider.receivedRequests.count == 1)
+        #expect(captureCount == 0)
+        #expect(screenWork.stoppedBecauseTheMacWentToSleep)
+        // The turn ends on the fixed reply, after what the Elf said.
+        #expect(CompanionTurnPipeline.replyTextDeltaAfterTheMacWentToSleep(replyTextSoFar: loopResult.replyText)
+            == " The Mac went to sleep, so I stopped there. Say continue when you want me to pick it up.")
+        #expect(CompanionTurnPipeline.replyTextDeltaAfterTheMacWentToSleep(replyTextSoFar: "")
+            == "The Mac went to sleep, so I stopped there. Say continue when you want me to pick it up.")
+    }
+
+    @Test func onlyTheDisplaySleepingLeavesTheElfItsRound() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let setupRecorder = ScreenAgentSetupRecorder(
+            providersToHandOut: [ScriptedLanguageModelProvider(scriptedResponses: clickRounds(2) + [reportBack()])],
+            screensToHandOut: [screenThatBecomesUnavailable(.displayWentToSleep)]
+        )
+        let screenWork = makeScreenWorkThatMayEndOnSleep(setupRecorder: setupRecorder, captureCount: {})
+        let outcome = try await handOver(#"{"task":"export the budget"}"#, screenWork: screenWork, toolContext: toolContext)
+        #expect(!outcome.endsTheRun)
+        #expect(!screenWork.stoppedBecauseTheMacWentToSleep)
+        #expect(ComputerUseScreenUnavailability.displayWentToSleep.reason == "the Mac went to sleep.")
+    }
+
+    @Test func theHistoryNoteSaysWhyTheScreenWorkStopped() {
+        func historyText(stepLeftWaiting: String?, stoppedBecause screenUnavailability: ComputerUseScreenUnavailability?) -> String {
+            CompanionTurnPipeline.assistantTextForHistory(
+                spokenText: "ok.",
+                notepad: nil,
+                fileChanges: [],
+                screenStepLeftWaitingForApproval: stepLeftWaiting,
+                screenWorkStoppedBecause: screenUnavailability
+            )
+        }
+        let reasonsInNotes: [(ComputerUseScreenUnavailability, String)] = [
+            (.wentToSleep, "the Mac went to sleep"),
+            (.screenLocked, "the screen locked"),
+            (.switchedToAnotherUser, "you switched to another user"),
+        ]
+        for (screenUnavailability, reasonInNote) in reasonsInNotes {
+            #expect(historyText(stepLeftWaiting: "click “Export”", stoppedBecause: screenUnavailability)
+                == "ok.\n\n(you stopped before: click “Export” — \(reasonInNote); carry on if they ask, looking at the screen again first.)")
+            // A wait the sleep or lock ended leaves its note too.
+            #expect(historyText(stepLeftWaiting: nil, stoppedBecause: screenUnavailability)
+                == "ok.\n\n(the screen work stopped while waiting: \(reasonInNote); carry on if they ask, looking at the screen again first.)")
+        }
+        // A step the user didn't okay keeps its own note.
+        #expect(historyText(stepLeftWaiting: "click “Export”", stoppedBecause: nil).contains("— the user didn't okay it."))
+        #expect(historyText(stepLeftWaiting: nil, stoppedBecause: nil) == "ok.")
+    }
+
     // MARK: - The pointer after a hand-over
 
     /// Hides the overlay model scheduled, fired by hand instead of by the
@@ -667,6 +893,68 @@ struct ScreenAgentHandoverTests {
 
     private func samplePointer() -> PlacedPointer {
         PlacedPointer(appKitGlobalPoint: CGPoint(x: 200, y: 300), displayFrame: CGRect(x: 0, y: 0, width: 1440, height: 900), label: "Dark", highlightedElementFrame: nil)
+    }
+
+    @Test func dismissingTheActionPreviewHidesItButNeverTheElfsOwnPointing() async {
+        let (companionEventBus, overlayModel, manualHideScheduler) = makeOverlayModel()
+        defer { manualHideScheduler.cancelEverything() }
+        companionEventBus.emit(.turnStarted(primaryFocusScreenFrame: CGRect(x: 0, y: 0, width: 1440, height: 900)))
+        companionEventBus.emit(.actionPreviewed(samplePointer()))
+        await letEventsArrive()
+        #expect(overlayModel.activePointer != nil)
+        companionEventBus.emit(.actionPreviewDismissed)
+        await letEventsArrive()
+        #expect(overlayModel.activePointer == nil)
+
+        // The Elf's own pointing is left alone.
+        let elfsPointer = samplePointer()
+        companionEventBus.emit(.guidancePlaced(pointer: elfsPointer, annotations: []))
+        companionEventBus.emit(.actionPreviewDismissed)
+        await letEventsArrive()
+        #expect(overlayModel.activePointer == elfsPointer)
+    }
+
+    @Test func withMarksOffTheReportDoesNotTalkAboutPointing() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        func handOverReport(marksAreShown: Bool, canLook: Bool, screenshotComes: Bool) async throws -> ElfToolOutcome {
+            let setupRecorder = ScreenAgentSetupRecorder(providersToHandOut: [
+                ScriptedLanguageModelProvider(scriptedResponses: clickRounds(1) + [reportBack()]),
+            ])
+            let screenWork = ScreenWorkForTurn(
+                totalStepsForRequest: 15,
+                userWords: "click Save",
+                prepareScreenAgent: { userWordsForConsent in setupRecorder.prepare(userWordsForConsent: userWordsForConsent) },
+                captureScreenForElf: { _ in
+                    screenshotComes ? FakeComputerUseScreen.capture(imageData: FakeComputerUseScreen.jpegData(withBoxAt: nil)) : nil
+                },
+                screenLook: canLook ? ScreenLookForTurn(
+                    heldCaptures: [],
+                    coordinateConvention: .imagePixels,
+                    captureFreshScreen: { FakeComputerUseScreen.capture(imageData: FakeComputerUseScreen.jpegData(withBoxAt: nil)) }
+                ) : nil
+            )
+            screenWork.showsMarksWhileActing = marksAreShown
+            return try await handOver(#"{"task":"click Save"}"#, screenWork: screenWork, toolContext: toolContext)
+        }
+
+        let marksOffWithScreenshot = try await handOverReport(marksAreShown: false, canLook: true, screenshotComes: true)
+        #expect(marksOffWithScreenshot.resultText.hasSuffix(ScreenWorkForTurn.marksAreOffNote))
+        #expect(!marksOffWithScreenshot.resultText.contains("point_at"))
+        #expect(!marksOffWithScreenshot.resultText.contains("look_at_screen"))
+        #expect(marksOffWithScreenshot.image != nil)
+        #expect(ScreenWorkForTurn.marksAreOffNote == "on-screen marks are off while acting: don't point or annotate; describe what the report says instead.")
+
+        let marksOffWithoutScreenshot = try await handOverReport(marksAreShown: false, canLook: true, screenshotComes: false)
+        #expect(marksOffWithoutScreenshot.resultText.hasSuffix("\n\n" + ScreenWorkForTurn.marksAreOffNote))
+        #expect(!marksOffWithoutScreenshot.resultText.contains("look_at_screen"))
+
+        // Marks on: exactly today's text.
+        let marksOnWithScreenshot = try await handOverReport(marksAreShown: true, canLook: true, screenshotComes: true)
+        #expect(marksOnWithScreenshot.resultText.contains("point_at and annotate now refer to this screenshot"))
+        #expect(!marksOnWithScreenshot.resultText.contains("marks are off"))
+        let marksOnWithoutScreenshot = try await handOverReport(marksAreShown: true, canLook: true, screenshotComes: false)
+        #expect(marksOnWithoutScreenshot.resultText.hasSuffix("\n\n" + ScreenWorkForTurn.noFreshScreenshotLookFirstNote))
     }
 
     @Test func pointingAfterTheScreenAgentActedStaysUpWhileTheElfSpeaks() async {

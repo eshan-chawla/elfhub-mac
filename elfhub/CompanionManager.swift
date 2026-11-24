@@ -947,8 +947,10 @@ final class CompanionManager: ObservableObject {
         buddyDictationManager.transcriptionProviderUnavailableExplanation
     }
 
-    /// Screenshot taken at push-to-talk key-down, so it's ready by key-up.
-    private var prefetchedScreenCaptureTask: Task<[CompanionScreenCapture]?, Never>?
+    /// Screenshot taken at push-to-talk key-up (the end of the request) and
+    /// held for the turn; sent only if the Elf looks, the user drew, or the
+    /// model can't ask for it.
+    private let heldVoiceScreenCapture = HeldVoiceScreenCapture()
     /// Draws on the screen while push-to-talk is held.
     private let userScreenInkRecorder = UserScreenInkRecorder()
     /// What the user drew during the last push-to-talk, sent with its transcript.
@@ -1096,7 +1098,10 @@ final class CompanionManager: ObservableObject {
                     firstCapture: firstCapture,
                     modelName: ScreenWorkForTurn.screenAgentModelName(for: screenAgentConfiguration)
                 ))
-            }
+            },
+            // A task can start while the Mac is locked or another user is
+            // on it: no hand-over then, so the lock screen is never captured.
+            currentScreenUnavailability: { screenActionCoordinator.wakeGuard.currentSessionUnavailability() }
         )
         return .granted(ElfWorkerScreenAccess(
             screenWork: screenWork,
@@ -1324,8 +1329,13 @@ final class CompanionManager: ObservableObject {
         // on only while a run is on the screen (and only if switched on).
         spokenStopListener.onStopHeard = { [weak self] in
             guard let self else { return }
+            // Asked before stopping: the run is still on, so "stopped." is a
+            // spoken update like the run's others, left unsaid when they're off.
+            let silencesSpokenUpdates = self.screenActionCoordinator.silencesSpokenUpdatesNow
             self.stopEverythingOnEscape()
-            self.speakResponse("stopped.")
+            if !silencesSpokenUpdates {
+                self.speakResponse("stopped.")
+            }
         }
         spokenStopListener.isElfhubSpeaking = { [weak self] in
             self?.streamingSpeechPlayer.isSpeaking ?? false
@@ -1401,8 +1411,7 @@ final class CompanionManager: ObservableObject {
         // does nothing, because the dictation session is already gone.
         pendingKeyboardShortcutStartTask?.cancel()
         pendingKeyboardShortcutStartTask = nil
-        prefetchedScreenCaptureTask?.cancel()
-        prefetchedScreenCaptureTask = nil
+        heldVoiceScreenCapture.drop()
         if userScreenInkRecorder.isRecording {
             userScreenInkRecorder.stopRecording()
             companionEventBus.emit(.userInkFinished)
@@ -1579,6 +1588,15 @@ final class CompanionManager: ObservableObject {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] isRecording, isFinalizing, isPreparing in
                 guard let self else { return }
+                // Dictation ended without a transcript (nothing said, a quick
+                // tap, an error): the key-up screenshot belongs to no turn. A
+                // transcript takes it before this arrives (this is delivered
+                // later on the main queue), and the live state is read, since
+                // the values here can be a stale gap between recording and
+                // finalizing.
+                self.heldVoiceScreenCapture.dropIfNoTurnTookIt(
+                    dictationIsInProgress: self.buddyDictationManager.isDictationInProgress
+                )
                 // Don't override .responding — the AI response pipeline
                 // manages that state directly until streaming finishes.
                 guard self.voiceState != .responding else { return }
@@ -1620,6 +1638,12 @@ final class CompanionManager: ObservableObject {
             self?.hasAccessibilityPermission ?? false
         }
 
+        screenActionCoordinator.showsMarksWhileActing = {
+            ComputerUseFeedbackSettings.showsMarksWhileActing()
+        }
+        screenActionCoordinator.speaksUpdatesWhileActing = {
+            ComputerUseFeedbackSettings.speaksUpdatesWhileActing()
+        }
         screenActionCoordinator.speak = { [weak self] textToSpeak in
             self?.speakResponse(textToSpeak)
         }
@@ -1654,12 +1678,16 @@ final class CompanionManager: ObservableObject {
             )
             switch spokenConfirmationAnswer {
             case .confirmed:
+                // An answer to the card starts no turn, so its screenshot isn't kept.
+                heldVoiceScreenCapture.drop()
                 screenActionCoordinator.confirmPendingActions(approvalProvenance: .userSaidYes)
                 return
             case .declined:
+                heldVoiceScreenCapture.drop()
                 screenActionCoordinator.cancelPendingActions()
                 return
             case .needsVerbRestatement:
+                heldVoiceScreenCapture.drop()
                 screenActionCoordinator.askToRestateConsequentialVerb()
                 return
             case .unrelated:
@@ -1727,12 +1755,8 @@ final class CompanionManager: ObservableObject {
                 userScreenInkRecorder.startRecording()
             }
 
-            // Take the screenshot now, while the user is still talking, so it
-            // isn't on the critical path when they release the keys.
-            prefetchedScreenCaptureTask?.cancel()
-            prefetchedScreenCaptureTask = Task { [companionTurnPipeline] in
-                try? await companionTurnPipeline.captureCursorScreenForActiveModel()
-            }
+            // A screenshot left from an earlier press isn't this request's.
+            heldVoiceScreenCapture.drop()
 
             pendingKeyboardShortcutStartTask?.cancel()
             pendingKeyboardShortcutStartTask = Task {
@@ -1754,11 +1778,33 @@ final class CompanionManager: ObservableObject {
             pendingKeyboardShortcutStartTask?.cancel()
             pendingKeyboardShortcutStartTask = nil
             turnLatencyTimeline.startTurn(trigger: .pushToTalkReleased)
+            let pushToTalkWasRecording = buddyDictationManager.isDictationInProgress
             finishUserInkRecording()
+            // The request ends here, so the screenshot held for the turn is
+            // taken now (before the transcript can arrive): it shows the
+            // screen as the user left it, and is ready while the speech is
+            // transcribed. After Esc there's no recording, and nothing to
+            // take it for.
+            if Self.takesHeldScreenshot(onShortcutTransition: transition, pushToTalkWasRecording: pushToTalkWasRecording) {
+                heldVoiceScreenCapture.startCapture(
+                    displayID: CompanionScreenCaptureUtility.displayIDOfScreenUnderCursor()
+                ) { [companionTurnPipeline] in
+                    try? await companionTurnPipeline.captureCursorScreenForActiveModel()
+                }
+            }
             buddyDictationManager.stopPushToTalkFromKeyboardShortcut()
         case .none:
             break
         }
+    }
+
+    /// The screenshot a voice turn holds is taken when push-to-talk is
+    /// released — the end of the request — not when it's pressed.
+    static func takesHeldScreenshot(
+        onShortcutTransition shortcutTransition: BuddyPushToTalkShortcut.ShortcutTransition,
+        pushToTalkWasRecording: Bool
+    ) -> Bool {
+        shortcutTransition == .released && pushToTalkWasRecording
     }
 
     /// Ends drawing when push-to-talk ends; the strokes wait for the
@@ -1782,11 +1828,17 @@ final class CompanionManager: ObservableObject {
 
         let responseIdentifier = UUID()
         inFlightResponseIdentifier = responseIdentifier
-        let prefetchedScreenCaptureTask = self.prefetchedScreenCaptureTask
-        self.prefetchedScreenCaptureTask = nil
         // Read now, while the user has just finished talking: if the mouse
-        // moved to another monitor since key-down, that's the screen they mean.
+        // moved to another monitor since key-up, that's the screen they mean,
+        // and the key-up screenshot isn't used. Known without waiting for
+        // the screenshot, which the turn only awaits when it needs it.
         let cursorDisplayIDWhenTurnIsSent = CompanionScreenCaptureUtility.displayIDOfScreenUnderCursor()
+        let pendingHeldScreenCapture = heldVoiceScreenCapture.takeForTurn().flatMap { pendingHeldScreenCapture in
+            PendingHeldScreenCapture.isStillOnTheUsersScreen(
+                heldCaptureDisplayID: pendingHeldScreenCapture.displayID,
+                cursorDisplayIDWhenTurnIsSent: cursorDisplayIDWhenTurnIsSent
+            ) ? pendingHeldScreenCapture : nil
+        }
         // Voice turns are part of the conversation history, next to typed
         // ones. Recorded before the turn runs: after a quiet spell this starts
         // a new conversation, which also clears what the model remembers.
@@ -1809,14 +1861,11 @@ final class CompanionManager: ObservableObject {
                 streamingSpeechPlayer: streamingSpeechPlayer,
                 speechProvider: speechProviderForTurn(answeredBy: speakingElf)
             )
+            // Kept for the presenter a fallback model's answer gets.
+            var holdsSpeechForScreenWork = false
             var rawReplyText = ""
             var languageModelSwitchNotice: LanguageModelSwitchNotice?
             do {
-                let prefetchedScreenCaptures = await prefetchedScreenCaptureTask?.value
-                let reusablePrefetchedScreenCaptures = CompanionScreenCaptureUtility.shouldReusePrefetchedScreenCaptures(
-                    prefetchedScreenCaptures,
-                    cursorDisplayIDWhenTurnIsSent: cursorDisplayIDWhenTurnIsSent
-                ) ? prefetchedScreenCaptures : nil
                 // A long request to a side elf becomes a background task:
                 // the elf says it's on it, and the turn ends there.
                 let turnResult: CompanionTurnPipeline.TurnResult
@@ -1830,7 +1879,7 @@ final class CompanionManager: ObservableObject {
                 } else {
                 turnResult = try await companionTurnPipeline.runTurn(
                     userText: transcript,
-                    prefetchedScreenCaptures: reusablePrefetchedScreenCaptures,
+                    pendingHeldScreenCapture: pendingHeldScreenCapture,
                     userInkStrokes: userInkStrokes,
                     isSpokenTurn: true,
                     speakingElf: speakingElf,
@@ -1841,11 +1890,15 @@ final class CompanionManager: ObservableObject {
                         rawReplyText += replyTextDelta
                         textChatViewModel.showStreamingReply(rawReplyText: rawReplyText, for: recordedVoiceExchange)
                     },
-                    onModelRoundEnded: {
+                    onModelRoundEnded: { calledToolNames in
                         // The model used a tool and may say more: speak what
                         // it said so far, and keep the rounds apart in chat.
-                        streamingReplyPresenter.markEndOfModelRound()
+                        streamingReplyPresenter.markEndOfModelRound(calledToolNames: calledToolNames)
                         rawReplyText += "\n"
+                    },
+                    onSpeechHeldForScreenWorkDecided: { holdsSpeechForScreenWorkThisTurn in
+                        holdsSpeechForScreenWork = holdsSpeechForScreenWorkThisTurn
+                        streamingReplyPresenter.holdsSpeechForScreenWork = holdsSpeechForScreenWorkThisTurn
                     },
                     onElfFileChanged: { [textChatViewModel] fileChange, elfIdentifier in
                         textChatViewModel.recordFileChange(fileChange, elfIdentifier: elfIdentifier, for: recordedVoiceExchange)
@@ -1878,6 +1931,7 @@ final class CompanionManager: ObservableObject {
                             streamingSpeechPlayer: self.streamingSpeechPlayer,
                             speechProvider: self.speechProviderForTurn(answeredBy: speakingElf)
                         )
+                        streamingReplyPresenter.holdsSpeechForScreenWork = holdsSpeechForScreenWork
                     }
                 )
                 }
@@ -1892,7 +1946,9 @@ final class CompanionManager: ObservableObject {
                 }
                 textChatViewModel.completeExchange(recordedVoiceExchange, with: turnResult, wasStoppedByUser: wasStoppedByUser)
                 if turnResult.consentCardIsPending && !wasStoppedByUser {
-                    CompanionEarcon.needsConfirmation.play()
+                    // Not twice for one card: with spoken updates off it
+                    // chimed already, in place of its spoken prompt.
+                    screenActionCoordinator.playNeedsConfirmationChimeOncePerCard()
                 }
             } catch where ReplyStopDetection.isStoppedByUser(error, taskIsCancelled: Task.isCancelled) {
                 // Esc, or the user spoke again: keep what arrived and mark
@@ -1970,6 +2026,8 @@ final class CompanionManager: ObservableObject {
             streamingSpeechPlayer: streamingSpeechPlayer,
             speechProvider: speechProviderForTurn(answeredBy: speakingElf)
         )
+        // Kept for the presenter a fallback model's answer gets.
+        var holdsSpeechForScreenWork = false
         do {
             let turnResult: CompanionTurnPipeline.TurnResult
             if let backgroundTaskTurnResult = await turnResultIfHandedToBackgroundTask(
@@ -1983,7 +2041,7 @@ final class CompanionManager: ObservableObject {
             } else {
             turnResult = try await companionTurnPipeline.runTurn(
                 userText: userText,
-                prefetchedScreenCaptures: nil,
+                pendingHeldScreenCapture: nil,
                 speakingElf: speakingElf,
                 conversationIdentifier: conversationIdentifier,
                 onReplyTextDelta: { [turnLatencyTimeline] replyTextDelta in
@@ -1991,9 +2049,13 @@ final class CompanionManager: ObservableObject {
                     streamingReplyPresenter.receive(replyTextDelta: replyTextDelta)
                     onTextChunk(replyTextDelta)
                 },
-                onModelRoundEnded: {
-                    streamingReplyPresenter.markEndOfModelRound()
+                onModelRoundEnded: { calledToolNames in
+                    streamingReplyPresenter.markEndOfModelRound(calledToolNames: calledToolNames)
                     onTextChunk("\n")
+                },
+                onSpeechHeldForScreenWorkDecided: { holdsSpeechForScreenWorkThisTurn in
+                    holdsSpeechForScreenWork = holdsSpeechForScreenWorkThisTurn
+                    streamingReplyPresenter.holdsSpeechForScreenWork = holdsSpeechForScreenWorkThisTurn
                 },
                 onElfFileChanged: onElfFileChanged,
                 onScreenAgentProgress: onScreenAgentProgress,
@@ -2007,6 +2069,7 @@ final class CompanionManager: ObservableObject {
                             streamingSpeechPlayer: self.streamingSpeechPlayer,
                             speechProvider: self.speechProviderForTurn(answeredBy: speakingElf)
                         )
+                        streamingReplyPresenter.holdsSpeechForScreenWork = holdsSpeechForScreenWork
                     }
                     onLanguageModelSwitched(switchNotice)
                 }
@@ -2014,7 +2077,7 @@ final class CompanionManager: ObservableObject {
             }
             streamingReplyPresenter.finish(finalSpokenText: turnResult.spokenText)
             if turnResult.consentCardIsPending {
-                CompanionEarcon.needsConfirmation.play()
+                screenActionCoordinator.playNeedsConfirmationChimeOncePerCard()
             }
             return turnResult
         } catch {

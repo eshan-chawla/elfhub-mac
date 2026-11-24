@@ -12,8 +12,8 @@
 //     same display, taken once the screen has settled, plus whether
 //     anything visibly changed;
 //   - the user saying no, Esc, touching the mouse or keyboard, or a step
-//     that's theirs to do (a password) ends the run at once — no more
-//     model rounds;
+//     that's theirs to do (a password, or the Mac asleep or locked) ends
+//     the run at once — no more model rounds;
 //   - ComputerUseLoopGuard's stop (the step budget, time, failures in a
 //     row, waiting too long) is written into the last step's result, which
 //     tells the screen agent to take no more steps and call report_back.
@@ -82,6 +82,13 @@ protocol ComputerUseScreen: AnyObject {
     /// Whether the part of the screen around this point changed a lot since
     /// `capture` was taken (false when that can't be told).
     func targetRegionChanged(since capture: CompanionScreenCapture, aroundScreenshotPixel screenshotPixel: CGPoint) async -> Bool
+    /// Why the screen can't be used right now (asleep, locked, another
+    /// user), or nil — checked before a capture only the trace wants.
+    func currentScreenUnavailability() -> ComputerUseScreenUnavailability?
+}
+
+extension ComputerUseScreen {
+    func currentScreenUnavailability() -> ComputerUseScreenUnavailability? { nil }
 }
 
 @MainActor
@@ -112,6 +119,9 @@ final class ComputerUseSession: ComputerUseStepExecutor {
     /// The step the run stopped at because the user said no or didn't
     /// answer the approval in time; nil when it ended any other way.
     private(set) var stepLeftWaitingForApproval: String?
+    /// Set when the run ended because the Mac slept, the screen locked or
+    /// the user switched away (the ending is then the user's step).
+    private(set) var screenUnavailabilityThatEndedTheRun: ComputerUseScreenUnavailability?
     /// The app each performed step worked in (nil when unknown), in order.
     private(set) var performedStepApplicationBundleIdentifiers: [String?] = []
     /// Click targets held back as changed; the same click asked again after
@@ -123,6 +133,9 @@ final class ComputerUseSession: ComputerUseStepExecutor {
     /// Told about each step as it's performed, so the chat lists the run's
     /// steps live — and a run stopped with Esc still shows how far it got.
     var onStepPerformed: (PerformedComputerUseStep) -> Void = { _ in }
+    /// Keeps the run's trace (Settings › "Record screen agent runs"); nil
+    /// when recording is off, and then nothing extra is captured.
+    private let traceRecorder: ComputerUseRunTraceRecorder?
 
     /// How long this run may go (Settings › Tools & capabilities when it started).
     var limits: ComputerUseRunLimits { loopGuard.limits }
@@ -138,8 +151,10 @@ final class ComputerUseSession: ComputerUseStepExecutor {
         firstCapture: CompanionScreenCapture,
         coordinateConvention: ModelCoordinateConvention,
         requestBudget: ComputerUseRequestBudget? = nil,
-        limits: ComputerUseRunLimits = .current()
+        limits: ComputerUseRunLimits = .current(),
+        traceRecorder: ComputerUseRunTraceRecorder? = nil
     ) {
+        self.traceRecorder = traceRecorder
         self.screen = screen
         self.latestCapture = firstCapture
         self.coordinateConvention = coordinateConvention
@@ -189,6 +204,7 @@ final class ComputerUseSession: ComputerUseStepExecutor {
             fingerprintBeforeRound: ScreenshotFingerprint(jpegData: latestCapture.imageData),
             runWasOverAtStart: hasEnded
         )
+        traceRecorder?.beginRound()
     }
 
     /// Runs one call of the current round (after the ones before it).
@@ -202,10 +218,13 @@ final class ComputerUseSession: ComputerUseStepExecutor {
         let callStartedAt = Date()
         var secondsWaitedInThisCall: TimeInterval = 0
         var approvalWaitSecondsInThisCall: TimeInterval = 0
+        // Recording's own captures aren't the run's time either, so a run
+        // recorded spends its budget as one that isn't.
+        var traceCaptureSecondsInThisCall: TimeInterval = 0
         defer {
             roundInProgress = round
             let elapsedSeconds = Date().timeIntervalSince(callStartedAt)
-            requestBudget.recordActiveTime(seconds: elapsedSeconds - secondsWaitedInThisCall - approvalWaitSecondsInThisCall)
+            requestBudget.recordActiveTime(seconds: elapsedSeconds - secondsWaitedInThisCall - approvalWaitSecondsInThisCall - traceCaptureSecondsInThisCall)
         }
         if round.runWasOverAtStart {
             round.results.append((toolCall, Self.notExecutedAfterRunEndedText, nil, true))
@@ -241,10 +260,26 @@ final class ComputerUseSession: ComputerUseStepExecutor {
         case let .refuse(reason):
             round.aStepFailed = true
             round.results.append((toolCall, "Error: " + reason, nil, true))
+            // The call as the model named it ("wait", "left_click"): the
+            // toolset's member, or perform_screen_action's action.
+            // Both come from the model's own words, so they're kept short.
+            let refusedCallName = toolCall.toolsetName != nil
+                ? toolCall.toolName
+                : (ElfToolArguments(argumentsJSON: toolCall.argumentsJSON).string("action") ?? toolCall.toolName)
+            traceRecorder?.recordStep(
+                kind: ComputerUseRunTraceStep.kind(ofCallNamed: refusedCallName),
+                recordLine: String(refusedCallName.prefix(Self.maximumRefusedCallTraceCharacters)),
+                outcome: .refused,
+                outcomeReason: String(reason.prefix(Self.maximumRefusedCallTraceCharacters)),
+                screenshotTheModelSaw: latestCapture,
+                hasBeforeFrame: false,
+                awaitsAfterFrame: false
+            )
 
         case .screenshot:
             do {
                 latestCapture = try await screen.captureScreen()
+                traceRecorder?.recordScreenshot(newCapture: latestCapture)
                 let interfaceDescription = await screen.describeInterface(on: latestCapture)
                 round.results.append((toolCall, "the screen now." + (interfaceDescription.map { "\n\n" + $0 } ?? ""), screenshotImage(of: latestCapture), false))
                 round.needsFreshScreenshot = false
@@ -268,12 +303,37 @@ final class ComputerUseSession: ComputerUseStepExecutor {
             }
 
         case let .wait(seconds):
+            let waitRecordLine = "wait \(seconds.formatted()) seconds"
             if let waitRefusal = requestBudget.refusalForWait(seconds: seconds, now: Date()) {
                 round.aStepFailed = true
                 round.results.append((toolCall, "Error: " + waitRefusal, nil, true))
+                traceRecorder?.recordStep(
+                    kind: .wait,
+                    recordLine: waitRecordLine,
+                    outcome: .refused,
+                    outcomeReason: waitRefusal,
+                    screenshotTheModelSaw: latestCapture,
+                    hasBeforeFrame: false,
+                    awaitsAfterFrame: false
+                )
                 break
             }
+            traceCaptureSecondsInThisCall += await takeTraceFrameForEarlierStepIfNeeded()
             let waitStartedAt = Date()
+            // Recorded once the wait is over, with the before as it was now.
+            func recordWaitStep(outcome: ComputerUseRunTraceStep.Outcome, outcomeReason: String? = nil, secondsWaited: Double) {
+                traceRecorder?.recordStep(
+                    kind: .wait,
+                    recordLine: waitRecordLine,
+                    outcome: outcome,
+                    outcomeReason: outcomeReason,
+                    secondsWaited: secondsWaited,
+                    screenshotTheModelSaw: latestCapture,
+                    hasBeforeFrame: true,
+                    awaitsAfterFrame: outcome == .performed,
+                    time: waitStartedAt
+                )
+            }
             do {
                 try await screen.wait(seconds: seconds)
                 // A finished wait counts as the time asked for.
@@ -282,6 +342,17 @@ final class ComputerUseSession: ComputerUseStepExecutor {
                 round.results.append((toolCall, "waited \(seconds.formatted()) seconds.", nil, false))
                 round.needsFreshScreenshot = true
                 round.waited = true
+                recordWaitStep(outcome: .performed, secondsWaited: seconds)
+            } catch let screenUnavailableError as ComputerUseScreenUnavailableError {
+                // The Mac slept or locked mid-wait: the user's step, with why.
+                let secondsWaitedBeforeStopping = Date().timeIntervalSince(waitStartedAt)
+                requestBudget.recordWait(seconds: secondsWaitedBeforeStopping)
+                secondsWaitedInThisCall = secondsWaitedBeforeStopping
+                let reason = screenUnavailableError.unavailability.reason
+                screenUnavailabilityThatEndedTheRun = screenUnavailableError.unavailability
+                round.ending = .stopNow(spokenReason: reason)
+                round.results.append((toolCall, "Not executed: " + reason, nil, true))
+                recordWaitStep(outcome: .usersStep, outcomeReason: reason, secondsWaited: secondsWaitedBeforeStopping)
             } catch {
                 // Stopped partway (Esc): only the time that passed.
                 let secondsWaitedBeforeStopping = Date().timeIntervalSince(waitStartedAt)
@@ -289,6 +360,7 @@ final class ComputerUseSession: ComputerUseStepExecutor {
                 secondsWaitedInThisCall = secondsWaitedBeforeStopping
                 round.ending = .stopNow(spokenReason: nil)
                 round.results.append((toolCall, Self.notExecutedAfterRunEndedText, nil, true))
+                recordWaitStep(outcome: .stoppedByUser, secondsWaited: secondsWaitedBeforeStopping)
             }
 
         case .cursorPosition:
@@ -312,11 +384,29 @@ final class ComputerUseSession: ComputerUseStepExecutor {
                 round.aStepFailed = true
                 round.needsFreshScreenshot = true
                 round.results.append((toolCall, "Error: that part of the screen changed since your screenshot (something opened or moved), so nothing was done. look at the fresh screenshot before trying again.", nil, true))
+                traceRecorder?.recordStep(
+                    kind: ComputerUseRunTraceStep.kind(of: action),
+                    modifierKeys: ComputerUseRunTraceStep.modifierKeys(of: action),
+                    recordLine: ComputerUseRunTraceStep.recordLineWithoutTypedText(of: action),
+                    outcome: .refused,
+                    outcomeReason: Self.targetChangedTraceReason,
+                    targetScreenshotPixel: targetPixel,
+                    dragEndScreenshotPixel: ComputerUseRunTraceStep.dragEndScreenshotPixel(of: action),
+                    screenshotTheModelSaw: latestCapture,
+                    hasBeforeFrame: true,
+                    awaitsAfterFrame: false,
+                    typedText: ComputerUseRunTraceStep.typedText(of: action)
+                )
                 return
             }
+            traceCaptureSecondsInThisCall += await takeTraceFrameForEarlierStepIfNeeded()
+            let traceStepStartedAt = Date()
+            let captureBeforeStep = latestCapture
             let stepDescription = "step \(round.stepNumber) of \(loopGuard.limits.maximumSteps) · \(action.humanReadableDescription)"
             var lastOutcome = ComputerUseActionOutcome.performed
             var lastReceipt: ComputerUseStepReceipt?
+            var lastScreenUnavailability: ComputerUseScreenUnavailability?
+            var lastResolvedTargetScreenshotPixel: CGPoint?
             didTryToAct = true
             let actingStartedAt = Date()
             for _ in 0..<repeatCount {
@@ -326,9 +416,34 @@ final class ComputerUseSession: ComputerUseStepExecutor {
                 round.approvalWaitSeconds += stepPerformance.approvalWaitSeconds
                 lastOutcome = stepPerformance.outcome
                 lastReceipt = stepPerformance.receipt
+                lastScreenUnavailability = stepPerformance.screenUnavailability
+                lastResolvedTargetScreenshotPixel = stepPerformance.resolvedTargetScreenshotPixel ?? lastResolvedTargetScreenshotPixel
                 guard lastOutcome == .performed else { break }
             }
             round.timeSpentActing += Date().timeIntervalSince(actingStartedAt)
+            // The step as the trace keeps it: where the click really
+            // landed (snapped to the control), else the model's point.
+            func recordActionStep(recordLine: String, outcome: ComputerUseRunTraceStep.Outcome, outcomeReason: String? = nil) {
+                traceRecorder?.recordStep(
+                    kind: ComputerUseRunTraceStep.kind(of: action),
+                    modifierKeys: ComputerUseRunTraceStep.modifierKeys(of: action),
+                    recordLine: recordLine,
+                    outcome: outcome,
+                    outcomeReason: outcomeReason,
+                    targetScreenshotPixel: lastResolvedTargetScreenshotPixel ?? ComputerUseRunTraceStep.targetScreenshotPixel(of: action),
+                    dragEndScreenshotPixel: ComputerUseRunTraceStep.dragEndScreenshotPixel(of: action),
+                    typedCharacterCount: ComputerUseRunTraceStep.typedCharacterCount(of: action),
+                    screenshotTheModelSaw: captureBeforeStep,
+                    hasBeforeFrame: true,
+                    // A step that may have changed the screen gets the next look.
+                    awaitsAfterFrame: outcome == .performed || outcome == .failed,
+                    typedText: ComputerUseRunTraceStep.typedText(of: action),
+                    time: traceStepStartedAt
+                )
+            }
+            let recordLineWithoutTypedText = repeatCount > 1
+                ? ComputerUseRunTraceStep.recordLineWithoutTypedText(of: action) + " ×\(repeatCount)"
+                : ComputerUseRunTraceStep.recordLineWithoutTypedText(of: action)
             switch lastOutcome {
             case .performed:
                 round.performedActions.append(action)
@@ -351,6 +466,7 @@ final class ComputerUseSession: ComputerUseStepExecutor {
                 performedStepDescriptions.append(historyDescription)
                 performedStepRecordLines.append(recordLine)
                 onStepPerformed(PerformedComputerUseStep(historyDescription: historyDescription, recordLine: recordLine))
+                recordActionStep(recordLine: recordLine, outcome: .performed)
                 performedStepApplicationBundleIdentifiers.append(receipt.applicationBundleIdentifier)
                 round.needsFreshScreenshot = true
                 round.results.append((toolCall, receipt.textForModel(repeatCount: repeatCount), nil, false))
@@ -358,6 +474,7 @@ final class ComputerUseSession: ComputerUseStepExecutor {
                 round.aStepFailed = true
                 round.needsFreshScreenshot = true
                 round.results.append((toolCall, "Error: " + reason, nil, true))
+                recordActionStep(recordLine: recordLineWithoutTypedText, outcome: .failed, outcomeReason: reason)
             case .declinedByUser:
                 // Remembered for the history: a later "continue" then knows
                 // which step was waiting for the user's okay.
@@ -369,14 +486,55 @@ final class ComputerUseSession: ComputerUseStepExecutor {
                 }
                 round.ending = .stopNow(spokenReason: nil)
                 round.results.append((toolCall, "Not executed: the user stopped this.", nil, true))
+                recordActionStep(recordLine: recordLineWithoutTypedText, outcome: .declined, outcomeReason: ComputerUseRunTraceStep.declinedReason)
             case .stoppedByUser:
                 round.ending = .stopNow(spokenReason: nil)
                 round.results.append((toolCall, "Not executed: the user stopped this.", nil, true))
+                recordActionStep(recordLine: recordLineWithoutTypedText, outcome: .stoppedByUser)
             case let .handedToUser(reason):
+                if let lastScreenUnavailability {
+                    // Refused because the Mac slept or locked: once it's
+                    // back, "continue" picks up at this step.
+                    screenUnavailabilityThatEndedTheRun = lastScreenUnavailability
+                    if case let .type(typedText) = action.withoutModifierKeys {
+                        stepLeftWaitingForApproval = "type \(typedText.count) characters"
+                    } else {
+                        stepLeftWaitingForApproval = action.humanReadableDescription
+                    }
+                }
                 round.ending = .stopNow(spokenReason: reason)
                 round.results.append((toolCall, "Not executed: " + reason, nil, true))
+                recordActionStep(recordLine: recordLineWithoutTypedText, outcome: .usersStep, outcomeReason: reason)
             }
         }
+    }
+
+    /// A refused call's name and reason in the trace, at most this long.
+    static let maximumRefusedCallTraceCharacters = 200
+
+    /// Why the trace shows a click held back as changed.
+    static let targetChangedTraceReason = "that part of the screen changed since the screenshot, so nothing was done."
+
+    /// Only while recording, when an earlier step in this round still needs
+    /// its after: one more privacy-checked capture, which is also the next
+    /// step's before. The model's screenshot (`latestCapture`) stays as it
+    /// was, so the run's checks still compare against what the model saw.
+    /// Returns the seconds it took.
+    private func takeTraceFrameForEarlierStepIfNeeded() async -> TimeInterval {
+        guard let traceRecorder, traceRecorder.hasStepAwaitingAfterFrame else { return 0 }
+        // Asleep or locked: no capture (it could be the lock screen); the
+        // earlier step goes without its after.
+        guard !Task.isCancelled, screen.currentScreenUnavailability() == nil else {
+            traceRecorder.giveUpOnAfterFrame()
+            return 0
+        }
+        let captureStartedAt = Date()
+        if let frameAfterEarlierStep = try? await screen.captureScreen() {
+            traceRecorder.recordFrameAfterEarlierStep(frameAfterEarlierStep)
+        } else {
+            traceRecorder.giveUpOnAfterFrame()
+        }
+        return Date().timeIntervalSince(captureStartedAt)
     }
 
     /// Ends the current round: one fresh look at the screen after acting
@@ -394,10 +552,12 @@ final class ComputerUseSession: ComputerUseStepExecutor {
         }
 
         var screenChanged: Bool?
+        var settledCaptureForTrace: CompanionScreenCapture?
         let lookingStartedAt = Date()
         if looksAtTheScreen, round.needsFreshScreenshot, round.ending == nil, !round.results.isEmpty {
             do {
                 latestCapture = try await screen.captureScreenAfterSettling(previousCapture: latestCapture)
+                settledCaptureForTrace = latestCapture
                 if let fingerprintBeforeRound = round.fingerprintBeforeRound,
                    let fingerprintAfterRound = ScreenshotFingerprint(jpegData: latestCapture.imageData) {
                     screenChanged = fingerprintAfterRound.differs(from: fingerprintBeforeRound)
@@ -414,6 +574,7 @@ final class ComputerUseSession: ComputerUseStepExecutor {
             }
         }
         let timeSpentLooking = Date().timeIntervalSince(lookingStartedAt)
+        await finishTraceRound(settledCapture: settledCaptureForTrace)
         let onlyWaited = round.waited && !round.didSomethingOtherThanWait && !round.aStepFailed
         // A round that only waited uses no active time, its look included.
         if !onlyWaited {
@@ -450,6 +611,20 @@ final class ComputerUseSession: ComputerUseStepExecutor {
             resultBlocks: round.results.map { Self.resultBlock(for: $0.toolCall, text: $0.text, image: $0.image, isError: $0.isError) },
             ending: round.ending
         )
+    }
+
+    /// The round's settled look is the last step's after. With none (the
+    /// run ended, or the report round, which looks no more), a plain
+    /// capture — only while recording, and never once the user stopped it or
+    /// the Mac slept or locked.
+    private func finishTraceRound(settledCapture: CompanionScreenCapture?) async {
+        guard let traceRecorder, traceRecorder.finishRound(settledCapture: settledCapture) else { return }
+        guard !Task.isCancelled, screenUnavailabilityThatEndedTheRun == nil, screen.currentScreenUnavailability() == nil,
+              let finalCapture = try? await screen.captureScreen() else {
+            traceRecorder.giveUpOnAfterFrame()
+            return
+        }
+        traceRecorder.recordFinalAfterFrame(finalCapture)
     }
 
     /// Clicks this close count as the same click (in screenshot pixels).
@@ -602,9 +777,10 @@ final class ComputerUseLiveScreen: ComputerUseScreen {
 
     /// Waits as long as the model asked, with the pill saying so; Esc (the
     /// turn's cancellation) ends it at once.
+    /// The Mac sleeping or locking ends it at once too.
     func wait(seconds: Double) async throws {
         screenActionCoordinator.showComputerUseRunWaiting(summary: Self.waitingSummary(seconds: seconds))
-        try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+        try await screenActionCoordinator.waitInComputerUseRun(seconds: seconds)
     }
 
     /// "waiting 45 s for the screen", "waiting 2 min for the screen".
@@ -616,6 +792,10 @@ final class ComputerUseLiveScreen: ComputerUseScreen {
             return "waiting \(minutesText) min for the screen"
         }
         return "waiting \(roundedSeconds) s for the screen"
+    }
+
+    func currentScreenUnavailability() -> ComputerUseScreenUnavailability? {
+        screenActionCoordinator.currentScreenUnavailability()
     }
 
     func describeInterface(on capture: CompanionScreenCapture) async -> String? {
