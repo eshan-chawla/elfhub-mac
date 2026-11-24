@@ -417,9 +417,10 @@ final class TextChatViewModel: ObservableObject {
         }
     }
 
-    /// The decoder's clean reply replaces the streamed text, and the
-    /// screenshot the model saw is kept (with the marks drawn on it, as data)
-    /// if the user turned that on.
+    /// The decoder's clean reply replaces the streamed text, and the first
+    /// screenshot the Elf saw is kept with the question (with the marks drawn
+    /// on it, as data) if the user turned that on — none when it never
+    /// looked at the screen.
     func completeExchange(_ recordedExchange: RecordedExchange, with turnResult: CompanionTurnPipeline.TurnResult, wasStoppedByUser: Bool = false) {
         let screenshotFileName = turnResult.originalScreenshotJPEGData.flatMap { originalScreenshotJPEGData in
             chatConversationStore.saveScreenshot(
@@ -428,8 +429,9 @@ final class TextChatViewModel: ObservableObject {
                 inConversationWithIdentifier: recordedExchange.conversationIdentifier
             )
         }
-        // Marks placed on the screen after the screen agent's work are kept
-        // with that image, as the reply's own.
+        // Marks placed on a later screenshot (a later look, or the screen
+        // after the screen agent's work) are kept with that image, as the
+        // reply's own.
         let replyScreenshotFileName = turnResult.guidanceScreenshotJPEGData.flatMap { guidanceScreenshotJPEGData in
             chatConversationStore.saveScreenshot(
                 guidanceScreenshotJPEGData,

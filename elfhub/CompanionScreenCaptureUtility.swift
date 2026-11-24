@@ -405,9 +405,9 @@ enum CompanionScreenCaptureUtility {
         return screensWithDisplayIDs[cursorScreenIndex].displayID
     }
 
-    /// The push-to-talk screenshot is taken at key-down so it's ready when
-    /// the user stops talking. If they moved the mouse to another monitor
-    /// meanwhile, that screenshot shows the wrong screen and is retaken.
+    /// The push-to-talk screenshot is taken at key-up, while the speech is
+    /// transcribed. If the mouse moved to another monitor before the turn
+    /// was sent, that screenshot shows the wrong screen and is retaken.
     /// An unknown cursor screen keeps the prefetch rather than guessing.
     nonisolated static func shouldReusePrefetchedScreenCaptures(
         _ prefetchedScreenCaptures: [CompanionScreenCapture]?,

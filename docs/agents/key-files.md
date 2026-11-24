@@ -11,7 +11,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   Updates… (`CheckForUpdatesMenuItem`, published app only); `@NSApplicationDelegateAdaptor` with `CompanionAppDelegate` creates
   `MenuBarPanelManager` and starts `CompanionManager`. `MainWindowPresenter` brings the main window forward from AppKit.
   `LaunchAtLoginSetting` handles opt-in launch at login (`SMAppService`).
-- **`CompanionManager.swift`** (~1995 lines) — Central state machine and router. Owns dictation, the push-to-talk shortcut setting, overlay
+- **`CompanionManager.swift`** (~2075 lines) — Central state machine and router. Owns dictation, the push-to-talk shortcut setting, overlay
   mounting, the event bus, the model store, chat store + shared `TextChatViewModel`, `OnDeviceModelAssistant`, `GuidedTutorialController`,
   speech output (`StreamingSpeechPlayer`), the speech-recognition choice, and onboarding completion; delegates each turn to
   `CompanionTurnPipeline`; sets up a background task's screen work (`screenAccessForBackgroundTask`: the worker hands it to the screen
@@ -96,13 +96,16 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`OverlayWindow.swift`** (~410 lines) — `OverlayWindow` (click-through, per screen), `OverlayWindowManager` (mount/unmount, rebuild on
   display changes), `ScreenGuidanceOverlayView`, and `PointerAtTargetView` (pointer appears at its target with a pulse, element ring and
   label).
-- **`CompanionTurnPipeline.swift`** (~1100 lines) — One turn shared by voice and chat (capture → model w/ tools or tags → decode → normalize
+- **`CompanionTurnPipeline.swift`** (~1230 lines) — One turn shared by voice and chat (capture → model w/ tools or tags → decode → normalize
   → placement → history) + `CompanionPromptBuilder`; the Elf only points and annotates — with action mode on it hands screen work to the
   screen agent (`handsScreenWorkToScreenAgent`; the screen agent's model resolved once per turn with
   `screenAgentConfiguration(elfTurnConfiguration:)`; one `ScreenWorkForTurn` and one `ComputerUseRunApproval` per turn,
   `HandToScreenAgentTool` in the Elf's registry, `screenAgentHandoverInstructions`; each sub-task's `prepareScreenAgent` makes that model's
   provider, captures the turn's display at its size and builds a `ComputerUseLiveScreen` given only the user's words); the Elf's request has
-  no computer toolset, controls list or executor; a recipe is saved when the last report is done and finished.
+  no computer toolset, controls list or executor; a recipe is saved when the last report is done and finished. The screen on request: one
+  `ScreenLookForTurn` per turn whose model sees images; `LookAtScreenTool` in the registry when `offersLookAtScreen` (plus one model
+  round); `screenCapturesAttachedToFirstMessage` (the inked screenshot, or every message for a model without tool calling);
+  `guidanceCaptures(latestCaptureShownToElf:)`; `savedTurnScreenshots` (the question's and the reply's own screenshot for chat).
 - **`StreamingSpeechPlayer.swift`** (~480 lines) — Sentence-queue speech player with next-sentence prefetch, on-device fallback, follow-up
   utterances and per-sentence start actions; `StreamingReplyPresenter` (live captions + speech + notepad lines while streaming) and
   `NotepadItemRevealer`.
@@ -275,7 +278,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ElfFileTools.swift`** (~400 lines) — The elf's tools on its own folder: `list_files`, `read_file` (pages of 20,000 characters; marks
   the turn as file-influenced), `write_file` / `delete_file` / `rename_file` (only user.md when it takes notes, and files/…; through the
   change log), `load_skill`, `save_skill` (only when the user asked and it learns skills).
-- **`ElfAgentLoop.swift`** (~555 lines) — Lets the model use its tools within one turn: runs the elf's tool calls (`hand_to_screen_agent`
+- **`ElfAgentLoop.swift`** (~585 lines) — Lets the model use its tools within one turn: runs the elf's tool calls (`hand_to_screen_agent`
   among them in action mode) and feeds results back for another round, hands a run's screen calls to its `ComputerUseStepExecutor` (only the
   screen agent's run has one; Elf turns and background workers pass none) — each one starting as soon as the provider announces it complete
   while the reply still streams (`LanguageModelStreamEvent.toolCallCompleted`, `StreamedComputerUseRound`: in order, never on the last
@@ -290,7 +293,9 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   Tools & capabilities, web on, a model that has it, replacing the stand-in web_search, no user folders in the run unless the elf allows
   both; decided once per run so the tools never change mid-turn; a search it ran counts as using the web and its results may be opened with
   fetch_page), sends a turn the server paused back to continue, collects guidance calls from every round (answered "shown"; all dropped when
-  a tool's outcome `invalidatesEarlierGuidance`, that round's answered "not shown", `guidanceWasInvalidated`), sends a tool outcome with an
+  a tool's outcome `invalidatesEarlierGuidance`, that round's answered "not shown", `guidanceWasInvalidated`; before the Elf saw any
+  screenshot, `hasScreenToPointOn` false, they're answered "not shown: look at the screen first (look_at_screen)", never drawn, and get
+  another round; a `look_at_screen` in the last round isn't taken), sends a tool outcome with an
   image as `.computerToolResult` without a toolset name, stops when it has answered and needs no result, caps rounds (main 3) with "answer
   now" on the last — `lastRoundInstruction`, the screen agent's "report now" — (the only text added for one round, since none follows it),
   checks cancellation before every round and tool.
@@ -329,7 +334,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   lines). An open sub-task reads "Running…" only while `isLive` (the reply is the one with live screen work,
   `TextChatViewModel.replyIdentifierWithLiveScreenWork`, or the task is running and it's the newest run), else "Stopped". Everything from
   the Elf or the screen is `Text(verbatim:)` — never markdown or links. `ScreenAgentRunWording` holds the words.
-- **`ScreenAgentHandover.swift`** (~560 lines) — How an Elf hands screen work over: `HandToScreenAgentTool` (`hand_to_screen_agent`: task,
+- **`ScreenAgentHandover.swift`** (~590 lines) — How an Elf hands screen work over: `HandToScreenAgentTool` (`hand_to_screen_agent`: task,
   context, done_when; `ElfToolGroup.screen`, its result feeds back; no task → "say what to do in task.") and `ScreenWorkForTurn`, what one
   request shares across its sub-tasks — one `requestBudget` of steps, active time, waits and approval cards with a deadline (each sub-task
   gets at most `maximumStepsPerSubtask` = 25 of the steps left; `stepsLeftForRequest` reads it), at most `maximumHandovers` (max(5,
@@ -357,7 +362,14 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   when Esc ends it); both types decode field by field with defaults, an unknown ending reading as interrupted. It's sent through
   `onScreenAgentProgress` (`ScreenAgentProgress`: `.stepPerformed` for the flat step list, `.runChanged` with the whole record when a
   sub-task starts, after each step and when it ends) and `onRunChanged` (set by `ElfTaskScheduler`); `handOver`'s catch closes the open
-  sub-task as stopped by the user (or interrupted) before the error goes on.
+  sub-task as stopped by the user (or interrupted) before the error goes on. The screenshot the Elf gets after a sub-task that acted is
+  also written to the turn's `ScreenLookForTurn` (`recordScreenAfterScreenAgentWork`), as the newest screen it saw.
+- **`ScreenLookTool.swift`** (~145 lines) — The screen on request: `ScreenLookForTurn` (one per turn: `heldCaptures` taken when the request
+  ended, `captureFreshScreen` for the held capture's display with the privacy checks, `latestCaptureShownToElf` — where pointing lands —
+  and `firstCaptureShownToElf` — saved with the question; the attached inked screenshot and a hand-over's fresh one count as shown) and
+  `LookAtScreenTool` (`look_at_screen`, no arguments, `ElfToolGroup.screen`, never for background workers): the held capture on the first
+  look when nothing was shown yet, a fresh one after; an image result that says what it is and its size, marks the turn
+  `influencedBy .screen` and `invalidatesEarlierGuidance`; "couldn't capture the screen: …" when it fails.
 - **`ElfScreenHolder.swift`** (~40 lines) — Which elf holds the screen (may point, annotate, act): whoever the user is talking to; one at a
   time; Esc returns it to main (`CompanionManager.elfScreenHolder`, `.screenHolderChanged` → the pill says "Juniper is acting: …").
 - **`ElfTask.swift`** (~230 lines) — Background tasks: `ElfTask` (elf, instruction, context from main, chat excerpt, status, progress notes,

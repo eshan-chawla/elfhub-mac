@@ -947,7 +947,9 @@ final class CompanionManager: ObservableObject {
         buddyDictationManager.transcriptionProviderUnavailableExplanation
     }
 
-    /// Screenshot taken at push-to-talk key-down, so it's ready by key-up.
+    /// Screenshot taken at push-to-talk key-up (the end of the request) and
+    /// held for the turn; sent only if the Elf looks, the user drew, or the
+    /// model can't ask for it.
     private var prefetchedScreenCaptureTask: Task<[CompanionScreenCapture]?, Never>?
     /// Draws on the screen while push-to-talk is held.
     private let userScreenInkRecorder = UserScreenInkRecorder()
@@ -1727,12 +1729,9 @@ final class CompanionManager: ObservableObject {
                 userScreenInkRecorder.startRecording()
             }
 
-            // Take the screenshot now, while the user is still talking, so it
-            // isn't on the critical path when they release the keys.
+            // A screenshot left from an earlier press isn't this request's.
             prefetchedScreenCaptureTask?.cancel()
-            prefetchedScreenCaptureTask = Task { [companionTurnPipeline] in
-                try? await companionTurnPipeline.captureCursorScreenForActiveModel()
-            }
+            prefetchedScreenCaptureTask = nil
 
             pendingKeyboardShortcutStartTask?.cancel()
             pendingKeyboardShortcutStartTask = Task {
@@ -1754,11 +1753,32 @@ final class CompanionManager: ObservableObject {
             pendingKeyboardShortcutStartTask?.cancel()
             pendingKeyboardShortcutStartTask = nil
             turnLatencyTimeline.startTurn(trigger: .pushToTalkReleased)
+            let pushToTalkWasRecording = buddyDictationManager.isDictationInProgress
             finishUserInkRecording()
+            // The request ends here, so the screenshot held for the turn is
+            // taken now (before the transcript can arrive): it shows the
+            // screen as the user left it, and is ready while the speech is
+            // transcribed. After Esc there's no recording, and nothing to
+            // take it for.
+            if Self.takesHeldScreenshot(onShortcutTransition: transition, pushToTalkWasRecording: pushToTalkWasRecording) {
+                prefetchedScreenCaptureTask?.cancel()
+                prefetchedScreenCaptureTask = Task { [companionTurnPipeline] in
+                    try? await companionTurnPipeline.captureCursorScreenForActiveModel()
+                }
+            }
             buddyDictationManager.stopPushToTalkFromKeyboardShortcut()
         case .none:
             break
         }
+    }
+
+    /// The screenshot a voice turn holds is taken when push-to-talk is
+    /// released — the end of the request — not when it's pressed.
+    static func takesHeldScreenshot(
+        onShortcutTransition shortcutTransition: BuddyPushToTalkShortcut.ShortcutTransition,
+        pushToTalkWasRecording: Bool
+    ) -> Bool {
+        shortcutTransition == .released && pushToTalkWasRecording
     }
 
     /// Ends drawing when push-to-talk ends; the strokes wait for the
@@ -1785,7 +1805,7 @@ final class CompanionManager: ObservableObject {
         let prefetchedScreenCaptureTask = self.prefetchedScreenCaptureTask
         self.prefetchedScreenCaptureTask = nil
         // Read now, while the user has just finished talking: if the mouse
-        // moved to another monitor since key-down, that's the screen they mean.
+        // moved to another monitor since key-up, that's the screen they mean.
         let cursorDisplayIDWhenTurnIsSent = CompanionScreenCaptureUtility.displayIDOfScreenUnderCursor()
         // Voice turns are part of the conversation history, next to typed
         // ones. Recorded before the turn runs: after a quiet spell this starts

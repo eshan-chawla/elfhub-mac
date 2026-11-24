@@ -608,12 +608,103 @@ struct ElfAgentLoopTests {
         _ = try await runLoopWithScreenshotTool(provider: provider, toolContext: toolContext, screenshotTool: screenshotTool)
         let requests = provider.receivedRequests
         #expect(requests.count == 4)
+        assertEachRequestOnlyGrows(requests)
+    }
+
+    private func assertEachRequestOnlyGrows(_ requests: [LanguageModelRequest]) {
         for (earlierRequest, laterRequest) in zip(requests, requests.dropFirst()) {
             #expect(laterRequest.messages.count > earlierRequest.messages.count)
             for (messageIndex, earlierMessage) in earlierRequest.messages.enumerated() {
                 #expect(describe(laterRequest.messages[messageIndex]) == describe(earlierMessage))
             }
         }
+    }
+
+    // MARK: - Looking at the screen on request
+
+    private func runLoopWithLookTool(
+        provider: ScriptedLanguageModelProvider,
+        toolContext: ElfToolContext,
+        screenLook: ScreenLookForTurn,
+        maximumRounds: Int = 5
+    ) async throws -> ElfAgentLoopResult {
+        let lookTool = LookAtScreenTool(screenLook: screenLook)
+        return try await ElfAgentLoop.run(
+            initialRequest: LanguageModelRequest(
+                systemPrompt: "you're an elf",
+                userText: "what's this button?",
+                tools: GuidanceToolDefinitions.toolDefinitions() + [lookTool.definition]
+            ),
+            languageModelProvider: provider,
+            toolRegistry: ElfToolRegistry(tools: ElfFileTools.allTools + [lookTool]),
+            toolContext: toolContext,
+            guidanceToolNames: GuidanceToolDefinitions.toolNames,
+            maximumRounds: maximumRounds,
+            hasScreenToPointOn: { screenLook.hasShownTheElfTheScreen },
+            onReplyTextDelta: { _ in },
+            onModelRoundEnded: {}
+        )
+    }
+
+    @Test func pointingBeforeLookingIsNotShown() async throws {
+        let (toolContext, home) = try makeToolContext(userUtterance: "what's this button?")
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let heldImageData = Data([0xFF, 0xD8, 0x01])
+        let screenLook = ScreenLookForTurn(
+            heldCaptures: [FakeComputerUseScreen.capture(imageData: heldImageData)],
+            coordinateConvention: .imagePixels,
+            captureFreshScreen: { FakeComputerUseScreen.capture(imageData: Data([0xFF, 0xD8, 0x02])) }
+        )
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([pointCall("blind")], text: "it's the save button."),
+            ScriptedLanguageModelProvider.toolCalls([ScriptedLanguageModelProvider.toolCall(LookAtScreenTool.toolName, [:])]),
+            ScriptedLanguageModelProvider.toolCalls([pointCall("seen")], text: "that one."),
+        ])
+        // Even with an answer written, blind pointing gets another round to look.
+        let loopResult = try await runLoopWithLookTool(provider: provider, toolContext: toolContext, screenLook: screenLook)
+
+        // Only the pointing made after looking is drawn.
+        #expect(loopResult.guidanceToolCalls.map(\.argumentsDictionary).compactMap { $0["label"] as? String } == ["seen"])
+        // Pointing before looking was told so.
+        #expect(guidanceResultTexts(in: provider.receivedRequests[1].messages.last) == [ElfAgentLoop.guidanceNotShownBeforeLookingText])
+        #expect(ElfAgentLoop.guidanceNotShownBeforeLookingText == "not shown: look at the screen first (look_at_screen)")
+        // The look came back as a result with the held screenshot.
+        let lookResultBlocks = try #require(provider.receivedRequests[2].messages.last?.content)
+        guard case let .computerToolResult(lookResult) = lookResultBlocks.first else {
+            Issue.record("expected a result with an image, got \(lookResultBlocks)")
+            return
+        }
+        #expect(lookResult.toolName == LookAtScreenTool.toolName)
+        #expect(lookResult.toolsetName == nil)
+        #expect(lookResult.image?.data == heldImageData)
+        // The first message carried no screenshot, and the conversation only grew.
+        #expect(screenshotCount(in: provider.receivedRequests[0].messages) == 0)
+        assertEachRequestOnlyGrows(provider.receivedRequests)
+    }
+
+    @Test func aLookInTheLastRoundIsNotTaken() async throws {
+        let (toolContext, home) = try makeToolContext(userUtterance: "what's this button?")
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        var freshCaptureCount = 0
+        let screenLook = ScreenLookForTurn(
+            heldCaptures: [FakeComputerUseScreen.capture(imageData: Data([0xFF, 0xD8, 0x01]))],
+            coordinateConvention: .imagePixels,
+            captureFreshScreen: {
+                freshCaptureCount += 1
+                return FakeComputerUseScreen.capture(imageData: Data([0xFF, 0xD8, 0x02]))
+            }
+        )
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([ScriptedLanguageModelProvider.toolCall("list_files", [:])]),
+            ScriptedLanguageModelProvider.toolCalls([ScriptedLanguageModelProvider.toolCall(LookAtScreenTool.toolName, [:])], text: "let me look."),
+        ])
+        let loopResult = try await runLoopWithLookTool(provider: provider, toolContext: toolContext, screenLook: screenLook, maximumRounds: 2)
+        #expect(loopResult.roundsUsed == 2)
+        // Nobody would see it, so it isn't shown (or saved as seen).
+        #expect(!screenLook.hasShownTheElfTheScreen)
+        #expect(screenLook.firstCaptureShownToElf == nil)
+        #expect(freshCaptureCount == 0)
+        #expect(loopResult.toolOutcomes.last?.resultText == ElfAgentLoop.lookSkippedOnFinalRoundReason)
     }
 }
 

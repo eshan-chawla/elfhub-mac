@@ -139,7 +139,13 @@ One entry per test file, with what it covers.
 - `ElfToolTagTests` (file / delete / skill tags, silent blocks never spoken, notes preloaded for tag models)
 - `ElfAgentLoopTests` (stop rules, results fed back, round cap, guidance merged, cancellation, restart without repeated writes, round flush,
   history footnote, a run's conversation only ever grows (also after a sub-task runs out of steps and is reminded), a hand-over in the last
-  round doesn't start the screen agent — with `ScriptedLanguageModelProvider`)
+  round doesn't start the screen agent, pointing before looking is answered "not shown: look first" and never drawn, a look in the last
+  round isn't taken — with `ScriptedLanguageModelProvider`)
+- `ScreenLookToolTests` (the screen on request: no image with the message without ink, the inked screenshot always attached and counted
+  as shown, models without tool calling still get it and their prompt is unchanged, the Elf's prompt says how to look, background workers
+  never look, the first look returns the held capture and later ones a fresh capture, a failed capture says so, pointing lands on the
+  newest screen seen, a hand-over's fresh screenshot becomes the newest, nothing saved when the Elf never looked, the voice screenshot taken
+  at key-up)
 - `ElfToolTests` (writes through the change log, read-only soul, reserved paths, skills only via save_skill when asked, profile needs notes,
   paging, influence, size caps, same-content no-op)
 - `ElfChangeLogTests` (undo of create / modify / delete / rename, refused when changed, force, undo of undo, pruning, backups once per
@@ -148,7 +154,7 @@ One entry per test file, with what it covers.
 - `ElfTests` (elf.json, skills, home and path safety, size caps, the elf's prompt, exports, the roster, the per-elf editor, aliases, starter
   Elfs, naming the main elf)
 - `GuidanceToolAndSpeechTests` (Elfs offered only pointing and annotating, the prompt hands over instead of acting and mentions no acting
-  without it, tag models never told about action tags)
+  without it, tag models never told about action tags, tags kept for the newest screen the Elf saw, pointing placed on it or nowhere)
 - `DesktopFirstTests` (chat storage, catalog, Ollama parsing, shortcut, tutorial)
 - `CursorScreenCaptureTests` (cursor-screen selection, prefetch reuse)
 - `ChatHistoryTests` (a typed question after a quiet half hour starts a new chat unless reopened on purpose, the notice and the way back,

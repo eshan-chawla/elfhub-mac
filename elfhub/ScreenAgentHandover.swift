@@ -117,6 +117,9 @@ final class ScreenWorkForTurn {
     private let requestStartedAt = Date()
     private let captureScreenForElf: (@MainActor (_ displayID: CGDirectDisplayID) async -> CompanionScreenCapture?)?
     private let elfCoordinateConvention: ModelCoordinateConvention
+    /// What the turn's Elf has seen of the screen; the screenshot it gets
+    /// after a sub-task that acted becomes the newest one it saw.
+    private let screenLook: ScreenLookForTurn?
 
     init(
         totalStepsForRequest: Int,
@@ -137,9 +140,12 @@ final class ScreenWorkForTurn {
         /// a text-only model): it gets the report alone.
         captureScreenForElf: (@MainActor (_ displayID: CGDirectDisplayID) async -> CompanionScreenCapture?)? = nil,
         /// How the Elf gives coordinates, for that screenshot's description.
-        elfCoordinateConvention: ModelCoordinateConvention = .imagePixels
+        elfCoordinateConvention: ModelCoordinateConvention = .imagePixels,
+        /// The turn's screen on request; nil for a background worker.
+        screenLook: ScreenLookForTurn? = nil
     ) {
         self.userWords = userWords
+        self.screenLook = screenLook
         self.requestBudget = ComputerUseRequestBudget(totalSteps: totalStepsForRequest, deadline: deadline)
         self.maximumHandoversForRequest = Self.maximumHandovers(totalStepsForRequest: totalStepsForRequest)
         self.prepareScreenAgent = prepareScreenAgent
@@ -243,7 +249,7 @@ final class ScreenWorkForTurn {
         // Whatever the Elf pointed at before may have moved, even when no
         // new screenshot can be sent.
         outcome.invalidatesEarlierGuidance = true
-        captureShownToElf = nil
+        recordCaptureShownToElf(nil)
         // No round follows a run that ended, so nobody would see it.
         guard !endsTheElfsRun else { return outcome }
         guard let captureScreenForElf else {
@@ -257,7 +263,7 @@ final class ScreenWorkForTurn {
             outcome.resultText += "\n\n" + Self.noFreshScreenshotNote
             return outcome
         }
-        captureShownToElf = captureAfterWork
+        recordCaptureShownToElf(captureAfterWork)
         let coordinateDescription = elfCoordinateConvention.screenshotLabelSuffix(
             sentImageWidthInPixels: captureAfterWork.screenshotWidthInPixels,
             sentImageHeightInPixels: captureAfterWork.screenshotHeightInPixels
@@ -269,6 +275,13 @@ final class ScreenWorkForTurn {
         // Said in the text too: Claude drops an image's label inside a tool result.
         outcome.resultText += "\n\nhere's the screen now, after the screen agent's work; point_at and annotate now refer to this screenshot" + coordinateDescription + "."
         return outcome
+    }
+
+    /// One "newest screen the Elf saw" for the whole turn: a later
+    /// look_at_screen takes a fresh capture, and pointing lands on this one.
+    private func recordCaptureShownToElf(_ shownCapture: CompanionScreenCapture?) {
+        captureShownToElf = shownCapture
+        screenLook?.recordScreenAfterScreenAgentWork(shownCapture)
     }
 
     // MARK: Keeping the record
@@ -376,7 +389,7 @@ struct HandToScreenAgentTool: ElfTool {
 
     static let toolDefinition = LanguageModelToolDefinition(
         name: toolName,
-        description: "Have the screen agent do something on the user's screen: click, type, scroll, open apps and websites. You can see the screen but can't act on it yourself. Give one clear sub-task; you get a short report back with what it did and what it found. For a long job, hand over one part at a time.",
+        description: "Have the screen agent do something on the user's screen: click, type, scroll, open apps and websites. You can look at the screen but can't act on it yourself. Give one clear sub-task; you get a short report back with what it did and what it found. For a long job, hand over one part at a time.",
         inputSchema: [
             "type": "object",
             "properties": [

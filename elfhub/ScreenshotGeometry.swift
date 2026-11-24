@@ -76,6 +76,18 @@ enum ModelCoordinateConvention: String, Codable, CaseIterable, Identifiable {
             return "give every coordinate normalized to 0-1000 on both axes, where (0,0) is the top-left corner of the image and (1000,1000) is the bottom-right. x increases rightward, y increases downward."
         }
     }
+
+    /// The same for an Elf that gets screenshots only when it asks for them
+    /// (look_at_screen, a hand-over's report) or when the user drew on one:
+    /// coordinates always refer to the newest screenshot it got.
+    var systemPromptCoordinateDescriptionForScreenshotsOnRequest: String {
+        switch self {
+        case .imagePixels:
+            return "each screenshot you get (from look_at_screen, a hand-over's report, or attached when the user drew on the screen) says its pixel dimensions. use the newest screenshot's dimensions as the coordinate space. the origin (0,0) is the top-left corner of the image. x increases rightward, y increases downward."
+        case .normalizedTo999, .normalizedTo1000:
+            return systemPromptCoordinateDescription + " coordinates always refer to the newest screenshot you got (from look_at_screen, a hand-over's report, or attached when the user drew on the screen)."
+        }
+    }
 }
 
 // MARK: - Vision Profile

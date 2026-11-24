@@ -120,56 +120,25 @@ struct GuidanceToolAndSpeechTests {
         #expect(decodeResult.commands.filter { if case .point = $0 { return true } else { return false } }.count == 1)
     }
 
-    @Test func tagCommandsAreDroppedWhenGuidanceWasInvalidated() {
-        // A [POINT] tag can't say which screenshot it was written against;
-        // once the screen agent changed the screen, every tag is stale.
-        let staleDecodeResult = CompanionTurnPipeline.decodeGuidance(
-            replyText: "it's open now [POINT:5,5:stale pointer] [HIGHLIGHT:1,1,10,10:stale box]",
-            toolCalls: [toolCall("point_at", #"{"x":9,"y":9,"label":"fresh pointer"}"#)],
-            usesNativeGuidanceTools: true,
-            keepsTagCommands: false
-        )
-        #expect(staleDecodeResult.spokenText == "it's open now")
-        #expect(staleDecodeResult.pointCommand?.label == "fresh pointer")
-        #expect(staleDecodeResult.commands.count == 1)
-
-        let staleTagsOnlyResult = CompanionTurnPipeline.decodeGuidance(
-            replyText: "it's open now [POINT:5,5:stale pointer]",
-            toolCalls: [],
-            usesNativeGuidanceTools: false,
-            keepsTagCommands: false
-        )
-        #expect(staleTagsOnlyResult.spokenText == "it's open now")
-        #expect(staleTagsOnlyResult.commands.isEmpty)
-
-        // Kept by default.
-        let keptDecodeResult = CompanionTurnPipeline.decodeGuidance(
-            replyText: "it's here [HIGHLIGHT:1,1,10,10:box]",
-            toolCalls: [],
+    @Test func tagCommandsAreKeptForTheLatestScreenTheElfSaw() {
+        // Tags and tool calls alike land on the newest screenshot the Elf
+        // saw (see guidanceCaptures); the tool's pointer still wins.
+        let decodeResult = CompanionTurnPipeline.decodeGuidance(
+            replyText: "it's open now [POINT:5,5:tag pointer] [HIGHLIGHT:1,1,10,10:box]",
+            toolCalls: [toolCall("point_at", #"{"x":9,"y":9,"label":"tool pointer"}"#)],
             usesNativeGuidanceTools: true
         )
-        #expect(keptDecodeResult.commands.count == 1)
+        #expect(decodeResult.spokenText == "it's open now")
+        #expect(decodeResult.pointCommand?.label == "tool pointer")
+        #expect(decodeResult.commands.count == 2)
     }
 
-    @MainActor @Test func pointingAfterAHandOverIsPlacedOnTheScreenshotTheElfGotLast() {
-        let turnCapture = FakeComputerUseScreen.capture(imageData: Data([0x01]))
+    @MainActor @Test func pointingIsPlacedOnTheScreenshotTheElfGotLast() {
         let captureAfterWork = FakeComputerUseScreen.capture(imageData: Data([0x02]))
-        #expect(CompanionTurnPipeline.guidanceCaptures(
-            guidanceWasInvalidated: false,
-            captureShownToElf: captureAfterWork,
-            turnScreenCaptures: [turnCapture]
-        ).map(\.imageData) == [Data([0x01])])
-        #expect(CompanionTurnPipeline.guidanceCaptures(
-            guidanceWasInvalidated: true,
-            captureShownToElf: captureAfterWork,
-            turnScreenCaptures: [turnCapture]
-        ).map(\.imageData) == [Data([0x02])])
-        // The screen changed and no screenshot could be taken: nothing is drawn.
-        #expect(CompanionTurnPipeline.guidanceCaptures(
-            guidanceWasInvalidated: true,
-            captureShownToElf: nil,
-            turnScreenCaptures: [turnCapture]
-        ).isEmpty)
+        #expect(CompanionTurnPipeline.guidanceCaptures(latestCaptureShownToElf: captureAfterWork).map(\.imageData) == [Data([0x02])])
+        // The screen changed and no screenshot could be taken, or the Elf
+        // never looked: nothing is drawn.
+        #expect(CompanionTurnPipeline.guidanceCaptures(latestCaptureShownToElf: nil).isEmpty)
     }
 
     // MARK: - Sentence segmentation

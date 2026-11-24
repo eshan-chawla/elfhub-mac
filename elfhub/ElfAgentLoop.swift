@@ -6,10 +6,12 @@
 //  model's reply; calls to the elf's own tools (hand_to_screen_agent among
 //  them) are run and their results sent back for another round, and
 //  guidance calls (point, annotate) are collected to be drawn once at the
-//  end, answered with "shown" — until a tool changes the screen (a
-//  hand-over that acted, which sends back a fresh screenshot): then the
-//  ones made so far are dropped. The screen agent's own run uses the same
-//  loop with a ComputerUseStepExecutor, which carries out its screen steps.
+//  end, answered with "shown" — until a tool sends back a newer screenshot
+//  (look_at_screen, or a hand-over that acted): then the ones made so far
+//  are dropped. Pointing made before the Elf saw any screenshot is answered
+//  "not shown: look first" and never drawn. The screen agent's own run
+//  uses the same loop with a ComputerUseStepExecutor, which carries out its
+//  screen steps.
 //  The loop stops when the model has answered and needs no result back, or
 //  at the round cap, where it's told to answer with what it has. The
 //  conversation only ever grows between rounds — nothing sent once is
@@ -57,9 +59,9 @@ struct ElfAgentLoopResult {
     var screenCallsNotCarriedOut = 0
     /// Whether a screen step of that round failed; the model never saw its result.
     var screenStepFailedInEndingRound = false
-    /// A tool changed the screen (the screen agent acted): guidance from
-    /// before it was dropped, and what's left refers to the newest
-    /// screenshot a tool sent back.
+    /// A tool sent back a newer screenshot (a look, or the screen agent
+    /// acted): guidance from before it was dropped, and what's left refers
+    /// to the newest screenshot a tool sent back.
     var guidanceWasInvalidated = false
 }
 
@@ -80,6 +82,14 @@ enum ElfAgentLoop {
     /// What a guidance call gets back when a tool in the same round changed
     /// the screen: it was made against the old screenshot.
     static let guidanceNotShownAfterScreenChangedText = "not shown: the screen changed; point again on the new screenshot"
+
+    /// What a guidance call gets back when the Elf hasn't seen the screen
+    /// yet this turn: it would be pointing blind.
+    static let guidanceNotShownBeforeLookingText = "not shown: look at the screen first (look_at_screen)"
+
+    /// What a look in the last allowed round gets back: no round after it
+    /// would see the screenshot, so none is taken.
+    static let lookSkippedOnFinalRoundReason = "no room left to look at the screen this turn; answer with what you have."
 
     /// Searches the model may run itself within one request.
     static let providerWebSearchesPerRequest = 5
@@ -132,6 +142,9 @@ enum ElfAgentLoop {
         /// Tools whose call ends the run (the screen agent's report_back):
         /// screen steps announced after one in the stream never start.
         runEndingToolNames: Set<String> = [],
+        /// Whether the Elf has seen a screenshot it can point on (see
+        /// ScreenLookForTurn). Pointing made before it saw one isn't drawn.
+        hasScreenToPointOn: @MainActor () -> Bool = { true },
         onReplyTextDelta: @escaping @MainActor @Sendable (String) -> Void,
         onModelRoundEnded: @MainActor () -> Void
     ) async throws -> ElfAgentLoopResult {
@@ -268,8 +281,13 @@ enum ElfAgentLoop {
             // after it shows the model what they did), so they don't run.
             let isFinalRound = roundNumber == maximumRounds
             let computerUseToolCallIdentifiers = Set(computerUseToolCalls.map(\.toolCallIdentifier))
-            guidanceToolCalls += roundResponse.toolCalls.filter { toolCall in
-                guidanceToolNames.contains(toolCall.toolName) && !computerUseToolCallIdentifiers.contains(toolCall.toolCallIdentifier)
+            // This round's pointing was written against what the Elf had seen
+            // before the round: with no screenshot yet, it was made blind.
+            let elfHadSeenTheScreenBeforeThisRound = hasScreenToPointOn()
+            if elfHadSeenTheScreenBeforeThisRound {
+                guidanceToolCalls += roundResponse.toolCalls.filter { toolCall in
+                    guidanceToolNames.contains(toolCall.toolName) && !computerUseToolCallIdentifiers.contains(toolCall.toolCallIdentifier)
+                }
             }
             // The server paused a long turn (its own searches): sending the
             // turn back as it is lets it carry on.
@@ -296,10 +314,15 @@ enum ElfAgentLoop {
             var roundChangedTheScreen = false
             for toolCall in roundResponse.toolCalls where !computerUseToolCallIdentifiers.contains(toolCall.toolCallIdentifier) {
                 if guidanceToolNames.contains(toolCall.toolName) {
+                    // Pointing made blind isn't drawn; the Elf gets a round
+                    // to look and point again.
+                    if !elfHadSeenTheScreenBeforeThisRound {
+                        needsAnotherRound = true
+                    }
                     toolResultBlocks.append(.toolResult(
                         toolCallIdentifier: toolCall.toolCallIdentifier,
                         toolName: toolCall.toolName,
-                        resultText: guidanceToolResultText
+                        resultText: elfHadSeenTheScreenBeforeThisRound ? guidanceToolResultText : guidanceNotShownBeforeLookingText
                     ))
                     continue
                 }
@@ -318,6 +341,10 @@ enum ElfAgentLoop {
                         onReplyTextDelta((roundReplyTexts.isEmpty ? "" : " ") + skippedFinalStepsNote)
                         roundReplyTexts.append(skippedFinalStepsNote)
                     }
+                } else if isFinalRound, calledTool != nil, toolCall.toolName == LookAtScreenTool.toolName {
+                    // Nobody would see the screenshot, so it isn't taken (and
+                    // isn't saved as something the Elf saw).
+                    toolOutcome = .failure(lookSkippedOnFinalRoundReason)
                 } else if let calledTool, let toolContext {
                     do {
                         toolOutcome = try await calledTool.run(argumentsJSON: toolCall.argumentsJSON, context: toolContext)

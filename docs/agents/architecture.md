@@ -129,9 +129,11 @@
 - **Turn Pipeline**: `CompanionTurnPipeline` runs capture → model (with the hand-over to the screen agent in action mode) → decode →
   normalize → placement → history for both voice and chat; `CompanionPromptBuilder` builds the prompt per coordinate convention, guidance
   encoding and whether the Elf hands screen work over (`screenAgentHandoverInstructions`). The Elf's own decoded actions are dropped — the
-  pipeline never calls `ScreenActionCoordinator.handleParsedActions`. Screenshots are prefetched at push-to-talk key-down and retaken if the
-  cursor moved to another display before the turn is sent (`shouldReusePrefetchedScreenCaptures`). Reopening a saved chat replaces the
-  pipeline history with that chat's recent exchanges (`replaceConversationHistory`).
+  pipeline never calls `ScreenActionCoordinator.handleParsedActions`. The turn's screenshot is taken when the request ends — at
+  push-to-talk key-up (`CompanionManager.takesHeldScreenshot`), or at Send for typed chat — and retaken if the cursor moved to another
+  display before the turn is sent (`shouldReusePrefetchedScreenCaptures`). It's held in memory and sent only as Point · Annotate · Act
+  describes (the screen on request). Reopening a saved chat replaces the pipeline history with that chat's recent exchanges
+  (`replaceConversationHistory`).
 - **Speech-to-Text**: runtime-switchable `TranscriptionProviderChoice` — on-device Apple (`SpeechAnalyzerTranscriptionProvider` on macOS
   26+, `AppleSpeechTranscriptionProvider` before; the default), AssemblyAI with your key, ElevenLabs Scribe with your ElevenLabs key
   (`ElevenLabsScribeTranscriptionProvider`: the realtime websocket, `scribe_v2_realtime`, 16 kHz PCM in base64 chunks, manual commit when
@@ -228,7 +230,7 @@
   shown under the reply in chat (`SavedElfFileChange`, Undo) and in the elf's Changes card. Side Elfs answer when called by name
   (`ElfAddressRouter` in `CompanionManager.addressedElf`): `CompanionTurnPipeline.runTurn(…, speakingElf:)` uses that elf's folder, prompt
   (`.sideElfForeground`), tools, four model rounds, its own model (`configurationForNextTurn(preferredConfigurationIdentifier:)`, with a new
-  screenshot when the key-down one is too big for it) and voice (`CompanionManager.speechProvider(for:)`), and the last six exchanges with
+  screenshot when the key-up one is too big for it) and voice (`CompanionManager.speechProvider(for:)`), and the last six exchanges with
   other Elfs' replies marked "[Name]" (`historyTurns(forSpeakingElfName:…)`). Chat shows who answered
   (`StoredChatMessage.speakingElfIdentifier`, emoji + name above the reply), the composer's elf picker (`ChatComposerElfSelection`)
   overrides the name and resets after sending, and the speech recognizer listens for every elf's names
@@ -318,11 +320,13 @@
   type —, is decoded with `try?` so a damaged or newer one never makes a chat unreadable, is never sent to a model (memory, titles and the
   history budget read only the text) and is left out of `.elf` exports. In chat the `ScreenAgentRunCard` replaces the flat step list when a
   reply has a record (the stop note stays); older replies keep `ReplyScreenStepsAndStopView`. Optional, off by default: "Save screenshots
-  with chats" keeps the screenshot each turn sent to the model (`TurnResult.originalScreenshotJPEGData`, before the user's ink) under
+  with chats" keeps the first screenshot the Elf saw in a turn (`TurnResult.originalScreenshotJPEGData`, before the user's ink;
+  `CompanionTurnPipeline.savedTurnScreenshots`) — nothing when it never looked — under
   `Conversations/Screenshots/<conversation id>/<message id>.jpg`. One image is stored per question: the pointer and marks a reply drew are
   saved as vector data on the reply (`SavedScreenGuidance`, display-local AppKit points from `TurnResult.shownScreenGuidance`) and redrawn
-  over that image with the overlay's own views in static mode (`animatesAppearance: false`). The one exception: when the screen agent
-  changed the screen and the Elf pointed on the screenshot it got afterwards, that image (`TurnResult.guidanceScreenshotJPEGData`) is saved
+  over that image with the overlay's own views in static mode (`animatesAppearance: false`). The one exception: when the Elf pointed on a
+  later screenshot than the question's (a later look, or the one it got after the screen agent changed the screen), that image
+  (`TurnResult.guidanceScreenshotJPEGData`) is saved
   as the reply's own (`StoredChatMessage.screenshotFileName` on the reply, `recordReplyScreenshot`) and its marks are drawn over it, without
   the user's drawing (`ChatConversation.markedScreenshot(forReplyWithIdentifier:)`); deleting chats or screenshots and `.elf` exports treat
   it like the question's. The user's own drawing is stored the same way (`SavedUserInk` on the question). In chat, the question gets a
@@ -363,21 +367,40 @@
 - **Point · Annotate · Act**: An Elf embeds `[POINT:...]` and annotation (`[HIGHLIGHT|CIRCLE|ARROW|UNDERLINE|NOTE:...]`) tags, or calls
   `point_at` / `annotate`. `TagGuidanceDecoder` turns them into `ScreenGuidanceCommand`s; `ScreenGuidanceCoordinateNormalizer` converts the
   model's coordinate convention (pixels / 0–999 / 0–1000) to screenshot pixels; `ScreenGuidancePlacement` maps them to screen points and
-  refines them with Accessibility (`AccessibilityElementLocator`). **Elfs see the screen but never act**: action tags (`[CLICK|…]`) an Elf
-  writes anyway are dropped. With action mode on, an Elf whose model calls tools gets `hand_to_screen_agent` (`HandToScreenAgentTool`,
+  refines them with Accessibility (`AccessibilityElementLocator`). **The screen on request**: the turn holds the screenshot taken when
+  the request ended (`ScreenLookForTurn.heldCaptures`, in memory, dropped with the turn unless shown). An Elf whose model sees images and
+  calls tools, answering in the foreground (`CompanionTurnPipeline.offersLookAtScreen`; background workers never), gets no screenshot
+  with the message: it calls `look_at_screen` (`LookAtScreenTool`, no arguments, `ScreenLookTool.swift`) — the first look returns the held
+  capture if nothing was shown yet, every later one a fresh capture of that display at the Elf's size with the privacy checks
+  (`captureFreshScreen`); the outcome is an image result (`.computerToolResult` without a toolset name, the text saying what the image is
+  and its size), marks the turn `influencedBy .screen`, and `invalidatesEarlierGuidance`; a failed capture says "couldn't capture the
+  screen: …" with no image. A look in the last allowed round isn't taken (`ElfAgentLoop.lookSkippedOnFinalRoundReason`), and the Elf gets
+  one extra model round when it may look. When the user drew, the inked screenshot always goes with the first message and counts as
+  shown; models without tool calling that see images still get the screenshot with every message
+  (`screenCapturesAttachedToFirstMessage`); text-only models get none. `ScreenLookForTurn.latestCaptureShownToElf` is the one "newest
+  screen the Elf saw" for the turn (looks, the attached screenshot, and a hand-over's fresh screenshot): pointing and marks, tools and
+  tags alike, land on it (`CompanionTurnPipeline.guidanceCaptures`) and nowhere when there's none. Pointing made before the Elf saw any
+  screenshot (`ElfAgentLoop.run(…, hasScreenToPointOn:)`) is answered "not shown: look at the screen first (look_at_screen)", isn't drawn,
+  and gets the Elf another round. The prompt says so (`ElfPromptContext.looksAtScreenOnRequest`,
+  `CompanionPromptBuilder.lookFirstInstruction`, `systemPromptCoordinateDescriptionForScreenshotsOnRequest`,
+  `screenAgentHandoverInstructionsForScreenOnRequest`); the tag-model prompt is unchanged. **Elfs look at the screen but never act**:
+  action tags (`[CLICK|…]`) an Elf writes anyway are dropped. With action mode on, an Elf whose model calls tools gets
+  `hand_to_screen_agent` (`HandToScreenAgentTool`,
   offered when `CompanionTurnPipeline.handsScreenWorkToScreenAgent`: action mode on, the Elf's model calls tools, and there's a screen agent
   model that sees images and calls tools — the user's pick or the Elf's own, `ScreenAgentSettings`, resolved once per turn) and
   `screenAgentHandoverInstructions` in its prompt: it hands one sub-task at a time to the **screen agent** (`ScreenAgentRunner`: a fresh
-  conversation per sub-task with its own app-owned prompt and model, a fresh screenshot at that model's size) and gets a short report back.
+  conversation per sub-task with its own app-owned prompt and model, a fresh screenshot at that model's size, of the held capture's display
+  or else the one under the cursor) and gets a short report back.
   After a sub-task that tried to act or waited (whatever it waited for happened meanwhile), an Elf whose model sees images also gets a fresh
   screenshot of that display at its own size, with the privacy checks (`ScreenWorkForTurn.captureScreenForElf`, kept as
-  `captureShownToElf`), sent as an image tool result (`ElfToolOutcome.image` → `.computerToolResult` without a toolset name, the text saying
+  `captureShownToElf` and as `ScreenLookForTurn.latestCaptureShownToElf`), sent as an image tool result (`ElfToolOutcome.image` →
+  `.computerToolResult` without a toolset name, the text saying
   what the image is, since Claude drops the label); the hand-over marks its outcome `invalidatesEarlierGuidance`, so `ElfAgentLoop` drops
   every pointer and mark collected so far, answers that round's guidance calls "not shown: the screen changed; point again on the new
   screenshot" (earlier rounds stay as sent), and sets `guidanceWasInvalidated`; the pipeline then places what's left on that newest
-  screenshot (`CompanionTurnPipeline.guidanceCaptures` — nothing when it couldn't be taken) and draws no `[POINT]`/annotation tags
-  (`decodeGuidance(…, keepsTagCommands: false)`, still kept out of speech). Its prompt says to point only on a screenshot that came with the
-  report. Background workers and text-only Elfs get the report alone, and they and an Elf whose capture failed are told no screenshot came,
+  screenshot (`CompanionTurnPipeline.guidanceCaptures` — nothing when it couldn't be taken). Its prompt says to point only on a screenshot
+  that came with the report (or, for an Elf that looks on request, to look again). Background workers and text-only Elfs get the report
+  alone, and they and an Elf whose capture failed are told no screenshot came,
   so don't point (`ScreenWorkForTurn.noFreshScreenshotNote`); a turn stopped by then takes none (cancellation is checked before and after
   the capture). A pointer the Elf placed stays when the run ends; only an action preview's pointer goes 0.8 s after acting
   (`ScreenGuidanceOverlayModel`). One request shares one `ScreenWorkForTurn` (one `ComputerUseRequestBudget` of steps from "Steps per task",
