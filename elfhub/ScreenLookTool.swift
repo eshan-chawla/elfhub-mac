@@ -33,8 +33,10 @@ final class ScreenLookForTurn {
     /// Nil before it saw any, and again when the screen agent changed the
     /// screen and no new screenshot could be taken.
     private(set) var latestCaptureShownToElf: CompanionScreenCapture?
-    /// The first screenshot the Elf saw this turn, saved with the question
-    /// in chat. Nil when it never looked (and the user didn't draw).
+    /// The screen as the user asked, as the Elf saw it — the held capture
+    /// (or the inked one) — saved with the question in chat. Nil when it
+    /// never saw that one: it never looked, the held capture failed, or its
+    /// first look came after the screen agent changed the screen.
     private(set) var firstCaptureShownToElf: CompanionScreenCapture?
     /// The held capture still shows the screen the Elf should see: nothing
     /// was shown yet and the screen agent hasn't changed the screen.
@@ -57,7 +59,7 @@ final class ScreenLookForTurn {
     /// The screenshot went with the first message (the user drew on it, or
     /// the model can't ask for it): the Elf has seen it.
     func recordCaptureAttachedToFirstMessage(_ attachedCapture: CompanionScreenCapture) {
-        recordShown(attachedCapture)
+        recordShown(attachedCapture, showsTheScreenAsTheUserAsked: true)
     }
 
     /// The screen agent acted, so the screen may have changed: what the Elf
@@ -71,7 +73,8 @@ final class ScreenLookForTurn {
     func look(toolContext: ElfToolContext) async throws -> ElfToolOutcome {
         let capture: CompanionScreenCapture
         let whatTheImageIs: String
-        if mayShowHeldCapture, let heldCapture = heldCaptures.first {
+        let showsTheHeldCapture = mayShowHeldCapture && !heldCaptures.isEmpty
+        if showsTheHeldCapture, let heldCapture = heldCaptures.first {
             capture = heldCapture
             whatTheImageIs = "here's the user's screen as it was when they finished asking"
         } else {
@@ -84,7 +87,7 @@ final class ScreenLookForTurn {
             whatTheImageIs = "here's the user's screen as it is now"
         }
         try Task.checkCancellation()
-        recordShown(capture)
+        recordShown(capture, showsTheScreenAsTheUserAsked: showsTheHeldCapture)
         // What's on the screen can steer what the Elf writes next.
         toolContext.influencedBy.insert(.screen)
         let coordinateDescription = coordinateConvention.screenshotLabelSuffix(
@@ -101,12 +104,53 @@ final class ScreenLookForTurn {
         )
     }
 
-    private func recordShown(_ shownCapture: CompanionScreenCapture) {
+    /// A fresh capture shows the screen later than the question, so only the
+    /// held (or inked) one is kept as the question's.
+    private func recordShown(_ shownCapture: CompanionScreenCapture, showsTheScreenAsTheUserAsked: Bool) {
         mayShowHeldCapture = false
-        if firstCaptureShownToElf == nil {
+        if showsTheScreenAsTheUserAsked, firstCaptureShownToElf == nil {
             firstCaptureShownToElf = shownCapture
         }
         latestCaptureShownToElf = shownCapture
+    }
+}
+
+/// A voice turn's held screenshot, from push-to-talk's release until the
+/// turn it was taken for picks it up. When no turn does (nothing was said,
+/// the words answered a consent card, Esc), it's dropped, so a screenshot is
+/// never kept in memory past the press that made it.
+@MainActor
+final class HeldVoiceScreenCapture {
+    private var captureTask: Task<[CompanionScreenCapture]?, Never>?
+
+    var isHoldingACapture: Bool {
+        captureTask != nil
+    }
+
+    /// Starts taking the screenshot, replacing any held one.
+    func startCapture(_ capture: @escaping @MainActor () async -> [CompanionScreenCapture]?) {
+        captureTask?.cancel()
+        captureTask = Task { await capture() }
+    }
+
+    /// The turn takes the screenshot (still being taken, perhaps); nothing
+    /// is held after.
+    func takeForTurn() -> Task<[CompanionScreenCapture]?, Never>? {
+        let takenCaptureTask = captureTask
+        captureTask = nil
+        return takenCaptureTask
+    }
+
+    func drop() {
+        captureTask?.cancel()
+        captureTask = nil
+    }
+
+    /// Called when dictation goes idle. A transcript hands the screenshot to
+    /// its turn before that, so anything still held belongs to no turn.
+    func dropIfNoTurnTookIt(dictationIsInProgress: Bool) {
+        guard !dictationIsInProgress else { return }
+        drop()
     }
 }
 

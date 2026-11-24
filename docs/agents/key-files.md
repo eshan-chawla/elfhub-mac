@@ -11,7 +11,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   Updates… (`CheckForUpdatesMenuItem`, published app only); `@NSApplicationDelegateAdaptor` with `CompanionAppDelegate` creates
   `MenuBarPanelManager` and starts `CompanionManager`. `MainWindowPresenter` brings the main window forward from AppKit.
   `LaunchAtLoginSetting` handles opt-in launch at login (`SMAppService`).
-- **`CompanionManager.swift`** (~2075 lines) — Central state machine and router. Owns dictation, the push-to-talk shortcut setting, overlay
+- **`CompanionManager.swift`** (~2090 lines) — Central state machine and router. Owns dictation, the push-to-talk shortcut setting, overlay
   mounting, the event bus, the model store, chat store + shared `TextChatViewModel`, `OnDeviceModelAssistant`, `GuidedTutorialController`,
   speech output (`StreamingSpeechPlayer`), the speech-recognition choice, and onboarding completion; delegates each turn to
   `CompanionTurnPipeline`; sets up a background task's screen work (`screenAccessForBackgroundTask`: the worker hands it to the screen
@@ -96,7 +96,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`OverlayWindow.swift`** (~410 lines) — `OverlayWindow` (click-through, per screen), `OverlayWindowManager` (mount/unmount, rebuild on
   display changes), `ScreenGuidanceOverlayView`, and `PointerAtTargetView` (pointer appears at its target with a pulse, element ring and
   label).
-- **`CompanionTurnPipeline.swift`** (~1230 lines) — One turn shared by voice and chat (capture → model w/ tools or tags → decode → normalize
+- **`CompanionTurnPipeline.swift`** (~1290 lines) — One turn shared by voice and chat (capture → model w/ tools or tags → decode → normalize
   → placement → history) + `CompanionPromptBuilder`; the Elf only points and annotates — with action mode on it hands screen work to the
   screen agent (`handsScreenWorkToScreenAgent`; the screen agent's model resolved once per turn with
   `screenAgentConfiguration(elfTurnConfiguration:)`; one `ScreenWorkForTurn` and one `ComputerUseRunApproval` per turn,
@@ -105,7 +105,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   no computer toolset, controls list or executor; a recipe is saved when the last report is done and finished. The screen on request: one
   `ScreenLookForTurn` per turn whose model sees images; `LookAtScreenTool` in the registry when `offersLookAtScreen` (plus one model
   round); `screenCapturesAttachedToFirstMessage` (the inked screenshot, or every message for a model without tool calling);
-  `guidanceCaptures(latestCaptureShownToElf:)`; `savedTurnScreenshots` (the question's and the reply's own screenshot for chat).
+  `guidanceCaptures(latestCaptureShownToElf:)`; `savedTurnScreenshots` (the question's and the reply's own screenshot for chat);
+  `turnMayGoWithoutAHeldCapture` / `heldScreenCaptures` (a failed held capture doesn't fail a turn whose Elf looks on request).
 - **`StreamingSpeechPlayer.swift`** (~480 lines) — Sentence-queue speech player with next-sentence prefetch, on-device fallback, follow-up
   utterances and per-sentence start actions; `StreamingReplyPresenter` (live captions + speech + notepad lines while streaming) and
   `NotepadItemRevealer`.
@@ -364,9 +365,10 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   sub-task starts, after each step and when it ends) and `onRunChanged` (set by `ElfTaskScheduler`); `handOver`'s catch closes the open
   sub-task as stopped by the user (or interrupted) before the error goes on. The screenshot the Elf gets after a sub-task that acted is
   also written to the turn's `ScreenLookForTurn` (`recordScreenAfterScreenAgentWork`), as the newest screen it saw.
-- **`ScreenLookTool.swift`** (~145 lines) — The screen on request: `ScreenLookForTurn` (one per turn: `heldCaptures` taken when the request
+- **`ScreenLookTool.swift`** (~185 lines) — The screen on request: `ScreenLookForTurn` (one per turn: `heldCaptures` taken when the request
   ended, `captureFreshScreen` for the held capture's display with the privacy checks, `latestCaptureShownToElf` — where pointing lands —
-  and `firstCaptureShownToElf` — saved with the question; the attached inked screenshot and a hand-over's fresh one count as shown) and
+  and `firstCaptureShownToElf` — the held or inked capture once shown, saved with the question; the attached inked screenshot and a
+  hand-over's fresh one count as shown), `HeldVoiceScreenCapture` (the key-up screenshot until its turn takes it; dropped otherwise) and
   `LookAtScreenTool` (`look_at_screen`, no arguments, `ElfToolGroup.screen`, never for background workers): the held capture on the first
   look when nothing was shown yet, a fresh one after; an image result that says what it is and its size, marks the turn
   `influencedBy .screen` and `invalidatesEarlierGuidance`; "couldn't capture the screen: …" when it fails.

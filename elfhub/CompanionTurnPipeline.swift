@@ -263,8 +263,16 @@ final class CompanionTurnPipeline {
         } else if let prefetchedScreenCaptures, !prefetchedScreenCaptures.isEmpty, prefetchedScreenCapturesFitTheModel {
             screenCaptures = prefetchedScreenCaptures
         } else {
-            screenCaptures = try await CompanionScreenCaptureUtility.captureCursorScreenAsJPEG(
-                visionProfile: turnConfiguration.visionProfile
+            screenCaptures = try await Self.heldScreenCaptures(
+                turnMayGoWithoutOne: Self.turnMayGoWithoutAHeldCapture(
+                    modelSupportsVision: turnConfiguration.supportsVision,
+                    modelSupportsToolCalling: turnConfiguration.supportsToolCalling,
+                    answeringElfHasTools: elfForTools != nil,
+                    userDrewOnScreen: !userInkStrokes.isEmpty
+                ),
+                capture: {
+                    try await CompanionScreenCaptureUtility.captureCursorScreenAsJPEG(visionProfile: turnConfiguration.visionProfile)
+                }
             )
         }
         try Task.checkCancellation()
@@ -330,7 +338,17 @@ final class CompanionTurnPipeline {
             if !fallbackConfigurationForThisTurn.supportsVision {
                 screenCaptures = []
             } else if screenCaptures.isEmpty || !screenCapturesFitTheFallback {
-                screenCaptures = try await CompanionScreenCaptureUtility.captureCursorScreenAsJPEG(visionProfile: fallbackVisionProfile)
+                screenCaptures = try await Self.heldScreenCaptures(
+                    turnMayGoWithoutOne: Self.turnMayGoWithoutAHeldCapture(
+                        modelSupportsVision: fallbackConfigurationForThisTurn.supportsVision,
+                        modelSupportsToolCalling: fallbackConfigurationForThisTurn.supportsToolCalling,
+                        answeringElfHasTools: elfForTools != nil,
+                        userDrewOnScreen: !userInkStrokes.isEmpty
+                    ),
+                    capture: {
+                        try await CompanionScreenCaptureUtility.captureCursorScreenAsJPEG(visionProfile: fallbackVisionProfile)
+                    }
+                )
                 try Task.checkCancellation()
             }
             return try await runModelPartOfTurn(
@@ -922,6 +940,40 @@ final class CompanionTurnPipeline {
     /// changed the screen and none could be taken — nothing is drawn.
     static func guidanceCaptures(latestCaptureShownToElf: CompanionScreenCapture?) -> [CompanionScreenCapture] {
         latestCaptureShownToElf.map { [$0] } ?? []
+    }
+
+    /// Whether a turn may run without the screenshot held for it: an Elf
+    /// that looks on request may never need the screen (and a look tries a
+    /// fresh capture). One whose first message must carry an image — the
+    /// user drew, or its model can't ask — fails as before.
+    static func turnMayGoWithoutAHeldCapture(
+        modelSupportsVision: Bool,
+        modelSupportsToolCalling: Bool,
+        answeringElfHasTools: Bool,
+        userDrewOnScreen: Bool
+    ) -> Bool {
+        guard !userDrewOnScreen else { return false }
+        return offersLookAtScreen(
+            modelSupportsVision: modelSupportsVision,
+            modelSupportsToolCalling: modelSupportsToolCalling,
+            answeringElfHasTools: answeringElfHasTools
+        )
+    }
+
+    /// Takes the screenshot held for the turn. When it fails and the turn
+    /// may go without one, the turn runs with none held; stopping the turn
+    /// still throws.
+    static func heldScreenCaptures(
+        turnMayGoWithoutOne: Bool,
+        capture: () async throws -> [CompanionScreenCapture]
+    ) async throws -> [CompanionScreenCapture] {
+        do {
+            return try await capture()
+        } catch {
+            if error is CancellationError || Task.isCancelled { throw error }
+            guard turnMayGoWithoutOne else { throw error }
+            return []
+        }
     }
 
     /// Whether the answering Elf asks for the screen with look_at_screen:

@@ -316,6 +316,7 @@ struct ScreenLookToolTests {
         #expect(freshCaptureSource.captureCount == 1)
         #expect(lookOutcome.image?.data == secondFreshImageData)
         #expect(screenLook.latestCaptureShownToElf?.imageData == secondFreshImageData)
+        #expect(screenLook.firstCaptureShownToElf == nil)
     }
 
     @Test func aHandOverWithoutAFreshScreenshotLeavesNothingToPointOn() async throws {
@@ -394,6 +395,92 @@ struct ScreenLookToolTests {
         #expect(drewOnIt.replyScreenshotJPEGData == nil)
     }
 
+    @Test func aLookAfterAHandOverIsNotSavedAsTheQuestions() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let freshCaptureSource = FreshCaptureSource(capturesToHandOut: [FakeComputerUseScreen.capture(imageData: firstFreshImageData)])
+        let screenLook = makeScreenLook(heldImageData: heldImageData, freshCaptureSource: freshCaptureSource)
+        // The screen agent changed the screen before the Elf ever looked.
+        screenLook.recordScreenAfterScreenAgentWork(FakeComputerUseScreen.capture(imageData: secondFreshImageData))
+        let lookOutcome = try await look(with: screenLook, toolContext: toolContext)
+        #expect(lookOutcome.image?.data == firstFreshImageData)
+        // Not the screen as the user asked, so not the question's screenshot…
+        #expect(screenLook.firstCaptureShownToElf == nil)
+        let savedScreenshots = CompanionTurnPipeline.savedTurnScreenshots(
+            firstCaptureShownToElf: screenLook.firstCaptureShownToElf,
+            latestCaptureShownToElf: screenLook.latestCaptureShownToElf,
+            heldScreenshotJPEGDataBeforeInk: nil,
+            marksWerePlaced: true
+        )
+        #expect(savedScreenshots.questionScreenshotJPEGData == nil)
+        // …but the reply's own, when its marks landed on it.
+        #expect(savedScreenshots.replyScreenshotJPEGData == firstFreshImageData)
+
+        // Nor is a fresh capture taken because the held one failed.
+        let (otherToolContext, otherHome) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: otherHome.directory) }
+        let screenLookWithoutHeldCapture = makeScreenLook(
+            heldImageData: nil,
+            freshCaptureSource: FreshCaptureSource(capturesToHandOut: [FakeComputerUseScreen.capture(imageData: firstFreshImageData)])
+        )
+        _ = try await look(with: screenLookWithoutHeldCapture, toolContext: otherToolContext)
+        #expect(screenLookWithoutHeldCapture.latestCaptureShownToElf?.imageData == firstFreshImageData)
+        #expect(screenLookWithoutHeldCapture.firstCaptureShownToElf == nil)
+    }
+
+    // MARK: - A held capture that failed
+
+    @Test func aFailedHeldCaptureDoesNotFailTheTurn() async throws {
+        let captureError = NSError(domain: "CompanionScreenCapture", code: -1, userInfo: [NSLocalizedDescriptionKey: "Screen Recording is off"])
+        // An Elf that looks on request may never need the screen: the turn runs with none held.
+        let turnMayGoWithoutOne = CompanionTurnPipeline.turnMayGoWithoutAHeldCapture(
+            modelSupportsVision: true,
+            modelSupportsToolCalling: true,
+            answeringElfHasTools: true,
+            userDrewOnScreen: false
+        )
+        #expect(turnMayGoWithoutOne)
+        let heldCaptures = try await CompanionTurnPipeline.heldScreenCaptures(turnMayGoWithoutOne: turnMayGoWithoutOne) {
+            throw captureError
+        }
+        #expect(heldCaptures.isEmpty)
+
+        // A later look tries a fresh capture and reports that failure.
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let freshCaptureSource = FreshCaptureSource(errorToThrow: captureError)
+        let screenLook = ScreenLookForTurn(
+            heldCaptures: heldCaptures,
+            coordinateConvention: .imagePixels,
+            captureFreshScreen: { try freshCaptureSource.capture() }
+        )
+        let lookOutcome = try await look(with: screenLook, toolContext: toolContext)
+        #expect(freshCaptureSource.captureCount == 1)
+        #expect(lookOutcome.isFailure)
+        #expect(lookOutcome.resultText == "couldn't capture the screen: Screen Recording is off")
+
+        // When an image must go with the first message, the failure stands as before.
+        #expect(!CompanionTurnPipeline.turnMayGoWithoutAHeldCapture(
+            modelSupportsVision: true,
+            modelSupportsToolCalling: true,
+            answeringElfHasTools: true,
+            userDrewOnScreen: true
+        ))
+        #expect(!CompanionTurnPipeline.turnMayGoWithoutAHeldCapture(
+            modelSupportsVision: true,
+            modelSupportsToolCalling: false,
+            answeringElfHasTools: true,
+            userDrewOnScreen: false
+        ))
+        await #expect(throws: NSError.self) {
+            try await CompanionTurnPipeline.heldScreenCaptures(turnMayGoWithoutOne: false) { throw captureError }
+        }
+        // Stopping the turn still stops it.
+        await #expect(throws: CancellationError.self) {
+            try await CompanionTurnPipeline.heldScreenCaptures(turnMayGoWithoutOne: true) { throw CancellationError() }
+        }
+    }
+
     // MARK: - When the voice screenshot is taken
 
     @Test func theVoicePrefetchHappensAtKeyUp() {
@@ -403,5 +490,30 @@ struct ScreenLookToolTests {
         // After Esc there's no recording, and nothing to take it for.
         #expect(!CompanionManager.takesHeldScreenshot(onShortcutTransition: .released, pushToTalkWasRecording: false))
         #expect(!CompanionManager.takesHeldScreenshot(onShortcutTransition: .none, pushToTalkWasRecording: true))
+    }
+
+    @Test func aKeyUpScreenshotNoTurnTookIsDropped() async {
+        let heldVoiceScreenCapture = HeldVoiceScreenCapture()
+        heldVoiceScreenCapture.startCapture { [FakeComputerUseScreen.capture(imageData: Data([0x01]))] }
+        #expect(heldVoiceScreenCapture.isHoldingACapture)
+        // Still transcribing: kept for the turn.
+        heldVoiceScreenCapture.dropIfNoTurnTookIt(dictationIsInProgress: true)
+        #expect(heldVoiceScreenCapture.isHoldingACapture)
+        // Dictation ended with no turn (nothing said, a quick tap): dropped.
+        heldVoiceScreenCapture.dropIfNoTurnTookIt(dictationIsInProgress: false)
+        #expect(!heldVoiceScreenCapture.isHoldingACapture)
+        #expect(heldVoiceScreenCapture.takeForTurn() == nil)
+
+        // A turn takes it: nothing is left held, and the turn still gets it.
+        heldVoiceScreenCapture.startCapture { [FakeComputerUseScreen.capture(imageData: Data([0x02]))] }
+        let takenCaptureTask = heldVoiceScreenCapture.takeForTurn()
+        #expect(!heldVoiceScreenCapture.isHoldingACapture)
+        heldVoiceScreenCapture.dropIfNoTurnTookIt(dictationIsInProgress: false)
+        #expect(await takenCaptureTask?.value?.first?.imageData == Data([0x02]))
+
+        // Esc, or an answer to a consent card: dropped.
+        heldVoiceScreenCapture.startCapture { [FakeComputerUseScreen.capture(imageData: Data([0x03]))] }
+        heldVoiceScreenCapture.drop()
+        #expect(!heldVoiceScreenCapture.isHoldingACapture)
     }
 }

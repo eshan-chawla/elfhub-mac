@@ -144,8 +144,9 @@ One entry per test file, with what it covers.
 - `ScreenLookToolTests` (the screen on request: no image with the message without ink, the inked screenshot always attached and counted
   as shown, models without tool calling still get it and their prompt is unchanged, the Elf's prompt says how to look, background workers
   never look, the first look returns the held capture and later ones a fresh capture, a failed capture says so, pointing lands on the
-  newest screen seen, a hand-over's fresh screenshot becomes the newest, nothing saved when the Elf never looked, the voice screenshot taken
-  at key-up)
+  newest screen seen, a hand-over's fresh screenshot becomes the newest, nothing saved when the Elf never looked, a look after a hand-over
+  not saved as the question's, a failed held capture doesn't fail the turn, the voice screenshot taken at key-up and dropped when no turn
+  takes it)
 - `ElfToolTests` (writes through the change log, read-only soul, reserved paths, skills only via save_skill when asked, profile needs notes,
   paging, influence, size caps, same-content no-op)
 - `ElfChangeLogTests` (undo of create / modify / delete / rename, refused when changed, force, undo of undo, pruning, backups once per

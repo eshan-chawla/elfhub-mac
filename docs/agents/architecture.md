@@ -132,8 +132,11 @@
   pipeline never calls `ScreenActionCoordinator.handleParsedActions`. The turn's screenshot is taken when the request ends — at
   push-to-talk key-up (`CompanionManager.takesHeldScreenshot`), or at Send for typed chat — and retaken if the cursor moved to another
   display before the turn is sent (`shouldReusePrefetchedScreenCaptures`). It's held in memory and sent only as Point · Annotate · Act
-  describes (the screen on request). Reopening a saved chat replaces the pipeline history with that chat's recent exchanges
-  (`replaceConversationHistory`).
+  describes (the screen on request). A key-up screenshot no turn takes (nothing said, an answer to a consent card, Esc) is dropped
+  (`HeldVoiceScreenCapture`, dropped when dictation goes idle). When it can't be taken, a turn whose Elf looks on request runs with none
+  held (`turnMayGoWithoutAHeldCapture`, `heldScreenCaptures`; a look then tries a fresh capture); a turn whose first message must carry an
+  image (the user drew, or a model without tool calling) fails as before. Reopening a saved chat replaces the pipeline history with that
+  chat's recent exchanges (`replaceConversationHistory`).
 - **Speech-to-Text**: runtime-switchable `TranscriptionProviderChoice` — on-device Apple (`SpeechAnalyzerTranscriptionProvider` on macOS
   26+, `AppleSpeechTranscriptionProvider` before; the default), AssemblyAI with your key, ElevenLabs Scribe with your ElevenLabs key
   (`ElevenLabsScribeTranscriptionProvider`: the realtime websocket, `scribe_v2_realtime`, 16 kHz PCM in base64 chunks, manual commit when
@@ -320,8 +323,9 @@
   type —, is decoded with `try?` so a damaged or newer one never makes a chat unreadable, is never sent to a model (memory, titles and the
   history budget read only the text) and is left out of `.elf` exports. In chat the `ScreenAgentRunCard` replaces the flat step list when a
   reply has a record (the stop note stays); older replies keep `ReplyScreenStepsAndStopView`. Optional, off by default: "Save screenshots
-  with chats" keeps the first screenshot the Elf saw in a turn (`TurnResult.originalScreenshotJPEGData`, before the user's ink;
-  `CompanionTurnPipeline.savedTurnScreenshots`) — nothing when it never looked — under
+  with chats" keeps the held screenshot (or the inked one) when the Elf saw it (`TurnResult.originalScreenshotJPEGData`, before the
+  user's ink; `CompanionTurnPipeline.savedTurnScreenshots`) — nothing when it never looked, or its first look came after the screen agent
+  changed the screen — under
   `Conversations/Screenshots/<conversation id>/<message id>.jpg`. One image is stored per question: the pointer and marks a reply drew are
   saved as vector data on the reply (`SavedScreenGuidance`, display-local AppKit points from `TurnResult.shownScreenGuidance`) and redrawn
   over that image with the overlay's own views in static mode (`animatesAppearance: false`). The one exception: when the Elf pointed on a

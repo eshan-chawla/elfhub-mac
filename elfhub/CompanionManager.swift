@@ -950,7 +950,7 @@ final class CompanionManager: ObservableObject {
     /// Screenshot taken at push-to-talk key-up (the end of the request) and
     /// held for the turn; sent only if the Elf looks, the user drew, or the
     /// model can't ask for it.
-    private var prefetchedScreenCaptureTask: Task<[CompanionScreenCapture]?, Never>?
+    private let heldVoiceScreenCapture = HeldVoiceScreenCapture()
     /// Draws on the screen while push-to-talk is held.
     private let userScreenInkRecorder = UserScreenInkRecorder()
     /// What the user drew during the last push-to-talk, sent with its transcript.
@@ -1403,8 +1403,7 @@ final class CompanionManager: ObservableObject {
         // does nothing, because the dictation session is already gone.
         pendingKeyboardShortcutStartTask?.cancel()
         pendingKeyboardShortcutStartTask = nil
-        prefetchedScreenCaptureTask?.cancel()
-        prefetchedScreenCaptureTask = nil
+        heldVoiceScreenCapture.drop()
         if userScreenInkRecorder.isRecording {
             userScreenInkRecorder.stopRecording()
             companionEventBus.emit(.userInkFinished)
@@ -1581,6 +1580,15 @@ final class CompanionManager: ObservableObject {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] isRecording, isFinalizing, isPreparing in
                 guard let self else { return }
+                // Dictation ended without a transcript (nothing said, a quick
+                // tap, an error): the key-up screenshot belongs to no turn. A
+                // transcript takes it before this arrives (this is delivered
+                // later on the main queue), and the live state is read, since
+                // the values here can be a stale gap between recording and
+                // finalizing.
+                self.heldVoiceScreenCapture.dropIfNoTurnTookIt(
+                    dictationIsInProgress: self.buddyDictationManager.isDictationInProgress
+                )
                 // Don't override .responding — the AI response pipeline
                 // manages that state directly until streaming finishes.
                 guard self.voiceState != .responding else { return }
@@ -1656,12 +1664,16 @@ final class CompanionManager: ObservableObject {
             )
             switch spokenConfirmationAnswer {
             case .confirmed:
+                // An answer to the card starts no turn, so its screenshot isn't kept.
+                heldVoiceScreenCapture.drop()
                 screenActionCoordinator.confirmPendingActions(approvalProvenance: .userSaidYes)
                 return
             case .declined:
+                heldVoiceScreenCapture.drop()
                 screenActionCoordinator.cancelPendingActions()
                 return
             case .needsVerbRestatement:
+                heldVoiceScreenCapture.drop()
                 screenActionCoordinator.askToRestateConsequentialVerb()
                 return
             case .unrelated:
@@ -1730,8 +1742,7 @@ final class CompanionManager: ObservableObject {
             }
 
             // A screenshot left from an earlier press isn't this request's.
-            prefetchedScreenCaptureTask?.cancel()
-            prefetchedScreenCaptureTask = nil
+            heldVoiceScreenCapture.drop()
 
             pendingKeyboardShortcutStartTask?.cancel()
             pendingKeyboardShortcutStartTask = Task {
@@ -1761,8 +1772,7 @@ final class CompanionManager: ObservableObject {
             // transcribed. After Esc there's no recording, and nothing to
             // take it for.
             if Self.takesHeldScreenshot(onShortcutTransition: transition, pushToTalkWasRecording: pushToTalkWasRecording) {
-                prefetchedScreenCaptureTask?.cancel()
-                prefetchedScreenCaptureTask = Task { [companionTurnPipeline] in
+                heldVoiceScreenCapture.startCapture { [companionTurnPipeline] in
                     try? await companionTurnPipeline.captureCursorScreenForActiveModel()
                 }
             }
@@ -1802,8 +1812,7 @@ final class CompanionManager: ObservableObject {
 
         let responseIdentifier = UUID()
         inFlightResponseIdentifier = responseIdentifier
-        let prefetchedScreenCaptureTask = self.prefetchedScreenCaptureTask
-        self.prefetchedScreenCaptureTask = nil
+        let prefetchedScreenCaptureTask = heldVoiceScreenCapture.takeForTurn()
         // Read now, while the user has just finished talking: if the mouse
         // moved to another monitor since key-up, that's the screen they mean.
         let cursorDisplayIDWhenTurnIsSent = CompanionScreenCaptureUtility.displayIDOfScreenUnderCursor()
