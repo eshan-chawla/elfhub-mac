@@ -470,16 +470,21 @@
   size and scale and the screenshot size. Each step (actions, waits, screenshot calls, refused / declined / user's-step / failed / stopped
   ones with their reason) keeps its round, time, kind, the receipt's record line, the target in screenshot pixels — where the click really
   landed (`ComputerUseStepPerformance.resolvedTargetScreenshotPixel`, from the resolved action's AppKit point), else the model's point —, a
-  drag's end, seconds waited, the round's visible model text (cut to 1,000 characters; from `ElfAgentLoop`'s `onReplyTextDelta` /
-  `onModelRoundEnded`), typed text only as a length, and before / after frames: the before is the screenshot the model saw (or, for a
-  round's later step, the one capture taken after the step before it — only while recording, and never replacing `latestCapture`); the
+  drag's end, seconds waited, the round's visible model text (from `ElfAgentLoop`'s `onReplyTextDelta` / `onModelRoundEnded`; what the
+  round's type steps typed, 4+ characters, replaced with "[typed text]", then cut to 1,000 characters), typed text only as a length (a
+  line or reason quoting it falls back to "type N characters …"; the coordinator's "didn't go through." reason is length-only too), and
+  before / after frames: the before is the screenshot the model saw (or, for a round's later step, the one capture taken after the step
+  before it — only while recording, never while `ComputerUseScreen.currentScreenUnavailability()` reports sleep or a lock, and never
+  replacing `latestCapture`); the
   after is the round's settled capture, that in-between capture, or a plain capture when no look follows (the report round, a run that
   ended — never after Esc or once the Mac slept or locked). Only the masked, privacy-filtered `imageData` is stored, never
   `comparisonImageData`. `ComputerUseRunTraceStore` keeps `~/Library/Application Support/elfhub/RunTraces/<sub-task id>/` (`trace.json`,
   `NNN-before.jpg`, `NNN-after.jpg`; a shared frame is one file), written off the main actor and atomically (a failure is logged, never
   failing the run); after each trace, whole traces go oldest first until under 1 GB; the test host uses a throwaway folder named with the
   process id. Traces live apart from chats and Elfs (no `.elf` export holds them; deleting chats leaves them); Settings › Privacy &
-  permissions › Run traces shows the space used, Show in Finder and Delete all traces…. `SavedScreenAgentSubtask.hasTrace` (default false)
+  permissions › Run traces shows the space used (read off the main actor, refreshed on `tracesDidChangeNotification`), Show in Finder and
+  Delete all traces… (off the main actor). A refused call's model-given name and reason are cut to 200 characters.
+  `SavedScreenAgentSubtask.hasTrace` (default false)
   tells the card a replay exists.
 - **Screenshot Geometry**: `ScreenshotGeometry` sizes every capture to the active model's image limits (`ModelVisionProfile`, derived from
   `ProviderConfiguration`) — never larger, since oversized images are silently resized by providers and coordinates drift.

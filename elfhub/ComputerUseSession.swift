@@ -82,6 +82,13 @@ protocol ComputerUseScreen: AnyObject {
     /// Whether the part of the screen around this point changed a lot since
     /// `capture` was taken (false when that can't be told).
     func targetRegionChanged(since capture: CompanionScreenCapture, aroundScreenshotPixel screenshotPixel: CGPoint) async -> Bool
+    /// Why the screen can't be used right now (asleep, locked, another
+    /// user), or nil — checked before a capture only the trace wants.
+    func currentScreenUnavailability() -> ComputerUseScreenUnavailability?
+}
+
+extension ComputerUseScreen {
+    func currentScreenUnavailability() -> ComputerUseScreenUnavailability? { nil }
 }
 
 @MainActor
@@ -255,14 +262,15 @@ final class ComputerUseSession: ComputerUseStepExecutor {
             round.results.append((toolCall, "Error: " + reason, nil, true))
             // The call as the model named it ("wait", "left_click"): the
             // toolset's member, or perform_screen_action's action.
+            // Both come from the model's own words, so they're kept short.
             let refusedCallName = toolCall.toolsetName != nil
                 ? toolCall.toolName
                 : (ElfToolArguments(argumentsJSON: toolCall.argumentsJSON).string("action") ?? toolCall.toolName)
             traceRecorder?.recordStep(
                 kind: ComputerUseRunTraceStep.kind(ofCallNamed: refusedCallName),
-                recordLine: refusedCallName,
+                recordLine: String(refusedCallName.prefix(Self.maximumRefusedCallTraceCharacters)),
                 outcome: .refused,
-                outcomeReason: reason,
+                outcomeReason: String(reason.prefix(Self.maximumRefusedCallTraceCharacters)),
                 screenshotTheModelSaw: latestCapture,
                 hasBeforeFrame: false,
                 awaitsAfterFrame: false
@@ -386,7 +394,8 @@ final class ComputerUseSession: ComputerUseStepExecutor {
                     dragEndScreenshotPixel: ComputerUseRunTraceStep.dragEndScreenshotPixel(of: action),
                     screenshotTheModelSaw: latestCapture,
                     hasBeforeFrame: true,
-                    awaitsAfterFrame: false
+                    awaitsAfterFrame: false,
+                    typedText: ComputerUseRunTraceStep.typedText(of: action)
                 )
                 return
             }
@@ -428,6 +437,7 @@ final class ComputerUseSession: ComputerUseStepExecutor {
                     hasBeforeFrame: true,
                     // A step that may have changed the screen gets the next look.
                     awaitsAfterFrame: outcome == .performed || outcome == .failed,
+                    typedText: ComputerUseRunTraceStep.typedText(of: action),
                     time: traceStepStartedAt
                 )
             }
@@ -499,6 +509,9 @@ final class ComputerUseSession: ComputerUseStepExecutor {
         }
     }
 
+    /// A refused call's name and reason in the trace, at most this long.
+    static let maximumRefusedCallTraceCharacters = 200
+
     /// Why the trace shows a click held back as changed.
     static let targetChangedTraceReason = "that part of the screen changed since the screenshot, so nothing was done."
 
@@ -509,7 +522,9 @@ final class ComputerUseSession: ComputerUseStepExecutor {
     /// Returns the seconds it took.
     private func takeTraceFrameForEarlierStepIfNeeded() async -> TimeInterval {
         guard let traceRecorder, traceRecorder.hasStepAwaitingAfterFrame else { return 0 }
-        guard !Task.isCancelled else {
+        // Asleep or locked: no capture (it could be the lock screen); the
+        // earlier step goes without its after.
+        guard !Task.isCancelled, screen.currentScreenUnavailability() == nil else {
             traceRecorder.giveUpOnAfterFrame()
             return 0
         }
@@ -604,7 +619,7 @@ final class ComputerUseSession: ComputerUseStepExecutor {
     /// the Mac slept or locked.
     private func finishTraceRound(settledCapture: CompanionScreenCapture?) async {
         guard let traceRecorder, traceRecorder.finishRound(settledCapture: settledCapture) else { return }
-        guard !Task.isCancelled, screenUnavailabilityThatEndedTheRun == nil,
+        guard !Task.isCancelled, screenUnavailabilityThatEndedTheRun == nil, screen.currentScreenUnavailability() == nil,
               let finalCapture = try? await screen.captureScreen() else {
             traceRecorder.giveUpOnAfterFrame()
             return
@@ -777,6 +792,10 @@ final class ComputerUseLiveScreen: ComputerUseScreen {
             return "waiting \(minutesText) min for the screen"
         }
         return "waiting \(roundedSeconds) s for the screen"
+    }
+
+    func currentScreenUnavailability() -> ComputerUseScreenUnavailability? {
+        screenActionCoordinator.currentScreenUnavailability()
     }
 
     func describeInterface(on capture: CompanionScreenCapture) async -> String? {

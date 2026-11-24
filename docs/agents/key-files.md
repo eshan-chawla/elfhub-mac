@@ -498,7 +498,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   to click in the model's coordinates; only controls on the captured screen and inside the window, never a password field's value or a
   personal number, screen text — window title included — cut short, stripped of invisible formatting characters and fenced with a random
   marker as content, ≤100 rows). A listed point is clicked like any other — same consent, snapping and AXPress.
-- **`ComputerUseSession.swift`** (~810 lines) — One multi-step run on the screen (a screen agent's sub-task, foreground or background):
+- **`ComputerUseSession.swift`** (~825 lines) — One multi-step run on the screen (a screen agent's sub-task, foreground or background):
   `ComputerUseSession` runs each model round's screen calls in order (`stepsTaken` counts the rounds that acted or looked, waits apart; a
   round counts the moment its first action is performed, so a round that Esc, a declined card or the user's own step ends partway still
   counts beside the action it listed — steps are rounds, while the numbered step lines are actions) (a round can also be fed a call at a
@@ -523,7 +523,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   IOKit `PreventUserIdleDisplaySleep` assertion "elfhub is working on your screen", NSWorkspace and distributed lock notifications,
   `CGSessionCopyCurrentDictionary`; nothing in the unit-test host) and `InertComputerUseWakeGuard` (the test host's, via
   `ComputerUseWakeGuards.forThisProcess`).
-- **`ComputerUseRunTrace.swift`** (~770 lines) — Run traces, for replaying a screen agent sub-task: `ComputerUseRunTraceSettings`
+- **`ComputerUseRunTrace.swift`** (~825 lines) — Run traces, for replaying a screen agent sub-task: `ComputerUseRunTraceSettings`
   (`recordsComputerUseRunTraces`, off by default), `ComputerUseRunTrace` / `ComputerUseRunTraceStep` (Codable, decoded field by field
   with defaults; kind, outcome and reason, record line, target and drag end in screenshot pixels, typed length, seconds waited,
   before/after file names, the round's model text), `ComputerUseRunTraceStore` (`RunTraces/<sub-task id>/` under Application Support, a

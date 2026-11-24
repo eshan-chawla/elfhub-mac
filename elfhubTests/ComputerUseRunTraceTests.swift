@@ -25,6 +25,10 @@ final class TraceRecordingFakeScreen: ComputerUseScreen {
     var scriptedOutcomes: [ComputerUseActionOutcome] = []
     /// Where the coordinator would say the click really landed.
     var resolvedTargetScreenshotPixelToReturn: CGPoint?
+    /// The screenshot each action was performed on, in order.
+    var capturesPassedToPerform: [CompanionScreenCapture] = []
+    /// Once this many actions were performed, the screen reads as locked.
+    var locksAfterPerformCount: Int?
 
     static func maskedImageData(frameNumber: Int) -> Data { Data("masked frame \(frameNumber)".utf8) }
     static func unmaskedImageData(frameNumber: Int) -> Data { Data("UNMASKED frame \(frameNumber)".utf8) }
@@ -57,6 +61,7 @@ final class TraceRecordingFakeScreen: ComputerUseScreen {
     func captureZoomedRegion(_ regionInScreenshotPixels: CGRect, of capture: CompanionScreenCapture) async throws -> Data { Data() }
 
     func perform(_ action: CompanionScreenAction, on capture: CompanionScreenCapture, stepDescription: String) async -> ComputerUseStepPerformance {
+        capturesPassedToPerform.append(capture)
         let outcome = scriptedOutcomes.isEmpty ? .performed : scriptedOutcomes.removeFirst()
         return ComputerUseStepPerformance(
             outcome: outcome,
@@ -65,6 +70,11 @@ final class TraceRecordingFakeScreen: ComputerUseScreen {
             askedForApproval: false,
             resolvedTargetScreenshotPixel: resolvedTargetScreenshotPixelToReturn
         )
+    }
+
+    func currentScreenUnavailability() -> ComputerUseScreenUnavailability? {
+        guard let locksAfterPerformCount, capturesPassedToPerform.count >= locksAfterPerformCount else { return nil }
+        return .screenLocked
     }
 
     func pointerLocationInScreenshotPixels(on capture: CompanionScreenCapture) -> CGPoint? { nil }
@@ -289,6 +299,51 @@ struct ComputerUseRunTraceTests {
         #expect(trace.steps[1].beforeImageFileName == trace.steps[0].afterImageFileName)
         #expect(trace.steps[2].beforeImageFileName == trace.steps[1].afterImageFileName)
         #expect(screen.captureCount == 3)
+        // Every action was aimed at the screenshot the model saw, never at a
+        // frame taken only for the trace.
+        #expect(screen.capturesPassedToPerform.count == 3)
+        #expect(screen.capturesPassedToPerform.allSatisfy { $0.imageData == TraceRecordingFakeScreen.maskedImageData(frameNumber: 0) })
+    }
+
+    @Test func noTraceFrameIsTakenOfALockedScreen() async throws {
+        let store = makeThrowawayStore()
+        defer { store.deleteAllTraces() }
+        let screen = TraceRecordingFakeScreen()
+        screen.locksAfterPerformCount = 1
+        let (session, recorder) = makeRecordedSession(screen: screen, store: store)
+        _ = await session.runStep([
+            toolsetCall("a", "left_click", #"{"coordinate":[100,200]}"#),
+            toolsetCall("b", "key", #"{"text":"return"}"#),
+        ])
+        await recorder.finish(ending: .usersStep, endingReason: ComputerUseScreenUnavailability.screenLocked.reason)
+        let trace = try #require(store.loadTrace(withIdentifier: recorder.trace.id))
+        #expect(trace.steps.count == 2)
+        // The first step goes without its after rather than keep the lock screen.
+        #expect(trace.steps[0].afterImageFileName == nil)
+        // Only the round's own settled look was taken.
+        #expect(screen.captureCount == 1)
+    }
+
+    @Test func theRoundsWordsNeverKeepWhatItTyped() async throws {
+        let store = makeThrowawayStore()
+        defer { store.deleteAllTraces() }
+        let typedSecret = "4111 1111 1111 1111"
+        let screen = TraceRecordingFakeScreen()
+        let (session, recorder) = makeRecordedSession(screen: screen, store: store)
+        recorder.modelReplyTextArrived("i'll click the card field and type \(typedSecret), then press ok.")
+        recorder.modelRoundEnded()
+        _ = await session.runStep([
+            toolsetCall("a", "left_click", #"{"coordinate":[100,200]}"#),
+            toolsetCall("b", "type", "{\"text\":\"\(typedSecret)\"}"),
+            // Too short to take out: "ok" stays readable.
+            toolsetCall("c", "type", #"{"text":"ok"}"#),
+        ])
+        await recorder.finish(ending: .reported, endingReason: nil)
+        let trace = try #require(store.loadTrace(withIdentifier: recorder.trace.id))
+        #expect(trace.steps.count == 3)
+        #expect(trace.steps.allSatisfy { $0.modelText == "i'll click the card field and type [typed text], then press ok." })
+        let traceFileText = try String(contentsOf: store.folderURL(forTraceWithIdentifier: trace.id).appendingPathComponent(ComputerUseRunTraceStore.traceFileName), encoding: .utf8)
+        #expect(!traceFileText.contains(typedSecret))
     }
 
     @Test func aReportRoundsLastActionGetsAPlainCapture() async throws {
@@ -314,11 +369,21 @@ struct ComputerUseRunTraceTests {
         // A declined type step is kept without its text too.
         screen.scriptedOutcomes = [.declinedByUser]
         _ = await session.runStep([toolsetCall("b", "type", "{\"text\":\"\(secretText)\"}")])
+        // A failed type step whose reason quotes the text keeps only its length.
+        let failedSession = makeRecordedSession(screen: screen, store: store)
+        screen.scriptedOutcomes = [.notPerformed(reason: "type \"\(secretText)\" didn't go through.")]
+        _ = await failedSession.session.runStep([toolsetCall("c", "type", "{\"text\":\"\(secretText)\"}")])
         await recorder.finish(ending: .stoppedByUser, endingReason: nil)
+        await failedSession.recorder.finish(ending: .reported, endingReason: nil)
         let trace = try #require(store.loadTrace(withIdentifier: recorder.trace.id))
         #expect(trace.steps.map(\.kind) == [.type, .type])
         #expect(trace.steps.map(\.typedCharacterCount) == [secretText.count, secretText.count])
         #expect(trace.steps.allSatisfy { $0.recordLine == "type \(secretText.count) characters" })
+        let failedTrace = try #require(store.loadTrace(withIdentifier: failedSession.recorder.trace.id))
+        #expect(failedTrace.steps.first?.outcome == .failed)
+        #expect(failedTrace.steps.first?.outcomeReason == "type \(secretText.count) characters didn't go through.")
+        let failedTraceFileText = try String(contentsOf: store.folderURL(forTraceWithIdentifier: failedTrace.id).appendingPathComponent(ComputerUseRunTraceStore.traceFileName), encoding: .utf8)
+        #expect(!failedTraceFileText.contains("hunter2"))
         let traceFileText = try String(contentsOf: store.folderURL(forTraceWithIdentifier: trace.id).appendingPathComponent(ComputerUseRunTraceStore.traceFileName), encoding: .utf8)
         #expect(!traceFileText.contains("hunter2"))
     }
@@ -392,6 +457,22 @@ struct ComputerUseRunTraceTests {
         #expect(imageData(of: finishedWait.afterImageFileName, in: trace, store: store) == TraceRecordingFakeScreen.maskedImageData(frameNumber: 1))
         #expect(trace.steps[1].outcome == .refused)
         #expect(trace.steps[1].outcomeReason?.isEmpty == false)
+    }
+
+    @Test func aRefusedCallsWordsAreCut() async throws {
+        let store = makeThrowawayStore()
+        defer { store.deleteAllTraces() }
+        let (session, recorder) = makeRecordedSession(screen: TraceRecordingFakeScreen(), store: store)
+        let longActionName = String(repeating: "x", count: 500)
+        _ = await session.runStep([
+            LanguageModelToolCall(toolCallIdentifier: "a", toolName: "perform_screen_action", argumentsJSON: "{\"action\":\"\(longActionName)\"}"),
+        ])
+        await recorder.finish(ending: .reported, endingReason: nil)
+        let trace = try #require(store.loadTrace(withIdentifier: recorder.trace.id))
+        let refusedStep = try #require(trace.steps.first)
+        #expect(refusedStep.outcome == .refused)
+        #expect(refusedStep.recordLine.count == ComputerUseSession.maximumRefusedCallTraceCharacters)
+        #expect((refusedStep.outcomeReason?.count ?? 0) <= ComputerUseSession.maximumRefusedCallTraceCharacters)
     }
 
     @Test func aWaitTheMacSleptThroughEndsTheTraceAsTheUsersStep() async throws {

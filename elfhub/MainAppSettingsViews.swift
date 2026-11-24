@@ -537,6 +537,14 @@ struct RunTraceStorageSettingsSection: View {
     @State private var traceStorageSizeInBytes: Int64 = 0
     @State private var isConfirmingDeleteAllTraces = false
 
+    /// Adding up every screenshot's size reads the disk: off the main actor.
+    private func refreshTraceStorageSize() {
+        let runTraceStore = runTraceStore
+        Task { @MainActor in
+            traceStorageSizeInBytes = await Task.detached(priority: .utility) { runTraceStore.totalSizeInBytes() }.value
+        }
+    }
+
     var body: some View {
         HStack(spacing: 10) {
             Button("Show in Finder") { runTraceStore.revealInFinder() }
@@ -552,15 +560,24 @@ struct RunTraceStorageSettingsSection: View {
                 .disabled(traceStorageSizeInBytes == 0)
         }
         .padding(.vertical, 10)
-        .onAppear { traceStorageSizeInBytes = runTraceStore.totalSizeInBytes() }
+        .onAppear { refreshTraceStorageSize() }
+        // A trace finishing while Settings is open (or traces deleted)
+        // updates the size, so "Delete all traces…" enables at once.
+        .onReceive(NotificationCenter.default.publisher(for: ComputerUseRunTraceStore.tracesDidChangeNotification).receive(on: RunLoop.main)) { _ in
+            refreshTraceStorageSize()
+        }
         .confirmationDialog(
             "Delete all run traces?",
             isPresented: $isConfirmingDeleteAllTraces,
             titleVisibility: .visible
         ) {
             Button("Delete all traces", role: .destructive) {
-                runTraceStore.deleteAllTraces()
-                traceStorageSizeInBytes = runTraceStore.totalSizeInBytes()
+                let runTraceStore = runTraceStore
+                // Deleting many screenshots can take a moment: off the main actor.
+                Task { @MainActor in
+                    await Task.detached(priority: .userInitiated) { runTraceStore.deleteAllTraces() }.value
+                    refreshTraceStorageSize()
+                }
             }
         } message: {
             Text("This removes every recorded run and its screenshots from this Mac. Your chats and action log stay. It can't be undone.")

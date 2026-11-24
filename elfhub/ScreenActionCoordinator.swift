@@ -966,7 +966,7 @@ final class ScreenActionCoordinator: ObservableObject {
     /// during the run, or the session found locked or switched away from
     /// (checked before every step, so none fires on the lock screen even
     /// if a notification was missed).
-    private func currentScreenUnavailability() -> ComputerUseScreenUnavailability? {
+    func currentScreenUnavailability() -> ComputerUseScreenUnavailability? {
         if let screenUnavailability { return screenUnavailability }
         guard let sessionUnavailability = wakeGuard.currentSessionUnavailability() else { return nil }
         if isComputerUseRunActive {
@@ -1362,7 +1362,9 @@ final class ScreenActionCoordinator: ObservableObject {
             outcome: didPerformAction ? .performed : .notPerformed
         )
         guard didPerformAction else {
-            return (.notPerformed(reason: "\(resolvedAction.humanReadableDescription) didn't go through."), nil)
+            // Typed text only as its length: the reason is kept in the run's
+            // record and trace, not only told to the model.
+            return (.notPerformed(reason: "\(ComputerUseAuditEntry.summaryWithoutTypedText(of: resolvedAction)) didn't go through."), nil)
         }
         return (.performed, Self.stepReceipt(for: resolvedAction))
     }

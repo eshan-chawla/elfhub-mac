@@ -88,7 +88,8 @@ One entry per test file, with what it covers.
   sleep ending a wait at once while Esc still does, a lock mid-run ending the sub-task as the user's step; `FakeComputerUseWakeGuard`)
 - `ComputerUseRunTraceTests` (nothing recorded or captured with recording off; a before and after per action, a shared frame stored once,
   the marker where the click landed; a round's later actions getting their own after while `latestCapture` stays the model's; the report
-  round's plain capture; typed text only as a length; only masked frames stored; declined and user's-step steps with their reason; waits,
+  round's plain capture; no trace frame of a locked screen; typed text only as a length, also in a failed step's reason and the round's
+  words; a refused call's words cut; only masked frames stored; declined and user's-step steps with their reason; waits,
   refused waits and a sleep mid-wait; the run's words, ending and identity through `runSubtask`; a hand-over setting `hasTrace`; the 1 GB
   cap deleting the oldest; delete all; decoding with defaults; the test host's throwaway folder; `TraceRecordingFakeScreen`)
 - `ComputerUseSessionTests` (wait-only rounds use no steps, long waits refused with the reason, a run's half hour of waiting, a 50-step

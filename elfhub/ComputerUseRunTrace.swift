@@ -320,6 +320,13 @@ nonisolated struct ComputerUseRunTraceStep: Codable, Equatable, Sendable {
         }
     }
 
+    /// A type step's text, to keep it out of what's stored (never stored itself).
+    @MainActor
+    static func typedText(of action: CompanionScreenAction) -> String? {
+        if case let .type(typedText) = action.withoutModifierKeys { return typedText }
+        return nil
+    }
+
     /// Typed text can be anything the user dictated, so only its length is kept.
     @MainActor
     static func typedCharacterCount(of action: CompanionScreenAction) -> Int? {
@@ -346,6 +353,9 @@ nonisolated final class ComputerUseRunTraceStore: Sendable {
     static let shared = ComputerUseRunTraceStore()
 
     static let traceFileName = "trace.json"
+    /// Posted (on any thread) when a trace is written or traces are
+    /// deleted, so Settings can re-read the space used.
+    static let tracesDidChangeNotification = Notification.Name("ComputerUseRunTraceStoreTracesDidChange")
     /// Past this, whole traces are deleted, oldest first.
     static let defaultMaximumTotalSizeInBytes: Int64 = 1_000_000_000
 
@@ -441,12 +451,18 @@ nonisolated final class ComputerUseRunTraceStore: Sendable {
 
     func deleteTrace(withIdentifier traceIdentifier: UUID) {
         try? FileManager.default.removeItem(at: folderURL(forTraceWithIdentifier: traceIdentifier))
+        notifyTracesChanged()
     }
 
     func deleteAllTraces() {
         for traceFolderURL in traceFolderURLs() {
             try? FileManager.default.removeItem(at: traceFolderURL)
         }
+        notifyTracesChanged()
+    }
+
+    func notifyTracesChanged() {
+        NotificationCenter.default.post(name: Self.tracesDidChangeNotification, object: self)
     }
 
     /// Deletes whole traces, oldest first, until the total is under the cap.
@@ -534,7 +550,11 @@ final class ComputerUseRunTraceRecorder {
     /// The newest frame written, so a frame shared by two steps is one file.
     private var lastWrittenFrame: (imageData: Data, fileName: String)?
     private var modelTextOfRoundBeingStreamed = ""
+    /// The whole reply's words (cut only once typed text is taken out).
     private var textOfLastEndedModelRound: String?
+    /// What this round's type steps typed — kept only in memory, so the
+    /// round's words can be stored without it; never written.
+    private var typedTextsInRoundInProgress: [String] = []
     private var pendingWrites: Task<Void, Never>?
     private var hasFinished = false
 
@@ -578,7 +598,7 @@ final class ComputerUseRunTraceRecorder {
     /// The model's reply is in; its screen calls (if any) finish after this.
     func modelRoundEnded() {
         let trimmedText = modelTextOfRoundBeingStreamed.trimmingCharacters(in: .whitespacesAndNewlines)
-        textOfLastEndedModelRound = trimmedText.isEmpty ? nil : String(trimmedText.prefix(ComputerUseRunTraceStep.maximumModelTextCharacters))
+        textOfLastEndedModelRound = trimmedText.isEmpty ? nil : trimmedText
         modelTextOfRoundBeingStreamed = ""
     }
 
@@ -587,6 +607,7 @@ final class ComputerUseRunTraceRecorder {
     func beginRound() {
         roundNumber += 1
         stepIndicesInRoundInProgress = []
+        typedTextsInRoundInProgress = []
         frameTakenSinceModelScreenshot = nil
     }
 
@@ -609,6 +630,8 @@ final class ComputerUseRunTraceRecorder {
     /// One step. `screenshotTheModelSaw` is the session's latest capture;
     /// the before is that, or the capture taken since in this round.
     /// `hasBeforeFrame` false for a step that never reached the screen.
+    /// `typedText` is a type step's text: it's never stored — only used to
+    /// keep it out of the step's line and reason and the round's words.
     func recordStep(
         kind: ComputerUseRunTraceStep.Kind,
         modifierKeys: [String] = [],
@@ -622,8 +645,26 @@ final class ComputerUseRunTraceRecorder {
         screenshotTheModelSaw: CompanionScreenCapture,
         hasBeforeFrame: Bool,
         awaitsAfterFrame: Bool,
+        typedText: String? = nil,
         time: Date = Date()
     ) {
+        var storedRecordLine = recordLine
+        var storedOutcomeReason = outcomeReason
+        if let typedText, !typedText.isEmpty {
+            // Whatever built these words, typed text never reaches the trace.
+            let lengthOnlyRecordLine = "type \(typedText.count) characters"
+            if storedRecordLine.contains(typedText) {
+                storedRecordLine = lengthOnlyRecordLine
+            }
+            if let outcomeReason, outcomeReason.contains(typedText) {
+                storedOutcomeReason = outcome == .failed
+                    ? lengthOnlyRecordLine + " didn't go through."
+                    : lengthOnlyRecordLine + " wasn't carried out."
+            }
+            if typedText.count >= Self.minimumTypedTextCharactersKeptOutOfModelText {
+                typedTextsInRoundInProgress.append(typedText)
+            }
+        }
         let stepIndex = trace.steps.count + 1
         var step = ComputerUseRunTraceStep(
             index: stepIndex,
@@ -631,9 +672,9 @@ final class ComputerUseRunTraceRecorder {
             time: time,
             kind: kind,
             modifierKeys: modifierKeys,
-            recordLine: recordLine,
+            recordLine: storedRecordLine,
             outcome: outcome,
-            outcomeReason: outcomeReason,
+            outcomeReason: storedOutcomeReason,
             targetScreenshotPixel: targetScreenshotPixel,
             dragEndScreenshotPixel: dragEndScreenshotPixel,
             typedCharacterCount: typedCharacterCount,
@@ -676,6 +717,7 @@ final class ComputerUseRunTraceRecorder {
         }
         attachModelTextToRoundInProgress()
         stepIndicesInRoundInProgress = []
+        typedTextsInRoundInProgress = []
         return stepIndexAwaitingAfterFrame != nil
     }
 
@@ -717,6 +759,7 @@ final class ComputerUseRunTraceRecorder {
                 return false
             }
             store.deleteOldestTracesWhileOverSizeCap(keepingTraceWithIdentifier: finishedTrace.id)
+            store.notifyTracesChanged()
             return true
         }.value
     }
@@ -737,10 +780,23 @@ final class ComputerUseRunTraceRecorder {
         )
     }
 
+    /// Typed strings this short are left in the round's words: replacing
+    /// every "the" or "ok" would garble them, and they say little.
+    static let minimumTypedTextCharactersKeptOutOfModelText = 4
+    static let typedTextPlaceholder = "[typed text]"
+
+    /// The round's words, with what its type steps typed replaced (so "i'll
+    /// type …" doesn't keep it), then cut to 1,000 characters.
     private func attachModelTextToRoundInProgress() {
         guard let textOfLastEndedModelRound else { return }
+        var storedModelText = textOfLastEndedModelRound
+        // Longest first, so a typed string inside another is replaced whole.
+        for typedText in typedTextsInRoundInProgress.sorted(by: { $0.count > $1.count }) {
+            storedModelText = storedModelText.replacingOccurrences(of: typedText, with: Self.typedTextPlaceholder)
+        }
+        storedModelText = String(storedModelText.prefix(ComputerUseRunTraceStep.maximumModelTextCharacters))
         for stepIndex in stepIndicesInRoundInProgress where trace.steps[stepIndex].modelText == nil {
-            trace.steps[stepIndex].modelText = textOfLastEndedModelRound
+            trace.steps[stepIndex].modelText = storedModelText
         }
         self.textOfLastEndedModelRound = nil
     }
