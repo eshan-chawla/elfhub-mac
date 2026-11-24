@@ -60,6 +60,12 @@ marks the point, `wasStoppedByUser`, `ReplyScreenStepsAndStopView`; a request st
 and the pill clears; the listen-only Esc tap runs only while something can be stopped (`shouldListenForEscape`: guidance visible, voice
 state not idle, or a typed reply streaming) (`UserInterruptionMonitor`, listen-only while only marks are visible).
 
+**Awake while acting**: a run on the screen holds a display-sleep assertion from begin to finish, so a long wait or a slow model doesn't
+let the Mac doze off mid-task. Sleep or a lock can still happen (lid, menu, battery, ⌃⌘Q, another user); acting then would type into the
+lock screen or someone else's session, so the run refuses every step from then on (notifications plus a session check before each step)
+and ends as the user's step (the existing handed-to-user outcome, so the Elf is told and tells the user, and hand-overs close for the
+turn) — and nothing resumes by itself after waking.
+
 **Action Safety**: Actions are resolved against the real UI before firing (Accessibility title/role, password fields, default buttons, the
 web page host inside browsers; keystrokes are judged by the focused element), judged by pure `ConsentPolicy` (scoped to the user's words —
 negated ("don't send it") and noun ("draft a reply") uses don't authorize; a typed newline counts as Return; the model's label can only add

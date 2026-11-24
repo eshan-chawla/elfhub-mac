@@ -448,6 +448,20 @@
   ends it before the next, a newer turn stops it before its next event, and a ChatGPT-plan fallback never replays a turn whose screen agent
   already acted (`mayRestartTurnOnFallbackModel`, `ElfTurnEffectLedger.didActOnScreen` set even when the turn throws). Esc and takeover are
   watched for the whole Elf turn while it may hand over. Models without tool calling only point and annotate.
+- **Awake during a run, safe when it sleeps anyway** (`ComputerUseWakeGuard.swift`): `beginComputerUseRun` holds one IOKit assertion
+  (`kIOPMAssertionTypePreventUserIdleDisplaySleep`, "elfhub is working on your screen" — no display or idle system sleep) for the whole run,
+  foreground or background — steps, waits, approval cards, the model's thinking — and `finishComputerUseRun` releases it (a newer begin
+  first releases one still held; the guard's deinit too). During the run it watches `NSWorkspace` `willSleep`, `screensDidSleep` and
+  `sessionDidResignActive` and the distributed `com.apple.screenIsLocked`; one firing sets `ScreenActionCoordinator.screenUnavailability`
+  (`screenBecameUnavailable(reason:)`, cleared at the next begin): a waiting approval card is dropped, a step being fired stops, a wait ends
+  at once (`waitInComputerUseRun`, cancelled like Esc ends it, throwing `ComputerUseScreenUnavailableError`). Before every step (first, so an
+  unlock password is never read as taking over) and again right before it fires, the flag and `CGSessionCopyCurrentDictionary`
+  (`CGSSessionScreenIsLocked`, `kCGSessionOnConsoleKey`) are checked; then the step is refused as the user's step ("the Mac went to sleep.",
+  "the screen locked.", "you switched to another user." — `ComputerUseStepPerformance.screenUnavailability`), logged as `handedToUser` with
+  that reason, and the sub-task ends `.usersStep` (not spoken by the run; the Elf is told, hand-overs close for the turn, a background task
+  asks how to go on). Nothing resumes on its own: the refused step is kept as `stepLeftWaitingForApproval` for "continue", and
+  `ComputerUseSession` / `ScreenAgentRunResult.screenUnavailabilityThatEndedTheRun` say why. The unit-test host gets
+  `InertComputerUseWakeGuard` (no assertion, no observers); tests inject a fake.
 - **Screenshot Geometry**: `ScreenshotGeometry` sizes every capture to the active model's image limits (`ModelVisionProfile`, derived from
   `ProviderConfiguration`) — never larger, since oversized images are silently resized by providers and coordinates drift.
 - **Event Bus**: `CompanionEventBus` carries turn/speech/guidance/action events from `CompanionManager` and `ScreenActionCoordinator` to

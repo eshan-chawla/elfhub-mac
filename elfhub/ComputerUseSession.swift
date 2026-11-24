@@ -12,8 +12,8 @@
 //     same display, taken once the screen has settled, plus whether
 //     anything visibly changed;
 //   - the user saying no, Esc, touching the mouse or keyboard, or a step
-//     that's theirs to do (a password) ends the run at once — no more
-//     model rounds;
+//     that's theirs to do (a password, or the Mac asleep or locked) ends
+//     the run at once — no more model rounds;
 //   - ComputerUseLoopGuard's stop (the step budget, time, failures in a
 //     row, waiting too long) is written into the last step's result, which
 //     tells the screen agent to take no more steps and call report_back.
@@ -112,6 +112,9 @@ final class ComputerUseSession: ComputerUseStepExecutor {
     /// The step the run stopped at because the user said no or didn't
     /// answer the approval in time; nil when it ended any other way.
     private(set) var stepLeftWaitingForApproval: String?
+    /// Set when the run ended because the Mac slept, the screen locked or
+    /// the user switched away (the ending is then the user's step).
+    private(set) var screenUnavailabilityThatEndedTheRun: ComputerUseScreenUnavailability?
     /// The app each performed step worked in (nil when unknown), in order.
     private(set) var performedStepApplicationBundleIdentifiers: [String?] = []
     /// Click targets held back as changed; the same click asked again after
@@ -282,6 +285,15 @@ final class ComputerUseSession: ComputerUseStepExecutor {
                 round.results.append((toolCall, "waited \(seconds.formatted()) seconds.", nil, false))
                 round.needsFreshScreenshot = true
                 round.waited = true
+            } catch let screenUnavailableError as ComputerUseScreenUnavailableError {
+                // The Mac slept or locked mid-wait: the user's step, with why.
+                let secondsWaitedBeforeStopping = Date().timeIntervalSince(waitStartedAt)
+                requestBudget.recordWait(seconds: secondsWaitedBeforeStopping)
+                secondsWaitedInThisCall = secondsWaitedBeforeStopping
+                let reason = screenUnavailableError.unavailability.reason
+                screenUnavailabilityThatEndedTheRun = screenUnavailableError.unavailability
+                round.ending = .stopNow(spokenReason: reason)
+                round.results.append((toolCall, "Not executed: " + reason, nil, true))
             } catch {
                 // Stopped partway (Esc): only the time that passed.
                 let secondsWaitedBeforeStopping = Date().timeIntervalSince(waitStartedAt)
@@ -317,6 +329,7 @@ final class ComputerUseSession: ComputerUseStepExecutor {
             let stepDescription = "step \(round.stepNumber) of \(loopGuard.limits.maximumSteps) · \(action.humanReadableDescription)"
             var lastOutcome = ComputerUseActionOutcome.performed
             var lastReceipt: ComputerUseStepReceipt?
+            var lastScreenUnavailability: ComputerUseScreenUnavailability?
             didTryToAct = true
             let actingStartedAt = Date()
             for _ in 0..<repeatCount {
@@ -326,6 +339,7 @@ final class ComputerUseSession: ComputerUseStepExecutor {
                 round.approvalWaitSeconds += stepPerformance.approvalWaitSeconds
                 lastOutcome = stepPerformance.outcome
                 lastReceipt = stepPerformance.receipt
+                lastScreenUnavailability = stepPerformance.screenUnavailability
                 guard lastOutcome == .performed else { break }
             }
             round.timeSpentActing += Date().timeIntervalSince(actingStartedAt)
@@ -373,6 +387,16 @@ final class ComputerUseSession: ComputerUseStepExecutor {
                 round.ending = .stopNow(spokenReason: nil)
                 round.results.append((toolCall, "Not executed: the user stopped this.", nil, true))
             case let .handedToUser(reason):
+                if let lastScreenUnavailability {
+                    // Refused because the Mac slept or locked: once it's
+                    // back, "continue" picks up at this step.
+                    screenUnavailabilityThatEndedTheRun = lastScreenUnavailability
+                    if case let .type(typedText) = action.withoutModifierKeys {
+                        stepLeftWaitingForApproval = "type \(typedText.count) characters"
+                    } else {
+                        stepLeftWaitingForApproval = action.humanReadableDescription
+                    }
+                }
                 round.ending = .stopNow(spokenReason: reason)
                 round.results.append((toolCall, "Not executed: " + reason, nil, true))
             }
@@ -602,9 +626,10 @@ final class ComputerUseLiveScreen: ComputerUseScreen {
 
     /// Waits as long as the model asked, with the pill saying so; Esc (the
     /// turn's cancellation) ends it at once.
+    /// The Mac sleeping or locking ends it at once too.
     func wait(seconds: Double) async throws {
         screenActionCoordinator.showComputerUseRunWaiting(summary: Self.waitingSummary(seconds: seconds))
-        try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+        try await screenActionCoordinator.waitInComputerUseRun(seconds: seconds)
     }
 
     /// "waiting 45 s for the screen", "waiting 2 min for the screen".

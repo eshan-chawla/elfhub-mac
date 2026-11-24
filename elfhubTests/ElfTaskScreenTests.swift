@@ -361,6 +361,46 @@ struct ElfTaskScreenTests {
         #expect(parkedTask.pendingQuestion == "that's a password field. should i carry on another way, or leave it there?")
     }
 
+    @Test func aBackgroundTaskAsksAfterTheMacSlept() async throws {
+        let recorder = ScreenAccessRecorder()
+        // The task's run on the screen, as CompanionManager begins it; the
+        // Mac sleeps before its step, so the coordinator refuses the step.
+        let wakeGuard = FakeComputerUseWakeGuard()
+        let screenActionCoordinator = ScreenActionCoordinator(wakeGuard: wakeGuard)
+        let turnToken = screenActionCoordinator.beginTurn()
+        let runIdentifier = screenActionCoordinator.beginComputerUseRun(watchesForTakeoverFromStart: true)
+        defer { screenActionCoordinator.finishComputerUseRun(runIdentifier, didTryToAct: true) }
+        wakeGuard.simulate(.wentToSleep)
+        let runApproval = ComputerUseRunApproval(asksBeforeFirstStep: true)
+        recorder.screen.performThrough = { action, capture, stepDescription in
+            await screenActionCoordinator.performActionInComputerUseRun(
+                action,
+                screenCapture: capture,
+                userUtterance: "export my budget",
+                turnToken: turnToken,
+                runApproval: runApproval,
+                stepDescription: stepDescription
+            )
+        }
+        recorder.screenAgentProvider = ScriptedLanguageModelProvider(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([clickCall()]),
+            reportBack(),
+        ])
+        let (scheduler, _, cleanUp) = try makeScheduler(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([requestScreenCall()]),
+            ScriptedLanguageModelProvider.toolCalls([handOverCall()]),
+        ], recorder: recorder)
+        defer { cleanUp() }
+        let elfTask = try scheduler.enqueue(elfIdentifier: "juniper", instruction: "export my budget")
+        await scheduler.waitUntilIdle()
+        try scheduler.answer(taskIdentifier: elfTask.id, answer: "yes")
+        await scheduler.waitUntilIdle()
+        let parkedTask = try #require(scheduler.task(withIdentifier: elfTask.id))
+        #expect(parkedTask.status == .needsInput)
+        #expect(parkedTask.pendingQuestion == "the Mac went to sleep. should i carry on another way, or leave it there?")
+        #expect(recorder.screen.performedActions.isEmpty)
+    }
+
     @Test func whenTheScreenCantBeUsedTheTaskIsToldWhy() async throws {
         let recorder = ScreenAccessRecorder()
         recorder.unavailableReason = "acting on the screen is switched off"

@@ -308,7 +308,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   will you…"), "ask/tell <name> to/about…", a trailing ", <name>?" (not for everyday words) or the name alone; mid-sentence names,
   possessives and everyday-word names without a pause stay with main; names are split like the transcript ("R2-D2", "Dr. Who", "D’Arcy");
   case/accents ignored, fillers skipped, longest name wins, aliases count.
-- **`ScreenAgent.swift`** (~400 lines) — The screen agent. The hand-over, pure: `ScreenAgentSubtask` (task, context from the Elf, done-when;
+- **`ScreenAgent.swift`** (~500 lines) — The screen agent. The hand-over, pure: `ScreenAgentSubtask` (task, context from the Elf, done-when;
   read from the tool's JSON, trimmed and cut to 2,000 / 4,000 / 500 characters, nil without a task) and `ScreenAgentReport` (status, update,
   findings, steps taken, how it ended, steps left, and hand-overs left once `ScreenWorkForTurn` sets them; cut to 600 / 1,500 characters and
   40 listed steps, each step name to 80 and the ending's reason to 300 characters with « » swapped for plain quotes; `textForElf` quotes
@@ -326,7 +326,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `ElfAgentLoopResult.screenCallsNotCarriedOut` / `screenStepFailedInEndingRound` — done becomes partly done and the update says so, with no
   extra request), else partly done with the reply text; the session shares the request's budget, and its loop stops at the request's
   deadline (`ElfAgentLoopBudget`) as out of steps, "this request's time ran out"; a failing model becomes a report, only cancellation
-  throws; `ScreenAgentRunResult` adds the record's step lines, apps, the step left waiting for approval and whether it tried to act).
+  throws; `ScreenAgentRunResult` adds the record's step lines, apps, the step left waiting for approval, whether it tried to act and
+  whether the Mac sleeping or locking ended it).
 - **`ScreenAgentRunViews.swift`** (~260 lines) — The "Screen agent" card (`ScreenAgentRunCard(run:isLive:)`) under a reply and on a
   background task: collapsed to "Screen agent · N sub-tasks · X of Y steps · Z s active · waited W (· asked N times)" in the style of
   `CollapsibleScreenshotRow`; open, in `SavedNotepadCard` styling, each sub-task — the Elf's wording in quotes, context and "done when",
@@ -474,7 +475,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   different voice per side Elf) and `ElevenLabsVoicePicker`.
 - **`ElevenLabsVoicePresets.json`** (~45 lines) — The Recommended ElevenLabs voices, the main Elf's default and the side-Elf rotation — edit
   to change the defaults (source and date in its `_about`).
-- **`ScreenActionCoordinator.swift`** (~1430 lines) — Owns screen-action preferences and the newest-turn token (`beginTurn`); resolves
+- **`ScreenActionCoordinator.swift`** (~1600 lines) — Owns screen-action preferences and the newest-turn token (`beginTurn`); resolves
   actions against real UI (`ResolvedScreenAction`), applies `ConsentPolicy`, re-resolves each action right before it fires (approval bound
   to the shown target, fresh approval when riskier), previews then fires (AX first, then events) with stop support, restores the pointer,
   logs to `ComputerUseAuditLog`, and emits acting events. Multi-step runs: `performActionInComputerUseRun` (resolve → user's step ends the
@@ -482,14 +483,17 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   preview → fire), returning a `ComputerUseStepPerformance` for every outcome (the outcome, the card's measured wait and whether it asked,
   and for a fired step a `ComputerUseStepReceipt` built by `stepReceipt(for:)` from the action as it fired: role and title — cleaned by
   `AccessibilitySnapshotFormatter`, cut to 80 characters, personal numbers hidden when masking is on —, app and web host; typed text only as
-  its length), `ComputerUseRunApproval`, `ComputerUseActionOutcome`, `isComputerUseRunAwaitingApproval`.
+  its length), `ComputerUseRunApproval`, `ComputerUseActionOutcome`, `isComputerUseRunAwaitingApproval`. A run holds the injected
+  `ComputerUseWakeGuarding` from begin to finish; `screenBecameUnavailable(reason:)` / `screenUnavailability` refuse every later step as
+  the user's step (checked with the session state before each step and before firing), drop a waiting card and end
+  `waitInComputerUseRun`.
 - **`AccessibilitySnapshot.swift`** (~360 lines) — During a run, the window in front read through Accessibility (`AccessibilitySnapshotter`:
   focused window, one batched call per element, 50 ms each, depth 12, 0.3 s in all, `AXManualAccessibility` asked once per app so
   Chromium/Electron expose their content) and listed beside each screenshot (`AccessibilitySnapshotFormatter`: role, name, value, the point
   to click in the model's coordinates; only controls on the captured screen and inside the window, never a password field's value or a
   personal number, screen text — window title included — cut short, stripped of invisible formatting characters and fenced with a random
   marker as content, ≤100 rows). A listed point is clicked like any other — same consent, snapping and AXPress.
-- **`ComputerUseSession.swift`** (~595 lines) — One multi-step run on the screen (a screen agent's sub-task, foreground or background):
+- **`ComputerUseSession.swift`** (~670 lines) — One multi-step run on the screen (a screen agent's sub-task, foreground or background):
   `ComputerUseSession` runs each model round's screen calls in order (`stepsTaken` counts the rounds that acted or looked, waits apart; a
   round counts the moment its first action is performed, so a round that Esc, a declined card or the user's own step ends partway still
   counts beside the action it listed — steps are rounds, while the numbered step lines are actions) (a round can also be fed a call at a
@@ -504,7 +508,14 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   approval cards, plus the look after a round that did more than wait) and the approval cards' waits and count into the request's budget
   (`requestBudget`; its own budget when none is given), applies the guard; `ComputerUseScreen` (pretend screen in tests) and
   `ComputerUseLiveScreen` (capture + the coordinator, settle by fingerprint, the window's controls read alongside each screenshot's
-  capture).
+  capture; its waits go through the coordinator so sleep or a lock ends them). A step or wait ended by sleep, a lock or a user switch ends
+  the run as the user's step, keeps the refused step for "continue" and sets `screenUnavailabilityThatEndedTheRun`.
+- **`ComputerUseWakeGuard.swift`** (~175 lines) — Keeps the Mac awake during a run and reports sleep, lock and user switching:
+  `ComputerUseScreenUnavailability` (went to sleep / screen locked / switched to another user, with the reason told to the Elf;
+  `fromSessionState`), `ComputerUseScreenUnavailableError`, the `ComputerUseWakeGuarding` protocol, `SystemComputerUseWakeGuard` (the
+  IOKit `PreventUserIdleDisplaySleep` assertion "elfhub is working on your screen", NSWorkspace and distributed lock notifications,
+  `CGSessionCopyCurrentDictionary`; nothing in the unit-test host) and `InertComputerUseWakeGuard` (the test host's, via
+  `ComputerUseWakeGuards.forThisProcess`).
 - **`ComputerUseToolCallTranslator.swift`** (~340 lines) — Pure: Claude's computer toolset members (a click, drag or scroll's `text` = keys
   held) and the extended `perform_screen_action` (`modifiers`) (`computerUseStepToolDefinition`, in the model's coordinate convention) →
   `ComputerUseStepCommand` (act ×repeat, screenshot, zoom, wait, cursor position, refuse with a reason).

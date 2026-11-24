@@ -83,6 +83,9 @@ One entry per test file, with what it covers.
   row cap)
 - `ComputerUseRunSafetyTests` (Esc for the whole run, takeover between steps, run ids, no fallback replay, drag judged where it drops,
   default button double-click)
+- `ComputerUseWakeGuardTests` (the keep-awake assertion held for the whole run and released, a second begin releasing the first, none in
+  the test host, the session state's reasons, no step firing on a locked screen or in another user's session — logged as the user's step —,
+  sleep ending a wait at once while Esc still does, a lock mid-run ending the sub-task as the user's step; `FakeComputerUseWakeGuard`)
 - `ComputerUseSessionTests` (wait-only rounds use no steps, long waits refused with the reason, a run's half hour of waiting, a 50-step
   limit going past 15, the waiting pill, the prompt's step limit and waiting advice, rounds in order with one fresh screenshot, stop at the
   first failure, looking steps, the user stopping ends at once, the guard's summing-up round, in the agent loop, step receipts in the
@@ -106,7 +109,8 @@ One entry per test file, with what it covers.
 - `ElfArchiveTests` (CRC, listing, round trips with macOS's ditto, damaged data)
 - `ElfTaskScreenTests` (request_screen parks the task, a granted run hands over to the screen agent instead of acting — no image, no screen
   tools — and reads its report, screen work ending before the run so a report that ran out of time is still read and the task finishes, no
-  hand-over without a grant, a no carries on without, stopped on screen or at the user's step asks how to go on, unavailable screen
+  hand-over without a grant, a no carries on without, stopped on screen, at the user's step or after the Mac slept asks how to go on,
+  unavailable screen
   explained, the task keeping its screen work record as it runs)
 - `ScreenAgentRunRecordTests` (a record decodes with defaults and a damaged one never breaks the chat or task, totals and closing open
   sub-tasks, the card's words, sub-task records sent live — open, after each step, finished with the report and their own share of the

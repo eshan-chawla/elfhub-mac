@@ -81,7 +81,14 @@ final class FakeComputerUseScreen: ComputerUseScreen {
     /// passed, as the real one does (to tell its time apart from the step's own).
     var approvalWaitTakesRealTime = false
 
+    /// When set, each step is asked here first (a real coordinator, say);
+    /// a nil answer falls back to the scripted outcomes.
+    var performThrough: ((CompanionScreenAction, CompanionScreenCapture, String) async -> ComputerUseStepPerformance?)?
+
     func perform(_ action: CompanionScreenAction, on capture: CompanionScreenCapture, stepDescription: String) async -> ComputerUseStepPerformance {
+        if let performThrough, let performance = await performThrough(action, capture, stepDescription) {
+            return performance
+        }
         let outcome = scriptedOutcomes.isEmpty ? .performed : scriptedOutcomes.removeFirst()
         var approvalWaitSeconds = scriptedApprovalWaitSeconds.isEmpty ? nil : scriptedApprovalWaitSeconds.removeFirst()
         if approvalWaitTakesRealTime, let scriptedApprovalWait = approvalWaitSeconds {

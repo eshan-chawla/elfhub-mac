@@ -260,6 +260,9 @@ struct ScreenAgentRunResult {
     var performedStepApplicationBundleIdentifiers: [String?]
     var stepLeftWaitingForApproval: String?
     var didTryToAct: Bool
+    /// Why the sub-task ended as the user's step when the Mac slept, the
+    /// screen locked or the user switched away; nil otherwise.
+    var screenUnavailabilityThatEndedTheRun: ComputerUseScreenUnavailability?
 }
 
 @MainActor
@@ -334,7 +337,8 @@ enum ScreenAgentRunner {
                 performedStepRecordLines: computerUseSession.performedStepRecordLines,
                 performedStepApplicationBundleIdentifiers: computerUseSession.performedStepApplicationBundleIdentifiers,
                 stepLeftWaitingForApproval: computerUseSession.stepLeftWaitingForApproval,
-                didTryToAct: computerUseSession.didTryToAct
+                didTryToAct: computerUseSession.didTryToAct,
+                screenUnavailabilityThatEndedTheRun: computerUseSession.screenUnavailabilityThatEndedTheRun
             )
         }
         let stepsLeftForRequest = { requestBudget.stepsLeft }
