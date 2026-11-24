@@ -94,6 +94,8 @@ final class CompanionManager: ObservableObject {
     /// Models UI can read/edit it.
     let providerConfigurationStore = ProviderConfigurationStore()
     private var providerConfigurationStoreCancellable: AnyCancellable?
+    /// Rebuilds speech recognition when a saved key changes (Settings › Accounts).
+    private var serviceAccountStoreCancellable: AnyCancellable?
 
     /// Text chats, saved only on this Mac.
     let chatConversationStore = ChatConversationStore()
@@ -703,7 +705,7 @@ final class CompanionManager: ObservableObject {
     /// A speech provider for one ElevenLabs voice, or the on-device voice
     /// while there's no key.
     private func elevenLabsSpeechProvider(voiceIdentifier: String) -> SpeechSynthesisProvider {
-        guard let elevenLabsAPIKey = KeychainSecretStore.secret(for: .elevenLabs), !elevenLabsAPIKey.isEmpty else {
+        guard let elevenLabsAPIKey = ServiceAccountStore.shared.key(for: .elevenLabsVoice), !elevenLabsAPIKey.isEmpty else {
             return systemSpeechProvider
         }
         let elevenLabsTTSClient = ElevenLabsTTSClient(apiKey: elevenLabsAPIKey, voiceIdentifier: voiceIdentifier)
@@ -729,7 +731,7 @@ final class CompanionManager: ObservableObject {
         case .system, .off:
             return nil
         case .elevenLabs:
-            return KeychainSecretStore.secret(for: .elevenLabs)?.isEmpty == false
+            return ServiceAccountStore.shared.key(for: .elevenLabsVoice)?.isEmpty == false
                 ? nil
                 : "Add your ElevenLabs key. Until then elfhub uses the on-device voice."
         case .openAICompatibleSpeech:
@@ -757,7 +759,7 @@ final class CompanionManager: ObservableObject {
             }
             let openAICompatibleSpeechClient = OpenAICompatibleSpeechClient(
                 baseURL: OpenAICompatibleSpeechSettings.baseURL,
-                apiKey: KeychainSecretStore.secret(for: .openAICompatibleSpeech),
+                apiKey: ServiceAccountStore.shared.key(for: .openAICompatibleVoice),
                 modelName: OpenAICompatibleSpeechSettings.modelName,
                 voiceName: OpenAICompatibleSpeechSettings.voiceName
             )
@@ -796,7 +798,7 @@ final class CompanionManager: ObservableObject {
             guard OpenAICompatibleSpeechSettings.isReady else { return systemSpeechProvider }
             let openAICompatibleSpeechClient = OpenAICompatibleSpeechClient(
                 baseURL: OpenAICompatibleSpeechSettings.baseURL,
-                apiKey: KeychainSecretStore.secret(for: .openAICompatibleSpeech),
+                apiKey: ServiceAccountStore.shared.key(for: .openAICompatibleVoice),
                 modelName: OpenAICompatibleSpeechSettings.modelName,
                 voiceName: voiceName ?? OpenAICompatibleSpeechSettings.voiceName
             )
@@ -1233,6 +1235,14 @@ final class CompanionManager: ObservableObject {
             .sink { [weak self] _ in
                 self?.objectWillChange.send()
             }
+        // The transcription backend holds its key, so it's rebuilt after an
+        // account changes — on the next turn of the run loop, once the
+        // store has the new value (objectWillChange fires before it does).
+        serviceAccountStoreCancellable = ServiceAccountStore.shared.objectWillChange
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                self?.applyTranscriptionProviderChoice()
+            }
     }
 
     /// Finishes onboarding: mounts the overlay, then either starts the guided
@@ -1252,6 +1262,22 @@ final class CompanionManager: ObservableObject {
         } else {
             showGettingStartedHint()
         }
+    }
+
+    /// Shows every onboarding screen again from the welcome, as a new user
+    /// sees them, for testing setup. Nothing is reset: each step reads the
+    /// current settings (the main Elf's name and description, the models,
+    /// voices, shortcut, permissions and data choices), so it opens filled in,
+    /// and Finish marks onboarding done again. The overlay is unmounted
+    /// meanwhile, as it is before a first setup.
+    func redoOnboarding() {
+        guidedTutorialController.endTutorial()
+        UserDefaults.standard.removeObject(forKey: OnboardingPane.resumeStepDefaultsKey)
+        hasCompletedOnboarding = false
+        objectWillChange.send()
+        updateOverlayMounting()
+        // Where Finish lands (the tutorial opens its own page instead).
+        showMainWindow(section: .chat)
     }
 
     /// Starts (or restarts) the walkthrough, skipping steps the current setup

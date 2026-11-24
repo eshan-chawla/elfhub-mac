@@ -1,0 +1,747 @@
+//
+//  ServiceAccounts.swift
+//  elfhub
+//
+//  Accounts: each API key is saved once, as an account of the service it
+//  belongs to (OpenAI, ElevenLabs, Brave…), and every layer that service
+//  can power uses it — an OpenAI key works for a GPT model, Whisper speech
+//  recognition and an OpenAI voice without being pasted three times. A
+//  service can have several named accounts ("OpenRouter · Work"); a use
+//  then remembers which one it picked.
+//
+//  The key itself is only in the Keychain (`service-account-<uuid>`); the
+//  account's name and service are in UserDefaults. Keys saved by builds
+//  before accounts (one Keychain item per model, per speech slot and per
+//  web search service) are imported at launch (`ServiceAccountMigration`):
+//  the same key used in several places becomes one account. Those old
+//  items are left in place so an older build still works after a
+//  downgrade; replacing an account's key updates them too, and removing the
+//  account deletes them.
+//
+
+import Combine
+import Foundation
+
+// MARK: - Services
+
+/// What a key can power.
+enum ServiceAccountCapability: String, CaseIterable {
+    case languageModel
+    case speechToText
+    case textToSpeech
+    case webSearch
+
+    var shortName: String {
+        switch self {
+        case .languageModel: return "models"
+        case .speechToText: return "speech"
+        case .textToSpeech: return "voice"
+        case .webSearch: return "web search"
+        }
+    }
+}
+
+/// The service a key belongs to.
+enum ServiceAccountProvider: String, Codable, CaseIterable, Identifiable {
+    case anthropic
+    case openAI
+    case gemini
+    case openRouter
+    case mistral
+    case xAI
+    case groq
+    case deepSeek
+    case together
+    case elevenLabs
+    case assemblyAI
+    case firecrawl
+    case brave
+    case tavily
+    case exa
+    /// A server not in this list ("Other endpoint…", a custom Whisper or
+    /// voice address, a self-hosted Firecrawl), told apart by its host.
+    case customEndpoint
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .anthropic: return "Anthropic"
+        case .openAI: return "OpenAI"
+        case .gemini: return "Google Gemini"
+        case .openRouter: return "OpenRouter"
+        case .mistral: return "Mistral"
+        case .xAI: return "xAI"
+        case .groq: return "Groq"
+        case .deepSeek: return "DeepSeek"
+        case .together: return "Together"
+        case .elevenLabs: return "ElevenLabs"
+        case .assemblyAI: return "AssemblyAI"
+        case .firecrawl: return "Firecrawl"
+        case .brave: return "Brave Search"
+        case .tavily: return "Tavily"
+        case .exa: return "Exa"
+        case .customEndpoint: return "Custom endpoint"
+        }
+    }
+
+    /// What this service's key can be used for in elfhub.
+    var capabilities: [ServiceAccountCapability] {
+        switch self {
+        case .openAI: return [.languageModel, .speechToText, .textToSpeech]
+        case .groq: return [.languageModel, .speechToText]
+        case .anthropic, .gemini, .openRouter, .mistral, .xAI, .deepSeek, .together: return [.languageModel]
+        case .elevenLabs: return [.speechToText, .textToSpeech]
+        case .assemblyAI: return [.speechToText]
+        case .firecrawl, .brave, .tavily, .exa: return [.webSearch]
+        case .customEndpoint: return []
+        }
+    }
+
+    /// "models · speech · voice".
+    var capabilitiesSummary: String {
+        capabilities.map(\.shortName).joined(separator: " · ")
+    }
+
+    /// Where to create a key, opened in the user's browser.
+    var keyPageURL: URL? {
+        switch self {
+        case .anthropic: return URL(string: "https://console.anthropic.com/settings/keys")
+        case .openAI: return URL(string: "https://platform.openai.com/api-keys")
+        case .gemini: return URL(string: "https://aistudio.google.com/apikey")
+        case .openRouter: return URL(string: "https://openrouter.ai/keys")
+        case .mistral: return URL(string: "https://console.mistral.ai/api-keys")
+        case .xAI: return URL(string: "https://console.x.ai")
+        case .groq: return URL(string: "https://console.groq.com/keys")
+        case .deepSeek: return URL(string: "https://platform.deepseek.com/api_keys")
+        case .together: return URL(string: "https://api.together.ai/settings/api-keys")
+        case .elevenLabs: return URL(string: "https://elevenlabs.io/app/settings/api-keys")
+        case .assemblyAI: return URL(string: "https://www.assemblyai.com/dashboard/api-keys")
+        case .firecrawl: return WebSearchServicePreset.firecrawl.keyPageURL
+        case .brave: return WebSearchServicePreset.brave.keyPageURL
+        case .tavily: return WebSearchServicePreset.tavily.keyPageURL
+        case .exa: return WebSearchServicePreset.exa.keyPageURL
+        case .customEndpoint: return nil
+        }
+    }
+
+    /// The language-model preset with this service's address, if any.
+    var languageModelPresetIdentifier: String? {
+        switch self {
+        case .anthropic: return "anthropic"
+        case .openAI: return "openai"
+        case .gemini: return "gemini"
+        case .openRouter: return "openrouter"
+        case .mistral: return "mistral"
+        case .xAI: return "xai"
+        case .groq: return "groq"
+        case .deepSeek: return "deepseek"
+        case .together: return "together"
+        case .elevenLabs, .assemblyAI, .firecrawl, .brave, .tavily, .exa, .customEndpoint: return nil
+        }
+    }
+
+    static func provider(forLanguageModelPresetIdentifier presetIdentifier: String?) -> ServiceAccountProvider? {
+        guard let presetIdentifier else { return nil }
+        return allCases.first { $0.languageModelPresetIdentifier == presetIdentifier }
+    }
+
+    /// The service an address belongs to, from its host.
+    static func provider(forHost host: String) -> ServiceAccountProvider? {
+        switch host.lowercased() {
+        case "api.anthropic.com": return .anthropic
+        case "api.openai.com": return .openAI
+        case "generativelanguage.googleapis.com": return .gemini
+        case "openrouter.ai": return .openRouter
+        case "api.mistral.ai": return .mistral
+        case "api.x.ai": return .xAI
+        case "api.groq.com": return .groq
+        case "api.deepseek.com": return .deepSeek
+        case "api.together.xyz", "api.together.ai": return .together
+        case "api.elevenlabs.io": return .elevenLabs
+        case "api.assemblyai.com", "streaming.assemblyai.com": return .assemblyAI
+        case "api.firecrawl.dev": return .firecrawl
+        case "api.search.brave.com": return .brave
+        case "api.tavily.com": return .tavily
+        case "api.exa.ai": return .exa
+        default: return nil
+        }
+    }
+
+    static func provider(for webSearchPreset: WebSearchServicePreset) -> ServiceAccountProvider? {
+        switch webSearchPreset {
+        case .firecrawl: return .firecrawl
+        case .brave: return .brave
+        case .tavily: return .tavily
+        case .exa: return .exa
+        case .duckDuckGo, .modelsOwnSearch, .searxng: return nil
+        }
+    }
+}
+
+/// Which accounts a use can take its key from: a service, or for a custom
+/// endpoint, that endpoint's host.
+struct ServiceAccountKind: Hashable {
+    let provider: ServiceAccountProvider
+    /// Only for `customEndpoint`.
+    let customHost: String?
+
+    init(provider: ServiceAccountProvider, customHost: String? = nil) {
+        self.provider = provider
+        self.customHost = provider == .customEndpoint ? customHost?.lowercased() : nil
+    }
+
+    var displayName: String {
+        provider == .customEndpoint ? (customHost ?? "Custom endpoint") : provider.displayName
+    }
+
+    /// The kind for an address: its service when known, else the host.
+    static func forBaseURL(_ baseURL: String) -> ServiceAccountKind? {
+        let trimmedBaseURL = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let host = URL(string: trimmedBaseURL)?.host?.lowercased(), !host.isEmpty else { return nil }
+        if let provider = ServiceAccountProvider.provider(forHost: host) {
+            return ServiceAccountKind(provider: provider)
+        }
+        return ServiceAccountKind(provider: .customEndpoint, customHost: host)
+    }
+
+    /// The kind a language model takes its key from; nil when it needs no
+    /// key (the ChatGPT plan, a model server on this Mac).
+    static func forLanguageModel(_ configuration: ProviderConfiguration) -> ServiceAccountKind? {
+        guard configuration.requiresAPIKey else { return nil }
+        if let provider = ServiceAccountProvider.provider(forLanguageModelPresetIdentifier: configuration.presetIdentifier),
+           URL(string: configuration.baseURL)?.host?.lowercased() == URL(string: LanguageModelProviderCatalog.preset(withIdentifier: configuration.presetIdentifier)?.baseURL ?? "")?.host?.lowercased() {
+            return ServiceAccountKind(provider: provider)
+        }
+        return forBaseURL(configuration.baseURL)
+    }
+}
+
+// MARK: - Accounts
+
+struct ServiceAccount: Codable, Identifiable, Equatable {
+    let id: UUID
+    var provider: ServiceAccountProvider
+    var customHost: String?
+    /// "OpenAI", or what the user called it ("OpenRouter · Work").
+    var name: String
+    /// Keychain items from builds before accounts that held this key; kept
+    /// in step for a downgrade and deleted with the account.
+    var legacyKeychainAccountNames: [String]
+
+    init(id: UUID = UUID(), kind: ServiceAccountKind, name: String, legacyKeychainAccountNames: [String] = []) {
+        self.id = id
+        self.provider = kind.provider
+        self.customHost = kind.customHost
+        self.name = name
+        self.legacyKeychainAccountNames = legacyKeychainAccountNames
+    }
+
+    var kind: ServiceAccountKind {
+        ServiceAccountKind(provider: provider, customHost: customHost)
+    }
+
+    var keychainAccountName: String {
+        KeychainSecretStore.account(forServiceAccountIdentifier: id)
+    }
+}
+
+/// One use of a key that isn't a language model: each remembers whether
+/// it's set up and which account it picked.
+enum ServiceAccountSlot: Hashable, CaseIterable {
+    case assemblyAITranscription
+    case whisperTranscription
+    case elevenLabsTranscription
+    case elevenLabsVoice
+    case openAICompatibleVoice
+    case webSearch(WebSearchServicePreset)
+
+    static var allCases: [ServiceAccountSlot] {
+        [.assemblyAITranscription, .whisperTranscription, .elevenLabsTranscription, .elevenLabsVoice, .openAICompatibleVoice]
+            + WebSearchServicePreset.allCases
+                .filter { ServiceAccountProvider.provider(for: $0) != nil }
+                .map { ServiceAccountSlot.webSearch($0) }
+    }
+
+    var storageKey: String {
+        switch self {
+        case .assemblyAITranscription: return "assemblyAITranscription"
+        case .whisperTranscription: return "whisperTranscription"
+        case .elevenLabsTranscription: return "elevenLabsTranscription"
+        case .elevenLabsVoice: return "elevenLabsVoice"
+        case .openAICompatibleVoice: return "openAICompatibleVoice"
+        case .webSearch(let preset): return "webSearch." + preset.rawValue
+        }
+    }
+
+    /// How the use is named where an account lists what it's used by.
+    var usageName: String {
+        switch self {
+        case .assemblyAITranscription: return "AssemblyAI speech recognition"
+        case .whisperTranscription: return "Whisper speech recognition"
+        case .elevenLabsTranscription: return "Scribe speech recognition"
+        case .elevenLabsVoice: return "ElevenLabs voice"
+        case .openAICompatibleVoice: return "Voice"
+        case .webSearch: return "Web search"
+        }
+    }
+
+    /// The Keychain item builds before accounts kept this use's key in.
+    var legacyKeychainAccountName: String? {
+        switch self {
+        case .assemblyAITranscription: return ServiceSecretAccount.assemblyAI.keychainAccountName
+        case .whisperTranscription: return ServiceSecretAccount.openAICompatibleTranscription.keychainAccountName
+        case .elevenLabsVoice: return ServiceSecretAccount.elevenLabs.keychainAccountName
+        case .openAICompatibleVoice: return ServiceSecretAccount.openAICompatibleSpeech.keychainAccountName
+        case .webSearch(let preset): return WebSearchSettings.keychainAccountName(for: preset)
+        case .elevenLabsTranscription: return nil
+        }
+    }
+
+    /// Which accounts the use takes its key from now, from the address it's
+    /// set to; nil when it needs none.
+    var currentKind: ServiceAccountKind? {
+        switch self {
+        case .assemblyAITranscription: return ServiceAccountKind(provider: .assemblyAI)
+        case .elevenLabsTranscription, .elevenLabsVoice: return ServiceAccountKind(provider: .elevenLabs)
+        case .whisperTranscription: return ServiceAccountKind.forBaseURL(WhisperTranscriptionSettings.baseURL)
+        case .openAICompatibleVoice: return ServiceAccountKind.forBaseURL(OpenAICompatibleSpeechSettings.baseURL)
+        case .webSearch(let preset):
+            if preset == .firecrawl {
+                return ServiceAccountKind.forBaseURL(WebSearchSettings.firecrawlBaseURL)
+            }
+            return ServiceAccountProvider.provider(for: preset).map { ServiceAccountKind(provider: $0) }
+        }
+    }
+}
+
+// MARK: - Choosing an account (pure)
+
+enum ServiceAccountResolver {
+    /// The account a use takes its key from: the one it picked if it still
+    /// exists, else the first of that kind (the only one, usually), else none.
+    static func account(
+        for kind: ServiceAccountKind,
+        chosenAccountIdentifier: UUID?,
+        in accounts: [ServiceAccount]
+    ) -> ServiceAccount? {
+        let matchingAccounts = accounts.filter { $0.kind == kind }
+        if let chosenAccountIdentifier,
+           let chosenAccount = matchingAccounts.first(where: { $0.id == chosenAccountIdentifier }) {
+            return chosenAccount
+        }
+        return matchingAccounts.first
+    }
+
+    /// "OpenAI", then "OpenAI 2", "OpenAI 3"… for a new account.
+    static func newAccountName(for kind: ServiceAccountKind, existingAccounts: [ServiceAccount]) -> String {
+        let takenNames = Set(existingAccounts.map(\.name))
+        let baseName = kind.displayName
+        if !takenNames.contains(baseName) { return baseName }
+        var number = 2
+        while takenNames.contains("\(baseName) \(number)") { number += 1 }
+        return "\(baseName) \(number)"
+    }
+
+    /// "…a1b2", the end of a key, so two accounts can be told apart.
+    static func keyEnding(_ key: String) -> String {
+        let trimmedKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmedKey.count > 8 else { return "…" }
+        return "…" + trimmedKey.suffix(4)
+    }
+}
+
+// MARK: - Where keys are kept
+
+/// The Keychain in the app; a dictionary in tests, so test runs never
+/// read or write the user's real keys.
+protocol ServiceAccountSecretStorage: AnyObject {
+    func secret(forKeychainAccount keychainAccountName: String) -> String?
+    @discardableResult func setSecret(_ secret: String?, forKeychainAccount keychainAccountName: String) -> Bool
+}
+
+final class KeychainServiceAccountSecretStorage: ServiceAccountSecretStorage {
+    func secret(forKeychainAccount keychainAccountName: String) -> String? {
+        KeychainSecretStore.secret(forAccount: keychainAccountName)
+    }
+
+    @discardableResult
+    func setSecret(_ secret: String?, forKeychainAccount keychainAccountName: String) -> Bool {
+        KeychainSecretStore.setSecret(secret, forAccount: keychainAccountName)
+    }
+}
+
+final class InMemoryServiceAccountSecretStorage: ServiceAccountSecretStorage {
+    private(set) var secretsByKeychainAccountName: [String: String] = [:]
+
+    init(secretsByKeychainAccountName: [String: String] = [:]) {
+        self.secretsByKeychainAccountName = secretsByKeychainAccountName
+    }
+
+    func secret(forKeychainAccount keychainAccountName: String) -> String? {
+        secretsByKeychainAccountName[keychainAccountName]
+    }
+
+    @discardableResult
+    func setSecret(_ secret: String?, forKeychainAccount keychainAccountName: String) -> Bool {
+        if let secret, !secret.isEmpty {
+            secretsByKeychainAccountName[keychainAccountName] = secret
+        } else {
+            secretsByKeychainAccountName[keychainAccountName] = nil
+        }
+        return true
+    }
+}
+
+// MARK: - Store
+
+@MainActor
+final class ServiceAccountStore: ObservableObject {
+    /// The app's accounts. The unit-test host gets its own empty store with
+    /// keys kept in memory, so tests never touch the user's Keychain.
+    static let shared: ServiceAccountStore = {
+        if CompanionManager.isRunningUnitTests {
+            let testDefaults = UserDefaults(suiteName: "elfhub.unit-tests.service-accounts") ?? .standard
+            testDefaults.removePersistentDomain(forName: "elfhub.unit-tests.service-accounts")
+            return ServiceAccountStore(userDefaults: testDefaults, secretStorage: InMemoryServiceAccountSecretStorage())
+        }
+        return ServiceAccountStore(userDefaults: .standard, secretStorage: KeychainServiceAccountSecretStorage())
+    }()
+
+    @Published private(set) var accounts: [ServiceAccount]
+    /// Each use that's set up, by `ServiceAccountSlot.storageKey`: the
+    /// account it picked, or "" when it picked none (a server needing no key).
+    @Published private(set) var slotSelections: [String: String]
+
+    static let accountsDefaultsKey = "serviceAccounts.v1"
+    static let slotSelectionsDefaultsKey = "serviceAccountSlotSelections.v1"
+
+    private let userDefaults: UserDefaults
+    let secretStorage: ServiceAccountSecretStorage
+
+    init(userDefaults: UserDefaults, secretStorage: ServiceAccountSecretStorage) {
+        self.userDefaults = userDefaults
+        self.secretStorage = secretStorage
+        self.accounts = userDefaults.data(forKey: Self.accountsDefaultsKey)
+            .flatMap { try? JSONDecoder().decode([ServiceAccount].self, from: $0) } ?? []
+        self.slotSelections = userDefaults.dictionary(forKey: Self.slotSelectionsDefaultsKey) as? [String: String] ?? [:]
+    }
+
+    // MARK: Accounts
+
+    func accounts(of kind: ServiceAccountKind) -> [ServiceAccount] {
+        accounts.filter { $0.kind == kind }
+    }
+
+    func account(withIdentifier accountIdentifier: UUID) -> ServiceAccount? {
+        accounts.first { $0.id == accountIdentifier }
+    }
+
+    func key(for account: ServiceAccount) -> String? {
+        guard let key = secretStorage.secret(forKeychainAccount: account.keychainAccountName), !key.isEmpty else { return nil }
+        return key
+    }
+
+    func keyEnding(for account: ServiceAccount) -> String {
+        key(for: account).map(ServiceAccountResolver.keyEnding) ?? "no key"
+    }
+
+    func resolvedAccount(for kind: ServiceAccountKind, chosenAccountIdentifier: UUID?) -> ServiceAccount? {
+        ServiceAccountResolver.account(for: kind, chosenAccountIdentifier: chosenAccountIdentifier, in: accounts)
+    }
+
+    /// Saves a key as an account. The same key already saved for that
+    /// service is reused rather than saved twice.
+    @discardableResult
+    func addAccount(kind: ServiceAccountKind, key: String, name: String? = nil) -> ServiceAccount {
+        let trimmedKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let existingAccount = accounts(of: kind).first(where: { self.key(for: $0) == trimmedKey }) {
+            return existingAccount
+        }
+        let trimmedName = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let newAccount = ServiceAccount(
+            kind: kind,
+            name: trimmedName.isEmpty ? ServiceAccountResolver.newAccountName(for: kind, existingAccounts: accounts) : trimmedName
+        )
+        secretStorage.setSecret(trimmedKey, forKeychainAccount: newAccount.keychainAccountName)
+        accounts.append(newAccount)
+        persistAccounts()
+        return newAccount
+    }
+
+    func rename(accountWithIdentifier accountIdentifier: UUID, to newName: String) {
+        let trimmedName = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedName.isEmpty, let accountIndex = accounts.firstIndex(where: { $0.id == accountIdentifier }) else { return }
+        accounts[accountIndex].name = trimmedName
+        persistAccounts()
+    }
+
+    /// A new key for an account: everything using it switches at once, and
+    /// the older builds' copies are updated too.
+    func replaceKey(ofAccountWithIdentifier accountIdentifier: UUID, with newKey: String) {
+        let trimmedKey = newKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedKey.isEmpty, let account = account(withIdentifier: accountIdentifier) else { return }
+        secretStorage.setSecret(trimmedKey, forKeychainAccount: account.keychainAccountName)
+        for legacyKeychainAccountName in account.legacyKeychainAccountNames {
+            secretStorage.setSecret(trimmedKey, forKeychainAccount: legacyKeychainAccountName)
+        }
+        objectWillChange.send()
+    }
+
+    /// Deletes the account and its key (with the older builds' copies).
+    /// Uses that picked it fall to another account of the service, or show
+    /// that they need a key.
+    func removeAccount(withIdentifier accountIdentifier: UUID) {
+        guard let account = account(withIdentifier: accountIdentifier) else { return }
+        secretStorage.setSecret(nil, forKeychainAccount: account.keychainAccountName)
+        for legacyKeychainAccountName in account.legacyKeychainAccountNames {
+            secretStorage.setSecret(nil, forKeychainAccount: legacyKeychainAccountName)
+        }
+        accounts.removeAll { $0.id == accountIdentifier }
+        persistAccounts()
+    }
+
+    private func persistAccounts() {
+        if let encodedAccounts = try? JSONEncoder().encode(accounts) {
+            userDefaults.set(encodedAccounts, forKey: Self.accountsDefaultsKey)
+        }
+    }
+
+    // MARK: Uses (slots)
+
+    /// Whether a use was set up (its row shows in its layer).
+    func isSetUp(_ slot: ServiceAccountSlot) -> Bool {
+        slotSelections[slot.storageKey] != nil
+    }
+
+    func chosenAccountIdentifier(for slot: ServiceAccountSlot) -> UUID? {
+        slotSelections[slot.storageKey].flatMap(UUID.init(uuidString:))
+    }
+
+    /// Marks a use set up, with the account it picked (nil: the automatic one).
+    func markSetUp(_ slot: ServiceAccountSlot, accountIdentifier: UUID?) {
+        slotSelections[slot.storageKey] = accountIdentifier?.uuidString ?? ""
+        persistSlotSelections()
+    }
+
+    func chooseAccount(_ accountIdentifier: UUID, for slot: ServiceAccountSlot) {
+        markSetUp(slot, accountIdentifier: accountIdentifier)
+    }
+
+    /// "Stop using this here": the row leaves its layer; the key stays.
+    func clearSetUp(_ slot: ServiceAccountSlot) {
+        slotSelections[slot.storageKey] = nil
+        persistSlotSelections()
+    }
+
+    private func persistSlotSelections() {
+        userDefaults.set(slotSelections, forKey: Self.slotSelectionsDefaultsKey)
+    }
+
+    func account(for slot: ServiceAccountSlot) -> ServiceAccount? {
+        guard let kind = slot.currentKind else { return nil }
+        return resolvedAccount(for: kind, chosenAccountIdentifier: chosenAccountIdentifier(for: slot))
+    }
+
+    func key(for slot: ServiceAccountSlot) -> String? {
+        account(for: slot).flatMap { key(for: $0) }
+    }
+
+    // MARK: Language models
+
+    func account(forLanguageModel configuration: ProviderConfiguration) -> ServiceAccount? {
+        guard let kind = ServiceAccountKind.forLanguageModel(configuration) else { return nil }
+        return resolvedAccount(for: kind, chosenAccountIdentifier: configuration.accountIdentifier)
+    }
+
+    func key(forLanguageModel configuration: ProviderConfiguration) -> String? {
+        account(forLanguageModel: configuration).flatMap { key(for: $0) }
+    }
+
+    // MARK: What uses an account
+
+    /// The models and uses taking their key from an account, by name.
+    func usages(of account: ServiceAccount, languageModelConfigurations: [ProviderConfiguration]) -> [String] {
+        var usageNames: [String] = []
+        for configuration in languageModelConfigurations where self.account(forLanguageModel: configuration)?.id == account.id {
+            usageNames.append(configuration.model.isEmpty ? configuration.displayName : configuration.model)
+        }
+        for slot in ServiceAccountSlot.allCases where isSetUp(slot) && self.account(for: slot)?.id == account.id {
+            if !usageNames.contains(slot.usageName) { usageNames.append(slot.usageName) }
+        }
+        return usageNames
+    }
+
+    // MARK: Importing keys saved before accounts
+
+    /// Turns keys saved before accounts into accounts: the same key for the
+    /// same service becomes one account. Items already imported are
+    /// skipped, so this can run every launch (a Keychain that was locked
+    /// the first time is picked up later). Returns the account each newly
+    /// imported item now uses.
+    @discardableResult
+    func importLegacyKeys(_ legacyKeyItems: [ServiceAccountLegacyKeyItem]) -> [ServiceAccountLegacyKeyUse: UUID] {
+        var accountIdentifierByUse: [ServiceAccountLegacyKeyUse: UUID] = [:]
+        var didChangeAccounts = false
+        for legacyKeyItem in legacyKeyItems {
+            let trimmedKey = legacyKeyItem.key.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmedKey.isEmpty else { continue }
+            if accounts.contains(where: { $0.legacyKeychainAccountNames.contains(legacyKeyItem.legacyKeychainAccountName) }) {
+                continue
+            }
+            let accountIndex: Int
+            if let existingIndex = accounts.firstIndex(where: { $0.kind == legacyKeyItem.kind && key(for: $0) == trimmedKey }) {
+                accountIndex = existingIndex
+            } else {
+                let newAccount = ServiceAccount(
+                    kind: legacyKeyItem.kind,
+                    name: ServiceAccountResolver.newAccountName(for: legacyKeyItem.kind, existingAccounts: accounts)
+                )
+                secretStorage.setSecret(trimmedKey, forKeychainAccount: newAccount.keychainAccountName)
+                accounts.append(newAccount)
+                accountIndex = accounts.count - 1
+            }
+            accounts[accountIndex].legacyKeychainAccountNames.append(legacyKeyItem.legacyKeychainAccountName)
+            didChangeAccounts = true
+            accountIdentifierByUse[legacyKeyItem.use] = accounts[accountIndex].id
+            if case let .slot(slot) = legacyKeyItem.use, !isSetUp(slot) {
+                markSetUp(slot, accountIdentifier: accounts[accountIndex].id)
+            }
+        }
+        if didChangeAccounts { persistAccounts() }
+        return accountIdentifierByUse
+    }
+}
+
+/// What a key saved before accounts was used for.
+enum ServiceAccountLegacyKeyUse: Hashable {
+    case languageModel(configurationIdentifier: UUID)
+    case slot(ServiceAccountSlot)
+}
+
+/// One key saved before accounts, read from its old Keychain item.
+struct ServiceAccountLegacyKeyItem: Equatable {
+    let legacyKeychainAccountName: String
+    let key: String
+    let kind: ServiceAccountKind
+    let use: ServiceAccountLegacyKeyUse
+}
+
+// MARK: - Migration at launch
+
+enum ServiceAccountMigration {
+    /// Imports the keys older builds saved (never in the unit-test host).
+    /// Returns, for models whose key was just imported, the account each now
+    /// uses, so the store can record it.
+    static func importLegacyKeys(
+        languageModelConfigurations: [ProviderConfiguration],
+        into serviceAccountStore: ServiceAccountStore
+    ) -> [UUID: UUID] {
+        let legacyKeyItems = collectLegacyKeyItems(
+            languageModelConfigurations: languageModelConfigurations,
+            readSecret: { KeychainSecretStore.secret(forAccount: $0) }
+        )
+        let accountIdentifierByUse = serviceAccountStore.importLegacyKeys(legacyKeyItems)
+        // An endpoint whose key was saved but whose address never was (the
+        // default OpenAI one) is set up: save its address so its row shows.
+        for legacyKeyItem in legacyKeyItems where accountIdentifierByUse[legacyKeyItem.use] != nil {
+            if legacyKeyItem.use == .slot(.whisperTranscription), !WhisperTranscriptionSettings.hasSavedEndpoint {
+                WhisperTranscriptionSettings.baseURL = WhisperTranscriptionSettings.baseURL
+            }
+            if legacyKeyItem.use == .slot(.openAICompatibleVoice), !OpenAICompatibleSpeechSettings.hasSavedEndpoint {
+                OpenAICompatibleSpeechSettings.baseURL = OpenAICompatibleSpeechSettings.baseURL
+            }
+        }
+        var accountIdentifierByConfigurationIdentifier: [UUID: UUID] = [:]
+        for (use, accountIdentifier) in accountIdentifierByUse {
+            if case let .languageModel(configurationIdentifier) = use {
+                accountIdentifierByConfigurationIdentifier[configurationIdentifier] = accountIdentifier
+            }
+        }
+        return accountIdentifierByConfigurationIdentifier
+    }
+
+    /// Every key an older build saved, with the service it belongs to.
+    static func collectLegacyKeyItems(
+        languageModelConfigurations: [ProviderConfiguration],
+        readSecret: (String) -> String?
+    ) -> [ServiceAccountLegacyKeyItem] {
+        var legacyKeyItems: [ServiceAccountLegacyKeyItem] = []
+        for configuration in languageModelConfigurations {
+            let legacyKeychainAccountName = KeychainSecretStore.account(forProviderID: configuration.id)
+            guard let kind = ServiceAccountKind.forLanguageModel(configuration)
+                    ?? ServiceAccountKind.forBaseURL(configuration.baseURL),
+                  let key = readSecret(legacyKeychainAccountName), !key.isEmpty else { continue }
+            legacyKeyItems.append(ServiceAccountLegacyKeyItem(
+                legacyKeychainAccountName: legacyKeychainAccountName,
+                key: key,
+                kind: kind,
+                use: .languageModel(configurationIdentifier: configuration.id)
+            ))
+        }
+        for slot in ServiceAccountSlot.allCases {
+            guard let legacyKeychainAccountName = slot.legacyKeychainAccountName,
+                  let kind = slot.currentKind,
+                  let key = readSecret(legacyKeychainAccountName), !key.isEmpty else { continue }
+            legacyKeyItems.append(ServiceAccountLegacyKeyItem(
+                legacyKeychainAccountName: legacyKeychainAccountName,
+                key: key,
+                kind: kind,
+                use: .slot(slot)
+            ))
+        }
+        return legacyKeyItems
+    }
+}
+
+// MARK: - Checking a key
+
+enum ServiceAccountKeyCheck {
+    /// Whether "Check key" can ask this service.
+    static func canCheck(_ kind: ServiceAccountKind) -> Bool {
+        kind.provider.languageModelPresetIdentifier != nil
+            || kind.provider == .elevenLabs
+            || kind.provider == .assemblyAI
+    }
+
+    /// Asks the service something small with the key; the answer in words.
+    static func check(kind: ServiceAccountKind, key: String) async -> String {
+        guard !CompanionManager.isRunningUnitTests else { return "Not checked in tests." }
+        if let presetIdentifier = kind.provider.languageModelPresetIdentifier,
+           let preset = LanguageModelProviderCatalog.preset(withIdentifier: presetIdentifier) {
+            do {
+                let modelIdentifiers = try await LocalModelServerDiscovery.listModelIdentifiers(for: preset.makeConfiguration(), apiKey: key)
+                return modelIdentifiers.isEmpty ? "The key works." : "The key works · \(modelIdentifiers.count) models."
+            } catch let LanguageModelProviderError.httpError(statusCode, _) where statusCode == 401 || statusCode == 403 {
+                return "\(kind.displayName) didn't accept the key."
+            } catch {
+                return "Couldn't check: \(error.localizedDescription.prefix(100))"
+            }
+        }
+        let checkRequest: URLRequest
+        switch kind.provider {
+        case .elevenLabs:
+            checkRequest = ProviderAccountBalanceService.elevenLabs.balanceRequest(apiKey: key)
+        case .assemblyAI:
+            var transcriptListRequest = URLRequest(url: URL(string: "https://api.assemblyai.com/v2/transcript?limit=1")!)
+            transcriptListRequest.setValue(key, forHTTPHeaderField: "Authorization")
+            transcriptListRequest.timeoutInterval = 15
+            checkRequest = transcriptListRequest
+        default:
+            return "This key is checked when it's used."
+        }
+        do {
+            let (_, response) = try await URLSession.shared.data(for: checkRequest)
+            let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
+            switch statusCode {
+            case 200..<300: return "The key works."
+            case 401: return "\(kind.displayName) didn't accept the key."
+            // ElevenLabs keys can be limited; a 403 still means the key is real.
+            case 403 where kind.provider == .elevenLabs: return "The key works (it can't read your plan)."
+            default: return "Couldn't check (\(kind.displayName) answered \(statusCode))."
+            }
+        } catch {
+            return "Couldn't check: \(error.localizedDescription.prefix(100))"
+        }
+    }
+}

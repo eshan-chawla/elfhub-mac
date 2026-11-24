@@ -65,7 +65,7 @@ struct MainAppNavigationTests {
     }
 
     @Test func settingsHasFiveFullerPages() {
-        #expect(SettingsCategory.allCases == [.general, .models, .tools, .controls, .privacy])
+        #expect(SettingsCategory.allCases == [.general, .accounts, .models, .tools, .controls, .privacy])
         #expect(SettingsCategory.privacy.displayTitle == "Privacy & permissions")
         #expect(SettingsCategory.tools.displayTitle == "Tools & capabilities")
         #expect(SettingsCategory.controls.displayTitle == "Controls")

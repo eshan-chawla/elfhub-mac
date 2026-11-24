@@ -142,7 +142,7 @@ enum WebSearchSettings {
     }
 
     static func savedKey(for preset: WebSearchServicePreset) -> String? {
-        KeychainSecretStore.secret(forAccount: keychainAccountName(for: preset))
+        ServiceAccountStore.shared.key(for: .webSearch(preset))
     }
 
     /// What elfs get from a choice. "The model's own search" keeps

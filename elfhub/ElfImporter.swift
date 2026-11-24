@@ -153,13 +153,15 @@ enum ElfImporter {
             let firstPathComponent = String(elfFile.path.split(separator: "/").first ?? "")
             // A file from 0.0.1 carries the user notes as profile.md.
             let installedPath = elfFile.path == ElfHome.legacyUserNotesFileName ? ElfHome.userNotesFileName : elfFile.path
+            // An imported Elf is a side Elf: it shares the main Elf's notes
+            // about the user, so notes about whoever made the file stay out.
+            if firstPathComponent == ElfHome.userNotesFileName || firstPathComponent == ElfHome.legacyUserNotesFileName { continue }
             guard ElfImportValidator.elfFolderTopLevelNames.contains(firstPathComponent),
                   let destinationURL = try? stagingHome.resolvedURLForElfTool(installedPath, access: .read) else { continue }
             var fileData = elfFile.data
-            // Soul and notes within the editor's limits.
-            if firstPathComponent == "soul.md" || firstPathComponent == ElfHome.userNotesFileName || firstPathComponent == ElfHome.legacyUserNotesFileName {
-                let characterLimit = firstPathComponent == "soul.md" ? ElfHome.soulCharacterLimit : ElfHome.userNotesCharacterLimit
-                fileData = Data(String(String(decoding: fileData, as: UTF8.self).prefix(characterLimit)).utf8)
+            // The soul within the editor's limit.
+            if firstPathComponent == "soul.md" {
+                fileData = Data(String(String(decoding: fileData, as: UTF8.self).prefix(ElfHome.soulCharacterLimit)).utf8)
             }
             try fileManager.createDirectory(at: destinationURL.deletingLastPathComponent(), withIntermediateDirectories: true)
             // Written fresh: plain files, never executable.
@@ -186,7 +188,7 @@ enum ElfImporter {
         // folders start off, until the user switches them on.
         importedConfiguration.capabilities = ElfConfiguration.Capabilities(webEnabled: false, allowsWebAndUserFoldersTogether: false)
         try stagingHome.writeConfiguration(importedConfiguration)
-        try stagingHome.createIfNeeded(configuration: importedConfiguration)
+        try stagingHome.createIfNeeded(configuration: importedConfiguration, createsUserNotes: false)
         try stagingHome.writeLocalSettings(ElfLocalSettings(languageModelConfigurationIdentifier: importPreview.matchingConfigurationIdentifier))
 
         let elfsDirectory = elfManager.mainElf.home.directory.deletingLastPathComponent()

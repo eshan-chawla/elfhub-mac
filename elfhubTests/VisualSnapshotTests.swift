@@ -75,6 +75,7 @@ struct VisualSnapshotTests {
             ("chat", .chat),
             ("elf-main", .elf(ElfManager.mainElfIdentifier)),
             ("settings-general", .settings(.general)),
+            ("settings-accounts", .settings(.accounts)),
             ("settings-models", .settings(.models)),
             ("settings-tools", .settings(.tools)),
             ("settings-controls", .settings(.controls)),
@@ -89,6 +90,42 @@ struct VisualSnapshotTests {
                     appearanceName: appearanceName
                 )
             }
+        }
+    }
+
+    @Test(.enabled(if: VisualSnapshotTests.snapshotDirectory != nil))
+    func accountsPageWithSavedKeys() async throws {
+        // The test host's accounts are kept in memory; these are removed after.
+        let serviceAccountStore = ServiceAccountStore.shared
+        let sampleAccounts = [
+            serviceAccountStore.addAccount(kind: ServiceAccountKind(provider: .openAI), key: "sk-snapshot-openai-a1b2"),
+            serviceAccountStore.addAccount(kind: ServiceAccountKind(provider: .openRouter), key: "sk-or-snapshot-work-9f3c", name: "Work"),
+            serviceAccountStore.addAccount(kind: ServiceAccountKind(provider: .openRouter), key: "sk-or-snapshot-home-77d0", name: "Personal"),
+            serviceAccountStore.addAccount(kind: ServiceAccountKind(provider: .elevenLabs), key: "xi-snapshot-elevenlabs-5e21"),
+            serviceAccountStore.addAccount(kind: ServiceAccountKind(provider: .brave), key: "brave-snapshot-key-0c4d"),
+        ]
+        serviceAccountStore.markSetUp(.elevenLabsVoice, accountIdentifier: nil)
+        defer {
+            for sampleAccount in sampleAccounts { serviceAccountStore.removeAccount(withIdentifier: sampleAccount.id) }
+            serviceAccountStore.clearSetUp(.elevenLabsVoice)
+        }
+        for appearanceName in [NSAppearance.Name.aqua, .darkAqua] {
+            try await writeSnapshot(
+                of: MainAppView(companionManager: CompanionManager.shared, initialSection: .settings(.accounts), showsPagesBeforeSetupForSnapshots: true),
+                named: "main-settings-accounts-with-keys",
+                size: NSSize(width: 1100, height: 760),
+                appearanceName: appearanceName
+            )
+            // The key control every editor uses: no key yet, one, and two.
+            let keyPickers = VStack(alignment: .leading, spacing: 24) {
+                AccountKeyPicker(kind: ServiceAccountKind(provider: .assemblyAI), chosenAccountIdentifier: nil, onChooseAccount: { _ in })
+                AccountKeyPicker(kind: ServiceAccountKind(provider: .openAI), chosenAccountIdentifier: nil, onChooseAccount: { _ in })
+                AccountKeyPicker(kind: ServiceAccountKind(provider: .openRouter), chosenAccountIdentifier: nil, onChooseAccount: { _ in })
+            }
+            .padding(24)
+            .frame(width: 560)
+            .background(DS.Colors.background)
+            try await writeSnapshot(of: keyPickers, named: "account-key-picker", size: NSSize(width: 560, height: 320), appearanceName: appearanceName)
         }
     }
 

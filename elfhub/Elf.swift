@@ -9,7 +9,8 @@
 //    soul.md       instructions it follows forever (the user writes it; the
 //                  elf can only suggest changes)
 //    skills/<slug>/SKILL.md  working knowledge, one folder per skill (ElfSkill)
-//    user.md       what the Elf knows about the user, and (main) a memory of past chats
+//    user.md       (main only) what the Elfs know about the user and a memory of
+//                  past chats; every side Elf reads the main Elf's copy
 //    files/        its own working files
 //    .elfhub/local-settings.json  which of this Mac's models and voices it
 //                  uses (ElfLocalSettings; per Mac, never exported)
@@ -26,6 +27,9 @@ nonisolated struct Elf: Identifiable, Equatable, Sendable {
     let id: String
     let home: ElfHome
     var configuration: ElfConfiguration
+
+    /// The main Elf keeps user.md for every Elf; side Elfs only read it.
+    var isMainElf: Bool { id == ElfManager.mainElfIdentifier }
 }
 
 // MARK: - elf.json

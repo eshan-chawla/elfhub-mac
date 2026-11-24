@@ -396,8 +396,9 @@ final class ElfTaskScheduler: ObservableObject {
         }
         let taskInstruction = runningTask.instruction
         let workingElfHome = workingElf.home
+        let workingElfIsMainElf = workingElf.isMainElf
         let elfPromptContext = await Task.detached(priority: .utility) {
-            ElfPromptContext.reading(home: workingElfHome, role: .backgroundWorker(taskInstruction: taskInstruction))
+            ElfPromptContext.reading(home: workingElfHome, role: .backgroundWorker(taskInstruction: taskInstruction), isMainElf: workingElfIsMainElf)
         }.value
         // A run with the screen gets time for every step and wait chosen in
         // Settings › Tools & capabilities; its screen work ends a little

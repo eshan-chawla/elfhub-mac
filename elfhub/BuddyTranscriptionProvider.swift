@@ -6,7 +6,7 @@
 //  choice between them:
 //   - On-device (Apple): SpeechAnalyzer on macOS 26+, SFSpeechRecognizer
 //     before that. Private, offline, no key. The default.
-//   - AssemblyAI with the user's own key (streaming).
+//   - AssemblyAI or ElevenLabs Scribe with the user's own key (streaming).
 //   - Any OpenAI-compatible transcription endpoint (OpenAI, Groq, or a local
 //     faster-whisper server) with an optional key.
 //
@@ -44,6 +44,8 @@ enum TranscriptionProviderChoice: String, CaseIterable, Identifiable {
     case openAICompatibleWhisper
     /// A speech model downloaded from Hugging Face, run on this Mac with MLX.
     case onDeviceModel
+    /// ElevenLabs Scribe (realtime), with the same key as the ElevenLabs voice.
+    case elevenLabsScribe
 
     var id: String { rawValue }
 
@@ -53,6 +55,7 @@ enum TranscriptionProviderChoice: String, CaseIterable, Identifiable {
         case .assemblyAI: return "AssemblyAI"
         case .openAICompatibleWhisper: return "Whisper / OpenAI-compatible"
         case .onDeviceModel: return "On-device model"
+        case .elevenLabsScribe: return "ElevenLabs Scribe"
         }
     }
 
@@ -67,6 +70,8 @@ enum TranscriptionProviderChoice: String, CaseIterable, Identifiable {
             return "OpenAI, Groq, or a Whisper server running on this Mac."
         case .onDeviceModel:
             return "A speech model you download (Whisper, Parakeet and others) runs on this Mac. Private, and works offline."
+        case .elevenLabsScribe:
+            return "Fast streaming recognition with your ElevenLabs key, the same one the ElevenLabs voice uses."
         }
     }
 
@@ -132,6 +137,18 @@ enum WhisperTranscriptionSettings {
         get { UserDefaults.standard.string(forKey: modelKey) ?? defaultModelName }
         set { UserDefaults.standard.set(newValue, forKey: modelKey) }
     }
+
+    /// True once an endpoint was saved; until then the OpenAI address is
+    /// only the default.
+    static var hasSavedEndpoint: Bool {
+        UserDefaults.standard.string(forKey: baseURLKey) != nil
+    }
+
+    /// Forgets the saved endpoint (back to the OpenAI defaults).
+    static func resetEndpoint() {
+        UserDefaults.standard.removeObject(forKey: baseURLKey)
+        UserDefaults.standard.removeObject(forKey: modelKey)
+    }
 }
 
 enum BuddyTranscriptionProviderFactory {
@@ -148,14 +165,16 @@ enum BuddyTranscriptionProviderFactory {
             return makeAppleOnDeviceProvider()
 
         case .assemblyAI:
-            return AssemblyAIStreamingTranscriptionProvider(apiKey: KeychainSecretStore.secret(for: .assemblyAI))
+            return AssemblyAIStreamingTranscriptionProvider(apiKey: ServiceAccountStore.shared.key(for: .assemblyAITranscription))
 
         case .openAICompatibleWhisper:
             return OpenAIAudioTranscriptionProvider(
                 baseURL: WhisperTranscriptionSettings.baseURL,
-                apiKey: KeychainSecretStore.secret(for: .openAICompatibleTranscription),
+                apiKey: ServiceAccountStore.shared.key(for: .whisperTranscription),
                 modelName: WhisperTranscriptionSettings.modelName
             )
+        case .elevenLabsScribe:
+            return ElevenLabsScribeTranscriptionProvider(apiKey: ServiceAccountStore.shared.key(for: .elevenLabsTranscription))
         case .onDeviceModel:
             // Until a speech model is downloaded and chosen, Apple's
             // on-device recognition listens (choosing one reloads this).
@@ -172,5 +191,114 @@ enum BuddyTranscriptionProviderFactory {
             return SpeechAnalyzerTranscriptionProvider()
         }
         return AppleSpeechTranscriptionProvider()
+    }
+}
+
+// MARK: - The language the user speaks
+
+/// One language push-to-talk can listen for, by its ISO 639-1 code (the
+/// form ElevenLabs Scribe and Whisper endpoints both take).
+struct SpeechRecognitionLanguage: Identifiable, Equatable {
+    let languageCode: String
+
+    var id: String { languageCode }
+
+    /// The language's name in the user's own language ("German", "Allemand").
+    var displayName: String {
+        Locale.current.localizedString(forLanguageCode: languageCode)?.localizedCapitalized ?? languageCode
+    }
+}
+
+/// Which language push-to-talk listens for. Automatic (nil) lets services
+/// that can detect the language do so, and Apple's recognition use the Mac's
+/// language. Choosing one fixes it for ElevenLabs Scribe, Whisper endpoints
+/// and Apple's recognition, for when detection picks the wrong language.
+/// Read when each recording starts, so a change applies to the next one.
+enum SpeechRecognitionLanguageSettings {
+    private static let languageCodeKey = "speechRecognitionLanguageCode"
+
+    /// Languages both ElevenLabs Scribe and Whisper recognize.
+    static let selectableLanguageCodes: [String] = [
+        "ar", "bn", "cs", "da", "de", "el", "en", "es", "fa", "fi", "fr", "gu", "he", "hi",
+        "hu", "id", "it", "ja", "ko", "mr", "ms", "nl", "no", "pa", "pl", "pt", "ro", "ru",
+        "sv", "sw", "ta", "te", "th", "tr", "uk", "ur", "vi", "zh",
+    ]
+
+    /// The selectable languages, by name.
+    static var selectableLanguages: [SpeechRecognitionLanguage] {
+        selectableLanguageCodes
+            .map(SpeechRecognitionLanguage.init(languageCode:))
+            .sorted { $0.displayName.localizedStandardCompare($1.displayName) == .orderedAscending }
+    }
+
+    /// The chosen language's code, or nil for Automatic.
+    static var chosenLanguageCode: String? {
+        get {
+            guard let storedLanguageCode = UserDefaults.standard.string(forKey: languageCodeKey),
+                  selectableLanguageCodes.contains(storedLanguageCode) else { return nil }
+            return storedLanguageCode
+        }
+        set {
+            if let newValue, selectableLanguageCodes.contains(newValue) {
+                UserDefaults.standard.set(newValue, forKey: languageCodeKey)
+            } else {
+                UserDefaults.standard.removeObject(forKey: languageCodeKey)
+            }
+        }
+    }
+
+    /// Which locale Apple's recognition should use for a chosen language:
+    /// among the locales it supports for that language, the one in the
+    /// user's region, else the language's main region ("es" → Spain), else
+    /// any. Nil when Apple doesn't support the language (then the Mac's
+    /// language is used).
+    static func appleRecognitionLocale(
+        forLanguageCode languageCode: String,
+        amongSupportedLocales supportedLocales: [Locale],
+        userRegionCode: String?
+    ) -> Locale? {
+        let localesForLanguage = supportedLocales
+            .filter { $0.language.languageCode?.identifier == languageCode }
+            .sorted { $0.identifier < $1.identifier }
+        guard !localesForLanguage.isEmpty else { return nil }
+        if let userRegionCode,
+           let localeInUserRegion = localesForLanguage.first(where: { $0.region?.identifier == userRegionCode }) {
+            return localeInUserRegion
+        }
+        let languageMainRegionCode = Locale.Language(
+            identifier: Locale.Language(identifier: languageCode).maximalIdentifier
+        ).region?.identifier
+        if let languageMainRegionCode,
+           let localeInMainRegion = localesForLanguage.first(where: { $0.region?.identifier == languageMainRegionCode }) {
+            return localeInMainRegion
+        }
+        return localesForLanguage.first
+    }
+
+    /// What the setting does with the speech recognition in use, shown under
+    /// the picker.
+    static func explanation(
+        for transcriptionProviderChoice: TranscriptionProviderChoice,
+        chosenLanguageCode: String?
+    ) -> String {
+        let chosenLanguageName = chosenLanguageCode.map { SpeechRecognitionLanguage(languageCode: $0).displayName }
+        switch transcriptionProviderChoice {
+        case .elevenLabsScribe, .openAICompatibleWhisper:
+            let serviceName = transcriptionProviderChoice == .elevenLabsScribe ? "ElevenLabs Scribe" : "Whisper"
+            if let chosenLanguageName {
+                return "\(serviceName) listens for \(chosenLanguageName) only."
+            }
+            return "\(serviceName) works out the language each time. Pick yours if it guesses wrong."
+        case .appleOnDevice:
+            let macLanguageName = Locale.current.localizedString(
+                forLanguageCode: Locale.current.language.languageCode?.identifier ?? "en"
+            )?.localizedCapitalized ?? "your Mac's language"
+            if let chosenLanguageName {
+                return "Apple's recognition listens for \(chosenLanguageName) (or \(macLanguageName) if it can't)."
+            }
+            return "Apple's recognition listens for your Mac's language, \(macLanguageName)."
+        case .assemblyAI, .onDeviceModel:
+            return "\(transcriptionProviderChoice.displayLabel) picks the language itself; this setting applies to ElevenLabs Scribe, Whisper and Apple's recognition."
+        }
     }
 }

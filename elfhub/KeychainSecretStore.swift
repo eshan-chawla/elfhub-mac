@@ -3,8 +3,9 @@
 //  elfhub
 //
 //  Minimal wrapper over the macOS Keychain for storing API keys. Keys never go
-//  into UserDefaults or the app bundle — only here. Used for LLM provider keys
-//  (one per provider configuration) and the user's own speech-service keys.
+//  into UserDefaults or the app bundle — only here. Used for the user's
+//  accounts (one item per saved key, `ServiceAccounts.swift`), the ChatGPT
+//  sign-in, and the items older builds kept keys in.
 //
 
 import Foundation
@@ -146,9 +147,15 @@ enum KeychainSecretStore {
             .compactMap { secret(forAccount: $0) }
     }
 
-    /// The Keychain account name for a provider config's API key.
+    /// The Keychain account name builds before accounts kept a provider
+    /// config's API key in (still read once, by `ServiceAccountMigration`).
     static func account(forProviderID providerID: UUID) -> String {
         "provider-key-\(providerID.uuidString)"
+    }
+
+    /// The Keychain account name of one saved key (`ServiceAccount`).
+    static func account(forServiceAccountIdentifier serviceAccountIdentifier: UUID) -> String {
+        "service-account-\(serviceAccountIdentifier.uuidString)"
     }
 
     static func secret(for serviceSecretAccount: ServiceSecretAccount) -> String? {
@@ -161,8 +168,9 @@ enum KeychainSecretStore {
     }
 }
 
-/// Keys for speech services (model provider keys are stored per provider
-/// configuration instead).
+/// Where builds before accounts kept each speech service's key. Keys are
+/// now saved once per account (`ServiceAccounts.swift`); these names are
+/// only read to import them, and kept in step for a downgrade.
 enum ServiceSecretAccount: String, CaseIterable, Identifiable {
     case assemblyAI
     case elevenLabs

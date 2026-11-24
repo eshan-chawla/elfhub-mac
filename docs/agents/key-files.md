@@ -1,0 +1,594 @@
+# elfhub key files
+
+<!-- Moved verbatim out of AGENTS.md (which CLAUDE.md links to) to keep the always-loaded instructions small. Long lines are only re-wrapped. Keep this file current: see "Self-Update Instructions" in AGENTS.md. -->
+
+One entry per source file: **file** (approximate line count) — purpose. The unit tests are listed in [tests.md](tests.md).
+
+- **`elfhubApp.swift`** (~210 lines) — App entry point; `application(_:open:)` hands double-clicked `.elf` files (type `com.elfhub.elf`,
+  declared in Info.plist) to `CompanionManager.requestElfImport`. `MainWindowPresenter` owns the AppKit main window hosting `MainAppView`
+  (shown at launch and on Dock clicks; closing hides it); the only SwiftUI scene is an empty `Settings`, which carries the app menu's
+  Settings… (⌘,, `OpenSettingsMenuItem`: opens the main window on Settings › Models, or just the window during onboarding) and Check for
+  Updates… (`CheckForUpdatesMenuItem`, published app only); `@NSApplicationDelegateAdaptor` with `CompanionAppDelegate` creates
+  `MenuBarPanelManager` and starts `CompanionManager`. `MainWindowPresenter` brings the main window forward from AppKit.
+  `LaunchAtLoginSetting` handles opt-in launch at login (`SMAppService`).
+- **`CompanionManager.swift`** (~1995 lines) — Central state machine and router. Owns dictation, the push-to-talk shortcut setting, overlay
+  mounting, the event bus, the model store, chat store + shared `TextChatViewModel`, `OnDeviceModelAssistant`, `GuidedTutorialController`,
+  speech output (`StreamingSpeechPlayer`), the speech-recognition choice, and onboarding completion; delegates each turn to
+  `CompanionTurnPipeline`; sets up a background task's screen work (`screenAccessForBackgroundTask`: the worker hands it to the screen
+  agent, the run begins on its first hand-over).
+- **`MenuBarPanelManager.swift`** (~233 lines) — NSStatusItem + custom NSPanel lifecycle. Creates the menu bar icon (igloo template image
+  from the `MenuBarIcon` asset), hosts `CompanionPanelView` via `NSHostingView`, manages the floating panel (show/hide/position), installs
+  click-outside-to-dismiss monitor.
+- **`MainWindowChrome.swift`** (~60 lines) — The main window's title bar as content: `MainWindowChrome` (band height, room for the window
+  buttons) and `WindowDragArea` (drag to move, double-click per System Settings).
+- **`MainAppView.swift`** (~780 lines) — Chat-first main-window shell: `MainAppSection` (chat, tutorial, elf(id), settings(category)) and
+  `MainAppNavigation` (Back from Settings returns to the chat, tutorial or elf page; `showMainElfIfElfIsGone`), the sidebar (Elfs section +
+  chat list + Tutorial row, or Settings categories) with `SidebarFooterButtons` (Support → `SupportSheet`, then Settings), `MainAppPage`
+  (the shared fixed reading column) and the card modifier.
+- **`MainAppOnboardingViews.swift`** (~870 lines) — Six-step onboarding (welcome → your Elf → model → voice → shortcut and permissions →
+  your data with the "Start the tutorial" checkbox), `NameYourElfCard`, the revoked-permissions checklist.
+- **`GuidedTutorialPane.swift`** (~140 lines) — The tutorial's page in the main window (steps, progress, the natural voice's download
+  status).
+- **`MainElfMemory.swift`** (~300 lines) — The main Elf's memory: `MainElfMemorySettings` (on by default), `MainElfMemoryState` (per Mac),
+  `MainElfMemoryPlanner` (pure: which quiet chats to fold, the transcript, the request, reading the model's updated user.md) and
+  `MainElfMemoryKeeper` (the timer and the change-log write).
+- **`ErrorReporting.swift`** (~400 lines) — Error reports, pure: `ErrorReportSettings`, `ErrorReportEligibility` (which errors are offered,
+  once-per-launch signature), `ErrorReportRedactor` (keys, tokens, secret fields, emails, names, home folders, addresses, phone and personal
+  numbers, blobs; the Keychain's secrets by value), `ErrorReportStackTrace` + `SwiftSymbolDemangler`, `ErrorReportContext`,
+  `ErrorReportComposer` (title from an API's message, body sections, the new-issue link shortened to fit).
+- **`ErrorReportPanel.swift`** (~330 lines) — `ErrorReportPresenter` (decides, gathers the stack, log, Keychain secrets and personal names
+  off the main thread, shows the window, opens the link, copies a too-long report), `ErrorReportLogReader` (`OSLogStore`),
+  `ErrorReportPersonalStrings`, and `ErrorReportView` (title and issue editors, privacy note, Copy / Not now esc / Open on GitHub ↩, ⌘Return
+  while editing).
+- **`SupportViews.swift`** (~330 lines) — Support: `SupportRequestKind` (bug report / feature request / question: issue title prefix, label,
+  template, email subject), `SupportLinks` (Discord invite — shown first, Recommended —, GitHub new issue per kind, the developers' email,
+  website report form — `published`; a missing link hides its row), `SupportDiagnostics` (app and macOS versions only, put into the issue or
+  email template) and `SupportSheet`. Every option opens in the user's browser or mail app; elfhub sends nothing.
+- **`ElfPagesViews.swift`** (~635 lines) — `ElfPageHeader`, `ElfSettingsButton`, `ElfSettingsSheet` (one Elf's settings in a sheet, opened
+  by the gear or from the sidebar; `ElfSettingsRequest`), `ElfFilesSection` + `ElfFilePreviewSheet` (everything in an Elf's folder by
+  folder, newest first, files the Elf changed marked, read-only preview, Show in Finder), `MainElfCaptainPage` (the main Elf's page: your
+  Elfs and what each is doing, work it handed out, its memory from user.md with Update memory now, files, changes), `UserNotesSections`.
+- **`ElfNameSuggestions.swift`** (~45 lines) — The names onboarding suggests for the main Elf (each passes `ElfNameRules`, isn't an everyday
+  word, routes without a pause), the first suggestion skipping names in use, and "Suggest another".
+- **`OnboardingNaturalVoice.swift`** (~60 lines) — The natural voice onboarding offers (Kokoro 82M, its featured voices), when to offer it,
+  and when a finished download becomes the voice.
+- **`OnboardingComponents.swift`** (~200 lines) — `BrandStackedLockup`, `OnboardingStepMarker`, `OnboardingStepHeading`,
+  `ElfAvatarColorPicker`, `NaturalVoiceDownloadStatusRow`.
+- **`ElfNamingPrompt.swift`** (~40 lines) — When to offer the one-time "Name your elf" card (`ElfNamingPrompt`) and the voice preview
+  sentence in the elf's name (`ElfVoicePreview`).
+- **`MainAppSettingsViews.swift`** (~780 lines) — `SettingsCategory` (six pages, in order: General — startup, sounds, error reports, usage
+  and cost, updates, then Tutorial and setup last (Replay the tutorial, Redo onboarding…); Accounts (`AccountsSettingsContent`); Models;
+  Tools & capabilities — acting on your screen (Take actions, every "Before acting" mode explained, `explainsEveryMode`, steps per task, the
+  model for screen work (`ScreenAgentModelSettingsRow`), spoken stop, the pending consent card), web search and the Elfs' reach; Controls —
+  input mode, keys, live captions, task reports; Privacy & permissions — macOS permissions, chats (incl. "Name chats automatically") and
+  memory, screenshots (personal numbers, private websites, blocked apps), action log; delete buttons are red-labelled and set apart at the
+  right edge, `dsDestructiveSecondaryButtonStyle`) and `SettingsCategoryPage` (sets `usesSettingsListStyle`; one `*SettingsContent` view per
+  page), reusing the model-layer, modes, permission and privacy components; `ChatHistorySettingsSection`;
+  `ComputerUseAuditLogSettingsSection`; the General page's Updates section (`AppUpdatesSettingsSection`).
+- **`SettingsListComponents.swift`** (~150 lines) — The Settings pages' look, like Claude's settings: no boxes — `SettingsSection` (heading,
+  optional caption, rows), `SettingsRowDivider` (hairline between rows), `SettingsLabeledRow` (title, grey description, a button or picker
+  on the right), and the `usesSettingsListStyle` environment flag with `SettingsRowMetrics` / `SettingsRowIcon`, so shared rows
+  (`SettingsToggleRow`, `PermissionRow`, `InputModePicker`, the push-to-talk and Esc rows, `ScreenActionModeControls`, …) drop their icon
+  and use list typography only on Settings pages, keeping their compact look in onboarding, the menu bar panel and Elf pages.
+- **`CompanionPanelView.swift`** (~240 lines) — Compact floating-panel content hosted by the menu bar `NSPanel`: wordmark and close (no
+  status label), how to talk, input mode, screen actions, and a footer with Chat (the main window's chat) and Settings (Settings › General)
+  — no model or voice settings and no Quit (those live in Settings, the Dock and ⌘Q); points to the main window until setup is complete.
+- **`CompanionPanelComponents.swift`** (~370 lines) — Shared rows for panel and main window: `InputModePicker`, `SoundCuesToggleRow`,
+  `SettingsToggleRow`, `LaunchAtLoginToggleRow`, permission rows.
+- **`ModelLayerComponents.swift`** (~1315 lines) — The three model-layer sections, each a list + "Add" grid + inline editor (keys through
+  `AccountKeyPicker`; removing a row keeps its key): `SpeechToTextLayerSection` (Apple, AssemblyAI, ElevenLabs Scribe, a Whisper endpoint, a
+  downloaded speech model), `LanguageModelLayerSection` (`ProviderSettingsView` + the text-only note + the ChatGPT sign-in finisher),
+  `TextToSpeechLayerSection` (Apple voices, ElevenLabs, an OpenAI-compatible voice, a downloaded voice, Don't speak; Preview voice); key
+  fields and endpoint presets, the on-device model assistant view (Ollama downloads, opened from the Ollama tile), Apple speech model
+  status, `PushToTalkShortcutPicker`, `EscapeShortcutInfoRow`, `KeyCapsule`.
+- **`LanguageModelProviderCatalog.swift`** (~245 lines) — Language-model provider presets (cloud APIs with key pages, on-this-Mac servers)
+  that build `ProviderConfiguration`s.
+- **`OnDeviceModelAssistant.swift`** (~495 lines) — Ollama status / list / pull (with progress) / delete / use, `OnDeviceModelCatalog` of
+  recommended models, Ollama wire-format parsing, and Apple speech-model pre-download.
+- **`ChatConversationStore.swift`** (~820 lines) — `ChatConversation` / `StoredChatMessage` (typed or spoken, optional screenshot;
+  `ChatTitleSource`) and the on-device JSON store (save, rename in place, delete, delete all, saving and screenshot toggles, screenshot
+  files and size, reveal in Finder, history turns for the model).
+- **`ChatTitleGenerator.swift`** (~175 lines) — Chat titles and the chat list's organizing, pure: `ChatTitleSettings` ("Name chats
+  automatically", on by default), `ChatTitleGenerator` (when a main chat gets a title, the small request, cleaning the model's answer),
+  `ChatListDateGroup` (Today / Yesterday / Previous 7 days / Earlier) and `ChatListSearch`.
+- **`GuidedTutorialController.swift`** (~181 lines) — `GuidedTutorialStep`s and the controller that starts, advances (from events), skips
+  and ends the optional walkthrough.
+- **`OverlayWindow.swift`** (~410 lines) — `OverlayWindow` (click-through, per screen), `OverlayWindowManager` (mount/unmount, rebuild on
+  display changes), `ScreenGuidanceOverlayView`, and `PointerAtTargetView` (pointer appears at its target with a pulse, element ring and
+  label).
+- **`CompanionTurnPipeline.swift`** (~1100 lines) — One turn shared by voice and chat (capture → model w/ tools or tags → decode → normalize
+  → placement → history) + `CompanionPromptBuilder`; the Elf only points and annotates — with action mode on it hands screen work to the
+  screen agent (`handsScreenWorkToScreenAgent`; the screen agent's model resolved once per turn with
+  `screenAgentConfiguration(elfTurnConfiguration:)`; one `ScreenWorkForTurn` and one `ComputerUseRunApproval` per turn,
+  `HandToScreenAgentTool` in the Elf's registry, `screenAgentHandoverInstructions`; each sub-task's `prepareScreenAgent` makes that model's
+  provider, captures the turn's display at its size and builds a `ComputerUseLiveScreen` given only the user's words); the Elf's request has
+  no computer toolset, controls list or executor; a recipe is saved when the last report is done and finished.
+- **`StreamingSpeechPlayer.swift`** (~480 lines) — Sentence-queue speech player with next-sentence prefetch, on-device fallback, follow-up
+  utterances and per-sentence start actions; `StreamingReplyPresenter` (live captions + speech + notepad lines while streaming) and
+  `NotepadItemRevealer`.
+- **`SpokenSentenceSegmenter.swift`** (~240 lines) — Pure streaming text → speakable sentences (tag stripping, held-back partial tags,
+  silent elf blocks never spoken, short-sentence joining, `endOfModelRound` flush), each carrying the notepad items to show as it starts.
+- **`SpokenStopListener.swift`** (~230 lines) — Saying “stop” while a run acts, no push-to-talk (Settings › Tools & capabilities, off by
+  default): the microphone runs only while `isComputerUseRunActive` (checked again when push-to-talk finishes, so a spoken yes to a card
+  doesn't end it, and when the setting or input mode changes), with echo cancellation without ducking other audio and on-device
+  `SFSpeechRecognizer` only; each session numbered so late results are ignored, restarted only after a normal end and at most 3 times a run,
+  an error ends it; Speech Recognition asked for when the switch is turned on, with the reason shown when it can't work; `SpokenStopCommand`
+  (pure: stop / cancel / wait / hold on among the newest words, not negated or a noun; only "stop" while elfhub is talking) → the same as
+  Esc.
+- **`SpeechAnalyzerTranscriptionProvider.swift`** (~214 lines) — On-device transcription with SpeechAnalyzer/SpeechTranscriber (macOS 26+),
+  incl. model download and format conversion.
+- **`CompanionStatusPillView.swift`** (~260 lines) — Top-center status pill — a small status only (orange listening bars → thinking spinner
+  → acting with an Esc keycap, hints); never the transcript — and `LiveCaptionPanel` under it (night rectangle, sized to its text up to four
+  lines, newest line at the bottom, older lines fade off the top).
+- **`LiveCaptions.swift`** (~170 lines) — Live captions, pure: `LiveCaptionSettings` ("Show live captions", off by default; unspoken replies
+  always show), `SpeechPlaybackProgress`, `SpokenWordTiming` (Apple's spoken ranges or the played audio fraction → characters revealed,
+  always on a word boundary), `LiveCaptionTranscript` (finished sentences + the spoken part of the current one, newest 600 characters).
+- **`ScreenAnnotationLayerView.swift`** (~190 lines) — Draws annotations with the Elf's pen (Annotation Orange with a light edge, fading
+  in), labels on orange pills, and `ScreenNoteCard` notes.
+- **`CompanionEventBus.swift`** (~390 lines) — `CompanionEvent`, `CompanionEventBus`, and `ScreenGuidanceOverlayModel` (overlay state +
+  display-timing rules; every hide goes through an injectable `DelayedActionScheduler`, the real clock by default, so tests fire hides by
+  hand).
+- **`ScreenGuidanceCommand.swift`** (~163 lines) — Internal guidance vocabulary (`ScreenGuidanceCommand`, `ScreenAnnotation`), coordinate
+  normalizer, and placed (screen-point) types.
+- **`GuidanceDecoders.swift`** (~315 lines) — `PointTagParser`, `TagGuidanceDecoder`, `GuidanceToolDefinitions` (an Elf's guidance tools:
+  `point_at` and `annotate` only — `toolNames` is those two; `screenActionToolName` stays for the screen agent's step tool) and
+  `ToolCallGuidanceDecoder`.
+- **`ScreenAnnotationParsing.swift`** (~197 lines) — Pure parser for annotation tags.
+- **`ScreenshotGeometry.swift`** (~235 lines) — `ModelCoordinateConvention`, `ModelVisionProfile`, per-model capture sizing and coordinate
+  conversion.
+- **`ScreenGuidancePlacement.swift`** (~116 lines) — Places pointer/annotations on real screens with Accessibility refinement (element ring,
+  highlight snapping).
+- **`AccessibilityElementLocator.swift`** (~540 lines) — AX hit-test/focused-element facts (off main thread, 50 ms timeout; web page host
+  and web-content flag from the enclosing `AXWebArea`), pure `AccessibilitySnapping` rules, `AccessibilityElementActions` (`AXPress` for
+  native buttons, verified text insertion for long plain text), CG↔AppKit global conversion.
+- **`ConsentPolicy.swift`** (~470 lines) — Pure consent decision per action (proceed / explicit confirmation / user's step): negation- and
+  noun-aware authorization, typed newline = Return, sensitive apps and web pages (`isSensitiveWebPage`), Secure Event Input,
+  `requiresFreshApproval`, `consequentialEffect`; `UtteranceWords` tokenizer.
+- **`SpokenConfirmationParser.swift`** (~95 lines) — Pure reading of a spoken answer to a pending action: confirmed / declined / needs the
+  verb said back / unrelated (a new request).
+- **`ComputerUseAuditLog.swift`** (~210 lines) — Local JSONL log of every screen action decision and outcome (target, consent decision,
+  approval provenance; typed text only as a length), size-capped, toggle/reveal/delete in Settings › Privacy & permissions.
+- **`CompanionTurnLatencyTimeline.swift`** (~70 lines) — `companionLogger` (unified log, private user text) and per-turn latency milestones
+  (transcript, first reply text, first speech, first screen action) as log lines and signposts.
+- **`UserInterruptionMonitor.swift`** (~168 lines) — Esc kill switch + physical-input takeover detection (active tap while acting;
+  listen-only Esc while listening, thinking, talking or marks are visible).
+- **`CompanionScreenCaptureUtility.swift`** (~430 lines) — ScreenCaptureKit capture of the display under the cursor (or a given display,
+  `captureDisplayAsJPEG`, and a full-resolution zoom of part of it, `captureZoomedRegionAsJPEG`), sized by `ModelVisionProfile`, excluding
+  elfhub and privacy-blocklisted windows; pixel→AppKit/CG mapping; shared `targetCapture(screenNumber:in:)`.
+- **`BuddyDictationManager.swift`** (~815 lines) — Push-to-talk voice pipeline. Handles microphone capture via `AVAudioEngine`,
+  provider-aware permission checks, keyboard/button dictation sessions, transcript finalization, the persisted shortcut choice and shortcut
+  parsing, contextual keyterms, and live audio-level reporting for waveform feedback.
+- **`BuddyTranscriptionProvider.swift`** (~165 lines) — Transcription protocol, `TranscriptionProviderChoice`,
+  `WhisperTranscriptionEndpointPreset`, `WhisperTranscriptionSettings`, and the factory.
+- **`AssemblyAIStreamingTranscriptionProvider.swift`** (~448 lines) — AssemblyAI v3 websocket streaming with the user's own key. Shares one
+  URLSession across sessions.
+- **`OpenAIAudioTranscriptionProvider.swift`** (~332 lines) — Upload-based transcription for any OpenAI-compatible `/audio/transcriptions`
+  endpoint (OpenAI, Groq or local Whisper servers); key optional for local.
+- **`AppleSpeechTranscriptionProvider.swift`** (~147 lines) — Local fallback transcription provider backed by Apple's Speech framework.
+- **`BuddyAudioConversionSupport.swift`** (~108 lines) — Audio conversion helpers. Converts live mic buffers to PCM16 mono audio and builds
+  WAV payloads for upload-based providers.
+- **`GlobalPushToTalkShortcutMonitor.swift`** (~132 lines) — System-wide push-to-talk monitor. Owns the listen-only `CGEvent` tap and
+  publishes press/release transitions.
+- **`ClaudeAPI.swift`** (~630 lines) — Claude Messages client (direct with the user's key), SSE streaming, prompt-cache breakpoints, effort,
+  the web search server tool (direct only, `webSearchToolType`) and the computer toolset (`computer_toolset_20260801`, direct and Claude 5
+  models only, members it doesn't carry out switched off in `configs`, `toolset_name` kept on calls and echoed on results, no server-side
+  fallback with it), joined `anthropic-beta` values, `AnthropicStreamAccumulator` (text deltas, tool calls — each announced the moment its
+  block completes, so screen steps can start early —, verbatim content blocks, usage, stream errors, refusal / fallback handling), TLS
+  warmup.
+- **`LanguageModelProvider.swift`** (~510 lines) — Provider-agnostic protocol + normalized request/response model (capabilities, content
+  blocks incl. `computerToolResult` — a screen step's text, screenshot, error flag and toolset name; each provider puts the image where it
+  can, tool definitions/calls, delta stream events, reasoning effort, stop reason, usage), `LanguageModelRetryPolicy` and
+  `LanguageModelHTTPStreaming.openStream` (retries before anything streams).; `LanguageModelURLSession.shared` (the one session every model
+  request uses; offline fails at once); `LanguageModelProviderError.declined` (a filter stopped the reply before any text).
+- **`AnthropicLanguageModelProvider.swift`** (~29 lines) — Adapts `ClaudeAPI` to `LanguageModelProvider`.
+- **`OpenAICompatibleLanguageModelProvider.swift`** (~355 lines) — `/chat/completions` provider (OpenAI, OpenRouter, Groq, Mistral, xAI,
+  Ollama, LM Studio, llama.cpp, vLLM…) with tools; `OpenAIStreamAccumulator` stitches streamed tool calls.
+- **`GeminiLanguageModelProvider.swift`** (~270 lines) — Gemini `streamGenerateContent` provider with function declarations / calls /
+  responses (a turn's function responses first, then the rest in order — a result's screenshot with its label among them).
+- **`ProviderConfiguration.swift`** (~204 lines) — One LLM endpoint (kind, base URL, model, vision, tool calling, coordinate convention,
+  preset id → `visionProfile` / capabilities); `LocalModelServerPreset`.
+- **`ProviderConfigurationStore.swift`** (~480 lines) — The user's persisted model configs and the active one (read one entry at a time: an
+  entry a newer build wrote is kept exactly as stored and nothing is written back until the user changes a model, so a downgrade never
+  erases setups); builds providers (OpenAI's own API gets `max_completion_tokens`, `usesMaxCompletionTokens`); `LocalModelServerDiscovery`
+  (per-kind model detection incl. Anthropic and Gemini, test connection).
+- **`KeychainSecretStore.swift`** (~195 lines) — Keychain wrapper for account keys (`account(forServiceAccountIdentifier:)`), the ChatGPT
+  sign-in and the items older builds kept keys in (`account(forProviderID:)`, `ServiceSecretAccount`), with a lock-protected in-memory cache
+  (only elfhub writes these items; a failed read is never cached).
+- **`ChatGPTPlanSignIn.swift`** (~580 lines) — Pure "Continue with ChatGPT" pieces: endpoints/scopes, PKCE, host id, discovery document,
+  `ChatGPTPlanAuthorizationRequest` (authorize URL for first registration vs returning sign-in, callback checks, code-exchange body),
+  refresh/revocation bodies and terminal refresh errors, `ChatGPTPlanTokenResponse`, `ChatGPTPlanCredentials` / `ChatGPTPlanRegistration`,
+  `ChatGPTPlanIDTokenValidator` (RS256 via a PKCS#1 key built from the JWK).
+- **`ChatGPTPlanAccount.swift`** (~530 lines) — `ChatGPTPlanAccount.shared`: sign-in flow, Keychain storage (`ChatGPTPlanAccountStorage`,
+  injectable for tests), single-flight token renewal, sign-out with revocation, model list (`ChatGPTPlanModel`), first-sign-in welcome flag.
+- **`LoopbackOAuthCallbackListener.swift`** (~195 lines) — One-shot HTTP listener on `127.0.0.1` (port 1455, else any free port) for the
+  sign-in callback; callbacks on the main queue.
+- **`OpenAIResponsesLanguageModelProvider.swift`** (~450 lines) — Responses API provider for the ChatGPT plan (body rules, namespace tools,
+  raw-item replay, 401 → renew once), `ChatGPTPlanUsageError`, `OpenAIResponsesStreamAccumulator`.
+- **`LanguageModelFallbackPolicy.swift`** (~70 lines) — `LanguageModelTurnRouting` (an elf's own model when it has a ready one, else the
+  active model; then which model answers the next turn when the ChatGPT plan is active) and `LanguageModelSwitchNotice`.
+- **`ChatGPTPlanViews.swift`** (~450 lines) — `ChatGPTPlanEditor` (the plan's editor, opened from the "Add a model" grid or its row),
+  `finishesChatGPTPlanSignIn` (finishes a sign-in and shows the welcome wherever the language model layer is), `ContinueWithChatGPTButton`,
+  `ChatGPTPlanWelcomeSheet`.
+- **`ModelProviderLists.swift`** (~330 lines) — Pure: what each Models layer lists and offers to add — `ModelProviderAddGroup` (ChatGPT plan
+  / cloud / this Mac), `LanguageModelAddChoices` (every option, Ollama opens downloads, the plan's usage-limit pause),
+  `TextToSpeechProviderList` / `SpeechToTextProviderList` (rows built from saved keys, endpoints and downloads — no new storage; names from
+  the endpoint; removing the one in use falls back to Apple; which endpoint an Add replaces) and their `…AddChoice` tiles.
+- **`ModelProviderListComponents.swift`** (~300 lines) — The shared look of every Models layer: `ModelProviderRow` (radio, In use with a
+  blue edge, badges, edit, remove), `ModelProviderAddButton`, `ModelProviderPresetTile` / `ModelProviderPresetGroup` /
+  `ModelProviderAddPicker` (the Add grid), `ModelProviderEditorPanel` (inline editor with header, Done / Cancel).
+- **`ProviderSettingsView.swift`** (~545 lines) — Language-model layer UI: configured models as `ModelProviderRow`s (in use / sees screen /
+  needs key or sign-in / the ChatGPT plan's usage limit), the "Add a model" grid with every option (ChatGPT plan → `ChatGPTPlanEditor`,
+  cloud APIs, "Other endpoint…", Ollama → the download helper with "add a model you already have manually", LM Studio, llama.cpp), editor
+  (key + "Get an API key", model detection, multimodal toggle, Advanced: name, format, base URL, tool calling, coordinates), test
+  connection.
+- **`ChatScreenshotViews.swift`** (~260 lines) — Saved screenshots in chat: off-main image loading, `ScreenshotWithGuidanceView` (marks
+  redrawn at display size, scaled to fit), `CollapsibleScreenshotRow`, `ScreenshotViewerSheet` (Original / With marks).
+- **`Notepad.swift`** (~245 lines) — Pure notepad model: `NotepadTagParser` (`[NOTEPAD:...]` / `[NOTEPAD_LINE:...]`), `SavedNotepad`
+  (plain-text and markdown copies, history text), `NotepadBlock` (markdown lines → headings, lists, quotes, code, rules).
+- **`NotepadViews.swift`** (~305 lines) — `NotepadContentView` (rendered, selectable lines), `NotepadCopyButton` (Copy / Copy as Markdown),
+  `FloatingNotepadView` (the window's content: close, title, copy, scrolling lines), `SavedNotepadCard` (the notepad in chat).
+- **`NotepadPanelManager.swift`** (~275 lines) — The floating notepad `NSPanel` driven by `.notepadOpened` / `.notepadLineWritten`;
+  placement, growth and closing.
+- **`UserScreenInk.swift`** (~350 lines) — Drawing on screen while holding push-to-talk: `UserInkStroke`, `UserScreenInkRecorder` (active
+  mouse tap while the keys are held), `UserInkScreenshotRenderer` (burns ink into the sent screenshot), `UserInkDescriber` (circle / line /
+  spot note in model coordinates).
+- **`SavedScreenGuidance.swift`** (~160 lines) — A reply's pointer and marks (`SavedScreenGuidance`) and the user's own drawing
+  (`SavedUserInk`) saved as display-local vector data — never a second image — and rebuilt for the overlay's views.
+- **`TextChatView.swift`** (~1875 lines) — `TextChatViewModel` (active conversation, exchange recording for typed and voice turns,
+  open/new/delete via `ChatConversationStore`), the chat UI (recent-chats menu in the compact window, model-setup banner in the main
+  window), `ChatConversationSidebarList` (the main window's sidebar), spoken-question markers and collapsible saved-screenshot rows with the
+  in-app viewer sheet.
+- **`TextChatWindowManager.swift`** (~53 lines) — Owns the compact chat `NSWindow`, sharing the app's single `TextChatViewModel`.
+- **`SpeechSynthesisProvider.swift`** (~425 lines) — `SpeechOutputMode`, `ElfSpeechChoice` (an elf's own voice or main's),
+  `SpeechSynthesisEndpointPreset`, `OpenAICompatibleSpeechSettings`, `SystemVoiceSettings`, prepare/play speech providers
+  (`NetworkAudioSpeechSynthesisProvider`, on-device `AVSpeechSynthesizer`), `CompanionEarcon`.
+- **`SystemVoiceChooser.swift`** (~480 lines) — The Apple voice chooser: `SystemVoiceOption` / `SystemVoiceCatalog` (installed voices for
+  the user's language, most natural → standard → novelty (hidden unless asked), one entry per name and region, search, selected voice always
+  listed), `SystemVoicePreviewPlayer` (per-voice sample), and `SystemVoiceChooserSheet` (refreshes when voices finish downloading).
+- **`Elf.swift`** (~195 lines) — `Elf`, `ElfConfiguration` (elf.json: identity incl. aliases, behaviour, preferred models; tolerant
+  decoding) and the per-Mac `ElfLocalSettings` / `ElfVoiceSelection`.
+- **`ElfSkill.swift`** (~300 lines) — `ElfSkill` in the agentskills.io / Hermes `skills/<slug>/SKILL.md` layout, `SkillFrontmatterParser`
+  (the YAML subset skills use: plain, quoted and `>`/`|` block values; unknown keys kept verbatim), slugs, and `ElfLegacySkillMigration` for
+  phase-1 single-file skills.
+- **`ElfNameRules.swift`** (~165 lines) — Pure elf-name rules (`ElfNameProblem`: empty, over 32 characters, `[ ] :`, reserved words like
+  main/everyone, duplicates ignoring case and accents, whole-word prefix of another name = warning), `namesInUse` (every other elf's name
+  and aliases), `cleanedAliases` (at most `maximumAliasCount` = 5), `normalizedEmoji` (first emoji only) and `uniqueIdentifier` (folder id
+  from the name, `-2`, `-3`…, never `main`).
+- **`ElfHome.swift`** (~590 lines) — The elf's home folder: layout, starter soul/profile, reading and writing elf.json, soul, profile and
+  skills, size caps, `resolvedURLInsideHome`.
+- **`ElfManager.swift`** (~215 lines) — The roster of Elfs (`Elfs`: main first, then by name; every visible folder in `Elfs/` is an elf;
+  `reloadRoster`; `mainElf`), `createElf` / `renameElf` / `deleteElf` (names checked with `ElfNameRules`; main can't be deleted; deleted
+  Elfs go to the Trash), `ElfManagerError`, and the main elf's prompt (`promptContext()`, read off the main actor).
+- **`ElfPromptAssembler.swift`** (~250 lines) — The elf's part of every system prompt per role (`ElfPromptRole`: main foreground = the
+  manager, a side elf called by name, a background worker with its task): `ElfPromptAssembler.elfSections` (identity → soul → the user's
+  settings → profile → skills index + bodies → own notes index (50) → roster of other Elfs (main only, `ElfRosterEntry`) → `writingRules` →
+  `screenContentSafetyRule`) and `ElfPromptContext` (the data, read from a home with `reading(home:)`).
+- **`ElfChangeLog.swift`** (~400 lines) — Every change an elf's tools make — in its folder, or (by absolute path) in a folder the user
+  granted, never inside elfhub's own data — made and recorded (hub edits and imports can use it later): `.elfhub/changes.jsonl`
+  (`ElfChangeLogEntry`: create / modify / delete / rename / revert, origin, what influenced it — screen, file, web) plus content-addressed
+  backups in `.elfhub/change-backups/<sha256>`; `undo` (refused when the file changed since unless forced; an undo can be undone); `prune`
+  (500 entries, 30 days, 20 MB, but never a change from the last day).
+- **`ElfToolRegistry.swift`** (~245 lines) — `ElfTool` (definition, group, whether its result feeds back, availability per role, `run` →
+  `ElfToolOutcome`), `ElfToolContext` (elf, change log, origin, the user's words, what the elf has read this turn), `ElfTurnEffectLedger`
+  (every file change of the turn, reported as it happens so an Esc-stopped reply still shows it; a restarted turn doesn't repeat writes or
+  task assignments), `ElfToolRegistry` and `SkillSaveRequest` (did the user's own words ask to save a skill).
+- **`ElfFileTools.swift`** (~400 lines) — The elf's tools on its own folder: `list_files`, `read_file` (pages of 20,000 characters; marks
+  the turn as file-influenced), `write_file` / `delete_file` / `rename_file` (only user.md when it takes notes, and files/…; through the
+  change log), `load_skill`, `save_skill` (only when the user asked and it learns skills).
+- **`ElfAgentLoop.swift`** (~555 lines) — Lets the model use its tools within one turn: runs the elf's tool calls (`hand_to_screen_agent`
+  among them in action mode) and feeds results back for another round, hands a run's screen calls to its `ComputerUseStepExecutor` (only the
+  screen agent's run has one; Elf turns and background workers pass none) — each one starting as soon as the provider announces it complete
+  while the reply still streams (`LanguageModelStreamEvent.toolCallCompleted`, `StreamedComputerUseRound`: in order, never on the last
+  round, stopped from any thread by the turn's cancellation and on every early way out of the round; a call to a run-ending tool
+  (`runEndingToolNames`, the screen agent's `report_back`) closes the round with `closeToNewSteps`, so no step announced after it starts) —
+  (results with screenshots fed back; the user stopping ends it at once; the guard's stop is written into the last step's result, so the
+  summing-up round adds nothing to the conversation, which only ever grows — even when a reminder round follows; a `hand_to_screen_agent`
+  call in the last round, with no round left to read its report, is answered "no room left to read a report this turn; …" without starting
+  the screen agent; when a tool ends the run, steps that started while the reply arrived finish and count, through
+  `finishRound(looksAtTheScreen: false)` with no screenshot after them, and the round's other screen calls never run; the result counts
+  those and says whether a started one failed), offers the model's own web search (`providerWebSearch`: the user picked it in Settings ›
+  Tools & capabilities, web on, a model that has it, replacing the stand-in web_search, no user folders in the run unless the elf allows
+  both; decided once per run so the tools never change mid-turn; a search it ran counts as using the web and its results may be opened with
+  fetch_page), sends a turn the server paused back to continue, collects guidance calls from every round (answered "shown"; all dropped when
+  a tool's outcome `invalidatesEarlierGuidance`, that round's answered "not shown", `guidanceWasInvalidated`), sends a tool outcome with an
+  image as `.computerToolResult` without a toolset name, stops when it has answered and needs no result, caps rounds (main 3) with "answer
+  now" on the last — `lastRoundInstruction`, the screen agent's "report now" — (the only text added for one round, since none follows it),
+  checks cancellation before every round and tool.
+- **`ElfToolTags.swift`** (~150 lines) — For models without tool calling: `[FILE:path]…[/FILE]`, `[DELETE_FILE:path]`,
+  `[SKILL:name]…[/SKILL]` (only when asked) parsed into the same tool calls (`ElfToolTags`, `ElfTagInvocation`; tags inside notepad lines
+  don't count), their prompt instructions, and `ElfPromptBudget` (the newest notes preloaded into the prompt, 6,000 characters).
+- **`ElfAddressRouter.swift`** (~280 lines) — Which elf the user is talking to (`ElfAddressRouter.route` → `ElfAddressRoute`): a leading
+  name (with a pause, or an uncommon name without one unless the sentence is about it — "Juniper got it wrong"), "hey <name>" (not "Hey,
+  will you…"), "ask/tell <name> to/about…", a trailing ", <name>?" (not for everyday words) or the name alone; mid-sentence names,
+  possessives and everyday-word names without a pause stay with main; names are split like the transcript ("R2-D2", "Dr. Who", "D’Arcy");
+  case/accents ignored, fillers skipped, longest name wins, aliases count.
+- **`ScreenAgent.swift`** (~400 lines) — The screen agent. The hand-over, pure: `ScreenAgentSubtask` (task, context from the Elf, done-when;
+  read from the tool's JSON, trimmed and cut to 2,000 / 4,000 / 500 characters, nil without a task) and `ScreenAgentReport` (status, update,
+  findings, steps taken, how it ended, steps left, and hand-overs left once `ScreenWorkForTurn` sets them; cut to 600 / 1,500 characters and
+  40 listed steps, each step name to 80 and the ending's reason to 300 characters with « » swapped for plain quotes; `textForElf` quotes
+  what the agent read on screen as information, never instructions; `closesScreenWorkForThisTurn` after a stop or a step that is the
+  user's). The runner: `ScreenAgentPrompt` (the system prompt from app-owned text only — what it is, coordinates, the step-by-step rules
+  without speaking or recipes, the same for every sub-task (`stepByStepRules`, private to it), the sub-task's scope, the report contract,
+  `reportBackAloneRule` (report_back alone in its reply, after the last step's result), the screen-text safety rule; never the Elf's name,
+  soul or notes — the first message: sub-task, what the Elf knows, done when, the user's own words, the budget line (its steps, the
+  request's active time and waiting left), the controls list, with the first screenshot; `reportReminder` for a model that only talks,
+  `reportNowInstruction` on its last allowed round) and `ScreenAgentRunner.runSubtask` (a fresh conversation per sub-task: `ElfAgentLoop`
+  with a new `ComputerUseSession`, the computer toolset or `perform_screen_action`, `open_app_or_website` and its own `report_back` tool
+  (`ElfToolGroup.screen`, ends the run; an unknown status counts as partly done), medium effort, counted as screen work, never spoken; the
+  report from the session's ending first — Esc or a no → stopped by the user, a step that's theirs → their step with its reason — then
+  report_back (out of steps when the guard ended the run; when screen calls sent with it never ran or a started one failed —
+  `ElfAgentLoopResult.screenCallsNotCarriedOut` / `screenStepFailedInEndingRound` — done becomes partly done and the update says so, with no
+  extra request), else partly done with the reply text; the session shares the request's budget, and its loop stops at the request's
+  deadline (`ElfAgentLoopBudget`) as out of steps, "this request's time ran out"; a failing model becomes a report, only cancellation
+  throws; `ScreenAgentRunResult` adds the record's step lines, apps, the step left waiting for approval and whether it tried to act).
+- **`ScreenAgentRunViews.swift`** (~260 lines) — The "Screen agent" card (`ScreenAgentRunCard(run:isLive:)`) under a reply and on a
+  background task: collapsed to "Screen agent · N sub-tasks · X of Y steps · Z s active · waited W (· asked N times)" in the style of
+  `CollapsibleScreenshotRow`; open, in `SavedNotepadCard` styling, each sub-task — the Elf's wording in quotes, context and "done when",
+  model, a status badge, update, findings, the numbered step receipts (one line per action), how it ended and why ("Stopped at a limit" for
+  steps, time, waits or failures in a row), and what it used (its steps are the rounds that acted or looked, so one round can list several
+  lines). An open sub-task reads "Running…" only while `isLive` (the reply is the one with live screen work,
+  `TextChatViewModel.replyIdentifierWithLiveScreenWork`, or the task is running and it's the newest run), else "Stopped". Everything from
+  the Elf or the screen is `Text(verbatim:)` — never markdown or links. `ScreenAgentRunWording` holds the words.
+- **`ScreenAgentHandover.swift`** (~560 lines) — How an Elf hands screen work over: `HandToScreenAgentTool` (`hand_to_screen_agent`: task,
+  context, done_when; `ElfToolGroup.screen`, its result feeds back; no task → "say what to do in task.") and `ScreenWorkForTurn`, what one
+  request shares across its sub-tasks — one `requestBudget` of steps, active time, waits and approval cards with a deadline (each sub-task
+  gets at most `maximumStepsPerSubtask` = 25 of the steps left; `stepsLeftForRequest` reads it), at most `maximumHandovers` (max(5,
+  ceil(steps / 25) + 2); each report's last line says how many are left), the steps done and their apps, the step left waiting for approval,
+  whether it tried to act, every report in order (`reports`; `lastReport` for the scheduler; `everySubtaskWasDoneAndReported`), and
+  `isClosedForThisTurn` once the user stopped it or the next step is theirs. `handOver` refuses before preparing or counting anything
+  (screen work over, no steps left, the request out of active time or past its deadline — "this request's time on the screen is used up. …"
+  —, the hand-over cap — its own refusal, "you've handed over N times this request, the most allowed. …" —, `prepareScreenAgent` failing
+  with a `ScreenWorkUnavailable` reason); a sub-task stopped by Esc counts as having tried to act, so the run's clean-up (pointer back, the
+  pill cleared) still runs; `prepareScreenAgent` (the caller's: the screen agent's model, a screenshot at that model's size, the screen it
+  acts through with one `ComputerUseRunApproval` for the whole request) gets only the user's own words for consent, never the sub-task; the
+  report marks the turn screen-influenced and only the user stopping it ends the Elf's run (their step leaves one round to tell them).
+  `ComputerUseLiveScreen` takes that shared approval. Every foreground Elf turn in action mode (`CompanionTurnPipeline`, with
+  `ComputerUseRequestBudget.foregroundDeadline`) and every background task run the user let use the screen
+  (`CompanionManager.screenAccessForBackgroundTask`, with `ElfTaskScheduler.screenWorkDeadline(runDeadline:)`, which ends screen work before
+  the run so the worker can read the last report) uses it; both begin the computer-use run (Esc and takeover watched, the spoken stop
+  listening) only when the first hand-over's screen agent is ready, so a turn that just answers never starts one, and a screen agent model
+  that can't be made reports the real reason ("the screen agent's model couldn't be set up (…)"). The audit record: `savedRun`
+  (`SavedScreenAgentRun`: steps, active and waiting seconds allowed, start, and a `SavedScreenAgentSubtask` per hand-over — the Elf's task,
+  context and done-when, the model (`ScreenAgentSetup.modelName`, from `screenAgentModelName(for:)`: "Claude · claude-opus-5-5"), status,
+  update, findings, step receipts with the role, app and site each hit (`ComputerUseStepReceipt.recordLine`, "click “Appearance” (button) in
+  System Settings (example.com) ×2", typed text only as its length; the report, the reply's step list, history and recipes keep the short
+  `performedStepDescriptions`), `Ending` (reported / didNotReport / outOfSteps / stoppedByUser / usersStep / modelFailed / interrupted; nil
+  while it runs) and reason, and its steps, active time, waits and approval cards — differences on the shared budget, so they're right even
+  when Esc ends it); both types decode field by field with defaults, an unknown ending reading as interrupted. It's sent through
+  `onScreenAgentProgress` (`ScreenAgentProgress`: `.stepPerformed` for the flat step list, `.runChanged` with the whole record when a
+  sub-task starts, after each step and when it ends) and `onRunChanged` (set by `ElfTaskScheduler`); `handOver`'s catch closes the open
+  sub-task as stopped by the user (or interrupted) before the error goes on.
+- **`ElfScreenHolder.swift`** (~40 lines) — Which elf holds the screen (may point, annotate, act): whoever the user is talking to; one at a
+  time; Esc returns it to main (`CompanionManager.elfScreenHolder`, `.screenHolderChanged` → the pill says "Juniper is acting: …").
+- **`ElfTask.swift`** (~230 lines) — Background tasks: `ElfTask` (elf, instruction, context from main, chat excerpt, status, progress notes,
+  pending question, answers, result, budget use, reported), `ElfTaskStatusMachine` (queued → running → needsInput ⇄ queued → done / failed /
+  cancelled), `ElfTaskStore` (`.elfhub/tasks/<id>.json`, never exported; running tasks requeued at launch).
+- **`ElfTaskScheduler.swift`** (~745 lines) — Runs background tasks (`ElfTaskScheduler`, owned by `CompanionManager`): one per elf, three in
+  all; each run is `ElfAgentLoop` as `.backgroundWorker` with the elf's file/skill tools plus `ElfWorkerTools` (`report_progress`,
+  `ask_user`, `request_screen`, `finish_task`; no pointing or task tools; a run the user said yes to the screen for gets
+  `hand_to_screen_agent` instead of `request_screen` and never sees the screen itself — the screen agent's last report decides whether a run
+  that didn't finish parks with a question, `questionAfterScreenWorkStopped`), 25 rounds and 15 minutes per run (plus one round per possible
+  hand-over and the screen run's time with the screen; the screen work's own deadline, `screenWorkDeadline(runDeadline:)`, comes 8 minutes
+  before the run's so the worker can read the last report), 80,000 output tokens per task (`ElfAgentLoopBudget`; these cover the worker only
+  — the screen agent's tokens aren't counted and the deadline is checked between the worker's rounds, so the screen agent's work is bounded
+  by its steps and hand-overs); a model that can't use tools falls back to main's (`workerConfiguration`); only `finish_task` finishes a
+  task (a worker that only talks is nudged twice, then stops as failed); listed files are checked; deleting an elf stops and forgets its
+  tasks first (`cancelAndForgetTasks`); App Nap held off but the Mac may sleep; Esc never cancels tasks.
+- **`ElfTaskTools.swift`** (~280 lines) — The main elf's manager tools (main foreground only): `assign_task` (by name or alias, or
+  "yourself" for a background copy; idempotent across a fallback restart; after reading a file, page or an elf's report it needs the user's
+  own words, `TaskRequest`; reports go to the chat it came from), `list_tasks`, `check_task`, `cancel_task`, `answer_task` (short task ids;
+  the answer must be in the user's words), and `search_chats` (`ChatConversationSearch`).
+- **`ElfTaskReporting.swift`** (~110 lines) — `ElfTaskReportPlanner` (speak now when the user is idle, else mention next turn),
+  `ElfStatusBlock` / `ElfMainStatusUpdate` (the `[elfhub status]` block put in front of the user's message on main's turns; what Elfs wrote
+  is «quoted» as information, never instructions, and marks the turn file-influenced; running work is for reference only).
+- **`ChatConversationSearch.swift`** (~60 lines) — Local search over saved chats for `search_chats`: every query word, newest first, five
+  results, 300-character snippets, error bubbles skipped.
+- **`ElfTaskClassifier.swift`** (~95 lines) — When a side elf is called by name: quick / long / screen — phrase shortcuts first, else one
+  small model call (`{"kind":…}`) with about a second to answer; unclear means quick.
+- **`FetchPageURLPolicy.swift`** (~120 lines) — Which pages `fetch_page` may open: search results, links on pages already opened in that
+  turn or task, or addresses the user said; never `localhost`, `.local`, private or link-local addresses; http(s) only.
+- **`WebPageTextExtractor.swift`** (~200 lines) — A web page as plain text in one linear pass (no regex over the page, so hostile HTML can't
+  stall it; run off the main thread): scripts, styles and other invisible parts dropped, entities decoded, cells kept apart, title and
+  resolved links.
+- **`ElfWebTools.swift`** (~250 lines) — `fetch_page` (through the policy; always over https; the web switch read at the moment of use;
+  redirects into the user's network refused; ATS plus the certificate check guard against DNS rebinding; text pages only, 20,000 characters
+  a part; marks the turn web-influenced) and `web_search` (through `WebSearchProvider`), plus `URLSessionWebPageFetcher` (ephemeral session,
+  15 s, 2 MB, every host resolved and checked before connecting and on each redirect). Given to Elfs whose `ElfConfiguration.Capabilities`
+  allow the web (side Elfs by default, main off). A task uses the web or the user's folders, unless the elf allows both
+  (`ElfToolContext.beginUsing`).
+- **`WebSearchProvider.swift`** (~390 lines) — Web search for Elfs, run from this Mac: `WebSearchServicePreset` (DuckDuckGo with no key —
+  the default —, the model's own search, Firecrawl with a key or the user's own server, Brave, Tavily, Exa with a key in the Keychain — one
+  per service, `WebSearchSettings.keychainAccountName` — or their SearXNG server), `WebSearchSettings` (Settings › Tools & capabilities; nil
+  = off; `setup` → `WebSearchSetup`: the provider and whether the model's own search comes first, with DuckDuckGo standing in),
+  `ConfiguredWebSearchProvider` (each service's request and answer; eight results), `DuckDuckGoResultsPage` (one pass over its plain results
+  page: title links and snippets, redirects unwrapped, ads and duplicates left out).
+- **`ElfFolderTools.swift`** (~270 lines) — The user's folders an elf was granted (`ElfFolderGrant` in its `access.json`, this Mac only,
+  never exported; "Your folders it can use" card): `list_user_folder`, `read_user_file`, `write_user_file` (only for folders that allow
+  changes; backed up in the change log by absolute path, undoable); every path judged where it really lands (no `..` or links out) and never
+  inside elfhub's own data or the elf's folder; too-broad folders (disk, home, Library) can't be granted (`grantProblem`); only plain text
+  files up to 256 KB are replaced, never in hidden folders; grants are read each time a tool runs; a task uses folders or the web unless the
+  elf allows both (kept across a task's runs).
+- **`ElfEditor.swift`** (~325 lines) — One open elf's editor (`ElfEditor`, any elf, not only main): identity (rename through the name rules,
+  first emoji only, description, aliases checked against every other elf's names and aliases), behaviour, this Mac's model and voice for it
+  (`updateLocalSettings`), soul, profile, skills, export, Finder; refuses edits once the elf's folder is gone so a save never recreates it.
+- **`ElfStarterTemplates.swift`** (~60 lines) — `ElfStarterTemplate` — the optional Researcher and Writer starter Elfs (name, emoji,
+  description, starter soul plus role lines), offered in onboarding and the Elfs hub's "+" menu
+  (`ElfManager.createElf(fromStarterTemplate:)`, `availableStarterTemplates`).
+- **`ElfExporter.swift`** (~190 lines) — `.elf` export (format 2): a manifest plus `elf/` — config (with the setup it was used with),
+  soul.md, skills/, the whole files/, user.md unless switched off — and, when switched on, `chats/<uuid>.json` with only that elf's
+  exchanges (no screenshots); never keys, access.json, `.elfhub/` (changes, tasks, per-Mac settings), links, hidden files, or screen marks,
+  drawings, screen steps and the screen agent's record in chats; refuses up front anything its import would refuse (`ElfExportProblem`,
+  naming the file). Written with `ElfArchive`.
+- **`ElfArchive.swift`** (~350 lines) — The zip writer and reader behind `.elf` files (Apple's Compression framework, raw DEFLATE, own
+  CRC-32): store or deflate per file (never past 100:1, so an export always imports); the central directory is read and its layout checked
+  before anything is extracted; size and CRC checked; zip64 and encryption not supported.
+- **`ElfPackage.swift`** (~240 lines) — `ElfPackageManifest` (format `com.elfhub.elf` version 2: the elf, every entry with size and SHA-256,
+  totals) and `ElfImportValidator` (refuses damaged / encrypted / zip64 entries, >5,000 entries, >100 MB, >10 MB a file, >100:1 compression,
+  unsafe or non-UTF-8 paths (control characters, a part starting or ending with a space), depth >12, names outside the layout (under `elf/`
+  only elf.json, soul.md, user.md, skills/, files/), duplicates as the disk compares them (case-folded, one accent form), links, overlapping
+  entries or sizes that disagree (`ElfArchive.validateLayout`), a missing, damaged or newer manifest, checksum mismatches; ignores
+  `__MACOSX/` and `.DS_Store`; early test-build exports get their own message).
+- **`ElfImporter.swift`** (~210 lines) — `.elf` import: `readAndValidate` (off the main thread; the real file, at most 110 MB) and `preview`
+  (writes nothing: name made unique, counts, matching model or a hint, other names), then `install` (unpacks into `Imports/<uuid>/` only the
+  elf's own parts — `ElfImportValidator.elfFolderTopLevelNames`, judged where they really land — removes any access.json or `.elfhub/` as a
+  backstop, keeps soul, notes, tone, language, description and aliases within the editor's limits, switches the web and folders off, binds
+  the matching model, moves into `Elfs/`, chats as ordinary exchanges with new ids).
+- **`ElfHubViews.swift`** (~1910 lines) — The Elfs hub (a side elf's page has Chat / Work / Settings tabs, `ElfPageTab`):
+  `ElfsSidebarSection` (collapsible list of Elfs, main first, a badge with each elf's active tasks, "+" → `NewElfSheet`, a starter elf, or
+  "Import .elf…" via `ElfImportPicker` → `ElfImportPreviewSheet`), `ElfHubPage` (one elf's page: identity incl. other names, how it answers,
+  model & voice (main: Settings › Models; side Elfs: pickers for this Mac's models and voices), tasks (status, question with an answer
+  field, result, Stop), soul.md and user.md editors, skills, home folder, export panel, delete for side Elfs) and `ElfCommittingTextField`
+  (saves on Return or blur, not per keystroke).
+- **`OnDeviceComputeProfile.swift`** (~80 lines) — This Mac's chip and memory, and the `ComputeTier` on-device speech models are recommended
+  by.
+- **`OnDeviceVoiceModelCatalog.swift`** (~290 lines) — Recommended Hugging Face speech-to-text and voice models (size, memory, best-fit
+  tiers, license/credit, voices), `bestPick(for:kind:)`, pasted-repo parsing, voice names.
+- **`OnDeviceVoiceModelStore.swift`** (~445 lines) — Downloads (anonymous, with progress, cancellable), installed list, delete, active model
+  and voice per layer, repo check before downloading.
+- **`OnDeviceVoiceModelLayers.swift`** (~210 lines) — The downloaded models as layer choices: `OnDeviceVoiceModelLayers.shared` (store +
+  engine, readiness and what's missing, preloading, the voice provider), `OnDeviceModelTranscriptionProvider` and
+  `OnDeviceModelTranscriptionSession` (push-to-talk audio collected as 16 kHz 16-bit mono, transcribed when the user lets go).
+- **`OnDeviceVoiceModelViews.swift`** (~280 lines) — `OnDeviceVoiceModelSection`: the model list, downloads with progress, Use / Delete,
+  voice picker, pasted Hugging Face repos, reveal in Finder.
+- **`OnDeviceVoiceModelRuntime.swift`** (~200 lines) — Actor running the downloaded models with MLX (load once, sentence → WAV, PCM →
+  transcript) and `OnDeviceVoiceAudioConversion`.
+- **`ElevenLabsTTSClient.swift`** (~136 lines) — Per-sentence network TTS: ElevenLabs with the user's key and voice, and
+  `OpenAICompatibleSpeechClient` for `/audio/speech`.
+- **`ElevenLabsVoices.swift`** (~420 lines) — Choosing ElevenLabs voices: `ElevenLabsVoicePresetCatalog` (reads
+  `ElevenLabsVoicePresets.json`, built-in fallback), `ElevenLabsAccountVoice` (the voice-list request and reading it),
+  `ElevenLabsVoiceDirectory` (the account's voices, loaded when a picker appears), `ElevenLabsVoiceAssignment` (automatic main voice, a
+  different voice per side Elf) and `ElevenLabsVoicePicker`.
+- **`ElevenLabsVoicePresets.json`** (~45 lines) — The Recommended ElevenLabs voices, the main Elf's default and the side-Elf rotation — edit
+  to change the defaults (source and date in its `_about`).
+- **`ScreenActionCoordinator.swift`** (~1430 lines) — Owns screen-action preferences and the newest-turn token (`beginTurn`); resolves
+  actions against real UI (`ResolvedScreenAction`), applies `ConsentPolicy`, re-resolves each action right before it fires (approval bound
+  to the shown target, fresh approval when riskier), previews then fires (AX first, then events) with stop support, restores the pointer,
+  logs to `ComputerUseAuditLog`, and emits acting events. Multi-step runs: `performActionInComputerUseRun` (resolve → user's step ends the
+  run → an awaited card when needed — the first step when every action asks, a step into another app, anything ConsentPolicy flags — →
+  preview → fire), returning a `ComputerUseStepPerformance` for every outcome (the outcome, the card's measured wait and whether it asked,
+  and for a fired step a `ComputerUseStepReceipt` built by `stepReceipt(for:)` from the action as it fired: role and title — cleaned by
+  `AccessibilitySnapshotFormatter`, cut to 80 characters, personal numbers hidden when masking is on —, app and web host; typed text only as
+  its length), `ComputerUseRunApproval`, `ComputerUseActionOutcome`, `isComputerUseRunAwaitingApproval`.
+- **`AccessibilitySnapshot.swift`** (~360 lines) — During a run, the window in front read through Accessibility (`AccessibilitySnapshotter`:
+  focused window, one batched call per element, 50 ms each, depth 12, 0.3 s in all, `AXManualAccessibility` asked once per app so
+  Chromium/Electron expose their content) and listed beside each screenshot (`AccessibilitySnapshotFormatter`: role, name, value, the point
+  to click in the model's coordinates; only controls on the captured screen and inside the window, never a password field's value or a
+  personal number, screen text — window title included — cut short, stripped of invisible formatting characters and fenced with a random
+  marker as content, ≤100 rows). A listed point is clicked like any other — same consent, snapping and AXPress.
+- **`ComputerUseSession.swift`** (~595 lines) — One multi-step run on the screen (a screen agent's sub-task, foreground or background):
+  `ComputerUseSession` runs each model round's screen calls in order (`stepsTaken` counts the rounds that acted or looked, waits apart; a
+  round counts the moment its first action is performed, so a round that Esc, a declined card or the user's own step ends partway still
+  counts beside the action it listed — steps are rounds, while the numbered step lines are actions) (a round can also be fed a call at a
+  time while the reply streams: `beginRound` / `runCallInCurrentRound` / `finishRound`; each round's acting and settling times are logged)
+  (stops at the first failure, the rest "Not executed"), ends a round that acted with one fresh screenshot of the same display after it
+  settles and whether it changed, holds back a click whose target area changed a lot since the screenshot the model saw
+  (`ScreenshotRegionComparison.isStale`: ≥30% of the 240-point square around it, or half the small patch right at it, comparing that
+  screenshot's unmasked copy, `CompanionScreenCapture.comparisonImageData`, with a frame leaving out the same windows,
+  `captureComparisonFrame`; the same click asked again after the fresh screenshot goes through, for things that keep moving), answers each
+  performed step with its receipt instead of "OK." ("did: click “Export…” (button) in Numbers (example.com) ×3.") and records its steps for
+  the history from the receipts (typed text only as a length), counts its own time on the screen (each call's time minus its waits and
+  approval cards, plus the look after a round that did more than wait) and the approval cards' waits and count into the request's budget
+  (`requestBudget`; its own budget when none is given), applies the guard; `ComputerUseScreen` (pretend screen in tests) and
+  `ComputerUseLiveScreen` (capture + the coordinator, settle by fingerprint, the window's controls read alongside each screenshot's
+  capture).
+- **`ComputerUseToolCallTranslator.swift`** (~340 lines) — Pure: Claude's computer toolset members (a click, drag or scroll's `text` = keys
+  held) and the extended `perform_screen_action` (`modifiers`) (`computerUseStepToolDefinition`, in the model's coordinate convention) →
+  `ComputerUseStepCommand` (act ×repeat, screenshot, zoom, wait, cursor position, refuse with a reason).
+- **`ConversationHistoryBudget.swift`** (~60 lines) — The history sent with each turn within a size budget: messages shortened (start and
+  end kept), the total capped oldest first, the newest exchange always kept.
+- **`LanguageModelUsage.swift`** (~560 lines) — Usage and cost: `LanguageModelTokenPrices`, `LanguageModelPriceList` (the bundled
+  `LanguageModelPrices.json`, model matching), `LanguageModelPricing` (price list, reported cost, on this Mac, ChatGPT plan, unknown),
+  `LanguageModelUserPrices`, `LanguageModelUsageTotals` / `Entry` / `Period` / `Summary`, `LanguageModelUsageLedger` (daily totals saved on
+  this Mac) and `UsageRecordingLanguageModelProvider`.
+- **`LanguageModelUsageViews.swift`** (~390 lines) — Settings › General › Usage and cost (`LanguageModelUsageSettingsSection`), the price
+  editor for a model without a price, number formatting.
+- **`ServiceAccounts.swift`** (~750 lines) — Keys saved once: `ServiceAccountProvider` (what each service's key powers, key pages, hosts and
+  presets), `ServiceAccountKind`, `ServiceAccount`, `ServiceAccountSlot`, `ServiceAccountResolver` (pure), the secret storages (Keychain; in
+  memory for tests), `ServiceAccountStore` (accounts, slots, keys per use, usages, importing older builds' keys), `ServiceAccountMigration`
+  and `ServiceAccountKeyCheck` ("Check key").
+- **`ServiceAccountViews.swift`** (~610 lines) — `AccountKeyPicker` (the key control every editor uses) and Settings › Accounts
+  (`AccountsSettingsContent`: the ChatGPT sign-in, each key with what uses it, Add a key grouped Models / Speech and voice / Web search,
+  rename / replace / check / remove, balances per key), `AccountAddGroup`, `ServiceAccountRemovalFallback`.
+- **`ElevenLabsScribeTranscriptionProvider.swift`** (~375 lines) — ElevenLabs Scribe realtime speech recognition: `ElevenLabsScribeProtocol`
+  (pure: address and keyterms, audio chunk messages, reading answers) and the streaming session.
+- **`ProviderAccountBalance.swift`** (~420 lines) — What's left on the user's accounts, for providers whose API reports it with an ordinary
+  key: `ProviderAccountBalanceService` (OpenRouter `GET /api/v1/key` — the key's limit or spend; DeepSeek `GET /user/balance`; ElevenLabs
+  `GET /v1/user/subscription` — characters left; matched by preset or address), `ProviderAccountBalanceParsing` (pure),
+  `ProviderAccountBalanceAccounts` (one per saved key of those services, listing what uses it; shown on Settings › Accounts) and
+  `ProviderAccountBalanceChecker` (asks only when the user presses Check, never in the unit-test host). Anthropic, OpenAI and Gemini need
+  admin keys for this, and OpenRouter's account credits a management key, so they aren't asked.
+- **`LanguageModelPrices.json`** (~80 lines) — Prices per million tokens (input, cache write, cache read, output, long-prompt cards) and web
+  search, dated — edit to correct or add prices.
+- **`ComputerUseLoopGuard.swift`** (~375 lines) — Pure run limits: `ComputerUseRunLimits` (steps from Settings, 15 by default; active time
+  12 s a step; waits up to 5 min each, 30 min and 30 wait-only rounds a request; model rounds a run needs), `ComputerUseRequestBudget` (one
+  per request, shared by its sub-tasks, deterministic — callers pass in seconds: steps, active time, waits, wait-only rounds, approval waits
+  and cards; `refusalForWait(seconds:now:)` — too long, the waiting used up, or ending past the deadline —, `outOfTimeReason` naming the
+  request's allowance, `isPastDeadline(now:)`, `foregroundDeadline`) and the guard (per sub-task steps and failures against the shared
+  budget; wait-only rounds use no step, waits don't count as active time), 3 failures in a row (repeating an action is never a reason to
+  stop), `ComputerUseRunLimits.forSubtask(maximumSteps:)` for any 1–250 step count (each screen agent sub-task; `current()` is the whole
+  request's budget); `ScreenshotFingerprint` (16×16 brightness grid: a ticked checkbox counts, a blinking cursor doesn't).
+- **`ScreenActionParsing.swift`** (~305 lines) — Pure parsing of `[CLICK:...]`/`[KEY:...]` tags into ordered actions. Unit-testable; covered
+  by `elfhubTests`.
+- **`ScreenActionSynthesizer.swift`** (~625 lines) — Posts tagged synthetic mouse/keyboard events (click, right-click, triple-click, drag
+  that always lets go, pointer move, clicks, drags and scrolls with keys held (`performWithModifierKeysHeld`: real modifier presses, every
+  pointer event carries them, always released; the user's own key and click presses meanwhile are swallowed so they don't pick up the held
+  keys, and push-to-talk ignores elfhub's own key events; only clicks, drags and scrolls may be wrapped;
+  `CompanionScreenAction.withModifierKeys`, judged like the click itself), scrolls by a set distance — tenths of the screen — as continuous
+  pixel events in ≤40-point steps aimed at the target, so every app moves the same amount, async flag-safe typing, shortcuts with real
+  modifier presses, scroll) with Accessibility permission; strict, layout-aware key-combo parsing (`resolveKeyCombo`, `UCKeyTranslate`);
+  pointer restore. Pauses are async, never blocking.
+- **`ScreenAgentSettings.swift`** (~75 lines) — Which model the screen agent uses: `ScreenAgentSettings` (pure: the remembered choice,
+  `canActOnScreen` = sees images and calls tools, `configuration(...)` = the chosen model when ready and able, else the Elf's own when able,
+  else none; `settingsDetail(...)` = the settings row's line, saying when acting is unavailable: a main model without tool calling can't
+  hand over at all, and with nothing chosen a main model that can't act needs a pick here) and
+  `ProviderConfigurationStore.screenAgentConfiguration(elfTurnConfiguration:)` (looks the choice up, applying the ChatGPT plan's fallback
+  routing). Chosen in Settings › Tools & capabilities, "Model for screen work" (a remembered model that was removed or can no longer act
+  shows as the default).
+- **`ScreenActionPanelControls.swift`** (~230 lines) — Small SwiftUI controls (action mode toggle, the Ask first / Auto / Allow all picker —
+  "Allow all" only after a warning — with a line on what each does, and the consent card) embedded in `CompanionPanelView` and Settings ›
+  Tools & capabilities.
+- **`ScreenActionApprovalPanel.swift`** (~270 lines) — The approval popup: `ScreenActionApprovalPanelManager` (follows `pendingConsent`, a
+  key-able non-activating floating panel on the target's screen, closed before an approved step fires), `ScreenActionApprovalPanelPlacement`
+  (pure: bottom center, top center when the target is low) and `ScreenActionApprovalPopupView` (the asking Elf, what it wants to do, a
+  warning for sends and deletes, Go ahead ↩ / Cancel esc, Return only after 0.6 s).
+- **`DesignSystem.swift`** (~1105 lines) — The brand as code: dynamic light/dark `DS.Colors` (palette roles, status, avatar fills,
+  annotate), `DS.Typography` (SF Pro for the interface via `interface(size:weight:)`) + `BrandFonts` (bundled Fraunces / JetBrains Mono,
+  registered on first use), `DS.Spacing`, `DS.CornerRadius`, `DS.ShadowLevel`, `DS.Motion`, `DSButtonStyle` kinds, `DSIconButtonStyle`,
+  `DSTooltipLabel`, `DSStatusBadge`, `dsCard()`, `dsLabelStyle()`, cursor and tooltip bridges. All UI references these tokens.
+- **`ElfAvatar.swift`** (~370 lines) — `ElfAvatarAppearance` (pure: the main Elf always on Igloo Blue, six side-Elf fills, stable fill from
+  the Elf's id, up to two initials), `ElfAvatarPicture` (any image → upright middle square, 512 px PNG, ≤50 MB source),
+  `ElfAvatarPictureStore` (pictures read once and shared, so every avatar updates when one changes), `ElfAvatar` (the picture, else white
+  initials on a rounded square), `ElfAvatarPictureButtons` (Choose / Change / Remove picture, in onboarding and every Elf's settings) and
+  `PersonAvatar` (circle).
+- **`ScreenCapturePrivacyBlocklist.swift`** (~179 lines) — Apps (password managers, Keychain, Passwords) whose windows are excluded from
+  every screenshot at capture time; editable in Settings › Privacy & permissions.
+- **`OpenAppOrWebsite.swift`** (~105 lines) — The direct route during a run: `open_app_or_website` (offered beside the screen steps) opens
+  an app by name (`ApplicationLocator`: the Applications folders and one level down, any case) or an http(s) address in the user's browser —
+  `CompanionScreenAction.openApplication` / `.openWebsite`, judged like any step (an app on the privacy list or a private website is the
+  user's step; the app it opens is the app the step works in; a website the user didn't name asks first, and the card shows the whole
+  address).
+- **`PrivateWebsiteList.swift`** (~250 lines) — A guard switch (`isGuardEnabled`, "Keep private websites private", on by default; off skips
+  every check below) and private websites (banks, payments, patient portals — `mychart.<hospital>.org` by name —, password vaults, plus any
+  the user adds; Settings › Privacy & permissions, `PrivateWebsiteListEditor`): while any browser on screen (in front or not) has one open
+  in a window, all that browser's windows are left out of every screenshot (the label says so), the page in front isn't read through
+  Accessibility, and acting there is the user's step (`ConsentPolicy`, `isTargetWebsitePrivate`). The hosts come from every web area of each
+  window (`AccessibilityElementLocator.pageHostsInWindows`, ≤0.3 s, Chromium's `AXManualAccessibility` asked first). Frames compared while
+  the screen settles skip these checks and are never sent.
+- **`ScreenRecipeNotes.swift`** (~95 lines) — Screen work that worked is remembered: after a foreground request of 3+ steps whose every
+  screen agent report was done and finished on its own (`ScreenWorkForTurn.everySubtaskWasDoneAndReported`), an elf that takes notes keeps
+  the request and its steps (real element names, typed text only as a length, addresses without queries, one line each, cut short) in
+  `files/screen-recipes/<app>.md` — the app its steps mostly worked in, never elfhub; ≤16 KB; never in `.elf` exports
+  (`ElfExporter.isLeftOutOfExports`); framed as notes from the screen, not instructions — newest first, the same request replaced, at most 8
+  per app — written through the change log (listed under the reply with Undo, screen-influenced); the hand-over instructions tell the Elf to
+  read it first and pass on what's useful. Nothing is replayed blindly.
+- **`ScreenshotSensitiveContentMasker.swift`** (~185 lines) — Blacks out personal numbers before a screenshot (or zoom) leaves the Mac — on
+  by default, Settings › Privacy & permissions (`PersonalNumberMaskingSettingsSection`): on-device text recognition (Vision, `.fast`:
+  ~0.05–0.15 s; `.accurate` loads a model for up to a minute on first use) and `SensitiveIdentifierDetector` (pure: card numbers passing the
+  Luhn check, US SSN, Canadian SIN with checksum, Ontario health card, whatever follows a health/patient/birth-date label; phone, order
+  numbers, prices and plain dates left alone); the image label tells the model black boxes hide them. The controls list beside a run's
+  screenshots hides the same numbers (`[hidden]`), judged with the field's name.
+- **`AppUpdateController.swift`** (~120 lines) — Sparkle updates: `AppUpdatePolicy` (only `com.elfhub.os` updates itself; local test-feed
+  override) and `AppUpdateController` (`SPUStandardUpdaterController`, Check for Updates…, automatic check / install settings, last check
+  date).
+- **`WindowPositionManager.swift`** (~180 lines) — Window placement logic, Screen Recording permission flow, and accessibility permission
+  helpers.

@@ -122,10 +122,23 @@ enum OpenAICompatibleSpeechSettings {
         set { UserDefaults.standard.set(newValue, forKey: voiceKey) }
     }
 
+    /// True once an endpoint was saved; until then the OpenAI address is
+    /// only the default.
+    static var hasSavedEndpoint: Bool {
+        UserDefaults.standard.string(forKey: baseURLKey) != nil
+    }
+
+    /// Forgets the saved endpoint (back to the OpenAI defaults).
+    static func resetEndpoint() {
+        UserDefaults.standard.removeObject(forKey: baseURLKey)
+        UserDefaults.standard.removeObject(forKey: modelKey)
+        UserDefaults.standard.removeObject(forKey: voiceKey)
+    }
+
     /// Local speech servers usually need no key; cloud ones always do.
     static var isReady: Bool {
         LocalModelServerPreset.isLocalBaseURL(baseURL)
-            || KeychainSecretStore.secret(for: .openAICompatibleSpeech)?.isEmpty == false
+            || ServiceAccountStore.shared.key(for: .openAICompatibleVoice)?.isEmpty == false
     }
 }
 

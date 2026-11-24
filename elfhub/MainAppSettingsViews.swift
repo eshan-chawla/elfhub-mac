@@ -15,9 +15,12 @@ import SwiftUI
 // MARK: - Categories
 
 enum SettingsCategory: String, CaseIterable, Identifiable, Hashable {
-    /// Startup, sounds, the tutorial, usage and cost, and updates. First, so
-    /// Settings opens here.
+    /// Startup, sounds, usage and cost, updates, then the tutorial and setup.
+    /// First, so Settings opens here.
     case general
+    /// Every key elfhub holds, saved once and used by every layer of its
+    /// service, and the ChatGPT sign-in.
+    case accounts
     case models
     /// What Elfs can do beyond the model: act on your screen (computer use),
     /// search the web, and what they reach.
@@ -33,6 +36,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable, Hashable {
     var displayTitle: String {
         switch self {
         case .general: return "General"
+        case .accounts: return "Accounts"
         case .models: return "Models"
         case .tools: return "Tools & capabilities"
         case .controls: return "Controls"
@@ -43,6 +47,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable, Hashable {
     var systemImageName: String {
         switch self {
         case .general: return "gearshape"
+        case .accounts: return "key"
         case .models: return "cpu"
         case .tools: return "wrench.and.screwdriver"
         case .controls: return "slider.horizontal.3"
@@ -53,9 +58,11 @@ enum SettingsCategory: String, CaseIterable, Identifiable, Hashable {
     var subtitle: String {
         switch self {
         case .general:
-            return "Startup, sounds, the tutorial, usage and cost, and updates."
+            return "Startup, sounds, usage and cost, updates, and the tutorial and setup."
+        case .accounts:
+            return "Your keys and sign-ins. Each key is saved once and used wherever its service can help: models, speech recognition, voices and web search."
         case .models:
-            return "Speech-to-text, the language model and the voice. Requests go straight from this app to the services you pick — or stay on this Mac with local models. Keys are kept in your Keychain."
+            return "Speech-to-text, the language model and the voice. Requests go straight from this app to the services you pick — or stay on this Mac with local models. Keys are saved once, under Accounts."
         case .tools:
             return "What your Elfs can do beyond the model: act on your screen, search the web, and use the web and your folders. Whatever you pick, the pages they open are fetched by this Mac."
         case .controls:
@@ -79,6 +86,8 @@ struct SettingsCategoryPage: View {
             switch settingsCategory {
             case .general:
                 GeneralSettingsContent(companionManager: companionManager)
+            case .accounts:
+                AccountsSettingsContent(companionManager: companionManager)
             case .models:
                 ModelsSettingsContent(companionManager: companionManager)
             case .tools:
@@ -101,6 +110,7 @@ struct SettingsCategoryPage: View {
 
 private struct GeneralSettingsContent: View {
     @ObservedObject var companionManager: CompanionManager
+    @State private var isConfirmingRedoOnboarding = false
 
     var body: some View {
         SettingsSection(title: "General") {
@@ -109,7 +119,17 @@ private struct GeneralSettingsContent: View {
             SoundCuesToggleRow()
             SettingsRowDivider()
             ErrorReportSettingsRow()
-            SettingsRowDivider()
+        }
+
+        LanguageModelUsageSettingsSection(usageLedger: LanguageModelUsageLedger.shared)
+            .padding(.top, 12)
+
+        SettingsSection(title: "Updates") {
+            AppUpdatesSettingsSection(appUpdateController: companionManager.appUpdateController)
+        }
+
+        // Last on the page: walking through elfhub again is occasional.
+        SettingsSection(title: "Tutorial and setup") {
             SettingsLabeledRow(
                 title: "Tutorial",
                 detail: "Walk through talking, pointing, chatting and acting on your screen again."
@@ -118,13 +138,19 @@ private struct GeneralSettingsContent: View {
                 Button("Replay the tutorial") { companionManager.startGuidedTutorial() }
                     .pointerCursor()
             }
+            SettingsRowDivider()
+            SettingsLabeledRow(
+                title: "Onboarding",
+                detail: "Go through every setup screen a new user sees, from the welcome, filled in with your current settings. Nothing is reset."
+            ) {
+                Button("Redo onboarding…") { isConfirmingRedoOnboarding = true }
+                    .pointerCursor()
+            }
         }
-
-        LanguageModelUsageSettingsSection(usageLedger: LanguageModelUsageLedger.shared)
-            .padding(.top, 12)
-
-        SettingsSection(title: "Updates") {
-            AppUpdatesSettingsSection(appUpdateController: companionManager.appUpdateController)
+        .confirmationDialog("Redo onboarding?", isPresented: $isConfirmingRedoOnboarding, titleVisibility: .visible) {
+            Button("Redo onboarding") { companionManager.redoOnboarding() }
+        } message: {
+            Text("elfhub shows setup from the first screen until you press Finish. Your Elfs, models, voices, chats and settings stay as they are, and each screen opens with them filled in.")
         }
     }
 }
@@ -144,7 +170,7 @@ private struct ModelsSettingsContent: View {
     var body: some View {
         ModelLayerCard(
             title: "Speech-to-text",
-            subtitle: "What hears you when you hold the push-to-talk keys.",
+            subtitle: "What hears you when you hold the push-to-talk keys. Click one to use it.",
             isReady: companionManager.transcriptionUnavailableExplanation == nil
         ) {
             SpeechToTextLayerSection(
@@ -158,13 +184,12 @@ private struct ModelsSettingsContent: View {
 
         ModelLayerCard(
             title: "Language model",
-            subtitle: "What thinks. Click a model to make it active. Multimodal models can see your screen.",
+            subtitle: "What thinks. Click a model to use it. Your ChatGPT plan, cloud APIs and models on this Mac are all under Add a model.",
             isReady: providerConfigurationStore.isActiveConfigurationReady
         ) {
             LanguageModelLayerSection(
                 companionManager: companionManager,
-                providerConfigurationStore: providerConfigurationStore,
-                showsOnDeviceModelAssistant: false
+                providerConfigurationStore: providerConfigurationStore
             )
         }
 
@@ -172,22 +197,10 @@ private struct ModelsSettingsContent: View {
 
         ModelLayerCard(
             title: "Text-to-speech",
-            subtitle: "How your Elf talks back.",
+            subtitle: "How your Elf talks back. Click a voice to use it.",
             isReady: companionManager.speechOutputUnavailableExplanation == nil
         ) {
             TextToSpeechLayerSection(companionManager: companionManager)
-        }
-
-        SettingsRowDivider()
-
-        SettingsSection(
-            title: "On-device models",
-            caption: "Download open models that run entirely on this Mac. Nothing you say or show them leaves your computer."
-        ) {
-            OnDeviceLanguageModelAssistantView(
-                onDeviceModelAssistant: companionManager.onDeviceModelAssistant,
-                providerConfigurationStore: providerConfigurationStore
-            )
         }
     }
 }
@@ -518,9 +531,9 @@ struct ComputerUseAuditLogSettingsSection: View {
 /// the user's key, their own SearXNG or Firecrawl server — or off.
 private struct WebSearchSettingsCard: View {
     @State private var selectedPreset = WebSearchSettings.selectedPreset
-    @State private var apiKeyDraft = ""
+    /// The key is a saved account (Settings › Accounts).
+    @ObservedObject private var serviceAccountStore: ServiceAccountStore = .shared
     @State private var savedKeyRevision = 0
-    @State private var isConfirmingWebSearchKeyRemoval = false
     @State private var searxngBaseURLDraft = WebSearchSettings.searxngBaseURL
     @State private var firecrawlBaseURLDraft = WebSearchSettings.firecrawlBaseURL
 
@@ -542,7 +555,6 @@ private struct WebSearchSettingsCard: View {
                     set: { newPreset in
                         selectedPreset = newPreset
                         WebSearchSettings.selectedPreset = newPreset
-                        apiKeyDraft = ""
                     }
                 )) {
                     ForEach(WebSearchServicePreset.allCases) { preset in
@@ -590,47 +602,21 @@ private struct WebSearchSettingsCard: View {
         .padding(.vertical, 10)
     }
 
+    /// The key from the service's account (or, for a self-hosted
+    /// Firecrawl, the account for its address).
     @ViewBuilder
     private func keyRow(for preset: WebSearchServicePreset) -> some View {
-        let hasSavedKey = savedKeyRevision >= 0 && WebSearchSettings.savedKey(for: preset)?.isEmpty == false
-        HStack(spacing: 8) {
-            SecureField(hasSavedKey ? "\(preset.displayName) key saved — paste a new one to replace it" : "\(preset.displayName) key", text: $apiKeyDraft)
-                .textFieldStyle(.roundedBorder)
-                .onSubmit { saveKey(for: preset) }
-            Button("Save") { saveKey(for: preset) }
-                .disabled(apiKeyDraft.trimmingCharacters(in: .whitespaces).isEmpty)
-                .pointerCursor(isEnabled: !apiKeyDraft.trimmingCharacters(in: .whitespaces).isEmpty)
-            if hasSavedKey {
-                Button("Remove key") {
-                    isConfirmingWebSearchKeyRemoval = true
+        if let accountKind = ServiceAccountSlot.webSearch(preset).currentKind {
+            AccountKeyPicker(
+                kind: accountKind,
+                chosenAccountIdentifier: serviceAccountStore.chosenAccountIdentifier(for: .webSearch(preset)),
+                isKeyOptional: !preset.needsKey(firecrawlBaseURL: URL(string: firecrawlBaseURLDraft)),
+                onChooseAccount: { chosenAccountIdentifier in
+                    serviceAccountStore.chooseAccount(chosenAccountIdentifier, for: .webSearch(preset))
+                    savedKeyRevision += 1
                 }
-                .pointerCursor()
-            }
-            if let keyPageURL = preset.keyPageURL {
-                Button("Get a key") { NSWorkspace.shared.open(keyPageURL) }
-                    .pointerCursor()
-            }
+            )
         }
-        .confirmationDialog(
-            "Remove your \(preset.displayName) key?",
-            isPresented: $isConfirmingWebSearchKeyRemoval,
-            titleVisibility: .visible
-        ) {
-            Button("Remove key", role: .destructive) {
-                _ = KeychainSecretStore.deleteSecret(forAccount: WebSearchSettings.keychainAccountName(for: preset))
-                savedKeyRevision += 1
-            }
-        } message: {
-            Text("It's deleted from your Keychain, and web search stops working until you add one again.")
-        }
-    }
-
-    private func saveKey(for preset: WebSearchServicePreset) {
-        let trimmedKey = apiKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedKey.isEmpty else { return }
-        _ = KeychainSecretStore.setSecret(trimmedKey, forAccount: WebSearchSettings.keychainAccountName(for: preset))
-        savedKeyRevision += 1
-        apiKeyDraft = ""
     }
 }
 
