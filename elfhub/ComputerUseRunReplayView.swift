@@ -708,7 +708,10 @@ struct ComputerUseRunReplayView: View {
                         .font(DS.Typography.smallMedium)
                         .foregroundColor(DS.Colors.textPrimary)
                     Spacer()
-                    BeforeAfterPicker(showsMarks: showsAfterBinding)
+                    BeforeAfterPicker(
+                        showsMarks: showsAfterBinding,
+                        helpText: "Before: the screen the agent saw. After: the screen after the step."
+                    )
                 }
                 ComputerUseRunReplayFrameView(
                     runTraceStore: runTraceStore,

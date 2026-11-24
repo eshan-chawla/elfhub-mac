@@ -233,6 +233,8 @@ struct ScreenshotViewerRequest: Identifiable {
 /// from the one saved image.
 struct BeforeAfterPicker: View {
     @Binding var showsMarks: Bool
+    /// What Before and After mean where the picker is used.
+    var helpText = "Before: the screenshot as captured. After: with the drawing and marks."
 
     var body: some View {
         Picker("Version", selection: $showsMarks) {
@@ -242,7 +244,7 @@ struct BeforeAfterPicker: View {
         .pickerStyle(.segmented)
         .labelsHidden()
         .fixedSize()
-        .help("Before: the screenshot as captured. After: with the drawing and marks.")
+        .help(helpText)
         .pointerCursor()
     }
 }

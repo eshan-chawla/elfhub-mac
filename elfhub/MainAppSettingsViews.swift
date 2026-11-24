@@ -562,6 +562,7 @@ struct RunTraceStorageSettingsSection: View {
             Spacer()
             Button("Delete all traces…") { isConfirmingDeleteAllTraces = true }
                 .dsDestructiveSecondaryButtonStyle()
+                .pointerCursor()
                 .disabled(traceStorageSizeInBytes == 0)
         }
         .padding(.vertical, 10)
