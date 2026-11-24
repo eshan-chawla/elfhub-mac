@@ -86,13 +86,16 @@ One entry per test file, with what it covers.
   default button double-click)
 - `ComputerUseWakeGuardTests` (the keep-awake assertion held for the whole run and released, a second begin releasing the first, none in
   the test host, the session state's reasons, no step firing on a locked screen or in another user's session — logged as the user's step —,
-  sleep ending a wait at once while Esc still does, a lock mid-run ending the sub-task as the user's step; `FakeComputerUseWakeGuard`)
+  sleep ending a wait at once while Esc still does, a lock mid-run ending the sub-task as the user's step, the pointer never put back on
+  a sleeping or locked screen; `FakeComputerUseWakeGuard`)
 - `ComputerUseRunTraceTests` (nothing recorded or captured with recording off; a before and after per action, a shared frame stored once,
   the marker where the click landed; a round's later actions getting their own after while `latestCapture` stays the model's; the report
   round's plain capture; no trace frame of a locked screen; typed text only as a length, also in a failed step's reason and the round's
-  words; a refused call's words cut; only masked frames stored; declined and user's-step steps with their reason; waits,
+  words, in another round's words and the sub-task (personal numbers hidden too), a short typed text never overwriting the sleep reason;
+  a refused call's words cut; only masked frames stored; declined and user's-step steps with their reason; waits,
   refused waits and a sleep mid-wait; the run's words, ending and identity through `runSubtask`; a hand-over setting `hasTrace`; the 1 GB
-  cap deleting the oldest; delete all; decoding with defaults; the test host's throwaway folder; `TraceRecordingFakeScreen`)
+  cap deleting the oldest; leftover frames removed but not the trace being recorded; delete all; decoding with defaults; the test host's
+  throwaway folder; `TraceRecordingFakeScreen`)
 - `ComputerUseRunReplayTests` (playback shows each step's before then after, skipping a missing side, stops on the last frame and starts
   over; stepping pauses and opens a step on its first frame; the marker on the resolved point, placed into a scaled view, a drag's line
   and a scroll's direction, none for steps without a point; "typed N characters"; a lock or sleep shown as the run's end; Replay hidden
@@ -121,8 +124,7 @@ One entry per test file, with what it covers.
 - `ElfTaskScreenTests` (request_screen parks the task, a granted run hands over to the screen agent instead of acting — no image, no screen
   tools — and reads its report, screen work ending before the run so a report that ran out of time is still read and the task finishes, no
   hand-over without a grant, a no carries on without, stopped on screen, at the user's step or after the Mac slept asks how to go on,
-  unavailable screen
-  explained, the task keeping its screen work record as it runs)
+  unavailable screen explained, the task keeping its screen work record as it runs)
 - `ScreenAgentRunRecordTests` (a record decodes with defaults and a damaged one never breaks the chat or task, totals and closing open
   sub-tasks, the card's words, sub-task records sent live — open, after each step, finished with the report and their own share of the
   budget — and closed as stopped on Esc before the error goes on, nothing recorded when the screen agent can't start, the reply's record
@@ -135,14 +137,19 @@ One entry per test file, with what it covers.
 - `ScreenAgentHandoverTests` (a hand-over returns the report and marks the turn screen-influenced, steps shared across sub-tasks, a
   hand-over refused once the request's time is used up or past its deadline, a sub-task past the deadline ending out of steps, hand-overs
   counted with the cap's own refusal and hand-overs left in each report, a hand-over stopped by Esc still cleans up the run, nothing more
-  after the user stops it, the user's step lets the Elf speak but not act, consent from the user's words never the sub-task (and the screen agent's first message never holds them), the screen
-  agent's own screenshot, an unavailable screen model said plainly, a hand-over without a task refused, a fresh screenshot after a sub-task
-  that only waited, the no-screenshot note when none came, no capture once Esc lands, the Elf's own pointer kept up after acting — and set
-  again by the guidance rules when its hide came due while acting — while an action preview's goes, with hides fired by hand)
+  after the user stops it, the user's step lets the Elf speak but not act, consent from the user's words never the sub-task (and the
+  screen agent's first message never holds them), the screen agent's own screenshot, an unavailable screen model said plainly, a
+  hand-over without a task refused, a fresh screenshot after a sub-task that only waited, the no-screenshot note when none came (an Elf
+  that can look told to look first), no capture once Esc lands, a locked screen refusing the hand-over before any capture (and working
+  once unlocked), no screenshot for the Elf after a sub-task a lock ended, the Mac going to sleep ending the Elf's run with no further
+  request and the fixed reply, only the display sleeping keeping its round, the history note naming why the screen work stopped, the
+  Elf's own pointer kept up after acting — and set again by the guidance rules when its hide came due while acting — while an action
+  preview's goes, with hides fired by hand)
 - `ScreenAgentTests` (a sub-task needs a task and long fields are cut, the report is short and quoted so it can't break out, step names and
   reasons cut and stripped of quote marks, hand-overs left when known, which endings close screen work for the turn; the runner starts a
   fresh conversation without the Elf's name, counts as screen work, reports its steps and steps left, still reports when out of steps,
-  reminds a silent model twice, the user stopping or a step that's theirs ends it, a failing model becomes a report, cancelling throws)
+  reminds a silent model twice, the user stopping or a step that's theirs ends it, a failing model becomes a report, cancelling throws,
+  its safety rule speaking of its sub-task)
 - `ElfScreenHolderTests` (screen follows who answers, guidance tools only for the holder, Esc back to main, pill names the elf)
 - `SideElfTurnTests` (history per speaker, side elf's folder, role and rounds)
 - `ElevenLabsVoiceTests` (the presets file ships and hangs together, retiring voices point to their replacements and keep their names,
@@ -157,10 +164,12 @@ One entry per test file, with what it covers.
   round doesn't start the screen agent, pointing before looking is answered "not shown: look first" and never drawn, a look in the last
   round isn't taken — with `ScriptedLanguageModelProvider`)
 - `ScreenLookToolTests` (the screen on request: no image with the message without ink, the inked screenshot always attached and counted
-  as shown, models without tool calling still get it and their prompt is unchanged, the Elf's prompt says how to look, background workers
-  never look, the first look returns the held capture and later ones a fresh capture, a failed capture says so, pointing lands on the
-  newest screen seen, a hand-over's fresh screenshot becomes the newest, nothing saved when the Elf never looked, a look after a hand-over
-  not saved as the question's, a failed held capture doesn't fail the turn, the voice screenshot taken at key-up and dropped when no turn
+  as shown, models without tool calling still get it and their prompt is unchanged, the Elf's prompt says how to look (and to look before
+  answering when the question needs the screen), background workers never look, the first look returns the held capture and later ones
+  a fresh capture, a failed capture says so, pointing lands on the newest screen seen, a hand-over's fresh screenshot becomes the newest,
+  nothing saved when the Elf never looked, a look after a hand-over not saved as the question's, a failed held capture doesn't fail the
+  turn, the first look awaiting a key-up capture still being taken (a fresh one when it failed or doesn't fit), a turn whose Elf may
+  never look not waiting for it, no look while the screen is locked, the voice screenshot taken at key-up and dropped when no turn
   takes it)
 - `ElfToolTests` (writes through the change log, read-only soul, reserved paths, skills only via save_skill when asked, profile needs notes,
   paging, influence, size caps, same-content no-op)
@@ -172,7 +181,7 @@ One entry per test file, with what it covers.
 - `GuidanceToolAndSpeechTests` (Elfs offered only pointing and annotating, the prompt hands over instead of acting and mentions no acting
   without it, tag models never told about action tags, tags kept for the newest screen the Elf saw, pointing placed on it or nowhere)
 - `DesktopFirstTests` (chat storage, catalog, Ollama parsing, shortcut, tutorial)
-- `CursorScreenCaptureTests` (cursor-screen selection, prefetch reuse)
+- `CursorScreenCaptureTests` (cursor-screen selection, prefetch reuse from the key-up display id)
 - `ChatHistoryTests` (a typed question after a quiet half hour starts a new chat unless reopened on purpose, the notice and the way back,
   who answered, composer elf picker, file changes under replies, voice turns, quiet-period split, screenshot storage, saved marks, exchange
   lookup)

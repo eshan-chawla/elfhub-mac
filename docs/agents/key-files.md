@@ -64,8 +64,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   input mode, keys, live captions, task reports; Privacy & permissions — macOS permissions, chats (incl. "Name chats automatically") and
   memory, screenshots (personal numbers, private websites, blocked apps), action log, run traces (`RunTraceStorageSettingsSection`:
   Replays… (`ComputerUseRunTraceListSheet`), space used, Show in Finder, Delete all traces…); delete buttons are red-labelled and set
-  apart at the right edge, `dsDestructiveSecondaryButtonStyle`) and `SettingsCategoryPage` (sets `usesSettingsListStyle`; one `*SettingsContent` view per
-  page), reusing the model-layer, modes, permission and privacy components; `ChatHistorySettingsSection`;
+  apart at the right edge, `dsDestructiveSecondaryButtonStyle`) and `SettingsCategoryPage` (sets `usesSettingsListStyle`; one
+  `*SettingsContent` view per page), reusing the model-layer, modes, permission and privacy components; `ChatHistorySettingsSection`;
   `ComputerUseAuditLogSettingsSection`; the General page's Updates section (`AppUpdatesSettingsSection`).
 - **`SettingsListComponents.swift`** (~150 lines) — The Settings pages' look, like Claude's settings: no boxes — `SettingsSection` (heading,
   optional caption, rows), `SettingsRowDivider` (hairline between rows), `SettingsLabeledRow` (title, grey description, a button or picker
@@ -98,7 +98,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`OverlayWindow.swift`** (~410 lines) — `OverlayWindow` (click-through, per screen), `OverlayWindowManager` (mount/unmount, rebuild on
   display changes), `ScreenGuidanceOverlayView`, and `PointerAtTargetView` (pointer appears at its target with a pulse, element ring and
   label).
-- **`CompanionTurnPipeline.swift`** (~1290 lines) — One turn shared by voice and chat (capture → model w/ tools or tags → decode → normalize
+- **`CompanionTurnPipeline.swift`** (~1400 lines) — One turn shared by voice and chat (capture → model w/ tools or tags → decode → normalize
   → placement → history) + `CompanionPromptBuilder`; the Elf only points and annotates — with action mode on it hands screen work to the
   screen agent (`handsScreenWorkToScreenAgent`; the screen agent's model resolved once per turn with
   `screenAgentConfiguration(elfTurnConfiguration:)`; one `ScreenWorkForTurn` and one `ComputerUseRunApproval` per turn,
@@ -341,7 +341,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   the Elf or the screen is `Text(verbatim:)` — never markdown or links. `ScreenAgentRunWording` holds the words. A sub-task whose run
   trace is still kept shows "Replay" (checked off the main actor and on `tracesDidChangeNotification`; `runTraceStore:` defaults to
   `.shared`), which opens `ComputerUseRunReplayView` in a sheet.
-- **`ScreenAgentHandover.swift`** (~610 lines) — How an Elf hands screen work over: `HandToScreenAgentTool` (`hand_to_screen_agent`: task,
+- **`ScreenAgentHandover.swift`** (~660 lines) — How an Elf hands screen work over: `HandToScreenAgentTool` (`hand_to_screen_agent`: task,
   context, done_when; `ElfToolGroup.screen`, its result feeds back; no task → "say what to do in task.") and `ScreenWorkForTurn`, what one
   request shares across its sub-tasks — one `requestBudget` of steps, active time, waits and approval cards with a deadline (each sub-task
   gets at most `maximumStepsPerSubtask` = 25 of the steps left; `stepsLeftForRequest` reads it), at most `maximumHandovers` (max(5,
@@ -353,7 +353,10 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   with a `ScreenWorkUnavailable` reason); a sub-task stopped by Esc counts as having tried to act, so the run's clean-up (pointer back, the
   pill cleared) still runs; `prepareScreenAgent` (the caller's: the screen agent's model, a screenshot at that model's size, the screen it
   acts through with one `ComputerUseRunApproval` for the whole request) gets only the user's own words for consent, never the sub-task; the
-  report marks the turn screen-influenced and only the user stopping it ends the Elf's run (their step leaves one round to tell them).
+  report marks the turn screen-influenced and only the user stopping it ends the Elf's run (their step leaves one round to tell them) —
+  and, in a foreground turn, the Mac itself going to sleep (`endsTheElfsRunWhenTheMacSleeps`, `stoppedBecauseTheMacWentToSleep`,
+  `macWentToSleepReply`); a locked session refuses the hand-over before any capture (`currentScreenUnavailability`), a sub-task a sleep or
+  lock ended takes no screenshot for the Elf, and `screenUnavailabilityThatStoppedTheWork` feeds the history note.
   `ComputerUseLiveScreen` takes that shared approval. Every foreground Elf turn in action mode (`CompanionTurnPipeline`, with
   `ComputerUseRequestBudget.foregroundDeadline`) and every background task run the user let use the screen
   (`CompanionManager.screenAccessForBackgroundTask`, with `ElfTaskScheduler.screenWorkDeadline(runDeadline:)`, which ends screen work before
@@ -367,18 +370,22 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `performedStepDescriptions`), `Ending` (reported / didNotReport / outOfSteps / stoppedByUser / usersStep / modelFailed / interrupted; nil
   while it runs; `Ending.recordedEnding(for:)` maps a report's ending) and reason, its steps, active time, waits and approval cards —
   differences on the shared budget, so they're right even when Esc ends it — and `hasTrace`, set when the sub-task's run trace was
-  written (its id is the trace's; `runTraceStore`, `recordsRunTraces` injectable); both types decode field by field with defaults, an unknown ending reading as interrupted. It's sent through
+  written (its id is the trace's; `runTraceStore`, `recordsRunTraces` injectable); both types decode field by field with defaults, an
+  unknown ending reading as interrupted. It's sent through
   `onScreenAgentProgress` (`ScreenAgentProgress`: `.stepPerformed` for the flat step list, `.runChanged` with the whole record when a
   sub-task starts, after each step and when it ends) and `onRunChanged` (set by `ElfTaskScheduler`); `handOver`'s catch closes the open
   sub-task as stopped by the user (or interrupted) before the error goes on. The screenshot the Elf gets after a sub-task that acted is
   also written to the turn's `ScreenLookForTurn` (`recordScreenAfterScreenAgentWork`), as the newest screen it saw.
-- **`ScreenLookTool.swift`** (~185 lines) — The screen on request: `ScreenLookForTurn` (one per turn: `heldCaptures` taken when the request
-  ended, `captureFreshScreen` for the held capture's display with the privacy checks, `latestCaptureShownToElf` — where pointing lands —
-  and `firstCaptureShownToElf` — the held or inked capture once shown, saved with the question; the attached inked screenshot and a
-  hand-over's fresh one count as shown), `HeldVoiceScreenCapture` (the key-up screenshot until its turn takes it; dropped otherwise) and
-  `LookAtScreenTool` (`look_at_screen`, no arguments, `ElfToolGroup.screen`, never for background workers): the held capture on the first
-  look when nothing was shown yet, a fresh one after; an image result that says what it is and its size, marks the turn
-  `influencedBy .screen` and `invalidatesEarlierGuidance`; "couldn't capture the screen: …" when it fails.
+- **`ScreenLookTool.swift`** (~245 lines) — The screen on request: `PendingHeldScreenCapture` (a key-up capture perhaps still being
+  taken, with its display id known at once; `isStillOnTheUsersScreen`), `ScreenLookForTurn` (one per turn: `heldCaptures` taken when
+  the request ended — or a pending one the first look awaits, a fresh capture when it failed or doesn't fit the model —,
+  `captureFreshScreen` for the held capture's display with the privacy checks, `currentScreenUnavailability` — no look while the session
+  is locked or another user's —, `latestCaptureShownToElf` — where pointing lands — and `firstCaptureShownToElf` — the held or inked
+  capture once shown, saved with the question; the attached inked screenshot and a hand-over's fresh one count as shown),
+  `HeldVoiceScreenCapture` (the key-up screenshot until its turn takes it; dropped otherwise) and `LookAtScreenTool` (`look_at_screen`,
+  no arguments, `ElfToolGroup.screen`, never for background workers): the held capture on the first look when nothing was shown yet, a
+  fresh one after; an image result that says what it is and its size, marks the turn `influencedBy .screen` and
+  `invalidatesEarlierGuidance`; "couldn't capture the screen: …" when it fails, "couldn't look: <reason>" when the screen is locked.
 - **`ElfScreenHolder.swift`** (~40 lines) — Which elf holds the screen (may point, annotate, act): whoever the user is talking to; one at a
   time; Esc returns it to main (`CompanionManager.elfScreenHolder`, `.screenHolderChanged` → the pill says "Juniper is acting: …").
 - **`ElfTask.swift`** (~230 lines) — Background tasks: `ElfTask` (elf, instruction, context from main, chat excerpt, status, progress notes,
@@ -520,18 +527,20 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `traceRecorder` it tells the run trace each step and frame (one extra capture between a round's steps, never replacing `latestCapture`
   and not counted as the run's time; a plain capture for a last step no look follows).
 - **`ComputerUseWakeGuard.swift`** (~175 lines) — Keeps the Mac awake during a run and reports sleep, lock and user switching:
-  `ComputerUseScreenUnavailability` (went to sleep / screen locked / switched to another user, with the reason told to the Elf;
+  `ComputerUseScreenUnavailability` (went to sleep / only the display slept / screen locked / switched to another user, with the
+  reason told to the Elf;
   `fromSessionState`), `ComputerUseScreenUnavailableError`, the `ComputerUseWakeGuarding` protocol, `SystemComputerUseWakeGuard` (the
   IOKit `PreventUserIdleDisplaySleep` assertion "elfhub is working on your screen", NSWorkspace and distributed lock notifications,
   `CGSessionCopyCurrentDictionary`; nothing in the unit-test host) and `InertComputerUseWakeGuard` (the test host's, via
   `ComputerUseWakeGuards.forThisProcess`).
-- **`ComputerUseRunTrace.swift`** (~830 lines) — Run traces, for replaying a screen agent sub-task: `ComputerUseRunTraceSettings`
+- **`ComputerUseRunTrace.swift`** (~940 lines) — Run traces, for replaying a screen agent sub-task: `ComputerUseRunTraceSettings`
   (`recordsComputerUseRunTraces`, off by default), `ComputerUseRunTrace` / `ComputerUseRunTraceStep` (Codable, decoded field by field
   with defaults; kind, outcome and reason, record line, target and drag end in screenshot pixels, typed length, seconds waited,
   before/after file names, the round's model text), `ComputerUseRunTraceStore` (`RunTraces/<sub-task id>/` under Application Support, a
   throwaway folder in the test host; list, load, image URLs, delete one or all, total and per-trace size, the 1 GB oldest-first cap,
-  Show in Finder) and the `@MainActor` `ComputerUseRunTraceRecorder` (frames deduplicated and written off the main actor in order;
-  `finish` writes `trace.json` then applies the cap).
+  leftover frames without `trace.json` removed except the trace being recorded, Show in Finder) and the `@MainActor`
+  `ComputerUseRunTraceRecorder` (frames deduplicated and written off the main actor in order; `finish` takes the whole run's typed
+  text and personal numbers out of the round words and sub-task, writes `trace.json`, then applies the cap).
 - **`ComputerUseRunReplayView.swift`** (~935 lines) — Replaying a run trace: `ComputerUseRunReplayPlayback` (pure: step and side,
   before-then-after frames at 1.5 s, stepping pauses, playing from the end starts over), `ComputerUseRunReplayMarker` (pure: ring for
   clicks and moves, line for drags and scrolls, placed from screenshot pixels into the view), `ComputerUseRunReplayWording` ("typed N
