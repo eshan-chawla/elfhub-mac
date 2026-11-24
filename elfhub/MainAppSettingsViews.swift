@@ -229,6 +229,10 @@ private struct ToolsAndCapabilitiesSettingsContent: View {
             SettingsRowDivider()
             SpokenStopSettingsRow()
             SettingsRowDivider()
+            SpeakUpdatesWhileActingSettingsRow()
+            SettingsRowDivider()
+            ShowMarksWhileActingSettingsRow()
+            SettingsRowDivider()
             RunTraceRecordingSettingsRow()
 
             // Only shown while a step waits for a yes.
@@ -760,6 +764,34 @@ struct SpokenStopSettingsRow: View {
             }
         }
         .onAppear { unavailableReason = SpokenStopListener.unavailableReason }
+    }
+}
+
+/// Settings › Tools & capabilities: whether the Elf speaks updates while it works on the screen (on by default).
+struct SpeakUpdatesWhileActingSettingsRow: View {
+    @AppStorage(ComputerUseFeedbackSettings.speaksUpdatesWhileActingKey) private var speaksUpdatesWhileActing = true
+
+    var body: some View {
+        SettingsToggleRow(
+            iconName: "speaker.wave.2",
+            title: "Speak updates while acting",
+            detail: "Off: the Elf works quietly and only says how it went at the end. Approval requests still appear on screen, with a chime.",
+            isOn: $speaksUpdatesWhileActing
+        )
+    }
+}
+
+/// Settings › Tools & capabilities: whether the pointer and marks are drawn while the Elf works on the screen (on by default).
+struct ShowMarksWhileActingSettingsRow: View {
+    @AppStorage(ComputerUseFeedbackSettings.showsMarksWhileActingKey) private var showsMarksWhileActing = true
+
+    var body: some View {
+        SettingsToggleRow(
+            iconName: "cursorarrow.rays",
+            title: "Show pointer and marks while acting",
+            detail: "Off: no pointer before each step and no drawing on the result. The status pill and approval cards still show.",
+            isOn: $showsMarksWhileActing
+        )
     }
 }
 

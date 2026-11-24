@@ -1633,6 +1633,9 @@ final class CompanionManager: ObservableObject {
             self?.hasAccessibilityPermission ?? false
         }
 
+        screenActionCoordinator.showsMarksWhileActing = {
+            ComputerUseFeedbackSettings.showsMarksWhileActing()
+        }
         screenActionCoordinator.speak = { [weak self] textToSpeak in
             self?.speakResponse(textToSpeak)
         }

@@ -83,6 +83,10 @@ enum ElfAgentLoop {
     /// the screen: it was made against the old screenshot.
     static let guidanceNotShownAfterScreenChangedText = "not shown: the screen changed; point again on the new screenshot"
 
+    /// What a guidance call gets back after screen work, when the user has
+    /// switched the pointer and marks off while acting.
+    static let guidanceNotShownBecauseMarksAreOffText = "not shown: on-screen marks are off during screen work; describe it instead"
+
     /// What a guidance call gets back when the Elf hasn't seen the screen
     /// yet this turn: it would be pointing blind.
     static let guidanceNotShownBeforeLookingText = "not shown: look at the screen first (look_at_screen)"
@@ -142,9 +146,10 @@ enum ElfAgentLoop {
         /// Tools whose call ends the run (the screen agent's report_back):
         /// screen steps announced after one in the stream never start.
         runEndingToolNames: Set<String> = [],
-        /// Whether the Elf has seen a screenshot it can point on (see
-        /// ScreenLookForTurn). Pointing made before it saw one isn't drawn.
-        hasScreenToPointOn: @MainActor () -> Bool = { true },
+        /// Why pointing and marks made now aren't drawn, or nil when they
+        /// may be: the Elf hasn't seen a screenshot it can point on yet (see
+        /// ScreenLookForTurn), or the user switched marks off for screen work.
+        reasonGuidanceIsNotShown: @MainActor () -> String? = { nil },
         onReplyTextDelta: @escaping @MainActor @Sendable (String) -> Void,
         onModelRoundEnded: @MainActor () -> Void
     ) async throws -> ElfAgentLoopResult {
@@ -283,8 +288,8 @@ enum ElfAgentLoop {
             let computerUseToolCallIdentifiers = Set(computerUseToolCalls.map(\.toolCallIdentifier))
             // This round's pointing was written against what the Elf had seen
             // before the round: with no screenshot yet, it was made blind.
-            let elfHadSeenTheScreenBeforeThisRound = hasScreenToPointOn()
-            if elfHadSeenTheScreenBeforeThisRound {
+            let reasonThisRoundsGuidanceIsNotShown = reasonGuidanceIsNotShown()
+            if reasonThisRoundsGuidanceIsNotShown == nil {
                 guidanceToolCalls += roundResponse.toolCalls.filter { toolCall in
                     guidanceToolNames.contains(toolCall.toolName) && !computerUseToolCallIdentifiers.contains(toolCall.toolCallIdentifier)
                 }
@@ -315,14 +320,15 @@ enum ElfAgentLoop {
             for toolCall in roundResponse.toolCalls where !computerUseToolCallIdentifiers.contains(toolCall.toolCallIdentifier) {
                 if guidanceToolNames.contains(toolCall.toolName) {
                     // Pointing made blind isn't drawn; the Elf gets a round
-                    // to look and point again.
-                    if !elfHadSeenTheScreenBeforeThisRound {
+                    // to look and point again. With marks switched off there
+                    // is nothing to look for, so no extra round.
+                    if reasonThisRoundsGuidanceIsNotShown == Self.guidanceNotShownBeforeLookingText {
                         needsAnotherRound = true
                     }
                     toolResultBlocks.append(.toolResult(
                         toolCallIdentifier: toolCall.toolCallIdentifier,
                         toolName: toolCall.toolName,
-                        resultText: elfHadSeenTheScreenBeforeThisRound ? guidanceToolResultText : guidanceNotShownBeforeLookingText
+                        resultText: reasonThisRoundsGuidanceIsNotShown ?? guidanceToolResultText
                     ))
                     continue
                 }

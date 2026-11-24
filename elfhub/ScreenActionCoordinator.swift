@@ -352,6 +352,11 @@ final class ScreenActionCoordinator: ObservableObject {
     var speakWhileStillWanted: ((String, @escaping @MainActor () -> Bool) -> Void)?
     /// Live Accessibility check; posting synthetic events is impossible without it.
     var hasAccessibilityPermission: (() -> Bool)?
+    /// Read live before each step: whether the pointer lands on the target
+    /// (and rests there a moment) before the step fires. Off skips only that
+    /// preview; the approval card's pointer and the user's own steps keep
+    /// theirs, since they are part of a question to the user.
+    var showsMarksWhileActing: () -> Bool = { true }
     /// Keeps the Mac awake during a run and reports sleep, lock and user
     /// switching. Inert in the unit-test host; its own deinit releases an
     /// assertion still held when this coordinator goes away.
@@ -538,7 +543,7 @@ final class ScreenActionCoordinator: ObservableObject {
     }
 
     /// Shows the consent card for these actions and asks out loud.
-    private func armPendingConsent(
+    func armPendingConsent(
         resolvedActions: [ResolvedScreenAction],
         screenCaptures: [CompanionScreenCapture],
         userUtterance: String,
@@ -768,13 +773,10 @@ final class ScreenActionCoordinator: ObservableObject {
             }
 
             // Show, then do: the pointer lands on the exact target first.
-            if currentAction.appKitTargetPoint != nil {
-                previewTarget(of: currentAction)
-                try? await Task.sleep(nanoseconds: Self.previewBeforeFiringNanoseconds)
-                if isStopRequested {
-                    recordAuditEntry(for: currentAction, approvalProvenance: approvalProvenance, outcome: .stoppedByUser)
-                    break
-                }
+            await previewTargetBeforeFiring(of: currentAction)
+            if isStopRequested {
+                recordAuditEntry(for: currentAction, approvalProvenance: approvalProvenance, outcome: .stoppedByUser)
+                break
             }
 
             let didPerformAction = await perform(currentAction)
@@ -1331,10 +1333,7 @@ final class ScreenActionCoordinator: ObservableObject {
             computerUseRunLastStepEndedAt = Date()
         }
 
-        if resolvedAction.appKitTargetPoint != nil {
-            previewTarget(of: resolvedAction)
-            try? await Task.sleep(nanoseconds: Self.previewBeforeFiringNanoseconds)
-        }
+        await previewTargetBeforeFiring(of: resolvedAction)
         // The last check before any event is posted.
         if let unavailability = currentScreenUnavailability() {
             recordAuditEntryForUnavailableScreen(
@@ -1537,6 +1536,16 @@ final class ScreenActionCoordinator: ObservableObject {
     }
 
     // MARK: - Preview & summaries
+
+    /// The pointer lands on the target and rests a moment before a step
+    /// fires, so the user sees where it will land. Skipped when the user has
+    /// marks switched off while acting; approval cards and the user's own
+    /// steps preview through `previewTarget` directly and are not affected.
+    func previewTargetBeforeFiring(of resolvedAction: ResolvedScreenAction) async {
+        guard resolvedAction.appKitTargetPoint != nil, showsMarksWhileActing() else { return }
+        previewTarget(of: resolvedAction)
+        try? await Task.sleep(nanoseconds: Self.previewBeforeFiringNanoseconds)
+    }
 
     private func previewTarget(of resolvedAction: ResolvedScreenAction) {
         guard let appKitTargetPoint = resolvedAction.appKitTargetPoint,

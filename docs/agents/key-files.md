@@ -533,6 +533,9 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   IOKit `PreventUserIdleDisplaySleep` assertion "elfhub is working on your screen", NSWorkspace and distributed lock notifications,
   `CGSessionCopyCurrentDictionary`; nothing in the unit-test host) and `InertComputerUseWakeGuard` (the test host's, via
   `ComputerUseWakeGuards.forThisProcess`).
+- **`ComputerUseFeedbackSettings.swift`** (~25 lines) — `ComputerUseFeedbackSettings`: the two "quiet screen work" switches
+  (`speaksUpdatesWhileActing`, `showsMarksWhileActing`), both read as on unless set off; Settings › Tools & capabilities › Acting on
+  your screen has a row for each (`SpeakUpdatesWhileActingSettingsRow`, `ShowMarksWhileActingSettingsRow`).
 - **`ComputerUseRunTrace.swift`** (~940 lines) — Run traces, for replaying a screen agent sub-task: `ComputerUseRunTraceSettings`
   (`recordsComputerUseRunTraces`, off by default), `ComputerUseRunTrace` / `ComputerUseRunTraceStep` (Codable, decoded field by field
   with defaults; kind, outcome and reason, record line, target and drag end in screenshot pixels, typed length, seconds waited,

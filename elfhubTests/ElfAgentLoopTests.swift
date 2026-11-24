@@ -640,7 +640,7 @@ struct ElfAgentLoopTests {
             toolContext: toolContext,
             guidanceToolNames: GuidanceToolDefinitions.toolNames,
             maximumRounds: maximumRounds,
-            hasScreenToPointOn: { screenLook.hasShownTheElfTheScreen },
+            reasonGuidanceIsNotShown: { screenLook.hasShownTheElfTheScreen ? nil : ElfAgentLoop.guidanceNotShownBeforeLookingText },
             onReplyTextDelta: { _ in },
             onModelRoundEnded: {}
         )

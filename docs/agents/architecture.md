@@ -480,6 +480,15 @@
   `wakeGuard.currentSessionUnavailability()`, never the run's remembered flag — and answer "couldn't look: …" / refuse with the reason;
   `finishComputerUseRun` doesn't put the pointer back (`restorePointerIfUntouched`) while the screen is unavailable. The unit-test host
   gets `InertComputerUseWakeGuard` (no assertion, no observers); tests inject a fake.
+- **Quiet screen work** (`ComputerUseFeedbackSettings`; two switches under Settings › Tools & capabilities › Acting on your screen,
+  both on by default, with both on nothing differs from before). "Show pointer and marks while acting" off: `ScreenActionCoordinator`
+  (`showsMarksWhileActing`, read live, wired in `wireScreenActionCoordinator`) skips the pointer preview and its 350 ms pause before each
+  fired step (`previewTargetBeforeFiring`); the approval card's preview and a user's-step preview stay, as they are part of a question.
+  `CompanionTurnPipeline` reads the setting once per turn: if the turn handed over (`ScreenWorkForTurn.handoverCount > 0`) the guidance
+  commands are emptied before `placeGuidance`, `point_at` / `annotate` are answered "not shown: on-screen marks are off during screen
+  work; describe it instead" (`ElfAgentLoop`'s `reasonGuidanceIsNotShown`, the widened look-first pre-check), and the system prompt's
+  hand-over line says not to point or annotate (only the prompt differs; earlier messages are never edited). Background tasks use the
+  same coordinator and follow the same rule. The spoken-updates switch is read by the speech side (see its own section).
 - **Run traces** (`ComputerUseRunTrace.swift`): with "Record screen agent runs" on (Settings › Tools & capabilities › Acting on your
   screen; `ComputerUseRunTraceSettings`, key `recordsComputerUseRunTraces`, off by default), `ScreenAgentRunner.runSubtask` makes one
   `ComputerUseRunTraceRecorder` per sub-task and passes it to `ComputerUseSession(traceRecorder:)`; off, there is no recorder, no extra

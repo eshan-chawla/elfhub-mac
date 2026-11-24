@@ -88,6 +88,10 @@ One entry per test file, with what it covers.
   the test host, the session state's reasons, no step firing on a locked screen or in another user's session — logged as the user's step —,
   sleep ending a wait at once while Esc still does, a lock mid-run ending the sub-task as the user's step, the pointer never put back on
   a sleeping or locked screen; `FakeComputerUseWakeGuard`)
+- `ComputerUseFeedbackSettingsTests` (both quiet-screen-work switches on by default; each reads its own key, from a throwaway suite)
+- `QuietScreenWorkMarksTests` (marks off: no pointer preview or 350 ms pause before a step, the approval card still shows its target,
+  nothing placed after a hand-over, point_at / annotate answered "not shown: on-screen marks are off…", the prompt's no-pointing line;
+  marks on: today's preview and prompt)
 - `ComputerUseRunTraceTests` (nothing recorded or captured with recording off; a before and after per action, a shared frame stored once,
   the marker where the click landed; a round's later actions getting their own after while `latestCapture` stays the model's; the report
   round's plain capture; no trace frame of a locked screen; typed text only as a length, also in a failed step's reason and the round's
