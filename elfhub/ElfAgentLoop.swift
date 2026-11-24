@@ -151,7 +151,9 @@ enum ElfAgentLoop {
         /// ScreenLookForTurn), or the user switched marks off for screen work.
         reasonGuidanceIsNotShown: @MainActor () -> String? = { nil },
         onReplyTextDelta: @escaping @MainActor @Sendable (String) -> Void,
-        onModelRoundEnded: @MainActor () -> Void
+        /// Told the names of the tools the round called (empty when it only
+        /// talked), so speech can tell a round that handed screen work over.
+        onModelRoundEnded: @MainActor (_ calledToolNames: [String]) -> Void
     ) async throws -> ElfAgentLoopResult {
         var messages = initialRequest.messages
         var roundReplyTexts: [String] = []
@@ -263,7 +265,7 @@ enum ElfAgentLoop {
                 await streamedRound.stopStartedSteps()
                 throw ElfAgentLoopError.budgetExceeded
             }
-            onModelRoundEnded()
+            onModelRoundEnded(roundResponse.toolCalls.map(\.toolName))
 
             // A search the model ran itself is using the web: its results
             // may be opened with fetch_page, what it writes next carries the

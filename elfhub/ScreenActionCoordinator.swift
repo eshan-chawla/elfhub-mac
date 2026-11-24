@@ -357,6 +357,18 @@ final class ScreenActionCoordinator: ObservableObject {
     /// preview; the approval card's pointer and the user's own steps keep
     /// theirs, since they are part of a question to the user.
     var showsMarksWhileActing: () -> Bool = { true }
+    /// Read live each time a line would be said while a run or an approval
+    /// card is in progress: off leaves those lines unsaid (the card's
+    /// prompt, the timeout, the takeover, "stopped." and the rest); the
+    /// card's chime and its words on screen stand in for its prompt.
+    var speaksUpdatesWhileActing: () -> Bool = { true }
+    /// The "needs your okay" chime; replaced in tests so none plays.
+    var playNeedsConfirmationChime: () -> Void = {
+        CompanionEarcon.needsConfirmation.play()
+    }
+    /// The card the chime last played for, so one card chimes once — when
+    /// its prompt was left unsaid, or when the turn that armed it ended.
+    private var consentIdentifierLastChimedFor: UUID?
     /// Keeps the Mac awake during a run and reports sleep, lock and user
     /// switching. Inert in the unit-test host; its own deinit releases an
     /// assertion still held when this coordinator goes away.
@@ -436,6 +448,8 @@ final class ScreenActionCoordinator: ObservableObject {
     /// Long enough to read the approval popup and decide; the target is
     /// checked again before anything fires, so waiting can't misfire.
     nonisolated static let pendingConsentTimeout: TimeInterval = 60
+    /// The timeout used; shortened in tests so one can run out.
+    var pendingConsentTimeoutSeconds: TimeInterval = ScreenActionCoordinator.pendingConsentTimeout
 
     // MARK: - Execution state
 
@@ -577,9 +591,40 @@ final class ScreenActionCoordinator: ObservableObject {
         startPendingConsentTimeout(for: newPendingConsent.id)
     }
 
+    /// Whether a line said now would be a spoken update during screen work
+    /// the user switched off: only while a run or an approval card is in
+    /// progress. Lines outside screen work are said as always.
+    var silencesSpokenUpdatesNow: Bool {
+        (isComputerUseRunActive || pendingConsent != nil) && !speaksUpdatesWhileActing()
+    }
+
+    /// Says a line through the normal TTS path, unless spoken updates are
+    /// off and it would be said during screen work. A line that hands a
+    /// step to the user (a password, a missing permission) is always said
+    /// with `speak` directly: they have to act on it.
+    func speakUnlessScreenWorkIsQuiet(_ text: String) {
+        guard !silencesSpokenUpdatesNow else { return }
+        speak?(text)
+    }
+
+    /// Plays the "needs your okay" chime unless it already played for the
+    /// card waiting now. With spoken updates off the card chimes as it's
+    /// armed, so the chime at the end of the turn that armed it would be
+    /// the same card's second one.
+    func playNeedsConfirmationChimeOncePerCard() {
+        if let pendingConsent, pendingConsent.id == consentIdentifierLastChimedFor { return }
+        consentIdentifierLastChimedFor = pendingConsent?.id
+        playNeedsConfirmationChime()
+    }
+
     /// Asks out loud only while this card is still waiting: once the user has
-    /// clicked Go ahead or Cancel, the prompt for it is no longer said.
+    /// clicked Go ahead or Cancel, the prompt for it is no longer said. With
+    /// spoken updates off it isn't said at all; the card chimes once instead.
     private func speakWhileConsentIsPending(_ text: String, consentIdentifier: UUID) {
+        if silencesSpokenUpdatesNow {
+            playNeedsConfirmationChimeOncePerCard()
+            return
+        }
         guard let speakWhileStillWanted else {
             speak?(text)
             return
@@ -592,14 +637,14 @@ final class ScreenActionCoordinator: ObservableObject {
     private func startPendingConsentTimeout(for consentID: UUID?) {
         pendingConsentTimeoutTask?.cancel()
         pendingConsentTimeoutTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: UInt64(Self.pendingConsentTimeout * 1_000_000_000))
+            try? await Task.sleep(nanoseconds: UInt64(pendingConsentTimeoutSeconds * 1_000_000_000))
             guard !Task.isCancelled else { return }
             // Only cancel if it's still the SAME pending card (the user didn't
             // already confirm/cancel or arm a newer one).
             guard pendingConsent?.id == consentID else { return }
             // A run waiting on this card stops; say so rather than go quiet.
             if pendingRunApprovalContinuation != nil {
-                speak?("i didn't hear a yes, so i stopped there.")
+                speakUnlessScreenWorkIsQuiet("i didn't hear a yes, so i stopped there.")
             }
             cancelPendingActions(speakDenial: false)
         }
@@ -646,7 +691,7 @@ final class ScreenActionCoordinator: ObservableObject {
             return
         }
         if speakDenial {
-            speak?(reason ?? "okay, i won't. i was going to \(pendingConsent.summary).")
+            speakUnlessScreenWorkIsQuiet(reason ?? "okay, i won't. i was going to \(pendingConsent.summary).")
         }
         for resolvedAction in pendingConsent.resolvedActions {
             recordAuditEntry(for: resolvedAction, approvalProvenance: nil, outcome: .declinedOrDropped)
@@ -672,7 +717,7 @@ final class ScreenActionCoordinator: ObservableObject {
         guard isRunningActions, !isStopRequested else { return }
         isStopRequested = true
         if let spokenReason {
-            speak?(spokenReason)
+            speakUnlessScreenWorkIsQuiet(spokenReason)
         }
     }
 
@@ -749,7 +794,7 @@ final class ScreenActionCoordinator: ObservableObject {
             // The first target is the one the user saw and approved. If
             // something else is under the pointer now, don't fire.
             if actionIndex == 0 && !currentAction.targetsSameElement(as: approvedAction) {
-                speak?("the screen changed since i checked, so i stopped before doing anything. ask me again if you still want it.")
+                speakUnlessScreenWorkIsQuiet("the screen changed since i checked, so i stopped before doing anything. ask me again if you still want it.")
                 recordAuditEntry(for: currentAction, approvalProvenance: approvalProvenance, outcome: .screenChanged)
                 break
             }
@@ -882,7 +927,7 @@ final class ScreenActionCoordinator: ObservableObject {
                 // In a run the model hears about it in the step's result
                 // and can try another way.
                 if !isFiringComputerUseRunStep {
-                    speak?("i couldn't work out how to press \(comboString), so i stopped there.")
+                    speakUnlessScreenWorkIsQuiet("i couldn't work out how to press \(comboString), so i stopped there.")
                 }
                 return false
             }
@@ -1134,7 +1179,7 @@ final class ScreenActionCoordinator: ObservableObject {
         // The user moving the mouse or typing while the model was thinking
         // means they've taken over, just like during a step.
         if userTookOverSinceLastComputerUseStep() {
-            speak?("okay, you've got it.")
+            speakUnlessScreenWorkIsQuiet("okay, you've got it.")
             return performance(.stoppedByUser)
         }
 

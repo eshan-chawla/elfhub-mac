@@ -88,7 +88,7 @@ struct ElfAgentLoopTests {
             maximumRounds: stepCount + 5,
             computerUseExecutor: session,
             onReplyTextDelta: { _ in },
-            onModelRoundEnded: {}
+            onModelRoundEnded: { _ in }
         )
 
         #expect(loopResult.replyText.contains("all done."))
@@ -143,7 +143,7 @@ struct ElfAgentLoopTests {
             textOnlyRoundNudge: "call end_run.",
             computerUseExecutor: session,
             onReplyTextDelta: { _ in },
-            onModelRoundEnded: {}
+            onModelRoundEnded: { _ in }
         )
 
         let requests = languageModelProvider.receivedRequests
@@ -182,7 +182,7 @@ struct ElfAgentLoopTests {
             guidanceToolNames: GuidanceToolDefinitions.toolNames,
             maximumRounds: 2,
             onReplyTextDelta: { _ in },
-            onModelRoundEnded: {}
+            onModelRoundEnded: { _ in }
         )
         #expect(provider.receivedRequests.count == 2)
         let handoverOutcome = try #require(loopResult.toolOutcomes.last)
@@ -196,7 +196,7 @@ struct ElfAgentLoopTests {
         provider: ScriptedLanguageModelProvider,
         toolContext: ElfToolContext,
         maximumRounds: Int = 3,
-        onModelRoundEnded: @escaping @MainActor () -> Void = {}
+        onModelRoundEnded: @escaping @MainActor (_ calledToolNames: [String]) -> Void = { _ in }
     ) async throws -> ElfAgentLoopResult {
         let initialRequest = LanguageModelRequest(
             systemPrompt: "you're an elf",
@@ -304,7 +304,7 @@ struct ElfAgentLoopTests {
             maximumRounds: 2,
             lastRoundInstruction: lastRoundInstruction,
             onReplyTextDelta: { _ in },
-            onModelRoundEnded: {}
+            onModelRoundEnded: { _ in }
         )
         let lastRoundMessageTexts = provider.receivedRequests.last?.messages.last?.content.compactMap { block -> String? in
             if case let .text(text) = block { return text }
@@ -408,13 +408,17 @@ struct ElfAgentLoopTests {
     @Test func eachModelRoundIsMarkedSoHeldBackSpeechIsFlushed() async throws {
         let (toolContext, home) = try makeToolContext()
         defer { try? FileManager.default.removeItem(at: home.directory) }
-        var endedRoundCount = 0
+        var calledToolNamesOfEachEndedRound: [[String]] = []
         let provider = ScriptedLanguageModelProvider(scriptedResponses: [
             ScriptedLanguageModelProvider.toolCalls([ScriptedLanguageModelProvider.toolCall("list_files", [:])], text: "let me look"),
             ScriptedLanguageModelProvider.reply("nothing there yet."),
         ])
-        _ = try await runLoop(provider: provider, toolContext: toolContext, onModelRoundEnded: { endedRoundCount += 1 })
-        #expect(endedRoundCount == 2)
+        _ = try await runLoop(provider: provider, toolContext: toolContext, onModelRoundEnded: { calledToolNames in
+            calledToolNamesOfEachEndedRound.append(calledToolNames)
+        })
+        // Each round is marked with the tools it called, so speech can tell
+        // a round that handed screen work over.
+        #expect(calledToolNamesOfEachEndedRound == [["list_files"], []])
 
         var sentenceSegmenter = SpokenSentenceSegmenter()
         #expect(sentenceSegmenter.append("let me look").isEmpty)
@@ -452,7 +456,7 @@ struct ElfAgentLoopTests {
                 maximumRounds: 25,
                 budget: ElfAgentLoopBudget(maximumOutputTokens: 1_500, deadline: Date(timeIntervalSinceNow: 60)),
                 onReplyTextDelta: { _ in },
-                onModelRoundEnded: {}
+                onModelRoundEnded: { _ in }
             )
         }
         #expect(provider.receivedRequests.count == 2)
@@ -472,7 +476,7 @@ struct ElfAgentLoopTests {
                 maximumRounds: 25,
                 budget: ElfAgentLoopBudget(maximumOutputTokens: 1_000, deadline: Date(timeIntervalSinceNow: -1)),
                 onReplyTextDelta: { _ in },
-                onModelRoundEnded: {}
+                onModelRoundEnded: { _ in }
             )
         }
         #expect(provider.receivedRequests.isEmpty)
@@ -494,7 +498,7 @@ struct ElfAgentLoopTests {
             guidanceToolNames: [],
             maximumRounds: 25,
             onReplyTextDelta: { _ in },
-            onModelRoundEnded: {}
+            onModelRoundEnded: { _ in }
         )
         #expect(loopResult.roundsUsed == 1)
         #expect(provider.receivedRequests.count == 1)
@@ -519,7 +523,7 @@ struct ElfAgentLoopTests {
             guidanceToolNames: GuidanceToolDefinitions.toolNames,
             maximumRounds: 5,
             onReplyTextDelta: { _ in },
-            onModelRoundEnded: {}
+            onModelRoundEnded: { _ in }
         )
     }
 
@@ -642,7 +646,7 @@ struct ElfAgentLoopTests {
             maximumRounds: maximumRounds,
             reasonGuidanceIsNotShown: { screenLook.hasShownTheElfTheScreen ? nil : ElfAgentLoop.guidanceNotShownBeforeLookingText },
             onReplyTextDelta: { _ in },
-            onModelRoundEnded: {}
+            onModelRoundEnded: { _ in }
         )
     }
 

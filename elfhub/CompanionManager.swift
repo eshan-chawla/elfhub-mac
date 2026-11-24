@@ -1329,8 +1329,13 @@ final class CompanionManager: ObservableObject {
         // on only while a run is on the screen (and only if switched on).
         spokenStopListener.onStopHeard = { [weak self] in
             guard let self else { return }
+            // Asked before stopping: the run is still on, so "stopped." is a
+            // spoken update like the run's others, left unsaid when they're off.
+            let silencesSpokenUpdates = self.screenActionCoordinator.silencesSpokenUpdatesNow
             self.stopEverythingOnEscape()
-            self.speakResponse("stopped.")
+            if !silencesSpokenUpdates {
+                self.speakResponse("stopped.")
+            }
         }
         spokenStopListener.isElfhubSpeaking = { [weak self] in
             self?.streamingSpeechPlayer.isSpeaking ?? false
@@ -1636,6 +1641,9 @@ final class CompanionManager: ObservableObject {
         screenActionCoordinator.showsMarksWhileActing = {
             ComputerUseFeedbackSettings.showsMarksWhileActing()
         }
+        screenActionCoordinator.speaksUpdatesWhileActing = {
+            ComputerUseFeedbackSettings.speaksUpdatesWhileActing()
+        }
         screenActionCoordinator.speak = { [weak self] textToSpeak in
             self?.speakResponse(textToSpeak)
         }
@@ -1853,6 +1861,8 @@ final class CompanionManager: ObservableObject {
                 streamingSpeechPlayer: streamingSpeechPlayer,
                 speechProvider: speechProviderForTurn(answeredBy: speakingElf)
             )
+            // Kept for the presenter a fallback model's answer gets.
+            var holdsSpeechForScreenWork = false
             var rawReplyText = ""
             var languageModelSwitchNotice: LanguageModelSwitchNotice?
             do {
@@ -1880,11 +1890,15 @@ final class CompanionManager: ObservableObject {
                         rawReplyText += replyTextDelta
                         textChatViewModel.showStreamingReply(rawReplyText: rawReplyText, for: recordedVoiceExchange)
                     },
-                    onModelRoundEnded: {
+                    onModelRoundEnded: { calledToolNames in
                         // The model used a tool and may say more: speak what
                         // it said so far, and keep the rounds apart in chat.
-                        streamingReplyPresenter.markEndOfModelRound()
+                        streamingReplyPresenter.markEndOfModelRound(calledToolNames: calledToolNames)
                         rawReplyText += "\n"
+                    },
+                    onSpeechHeldForScreenWorkDecided: { holdsSpeechForScreenWorkThisTurn in
+                        holdsSpeechForScreenWork = holdsSpeechForScreenWorkThisTurn
+                        streamingReplyPresenter.holdsSpeechForScreenWork = holdsSpeechForScreenWorkThisTurn
                     },
                     onElfFileChanged: { [textChatViewModel] fileChange, elfIdentifier in
                         textChatViewModel.recordFileChange(fileChange, elfIdentifier: elfIdentifier, for: recordedVoiceExchange)
@@ -1917,6 +1931,7 @@ final class CompanionManager: ObservableObject {
                             streamingSpeechPlayer: self.streamingSpeechPlayer,
                             speechProvider: self.speechProviderForTurn(answeredBy: speakingElf)
                         )
+                        streamingReplyPresenter.holdsSpeechForScreenWork = holdsSpeechForScreenWork
                     }
                 )
                 }
@@ -1931,7 +1946,9 @@ final class CompanionManager: ObservableObject {
                 }
                 textChatViewModel.completeExchange(recordedVoiceExchange, with: turnResult, wasStoppedByUser: wasStoppedByUser)
                 if turnResult.consentCardIsPending && !wasStoppedByUser {
-                    CompanionEarcon.needsConfirmation.play()
+                    // Not twice for one card: with spoken updates off it
+                    // chimed already, in place of its spoken prompt.
+                    screenActionCoordinator.playNeedsConfirmationChimeOncePerCard()
                 }
             } catch where ReplyStopDetection.isStoppedByUser(error, taskIsCancelled: Task.isCancelled) {
                 // Esc, or the user spoke again: keep what arrived and mark
@@ -2009,6 +2026,8 @@ final class CompanionManager: ObservableObject {
             streamingSpeechPlayer: streamingSpeechPlayer,
             speechProvider: speechProviderForTurn(answeredBy: speakingElf)
         )
+        // Kept for the presenter a fallback model's answer gets.
+        var holdsSpeechForScreenWork = false
         do {
             let turnResult: CompanionTurnPipeline.TurnResult
             if let backgroundTaskTurnResult = await turnResultIfHandedToBackgroundTask(
@@ -2030,9 +2049,13 @@ final class CompanionManager: ObservableObject {
                     streamingReplyPresenter.receive(replyTextDelta: replyTextDelta)
                     onTextChunk(replyTextDelta)
                 },
-                onModelRoundEnded: {
-                    streamingReplyPresenter.markEndOfModelRound()
+                onModelRoundEnded: { calledToolNames in
+                    streamingReplyPresenter.markEndOfModelRound(calledToolNames: calledToolNames)
                     onTextChunk("\n")
+                },
+                onSpeechHeldForScreenWorkDecided: { holdsSpeechForScreenWorkThisTurn in
+                    holdsSpeechForScreenWork = holdsSpeechForScreenWorkThisTurn
+                    streamingReplyPresenter.holdsSpeechForScreenWork = holdsSpeechForScreenWorkThisTurn
                 },
                 onElfFileChanged: onElfFileChanged,
                 onScreenAgentProgress: onScreenAgentProgress,
@@ -2046,6 +2069,7 @@ final class CompanionManager: ObservableObject {
                             streamingSpeechPlayer: self.streamingSpeechPlayer,
                             speechProvider: self.speechProviderForTurn(answeredBy: speakingElf)
                         )
+                        streamingReplyPresenter.holdsSpeechForScreenWork = holdsSpeechForScreenWork
                     }
                     onLanguageModelSwitched(switchNotice)
                 }
@@ -2053,7 +2077,7 @@ final class CompanionManager: ObservableObject {
             }
             streamingReplyPresenter.finish(finalSpokenText: turnResult.spokenText)
             if turnResult.consentCardIsPending {
-                CompanionEarcon.needsConfirmation.play()
+                screenActionCoordinator.playNeedsConfirmationChimeOncePerCard()
             }
             return turnResult
         } catch {

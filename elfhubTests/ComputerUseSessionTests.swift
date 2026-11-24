@@ -484,7 +484,7 @@ struct ComputerUseSessionTests {
             maximumRounds: 2,
             computerUseExecutor: session,
             onReplyTextDelta: { _ in },
-            onModelRoundEnded: {}
+            onModelRoundEnded: { _ in }
         )
         // The model would never see what the second click did.
         #expect(screen.performedActions.count == 1)
@@ -566,7 +566,7 @@ struct ComputerUseSessionTests {
             maximumRounds: 3 + ComputerUseRunLimits.standard.maximumSteps,
             computerUseExecutor: session,
             onReplyTextDelta: { _ in },
-            onModelRoundEnded: {}
+            onModelRoundEnded: { _ in }
         )
         #expect(loopResult.replyText == "opening it. done, it's open.")
         #expect(screen.performedActions.count == 2)
@@ -607,7 +607,7 @@ struct ComputerUseSessionTests {
             maximumRounds: 3 + ComputerUseRunLimits.standard.maximumSteps,
             computerUseExecutor: session,
             onReplyTextDelta: { _ in },
-            onModelRoundEnded: {}
+            onModelRoundEnded: { _ in }
         )
         // Both steps were done before the first reply had even finished...
         #expect(stepsDoneWhenEachReplyEnded.first == 2)
@@ -642,7 +642,7 @@ struct ComputerUseSessionTests {
                 maximumRounds: 3 + ComputerUseRunLimits.standard.maximumSteps,
                 computerUseExecutor: session,
                 onReplyTextDelta: { _ in },
-                onModelRoundEnded: {}
+                onModelRoundEnded: { _ in }
             )
         }
         // Stop while the first step (the wait) is still going, after the reply ended.
@@ -671,7 +671,7 @@ struct ComputerUseSessionTests {
             maximumRounds: 3 + ComputerUseRunLimits.standard.maximumSteps,
             computerUseExecutor: session,
             onReplyTextDelta: { textDelta in spokenText += textDelta },
-            onModelRoundEnded: {}
+            onModelRoundEnded: { _ in }
         )
         #expect(languageModelProvider.receivedRequests.count == 1)
         #expect(loopResult.replyText.hasSuffix("that's a password field, so please fill it in yourself."))
@@ -696,7 +696,7 @@ struct ComputerUseSessionTests {
             maximumRounds: 3 + ComputerUseRunLimits.standard.maximumSteps,
             computerUseExecutor: session,
             onReplyTextDelta: { _ in },
-            onModelRoundEnded: {}
+            onModelRoundEnded: { _ in }
         )
         #expect(languageModelProvider.receivedRequests.count == ComputerUseRunLimits.standard.maximumSteps + 1)
         // The last step's own result tells it to stop (nothing is added to

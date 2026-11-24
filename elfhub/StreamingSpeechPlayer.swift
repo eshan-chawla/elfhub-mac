@@ -349,6 +349,18 @@ final class StreamingReplyPresenter {
     private var sentenceSegmenter = SpokenSentenceSegmenter()
     private var rawReplyText = ""
 
+    /// On when spoken updates are off and the Elf may hand screen work over
+    /// this turn (CompanionTurnPipeline.holdsSpeechForScreenWork): each
+    /// round's sentences wait for the round to end, so the words around a
+    /// hand-over ("i'll open settings now") can be left unsaid and only the
+    /// closing summary is heard. The chat still gets every word. Only
+    /// matters while the voice is on; set before the first sentence arrives.
+    var holdsSpeechForScreenWork = false
+    /// Sentences held and not yet said or left unsaid, in order.
+    private var heldSpokenSentenceSegments: [SpokenSentenceSegment] = []
+    /// Whether a round of this reply already handed screen work over.
+    private var hasHandedOverScreenWork = false
+
     /// Pass nil as the speech provider for caption-only (voice off).
     init(
         companionEventBus: CompanionEventBus,
@@ -382,10 +394,14 @@ final class StreamingReplyPresenter {
     }
 
     /// A model round ended and another may follow: speak what was held
-    /// back waiting for its sentence to end.
-    func markEndOfModelRound() {
+    /// back waiting for its sentence to end. `calledToolNames` are the tools
+    /// the round called, which decide what held speech does (see below).
+    func markEndOfModelRound(calledToolNames: [String] = []) {
         rawReplyText += "\n"
         present(sentenceSegmenter.endOfModelRound())
+        if speaksReply && holdsSpeechForScreenWork {
+            settleHeldSpeechAtEndOfModelRound(calledToolNames: calledToolNames)
+        }
         if speaksReply {
             // A consent prompt that arrived mid-round is said now, not after the turn.
             streamingSpeechPlayer.replyRoundEnded()
@@ -396,6 +412,9 @@ final class StreamingReplyPresenter {
     /// used for the final caption.
     func finish(finalSpokenText: String) {
         present(sentenceSegmenter.finish())
+        // The last round is the Elf's answer (its closing summary after
+        // screen work): what's still held is said.
+        speakHeldSentences()
         if speaksReply {
             streamingSpeechPlayer.finishUtterance()
         }
@@ -408,16 +427,59 @@ final class StreamingReplyPresenter {
     /// The turn failed or was interrupted: stop any partial speech, but keep
     /// every notepad line already written — the chat saves them too.
     func abandon() {
+        // Held sentences are never said after Esc; their notepad lines are
+        // shown with the rest below.
+        heldSpokenSentenceSegments.removeAll()
         if speaksReply {
             streamingSpeechPlayer.stop()
         }
         notepadItemRevealer.revealAllRemaining(of: NotepadTagParser.notepadItems(inResponseText: rawReplyText))
     }
 
+    /// With speech held, a round that handed screen work over — and every
+    /// round after a hand-over that went on to use a tool — is left unsaid
+    /// (its notepad lines still show at once). A round that called no tool
+    /// after a hand-over may be the closing summary, so it stays held for
+    /// `finish` to say. Before any hand-over, the round is said now.
+    private func settleHeldSpeechAtEndOfModelRound(calledToolNames: [String]) {
+        let roundHandedOverScreenWork = calledToolNames.contains(HandToScreenAgentTool.toolName)
+        if roundHandedOverScreenWork || (hasHandedOverScreenWork && !calledToolNames.isEmpty) {
+            dropHeldSentences()
+        } else if !hasHandedOverScreenWork {
+            speakHeldSentences()
+        }
+        if roundHandedOverScreenWork {
+            hasHandedOverScreenWork = true
+        }
+    }
+
+    private func speakHeldSentences() {
+        let sentencesToSpeak = heldSpokenSentenceSegments
+        heldSpokenSentenceSegments.removeAll()
+        let notepadItemRevealer = self.notepadItemRevealer
+        for spokenSentenceSegment in sentencesToSpeak {
+            let notepadItems = spokenSentenceSegment.notepadItemsToShowFirst
+            streamingSpeechPlayer.enqueue(
+                sentence: spokenSentenceSegment.text,
+                onSentenceStarted: notepadItems.isEmpty ? nil : { notepadItemRevealer.reveal(notepadItems) }
+            )
+        }
+    }
+
+    private func dropHeldSentences() {
+        let droppedSentences = heldSpokenSentenceSegments
+        heldSpokenSentenceSegments.removeAll()
+        for droppedSentence in droppedSentences {
+            notepadItemRevealer.reveal(droppedSentence.notepadItemsToShowFirst)
+        }
+    }
+
     private func present(_ spokenSentenceSegments: [SpokenSentenceSegment]) {
         for spokenSentenceSegment in spokenSentenceSegments {
             let notepadItems = spokenSentenceSegment.notepadItemsToShowFirst
-            if speaksReply {
+            if speaksReply && holdsSpeechForScreenWork {
+                heldSpokenSentenceSegments.append(spokenSentenceSegment)
+            } else if speaksReply {
                 // Captures the revealer, not this presenter: the player may
                 // run it after the turn (and this presenter) is done.
                 let notepadItemRevealer = self.notepadItemRevealer

@@ -269,7 +269,7 @@ struct LanguageModelUsageTests {
             maximumRounds: 3,
             computerUseExecutor: nil,
             onReplyTextDelta: { _ in },
-            onModelRoundEnded: {}
+            onModelRoundEnded: { _ in }
         )
         #expect(languageModelProvider.receivedRequests.first?.usageCategory == .chat)
     }

@@ -154,7 +154,7 @@ struct ProviderWebSearchTests {
             guidanceToolNames: [],
             maximumRounds: maximumRounds,
             onReplyTextDelta: { _ in },
-            onModelRoundEnded: {}
+            onModelRoundEnded: { _ in }
         )
     }
 

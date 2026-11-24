@@ -189,7 +189,7 @@ struct QuietScreenWorkMarksTests {
             maximumRounds: 3,
             reasonGuidanceIsNotShown: { reason },
             onReplyTextDelta: { _ in },
-            onModelRoundEnded: {}
+            onModelRoundEnded: { _ in }
         )
         #expect(result.guidanceToolCalls.isEmpty)
         let lastMessageBlocks = try #require(provider.receivedRequests.last?.messages.last?.content)

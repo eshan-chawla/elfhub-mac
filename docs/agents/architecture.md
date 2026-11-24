@@ -124,7 +124,8 @@
   `hand_to_screen_agent` (see Point · Annotate · Act); others use text tags (`TagGuidanceDecoder`) and only point and annotate. Models with
   tool calling also get the elf's own tools (`ElfFileTools`); `ElfAgentLoop` runs them and feeds results back over up to three rounds;
   guidance calls are answered "shown" and a tools-only reply is asked once more, replaying the assistant turn verbatim (Claude thinking
-  blocks preserved via `anthropicRawBlock`). Each round's held-back speech is flushed (`StreamingReplyPresenter.markEndOfModelRound`);
+  blocks preserved via `anthropicRawBlock`). Each round's held-back speech is flushed (`StreamingReplyPresenter.markEndOfModelRound`,
+  told the round's called tool names by `onModelRoundEnded(calledToolNames)`);
   history stays one exchange per turn with a footnote of the files changed.
 - **Turn Pipeline**: `CompanionTurnPipeline` runs capture → model (with the hand-over to the screen agent in action mode) → decode →
   normalize → placement → history for both voice and chat; `CompanionPromptBuilder` builds the prompt per coordinate convention, guidance
@@ -167,7 +168,15 @@
   unit-test host's `ServiceAccountStore.shared` keeps keys in memory.
 - **Text-to-Speech**: streaming and sentence-by-sentence — `StreamingReplyPresenter` feeds `SpokenSentenceSegmenter` (strips guidance tags,
   holds back half-written ones) into `StreamingSpeechPlayer`, which prepares the next sentence while the current one plays and falls back to
-  the on-device voice on failure. Voices: Apple on-device (`AVSpeechSynthesizer`, voice picked in the `SystemVoiceChooserSheet` and stored
+  the on-device voice on failure. With "Speak updates while acting" off and `hand_to_screen_agent` offered this turn
+  (`CompanionTurnPipeline.holdsSpeechForScreenWork`, reported through `runTurn`'s `onSpeechHeldForScreenWorkDecided` before the first
+  round and kept for the ChatGPT-plan fallback's presenter), the presenter's `holdsSpeechForScreenWork` holds each round's sentences:
+  at round end a round that called the hand-over, or used a tool after one, is left unsaid (its notepad lines show at once); a round with
+  no tool call after a hand-over stays held; before any hand-over the round is said then. `finish` says what's held (the closing
+  summary), `abandon` drops it. The system prompt's "before handing over, say in one short sentence…" line becomes "hand over without
+  announcing it; the user has spoken updates switched off." (only the system prompt differs). The chat still gets every word; the cost
+  is that the first words wait for the end of the model round. Voice off: unchanged.
+  Voices: Apple on-device (`AVSpeechSynthesizer`, voice picked in the `SystemVoiceChooserSheet` and stored
   in `SystemVoiceSettings`; the default — with no voice picked it speaks with the most natural installed voice for the user's language,
   `SystemVoiceCatalog.mostNaturalVoice`: Premium before Enhanced, their region first, never novelty, else the system default; shown as
   "Automatic (name)"), ElevenLabs with your key (voices chosen from `ElevenLabsVoicePicker`, never a bare ID field: Automatic, the
@@ -489,6 +498,14 @@
   work; describe it instead" (`ElfAgentLoop`'s `reasonGuidanceIsNotShown`, the widened look-first pre-check), and the system prompt's
   hand-over line says not to point or annotate (only the prompt differs; earlier messages are never edited). Background tasks use the
   same coordinator and follow the same rule. The spoken-updates switch is read by the speech side (see its own section).
+  "Speak updates while acting" off: `ScreenActionCoordinator.speaksUpdatesWhileActing` (read live) makes `speakUnlessScreenWorkIsQuiet`
+  drop its line while a run or an approval card is in progress (`silencesSpokenUpdatesNow`: `isComputerUseRunActive || pendingConsent !=
+  nil`) — the approval prompt, the restate-the-verb prompt, the timeout, the takeover, "stopped." and a cancelled card's denial; a line
+  that hands a step to the user (password, Secure Event Input, Accessibility) still goes straight to `speak`. In place of the card's
+  prompt `CompanionEarcon.needsConfirmation` plays once for that card (`playNeedsConfirmationChimeOncePerCard`, injectable as
+  `playNeedsConfirmationChime`); the chime at the end of a turn whose card is still pending goes through the same method, so a card
+  never chimes twice. The spoken stop's "stopped." (`spokenStopListener.onStopHeard`) follows `silencesSpokenUpdatesNow`. A background
+  task's first-step card goes silent the same way; the finished-task report keeps its own setting. The Elf's side: see Text-to-Speech.
 - **Run traces** (`ComputerUseRunTrace.swift`): with "Record screen agent runs" on (Settings › Tools & capabilities › Acting on your
   screen; `ComputerUseRunTraceSettings`, key `recordsComputerUseRunTraces`, off by default), `ScreenAgentRunner.runSubtask` makes one
   `ComputerUseRunTraceRecorder` per sub-task and passes it to `ComputerUseSession(traceRecorder:)`; off, there is no recorder, no extra

@@ -394,7 +394,7 @@ enum ScreenAgentRunner {
                 // Nobody hears the screen agent: only its report goes back.
                 // A run being recorded keeps each round's words with its steps.
                 onReplyTextDelta: { textDelta in runTraceRecorder?.modelReplyTextArrived(textDelta) },
-                onModelRoundEnded: { runTraceRecorder?.modelRoundEnded() }
+                onModelRoundEnded: { _ in runTraceRecorder?.modelRoundEnded() }
             )
         } catch {
             // A stopped turn (Esc, a newer turn) isn't the model failing: a

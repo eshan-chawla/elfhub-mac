@@ -772,7 +772,7 @@ struct ScreenAgentHandoverTests {
             guidanceToolNames: GuidanceToolDefinitions.toolNames,
             maximumRounds: 5,
             onReplyTextDelta: { _ in },
-            onModelRoundEnded: {}
+            onModelRoundEnded: { _ in }
         )
         // The request after the report would be cut off by the sleep, so none is sent.
         #expect(elfProvider.receivedRequests.count == 1)

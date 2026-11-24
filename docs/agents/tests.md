@@ -92,6 +92,10 @@ One entry per test file, with what it covers.
 - `QuietScreenWorkMarksTests` (marks off: no pointer preview or 350 ms pause before a step, the approval card still shows its target,
   nothing placed after a hand-over, point_at / annotate answered "not shown: on-screen marks are off…", the prompt's no-pointing line;
   marks on: today's preview and prompt)
+- `QuietScreenWorkSpeechTests` (updates off: approval prompts and the restate prompt unsaid, one chime per card, also at turn end; the
+  timeout and takeover lines unsaid during a run, lines outside screen work said; the presenter leaving the line before each hand-over
+  unsaid, keeping its notepad line, and saying only the closing summary; a turn without a hand-over said at round end; Esc dropping held
+  sentences; the prompt's announcement line swapped and nothing else; the same chat text either way. Updates on: sentence by sentence)
 - `ComputerUseRunTraceTests` (nothing recorded or captured with recording off; a before and after per action, a shared frame stored once,
   the marker where the click landed; a round's later actions getting their own after while `latestCapture` stays the model's; the report
   round's plain capture; no trace frame of a locked screen; typed text only as a length, also in a failed step's reason and the round's
