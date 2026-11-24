@@ -386,8 +386,9 @@ final class ElfTaskScheduler: ObservableObject {
         }
         let taskInstruction = runningTask.instruction
         let workingElfHome = workingElf.home
+        let workingElfIsMainElf = workingElf.isMainElf
         let elfPromptContext = await Task.detached(priority: .utility) {
-            ElfPromptContext.reading(home: workingElfHome, role: .backgroundWorker(taskInstruction: taskInstruction))
+            ElfPromptContext.reading(home: workingElfHome, role: .backgroundWorker(taskInstruction: taskInstruction), isMainElf: workingElfIsMainElf)
         }.value
         // The user said yes to this task using their screen: this run gets it.
         var screenAccess: ElfWorkerScreenAccess?

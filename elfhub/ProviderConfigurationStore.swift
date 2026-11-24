@@ -35,6 +35,8 @@ final class ProviderConfigurationStore: ObservableObject {
     /// watch this store also refresh when the sign-in changes.
     private var chatGPTPlanAccountChangeSubscription: AnyCancellable?
     private var chatGPTPlanSignInCompletedSubscription: AnyCancellable?
+    /// Readiness depends on the saved keys too (Settings › Accounts).
+    private var serviceAccountChangeSubscription: AnyCancellable?
 
     /// Saved entries this build couldn't read (say, a kind added by a newer
     /// version the user downgraded from). They're kept exactly as stored and
@@ -44,7 +46,20 @@ final class ProviderConfigurationStore: ObservableObject {
 
     init() {
         let storedConfigurations = Self.loadConfigurations()
-        let loadedConfigurations = storedConfigurations.readableConfigurations
+        var loadedConfigurations = storedConfigurations.readableConfigurations
+        // Keys older builds saved per model become accounts (once each;
+        // never in the unit-test host, so tests don't read real keys).
+        if !CompanionManager.isRunningUnitTests {
+            let accountIdentifierByConfigurationIdentifier = ServiceAccountMigration.importLegacyKeys(
+                languageModelConfigurations: loadedConfigurations,
+                into: ServiceAccountStore.shared
+            )
+            for configurationIndex in loadedConfigurations.indices where loadedConfigurations[configurationIndex].accountIdentifier == nil {
+                if let importedAccountIdentifier = accountIdentifierByConfigurationIdentifier[loadedConfigurations[configurationIndex].id] {
+                    loadedConfigurations[configurationIndex].accountIdentifier = importedAccountIdentifier
+                }
+            }
+        }
         self.configurations = loadedConfigurations
         self.unreadableStoredConfigurationEntries = storedConfigurations.unreadableEntries
         self.activeConfigurationID = UserDefaults.standard.string(forKey: Self.activeIDKey)
@@ -74,6 +89,9 @@ final class ProviderConfigurationStore: ObservableObject {
         chatGPTPlanSignInCompletedSubscription = ChatGPTPlanAccount.shared.signInCompletedPublisher.sink { [weak self] _ in
             self?.clearChatGPTPlanUnavailable()
         }
+        serviceAccountChangeSubscription = ServiceAccountStore.shared.objectWillChange.sink { [weak self] _ in
+            self?.objectWillChange.send()
+        }
     }
 
     // MARK: - Active config
@@ -96,7 +114,7 @@ final class ProviderConfigurationStore: ObservableObject {
         guard !configuration.model.trimmingCharacters(in: .whitespaces).isEmpty else { return false }
         if configuration.kind == .chatGPTPlan { return ChatGPTPlanAccount.shared.canUsePlan }
         guard configuration.requiresAPIKey else { return true }
-        return apiKey(forProviderID: configuration.id)?.isEmpty == false
+        return ServiceAccountStore.shared.key(forLanguageModel: configuration)?.isEmpty == false
     }
 
     func setActiveConfiguration(id: UUID) {
@@ -107,19 +125,20 @@ final class ProviderConfigurationStore: ObservableObject {
 
 // MARK: - CRUD
 
-    /// Adds or updates a configuration, and stores its key in the Keychain
-    /// (pass nil to leave an existing key untouched, "" to clear it).
+    /// Adds or updates a configuration. A key passed in is saved as an
+    /// account of the model's service (or reused, when that key is already
+    /// saved) and the model picks it; nil or "" leaves the model's account
+    /// as it is.
     func upsert(_ configuration: ProviderConfiguration, apiKey: String?) {
-        if let existingIndex = configurations.firstIndex(where: { $0.id == configuration.id }) {
-            configurations[existingIndex] = configuration
-        } else {
-            configurations.append(configuration)
+        var configurationToSave = configuration
+        if let apiKey, !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           let kind = ServiceAccountKind.forLanguageModel(configuration) ?? ServiceAccountKind.forBaseURL(configuration.baseURL) {
+            configurationToSave.accountIdentifier = ServiceAccountStore.shared.addAccount(kind: kind, key: apiKey).id
         }
-        if let apiKey {
-            KeychainSecretStore.setSecret(
-                apiKey,
-                forAccount: KeychainSecretStore.account(forProviderID: configuration.id)
-            )
+        if let existingIndex = configurations.firstIndex(where: { $0.id == configurationToSave.id }) {
+            configurations[existingIndex] = configurationToSave
+        } else {
+            configurations.append(configurationToSave)
         }
         if activeConfigurationID == nil {
             setActiveConfiguration(id: configuration.id)
@@ -127,12 +146,13 @@ final class ProviderConfigurationStore: ObservableObject {
         persist()
     }
 
+    /// Removes a model. Its key stays in Settings › Accounts for other
+    /// models and layers; only removing the account deletes it.
     func delete(id: UUID) {
         configurations.removeAll { $0.id == id }
         if fallbackConfigurationID == id {
             setFallbackConfiguration(id: nil)
         }
-        KeychainSecretStore.deleteSecret(forAccount: KeychainSecretStore.account(forProviderID: id))
         if activeConfigurationID == id {
             activeConfigurationID = configurations.first?.id
             if let newActiveID = activeConfigurationID {
@@ -144,8 +164,10 @@ final class ProviderConfigurationStore: ObservableObject {
         persist()
     }
 
+    /// The key a saved model uses, from its account.
     func apiKey(forProviderID providerID: UUID) -> String? {
-        KeychainSecretStore.secret(forAccount: KeychainSecretStore.account(forProviderID: providerID))
+        guard let configuration = configurations.first(where: { $0.id == providerID }) else { return nil }
+        return ServiceAccountStore.shared.key(forLanguageModel: configuration)
     }
 
     // MARK: - Fallback for the ChatGPT plan
@@ -223,7 +245,7 @@ final class ProviderConfigurationStore: ObservableObject {
     /// cost (`UsageRecordingLanguageModelProvider`).
     func makeProvider(for configuration: ProviderConfiguration) throws -> LanguageModelProvider {
         UsageRecordingLanguageModelProvider(
-            wrapping: try Self.makeProvider(for: configuration, apiKey: apiKey(forProviderID: configuration.id)),
+            wrapping: try Self.makeProvider(for: configuration, apiKey: ServiceAccountStore.shared.key(forLanguageModel: configuration)),
             configuration: configuration,
             usageLedger: LanguageModelUsageLedger.shared
         )

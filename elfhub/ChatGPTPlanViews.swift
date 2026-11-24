@@ -2,11 +2,13 @@
 //  ChatGPTPlanViews.swift
 //  elfhub
 //
-//  "Use your ChatGPT plan": the card at the top of the language-model layer
-//  (onboarding's Models step and Settings › Models) that signs in with ChatGPT,
-//  picks the model, shows that requests use the plan with a Manage usage
-//  link, and sets the fallback model for when the plan can't answer. Also
-//  the one-time "You're using your ChatGPT plan" confirmation.
+//  "ChatGPT plan": one of the options in the language model's "Add a model"
+//  grid (onboarding's Models step and Settings › Models). Its editor signs in
+//  with ChatGPT, picks the model, shows that requests use the plan with a
+//  Manage usage link, and sets the fallback model for when the plan can't
+//  answer. `finishesChatGPTPlanSignIn` finishes a sign-in even when the
+//  editor was closed meanwhile, and shows the one-time "You're using your
+//  ChatGPT plan" confirmation.
 //
 //  Wording follows OpenAI's Sign in with ChatGPT UI guidelines: the button
 //  says "Continue with ChatGPT", and "Manage usage" opens ChatGPT's usage
@@ -16,7 +18,7 @@
 import AppKit
 import SwiftUI
 
-struct ChatGPTPlanCard: View {
+struct ChatGPTPlanEditor: View {
     @ObservedObject var chatGPTPlanAccount: ChatGPTPlanAccount
     @ObservedObject var providerConfigurationStore: ProviderConfigurationStore
 
@@ -36,31 +38,8 @@ struct ChatGPTPlanCard: View {
         return providerConfigurationStore.activeConfigurationID == chatGPTPlanConfiguration.id
     }
 
-    /// Another model that's ready and in use — then this card is an option,
-    /// not the main path, and says so.
-    private var otherModelInUse: ProviderConfiguration? {
-        guard let activeConfiguration = providerConfigurationStore.activeConfiguration,
-              activeConfiguration.kind != .chatGPTPlan,
-              providerConfigurationStore.isReady(activeConfiguration) else { return nil }
-        return activeConfiguration
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 6) {
-                Image(systemName: "person.crop.circle.badge.checkmark")
-                    .foregroundColor(DS.Colors.textSecondary)
-                Text("Use your ChatGPT plan")
-                    .font(DS.Typography.interface(size: 13, weight: .semibold))
-                    .foregroundColor(DS.Colors.textPrimary)
-                Spacer(minLength: 4)
-                if isPlanTheActiveModel {
-                    InUseBadge()
-                } else if let otherModelInUse {
-                    DSStatusBadge(text: "Optional · using \(otherModelInUse.displayName)", tone: .neutral)
-                }
-            }
-
             switch chatGPTPlanAccount.signInStatus {
             case .signedOut:
                 signedOutContent(signInExpired: false)
@@ -79,23 +58,6 @@ struct ChatGPTPlanCard: View {
             if let lastProblemMessage = chatGPTPlanAccount.lastProblemMessage {
                 problemText(lastProblemMessage)
             }
-        }
-        .padding(12)
-        .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(DS.Colors.contrastTint.opacity(0.03))
-        )
-        // The same blue edge as the model in use in the list below, only
-        // while the plan is that model.
-        .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(isPlanTheActiveModel ? DS.Colors.accent : DS.Colors.borderSubtle, lineWidth: isPlanTheActiveModel ? 1 : 0.5)
-        )
-        .sheet(isPresented: Binding(
-            get: { chatGPTPlanAccount.shouldShowPlanWelcome },
-            set: { isPresented in if !isPresented { chatGPTPlanAccount.dismissPlanWelcome() } }
-        )) {
-            ChatGPTPlanWelcomeSheet(onDismiss: chatGPTPlanAccount.dismissPlanWelcome)
         }
         .task(id: chatGPTPlanAccount.canUsePlan) {
             if chatGPTPlanAccount.canUsePlan {
@@ -141,7 +103,7 @@ struct ChatGPTPlanCard: View {
 
     private func planUseNotAllowedContent(email: String?) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Signed in\(email.map { " as \($0)" } ?? ""), but elfhub wasn't allowed to use your ChatGPT plan. Continue with ChatGPT again and allow it, or use another model below.")
+            Text("Signed in\(email.map { " as \($0)" } ?? ""), but elfhub wasn't allowed to use your ChatGPT plan. Continue with ChatGPT again and allow it, or add another model.")
                 .font(DS.Typography.interface(size: 11))
                 .foregroundColor(DS.Colors.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -303,7 +265,7 @@ struct ChatGPTPlanCard: View {
             .pickerStyle(.menu)
             .pointerCursor()
             Text(providerConfigurationStore.fallbackCandidates.isEmpty
-                 ? "Add another model below (with its key, or one on this Mac) to have a fallback for when your plan's limit is reached."
+                 ? "Add another model (with its key, or one on this Mac) to have a fallback for when your plan's limit is reached."
                  : "Used when your plan's usage limit is reached; elfhub tells you when it switches and tries ChatGPT again after about an hour.")
                 .font(DS.Typography.interface(size: 10))
                 .foregroundColor(DS.Colors.textTertiary)
@@ -355,15 +317,6 @@ struct ChatGPTPlanCard: View {
         modelListProblemMessage = nil
         do {
             availableModels = try await chatGPTPlanAccount.listModels()
-            // Right after a sign-in (only then), pick the account's first model
-            // and make the plan the active model, so onboarding can go straight
-            // on. Opening Settings later never re-creates a removed ChatGPT
-            // model or changes which model is active.
-            if chatGPTPlanAccount.consumeNewlyCompletedSignIn(),
-               chatGPTPlanConfiguration == nil,
-               let firstModel = availableModels.first {
-                useModel(slug: firstModel.slug)
-            }
         } catch {
             modelListProblemMessage = "Couldn't list your models: \(error.localizedDescription.prefix(120))"
         }
@@ -380,6 +333,47 @@ struct ChatGPTPlanCard: View {
             providerConfigurationStore.upsert(newConfiguration, apiKey: nil)
             providerConfigurationStore.setActiveConfiguration(id: newConfiguration.id)
         }
+    }
+}
+
+// MARK: - Finishing a sign-in
+
+/// Finishes a ChatGPT sign-in wherever the language model layer is shown,
+/// whether or not the plan's editor is still open: right after a sign-in
+/// (only then) it picks the account's first model and makes the plan the
+/// model in use, so onboarding can go straight on, and it shows the one-time
+/// welcome. Opening Settings later never re-creates a removed ChatGPT model
+/// or changes which model is in use.
+private struct ChatGPTPlanSignInFinisher: ViewModifier {
+    @ObservedObject var chatGPTPlanAccount: ChatGPTPlanAccount
+    @ObservedObject var providerConfigurationStore: ProviderConfigurationStore
+
+    func body(content: Content) -> some View {
+        content
+            .task(id: chatGPTPlanAccount.canUsePlan) {
+                guard chatGPTPlanAccount.canUsePlan,
+                      chatGPTPlanAccount.consumeNewlyCompletedSignIn(),
+                      !providerConfigurationStore.configurations.contains(where: { $0.kind == .chatGPTPlan }),
+                      let firstModel = try? await chatGPTPlanAccount.listModels().first else { return }
+                let newConfiguration = ProviderConfiguration.chatGPTPlan(model: firstModel.slug)
+                providerConfigurationStore.upsert(newConfiguration, apiKey: nil)
+                providerConfigurationStore.setActiveConfiguration(id: newConfiguration.id)
+            }
+            .sheet(isPresented: Binding(
+                get: { chatGPTPlanAccount.shouldShowPlanWelcome },
+                set: { isPresented in if !isPresented { chatGPTPlanAccount.dismissPlanWelcome() } }
+            )) {
+                ChatGPTPlanWelcomeSheet(onDismiss: chatGPTPlanAccount.dismissPlanWelcome)
+            }
+    }
+}
+
+extension View {
+    func finishesChatGPTPlanSignIn(providerConfigurationStore: ProviderConfigurationStore) -> some View {
+        modifier(ChatGPTPlanSignInFinisher(
+            chatGPTPlanAccount: ChatGPTPlanAccount.shared,
+            providerConfigurationStore: providerConfigurationStore
+        ))
     }
 }
 

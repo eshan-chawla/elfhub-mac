@@ -500,7 +500,7 @@ struct ElfSettingsContent: View {
     var includesWorkSections = true
 
     var body: some View {
-        Text("An Elf's soul, its notes about you and its skills go to your language model with every question it answers, like the rest of the conversation. They're plain files in its home folder — edit them here or in any text editor.")
+        Text("An Elf's soul, its skills and the notes about you (your main Elf's, shared by every Elf) go to your language model with every question it answers, like the rest of the conversation. They're plain files in the Elfs' home folders — edit them here or in any text editor.")
             .font(DS.Typography.interface(size: 11))
             .foregroundColor(DS.Colors.textTertiary)
             .fixedSize(horizontal: false, vertical: true)
@@ -530,19 +530,24 @@ struct ElfSettingsContent: View {
             onReset: { try elfEditor.resetSoulToStarter() }
         )
         .mainAppCard()
-        ElfMarkdownFileSection(
-            title: "What it knows about you",
-            fileName: "user.md",
-            explanation: "Your personal preferences, as this Elf noted them. Edit or clear anything. Never shared in an export unless you include it.",
-            savedText: elfEditor.profileText,
-            characterLimit: ElfHome.userNotesCharacterLimit,
-            editorHeight: 140,
-            onSave: { try elfEditor.saveProfile($0) },
-            resetButtonTitle: "Clear…",
-            resetConfirmationMessage: "This deletes every note in user.md.",
-            onReset: { try elfEditor.clearProfile() }
-        )
-        .mainAppCard()
+        if elfEditor.isMainElf {
+            ElfMarkdownFileSection(
+                title: "What your Elfs know about you",
+                fileName: "user.md",
+                explanation: "Your personal preferences and what you've talked about, as your main Elf noted them. Every Elf reads these notes; only your main Elf writes them. Edit or clear anything. An export of your main Elf includes them unless you leave them out; other Elfs' exports never do.",
+                savedText: elfEditor.profileText,
+                characterLimit: ElfHome.userNotesCharacterLimit,
+                editorHeight: 140,
+                onSave: { try elfEditor.saveProfile($0) },
+                resetButtonTitle: "Clear…",
+                resetConfirmationMessage: "This deletes every note in user.md.",
+                onReset: { try elfEditor.clearProfile() }
+            )
+            .mainAppCard()
+        } else {
+            SharedUserNotesNotice(mainElfName: companionManager.elfManager.mainElf.configuration.identity.name)
+                .mainAppCard()
+        }
         ElfSkillsSection(elfEditor: elfEditor)
             .mainAppCard()
         if includesWorkSections {
@@ -1395,8 +1400,10 @@ private struct ElfBehaviourSection: View {
 
             SettingsToggleRow(
                 iconName: "person.text.rectangle",
-                title: "Take notes about me",
-                detail: "Lets your Elf note your personal preferences in user.md as you talk.",
+                title: elfEditor.isMainElf ? "Take notes about me" : "Take notes",
+                detail: elfEditor.isMainElf
+                    ? "Lets your Elf note your personal preferences in user.md as you talk. Every Elf reads these notes."
+                    : "Lets this Elf keep notes in its own files, like steps that worked on your screen. What it knows about you comes from your main Elf's notes.",
                 isOn: behaviourToggleBinding(\.takesNotes)
             )
             SettingsToggleRow(
@@ -1683,6 +1690,28 @@ private struct ElfSkillEditorSheet: View {
 
 // MARK: - Home folder and export
 
+/// On a side Elf's page, in place of a user.md editor: side Elfs share the
+/// main Elf's notes about the user and never keep their own.
+private struct SharedUserNotesNotice: View {
+    let mainElfName: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline) {
+                LayerFieldLabel(text: "What it knows about you")
+                Text("user.md")
+                    .font(DS.Typography.mono(size: 10))
+                    .foregroundColor(DS.Colors.textTertiary)
+                Spacer()
+            }
+            Text("This Elf reads \(mainElfName)'s notes about you, the same ones every Elf shares. Only \(mainElfName) writes them; see and edit them on \(mainElfName)'s page. They're never part of this Elf's export.")
+                .font(DS.Typography.interface(size: 11))
+                .foregroundColor(DS.Colors.textTertiary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
 private struct ElfHomeAndExportSection: View {
     @ObservedObject var companionManager: CompanionManager
     @ObservedObject var elfEditor: ElfEditor
@@ -1713,7 +1742,9 @@ private struct ElfHomeAndExportSection: View {
             Divider().background(DS.Colors.borderSubtle)
 
             LayerFieldLabel(text: "Export")
-            Text("Save this Elf as a .elf file to keep or share. It always has its config, soul.md, skills and files; its notes about you (user.md) unless you leave them out; chats with it only if you include them. Keys, its folder grants, changes and tasks are never exported.")
+            Text(elfEditor.isMainElf
+                 ? "Save this Elf as a .elf file to keep or share. It always has its config, soul.md, skills and files; the notes about you (user.md) unless you leave them out; chats with it only if you include them. Keys, its folder grants, changes and tasks are never exported."
+                 : "Save this Elf as a .elf file to keep or share. It always has its config, soul.md, skills and files; chats with it only if you include them. The notes about you (your main Elf's user.md), keys, its folder grants, changes and tasks are never exported.")
                 .font(DS.Typography.interface(size: 11))
                 .foregroundColor(DS.Colors.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -1738,7 +1769,8 @@ private struct ElfHomeAndExportSection: View {
         savePanel.canCreateDirectories = true
         let accessoryHostingView = NSHostingView(rootView: ElfExportOptionsView(
             exportOptionsModel: exportOptionsModel,
-            elfName: elfEditor.elf.configuration.identity.name
+            elfName: elfEditor.elf.configuration.identity.name,
+            isMainElf: elfEditor.isMainElf
         ))
         accessoryHostingView.frame.size = accessoryHostingView.fittingSize
         savePanel.accessoryView = accessoryHostingView
@@ -1759,7 +1791,8 @@ private struct ElfHomeAndExportSection: View {
     }
 }
 
-/// The save panel's two switches: notes about you (on), chats (off).
+/// The save panel's switches: notes about you (on; the main Elf only),
+/// chats (off).
 private final class ElfExportOptionsModel: ObservableObject {
     @Published var options = ElfExporter.Options()
 }
@@ -1767,14 +1800,22 @@ private final class ElfExportOptionsModel: ObservableObject {
 private struct ElfExportOptionsView: View {
     @ObservedObject var exportOptionsModel: ElfExportOptionsModel
     let elfName: String
+    /// Only the main Elf's export can carry the notes about you.
+    let isMainElf: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Always included: its config, soul.md, skills and files")
                 .font(DS.Typography.interface(size: 11))
                 .foregroundColor(.secondary)
-            Toggle("Include its notes about you (user.md)", isOn: $exportOptionsModel.options.includesProfile)
-                .toggleStyle(.checkbox)
+            if isMainElf {
+                Toggle("Include the notes about you (user.md)", isOn: $exportOptionsModel.options.includesProfile)
+                    .toggleStyle(.checkbox)
+            } else {
+                Text("Never included: the notes about you (your main Elf's user.md)")
+                    .font(DS.Typography.interface(size: 11))
+                    .foregroundColor(.secondary)
+            }
             Toggle("Include chats with \(elfName)", isOn: $exportOptionsModel.options.includesChats)
                 .toggleStyle(.checkbox)
         }
@@ -1816,7 +1857,9 @@ struct ElfImportPreviewSheet: View {
             }
             VStack(alignment: .leading, spacing: 4) {
                 previewLine("Its soul, skills and \(importPreview.fileCount) file\(importPreview.fileCount == 1 ? "" : "s")")
-                previewLine(importPreview.includesProfile ? "Its notes about the person who made it (user.md)" : "No notes about anyone")
+                if importPreview.includesProfile {
+                    previewLine("Not its notes about the person who made it: your Elfs share your main Elf's notes about you")
+                }
                 if importPreview.chatCount > 0 {
                     previewLine("\(importPreview.chatCount) chat\(importPreview.chatCount == 1 ? "" : "s"), added to your chats")
                 }

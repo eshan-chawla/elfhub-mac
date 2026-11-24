@@ -42,10 +42,19 @@ final class AppleSpeechTranscriptionProvider: BuddyTranscriptionProvider {
     }
 
     private static func makeBestAvailableSpeechRecognizer() -> SFSpeechRecognizer? {
-        let preferredLocales = [
+        var preferredLocales = [
             Locale.autoupdatingCurrent,
             Locale(identifier: "en-US")
         ]
+        // The language the user picked in Settings › Models comes first.
+        if let chosenLanguageCode = SpeechRecognitionLanguageSettings.chosenLanguageCode,
+           let chosenLanguageLocale = SpeechRecognitionLanguageSettings.appleRecognitionLocale(
+               forLanguageCode: chosenLanguageCode,
+               amongSupportedLocales: Array(SFSpeechRecognizer.supportedLocales()),
+               userRegionCode: Locale.current.region?.identifier
+           ) {
+            preferredLocales.insert(chosenLanguageLocale, at: 0)
+        }
 
         for preferredLocale in preferredLocales {
             if let speechRecognizer = SFSpeechRecognizer(locale: preferredLocale) {

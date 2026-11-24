@@ -173,7 +173,7 @@ final class ElevenLabsVoiceDirectory: ObservableObject {
         // host would otherwise call ElevenLabs with the user's real key.
         guard !CompanionManager.isRunningUnitTests else { return }
         guard force || loadState == .notLoaded else { return }
-        guard let apiKey = KeychainSecretStore.secret(for: .elevenLabs), !apiKey.isEmpty else {
+        guard let apiKey = ServiceAccountStore.shared.key(for: .elevenLabsVoice), !apiKey.isEmpty else {
             accountVoices = []
             loadState = .notLoaded
             return

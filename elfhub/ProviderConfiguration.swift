@@ -77,6 +77,9 @@ struct ProviderConfiguration: Codable, Identifiable, Equatable {
     /// `LanguageModelProviderCatalog`), so settings can show its "get a key"
     /// link and setup hint. Nil for custom endpoints.
     var presetIdentifier: String?
+    /// The saved key (`ServiceAccount`) this model picked; nil uses the
+    /// service's account automatically (the only one, usually).
+    var accountIdentifier: UUID?
 
     init(
         id: UUID = UUID(),
@@ -87,7 +90,8 @@ struct ProviderConfiguration: Codable, Identifiable, Equatable {
         supportsVision: Bool,
         coordinateConvention: ModelCoordinateConvention? = nil,
         supportsToolCalling: Bool? = nil,
-        presetIdentifier: String? = nil
+        presetIdentifier: String? = nil,
+        accountIdentifier: UUID? = nil
     ) {
         self.id = id
         self.kind = kind
@@ -98,13 +102,14 @@ struct ProviderConfiguration: Codable, Identifiable, Equatable {
         self.coordinateConvention = coordinateConvention ?? kind.defaultCoordinateConvention
         self.supportsToolCalling = supportsToolCalling ?? kind.defaultSupportsToolCalling
         self.presetIdentifier = presetIdentifier
+        self.accountIdentifier = accountIdentifier
     }
 
     // Custom decoding so configurations saved by earlier builds still load:
     // missing newer fields fall back to the kind's defaults, and the old
     // hosted-proxy flag is ignored.
     private enum CodingKeys: String, CodingKey {
-        case id, kind, displayName, baseURL, model, supportsVision, coordinateConvention, supportsToolCalling, presetIdentifier
+        case id, kind, displayName, baseURL, model, supportsVision, coordinateConvention, supportsToolCalling, presetIdentifier, accountIdentifier
     }
 
     init(from decoder: Decoder) throws {
@@ -122,6 +127,7 @@ struct ProviderConfiguration: Codable, Identifiable, Equatable {
         supportsToolCalling = try container.decodeIfPresent(Bool.self, forKey: .supportsToolCalling)
             ?? kind.defaultSupportsToolCalling
         presetIdentifier = try container.decodeIfPresent(String.self, forKey: .presetIdentifier)
+        accountIdentifier = try? container.decodeIfPresent(UUID.self, forKey: .accountIdentifier)
     }
 
     /// Screenshot size limits and coordinate convention for this endpoint.

@@ -500,7 +500,7 @@ final class CompanionTurnPipeline {
         var elfPromptContext: ElfPromptContext
         if elfTurnSetup.role == .sideElfForeground, let sideElfHome = elfToolContextForTurn?.home {
             elfPromptContext = await Task.detached(priority: .userInitiated) {
-                ElfPromptContext.reading(home: sideElfHome, role: .sideElfForeground)
+                ElfPromptContext.reading(home: sideElfHome, role: .sideElfForeground, isMainElf: false)
             }.value
         } else {
             elfPromptContext = await elfPromptContextProvider()
@@ -959,7 +959,7 @@ enum CompanionPromptBuilder {
         // Tags for every model: tool calls arrive only after the reply has
         // streamed, and notepad lines must appear while elfhub is talking.
         if includesElfFileTags && guidanceEncoding == .textTags {
-            promptSections.append(ElfToolTags.promptInstructions)
+            promptSections.append(ElfToolTags.promptInstructions(mayWriteUserNotes: !elfPromptContext.userNotesAreSharedByTheMainElf))
             if includesTaskTags {
                 promptSections.append(ElfToolTags.taskTagInstructions)
             }

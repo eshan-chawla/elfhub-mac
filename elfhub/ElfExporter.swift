@@ -4,8 +4,9 @@
 //
 //  Packs an elf into a shareable `.elf` file (format 2, see ElfPackage):
 //  always its config (elf.json, with the setup it was used with), soul.md,
-//  skills/ and its whole files/ folder; user.md (its notes about the
-//  user) unless switched off; and, when switched on, the chats with that
+//  skills/ and its whole files/ folder; for the main Elf, user.md (the
+//  notes about the user every Elf shares) unless switched off — a side
+//  Elf's export never has it; and, when switched on, the chats with that
 //  elf — its exchanges only, without screenshots. Never: keys, this Mac's
 //  folder grants (access.json), its change history and backups, tasks or
 //  per-Mac settings (.elfhub/), links, or hidden files.
@@ -15,10 +16,17 @@ import Foundation
 
 enum ElfExporter {
     struct Options: Equatable, Sendable {
-        /// Its notes about the user (user.md). On by default.
+        /// The notes about the user (user.md). On by default; only the main
+        /// Elf's export can carry them (`includesUserNotes`).
         var includesProfile = true
         /// Chats with this elf (its exchanges only). Off by default.
         var includesChats = false
+    }
+
+    /// Whether the export carries user.md: only the main Elf keeps it, so a
+    /// side Elf's export never does, whatever the options say.
+    static func includesUserNotes(options: Options, exportedElfIdentifier: String) -> Bool {
+        options.includesProfile && exportedElfIdentifier == ElfManager.mainElfIdentifier
     }
 
     /// Everything that goes into the package, under elf/ and chats/.
@@ -36,7 +44,8 @@ enum ElfExporter {
         if let soulData = try? Data(contentsOf: home.soulURL) {
             packageFiles.append(ElfArchiveFileToWrite(path: "elf/soul.md", data: soulData))
         }
-        if options.includesProfile, let profileData = try? Data(contentsOf: home.userNotesURL) {
+        if includesUserNotes(options: options, exportedElfIdentifier: exportedElfIdentifier),
+           let profileData = try? Data(contentsOf: home.userNotesURL) {
             packageFiles.append(ElfArchiveFileToWrite(path: "elf/user.md", data: profileData))
         }
         for folderName in ["skills", "files"] {
@@ -97,7 +106,7 @@ enum ElfExporter {
             ),
             entries: packageFiles.map { ElfPackageEntry(path: $0.path, size: $0.data.count, sha256: ElfImportValidator.sha256Hex($0.data)) },
             includesChats: options.includesChats,
-            includesProfile: options.includesProfile,
+            includesProfile: includesUserNotes(options: options, exportedElfIdentifier: exportedElfIdentifier),
             totals: ElfPackageTotals(entryCount: packageFiles.count, byteCount: packageFiles.reduce(0) { $0 + $1.data.count })
         )
         let manifestEncoder = JSONEncoder()

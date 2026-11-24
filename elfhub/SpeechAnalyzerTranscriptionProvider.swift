@@ -22,14 +22,28 @@ final class SpeechAnalyzerTranscriptionProvider: BuddyTranscriptionProvider {
     let isConfigured = true
     let unavailableExplanation: String? = nil
 
+    /// The language the user picked in Settings › Models when Apple supports
+    /// it, else the Mac's language, else US English.
+    private static func transcriptionLocale() async -> Locale {
+        if let chosenLanguageCode = SpeechRecognitionLanguageSettings.chosenLanguageCode,
+           let chosenLanguageLocale = SpeechRecognitionLanguageSettings.appleRecognitionLocale(
+               forLanguageCode: chosenLanguageCode,
+               amongSupportedLocales: await SpeechTranscriber.supportedLocales,
+               userRegionCode: Locale.current.region?.identifier
+           ) {
+            return chosenLanguageLocale
+        }
+        return await SpeechTranscriber.supportedLocale(equivalentTo: Locale.autoupdatingCurrent)
+            ?? Locale(identifier: "en-US")
+    }
+
     func startStreamingSession(
         keyterms: [String],
         onTranscriptUpdate: @escaping (String) -> Void,
         onFinalTranscriptReady: @escaping (String) -> Void,
         onError: @escaping (Error) -> Void
     ) async throws -> any BuddyStreamingTranscriptionSession {
-        let transcriptionLocale = await SpeechTranscriber.supportedLocale(equivalentTo: Locale.autoupdatingCurrent)
-            ?? Locale(identifier: "en-US")
+        let transcriptionLocale = await Self.transcriptionLocale()
         let speechTranscriber = SpeechTranscriber(
             locale: transcriptionLocale,
             transcriptionOptions: [],

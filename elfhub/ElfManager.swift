@@ -145,7 +145,8 @@ final class ElfManager: ObservableObject {
         var trimmedIdentity = identity
         trimmedIdentity.name = identity.name.trimmingCharacters(in: .whitespacesAndNewlines)
         trimmedIdentity.aliases = cleanedAliases
-        try elfHome.createIfNeeded(configuration: ElfConfiguration(identity: trimmedIdentity))
+        // A side Elf has no user.md of its own: it reads the main Elf's.
+        try elfHome.createIfNeeded(configuration: ElfConfiguration(identity: trimmedIdentity), createsUserNotes: false)
         reloadRoster()
         return elf(withIdentifier: elfIdentifier) ?? Elf(id: elfIdentifier, home: elfHome, configuration: elfHome.readConfiguration())
     }

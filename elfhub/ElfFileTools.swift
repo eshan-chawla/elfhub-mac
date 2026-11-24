@@ -4,8 +4,8 @@
 //
 //  The tools an elf uses on its own folder. It may read anything there
 //  except the app's own files (.elfhub/, elf.json, access.json), and write
-//  only its notes about the user (user.md, when it takes notes) and its
-//  own files (files/…). Skills are written only through save_skill, and
+//  only its notes about the user (user.md: the main Elf only, when it takes
+//  notes — side Elfs read the main Elf's) and its own files (files/…). Skills are written only through save_skill, and
 //  only when the user asked; soul.md only ever by the user. Every write
 //  goes through the change log, so the user sees it and can undo it.
 //
@@ -30,6 +30,9 @@ enum ElfFileTools {
             return .failure(ElfToolPathRefusal(reason: "you can't change \(proposedPath): it's outside your notes and files, or it belongs to the app or the user."))
         }
         if homeRelativePath == "user.md" {
+            guard context.elf.isMainElf else {
+                return .failure(ElfToolPathRefusal(reason: "user.md is the main Elf's notes about the user, shared with every Elf: you can read them but not change them. keep your own notes under files/."))
+            }
             guard context.elf.configuration.behaviour.takesNotes else {
                 return .failure(ElfToolPathRefusal(reason: "taking notes about the user is switched off in your settings, so user.md can't be changed."))
             }
@@ -162,11 +165,16 @@ private struct ReadFileTool: OwnFolderTool {
     func run(argumentsJSON: String, context: ElfToolContext) async throws -> ElfToolOutcome {
         let arguments = ElfToolArguments(argumentsJSON: argumentsJSON)
         guard let requestedPath = arguments.string("path") else { return .failure("give the file's path.") }
-        let fileURL: URL
+        var fileURL: URL
         do {
             fileURL = try context.elf.home.resolvedURLForElfTool(requestedPath, access: .read)
         } catch {
             return .failure("you can't read \(requestedPath).")
+        }
+        // A side Elf's user.md is the main Elf's, shared with every Elf.
+        if !context.elf.isMainElf,
+           (try? context.elf.home.homeRelativePathForElfTool(requestedPath, access: .read)) == ElfHome.userNotesFileName {
+            fileURL = context.elf.home.mainElfHomeBesideThis.userNotesURL
         }
         guard let fileText = try? String(contentsOf: fileURL, encoding: .utf8) else {
             return .failure("there's no text file at \(requestedPath).")

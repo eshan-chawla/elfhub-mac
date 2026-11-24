@@ -68,86 +68,6 @@ struct LayerFieldLabel: View {
     }
 }
 
-/// Paste-to-save key field for one speech-service key. Keys go straight to
-/// the Keychain and are never shown back.
-struct ServiceKeyField: View {
-    let serviceSecretAccount: ServiceSecretAccount
-    var apiKeyPageURL: URL? = nil
-    var onKeyChanged: () -> Void
-
-    @State private var keyInput = ""
-    @State private var hasStoredKey = false
-    @State private var didJustSave = false
-    @State private var isConfirmingKeyRemoval = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                LayerFieldLabel(text: "\(serviceSecretAccount.displayLabel) key")
-                Spacer()
-                if let apiKeyPageURL {
-                    Button(action: { NSWorkspace.shared.open(apiKeyPageURL) }) {
-                        HStack(spacing: 3) {
-                            Text("Get a key")
-                            Image(systemName: "arrow.up.right")
-                        }
-                        .font(DS.Typography.interface(size: 10, weight: .medium))
-                        .foregroundColor(DS.Colors.accentText)
-                    }
-                    .buttonStyle(.plain)
-                    .help("Opens the provider's key page in your browser")
-                    .pointerCursor()
-                }
-            }
-            HStack(spacing: 6) {
-                SecureField(hasStoredKey ? "•••••• saved — paste to replace" : "paste key", text: $keyInput)
-                    .textFieldStyle(.roundedBorder)
-                Button("Save") {
-                    let enteredKey = keyInput.trimmingCharacters(in: .whitespacesAndNewlines)
-                    guard !enteredKey.isEmpty else { return }
-                    KeychainSecretStore.setSecret(enteredKey, for: serviceSecretAccount)
-                    keyInput = ""
-                    refreshStoredKeyState()
-                    didJustSave = true
-                    onKeyChanged()
-                }
-                .disabled(keyInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                .pointerCursor()
-                if hasStoredKey {
-                    Button("Remove") {
-                        isConfirmingKeyRemoval = true
-                    }
-                    .pointerCursor()
-                }
-            }
-            if didJustSave {
-                Text("Saved in Keychain")
-                    .font(DS.Typography.interface(size: 10))
-                    .foregroundColor(DS.Colors.success)
-            }
-        }
-        .onAppear(perform: refreshStoredKeyState)
-        .confirmationDialog(
-            "Remove your \(serviceSecretAccount.displayLabel) key?",
-            isPresented: $isConfirmingKeyRemoval,
-            titleVisibility: .visible
-        ) {
-            Button("Remove key", role: .destructive) {
-                KeychainSecretStore.setSecret(nil, for: serviceSecretAccount)
-                refreshStoredKeyState()
-                didJustSave = false
-                onKeyChanged()
-            }
-        } message: {
-            Text("It's deleted from your Keychain. You'd need to paste it again to use this service.")
-        }
-    }
-
-    private func refreshStoredKeyState() {
-        hasStoredKey = KeychainSecretStore.secret(for: serviceSecretAccount)?.isEmpty == false
-    }
-}
-
 /// Row of quick-fill buttons for an endpoint's presets.
 struct EndpointPresetButtons<Preset: Identifiable>: View {
     let presets: [Preset]
@@ -170,54 +90,87 @@ struct EndpointPresetButtons<Preset: Identifiable>: View {
 
 // MARK: - 1. Speech-to-text
 
+/// "Language you speak": Automatic, or one language push-to-talk listens
+/// for, so ElevenLabs Scribe, Whisper and Apple's recognition don't have to
+/// guess it. Applies from the next recording.
+struct SpeechRecognitionLanguagePicker: View {
+    let activeTranscriptionProviderChoice: TranscriptionProviderChoice
+
+    @State private var chosenLanguageCode: String? = SpeechRecognitionLanguageSettings.chosenLanguageCode
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Language you speak")
+                    .font(DS.Typography.interface(size: 13, weight: .medium))
+                    .foregroundColor(DS.Colors.textPrimary)
+                Text(SpeechRecognitionLanguageSettings.explanation(
+                    for: activeTranscriptionProviderChoice,
+                    chosenLanguageCode: chosenLanguageCode
+                ))
+                .font(DS.Typography.interface(size: 11))
+                .foregroundColor(DS.Colors.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Spacer(minLength: 8)
+
+            Picker("Language you speak", selection: Binding(
+                get: { chosenLanguageCode },
+                set: { newLanguageCode in
+                    chosenLanguageCode = newLanguageCode
+                    SpeechRecognitionLanguageSettings.chosenLanguageCode = newLanguageCode
+                }
+            )) {
+                Text("Automatic").tag(String?.none)
+                Divider()
+                ForEach(SpeechRecognitionLanguageSettings.selectableLanguages) { speechRecognitionLanguage in
+                    Text(speechRecognitionLanguage.displayName).tag(Optional(speechRecognitionLanguage.languageCode))
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+            .fixedSize()
+            .pointerCursor()
+        }
+        .padding(.top, 4)
+    }
+}
+
 struct SpeechToTextLayerSection: View {
     @ObservedObject var companionManager: CompanionManager
     @ObservedObject var onDeviceModelAssistant: OnDeviceModelAssistant
+    @ObservedObject private var onDeviceVoiceModelStore = OnDeviceVoiceModelLayers.shared.store
+    /// Keys are saved once per service (Settings › Accounts).
+    @ObservedObject private var serviceAccountStore: ServiceAccountStore = .shared
 
     @State private var whisperBaseURLInput = WhisperTranscriptionSettings.baseURL
     @State private var whisperModelInput = WhisperTranscriptionSettings.modelName
+    /// The provider whose editor is open, or nil when just listing.
+    @State private var editingChoice: TranscriptionProviderChoice?
+    /// True when the editor came from "Add": its button then makes it the
+    /// one push-to-talk uses.
+    @State private var isAddingNewChoice = false
+    @State private var isShowingAddPicker = false
+    /// The provider waiting for "Remove" to be confirmed (its key stays in Accounts).
+    @State private var choicePendingRemoval: TranscriptionProviderChoice?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("Recognize speech with")
-                    .font(DS.Typography.interface(size: 12, weight: .medium))
-                    .foregroundColor(DS.Colors.textSecondary)
-                Spacer()
-                Picker("", selection: Binding(
-                    get: { companionManager.transcriptionProviderChoice },
-                    set: { companionManager.setTranscriptionProviderChoice($0) }
-                )) {
-                    ForEach(TranscriptionProviderChoice.allCases) { transcriptionProviderChoice in
-                        Text(transcriptionProviderChoice.displayLabel).tag(transcriptionProviderChoice)
+            if let editingChoice {
+                editorPanel(for: editingChoice)
+            } else {
+                VStack(spacing: 6) {
+                    ForEach(SpeechToTextProviderList.shownChoices(for: setupState)) { transcriptionProviderChoice in
+                        providerRow(transcriptionProviderChoice)
                     }
                 }
-                .labelsHidden()
-                .pickerStyle(.menu)
-                .fixedSize()
-                .pointerCursor()
-            }
-
-            Text(companionManager.transcriptionProviderChoice.explanation)
-                .font(DS.Typography.interface(size: 11))
-                .foregroundColor(DS.Colors.textTertiary)
-                .fixedSize(horizontal: false, vertical: true)
-
-            switch companionManager.transcriptionProviderChoice {
-            case .appleOnDevice:
-                AppleSpeechModelStatusRow(onDeviceModelAssistant: onDeviceModelAssistant)
-            case .assemblyAI:
-                ServiceKeyField(
-                    serviceSecretAccount: .assemblyAI,
-                    apiKeyPageURL: URL(string: "https://www.assemblyai.com/dashboard/api-keys"),
-                    onKeyChanged: { companionManager.applyTranscriptionProviderChoice() }
-                )
-            case .openAICompatibleWhisper:
-                whisperEndpointFields
-            case .onDeviceModel:
-                OnDeviceVoiceModelSection(kind: .speechToText, onActiveModelChanged: {
-                    companionManager.applyTranscriptionProviderChoice()
-                })
+                if isShowingAddPicker {
+                    addPicker
+                } else {
+                    ModelProviderAddButton(title: "Add speech recognition") { isShowingAddPicker = true }
+                }
+                SpeechRecognitionLanguagePicker(activeTranscriptionProviderChoice: companionManager.transcriptionProviderChoice)
             }
 
             if let transcriptionUnavailableExplanation = companionManager.transcriptionUnavailableExplanation {
@@ -226,6 +179,239 @@ struct SpeechToTextLayerSection: View {
                     .foregroundColor(DS.Colors.warning)
                     .fixedSize(horizontal: false, vertical: true)
             }
+        }
+        .confirmationDialog(
+            "Remove \(choicePendingRemoval.map(title(for:)) ?? "this")?",
+            isPresented: Binding(
+                get: { choicePendingRemoval != nil },
+                set: { isPresented in if !isPresented { choicePendingRemoval = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button("Remove", role: .destructive) {
+                if let choicePendingRemoval {
+                    remove(choicePendingRemoval)
+                }
+                choicePendingRemoval = nil
+            }
+        } message: {
+            Text(choicePendingRemoval == companionManager.transcriptionProviderChoice
+                 ? "Push-to-talk switches to Apple's speech recognition. Its key stays in Settings › Accounts."
+                 : "Its key stays in Settings › Accounts.")
+        }
+    }
+
+    private var setupState: SpeechToTextSetupState {
+        SpeechToTextSetupState(
+            activeChoice: companionManager.transcriptionProviderChoice,
+            isAssemblyAISetUp: serviceAccountStore.isSetUp(.assemblyAITranscription),
+            whisperBaseURL: WhisperTranscriptionSettings.baseURL,
+            hasWhisperKey: serviceAccountStore.key(for: .whisperTranscription) != nil,
+            hasSavedWhisperEndpoint: WhisperTranscriptionSettings.hasSavedEndpoint,
+            hasDownloadedSpeechModel: !onDeviceVoiceModelStore.installedModels(ofKind: .speechToText).isEmpty,
+            isElevenLabsScribeSetUp: serviceAccountStore.isSetUp(.elevenLabsTranscription),
+            providersWithSavedKeys: Set(serviceAccountStore.accounts.map(\.provider))
+        )
+    }
+
+    private func title(for transcriptionProviderChoice: TranscriptionProviderChoice) -> String {
+        SpeechToTextProviderList.title(for: transcriptionProviderChoice, whisperBaseURL: WhisperTranscriptionSettings.baseURL)
+    }
+
+    // MARK: Rows
+
+    private func providerRow(_ transcriptionProviderChoice: TranscriptionProviderChoice) -> some View {
+        ModelProviderRow(
+            title: title(for: transcriptionProviderChoice),
+            detail: detail(for: transcriptionProviderChoice),
+            isActive: transcriptionProviderChoice == companionManager.transcriptionProviderChoice,
+            badges: notReadyBadgeText(for: transcriptionProviderChoice).map { [ModelProviderRowBadge(text: $0, tone: .warning)] } ?? [],
+            onSelect: { companionManager.setTranscriptionProviderChoice(transcriptionProviderChoice) },
+            onEdit: { startEditing(transcriptionProviderChoice) },
+            onRemove: SpeechToTextProviderList.canRemove(transcriptionProviderChoice)
+                ? { choicePendingRemoval = transcriptionProviderChoice }
+                : nil,
+            selectAccessibilityName: "Use for speech recognition"
+        )
+    }
+
+    private func detail(for transcriptionProviderChoice: TranscriptionProviderChoice) -> String {
+        switch transcriptionProviderChoice {
+        case .appleOnDevice:
+            return "On this Mac · private and free"
+        case .assemblyAI:
+            return "Cloud · fast streaming recognition"
+        case .elevenLabsScribe:
+            return "Cloud · streaming, with your ElevenLabs key"
+        case .openAICompatibleWhisper:
+            let whereItRuns = LocalModelServerPreset.isLocalBaseURL(WhisperTranscriptionSettings.baseURL) ? "on this Mac" : "cloud"
+            return "\(WhisperTranscriptionSettings.modelName) · \(whereItRuns)"
+        case .onDeviceModel:
+            guard let activeModelIdentifier = onDeviceVoiceModelStore.activeSpeechToTextModelIdentifier else {
+                return "No model chosen yet"
+            }
+            let modelName = onDeviceVoiceModelStore.installedModels(ofKind: .speechToText)
+                .first { $0.id == activeModelIdentifier }?.displayName ?? activeModelIdentifier
+            return "\(modelName) · on this Mac"
+        }
+    }
+
+    private func notReadyBadgeText(for transcriptionProviderChoice: TranscriptionProviderChoice) -> String? {
+        switch transcriptionProviderChoice {
+        case .appleOnDevice:
+            return nil
+        case .assemblyAI:
+            return serviceAccountStore.key(for: .assemblyAITranscription) != nil ? nil : "needs key"
+        case .elevenLabsScribe:
+            return serviceAccountStore.key(for: .elevenLabsTranscription) != nil ? nil : "needs key"
+        case .openAICompatibleWhisper:
+            return LocalModelServerPreset.isLocalBaseURL(WhisperTranscriptionSettings.baseURL) || setupState.hasWhisperKey ? nil : "needs key"
+        case .onDeviceModel:
+            return OnDeviceVoiceModelLayers.shared.isReady(kind: .speechToText) ? nil : "pick a model"
+        }
+    }
+
+    // MARK: Adding
+
+    private var addPicker: some View {
+        ModelProviderAddPicker(onCancel: { isShowingAddPicker = false }) {
+            ForEach([ModelProviderAddGroup.cloud, .onThisMac]) { group in
+                ModelProviderPresetGroup(group: group) {
+                    let groupChoices = SpeechToTextAddChoice.allCases.filter { $0.group == group }
+                    let groupHasSubtitle = groupChoices.contains { SpeechToTextProviderList.tileSubtitle(for: $0, setupState: setupState) != nil }
+                    ForEach(groupChoices) { addChoice in
+                        ModelProviderPresetTile(
+                            title: addChoice.title,
+                            subtitle: SpeechToTextProviderList.tileSubtitle(for: addChoice, setupState: setupState),
+                            reservesSubtitleLine: groupHasSubtitle
+                        ) {
+                            startAdding(addChoice)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func startAdding(_ addChoice: SpeechToTextAddChoice) {
+        resetWhisperInputs()
+        if let endpointPreset = addChoice.endpointPreset {
+            whisperBaseURLInput = endpointPreset.baseURL
+            whisperModelInput = endpointPreset.modelName
+        }
+        isShowingAddPicker = false
+        isAddingNewChoice = true
+        editingChoice = addChoice.transcriptionChoice
+    }
+
+    private func startEditing(_ transcriptionProviderChoice: TranscriptionProviderChoice) {
+        resetWhisperInputs()
+        isAddingNewChoice = false
+        editingChoice = transcriptionProviderChoice
+    }
+
+    // MARK: Editor
+
+    private func editorPanel(for transcriptionProviderChoice: TranscriptionProviderChoice) -> some View {
+        let editorTitle = transcriptionProviderChoice == .openAICompatibleWhisper
+            ? SpeechToTextProviderList.whisperTitle(baseURL: whisperBaseURLInput)
+            : SpeechToTextProviderList.title(for: transcriptionProviderChoice, whisperBaseURL: whisperBaseURLInput)
+        // Fields that save as they change (a key, a download) have nothing
+        // to cancel once set up; a new provider or an endpoint draft does.
+        let hasSomethingToCancel = isAddingNewChoice || transcriptionProviderChoice == .openAICompatibleWhisper
+        let cancelAction: (() -> Void)? = hasSomethingToCancel ? { cancelEditing() } : nil
+        let primaryTitle: String = isAddingNewChoice ? "Use for speech recognition" : "Done"
+        return ModelProviderEditorPanel(
+            title: editorTitle,
+            explanation: transcriptionProviderChoice.explanation,
+            primaryTitle: primaryTitle,
+            onPrimary: { finishEditing() },
+            onCancel: cancelAction
+        ) {
+            switch transcriptionProviderChoice {
+            case .appleOnDevice:
+                AppleSpeechModelStatusRow(onDeviceModelAssistant: onDeviceModelAssistant)
+            case .assemblyAI:
+                AccountKeyPicker(
+                    kind: ServiceAccountKind(provider: .assemblyAI),
+                    chosenAccountIdentifier: serviceAccountStore.chosenAccountIdentifier(for: .assemblyAITranscription),
+                    onChooseAccount: { chosenAccountIdentifier in
+                        serviceAccountStore.chooseAccount(chosenAccountIdentifier, for: .assemblyAITranscription)
+                        companionManager.applyTranscriptionProviderChoice()
+                    }
+                )
+            case .elevenLabsScribe:
+                AccountKeyPicker(
+                    kind: ServiceAccountKind(provider: .elevenLabs),
+                    chosenAccountIdentifier: serviceAccountStore.chosenAccountIdentifier(for: .elevenLabsTranscription),
+                    onChooseAccount: { chosenAccountIdentifier in
+                        serviceAccountStore.chooseAccount(chosenAccountIdentifier, for: .elevenLabsTranscription)
+                        companionManager.applyTranscriptionProviderChoice()
+                    }
+                )
+            case .openAICompatibleWhisper:
+                whisperEndpointFields
+            case .onDeviceModel:
+                OnDeviceVoiceModelSection(kind: .speechToText, onActiveModelChanged: {
+                    companionManager.applyTranscriptionProviderChoice()
+                })
+            }
+        }
+    }
+
+    private func finishEditing() {
+        if editingChoice == .openAICompatibleWhisper {
+            saveWhisperEndpoint()
+        }
+        // The row stays in the list from now on, with the key it picked.
+        if let editingSlot = editingChoice.flatMap(Self.accountSlot(for:)) {
+            serviceAccountStore.markSetUp(editingSlot, accountIdentifier: serviceAccountStore.account(for: editingSlot)?.id)
+        }
+        if isAddingNewChoice, let editingChoice {
+            companionManager.setTranscriptionProviderChoice(editingChoice)
+        }
+        editingChoice = nil
+        isAddingNewChoice = false
+    }
+
+    /// Which saved-key use each choice is.
+    static func accountSlot(for transcriptionProviderChoice: TranscriptionProviderChoice) -> ServiceAccountSlot? {
+        switch transcriptionProviderChoice {
+        case .assemblyAI: return .assemblyAITranscription
+        case .elevenLabsScribe: return .elevenLabsTranscription
+        case .openAICompatibleWhisper: return .whisperTranscription
+        case .appleOnDevice, .onDeviceModel: return nil
+        }
+    }
+
+    private func cancelEditing() {
+        resetWhisperInputs()
+        editingChoice = nil
+        isAddingNewChoice = false
+    }
+
+    /// Takes the row out of this layer; its key stays in Settings › Accounts.
+    private func remove(_ transcriptionProviderChoice: TranscriptionProviderChoice) {
+        switch transcriptionProviderChoice {
+        case .assemblyAI:
+            serviceAccountStore.clearSetUp(.assemblyAITranscription)
+        case .elevenLabsScribe:
+            serviceAccountStore.clearSetUp(.elevenLabsTranscription)
+        case .openAICompatibleWhisper:
+            serviceAccountStore.clearSetUp(.whisperTranscription)
+            WhisperTranscriptionSettings.resetEndpoint()
+            resetWhisperInputs()
+        case .appleOnDevice, .onDeviceModel:
+            return
+        }
+        let choiceAfterRemoving = SpeechToTextProviderList.choiceAfterRemoving(
+            transcriptionProviderChoice,
+            activeChoice: companionManager.transcriptionProviderChoice
+        )
+        if choiceAfterRemoving != companionManager.transcriptionProviderChoice {
+            companionManager.setTranscriptionProviderChoice(choiceAfterRemoving)
+        } else {
+            companionManager.applyTranscriptionProviderChoice()
         }
     }
 
@@ -237,7 +423,6 @@ struct SpeechToTextLayerSection: View {
                 onSelect: { whisperTranscriptionEndpointPreset in
                     whisperBaseURLInput = whisperTranscriptionEndpointPreset.baseURL
                     whisperModelInput = whisperTranscriptionEndpointPreset.modelName
-                    saveWhisperEndpoint()
                 }
             )
 
@@ -248,22 +433,31 @@ struct SpeechToTextLayerSection: View {
                 TextField(WhisperTranscriptionSettings.defaultModelName, text: $whisperModelInput)
                     .textFieldStyle(.roundedBorder)
                     .frame(width: 170)
-                Button("Save", action: saveWhisperEndpoint)
-                    .pointerCursor()
             }
             Text("A local server such as faster-whisper-server / Speaches at http://localhost:8000/v1 keeps your voice on this Mac and needs no key.")
                 .font(DS.Typography.interface(size: 10))
                 .foregroundColor(DS.Colors.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
 
-            if !LocalModelServerPreset.isLocalBaseURL(whisperBaseURLInput) {
-                ServiceKeyField(
-                    serviceSecretAccount: .openAICompatibleTranscription,
-                    apiKeyPageURL: WhisperTranscriptionEndpointPreset.allCases.first { $0.baseURL == whisperBaseURLInput }?.apiKeyPageURL,
-                    onKeyChanged: { companionManager.applyTranscriptionProviderChoice() }
+            // The key comes from the account of the address's service (an
+            // OpenAI key saved for a model works here too).
+            if let whisperAccountKind = ServiceAccountKind.forBaseURL(whisperBaseURLInput) {
+                AccountKeyPicker(
+                    kind: whisperAccountKind,
+                    chosenAccountIdentifier: serviceAccountStore.chosenAccountIdentifier(for: .whisperTranscription),
+                    isKeyOptional: LocalModelServerPreset.isLocalBaseURL(whisperBaseURLInput),
+                    onChooseAccount: { chosenAccountIdentifier in
+                        serviceAccountStore.chooseAccount(chosenAccountIdentifier, for: .whisperTranscription)
+                        companionManager.applyTranscriptionProviderChoice()
+                    }
                 )
             }
         }
+    }
+
+    private func resetWhisperInputs() {
+        whisperBaseURLInput = WhisperTranscriptionSettings.baseURL
+        whisperModelInput = WhisperTranscriptionSettings.modelName
     }
 
     private func saveWhisperEndpoint() {
@@ -316,20 +510,13 @@ struct AppleSpeechModelStatusRow: View {
 struct LanguageModelLayerSection: View {
     @ObservedObject var companionManager: CompanionManager
     @ObservedObject var providerConfigurationStore: ProviderConfigurationStore
-    /// Shows the local-download assistant inside this section (onboarding);
-    /// the Models section shows it as its own card instead.
-    var showsOnDeviceModelAssistant: Bool
-
-    @State private var isShowingOnDeviceModelAssistant = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            ChatGPTPlanCard(
-                chatGPTPlanAccount: ChatGPTPlanAccount.shared,
-                providerConfigurationStore: providerConfigurationStore
+            ProviderSettingsView(
+                store: providerConfigurationStore,
+                onDeviceModelAssistant: companionManager.onDeviceModelAssistant
             )
-
-            ProviderSettingsView(store: providerConfigurationStore)
 
             if providerConfigurationStore.isActiveConfigurationReady && !companionManager.activeLanguageModelSeesScreen {
                 HStack(alignment: .top, spacing: 6) {
@@ -341,25 +528,9 @@ struct LanguageModelLayerSection: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-
-            if showsOnDeviceModelAssistant {
-                DisclosureGroup(isExpanded: $isShowingOnDeviceModelAssistant) {
-                    OnDeviceLanguageModelAssistantView(
-                        onDeviceModelAssistant: companionManager.onDeviceModelAssistant,
-                        providerConfigurationStore: providerConfigurationStore
-                    )
-                    .padding(.top, 8)
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "arrow.down.circle")
-                        Text("Download a model to run on this Mac")
-                    }
-                    .font(DS.Typography.interface(size: 12, weight: .medium))
-                    .foregroundColor(DS.Colors.accentText)
-                }
-                .pointerCursor()
-            }
         }
+        // A ChatGPT sign-in finishes even if its editor was closed meanwhile.
+        .finishesChatGPTPlanSignIn(providerConfigurationStore: providerConfigurationStore)
     }
 }
 
@@ -646,40 +817,211 @@ struct OnDeviceLanguageModelAssistantView: View {
 
 struct TextToSpeechLayerSection: View {
     @ObservedObject var companionManager: CompanionManager
+    @ObservedObject private var onDeviceVoiceModelStore = OnDeviceVoiceModelLayers.shared.store
+    /// Keys are saved once per service (Settings › Accounts).
+    @ObservedObject private var serviceAccountStore: ServiceAccountStore = .shared
 
     @State private var speechBaseURLInput = OpenAICompatibleSpeechSettings.baseURL
     @State private var speechModelInput = OpenAICompatibleSpeechSettings.modelName
     @State private var speechVoiceInput = OpenAICompatibleSpeechSettings.voiceName
     @State private var selectedSystemVoiceIdentifier = SystemVoiceSettings.selectedVoiceIdentifier ?? ""
     @State private var isShowingSystemVoiceChooser = false
+    /// The voice whose editor is open, or nil when just listing.
+    @State private var editingMode: SpeechOutputMode?
+    /// True when the editor came from "Add": its button then makes it the
+    /// voice in use.
+    @State private var isAddingNewMode = false
+    @State private var isShowingAddPicker = false
+    /// The voice waiting for "Remove" to be confirmed (its key stays in Accounts).
+    @State private var modePendingRemoval: SpeechOutputMode?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("Speak replies with")
-                    .font(DS.Typography.interface(size: 12, weight: .medium))
-                    .foregroundColor(DS.Colors.textSecondary)
-                Spacer()
-                Picker("", selection: Binding(
-                    get: { companionManager.speechOutputMode },
-                    set: { companionManager.setSpeechOutputMode($0) }
-                )) {
-                    ForEach(SpeechOutputMode.allCases) { speechOutputMode in
-                        Text(speechOutputMode.displayLabel).tag(speechOutputMode)
+            if let editingMode {
+                editorPanel(for: editingMode)
+            } else {
+                VStack(spacing: 6) {
+                    ForEach(TextToSpeechProviderList.shownModes(for: setupState)) { speechOutputMode in
+                        providerRow(speechOutputMode)
                     }
                 }
-                .labelsHidden()
-                .pickerStyle(.menu)
-                .fixedSize()
-                .pointerCursor()
+                if isShowingAddPicker {
+                    addPicker
+                } else {
+                    ModelProviderAddButton(title: "Add a voice") { isShowingAddPicker = true }
+                }
             }
 
-            Text(companionManager.speechOutputMode.explanation)
-                .font(DS.Typography.interface(size: 11))
-                .foregroundColor(DS.Colors.textTertiary)
-                .fixedSize(horizontal: false, vertical: true)
+            if let speechOutputUnavailableExplanation = companionManager.speechOutputUnavailableExplanation {
+                Text(speechOutputUnavailableExplanation)
+                    .font(DS.Typography.interface(size: 11))
+                    .foregroundColor(DS.Colors.warning)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
 
-            switch companionManager.speechOutputMode {
+            if companionManager.speechOutputMode != .off && editingMode == nil {
+                Button(action: { companionManager.previewCurrentVoice() }) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "play.circle")
+                        Text("Preview voice")
+                    }
+                    .font(DS.Typography.interface(size: 12, weight: .medium))
+                }
+                .pointerCursor()
+            }
+        }
+        .confirmationDialog(
+            "Remove \(modePendingRemoval.map(title(for:)) ?? "this voice")?",
+            isPresented: Binding(
+                get: { modePendingRemoval != nil },
+                set: { isPresented in if !isPresented { modePendingRemoval = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button("Remove", role: .destructive) {
+                if let modePendingRemoval {
+                    remove(modePendingRemoval)
+                }
+                modePendingRemoval = nil
+            }
+        } message: {
+            Text(modePendingRemoval == companionManager.speechOutputMode
+                 ? "Your Elf switches to Apple's voices. Its key stays in Settings › Accounts."
+                 : "Its key stays in Settings › Accounts.")
+        }
+    }
+
+    private var setupState: TextToSpeechSetupState {
+        TextToSpeechSetupState(
+            activeMode: companionManager.speechOutputMode,
+            isElevenLabsSetUp: serviceAccountStore.isSetUp(.elevenLabsVoice),
+            openAICompatibleBaseURL: OpenAICompatibleSpeechSettings.baseURL,
+            hasOpenAICompatibleKey: serviceAccountStore.key(for: .openAICompatibleVoice) != nil,
+            hasSavedOpenAICompatibleEndpoint: OpenAICompatibleSpeechSettings.hasSavedEndpoint,
+            hasDownloadedVoiceModel: !onDeviceVoiceModelStore.installedModels(ofKind: .textToSpeech).isEmpty,
+            providersWithSavedKeys: Set(serviceAccountStore.accounts.map(\.provider))
+        )
+    }
+
+    private func title(for speechOutputMode: SpeechOutputMode) -> String {
+        TextToSpeechProviderList.title(for: speechOutputMode, openAICompatibleBaseURL: OpenAICompatibleSpeechSettings.baseURL)
+    }
+
+    // MARK: Rows
+
+    private func providerRow(_ speechOutputMode: SpeechOutputMode) -> some View {
+        ModelProviderRow(
+            title: title(for: speechOutputMode),
+            detail: detail(for: speechOutputMode),
+            isActive: speechOutputMode == companionManager.speechOutputMode,
+            badges: notReadyBadgeText(for: speechOutputMode).map { [ModelProviderRowBadge(text: $0, tone: .warning)] } ?? [],
+            isQuiet: speechOutputMode == .off,
+            onSelect: { companionManager.setSpeechOutputMode(speechOutputMode) },
+            onEdit: speechOutputMode == .off ? nil : { startEditing(speechOutputMode) },
+            onRemove: TextToSpeechProviderList.canRemove(speechOutputMode)
+                ? { modePendingRemoval = speechOutputMode }
+                : nil,
+            selectAccessibilityName: "Use this voice"
+        )
+    }
+
+    private func detail(for speechOutputMode: SpeechOutputMode) -> String {
+        switch speechOutputMode {
+        case .system:
+            return "\(selectedSystemVoiceTitle) · on this Mac"
+        case .elevenLabs:
+            let voiceName = ElevenLabsVoiceDirectory.shared.displayName(forVoiceIdentifier: companionManager.elevenLabsVoiceIdentifier) ?? "Chosen voice"
+            return companionManager.chosenElevenLabsVoiceIdentifier == nil ? "Automatic (\(voiceName)) · cloud" : "\(voiceName) · cloud"
+        case .openAICompatibleSpeech:
+            let whereItRuns = LocalModelServerPreset.isLocalBaseURL(OpenAICompatibleSpeechSettings.baseURL) ? "on this Mac" : "cloud"
+            return "\(OpenAICompatibleSpeechSettings.modelName) · \(OpenAICompatibleSpeechSettings.voiceName) · \(whereItRuns)"
+        case .onDeviceModel:
+            guard let activeModelIdentifier = onDeviceVoiceModelStore.activeTextToSpeechModelIdentifier else {
+                return "No voice model chosen yet"
+            }
+            let modelName = onDeviceVoiceModelStore.installedModels(ofKind: .textToSpeech)
+                .first { $0.id == activeModelIdentifier }?.displayName ?? activeModelIdentifier
+            if let voiceIdentifier = onDeviceVoiceModelStore.voiceIdentifier(forModelIdentifier: activeModelIdentifier) {
+                return "\(modelName) · \(OnDeviceVoiceModelCatalog.displayName(forVoiceIdentifier: voiceIdentifier)) · on this Mac"
+            }
+            return "\(modelName) · on this Mac"
+        case .off:
+            return "Replies show as captions only"
+        }
+    }
+
+    private func notReadyBadgeText(for speechOutputMode: SpeechOutputMode) -> String? {
+        switch speechOutputMode {
+        case .system, .off:
+            return nil
+        case .elevenLabs:
+            return serviceAccountStore.key(for: .elevenLabsVoice) != nil ? nil : "needs key"
+        case .openAICompatibleSpeech:
+            return OpenAICompatibleSpeechSettings.isReady ? nil : "needs key"
+        case .onDeviceModel:
+            return OnDeviceVoiceModelLayers.shared.isReady(kind: .textToSpeech) ? nil : "pick a model"
+        }
+    }
+
+    // MARK: Adding
+
+    private var addPicker: some View {
+        ModelProviderAddPicker(onCancel: { isShowingAddPicker = false }) {
+            ForEach([ModelProviderAddGroup.cloud, .onThisMac]) { group in
+                ModelProviderPresetGroup(group: group) {
+                    let groupChoices = TextToSpeechAddChoice.allCases.filter { $0.group == group }
+                    let groupHasSubtitle = groupChoices.contains { TextToSpeechProviderList.tileSubtitle(for: $0, setupState: setupState) != nil }
+                    ForEach(groupChoices) { addChoice in
+                        ModelProviderPresetTile(
+                            title: addChoice.title,
+                            subtitle: TextToSpeechProviderList.tileSubtitle(for: addChoice, setupState: setupState),
+                            reservesSubtitleLine: groupHasSubtitle
+                        ) {
+                            startAdding(addChoice)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func startAdding(_ addChoice: TextToSpeechAddChoice) {
+        resetOpenAICompatibleSpeechInputs()
+        if let endpointPreset = addChoice.endpointPreset {
+            speechBaseURLInput = endpointPreset.baseURL
+            speechModelInput = endpointPreset.modelName
+            speechVoiceInput = endpointPreset.voiceName
+        }
+        isShowingAddPicker = false
+        isAddingNewMode = true
+        editingMode = addChoice.outputMode
+    }
+
+    private func startEditing(_ speechOutputMode: SpeechOutputMode) {
+        resetOpenAICompatibleSpeechInputs()
+        isAddingNewMode = false
+        editingMode = speechOutputMode
+    }
+
+    // MARK: Editor
+
+    private func editorPanel(for speechOutputMode: SpeechOutputMode) -> some View {
+        let editorTitle = speechOutputMode == .openAICompatibleSpeech
+            ? TextToSpeechProviderList.openAICompatibleTitle(baseURL: speechBaseURLInput)
+            : title(for: speechOutputMode)
+        // Fields that save as they change (a key, a voice, a download) have
+        // nothing to cancel once set up; a new voice or an endpoint draft does.
+        let hasSomethingToCancel = isAddingNewMode || speechOutputMode == .openAICompatibleSpeech
+        let cancelAction: (() -> Void)? = hasSomethingToCancel ? { cancelEditing() } : nil
+        let primaryTitle: String = isAddingNewMode ? "Use this voice" : "Done"
+        return ModelProviderEditorPanel(
+            title: editorTitle,
+            explanation: speechOutputMode.explanation,
+            primaryTitle: primaryTitle,
+            onPrimary: { finishEditing() },
+            onCancel: cancelAction
+        ) {
+            switch speechOutputMode {
             case .system:
                 systemVoiceFields
             case .elevenLabs:
@@ -693,25 +1035,63 @@ struct TextToSpeechLayerSection: View {
             case .off:
                 EmptyView()
             }
-
-            if let speechOutputUnavailableExplanation = companionManager.speechOutputUnavailableExplanation {
-                Text(speechOutputUnavailableExplanation)
-                    .font(DS.Typography.interface(size: 11))
-                    .foregroundColor(DS.Colors.warning)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            if companionManager.speechOutputMode != .off {
-                Button(action: { companionManager.previewCurrentVoice() }) {
-                    HStack(spacing: 4) {
-                        Image(systemName: "play.circle")
-                        Text("Preview voice")
-                    }
-                    .font(DS.Typography.interface(size: 12, weight: .medium))
-                }
-                .pointerCursor()
-            }
         }
+    }
+
+    private func finishEditing() {
+        if editingMode == .openAICompatibleSpeech {
+            saveOpenAICompatibleSpeechSettings()
+        }
+        // The row stays in the list from now on, with the key it picked.
+        if let editingSlot = editingMode.flatMap(Self.accountSlot(for:)) {
+            serviceAccountStore.markSetUp(editingSlot, accountIdentifier: serviceAccountStore.account(for: editingSlot)?.id)
+        }
+        if isAddingNewMode, let editingMode {
+            companionManager.setSpeechOutputMode(editingMode)
+        }
+        editingMode = nil
+        isAddingNewMode = false
+    }
+
+    private func cancelEditing() {
+        resetOpenAICompatibleSpeechInputs()
+        editingMode = nil
+        isAddingNewMode = false
+    }
+
+    /// Which saved-key use each voice is.
+    static func accountSlot(for speechOutputMode: SpeechOutputMode) -> ServiceAccountSlot? {
+        switch speechOutputMode {
+        case .elevenLabs: return .elevenLabsVoice
+        case .openAICompatibleSpeech: return .openAICompatibleVoice
+        case .system, .onDeviceModel, .off: return nil
+        }
+    }
+
+    /// Takes the voice out of this layer; its key stays in Settings › Accounts.
+    private func remove(_ speechOutputMode: SpeechOutputMode) {
+        switch speechOutputMode {
+        case .elevenLabs:
+            serviceAccountStore.clearSetUp(.elevenLabsVoice)
+        case .openAICompatibleSpeech:
+            serviceAccountStore.clearSetUp(.openAICompatibleVoice)
+            OpenAICompatibleSpeechSettings.resetEndpoint()
+            resetOpenAICompatibleSpeechInputs()
+        case .system, .onDeviceModel, .off:
+            return
+        }
+        let modeAfterRemoving = TextToSpeechProviderList.modeAfterRemoving(speechOutputMode, activeMode: companionManager.speechOutputMode)
+        if modeAfterRemoving != companionManager.speechOutputMode {
+            companionManager.setSpeechOutputMode(modeAfterRemoving)
+        } else {
+            companionManager.objectWillChange.send()
+        }
+    }
+
+    private func resetOpenAICompatibleSpeechInputs() {
+        speechBaseURLInput = OpenAICompatibleSpeechSettings.baseURL
+        speechModelInput = OpenAICompatibleSpeechSettings.modelName
+        speechVoiceInput = OpenAICompatibleSpeechSettings.voiceName
     }
 
     /// The chosen voice (or the system default) with a button that opens the
@@ -781,12 +1161,13 @@ struct TextToSpeechLayerSection: View {
 
     private var elevenLabsFields: some View {
         VStack(alignment: .leading, spacing: 8) {
-            ServiceKeyField(
-                serviceSecretAccount: .elevenLabs,
-                apiKeyPageURL: URL(string: "https://elevenlabs.io/app/settings/api-keys"),
-                onKeyChanged: {
+            AccountKeyPicker(
+                kind: ServiceAccountKind(provider: .elevenLabs),
+                chosenAccountIdentifier: serviceAccountStore.chosenAccountIdentifier(for: .elevenLabsVoice),
+                onChooseAccount: { chosenAccountIdentifier in
+                    serviceAccountStore.chooseAccount(chosenAccountIdentifier, for: .elevenLabsVoice)
                     companionManager.objectWillChange.send()
-                    // A new key may see other voices.
+                    // Another key may see other voices.
                     ElevenLabsVoiceDirectory.shared.forgetAccountVoices()
                     ElevenLabsVoiceDirectory.shared.loadAccountVoicesIfNeeded()
                 }
@@ -811,7 +1192,6 @@ struct TextToSpeechLayerSection: View {
                     speechBaseURLInput = speechSynthesisEndpointPreset.baseURL
                     speechModelInput = speechSynthesisEndpointPreset.modelName
                     speechVoiceInput = speechSynthesisEndpointPreset.voiceName
-                    saveOpenAICompatibleSpeechSettings()
                 }
             )
 
@@ -824,19 +1204,23 @@ struct TextToSpeechLayerSection: View {
                 TextField("voice", text: $speechVoiceInput)
                     .textFieldStyle(.roundedBorder)
                     .frame(width: 120)
-                Button("Save", action: saveOpenAICompatibleSpeechSettings)
-                    .pointerCursor()
             }
             Text("Kokoro-FastAPI runs a natural voice on this Mac at http://localhost:8880/v1 with no key.")
                 .font(DS.Typography.interface(size: 10))
                 .foregroundColor(DS.Colors.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
 
-            if !LocalModelServerPreset.isLocalBaseURL(speechBaseURLInput) {
-                ServiceKeyField(
-                    serviceSecretAccount: .openAICompatibleSpeech,
-                    apiKeyPageURL: SpeechSynthesisEndpointPreset.allCases.first { $0.baseURL == speechBaseURLInput }?.apiKeyPageURL,
-                    onKeyChanged: { companionManager.objectWillChange.send() }
+            // The key comes from the account of the address's service (an
+            // OpenAI key saved for a model works here too).
+            if let voiceAccountKind = ServiceAccountKind.forBaseURL(speechBaseURLInput) {
+                AccountKeyPicker(
+                    kind: voiceAccountKind,
+                    chosenAccountIdentifier: serviceAccountStore.chosenAccountIdentifier(for: .openAICompatibleVoice),
+                    isKeyOptional: LocalModelServerPreset.isLocalBaseURL(speechBaseURLInput),
+                    onChooseAccount: { chosenAccountIdentifier in
+                        serviceAccountStore.chooseAccount(chosenAccountIdentifier, for: .openAICompatibleVoice)
+                        companionManager.objectWillChange.send()
+                    }
                 )
             }
         }

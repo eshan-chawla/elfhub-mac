@@ -7,10 +7,13 @@
 //  (LanguageModelProviderCatalog) so most providers need only a key and a
 //  model pick; "Detect models" lists what the account or local server has,
 //  and "Test connection" sends a tiny real request. Base URL, wire format,
-//  tool calling and coordinates stay under "Advanced". Keys are written to
-//  the Keychain via the store and never shown back.
+//  tool calling and coordinates stay under "Advanced". Keys come from
+//  Settings › Accounts (`AccountKeyPicker`): saved once per service, used
+//  by every model of it, and never shown back.
 //
-//  Embedded in onboarding and in the main window's Models section.
+//  Adding starts from one grid with every option: the ChatGPT plan (its own
+//  sign-in editor), cloud APIs, and servers on this Mac — Ollama opens the
+//  download helper. Embedded in onboarding and in Settings › Models.
 //
 
 import AppKit
@@ -18,16 +21,14 @@ import SwiftUI
 
 struct ProviderSettingsView: View {
     @ObservedObject var store: ProviderConfigurationStore
-    /// When set, the preset picker first offers only these cloud providers
-    /// (onboarding keeps the first choice short) with "More providers…" to
-    /// show the full list; nil shows every preset.
-    var featuredPresetIdentifiers: [String]? = nil
-
-    /// The four cloud providers onboarding offers first.
-    static let onboardingFeaturedPresetIdentifiers = ["anthropic", "openai", "gemini", "openrouter"]
+    /// Runs the Ollama download helper behind the "Ollama" tile.
+    @ObservedObject var onDeviceModelAssistant: OnDeviceModelAssistant
+    /// Keys are saved once per service (Settings › Accounts).
+    @ObservedObject private var serviceAccountStore: ServiceAccountStore = .shared
 
     /// The config currently being added/edited, or nil when just listing.
     @State private var editingDraft: ProviderConfiguration?
+    /// A key typed in the editor but not saved as an account yet.
     @State private var editingKeyInput: String = ""
     @State private var isEditingExisting = false
     @State private var isShowingPresetPicker = false
@@ -35,20 +36,27 @@ struct ProviderSettingsView: View {
     @State private var detectedModelIdentifiers: [String] = []
     @State private var connectionStatusMessage: String?
     @State private var isCheckingConnection = false
-    @State private var isShowingEveryPreset = false
-    /// The model waiting for "Remove" to be confirmed (it also deletes its key).
+    /// The ChatGPT plan's editor (sign-in, model, fallback) is open.
+    @State private var isShowingChatGPTPlanEditor = false
+    /// The Ollama download helper is open.
+    @State private var isShowingOnDeviceModelDownloads = false
+    /// The model waiting for "Remove" to be confirmed (its key stays in Accounts).
     @State private var configurationPendingRemoval: ProviderConfiguration?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if let editingDraft {
                 editorForm(draft: editingDraft)
+            } else if isShowingChatGPTPlanEditor {
+                chatGPTPlanEditorPanel
+            } else if isShowingOnDeviceModelDownloads {
+                onDeviceModelDownloadsPanel
             } else {
                 configuredModelList
                 if isShowingPresetPicker || store.configurations.isEmpty {
                     presetPicker
                 } else {
-                    addModelButton
+                    ModelProviderAddButton(title: "Add a model") { isShowingPresetPicker = true }
                 }
             }
         }
@@ -68,8 +76,8 @@ struct ProviderSettingsView: View {
             }
         } message: {
             Text(configurationPendingRemoval?.id == store.activeConfigurationID
-                 ? "Its saved key is deleted too, and your Elf switches to another model."
-                 : "Its saved key is deleted too.")
+                 ? "Your Elf switches to another model. Its key stays in Settings › Accounts."
+                 : "Its key stays in Settings › Accounts.")
         }
     }
 
@@ -87,77 +95,51 @@ struct ProviderSettingsView: View {
     }
 
     private func configuredModelRow(_ configuration: ProviderConfiguration) -> some View {
-        let isActive = configuration.id == store.activeConfigurationID
-        let isReady = store.isReady(configuration)
-        return HStack(spacing: 10) {
-            Image(systemName: isActive ? "largecircle.fill.circle" : "circle")
-                .font(DS.Typography.interface(size: 14))
-                .foregroundColor(isActive ? DS.Colors.accent : DS.Colors.textTertiary)
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(configuration.displayName)
-                    .font(DS.Typography.interface(size: 13, weight: .medium))
-                    .foregroundColor(DS.Colors.textPrimary)
-                    .lineLimit(1)
-                HStack(spacing: 6) {
-                    Text(configuration.model.isEmpty ? "no model picked" : configuration.model)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                    Text("·")
-                    Text(configuration.runsLocally ? "on this Mac" : "cloud")
+        ModelProviderRow(
+            title: configuration.displayName,
+            detail: configuredModelDetail(for: configuration),
+            isActive: configuration.id == store.activeConfigurationID,
+            badges: configuredModelBadges(for: configuration),
+            onSelect: { store.setActiveConfiguration(id: configuration.id) },
+            onEdit: {
+                if configuration.kind == .chatGPTPlan {
+                    isShowingChatGPTPlanEditor = true
+                } else {
+                    startEditing(configuration)
                 }
-                .font(DS.Typography.interface(size: 11))
-                .foregroundColor(DS.Colors.textTertiary)
+            },
+            onRemove: { configurationPendingRemoval = configuration },
+            selectAccessibilityName: "Use this model"
+        )
+    }
+
+    private func configuredModelDetail(for configuration: ProviderConfiguration) -> String {
+        let modelText = configuration.model.isEmpty ? "no model picked" : configuration.model
+        if configuration.kind == .chatGPTPlan {
+            if case let .signedIn(email, _) = ChatGPTPlanAccount.shared.signInStatus, let email {
+                return "\(modelText) · \(email)"
             }
-
-            Spacer(minLength: 4)
-
-            if isActive {
-                InUseBadge()
-            }
-
-            capabilityBadge(
-                text: configuration.supportsVision ? "sees screen" : "text only",
-                color: configuration.supportsVision ? DS.Colors.success : DS.Colors.textTertiary
-            )
-
-            if !isReady {
-                capabilityBadge(text: notReadyBadgeText(for: configuration), color: DS.Colors.warning)
-            }
-
-            // The ChatGPT plan is set up on its own card above, not here.
-            if configuration.kind != .chatGPTPlan {
-                Button(action: { startEditing(configuration) }) {
-                    Image(systemName: "pencil").foregroundColor(DS.Colors.textTertiary)
-                }
-                .buttonStyle(.plain)
-                .help("Edit")
-                .pointerCursor()
-            }
-
-            Button(action: { configurationPendingRemoval = configuration }) {
-                Image(systemName: "trash").foregroundColor(DS.Colors.textTertiary)
-            }
-            .buttonStyle(.plain)
-            .help("Remove")
-            .pointerCursor()
+            return "\(modelText) · ChatGPT plan"
         }
-        .padding(10)
-        .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(DS.Colors.contrastTint.opacity(isActive ? 0.08 : 0.03))
-        )
-        // The model in use gets a blue edge, so it stands out from a glance
-        // rather than only by its radio dot.
-        .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(DS.Colors.accent, lineWidth: isActive ? 1 : 0)
-        )
-        .contentShape(Rectangle())
-        .onTapGesture { store.setActiveConfiguration(id: configuration.id) }
-        .accessibilityAddTraits(isActive ? [.isButton, .isSelected] : .isButton)
-        .accessibilityAction(named: "Use this model") { store.setActiveConfiguration(id: configuration.id) }
-        .pointerCursor()
+        return "\(modelText) · \(configuration.runsLocally ? "on this Mac" : "cloud")"
+    }
+
+    private func configuredModelBadges(for configuration: ProviderConfiguration) -> [ModelProviderRowBadge] {
+        var badges = [ModelProviderRowBadge(
+            text: configuration.supportsVision ? "sees screen" : "text only",
+            tone: configuration.supportsVision ? .positive : .neutral
+        )]
+        if !store.isReady(configuration) {
+            badges.append(ModelProviderRowBadge(text: notReadyBadgeText(for: configuration), tone: .warning))
+        }
+        // While the plan's limit is reached, turns go to the fallback: said
+        // on the row, not only inside the plan's editor.
+        if configuration.kind == .chatGPTPlan,
+           LanguageModelAddChoices.isChatGPTPlanPaused(unavailableSince: store.chatGPTPlanUnavailableSince) {
+            let fallbackText = store.fallbackConfiguration.map { " · using \($0.displayName)" } ?? ""
+            badges.append(ModelProviderRowBadge(text: "usage limit\(fallbackText)", tone: .warning))
+        }
+        return badges
     }
 
     private func notReadyBadgeText(for configuration: ProviderConfiguration) -> String {
@@ -165,105 +147,88 @@ struct ProviderSettingsView: View {
         return configuration.kind == .chatGPTPlan ? "needs sign-in" : "needs key"
     }
 
-    private func capabilityBadge(text: String, color: Color) -> some View {
-        Text(text)
-            .font(DS.Typography.interface(size: 10, weight: .medium))
-            .foregroundColor(color)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .background(Capsule().fill(color.opacity(0.12)))
-    }
-
-    private var addModelButton: some View {
-        Button(action: { isShowingPresetPicker = true }) {
-            HStack(spacing: 6) {
-                Image(systemName: "plus")
-                Text("Add a model")
-            }
-            .font(DS.Typography.interface(size: 12, weight: .medium))
-            .foregroundColor(DS.Colors.accentText)
-        }
-        .buttonStyle(.plain)
-        .pointerCursor()
-    }
-
     // MARK: - Preset picker
 
-    @ViewBuilder
+    /// Every option, always: the ChatGPT plan, cloud APIs, and this Mac.
     private var presetPicker: some View {
-        if let featuredPresetIdentifiers, !isShowingEveryPreset {
-            featuredPresetPicker(featuredPresetIdentifiers: featuredPresetIdentifiers)
-        } else {
-            everyPresetPicker
-        }
-    }
-
-    /// A short first choice: a few cloud providers, then "More providers…".
-    private func featuredPresetPicker(featuredPresetIdentifiers: [String]) -> some View {
-        let featuredPresets = featuredPresetIdentifiers.compactMap { LanguageModelProviderCatalog.preset(withIdentifier: $0) }
-        return VStack(alignment: .leading, spacing: 8) {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 130), spacing: 6)], alignment: .leading, spacing: 6) {
-                ForEach(featuredPresets) { preset in
-                    presetButton(title: preset.displayName) {
-                        startAdding(preset.makeConfiguration())
-                    }
-                }
-            }
-            Button("More providers…") { isShowingEveryPreset = true }
-                .dsGhostButtonStyle(size: .small)
-        }
-    }
-
-    private var everyPresetPicker: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            ForEach(LanguageModelProviderPresetCategory.allCases) { presetCategory in
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(presetCategory.displayTitle)
-                        .dsLabelStyle()
-                        .foregroundColor(DS.Colors.textTertiary)
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 130), spacing: 6)], alignment: .leading, spacing: 6) {
-                        ForEach(LanguageModelProviderCatalog.presets(in: presetCategory)) { preset in
-                            presetButton(title: preset.displayName) {
-                                startAdding(preset.makeConfiguration())
-                            }
-                        }
-                        if presetCategory == .cloudAPI {
-                            presetButton(title: "Other endpoint…") {
-                                startAdding(LanguageModelProviderCatalog.customOpenAICompatibleConfiguration())
-                                isShowingAdvancedOptions = true
-                            }
+        ModelProviderAddPicker(onCancel: store.configurations.isEmpty ? nil : { isShowingPresetPicker = false }) {
+            ForEach(LanguageModelAddChoices.groups, id: \.group) { group, choices in
+                ModelProviderPresetGroup(group: group) {
+                    ForEach(choices) { choice in
+                        ModelProviderPresetTile(
+                            title: choice.title,
+                            subtitle: tileSubtitle(for: choice),
+                            reservesSubtitleLine: choices.contains { tileSubtitle(for: $0) != nil }
+                        ) {
+                            start(choice)
                         }
                     }
                 }
             }
-
-            if !store.configurations.isEmpty {
-                Button("Cancel") { isShowingPresetPicker = false }
-                    .pointerCursor()
-            }
         }
     }
 
-    private func presetButton(title: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(DS.Typography.interface(size: 12, weight: .medium))
-                .foregroundColor(DS.Colors.textPrimary)
-                .lineLimit(1)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 8)
-                .background(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(DS.Colors.contrastTint.opacity(0.05))
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .stroke(DS.Colors.borderSubtle, lineWidth: 0.5)
-                )
+    /// A tile's second line, or "key saved" when its service's key is
+    /// already in Accounts (adding it then needs only a model).
+    private func tileSubtitle(for choice: LanguageModelAddChoice) -> String? {
+        if let subtitle = choice.subtitle { return subtitle }
+        if case let .preset(preset) = choice,
+           let accountProvider = ServiceAccountProvider.provider(forLanguageModelPresetIdentifier: preset.id),
+           !serviceAccountStore.accounts(of: ServiceAccountKind(provider: accountProvider)).isEmpty {
+            return "key saved"
         }
-        .buttonStyle(.plain)
-        .pointerCursor()
+        return nil
+    }
+
+    private func start(_ choice: LanguageModelAddChoice) {
+        isShowingPresetPicker = false
+        switch choice {
+        case .chatGPTPlan:
+            // One plan: the tile opens its editor whether or not it's set up.
+            isShowingChatGPTPlanEditor = true
+        case .preset where choice.opensOnDeviceModelDownloads:
+            isShowingOnDeviceModelDownloads = true
+        case let .preset(preset):
+            startAdding(preset.makeConfiguration())
+        case .customEndpoint:
+            startAdding(LanguageModelProviderCatalog.customOpenAICompatibleConfiguration())
+            isShowingAdvancedOptions = true
+        }
+    }
+
+    // MARK: - ChatGPT plan and Ollama
+
+    private var chatGPTPlanEditorPanel: some View {
+        ModelProviderEditorPanel(
+            title: "ChatGPT plan",
+            explanation: "Answer with OpenAI models included in your ChatGPT plan, instead of an API key. How your Elf hears and its voice are set separately.",
+            onPrimary: { isShowingChatGPTPlanEditor = false }
+        ) {
+            ChatGPTPlanEditor(
+                chatGPTPlanAccount: ChatGPTPlanAccount.shared,
+                providerConfigurationStore: store
+            )
+        }
+    }
+
+    private var onDeviceModelDownloadsPanel: some View {
+        ModelProviderEditorPanel(
+            title: "Ollama",
+            explanation: "Download an open model that runs entirely on this Mac. Nothing you say or show it leaves your computer. Use makes it the model in use.",
+            onPrimary: { isShowingOnDeviceModelDownloads = false }
+        ) {
+            OnDeviceLanguageModelAssistantView(
+                onDeviceModelAssistant: onDeviceModelAssistant,
+                providerConfigurationStore: store
+            )
+            Button("Add a model you already have manually…") {
+                isShowingOnDeviceModelDownloads = false
+                if let ollamaPreset = LanguageModelProviderCatalog.preset(withIdentifier: LocalModelServerPreset.ollama.rawValue) {
+                    startAdding(ollamaPreset.makeConfiguration())
+                }
+            }
+            .dsGhostButtonStyle(size: .small)
+        }
     }
 
     // MARK: - Editor
@@ -271,25 +236,9 @@ struct ProviderSettingsView: View {
     private func editorForm(draft: ProviderConfiguration) -> some View {
         let preset = LanguageModelProviderCatalog.preset(withIdentifier: draft.presetIdentifier)
         return VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Text(isEditingExisting ? "Edit \(draft.displayName)" : "Add \(preset?.displayName ?? "a model")")
-                    .font(DS.Typography.interface(size: 13, weight: .semibold))
-                    .foregroundColor(DS.Colors.textPrimary)
-                Spacer()
-                if let apiKeyPageURL = preset?.apiKeyPageURL {
-                    Button(action: { NSWorkspace.shared.open(apiKeyPageURL) }) {
-                        HStack(spacing: 3) {
-                            Text("Get an API key")
-                            Image(systemName: "arrow.up.right")
-                        }
-                        .font(DS.Typography.interface(size: 11, weight: .medium))
-                        .foregroundColor(DS.Colors.accentText)
-                    }
-                    .buttonStyle(.plain)
-                    .help("Opens the provider's key page in your browser")
-                    .pointerCursor()
-                }
-            }
+            Text(isEditingExisting ? "Edit \(draft.displayName)" : "Add \(preset?.displayName ?? "a model")")
+                .font(DS.Typography.interface(size: 13, weight: .semibold))
+                .foregroundColor(DS.Colors.textPrimary)
 
             if let setupHint = preset?.setupHint {
                 Text(setupHint)
@@ -298,12 +247,15 @@ struct ProviderSettingsView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            if draft.requiresAPIKey {
-                labeledField("API key") {
-                    SecureField(hasStoredKey(for: draft) ? "•••••• saved — leave blank to keep" : "paste your key",
-                                text: $editingKeyInput)
-                        .textFieldStyle(.roundedBorder)
-                }
+            // The key comes from the service's account: a key saved once (for
+            // another model, speech or a voice) is used without pasting again.
+            if let accountKind = ServiceAccountKind.forLanguageModel(draft) {
+                AccountKeyPicker(
+                    kind: accountKind,
+                    chosenAccountIdentifier: draft.accountIdentifier,
+                    unsavedKeyInput: $editingKeyInput,
+                    onChooseAccount: { chosenAccountIdentifier in editingDraft?.accountIdentifier = chosenAccountIdentifier }
+                )
             }
 
             labeledField("Model") {
@@ -496,9 +448,10 @@ struct ProviderSettingsView: View {
         isCheckingConnection = false
     }
 
-    /// The key to use for detect/test: what's typed now, else what's stored.
+    /// The key to use for detect/test: what's typed now, else the account's.
     private func effectiveAPIKey(for draft: ProviderConfiguration) -> String? {
-        editingKeyInput.isEmpty ? store.apiKey(forProviderID: draft.id) : editingKeyInput
+        let trimmedKeyInput = editingKeyInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmedKeyInput.isEmpty ? serviceAccountStore.key(forLanguageModel: draft) : trimmedKeyInput
     }
 
     private func detectModels() {
@@ -549,19 +502,14 @@ struct ProviderSettingsView: View {
 
     private func saveDraft() {
         guard let editingDraft else { return }
-        // Pass nil to keep an existing key when the field was left blank.
-        let keyToStore: String? = editingKeyInput.isEmpty ? (isEditingExisting ? nil : "") : editingKeyInput
-        store.upsert(editingDraft, apiKey: keyToStore)
+        // A key typed but not saved yet becomes the service's account now.
+        store.upsert(editingDraft, apiKey: editingKeyInput)
         // Newly added providers become active for convenience.
         if !isEditingExisting {
             store.setActiveConfiguration(id: editingDraft.id)
         }
         self.editingDraft = nil
         editingKeyInput = ""
-    }
-
-    private func hasStoredKey(for configuration: ProviderConfiguration) -> Bool {
-        store.apiKey(forProviderID: configuration.id)?.isEmpty == false
     }
 
     // MARK: - Bindings into the draft

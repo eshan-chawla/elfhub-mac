@@ -60,6 +60,7 @@ final class OpenAIAudioTranscriptionProvider: BuddyTranscriptionProvider {
             apiKey: apiKey,
             modelName: modelName,
             keyterms: keyterms,
+            languageCode: SpeechRecognitionLanguageSettings.chosenLanguageCode,
             onTranscriptUpdate: onTranscriptUpdate,
             onFinalTranscriptReady: onFinalTranscriptReady,
             onError: onError
@@ -80,6 +81,8 @@ private final class OpenAIAudioTranscriptionSession: BuddyStreamingTranscription
     private let apiKey: String?
     private let modelName: String
     private let keyterms: [String]
+    /// The language the user picked (ISO 639-1), or nil to let the endpoint detect it.
+    private let languageCode: String?
     private let onTranscriptUpdate: (String) -> Void
     private let onFinalTranscriptReady: (String) -> Void
     private let onError: (Error) -> Void
@@ -101,6 +104,7 @@ private final class OpenAIAudioTranscriptionSession: BuddyStreamingTranscription
         apiKey: String?,
         modelName: String,
         keyterms: [String],
+        languageCode: String?,
         onTranscriptUpdate: @escaping (String) -> Void,
         onFinalTranscriptReady: @escaping (String) -> Void,
         onError: @escaping (Error) -> Void
@@ -109,6 +113,7 @@ private final class OpenAIAudioTranscriptionSession: BuddyStreamingTranscription
         self.apiKey = apiKey
         self.modelName = modelName
         self.keyterms = keyterms
+        self.languageCode = languageCode
         self.onTranscriptUpdate = onTranscriptUpdate
         self.onFinalTranscriptReady = onFinalTranscriptReady
         self.onError = onError
@@ -247,11 +252,14 @@ private final class OpenAIAudioTranscriptionSession: BuddyStreamingTranscription
             value: modelName,
             usingBoundary: boundary
         )
-        requestBodyData.appendMultipartFormField(
-            named: "language",
-            value: "en",
-            usingBoundary: boundary
-        )
+        // Without a chosen language the endpoint detects it.
+        if let languageCode {
+            requestBodyData.appendMultipartFormField(
+                named: "language",
+                value: languageCode,
+                usingBoundary: boundary
+            )
+        }
         requestBodyData.appendMultipartFormField(
             named: "response_format",
             value: "json",

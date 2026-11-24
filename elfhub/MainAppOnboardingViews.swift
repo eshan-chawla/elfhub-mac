@@ -13,15 +13,17 @@
 //    2. Your Elf — a suggested name (ElfNameSuggestions) with "Suggest
 //       another", an optional picture (else initials on Igloo Blue), an optional description, and the
 //       optional Researcher and Writer starter Elfs (unchecked).
-//    3. Model — "Continue with ChatGPT" first; an API key (four providers,
-//       then "More providers…") or a model on this Mac a click away.
+//    3. Model — the language model layer with its "Add a model" grid: the
+//       ChatGPT plan, every cloud API and models on this Mac.
 //    4. Voice — how the Elf hears (Apple on-device by default) and the
 //       natural voice (Kokoro), downloaded in the background when the user
 //       moves on with its box ticked (OnboardingNaturalVoice).
 //    5. Shortcut and permissions.
 //    6. Your data on this Mac (saving chats, screenshots, the action log)
 //       and the "Start tutorial" checkbox (checked by default).
-//  If permissions are revoked later, only the checklist returns.
+//  If permissions are revoked later, only the checklist returns. Settings ›
+//  General › "Redo onboarding…" (CompanionManager.redoOnboarding) shows all
+//  six steps again, each filled in from the current settings.
 //
 
 import AppKit
@@ -73,8 +75,6 @@ struct OnboardingPane: View {
     @State private var isShowingStarterElfs = false
 
     // Step 3.
-    @State private var isShowingAPIKeyProviders = false
-    @State private var isShowingModelsOnThisMac = false
 
     // Step 4.
     @State private var shouldDownloadNaturalVoice = true
@@ -397,11 +397,6 @@ struct OnboardingPane: View {
 
     // MARK: Step 3 — model
 
-    /// Models set up some other way than the ChatGPT plan (a key or this Mac).
-    private var hasModelsOtherThanTheChatGPTPlan: Bool {
-        providerConfigurationStore.configurations.contains { $0.kind != .chatGPTPlan }
-    }
-
     private var modelStep: some View {
         VStack(alignment: .leading, spacing: 20) {
             OnboardingStepHeading(
@@ -409,58 +404,13 @@ struct OnboardingPane: View {
                 explanation: "The model is what thinks. There's no elfhub account or server: your questions go from this Mac straight to the service you pick, or stay on this Mac."
             )
 
-            VStack(alignment: .leading, spacing: 10) {
-                LayerFieldLabel(text: "Recommended")
-                ChatGPTPlanCard(
-                    chatGPTPlanAccount: ChatGPTPlanAccount.shared,
-                    providerConfigurationStore: providerConfigurationStore
-                )
-            }
+            // Every option in one place: the ChatGPT plan, cloud APIs with a
+            // key, and models on this Mac (Ollama downloads), under Add a model.
+            LanguageModelLayerSection(
+                companionManager: companionManager,
+                providerConfigurationStore: providerConfigurationStore
+            )
             .mainAppCard()
-
-            DisclosureGroup(isExpanded: Binding(
-                get: { isShowingAPIKeyProviders || hasModelsOtherThanTheChatGPTPlan },
-                set: { isShowingAPIKeyProviders = $0 }
-            )) {
-                ProviderSettingsView(
-                    store: providerConfigurationStore,
-                    featuredPresetIdentifiers: ProviderSettingsView.onboardingFeaturedPresetIdentifiers
-                )
-                .padding(.top, 10)
-            } label: {
-                disclosureLabel(
-                    title: "Use an API key",
-                    detail: "Anthropic, OpenAI, Google Gemini, OpenRouter and more. You pay the provider for what you use."
-                )
-            }
-            .pointerCursor()
-            .mainAppCard()
-
-            DisclosureGroup(isExpanded: $isShowingModelsOnThisMac) {
-                OnDeviceLanguageModelAssistantView(
-                    onDeviceModelAssistant: companionManager.onDeviceModelAssistant,
-                    providerConfigurationStore: providerConfigurationStore
-                )
-                .padding(.top, 10)
-            } label: {
-                disclosureLabel(
-                    title: "Run a model on this Mac",
-                    detail: "Free and private, with Ollama. Needs a few gigabytes of disk and memory."
-                )
-            }
-            .pointerCursor()
-            .mainAppCard()
-
-            if providerConfigurationStore.isActiveConfigurationReady && !companionManager.activeLanguageModelSeesScreen {
-                HStack(alignment: .top, spacing: 8) {
-                    Image(systemName: "eye.slash")
-                        .foregroundColor(DS.Colors.textTertiary)
-                    Text("This model is text-only. Your Elf will talk and chat, but won't see your screen, point or act. Pick a model that sees images for that.")
-                        .font(DS.Typography.small)
-                        .foregroundColor(DS.Colors.textTertiary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
 
             stepFooter(
                 primaryTitle: "Continue",
@@ -468,18 +418,6 @@ struct OnboardingPane: View {
                 hintWhenDisabled: "Choose a model to continue.",
                 primaryAction: goForward
             )
-        }
-    }
-
-    private func disclosureLabel(title: String, detail: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title)
-                .font(DS.Typography.bodyMedium)
-                .foregroundColor(DS.Colors.textPrimary)
-            Text(detail)
-                .font(DS.Typography.small)
-                .foregroundColor(DS.Colors.textTertiary)
-                .fixedSize(horizontal: false, vertical: true)
         }
     }
 

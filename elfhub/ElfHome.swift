@@ -64,11 +64,17 @@ nonisolated struct ElfHome: Equatable, Sendable {
 
     var configurationURL: URL { directory.appendingPathComponent("elf.json") }
     var soulURL: URL { directory.appendingPathComponent("soul.md") }
-    /// What the Elf knows about the user: notes, and (for the main Elf) a
-    /// memory of past conversations. Called profile.md before 0.0.2.
+    /// What the Elfs know about the user: notes and a memory of past
+    /// conversations. Only the main Elf has one; side Elfs read the main
+    /// Elf's (`mainElfHomeBesideThis`). Called profile.md before 0.0.2.
     var userNotesURL: URL { directory.appendingPathComponent(Self.userNotesFileName) }
     static let userNotesFileName = "user.md"
     static let legacyUserNotesFileName = "profile.md"
+    /// The main Elf's home in the same Elfs folder (Elfs/main), whose
+    /// user.md every Elf shares.
+    var mainElfHomeBesideThis: ElfHome {
+        ElfHome(directory: directory.deletingLastPathComponent().appendingPathComponent(ElfManager.mainElfIdentifier, isDirectory: true))
+    }
     var skillsDirectory: URL { directory.appendingPathComponent("skills", isDirectory: true) }
     var filesDirectory: URL { directory.appendingPathComponent("files", isDirectory: true) }
     /// This Mac's grants to the user's folders. Never exported.
@@ -105,8 +111,9 @@ nonisolated struct ElfHome: Equatable, Sendable {
     // MARK: Creating
 
     /// Makes the folders and starter files that don't exist yet; never
-    /// overwrites what's there.
-    func createIfNeeded(configuration: ElfConfiguration = ElfConfiguration()) throws {
+    /// overwrites what's there. Side Elfs get no user.md
+    /// (`createsUserNotes: false`): they share the main Elf's.
+    func createIfNeeded(configuration: ElfConfiguration = ElfConfiguration(), createsUserNotes: Bool = true) throws {
         let fileManager = FileManager.default
         try fileManager.createDirectory(at: skillsDirectory, withIntermediateDirectories: true)
         try fileManager.createDirectory(at: filesDirectory, withIntermediateDirectories: true)
@@ -118,7 +125,7 @@ nonisolated struct ElfHome: Equatable, Sendable {
             try writeSoul(Self.starterSoul)
         }
         moveLegacyUserNotesIfNeeded()
-        if !fileManager.fileExists(atPath: userNotesURL.path) {
+        if createsUserNotes && !fileManager.fileExists(atPath: userNotesURL.path) {
             try writeUserNotes(Self.starterUserNotes)
         }
         migrateLegacySkillFilesOnce()

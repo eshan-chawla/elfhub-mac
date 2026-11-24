@@ -115,7 +115,10 @@ nonisolated enum ElfPromptAssembler {
 nonisolated struct ElfPromptContext: Equatable, Sendable {
     var elfName: String
     var soulText: String
+    /// What the Elfs know about the user: the main Elf's user.md.
     var profileText: String
+    /// True for a side Elf: it reads the main Elf's user.md and can't change it.
+    var userNotesAreSharedByTheMainElf = false
     var behaviour: ElfConfiguration.Behaviour
     var skills: [ElfSkill]
     var role: ElfPromptRole = .mainForeground
@@ -134,13 +137,16 @@ nonisolated struct ElfPromptContext: Equatable, Sendable {
     /// How many of its own files the elf is shown by path.
     static let ownNotesIndexLimit = 50
 
-    /// Reads an elf's prompt context from its home folder.
-    static func reading(home: ElfHome, role: ElfPromptRole = .mainForeground) -> ElfPromptContext {
+    /// Reads an elf's prompt context from its home folder. A side Elf
+    /// (`isMainElf: false`) gets the main Elf's notes about the user, since
+    /// only the main Elf keeps them.
+    static func reading(home: ElfHome, role: ElfPromptRole = .mainForeground, isMainElf: Bool = true) -> ElfPromptContext {
         let configuration = home.readConfiguration()
         return ElfPromptContext(
             elfName: configuration.identity.name,
             soulText: home.readSoul(),
-            profileText: home.readUserNotes(),
+            profileText: isMainElf ? home.readUserNotes() : home.mainElfHomeBesideThis.readUserNotes(),
+            userNotesAreSharedByTheMainElf: !isMainElf,
             behaviour: configuration.behaviour,
             skills: home.readSkills(),
             role: role,
@@ -183,7 +189,11 @@ nonisolated struct ElfPromptContext: Equatable, Sendable {
             return !trimmedLine.isEmpty && !trimmedLine.hasPrefix("#")
         }
         guard hasNotes else { return nil }
-        return "what you know about the user (your own notes in user.md). use them naturally, never recite them:\n"
+        if userNotesAreSharedByTheMainElf {
+            return "what you know about the user (the main Elf's notes in its user.md, shared with every Elf; you can't change them — keep anything of your own under files/). use them naturally, never recite them:\n"
+                + trimmedProfile
+        }
+        return "what you know about the user (your own notes in user.md, shared with the user's other Elfs). use them naturally, never recite them:\n"
             + trimmedProfile
     }
 
