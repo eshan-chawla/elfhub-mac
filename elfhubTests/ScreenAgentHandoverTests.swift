@@ -895,6 +895,68 @@ struct ScreenAgentHandoverTests {
         PlacedPointer(appKitGlobalPoint: CGPoint(x: 200, y: 300), displayFrame: CGRect(x: 0, y: 0, width: 1440, height: 900), label: "Dark", highlightedElementFrame: nil)
     }
 
+    @Test func dismissingTheActionPreviewHidesItButNeverTheElfsOwnPointing() async {
+        let (companionEventBus, overlayModel, manualHideScheduler) = makeOverlayModel()
+        defer { manualHideScheduler.cancelEverything() }
+        companionEventBus.emit(.turnStarted(primaryFocusScreenFrame: CGRect(x: 0, y: 0, width: 1440, height: 900)))
+        companionEventBus.emit(.actionPreviewed(samplePointer()))
+        await letEventsArrive()
+        #expect(overlayModel.activePointer != nil)
+        companionEventBus.emit(.actionPreviewDismissed)
+        await letEventsArrive()
+        #expect(overlayModel.activePointer == nil)
+
+        // The Elf's own pointing is left alone.
+        let elfsPointer = samplePointer()
+        companionEventBus.emit(.guidancePlaced(pointer: elfsPointer, annotations: []))
+        companionEventBus.emit(.actionPreviewDismissed)
+        await letEventsArrive()
+        #expect(overlayModel.activePointer == elfsPointer)
+    }
+
+    @Test func withMarksOffTheReportDoesNotTalkAboutPointing() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        func handOverReport(marksAreShown: Bool, canLook: Bool, screenshotComes: Bool) async throws -> ElfToolOutcome {
+            let setupRecorder = ScreenAgentSetupRecorder(providersToHandOut: [
+                ScriptedLanguageModelProvider(scriptedResponses: clickRounds(1) + [reportBack()]),
+            ])
+            let screenWork = ScreenWorkForTurn(
+                totalStepsForRequest: 15,
+                userWords: "click Save",
+                prepareScreenAgent: { userWordsForConsent in setupRecorder.prepare(userWordsForConsent: userWordsForConsent) },
+                captureScreenForElf: { _ in
+                    screenshotComes ? FakeComputerUseScreen.capture(imageData: FakeComputerUseScreen.jpegData(withBoxAt: nil)) : nil
+                },
+                screenLook: canLook ? ScreenLookForTurn(
+                    heldCaptures: [],
+                    coordinateConvention: .imagePixels,
+                    captureFreshScreen: { FakeComputerUseScreen.capture(imageData: FakeComputerUseScreen.jpegData(withBoxAt: nil)) }
+                ) : nil
+            )
+            screenWork.showsMarksWhileActing = marksAreShown
+            return try await handOver(#"{"task":"click Save"}"#, screenWork: screenWork, toolContext: toolContext)
+        }
+
+        let marksOffWithScreenshot = try await handOverReport(marksAreShown: false, canLook: true, screenshotComes: true)
+        #expect(marksOffWithScreenshot.resultText.hasSuffix(ScreenWorkForTurn.marksAreOffNote))
+        #expect(!marksOffWithScreenshot.resultText.contains("point_at"))
+        #expect(!marksOffWithScreenshot.resultText.contains("look_at_screen"))
+        #expect(marksOffWithScreenshot.image != nil)
+        #expect(ScreenWorkForTurn.marksAreOffNote == "on-screen marks are off while acting: don't point or annotate; describe what the report says instead.")
+
+        let marksOffWithoutScreenshot = try await handOverReport(marksAreShown: false, canLook: true, screenshotComes: false)
+        #expect(marksOffWithoutScreenshot.resultText.hasSuffix("\n\n" + ScreenWorkForTurn.marksAreOffNote))
+        #expect(!marksOffWithoutScreenshot.resultText.contains("look_at_screen"))
+
+        // Marks on: exactly today's text.
+        let marksOnWithScreenshot = try await handOverReport(marksAreShown: true, canLook: true, screenshotComes: true)
+        #expect(marksOnWithScreenshot.resultText.contains("point_at and annotate now refer to this screenshot"))
+        #expect(!marksOnWithScreenshot.resultText.contains("marks are off"))
+        let marksOnWithoutScreenshot = try await handOverReport(marksAreShown: true, canLook: true, screenshotComes: false)
+        #expect(marksOnWithoutScreenshot.resultText.hasSuffix("\n\n" + ScreenWorkForTurn.noFreshScreenshotLookFirstNote))
+    }
+
     @Test func pointingAfterTheScreenAgentActedStaysUpWhileTheElfSpeaks() async {
         let (companionEventBus, overlayModel, manualHideScheduler) = makeOverlayModel()
         defer { manualHideScheduler.cancelEverything() }

@@ -489,6 +489,7 @@ final class CompanionTurnPipeline {
                 onScreenAgentProgress: onScreenAgentProgress,
                 screenLook: screenLook
             )
+            screenWork?.showsMarksWhileActing = showsMarksWhileActingForThisTurn
         }
         // The main elf also manages its elfs (tasks) and searches chats.
         let elfToolRegistry = ElfToolRegistry(

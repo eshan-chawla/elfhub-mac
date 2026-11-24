@@ -73,6 +73,54 @@ struct QuietScreenWorkMarksTests {
         screenActionCoordinator.cancelPendingActions(speakDenial: false)
     }
 
+    private func isActionPreviewDismissal(_ companionEvent: CompanionEvent) -> Bool {
+        if case .actionPreviewDismissed = companionEvent { return true }
+        return false
+    }
+
+    /// Opens a run's approval card for one step and answers it by cancelling.
+    private func askAndCancelAnApprovalCard(
+        marksAreShown: Bool
+    ) async -> [CompanionEvent] {
+        let screenActionCoordinator = ScreenActionCoordinator()
+        screenActionCoordinator.showsMarksWhileActing = { marksAreShown }
+        var emittedEvents: [CompanionEvent] = []
+        screenActionCoordinator.emitCompanionEvent = { emittedEvents.append($0) }
+        let resolvedAction = resolvedClickWithTarget()
+        let approvalTask = Task { @MainActor in
+            await screenActionCoordinator.requestApprovalInComputerUseRun(
+                for: resolvedAction,
+                screenCaptures: [],
+                userUtterance: "export my budget",
+                spokenIntroduction: nil,
+                isBackgroundTaskFirstStep: false
+            )
+        }
+        while screenActionCoordinator.pendingConsent == nil {
+            await Task.yield()
+        }
+        screenActionCoordinator.cancelPendingActions(speakDenial: false)
+        _ = await approvalTask.value
+        return emittedEvents
+    }
+
+    @Test func withMarksOffTheApprovalCardsPointerIsHiddenOnceTheCardIsAnswered() async {
+        let emittedEvents = await askAndCancelAnApprovalCard(marksAreShown: false)
+        let previewIndex = emittedEvents.firstIndex(where: isActionPreview)
+        let dismissalIndex = emittedEvents.firstIndex(where: isActionPreviewDismissal)
+        #expect(previewIndex != nil)
+        #expect(dismissalIndex != nil)
+        if let previewIndex, let dismissalIndex {
+            #expect(previewIndex < dismissalIndex)
+        }
+    }
+
+    @Test func withMarksOnTheApprovalCardsPointerIsLeftAsToday() async {
+        let emittedEvents = await askAndCancelAnApprovalCard(marksAreShown: true)
+        #expect(emittedEvents.contains(where: isActionPreview))
+        #expect(!emittedEvents.contains(where: isActionPreviewDismissal))
+    }
+
     // MARK: - After the report
 
     private let pointCommand = ScreenGuidanceCommand.point(at: CGPoint(x: 5, y: 5), label: "Export", screenNumber: nil)

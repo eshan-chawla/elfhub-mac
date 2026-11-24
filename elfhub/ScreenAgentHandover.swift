@@ -39,6 +39,9 @@ final class ScreenWorkForTurn {
     /// one for an Elf that can't look (a background worker, a text-only
     /// model), or when the screen can't be looked at (asleep, locked).
     static let noFreshScreenshotNote = "no new screenshot came with this report, so don't point; describe what the report says instead."
+    /// What the Elf is told instead of anything about pointing when the user
+    /// has the pointer and marks switched off while acting.
+    static let marksAreOffNote = "on-screen marks are off while acting: don't point or annotate; describe what the report says instead."
     /// The same for an Elf that can look at the screen itself.
     static let noFreshScreenshotLookFirstNote = "no new screenshot came with this report; call look_at_screen before pointing."
 
@@ -95,6 +98,10 @@ final class ScreenWorkForTurn {
     let requestBudget: ComputerUseRequestBudget
     var stepsLeftForRequest: Int { requestBudget.stepsLeft }
     private(set) var handoverCount = 0
+    /// The user's "Show pointer and marks while acting" setting as it was at
+    /// the start of the turn; off changes what a report tells the Elf about
+    /// pointing.
+    var showsMarksWhileActing = true
     private(set) var isClosedForThisTurn = false
     private(set) var performedStepDescriptions: [String] = []
     private(set) var performedStepApplicationBundleIdentifiers: [String?] = []
@@ -340,13 +347,18 @@ final class ScreenWorkForTurn {
             label: captureAfterWork.label + coordinateDescription
         )
         // Said in the text too: Claude drops an image's label inside a tool result.
-        outcome.resultText += "\n\nhere's the screen now, after the screen agent's work; point_at and annotate now refer to this screenshot" + coordinateDescription + "."
+        if showsMarksWhileActing {
+            outcome.resultText += "\n\nhere's the screen now, after the screen agent's work; point_at and annotate now refer to this screenshot" + coordinateDescription + "."
+        } else {
+            outcome.resultText += "\n\nhere's the screen now, after the screen agent's work. " + Self.marksAreOffNote
+        }
         return outcome
     }
 
     /// An Elf that can look is told to look; one that can't, not to point.
     private var noFreshScreenshotNoteForThisElf: String {
-        screenLook == nil ? Self.noFreshScreenshotNote : Self.noFreshScreenshotLookFirstNote
+        if !showsMarksWhileActing { return Self.marksAreOffNote }
+        return screenLook == nil ? Self.noFreshScreenshotNote : Self.noFreshScreenshotLookFirstNote
     }
 
     /// One "newest screen the Elf saw" for the whole turn: a later

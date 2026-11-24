@@ -1278,7 +1278,7 @@ final class ScreenActionCoordinator: ObservableObject {
     /// Shows the consent card for one run step and waits for the answer:
     /// the provenance of a yes, or nil for no, a timeout, a newer turn or
     /// the run being cancelled.
-    private func requestApprovalInComputerUseRun(
+    func requestApprovalInComputerUseRun(
         for resolvedAction: ResolvedScreenAction,
         screenCaptures: [CompanionScreenCapture],
         userUtterance: String,
@@ -1288,6 +1288,13 @@ final class ScreenActionCoordinator: ObservableObject {
         guard !Task.isCancelled else { return nil }
         // An older card (a run can't have two) is dropped first.
         cancelPendingActions(speakDenial: false)
+        defer {
+            // With marks off nothing else clears the card's pointer until the
+            // run ends, so it would sit on this target through later steps.
+            if !showsMarksWhileActing() {
+                emitCompanionEvent?(.actionPreviewDismissed)
+            }
+        }
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
                 pendingRunApprovalContinuation = continuation
