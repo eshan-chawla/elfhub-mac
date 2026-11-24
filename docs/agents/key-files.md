@@ -56,15 +56,15 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `ElfAvatarColorPicker`, `NaturalVoiceDownloadStatusRow`.
 - **`ElfNamingPrompt.swift`** (~40 lines) — When to offer the one-time "Name your elf" card (`ElfNamingPrompt`) and the voice preview
   sentence in the elf's name (`ElfVoicePreview`).
-- **`MainAppSettingsViews.swift`** (~910 lines) — `SettingsCategory` (six pages, in order: General — startup, sounds, error reports, usage
+- **`MainAppSettingsViews.swift`** (~935 lines) — `SettingsCategory` (six pages, in order: General — startup, sounds, error reports, usage
   and cost, updates, then Tutorial and setup last (Replay the tutorial, Redo onboarding…); Accounts (`AccountsSettingsContent`); Models;
   Tools & capabilities — acting on your screen (Take actions, every "Before acting" mode explained, `explainsEveryMode`, steps per task, the
   model for screen work (`ScreenAgentModelSettingsRow`), spoken stop, "Record screen agent runs" (`RunTraceRecordingSettingsRow`), the
   pending consent card), web search and the Elfs' reach; Controls —
   input mode, keys, live captions, task reports; Privacy & permissions — macOS permissions, chats (incl. "Name chats automatically") and
-  memory, screenshots (personal numbers, private websites, blocked apps), action log, run traces (`RunTraceStorageSettingsSection`: space
-  used, Show in Finder, Delete all traces…); delete buttons are red-labelled and set apart at the
-  right edge, `dsDestructiveSecondaryButtonStyle`) and `SettingsCategoryPage` (sets `usesSettingsListStyle`; one `*SettingsContent` view per
+  memory, screenshots (personal numbers, private websites, blocked apps), action log, run traces (`RunTraceStorageSettingsSection`:
+  Replays… (`ComputerUseRunTraceListSheet`), space used, Show in Finder, Delete all traces…); delete buttons are red-labelled and set
+  apart at the right edge, `dsDestructiveSecondaryButtonStyle`) and `SettingsCategoryPage` (sets `usesSettingsListStyle`; one `*SettingsContent` view per
   page), reusing the model-layer, modes, permission and privacy components; `ChatHistorySettingsSection`;
   `ComputerUseAuditLogSettingsSection`; the General page's Updates section (`AppUpdatesSettingsSection`).
 - **`SettingsListComponents.swift`** (~150 lines) — The Settings pages' look, like Claude's settings: no boxes — `SettingsSection` (heading,
@@ -331,14 +331,16 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   throws; `ScreenAgentRunResult` adds the record's step lines, apps, the step left waiting for approval, whether it tried to act and
   whether the Mac sleeping or locking ended it). With recording on (`recordsRunTraces`, a `ComputerUseRunTraceIdentity`) it makes the
   sub-task's `ComputerUseRunTraceRecorder`, feeds it each round's words and finishes the trace with the report's ending (also on Esc).
-- **`ScreenAgentRunViews.swift`** (~260 lines) — The "Screen agent" card (`ScreenAgentRunCard(run:isLive:)`) under a reply and on a
+- **`ScreenAgentRunViews.swift`** (~325 lines) — The "Screen agent" card (`ScreenAgentRunCard(run:isLive:)`) under a reply and on a
   background task: collapsed to "Screen agent · N sub-tasks · X of Y steps · Z s active · waited W (· asked N times)" in the style of
   `CollapsibleScreenshotRow`; open, in `SavedNotepadCard` styling, each sub-task — the Elf's wording in quotes, context and "done when",
   model, a status badge, update, findings, the numbered step receipts (one line per action), how it ended and why ("Stopped at a limit" for
   steps, time, waits or failures in a row), and what it used (its steps are the rounds that acted or looked, so one round can list several
   lines). An open sub-task reads "Running…" only while `isLive` (the reply is the one with live screen work,
   `TextChatViewModel.replyIdentifierWithLiveScreenWork`, or the task is running and it's the newest run), else "Stopped". Everything from
-  the Elf or the screen is `Text(verbatim:)` — never markdown or links. `ScreenAgentRunWording` holds the words.
+  the Elf or the screen is `Text(verbatim:)` — never markdown or links. `ScreenAgentRunWording` holds the words. A sub-task whose run
+  trace is still kept shows "Replay" (checked off the main actor and on `tracesDidChangeNotification`; `runTraceStore:` defaults to
+  `.shared`), which opens `ComputerUseRunReplayView` in a sheet.
 - **`ScreenAgentHandover.swift`** (~610 lines) — How an Elf hands screen work over: `HandToScreenAgentTool` (`hand_to_screen_agent`: task,
   context, done_when; `ElfToolGroup.screen`, its result feeds back; no task → "say what to do in task.") and `ScreenWorkForTurn`, what one
   request shares across its sub-tasks — one `requestBudget` of steps, active time, waits and approval cards with a deadline (each sub-task
@@ -523,13 +525,20 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   IOKit `PreventUserIdleDisplaySleep` assertion "elfhub is working on your screen", NSWorkspace and distributed lock notifications,
   `CGSessionCopyCurrentDictionary`; nothing in the unit-test host) and `InertComputerUseWakeGuard` (the test host's, via
   `ComputerUseWakeGuards.forThisProcess`).
-- **`ComputerUseRunTrace.swift`** (~825 lines) — Run traces, for replaying a screen agent sub-task: `ComputerUseRunTraceSettings`
+- **`ComputerUseRunTrace.swift`** (~830 lines) — Run traces, for replaying a screen agent sub-task: `ComputerUseRunTraceSettings`
   (`recordsComputerUseRunTraces`, off by default), `ComputerUseRunTrace` / `ComputerUseRunTraceStep` (Codable, decoded field by field
   with defaults; kind, outcome and reason, record line, target and drag end in screenshot pixels, typed length, seconds waited,
   before/after file names, the round's model text), `ComputerUseRunTraceStore` (`RunTraces/<sub-task id>/` under Application Support, a
-  throwaway folder in the test host; list, load, image URLs, delete one or all, size, the 1 GB oldest-first cap, Show in Finder) and the
-  `@MainActor` `ComputerUseRunTraceRecorder` (frames deduplicated and written off the main actor in order; `finish` writes `trace.json`
-  then applies the cap).
+  throwaway folder in the test host; list, load, image URLs, delete one or all, total and per-trace size, the 1 GB oldest-first cap,
+  Show in Finder) and the `@MainActor` `ComputerUseRunTraceRecorder` (frames deduplicated and written off the main actor in order;
+  `finish` writes `trace.json` then applies the cap).
+- **`ComputerUseRunReplayView.swift`** (~935 lines) — Replaying a run trace: `ComputerUseRunReplayPlayback` (pure: step and side,
+  before-then-after frames at 1.5 s, stepping pauses, playing from the end starts over), `ComputerUseRunReplayMarker` (pure: ring for
+  clicks and moves, line for drags and scrolls, placed from screenshot pixels into the view), `ComputerUseRunReplayWording` ("typed N
+  characters", outcomes, a sleep or lock as the run's end, header and list lines), `ComputerUseRunReplayAvailability` (`hasTrace` and the
+  trace still on disk), the `ComputerUseRunReplayView` sheet (steps list, frame with `BeforeAfterPicker` and marker in `DS.Colors.accent`,
+  placeholder for a missing frame, controls with ← / → / space / Esc) and `ComputerUseRunTraceListSheet` (Settings' "Replays…": newest
+  first, Replay and Delete… with a confirmation).
 - **`ComputerUseToolCallTranslator.swift`** (~340 lines) — Pure: Claude's computer toolset members (a click, drag or scroll's `text` = keys
   held) and the extended `perform_screen_action` (`modifiers`) (`computerUseStepToolDefinition`, in the model's coordinate convention) →
   `ComputerUseStepCommand` (act ×repeat, screenshot, zoom, wait, cursor position, refuse with a reason).

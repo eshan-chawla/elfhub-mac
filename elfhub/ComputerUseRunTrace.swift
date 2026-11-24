@@ -447,6 +447,12 @@ nonisolated final class ComputerUseRunTraceStore: Sendable {
         traceFolderURLs().reduce(0) { totalSizeInBytes, traceFolderURL in totalSizeInBytes + Self.sizeInBytes(ofFolder: traceFolderURL) }
     }
 
+    /// One trace's space on disk (trace.json and its screenshots), for the
+    /// list of replays in Settings.
+    func sizeInBytes(ofTraceWithIdentifier traceIdentifier: UUID) -> Int64 {
+        Self.sizeInBytes(ofFolder: folderURL(forTraceWithIdentifier: traceIdentifier))
+    }
+
     // MARK: Deleting
 
     func deleteTrace(withIdentifier traceIdentifier: UUID) {

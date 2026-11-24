@@ -536,6 +536,7 @@ struct RunTraceStorageSettingsSection: View {
     let runTraceStore: ComputerUseRunTraceStore
     @State private var traceStorageSizeInBytes: Int64 = 0
     @State private var isConfirmingDeleteAllTraces = false
+    @State private var isShowingReplays = false
 
     /// Adding up every screenshot's size reads the disk: off the main actor.
     private func refreshTraceStorageSize() {
@@ -547,6 +548,10 @@ struct RunTraceStorageSettingsSection: View {
 
     var body: some View {
         HStack(spacing: 10) {
+            Button("Replays…") { isShowingReplays = true }
+                .dsSecondaryButtonStyle(size: .small)
+                .disabled(traceStorageSizeInBytes == 0)
+                .pointerCursor(isEnabled: traceStorageSizeInBytes > 0)
             Button("Show in Finder") { runTraceStore.revealInFinder() }
                 .pointerCursor()
             Text(traceStorageSizeInBytes > 0
@@ -565,6 +570,9 @@ struct RunTraceStorageSettingsSection: View {
         // updates the size, so "Delete all traces…" enables at once.
         .onReceive(NotificationCenter.default.publisher(for: ComputerUseRunTraceStore.tracesDidChangeNotification).receive(on: RunLoop.main)) { _ in
             refreshTraceStorageSize()
+        }
+        .sheet(isPresented: $isShowingReplays) {
+            ComputerUseRunTraceListSheet(runTraceStore: runTraceStore)
         }
         .confirmationDialog(
             "Delete all run traces?",

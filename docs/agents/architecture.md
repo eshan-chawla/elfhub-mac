@@ -484,8 +484,21 @@
   process id. Traces live apart from chats and Elfs (no `.elf` export holds them; deleting chats leaves them); Settings › Privacy &
   permissions › Run traces shows the space used (read off the main actor, refreshed on `tracesDidChangeNotification`), Show in Finder and
   Delete all traces… (off the main actor). A refused call's model-given name and reason are cut to 200 characters.
-  `SavedScreenAgentSubtask.hasTrace` (default false)
-  tells the card a replay exists.
+  `SavedScreenAgentSubtask.hasTrace` (default false) says a trace was kept.
+- **Replay** (`ComputerUseRunReplayView.swift`): a sheet over one trace — header (sub-task, model, date, ending and reason), the steps
+  on the left (receipt line and outcome badge; a type step reads "typed 12 characters"; a step the Mac sleeping, locking or switching
+  user ended reads "Run ended" with a moon / lock icon, and a last row says how the run ended), the frame on the right with
+  `BeforeAfterPicker` (loaded off the main actor with `SavedScreenshotImageLoader`; the last frame stays, unmarked, while the next
+  loads; a frame the cap or Delete all removed is a quiet placeholder), and the step's line, reason and the round's words as plain text.
+  A marker shows the target from the step's screenshot-pixel point — a ring and crosshair for clicks and moves, a line with an arrowhead
+  for drags and scrolls (a scroll's direction is read from its receipt's words) — in plain ink `DS.Colors.accent` on a
+  `textOnAccent` edge, never Annotation Orange or the user's Igloo Blue ink. `ComputerUseRunReplayPlayback` (pure) plays each step's
+  before, then its after, then the next step, 1.5 s a frame, skipping sides with no screenshot; stepping by hand pauses; playing from
+  the end starts over. ← / → step, space plays or pauses, Esc closes. "Replay" shows on a sub-task in `ScreenAgentRunCard` (chats and
+  task rows) only when `hasTrace` and the store still has the trace (`ComputerUseRunReplayAvailability`, checked off the main actor,
+  again on `tracesDidChangeNotification`); the trace is loaded off the main actor when pressed. Settings › Privacy & permissions › Run
+  traces › "Replays…" (`ComputerUseRunTraceListSheet`) lists every trace newest first (Elf, sub-task, steps, date, size) with Replay
+  and Delete… (asks first), so runs whose chat wasn't saved can still be replayed.
 - **Screenshot Geometry**: `ScreenshotGeometry` sizes every capture to the active model's image limits (`ModelVisionProfile`, derived from
   `ProviderConfiguration`) — never larger, since oversized images are silently resized by providers and coordinates drift.
 - **Event Bus**: `CompanionEventBus` carries turn/speech/guidance/action events from `CompanionManager` and `ScreenActionCoordinator` to

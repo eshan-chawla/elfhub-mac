@@ -512,6 +512,24 @@ struct VisualSnapshotTests {
         reportedSubtask.activeSeconds = 6.4
         reportedSubtask.approvalsAsked = 1
         reportedSubtask.finishedAt = Date(timeIntervalSince1970: 1_020)
+        // Its trace is kept (in a throwaway store), so it offers "Replay".
+        reportedSubtask.hasTrace = true
+        let runTraceStore = ComputerUseRunTraceStore(
+            rootFolderURL: FileManager.default.temporaryDirectory
+                .appendingPathComponent("elfhub-snapshot-card-traces-\(UUID().uuidString)", isDirectory: true)
+        )
+        defer { try? FileManager.default.removeItem(at: runTraceStore.rootFolderURL) }
+        try runTraceStore.writeTrace(ComputerUseRunTrace(
+            id: reportedSubtask.id,
+            elfName: "elf",
+            modelName: reportedSubtask.modelName,
+            subtaskTask: reportedSubtask.task,
+            startedAt: reportedSubtask.startedAt,
+            displayWidthInPoints: 1440,
+            displayHeightInPoints: 900,
+            screenshotWidthInPixels: 1280,
+            screenshotHeightInPixels: 800
+        ))
         var runningSubtask = SavedScreenAgentSubtask(
             task: "choose Dark",
             modelName: "Claude · claude-opus-5-5",
@@ -533,7 +551,7 @@ struct VisualSnapshotTests {
         for appearanceName in [NSAppearance.Name.aqua, .darkAqua] {
             for startsExpanded in [false, true] {
                 try await writeSnapshot(
-                    of: ScreenAgentRunCard(run: run, isLive: true, startsExpanded: startsExpanded)
+                    of: ScreenAgentRunCard(run: run, isLive: true, startsExpanded: startsExpanded, runTraceStore: runTraceStore)
                         .padding(20)
                         .frame(width: 600, alignment: .topLeading)
                         .frame(maxHeight: .infinity, alignment: .top)
@@ -544,6 +562,144 @@ struct VisualSnapshotTests {
                 )
             }
         }
+    }
+
+    /// A run trace's replay on a click step and on a drag step (each with
+    /// its marker), and Settings' list of replays — from a throwaway store
+    /// with made-up screens.
+    @Test(.enabled(if: VisualSnapshotTests.snapshotDirectory != nil))
+    func computerUseRunReplay() async throws {
+        let runTraceStore = ComputerUseRunTraceStore(
+            rootFolderURL: FileManager.default.temporaryDirectory
+                .appendingPathComponent("elfhub-snapshot-run-traces-\(UUID().uuidString)", isDirectory: true)
+        )
+        defer { try? FileManager.default.removeItem(at: runTraceStore.rootFolderURL) }
+        let traceIdentifier = UUID()
+        let screenshotSize = CGSize(width: 1280, height: 800)
+        try runTraceStore.writeFrame(
+            try Self.sampleScreenJPEG(size: screenshotSize, selectsAppearance: false, sliderPosition: 0.25),
+            named: "001-before.jpg",
+            inTraceWithIdentifier: traceIdentifier
+        )
+        try runTraceStore.writeFrame(
+            try Self.sampleScreenJPEG(size: screenshotSize, selectsAppearance: true, sliderPosition: 0.25),
+            named: "001-after.jpg",
+            inTraceWithIdentifier: traceIdentifier
+        )
+        try runTraceStore.writeFrame(
+            try Self.sampleScreenJPEG(size: screenshotSize, selectsAppearance: true, sliderPosition: 0.7),
+            named: "002-after.jpg",
+            inTraceWithIdentifier: traceIdentifier
+        )
+        var trace = ComputerUseRunTrace(
+            id: traceIdentifier,
+            elfName: "elf",
+            modelName: "Claude · claude-opus-5-5",
+            subtaskTask: "open System Settings and make the text a little bigger",
+            startedAt: Date(timeIntervalSince1970: 1_790_000_000),
+            displayWidthInPoints: 1440,
+            displayHeightInPoints: 900,
+            displayScaleFactor: 2,
+            screenshotWidthInPixels: Int(screenshotSize.width),
+            screenshotHeightInPixels: Int(screenshotSize.height)
+        )
+        trace.steps = [
+            ComputerUseRunTraceStep(
+                index: 1, round: 1, time: trace.startedAt, kind: .click,
+                recordLine: "click “Appearance” (row) in System Settings", outcome: .performed,
+                targetScreenshotPixel: CGPoint(x: 150, y: 270),
+                beforeImageFileName: "001-before.jpg", afterImageFileName: "001-after.jpg",
+                modelText: "Appearance is in the sidebar; I'll open it."
+            ),
+            ComputerUseRunTraceStep(
+                index: 2, round: 2, time: trace.startedAt.addingTimeInterval(4), kind: .drag,
+                recordLine: "drag “Text size” (slider) in System Settings", outcome: .performed,
+                targetScreenshotPixel: CGPoint(x: 640, y: 420), dragEndScreenshotPixel: CGPoint(x: 856, y: 420),
+                beforeImageFileName: "001-after.jpg", afterImageFileName: "002-after.jpg"
+            ),
+            ComputerUseRunTraceStep(
+                index: 3, round: 3, time: trace.startedAt.addingTimeInterval(8), kind: .type,
+                recordLine: "type 12 characters (text field) in System Settings", outcome: .performed,
+                typedCharacterCount: 12,
+                beforeImageFileName: "002-after.jpg", afterImageFileName: "002-after.jpg"
+            ),
+            ComputerUseRunTraceStep(
+                index: 4, round: 4, time: trace.startedAt.addingTimeInterval(12), kind: .wait,
+                recordLine: "wait 30 seconds", outcome: .usersStep,
+                outcomeReason: ComputerUseScreenUnavailability.screenLocked.reason,
+                secondsWaited: 9, beforeImageFileName: "002-after.jpg"
+            ),
+        ]
+        trace.ending = .usersStep
+        trace.endingReason = ComputerUseScreenUnavailability.screenLocked.reason
+        trace.finishedAt = trace.startedAt.addingTimeInterval(21)
+        try runTraceStore.writeTrace(trace)
+
+        for appearanceName in [NSAppearance.Name.aqua, .darkAqua] {
+            try await writeSnapshot(
+                of: ComputerUseRunReplayView(trace: trace, runTraceStore: runTraceStore, initialStepIndex: 0),
+                named: "run-replay-click",
+                size: NSSize(width: 1100, height: 720),
+                appearanceName: appearanceName
+            )
+            try await writeSnapshot(
+                of: ComputerUseRunReplayView(trace: trace, runTraceStore: runTraceStore, initialStepIndex: 1),
+                named: "run-replay-drag",
+                size: NSSize(width: 1100, height: 720),
+                appearanceName: appearanceName
+            )
+            try await writeSnapshot(
+                of: ComputerUseRunTraceListSheet(runTraceStore: runTraceStore),
+                named: "run-trace-list",
+                size: NSSize(width: 680, height: 440),
+                appearanceName: appearanceName
+            )
+        }
+    }
+
+    /// A made-up System Settings window: a sidebar with "Appearance" (picked
+    /// or not) and a "Text size" slider at `sliderPosition` (0…1).
+    private static func sampleScreenJPEG(size: CGSize, selectsAppearance: Bool, sliderPosition: CGFloat) throws -> Data {
+        let bitmap = try #require(NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: Int(size.width), pixelsHigh: Int(size.height),
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+        ))
+        let graphicsContext = try #require(NSGraphicsContext(bitmapImageRep: bitmap))
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = graphicsContext
+        // Screenshot pixels run top-down; AppKit draws bottom-up.
+        func fill(_ topLeftRect: CGRect, _ color: NSColor, cornerRadius: CGFloat = 0) {
+            color.setFill()
+            let bottomUpRect = CGRect(x: topLeftRect.minX, y: size.height - topLeftRect.maxY, width: topLeftRect.width, height: topLeftRect.height)
+            NSBezierPath(roundedRect: bottomUpRect, xRadius: cornerRadius, yRadius: cornerRadius).fill()
+        }
+        func write(_ text: String, at topLeftPoint: CGPoint, fontSize: CGFloat, color: NSColor = .black) {
+            let attributes: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: fontSize), .foregroundColor: color]
+            (text as NSString).draw(at: CGPoint(x: topLeftPoint.x, y: size.height - topLeftPoint.y - fontSize * 1.2), withAttributes: attributes)
+        }
+        fill(CGRect(origin: .zero, size: size), NSColor(calibratedRed: 0.36, green: 0.52, blue: 0.72, alpha: 1))
+        fill(CGRect(x: 0, y: 0, width: size.width, height: 30), NSColor(white: 0.95, alpha: 1))
+        fill(CGRect(x: 60, y: 90, width: 1160, height: 650), .white, cornerRadius: 14)
+        fill(CGRect(x: 60, y: 90, width: 260, height: 650), NSColor(white: 0.93, alpha: 1), cornerRadius: 14)
+        for (rowIndex, rowTitle) in ["Wi-Fi", "Bluetooth", "Network", "Appearance", "Accessibility", "Displays"].enumerated() {
+            let rowTop = CGFloat(140 + rowIndex * 40)
+            let isSelectedRow = rowTitle == "Appearance" && selectsAppearance
+            if isSelectedRow {
+                fill(CGRect(x: 76, y: rowTop - 6, width: 228, height: 32), NSColor(calibratedRed: 0.2, green: 0.45, blue: 0.9, alpha: 1), cornerRadius: 6)
+            }
+            write(rowTitle, at: CGPoint(x: 96, y: rowTop), fontSize: 15, color: isSelectedRow ? .white : .black)
+        }
+        write(selectsAppearance ? "Appearance" : "Wi-Fi", at: CGPoint(x: 360, y: 120), fontSize: 26)
+        if selectsAppearance {
+            write("Text size", at: CGPoint(x: 360, y: 410), fontSize: 15)
+            fill(CGRect(x: 520, y: 417, width: 480, height: 6), NSColor(white: 0.8, alpha: 1), cornerRadius: 3)
+            fill(CGRect(x: 520 + 480 * sliderPosition - 12, y: 408, width: 24, height: 24), NSColor(white: 0.85, alpha: 1), cornerRadius: 12)
+            write("Name", at: CGPoint(x: 360, y: 480), fontSize: 15)
+            fill(CGRect(x: 520, y: 474, width: 300, height: 30), NSColor(white: 0.96, alpha: 1), cornerRadius: 6)
+        }
+        NSGraphicsContext.restoreGraphicsState()
+        return try #require(bitmap.representation(using: .jpeg, properties: [.compressionFactor: 0.85]))
     }
 
     /// A ledger with a month of made-up usage, for the Usage and cost card.

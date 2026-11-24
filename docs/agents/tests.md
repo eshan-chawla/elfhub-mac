@@ -16,8 +16,9 @@ One entry per test file, with what it covers.
 - `OnboardingV2Tests` (suggested names pass the rules and route without a pause, Suggest another, the natural voice offer and switch rules)
 - `VisualSnapshotTests` (renders screens offscreen to PNGs — the Elf's pen on white, dark and orange backgrounds, every onboarding step, the
   main Elf's page, a side Elf's Work view, the Elf settings sheet, the main window's pages (`MainAppView(…,
-  showsPagesBeforeSetupForSnapshots:)`), the menu bar panel, the notepad and the status pill, the "Screen agent" card folded and open, in
-  light and dark — only when `TEST_RUNNER_ELFHUB_SNAPSHOT_DIR` is set)
+  showsPagesBeforeSetupForSnapshots:)`), the menu bar panel, the notepad and the status pill, the "Screen agent" card folded and open
+  (with Replay), a run trace's replay on a click step and a drag step and Settings' list of replays (`computerUseRunReplay`, from a
+  throwaway store with drawn screens), in light and dark — only when `TEST_RUNNER_ELFHUB_SNAPSHOT_DIR` is set)
 - `MainElfMemoryTests` (only quiet, unfolded main chats, oldest first; both sections and the cap required; transcript keeps text and
   notepads, drops errors; folded once through the change log and undoable; nothing while off, busy, not taking notes or too soon; on by
   default; Update now)
@@ -92,6 +93,10 @@ One entry per test file, with what it covers.
   words; a refused call's words cut; only masked frames stored; declined and user's-step steps with their reason; waits,
   refused waits and a sleep mid-wait; the run's words, ending and identity through `runSubtask`; a hand-over setting `hasTrace`; the 1 GB
   cap deleting the oldest; delete all; decoding with defaults; the test host's throwaway folder; `TraceRecordingFakeScreen`)
+- `ComputerUseRunReplayTests` (playback shows each step's before then after, skipping a missing side, stops on the last frame and starts
+  over; stepping pauses and opens a step on its first frame; the marker on the resolved point, placed into a scaled view, a drag's line
+  and a scroll's direction, none for steps without a point; "typed N characters"; a lock or sleep shown as the run's end; Replay hidden
+  when the trace is gone or `hasTrace` is false; a trace's size)
 - `ComputerUseSessionTests` (wait-only rounds use no steps, long waits refused with the reason, a run's half hour of waiting, a 50-step
   limit going past 15, the waiting pill, the prompt's step limit and waiting advice, rounds in order with one fresh screenshot, stop at the
   first failure, looking steps, the user stopping ends at once, the guard's summing-up round, in the agent loop, step receipts in the
