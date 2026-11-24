@@ -171,9 +171,10 @@
   the on-device voice on failure. With "Speak updates while acting" off and `hand_to_screen_agent` offered this turn
   (`CompanionTurnPipeline.holdsSpeechForScreenWork`, reported through `runTurn`'s `onSpeechHeldForScreenWorkDecided` before the first
   round and kept for the ChatGPT-plan fallback's presenter), the presenter's `holdsSpeechForScreenWork` holds each round's sentences:
-  at round end a round that called the hand-over, or used a tool after one, is left unsaid (its notepad lines show at once); a round with
-  no tool call after a hand-over stays held; before any hand-over the round is said then. `finish` says what's held (the closing
-  summary), `abandon` drops it. The system prompt's "before handing over, say in one short sentence…" line becomes "hand over without
+  at round end a round that called the hand-over is left unsaid (its notepad lines show at once); after a hand-over any other round
+  stays held at its own end, whatever tools it called (the loop may stop after pointing, saving a file or the last allowed round), and
+  is left unsaid only when a later round ends; before any hand-over the round is said then. `finish` says the round still held (the
+  closing summary), `abandon` drops it. The system prompt's "before handing over, say in one short sentence…" line becomes "hand over without
   announcing it; the user has spoken updates switched off." (only the system prompt differs). The chat still gets every word; the cost
   is that the first words wait for the end of the model round. Voice off: unchanged.
   Voices: Apple on-device (`AVSpeechSynthesizer`, voice picked in the `SystemVoiceChooserSheet` and stored

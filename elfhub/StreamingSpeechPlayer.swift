@@ -356,8 +356,11 @@ final class StreamingReplyPresenter {
     /// closing summary is heard. The chat still gets every word. Only
     /// matters while the voice is on; set before the first sentence arrives.
     var holdsSpeechForScreenWork = false
-    /// Sentences held and not yet said or left unsaid, in order.
+    /// The streaming round's sentences while speech is held, in order.
     private var heldSpokenSentenceSegments: [SpokenSentenceSegment] = []
+    /// After a hand-over, the newest ended round's sentences: the closing
+    /// summary if no round follows, words said mid-work if one does.
+    private var sentencesHeldFromLastEndedRound: [SpokenSentenceSegment] = []
     /// Whether a round of this reply already handed screen work over.
     private var hasHandedOverScreenWork = false
 
@@ -414,7 +417,9 @@ final class StreamingReplyPresenter {
         present(sentenceSegmenter.finish())
         // The last round is the Elf's answer (its closing summary after
         // screen work): what's still held is said.
-        speakHeldSentences()
+        speak(sentencesHeldFromLastEndedRound + heldSpokenSentenceSegments)
+        sentencesHeldFromLastEndedRound.removeAll()
+        heldSpokenSentenceSegments.removeAll()
         if speaksReply {
             streamingSpeechPlayer.finishUtterance()
         }
@@ -430,32 +435,39 @@ final class StreamingReplyPresenter {
         // Held sentences are never said after Esc; their notepad lines are
         // shown with the rest below.
         heldSpokenSentenceSegments.removeAll()
+        sentencesHeldFromLastEndedRound.removeAll()
         if speaksReply {
             streamingSpeechPlayer.stop()
         }
         notepadItemRevealer.revealAllRemaining(of: NotepadTagParser.notepadItems(inResponseText: rawReplyText))
     }
 
-    /// With speech held, a round that handed screen work over — and every
-    /// round after a hand-over that went on to use a tool — is left unsaid
-    /// (its notepad lines still show at once). A round that called no tool
-    /// after a hand-over may be the closing summary, so it stays held for
-    /// `finish` to say. Before any hand-over, the round is said now.
+    /// With speech held, a round that handed screen work over is left
+    /// unsaid (its notepad lines still show at once). After a hand-over, any
+    /// other round stays held at its own end — the loop may stop after it
+    /// whatever tools it called (pointing, saving a file, the last allowed
+    /// round), so it may be the closing summary — and is left unsaid only
+    /// when a later round ends. `finish` says the one still held. Before any
+    /// hand-over, the round is said now.
     private func settleHeldSpeechAtEndOfModelRound(calledToolNames: [String]) {
         let roundHandedOverScreenWork = calledToolNames.contains(HandToScreenAgentTool.toolName)
-        if roundHandedOverScreenWork || (hasHandedOverScreenWork && !calledToolNames.isEmpty) {
-            dropHeldSentences()
-        } else if !hasHandedOverScreenWork {
-            speakHeldSentences()
-        }
+        let sentencesOfThisRound = heldSpokenSentenceSegments
+        heldSpokenSentenceSegments.removeAll()
         if roundHandedOverScreenWork {
+            leaveUnsaid(sentencesHeldFromLastEndedRound + sentencesOfThisRound)
+            sentencesHeldFromLastEndedRound.removeAll()
             hasHandedOverScreenWork = true
+        } else if hasHandedOverScreenWork {
+            // A round followed the one held before, so those were words
+            // said mid-work, not the closing summary.
+            leaveUnsaid(sentencesHeldFromLastEndedRound)
+            sentencesHeldFromLastEndedRound = sentencesOfThisRound
+        } else {
+            speak(sentencesOfThisRound)
         }
     }
 
-    private func speakHeldSentences() {
-        let sentencesToSpeak = heldSpokenSentenceSegments
-        heldSpokenSentenceSegments.removeAll()
+    private func speak(_ sentencesToSpeak: [SpokenSentenceSegment]) {
         let notepadItemRevealer = self.notepadItemRevealer
         for spokenSentenceSegment in sentencesToSpeak {
             let notepadItems = spokenSentenceSegment.notepadItemsToShowFirst
@@ -466,11 +478,9 @@ final class StreamingReplyPresenter {
         }
     }
 
-    private func dropHeldSentences() {
-        let droppedSentences = heldSpokenSentenceSegments
-        heldSpokenSentenceSegments.removeAll()
-        for droppedSentence in droppedSentences {
-            notepadItemRevealer.reveal(droppedSentence.notepadItemsToShowFirst)
+    private func leaveUnsaid(_ unsaidSentences: [SpokenSentenceSegment]) {
+        for unsaidSentence in unsaidSentences {
+            notepadItemRevealer.reveal(unsaidSentence.notepadItemsToShowFirst)
         }
     }
 

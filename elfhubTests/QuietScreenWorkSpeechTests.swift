@@ -369,7 +369,12 @@ struct QuietScreenWorkSpeechTests {
     /// Runs a scripted hand-over turn through the Elf's loop with a spoken
     /// presenter fed like CompanionManager feeds it; returns the chat text
     /// and what was said.
-    private func runHandOverTurnThroughTheLoop(holdsSpeechForScreenWork: Bool) async throws -> (chatText: String, spokenSentences: [String]) {
+    private func runHandOverTurnThroughTheLoop(
+        holdsSpeechForScreenWork: Bool,
+        finalResponse: LanguageModelResponse? = nil,
+        toolRegistry: ElfToolRegistry? = nil,
+        toolContext: ElfToolContext? = nil
+    ) async throws -> (chatText: String, spokenSentences: [String]) {
         let recordingProvider = RecordingSpeechSynthesisProvider()
         let streamingSpeechPlayer = StreamingSpeechPlayer(onDeviceFallbackProvider: recordingProvider)
         let streamingReplyPresenter = StreamingReplyPresenter(
@@ -382,14 +387,14 @@ struct QuietScreenWorkSpeechTests {
         let languageModelProvider = ScriptedLanguageModelProvider(scriptedResponses: [
             ScriptedLanguageModelProvider.toolCalls([handOverCall()], text: lineBeforeFirstHandOver),
             ScriptedLanguageModelProvider.toolCalls([handOverCall()], text: lineBetweenHandOvers),
-            ScriptedLanguageModelProvider.reply(closingSummary),
+            finalResponse ?? ScriptedLanguageModelProvider.reply(closingSummary),
         ])
         var chatText = ""
         let loopResult = try await ElfAgentLoop.run(
             initialRequest: LanguageModelRequest(systemPrompt: "you're an elf", userText: "turn on dark mode", tools: []),
             languageModelProvider: languageModelProvider,
-            toolRegistry: ElfToolRegistry(tools: []),
-            toolContext: nil,
+            toolRegistry: toolRegistry ?? ElfToolRegistry(tools: []),
+            toolContext: toolContext,
             guidanceToolNames: GuidanceToolDefinitions.toolNames,
             maximumRounds: 4,
             onReplyTextDelta: { replyTextDelta in
@@ -416,5 +421,93 @@ struct QuietScreenWorkSpeechTests {
         // Only what's said differs.
         #expect(updatesOn.spokenSentences == [lineBeforeFirstHandOver, lineBetweenHandOvers, closingSummary])
         #expect(updatesOff.spokenSentences == [closingSummary])
+    }
+
+    // MARK: - A closing summary that also points or saves
+
+    /// The presenter's side: the last round calls a tool that needs no
+    /// further round, so its end is the turn's end.
+    private func spokenAfterAFinalRoundCalling(_ finalRoundToolNames: [String]) async -> [String] {
+        let recordingProvider = RecordingSpeechSynthesisProvider()
+        let streamingSpeechPlayer = StreamingSpeechPlayer(onDeviceFallbackProvider: recordingProvider)
+        let streamingReplyPresenter = StreamingReplyPresenter(
+            companionEventBus: CompanionEventBus(),
+            streamingSpeechPlayer: streamingSpeechPlayer,
+            speechProvider: recordingProvider
+        )
+        streamingReplyPresenter.holdsSpeechForScreenWork = true
+        streamingReplyPresenter.receive(replyTextDelta: lineBeforeFirstHandOver)
+        streamingReplyPresenter.markEndOfModelRound(calledToolNames: [HandToScreenAgentTool.toolName])
+        streamingReplyPresenter.receive(replyTextDelta: closingSummary)
+        streamingReplyPresenter.markEndOfModelRound(calledToolNames: finalRoundToolNames)
+        streamingReplyPresenter.finish(finalSpokenText: closingSummary)
+        await waitUntil { !streamingSpeechPlayer.isSpeaking }
+        return recordingProvider.playedSentences
+    }
+
+    @Test func withUpdatesOffAClosingSummaryThatPointsIsSpoken() async {
+        #expect(await spokenAfterAFinalRoundCalling(["point_at"]) == [closingSummary])
+    }
+
+    @Test func withUpdatesOffAClosingSummaryThatSavesAFileIsSpoken() async {
+        #expect(await spokenAfterAFinalRoundCalling(["write_file"]) == [closingSummary])
+    }
+
+    @Test func withUpdatesOffWordsBeforeALaterRoundAreNotSpoken() async {
+        let recordingProvider = RecordingSpeechSynthesisProvider()
+        let streamingSpeechPlayer = StreamingSpeechPlayer(onDeviceFallbackProvider: recordingProvider)
+        let streamingReplyPresenter = StreamingReplyPresenter(
+            companionEventBus: CompanionEventBus(),
+            streamingSpeechPlayer: streamingSpeechPlayer,
+            speechProvider: recordingProvider
+        )
+        streamingReplyPresenter.holdsSpeechForScreenWork = true
+        streamingReplyPresenter.receive(replyTextDelta: lineBeforeFirstHandOver)
+        streamingReplyPresenter.markEndOfModelRound(calledToolNames: [HandToScreenAgentTool.toolName])
+        // After the hand-over, a round reads a file and another round follows.
+        streamingReplyPresenter.receive(replyTextDelta: "Let me check my notes on the display settings.")
+        streamingReplyPresenter.markEndOfModelRound(calledToolNames: ["read_file"])
+        streamingReplyPresenter.receive(replyTextDelta: closingSummary)
+        streamingReplyPresenter.markEndOfModelRound(calledToolNames: [])
+        streamingReplyPresenter.finish(finalSpokenText: closingSummary)
+        await waitUntil { !streamingSpeechPlayer.isSpeaking }
+        #expect(recordingProvider.playedSentences == [closingSummary])
+    }
+
+    @Test func throughTheLoopAClosingSummaryThatPointsIsSpoken() async throws {
+        // Pointing with words asks for no further round: the loop ends here.
+        let finalResponse = ScriptedLanguageModelProvider.toolCalls(
+            [ScriptedLanguageModelProvider.toolCall("point_at", ["x": 10, "y": 10, "label": "dark mode"])],
+            text: closingSummary
+        )
+        let updatesOff = try await runHandOverTurnThroughTheLoop(holdsSpeechForScreenWork: true, finalResponse: finalResponse)
+        #expect(updatesOff.spokenSentences == [closingSummary])
+        #expect(updatesOff.chatText.contains(lineBeforeFirstHandOver))
+    }
+
+    @Test func throughTheLoopAClosingSummaryThatSavesAFileIsSpoken() async throws {
+        let home = ElfHome(directory: FileManager.default.temporaryDirectory.appendingPathComponent("elf-\(UUID().uuidString)", isDirectory: true))
+        try home.createIfNeeded()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let toolContext = ElfToolContext(
+            elf: Elf(id: "main", home: home, configuration: home.readConfiguration()),
+            changeLog: ElfChangeLog(home: home),
+            origin: .turn(conversationIdentifier: nil),
+            userUtterance: "turn on dark mode",
+            turnEffectLedger: ElfTurnEffectLedger()
+        )
+        // Saving a file needs no result back: the loop ends after it.
+        let finalResponse = ScriptedLanguageModelProvider.toolCalls(
+            [ScriptedLanguageModelProvider.toolCall("write_file", ["path": "files/dark-mode.md", "content": "it's on"])],
+            text: closingSummary
+        )
+        let updatesOff = try await runHandOverTurnThroughTheLoop(
+            holdsSpeechForScreenWork: true,
+            finalResponse: finalResponse,
+            toolRegistry: ElfToolRegistry.standard(),
+            toolContext: toolContext
+        )
+        #expect(updatesOff.spokenSentences == [closingSummary])
+        #expect(FileManager.default.fileExists(atPath: home.filesDirectory.appendingPathComponent("dark-mode.md").path))
     }
 }
