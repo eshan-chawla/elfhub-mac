@@ -462,6 +462,25 @@
   asks how to go on). Nothing resumes on its own: the refused step is kept as `stepLeftWaitingForApproval` for "continue", and
   `ComputerUseSession` / `ScreenAgentRunResult.screenUnavailabilityThatEndedTheRun` say why. The unit-test host gets
   `InertComputerUseWakeGuard` (no assertion, no observers); tests inject a fake.
+- **Run traces** (`ComputerUseRunTrace.swift`): with "Record screen agent runs" on (Settings › Tools & capabilities › Acting on your
+  screen; `ComputerUseRunTraceSettings`, key `recordsComputerUseRunTraces`, off by default), `ScreenAgentRunner.runSubtask` makes one
+  `ComputerUseRunTraceRecorder` per sub-task and passes it to `ComputerUseSession(traceRecorder:)`; off, there is no recorder, no extra
+  capture and no file. The trace's id is the `SavedScreenAgentSubtask.id` (from `beginSubtaskRecord`) plus the run's id, with the Elf's
+  name, the model, the sub-task, start and finish, the ending and reason (Task 2's sleep or lock is `.usersStep` with why), the display's
+  size and scale and the screenshot size. Each step (actions, waits, screenshot calls, refused / declined / user's-step / failed / stopped
+  ones with their reason) keeps its round, time, kind, the receipt's record line, the target in screenshot pixels — where the click really
+  landed (`ComputerUseStepPerformance.resolvedTargetScreenshotPixel`, from the resolved action's AppKit point), else the model's point —, a
+  drag's end, seconds waited, the round's visible model text (cut to 1,000 characters; from `ElfAgentLoop`'s `onReplyTextDelta` /
+  `onModelRoundEnded`), typed text only as a length, and before / after frames: the before is the screenshot the model saw (or, for a
+  round's later step, the one capture taken after the step before it — only while recording, and never replacing `latestCapture`); the
+  after is the round's settled capture, that in-between capture, or a plain capture when no look follows (the report round, a run that
+  ended — never after Esc or once the Mac slept or locked). Only the masked, privacy-filtered `imageData` is stored, never
+  `comparisonImageData`. `ComputerUseRunTraceStore` keeps `~/Library/Application Support/elfhub/RunTraces/<sub-task id>/` (`trace.json`,
+  `NNN-before.jpg`, `NNN-after.jpg`; a shared frame is one file), written off the main actor and atomically (a failure is logged, never
+  failing the run); after each trace, whole traces go oldest first until under 1 GB; the test host uses a throwaway folder named with the
+  process id. Traces live apart from chats and Elfs (no `.elf` export holds them; deleting chats leaves them); Settings › Privacy &
+  permissions › Run traces shows the space used, Show in Finder and Delete all traces…. `SavedScreenAgentSubtask.hasTrace` (default false)
+  tells the card a replay exists.
 - **Screenshot Geometry**: `ScreenshotGeometry` sizes every capture to the active model's image limits (`ModelVisionProfile`, derived from
   `ProviderConfiguration`) — never larger, since oversized images are silently resized by providers and coordinates drift.
 - **Event Bus**: `CompanionEventBus` carries turn/speech/guidance/action events from `CompanionManager` and `ScreenActionCoordinator` to

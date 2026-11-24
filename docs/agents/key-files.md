@@ -56,12 +56,14 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `ElfAvatarColorPicker`, `NaturalVoiceDownloadStatusRow`.
 - **`ElfNamingPrompt.swift`** (~40 lines) — When to offer the one-time "Name your elf" card (`ElfNamingPrompt`) and the voice preview
   sentence in the elf's name (`ElfVoicePreview`).
-- **`MainAppSettingsViews.swift`** (~780 lines) — `SettingsCategory` (six pages, in order: General — startup, sounds, error reports, usage
+- **`MainAppSettingsViews.swift`** (~910 lines) — `SettingsCategory` (six pages, in order: General — startup, sounds, error reports, usage
   and cost, updates, then Tutorial and setup last (Replay the tutorial, Redo onboarding…); Accounts (`AccountsSettingsContent`); Models;
   Tools & capabilities — acting on your screen (Take actions, every "Before acting" mode explained, `explainsEveryMode`, steps per task, the
-  model for screen work (`ScreenAgentModelSettingsRow`), spoken stop, the pending consent card), web search and the Elfs' reach; Controls —
+  model for screen work (`ScreenAgentModelSettingsRow`), spoken stop, "Record screen agent runs" (`RunTraceRecordingSettingsRow`), the
+  pending consent card), web search and the Elfs' reach; Controls —
   input mode, keys, live captions, task reports; Privacy & permissions — macOS permissions, chats (incl. "Name chats automatically") and
-  memory, screenshots (personal numbers, private websites, blocked apps), action log; delete buttons are red-labelled and set apart at the
+  memory, screenshots (personal numbers, private websites, blocked apps), action log, run traces (`RunTraceStorageSettingsSection`: space
+  used, Show in Finder, Delete all traces…); delete buttons are red-labelled and set apart at the
   right edge, `dsDestructiveSecondaryButtonStyle`) and `SettingsCategoryPage` (sets `usesSettingsListStyle`; one `*SettingsContent` view per
   page), reusing the model-layer, modes, permission and privacy components; `ChatHistorySettingsSection`;
   `ComputerUseAuditLogSettingsSection`; the General page's Updates section (`AppUpdatesSettingsSection`).
@@ -327,7 +329,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   extra request), else partly done with the reply text; the session shares the request's budget, and its loop stops at the request's
   deadline (`ElfAgentLoopBudget`) as out of steps, "this request's time ran out"; a failing model becomes a report, only cancellation
   throws; `ScreenAgentRunResult` adds the record's step lines, apps, the step left waiting for approval, whether it tried to act and
-  whether the Mac sleeping or locking ended it).
+  whether the Mac sleeping or locking ended it). With recording on (`recordsRunTraces`, a `ComputerUseRunTraceIdentity`) it makes the
+  sub-task's `ComputerUseRunTraceRecorder`, feeds it each round's words and finishes the trace with the report's ending (also on Esc).
 - **`ScreenAgentRunViews.swift`** (~260 lines) — The "Screen agent" card (`ScreenAgentRunCard(run:isLive:)`) under a reply and on a
   background task: collapsed to "Screen agent · N sub-tasks · X of Y steps · Z s active · waited W (· asked N times)" in the style of
   `CollapsibleScreenshotRow`; open, in `SavedNotepadCard` styling, each sub-task — the Elf's wording in quotes, context and "done when",
@@ -336,7 +339,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   lines). An open sub-task reads "Running…" only while `isLive` (the reply is the one with live screen work,
   `TextChatViewModel.replyIdentifierWithLiveScreenWork`, or the task is running and it's the newest run), else "Stopped". Everything from
   the Elf or the screen is `Text(verbatim:)` — never markdown or links. `ScreenAgentRunWording` holds the words.
-- **`ScreenAgentHandover.swift`** (~590 lines) — How an Elf hands screen work over: `HandToScreenAgentTool` (`hand_to_screen_agent`: task,
+- **`ScreenAgentHandover.swift`** (~610 lines) — How an Elf hands screen work over: `HandToScreenAgentTool` (`hand_to_screen_agent`: task,
   context, done_when; `ElfToolGroup.screen`, its result feeds back; no task → "say what to do in task.") and `ScreenWorkForTurn`, what one
   request shares across its sub-tasks — one `requestBudget` of steps, active time, waits and approval cards with a deadline (each sub-task
   gets at most `maximumStepsPerSubtask` = 25 of the steps left; `stepsLeftForRequest` reads it), at most `maximumHandovers` (max(5,
@@ -360,8 +363,9 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   update, findings, step receipts with the role, app and site each hit (`ComputerUseStepReceipt.recordLine`, "click “Appearance” (button) in
   System Settings (example.com) ×2", typed text only as its length; the report, the reply's step list, history and recipes keep the short
   `performedStepDescriptions`), `Ending` (reported / didNotReport / outOfSteps / stoppedByUser / usersStep / modelFailed / interrupted; nil
-  while it runs) and reason, and its steps, active time, waits and approval cards — differences on the shared budget, so they're right even
-  when Esc ends it); both types decode field by field with defaults, an unknown ending reading as interrupted. It's sent through
+  while it runs; `Ending.recordedEnding(for:)` maps a report's ending) and reason, its steps, active time, waits and approval cards —
+  differences on the shared budget, so they're right even when Esc ends it — and `hasTrace`, set when the sub-task's run trace was
+  written (its id is the trace's; `runTraceStore`, `recordsRunTraces` injectable); both types decode field by field with defaults, an unknown ending reading as interrupted. It's sent through
   `onScreenAgentProgress` (`ScreenAgentProgress`: `.stepPerformed` for the flat step list, `.runChanged` with the whole record when a
   sub-task starts, after each step and when it ends) and `onRunChanged` (set by `ElfTaskScheduler`); `handOver`'s catch closes the open
   sub-task as stopped by the user (or interrupted) before the error goes on. The screenshot the Elf gets after a sub-task that acted is
@@ -481,7 +485,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   logs to `ComputerUseAuditLog`, and emits acting events. Multi-step runs: `performActionInComputerUseRun` (resolve → user's step ends the
   run → an awaited card when needed — the first step when every action asks, a step into another app, anything ConsentPolicy flags — →
   preview → fire), returning a `ComputerUseStepPerformance` for every outcome (the outcome, the card's measured wait and whether it asked,
-  and for a fired step a `ComputerUseStepReceipt` built by `stepReceipt(for:)` from the action as it fired: role and title — cleaned by
+  `resolvedTargetScreenshotPixel` — where the resolved step aimed, for the run trace —, and for a fired step a `ComputerUseStepReceipt`
+  built by `stepReceipt(for:)` from the action as it fired: role and title — cleaned by
   `AccessibilitySnapshotFormatter`, cut to 80 characters, personal numbers hidden when masking is on —, app and web host; typed text only as
   its length), `ComputerUseRunApproval`, `ComputerUseActionOutcome`, `isComputerUseRunAwaitingApproval`. A run holds the injected
   `ComputerUseWakeGuarding` from begin to finish; `screenBecameUnavailable(reason:)` / `screenUnavailability` refuse every later step as
@@ -493,7 +498,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   to click in the model's coordinates; only controls on the captured screen and inside the window, never a password field's value or a
   personal number, screen text — window title included — cut short, stripped of invisible formatting characters and fenced with a random
   marker as content, ≤100 rows). A listed point is clicked like any other — same consent, snapping and AXPress.
-- **`ComputerUseSession.swift`** (~670 lines) — One multi-step run on the screen (a screen agent's sub-task, foreground or background):
+- **`ComputerUseSession.swift`** (~810 lines) — One multi-step run on the screen (a screen agent's sub-task, foreground or background):
   `ComputerUseSession` runs each model round's screen calls in order (`stepsTaken` counts the rounds that acted or looked, waits apart; a
   round counts the moment its first action is performed, so a round that Esc, a declined card or the user's own step ends partway still
   counts beside the action it listed — steps are rounds, while the numbered step lines are actions) (a round can also be fed a call at a
@@ -509,13 +514,22 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   (`requestBudget`; its own budget when none is given), applies the guard; `ComputerUseScreen` (pretend screen in tests) and
   `ComputerUseLiveScreen` (capture + the coordinator, settle by fingerprint, the window's controls read alongside each screenshot's
   capture; its waits go through the coordinator so sleep or a lock ends them). A step or wait ended by sleep, a lock or a user switch ends
-  the run as the user's step, keeps the refused step for "continue" and sets `screenUnavailabilityThatEndedTheRun`.
+  the run as the user's step, keeps the refused step for "continue" and sets `screenUnavailabilityThatEndedTheRun`. With a
+  `traceRecorder` it tells the run trace each step and frame (one extra capture between a round's steps, never replacing `latestCapture`
+  and not counted as the run's time; a plain capture for a last step no look follows).
 - **`ComputerUseWakeGuard.swift`** (~175 lines) — Keeps the Mac awake during a run and reports sleep, lock and user switching:
   `ComputerUseScreenUnavailability` (went to sleep / screen locked / switched to another user, with the reason told to the Elf;
   `fromSessionState`), `ComputerUseScreenUnavailableError`, the `ComputerUseWakeGuarding` protocol, `SystemComputerUseWakeGuard` (the
   IOKit `PreventUserIdleDisplaySleep` assertion "elfhub is working on your screen", NSWorkspace and distributed lock notifications,
   `CGSessionCopyCurrentDictionary`; nothing in the unit-test host) and `InertComputerUseWakeGuard` (the test host's, via
   `ComputerUseWakeGuards.forThisProcess`).
+- **`ComputerUseRunTrace.swift`** (~770 lines) — Run traces, for replaying a screen agent sub-task: `ComputerUseRunTraceSettings`
+  (`recordsComputerUseRunTraces`, off by default), `ComputerUseRunTrace` / `ComputerUseRunTraceStep` (Codable, decoded field by field
+  with defaults; kind, outcome and reason, record line, target and drag end in screenshot pixels, typed length, seconds waited,
+  before/after file names, the round's model text), `ComputerUseRunTraceStore` (`RunTraces/<sub-task id>/` under Application Support, a
+  throwaway folder in the test host; list, load, image URLs, delete one or all, size, the 1 GB oldest-first cap, Show in Finder) and the
+  `@MainActor` `ComputerUseRunTraceRecorder` (frames deduplicated and written off the main actor in order; `finish` writes `trace.json`
+  then applies the cap).
 - **`ComputerUseToolCallTranslator.swift`** (~340 lines) — Pure: Claude's computer toolset members (a click, drag or scroll's `text` = keys
   held) and the extended `perform_screen_action` (`modifiers`) (`computerUseStepToolDefinition`, in the model's coordinate convention) →
   `ComputerUseStepCommand` (act ×repeat, screenshot, zoom, wait, cursor position, refuse with a reason).

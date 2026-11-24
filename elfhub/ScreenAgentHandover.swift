@@ -120,6 +120,8 @@ final class ScreenWorkForTurn {
     /// What the turn's Elf has seen of the screen; the screenshot it gets
     /// after a sub-task that acted becomes the newest one it saw.
     private let screenLook: ScreenLookForTurn?
+    private let runTraceStore: ComputerUseRunTraceStore
+    private let recordsRunTraces: () -> Bool
 
     init(
         totalStepsForRequest: Int,
@@ -142,8 +144,14 @@ final class ScreenWorkForTurn {
         /// How the Elf gives coordinates, for that screenshot's description.
         elfCoordinateConvention: ModelCoordinateConvention = .imagePixels,
         /// The turn's screen on request; nil for a background worker.
-        screenLook: ScreenLookForTurn? = nil
+        screenLook: ScreenLookForTurn? = nil,
+        /// Where sub-tasks' run traces go, and whether to record them —
+        /// read at each hand-over (Settings › "Record screen agent runs").
+        runTraceStore: ComputerUseRunTraceStore = .shared,
+        recordsRunTraces: @escaping () -> Bool = { ComputerUseRunTraceSettings.recordsRunTraces() }
     ) {
+        self.runTraceStore = runTraceStore
+        self.recordsRunTraces = recordsRunTraces
         self.userWords = userWords
         self.screenLook = screenLook
         self.requestBudget = ComputerUseRequestBudget(totalSteps: totalStepsForRequest, deadline: deadline)
@@ -194,6 +202,13 @@ final class ScreenWorkForTurn {
                 limits: .forSubtask(maximumSteps: min(Self.maximumStepsPerSubtask, stepsLeftForRequest)),
                 requestBudget: requestBudget,
                 toolContext: toolContext,
+                traceIdentity: ComputerUseRunTraceIdentity(
+                    traceIdentifier: subtaskRecordIdentifier,
+                    runIdentifier: savedRun?.id,
+                    modelName: screenAgentSetup.modelName
+                ),
+                runTraceStore: runTraceStore,
+                recordsRunTraces: recordsRunTraces(),
                 onStepPerformed: { [weak self] performedStep in
                     guard let self else { return }
                     self.onScreenAgentProgress(.stepPerformed(performedStep.historyDescription))
@@ -211,17 +226,21 @@ final class ScreenWorkForTurn {
             // The record says where it stopped before the error goes on,
             // so the reply saved as stopped carries it.
             let wasStoppedByUser = error is CancellationError || Task.isCancelled
+            let subtaskHasTrace = runTraceStore.containsTrace(withIdentifier: subtaskRecordIdentifier)
             updateSubtaskRecord(withIdentifier: subtaskRecordIdentifier, budgetAtSubtaskStart: budgetAtSubtaskStart) { subtaskRecord in
                 subtaskRecord.ending = wasStoppedByUser ? .stoppedByUser : .interrupted
                 subtaskRecord.finishedAt = Date()
+                subtaskRecord.hasTrace = subtaskHasTrace
             }
             throw error
         }
 
+        let subtaskHasTrace = runTraceStore.containsTrace(withIdentifier: subtaskRecordIdentifier)
         updateSubtaskRecord(withIdentifier: subtaskRecordIdentifier, budgetAtSubtaskStart: budgetAtSubtaskStart) { subtaskRecord in
             Self.fill(subtaskRecord: &subtaskRecord, from: runResult.report)
             subtaskRecord.steps = runResult.performedStepRecordLines
             subtaskRecord.finishedAt = Date()
+            subtaskRecord.hasTrace = subtaskHasTrace
         }
 
         var report = runResult.report
@@ -355,28 +374,9 @@ final class ScreenWorkForTurn {
         subtaskRecord.status = report.status.rawValue
         subtaskRecord.update = report.update
         subtaskRecord.findings = report.findings
-        let endingReason: String?
-        switch report.ending {
-        case .reported:
-            subtaskRecord.ending = .reported
-            endingReason = nil
-        case .didNotReport:
-            subtaskRecord.ending = .didNotReport
-            endingReason = nil
-        case let .outOfSteps(reason):
-            subtaskRecord.ending = .outOfSteps
-            endingReason = reason
-        case .stoppedByUser:
-            subtaskRecord.ending = .stoppedByUser
-            endingReason = nil
-        case let .usersStep(reason):
-            subtaskRecord.ending = .usersStep
-            endingReason = reason
-        case let .modelFailed(reason):
-            subtaskRecord.ending = .modelFailed
-            endingReason = reason
-        }
-        subtaskRecord.endingReason = endingReason.map { String($0.prefix(ScreenAgentReport.maximumEndingReasonCharacters)) }
+        let recordedEnding = SavedScreenAgentSubtask.Ending.recordedEnding(for: report.ending)
+        subtaskRecord.ending = recordedEnding.ending
+        subtaskRecord.endingReason = recordedEnding.reason.map { String($0.prefix(ScreenAgentReport.maximumEndingReasonCharacters)) }
     }
 }
 
@@ -502,6 +502,19 @@ nonisolated struct SavedScreenAgentSubtask: Codable, Equatable, Sendable, Identi
         case modelFailed
         /// The reply or task ended (an error, elfhub quitting) before it said how.
         case interrupted
+
+        /// How a report's ending is kept (the record and the run trace),
+        /// with its reason when it has one.
+        static func recordedEnding(for reportEnding: ScreenAgentReport.Ending) -> (ending: Ending, reason: String?) {
+            switch reportEnding {
+            case .reported: return (.reported, nil)
+            case .didNotReport: return (.didNotReport, nil)
+            case let .outOfSteps(reason): return (.outOfSteps, reason)
+            case .stoppedByUser: return (.stoppedByUser, nil)
+            case let .usersStep(reason): return (.usersStep, reason)
+            case let .modelFailed(reason): return (.modelFailed, reason)
+            }
+        }
     }
 
     let id: UUID
@@ -527,6 +540,9 @@ nonisolated struct SavedScreenAgentSubtask: Codable, Equatable, Sendable, Identi
     var approvalsAsked: Int
     var startedAt: Date
     var finishedAt: Date?
+    /// A run trace of this sub-task was kept (Settings › "Record screen
+    /// agent runs"), so its card can offer the replay.
+    var hasTrace: Bool
 
     init(
         id: UUID = UUID(),
@@ -553,11 +569,12 @@ nonisolated struct SavedScreenAgentSubtask: Codable, Equatable, Sendable, Identi
         self.approvalsAsked = 0
         self.startedAt = startedAt
         self.finishedAt = nil
+        self.hasTrace = false
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, task, contextFromElf, doneWhen, modelName, status, update, findings, steps, ending, endingReason
-        case stepsTaken, activeSeconds, waitedSeconds, approvalsAsked, startedAt, finishedAt
+        case stepsTaken, activeSeconds, waitedSeconds, approvalsAsked, startedAt, finishedAt, hasTrace
     }
 
     init(from decoder: Decoder) throws {
@@ -584,5 +601,6 @@ nonisolated struct SavedScreenAgentSubtask: Codable, Equatable, Sendable, Identi
         approvalsAsked = (try? container.decodeIfPresent(Int.self, forKey: .approvalsAsked)) ?? 0
         startedAt = (try? container.decodeIfPresent(Date.self, forKey: .startedAt)) ?? Date(timeIntervalSince1970: 0)
         finishedAt = try? container.decodeIfPresent(Date.self, forKey: .finishedAt)
+        hasTrace = (try? container.decodeIfPresent(Bool.self, forKey: .hasTrace)) ?? false
     }
 }

@@ -1,0 +1,514 @@
+//
+//  ComputerUseRunTraceTests.swift
+//  elfhubTests
+//
+//  Run traces, against a pretend screen whose every capture is told apart
+//  by its bytes (the masked frame, and the unmasked comparison frame that
+//  must never be stored): nothing at all while recording is off; a before
+//  and an after for every action, the round's later actions getting their
+//  own after; typed text only as its length; declined steps and waits kept;
+//  the size cap and delete-all; old traces decoding with defaults; and the
+//  test host writing only to a throwaway folder.
+//
+
+import AppKit
+import CoreGraphics
+import Foundation
+import Testing
+@testable import elfhub
+
+/// Every capture has its own bytes: "masked frame N" as the image the
+/// model may be sent, "UNMASKED frame N" as the comparison frame.
+@MainActor
+final class TraceRecordingFakeScreen: ComputerUseScreen {
+    var captureCount = 0
+    var scriptedOutcomes: [ComputerUseActionOutcome] = []
+    /// Where the coordinator would say the click really landed.
+    var resolvedTargetScreenshotPixelToReturn: CGPoint?
+
+    static func maskedImageData(frameNumber: Int) -> Data { Data("masked frame \(frameNumber)".utf8) }
+    static func unmaskedImageData(frameNumber: Int) -> Data { Data("UNMASKED frame \(frameNumber)".utf8) }
+
+    static func capture(frameNumber: Int) -> CompanionScreenCapture {
+        var capture = CompanionScreenCapture(
+            imageData: maskedImageData(frameNumber: frameNumber),
+            label: "user's screen",
+            isCursorScreen: true,
+            displayWidthInPoints: 1440,
+            displayHeightInPoints: 900,
+            displayFrame: CGRect(x: 0, y: 0, width: 1440, height: 900),
+            screenshotWidthInPixels: 1280,
+            screenshotHeightInPixels: 800,
+            displayID: 0
+        )
+        capture.comparisonImageData = unmaskedImageData(frameNumber: frameNumber)
+        return capture
+    }
+
+    func captureScreen() async throws -> CompanionScreenCapture {
+        captureCount += 1
+        return Self.capture(frameNumber: captureCount)
+    }
+
+    func captureScreenAfterSettling(previousCapture: CompanionScreenCapture) async throws -> CompanionScreenCapture {
+        try await captureScreen()
+    }
+
+    func captureZoomedRegion(_ regionInScreenshotPixels: CGRect, of capture: CompanionScreenCapture) async throws -> Data { Data() }
+
+    func perform(_ action: CompanionScreenAction, on capture: CompanionScreenCapture, stepDescription: String) async -> ComputerUseStepPerformance {
+        let outcome = scriptedOutcomes.isEmpty ? .performed : scriptedOutcomes.removeFirst()
+        return ComputerUseStepPerformance(
+            outcome: outcome,
+            receipt: nil,
+            approvalWaitSeconds: 0,
+            askedForApproval: false,
+            resolvedTargetScreenshotPixel: resolvedTargetScreenshotPixelToReturn
+        )
+    }
+
+    func pointerLocationInScreenshotPixels(on capture: CompanionScreenCapture) -> CGPoint? { nil }
+    func wait(seconds: Double) async throws {}
+    func describeInterface(on capture: CompanionScreenCapture) async -> String? { nil }
+    func targetRegionChanged(since capture: CompanionScreenCapture, aroundScreenshotPixel screenshotPixel: CGPoint) async -> Bool { false }
+}
+
+@MainActor
+struct ComputerUseRunTraceTests {
+
+    private func makeThrowawayStore(maximumTotalSizeInBytes: Int64 = ComputerUseRunTraceStore.defaultMaximumTotalSizeInBytes) -> ComputerUseRunTraceStore {
+        ComputerUseRunTraceStore(
+            rootFolderURL: FileManager.default.temporaryDirectory.appendingPathComponent("run-traces-\(UUID().uuidString)", isDirectory: true),
+            maximumTotalSizeInBytes: maximumTotalSizeInBytes
+        )
+    }
+
+    private func toolsetCall(_ identifier: String, _ memberName: String, _ argumentsJSON: String = "{}") -> LanguageModelToolCall {
+        LanguageModelToolCall(toolCallIdentifier: identifier, toolName: memberName, argumentsJSON: argumentsJSON, toolsetName: "computer")
+    }
+
+    private func makeRecordedSession(
+        screen: TraceRecordingFakeScreen,
+        store: ComputerUseRunTraceStore
+    ) -> (session: ComputerUseSession, recorder: ComputerUseRunTraceRecorder) {
+        let firstCapture = TraceRecordingFakeScreen.capture(frameNumber: 0)
+        let recorder = ComputerUseRunTraceRecorder(
+            identity: ComputerUseRunTraceIdentity(traceIdentifier: UUID(), runIdentifier: UUID(), modelName: "Claude · claude-opus-5-5"),
+            elfName: "Juniper",
+            subtaskTask: "turn on dark mode",
+            firstCapture: firstCapture,
+            store: store
+        )
+        let session = ComputerUseSession(
+            screen: screen,
+            firstCapture: firstCapture,
+            coordinateConvention: .imagePixels,
+            limits: .standard,
+            traceRecorder: recorder
+        )
+        return (session, recorder)
+    }
+
+    private func imageData(of imageFileName: String?, in trace: ComputerUseRunTrace, store: ComputerUseRunTraceStore) -> Data? {
+        store.imageURL(forFileName: imageFileName, inTraceWithIdentifier: trace.id).flatMap { try? Data(contentsOf: $0) }
+    }
+
+    private func makeToolContext() throws -> (toolContext: ElfToolContext, home: ElfHome) {
+        let home = ElfHome(directory: FileManager.default.temporaryDirectory.appendingPathComponent("elf-\(UUID().uuidString)", isDirectory: true))
+        try home.createIfNeeded()
+        var configuration = home.readConfiguration()
+        configuration.identity.name = "Juniper"
+        let toolContext = ElfToolContext(
+            elf: Elf(id: "main", home: home, configuration: configuration),
+            changeLog: ElfChangeLog(home: home),
+            origin: .turn(conversationIdentifier: nil),
+            userUtterance: "turn on dark mode",
+            turnEffectLedger: ElfTurnEffectLedger()
+        )
+        return (toolContext, home)
+    }
+
+    private func reportBack(_ status: String, _ update: String) -> LanguageModelResponse {
+        ScriptedLanguageModelProvider.toolCalls([
+            ScriptedLanguageModelProvider.toolCall("report_back", ["status": status, "update": update]),
+        ])
+    }
+
+    private func runSubtask(
+        provider: ScriptedLanguageModelProvider,
+        screen: TraceRecordingFakeScreen,
+        store: ComputerUseRunTraceStore,
+        traceIdentifier: UUID,
+        recordsRunTraces: Bool,
+        toolContext: ElfToolContext
+    ) async throws -> ScreenAgentRunResult {
+        try await ScreenAgentRunner.runSubtask(
+            ScreenAgentSubtask(task: "turn on dark mode"),
+            languageModelProvider: provider,
+            screen: screen,
+            firstCapture: TraceRecordingFakeScreen.capture(frameNumber: 0),
+            limits: .forSubtask(maximumSteps: 15),
+            requestBudget: ComputerUseRequestBudget(totalSteps: 15, deadline: nil),
+            toolContext: toolContext,
+            traceIdentity: ComputerUseRunTraceIdentity(traceIdentifier: traceIdentifier, runIdentifier: UUID(), modelName: "Claude"),
+            runTraceStore: store,
+            recordsRunTraces: recordsRunTraces,
+            onStepPerformed: { _ in }
+        )
+    }
+
+    // MARK: - Recording
+
+    @Test func nothingIsRecordedWhenOff() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let store = makeThrowawayStore()
+        let screen = TraceRecordingFakeScreen()
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([
+                toolsetCall("a", "left_click", #"{"coordinate":[100,200]}"#),
+                toolsetCall("b", "key", #"{"text":"return"}"#),
+            ]),
+            reportBack("done", "dark mode is on"),
+        ])
+        let traceIdentifier = UUID()
+        let runResult = try await runSubtask(provider: provider, screen: screen, store: store, traceIdentifier: traceIdentifier,
+                                             recordsRunTraces: false, toolContext: toolContext)
+        #expect(runResult.report.ending == .reported)
+        // Only the round's own settled look: no capture between the steps.
+        #expect(screen.captureCount == 1)
+        #expect(!FileManager.default.fileExists(atPath: store.rootFolderURL.path))
+        #expect(!store.containsTrace(withIdentifier: traceIdentifier))
+        #expect(store.totalSizeInBytes() == 0)
+    }
+
+    @Test func aRecordedRunKeepsItsWordsEndingAndIdentity() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let store = makeThrowawayStore()
+        defer { store.deleteAllTraces() }
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([toolsetCall("a", "left_click", #"{"coordinate":[100,200]}"#)], text: "opening Appearance"),
+            reportBack("done", "dark mode is on"),
+        ])
+        let traceIdentifier = UUID()
+        _ = try await runSubtask(provider: provider, screen: TraceRecordingFakeScreen(), store: store, traceIdentifier: traceIdentifier,
+                                 recordsRunTraces: true, toolContext: toolContext)
+        let trace = try #require(store.loadTrace(withIdentifier: traceIdentifier))
+        #expect(trace.elfName == "Juniper")
+        #expect(trace.modelName == "Claude")
+        #expect(trace.subtaskTask == "turn on dark mode")
+        #expect(trace.ending == .reported)
+        #expect(trace.finishedAt != nil)
+        #expect(trace.screenshotWidthInPixels == 1280)
+        #expect(trace.displayWidthInPoints == 1440)
+        #expect(trace.steps.count == 1)
+        #expect(trace.steps.first?.modelText == "opening Appearance")
+        #expect(trace.steps.first?.round == 1)
+        #expect(store.listTraces().map(\.id) == [traceIdentifier])
+    }
+
+    @Test func aHandoverMarksTheSubtaskAsHavingATrace() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let store = makeThrowawayStore()
+        defer { store.deleteAllTraces() }
+        let screenWork = ScreenWorkForTurn(
+            totalStepsForRequest: 15,
+            userWords: "turn on dark mode",
+            prepareScreenAgent: { _ in
+                .success(ScreenWorkForTurn.ScreenAgentSetup(
+                    languageModelProvider: ScriptedLanguageModelProvider(scriptedResponses: [
+                        ScriptedLanguageModelProvider.toolCalls([LanguageModelToolCall(toolCallIdentifier: "a", toolName: "left_click", argumentsJSON: #"{"coordinate":[100,200]}"#, toolsetName: "computer")]),
+                        ScriptedLanguageModelProvider.toolCalls([ScriptedLanguageModelProvider.toolCall("report_back", ["status": "done", "update": "ok"])]),
+                    ]),
+                    screen: TraceRecordingFakeScreen(),
+                    firstCapture: TraceRecordingFakeScreen.capture(frameNumber: 0),
+                    modelName: "Claude"
+                ))
+            },
+            runTraceStore: store,
+            recordsRunTraces: { true }
+        )
+        _ = try await HandToScreenAgentTool(screenWork: screenWork).run(argumentsJSON: #"{"task":"turn on dark mode"}"#, context: toolContext)
+        let subtaskRecord = try #require(screenWork.savedRun?.subtasks.first)
+        #expect(subtaskRecord.hasTrace)
+        let trace = try #require(store.loadTrace(withIdentifier: subtaskRecord.id))
+        #expect(trace.runIdentifier == screenWork.savedRun?.id)
+    }
+
+    @Test func eachActionGetsABeforeAndAfter() async throws {
+        let store = makeThrowawayStore()
+        defer { store.deleteAllTraces() }
+        let screen = TraceRecordingFakeScreen()
+        screen.resolvedTargetScreenshotPixelToReturn = CGPoint(x: 104, y: 198)
+        let (session, recorder) = makeRecordedSession(screen: screen, store: store)
+        _ = await session.runStep([toolsetCall("a", "left_click", #"{"coordinate":[100,200]}"#)])
+        _ = await session.runStep([toolsetCall("b", "left_click", #"{"coordinate":[300,400]}"#)])
+        #expect(await recorder.finish(ending: .reported, endingReason: nil))
+        let trace = try #require(store.loadTrace(withIdentifier: recorder.trace.id))
+        #expect(trace.steps.map(\.index) == [1, 2])
+        #expect(trace.steps.map(\.round) == [1, 2])
+        #expect(trace.steps.map(\.kind) == [.click, .click])
+        #expect(trace.steps.allSatisfy { $0.outcome == .performed })
+        // The marker sits where the click really landed.
+        #expect(trace.steps.first?.targetScreenshotPixel == CGPoint(x: 104, y: 198))
+        #expect(imageData(of: trace.steps[0].beforeImageFileName, in: trace, store: store) == TraceRecordingFakeScreen.maskedImageData(frameNumber: 0))
+        #expect(imageData(of: trace.steps[0].afterImageFileName, in: trace, store: store) == TraceRecordingFakeScreen.maskedImageData(frameNumber: 1))
+        #expect(imageData(of: trace.steps[1].afterImageFileName, in: trace, store: store) == TraceRecordingFakeScreen.maskedImageData(frameNumber: 2))
+        // The first step's after is the second's before: one file, used twice.
+        #expect(trace.steps[1].beforeImageFileName == trace.steps[0].afterImageFileName)
+        #expect(trace.steps[0].beforeImageFileName == "001-before.jpg")
+        #expect(trace.steps[0].afterImageFileName == "001-after.jpg")
+        let storedImageFileNames = try FileManager.default.contentsOfDirectory(atPath: store.folderURL(forTraceWithIdentifier: trace.id).path)
+            .filter { $0.hasSuffix(".jpg") }
+        #expect(Set(storedImageFileNames) == ["001-before.jpg", "001-after.jpg", "002-after.jpg"])
+        // Recording took no extra capture: each round's own look was enough.
+        #expect(screen.captureCount == 2)
+    }
+
+    @Test func aRoundsLaterActionsGetTheirOwnAfter() async throws {
+        let store = makeThrowawayStore()
+        defer { store.deleteAllTraces() }
+        let screen = TraceRecordingFakeScreen()
+        let (session, recorder) = makeRecordedSession(screen: screen, store: store)
+        _ = await session.runStep([
+            toolsetCall("a", "left_click", #"{"coordinate":[100,200]}"#),
+            toolsetCall("b", "key", #"{"text":"cmd+a"}"#),
+            toolsetCall("c", "key", #"{"text":"return"}"#),
+        ])
+        // The model's screenshot is still the one it saw, not the frames
+        // taken for the trace in between.
+        #expect(session.latestCapture.imageData == TraceRecordingFakeScreen.maskedImageData(frameNumber: 3))
+        await recorder.finish(ending: .reported, endingReason: nil)
+        let trace = try #require(store.loadTrace(withIdentifier: recorder.trace.id))
+        #expect(trace.steps.count == 3)
+        #expect(trace.steps.allSatisfy { $0.round == 1 })
+        let afterFrames = trace.steps.map { imageData(of: $0.afterImageFileName, in: trace, store: store) }
+        #expect(afterFrames == [1, 2, 3].map { TraceRecordingFakeScreen.maskedImageData(frameNumber: $0) })
+        #expect(trace.steps[1].beforeImageFileName == trace.steps[0].afterImageFileName)
+        #expect(trace.steps[2].beforeImageFileName == trace.steps[1].afterImageFileName)
+        #expect(screen.captureCount == 3)
+    }
+
+    @Test func aReportRoundsLastActionGetsAPlainCapture() async throws {
+        let store = makeThrowawayStore()
+        defer { store.deleteAllTraces() }
+        let screen = TraceRecordingFakeScreen()
+        let (session, recorder) = makeRecordedSession(screen: screen, store: store)
+        session.beginRound()
+        await session.runCallInCurrentRound(toolsetCall("a", "left_click", #"{"coordinate":[100,200]}"#))
+        _ = await session.finishRound(looksAtTheScreen: false)
+        await recorder.finish(ending: .reported, endingReason: nil)
+        let trace = try #require(store.loadTrace(withIdentifier: recorder.trace.id))
+        #expect(imageData(of: trace.steps.first?.afterImageFileName, in: trace, store: store) == TraceRecordingFakeScreen.maskedImageData(frameNumber: 1))
+    }
+
+    @Test func typedTextIsOnlyALength() async throws {
+        let store = makeThrowawayStore()
+        defer { store.deleteAllTraces() }
+        let secretText = "hunter2 is my password"
+        let screen = TraceRecordingFakeScreen()
+        let (session, recorder) = makeRecordedSession(screen: screen, store: store)
+        _ = await session.runStep([toolsetCall("a", "type", "{\"text\":\"\(secretText)\"}")])
+        // A declined type step is kept without its text too.
+        screen.scriptedOutcomes = [.declinedByUser]
+        _ = await session.runStep([toolsetCall("b", "type", "{\"text\":\"\(secretText)\"}")])
+        await recorder.finish(ending: .stoppedByUser, endingReason: nil)
+        let trace = try #require(store.loadTrace(withIdentifier: recorder.trace.id))
+        #expect(trace.steps.map(\.kind) == [.type, .type])
+        #expect(trace.steps.map(\.typedCharacterCount) == [secretText.count, secretText.count])
+        #expect(trace.steps.allSatisfy { $0.recordLine == "type \(secretText.count) characters" })
+        let traceFileText = try String(contentsOf: store.folderURL(forTraceWithIdentifier: trace.id).appendingPathComponent(ComputerUseRunTraceStore.traceFileName), encoding: .utf8)
+        #expect(!traceFileText.contains("hunter2"))
+    }
+
+    @Test func onlyMaskedImagesAreStored() async throws {
+        let store = makeThrowawayStore()
+        defer { store.deleteAllTraces() }
+        let screen = TraceRecordingFakeScreen()
+        let (session, recorder) = makeRecordedSession(screen: screen, store: store)
+        _ = await session.runStep([
+            toolsetCall("a", "left_click", #"{"coordinate":[100,200]}"#),
+            toolsetCall("b", "wait", #"{"duration":1}"#),
+        ])
+        _ = await session.runStep([toolsetCall("c", "screenshot")])
+        await recorder.finish(ending: .reported, endingReason: nil)
+        let traceFolderURL = store.folderURL(forTraceWithIdentifier: recorder.trace.id)
+        let storedImages = try FileManager.default.contentsOfDirectory(at: traceFolderURL, includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "jpg" }
+            .map { try Data(contentsOf: $0) }
+        #expect(!storedImages.isEmpty)
+        let maskedFrames = Set((0...screen.captureCount).map { TraceRecordingFakeScreen.maskedImageData(frameNumber: $0) })
+        #expect(storedImages.allSatisfy { maskedFrames.contains($0) })
+        #expect(storedImages.allSatisfy { String(decoding: $0, as: UTF8.self).contains("UNMASKED") == false })
+    }
+
+    @Test func aDeclinedStepIsRecordedWithItsReason() async throws {
+        let store = makeThrowawayStore()
+        defer { store.deleteAllTraces() }
+        let screen = TraceRecordingFakeScreen()
+        screen.scriptedOutcomes = [.declinedByUser]
+        let (session, recorder) = makeRecordedSession(screen: screen, store: store)
+        _ = await session.runStep([toolsetCall("a", "left_click", #"{"coordinate":[100,200]}"#)])
+        screen.scriptedOutcomes = [.handedToUser(reason: "that's a password field.")]
+        let secondSession = makeRecordedSession(screen: screen, store: store)
+        _ = await secondSession.session.runStep([toolsetCall("b", "left_click", #"{"coordinate":[100,200]}"#)])
+        await recorder.finish(ending: .stoppedByUser, endingReason: nil)
+        await secondSession.recorder.finish(ending: .usersStep, endingReason: "that's a password field.")
+
+        let declinedTrace = try #require(store.loadTrace(withIdentifier: recorder.trace.id))
+        let declinedStep = try #require(declinedTrace.steps.first)
+        #expect(declinedStep.outcome == .declined)
+        #expect(declinedStep.outcomeReason == ComputerUseRunTraceStep.declinedReason)
+        #expect(declinedStep.recordLine == "click here")
+        #expect(declinedStep.targetScreenshotPixel == CGPoint(x: 100, y: 200))
+        #expect(declinedStep.beforeImageFileName != nil)
+        #expect(declinedStep.afterImageFileName == nil)
+        #expect(declinedTrace.ending == .stoppedByUser)
+
+        let usersStepTrace = try #require(store.loadTrace(withIdentifier: secondSession.recorder.trace.id))
+        #expect(usersStepTrace.steps.first?.outcome == .usersStep)
+        #expect(usersStepTrace.steps.first?.outcomeReason == "that's a password field.")
+        #expect(usersStepTrace.ending == .usersStep)
+        #expect(usersStepTrace.endingReason == "that's a password field.")
+    }
+
+    @Test func waitsAreRecorded() async throws {
+        let store = makeThrowawayStore()
+        defer { store.deleteAllTraces() }
+        let screen = TraceRecordingFakeScreen()
+        let (session, recorder) = makeRecordedSession(screen: screen, store: store)
+        _ = await session.runStep([toolsetCall("a", "wait", #"{"duration":2}"#)])
+        // Over the single-wait limit: refused, and kept with why.
+        _ = await session.runStep([toolsetCall("b", "wait", #"{"duration":100000}"#)])
+        await recorder.finish(ending: .reported, endingReason: nil)
+        let trace = try #require(store.loadTrace(withIdentifier: recorder.trace.id))
+        #expect(trace.steps.map(\.kind) == [.wait, .wait])
+        let finishedWait = trace.steps[0]
+        #expect(finishedWait.outcome == .performed)
+        #expect(finishedWait.secondsWaited == 2)
+        #expect(imageData(of: finishedWait.beforeImageFileName, in: trace, store: store) == TraceRecordingFakeScreen.maskedImageData(frameNumber: 0))
+        #expect(imageData(of: finishedWait.afterImageFileName, in: trace, store: store) == TraceRecordingFakeScreen.maskedImageData(frameNumber: 1))
+        #expect(trace.steps[1].outcome == .refused)
+        #expect(trace.steps[1].outcomeReason?.isEmpty == false)
+    }
+
+    @Test func aWaitTheMacSleptThroughEndsTheTraceAsTheUsersStep() async throws {
+        let store = makeThrowawayStore()
+        defer { store.deleteAllTraces() }
+        let screen = SleepingDuringWaitFakeScreen()
+        let firstCapture = TraceRecordingFakeScreen.capture(frameNumber: 0)
+        let recorder = ComputerUseRunTraceRecorder(
+            identity: ComputerUseRunTraceIdentity(traceIdentifier: UUID(), runIdentifier: nil, modelName: "Claude"),
+            elfName: "Juniper",
+            subtaskTask: "wait for the export",
+            firstCapture: firstCapture,
+            store: store
+        )
+        let session = ComputerUseSession(screen: screen, firstCapture: firstCapture, coordinateConvention: .imagePixels, limits: .standard, traceRecorder: recorder)
+        _ = await session.runStep([toolsetCall("a", "wait", #"{"duration":30}"#)])
+        let unavailabilityReason = ComputerUseScreenUnavailability.wentToSleep.reason
+        await recorder.finish(ending: .usersStep, endingReason: unavailabilityReason)
+        let trace = try #require(store.loadTrace(withIdentifier: recorder.trace.id))
+        #expect(trace.steps.first?.kind == .wait)
+        #expect(trace.steps.first?.outcome == .usersStep)
+        #expect(trace.steps.first?.outcomeReason == unavailabilityReason)
+        #expect(trace.steps.first?.afterImageFileName == nil)
+        #expect(trace.ending == .usersStep)
+        #expect(trace.endingReason == unavailabilityReason)
+        // No capture was taken of a sleeping or locked screen.
+        #expect(screen.captureCount == 0)
+    }
+
+    // MARK: - The store
+
+    @Test func theCapDeletesTheOldestTraces() throws {
+        let store = makeThrowawayStore(maximumTotalSizeInBytes: 250)
+        defer { store.deleteAllTraces() }
+        let traceIdentifiersOldestFirst = [UUID(), UUID(), UUID()]
+        for (traceNumber, traceIdentifier) in traceIdentifiersOldestFirst.enumerated() {
+            try store.writeFrame(Data(repeating: 7, count: 100), named: "001-before.jpg", inTraceWithIdentifier: traceIdentifier)
+            try FileManager.default.setAttributes(
+                [.creationDate: Date(timeIntervalSince1970: 1_000_000 + Double(traceNumber) * 60)],
+                ofItemAtPath: store.folderURL(forTraceWithIdentifier: traceIdentifier).path
+            )
+        }
+        #expect(store.totalSizeInBytes() == 300)
+        store.deleteOldestTracesWhileOverSizeCap(keepingTraceWithIdentifier: traceIdentifiersOldestFirst[2])
+        #expect(store.totalSizeInBytes() == 200)
+        let remainingFolderNames = try FileManager.default.contentsOfDirectory(atPath: store.rootFolderURL.path)
+        #expect(Set(remainingFolderNames) == Set(traceIdentifiersOldestFirst.suffix(2).map(\.uuidString)))
+    }
+
+    @Test func deleteAllEmptiesTheFolder() throws {
+        let store = makeThrowawayStore()
+        defer { try? FileManager.default.removeItem(at: store.rootFolderURL) }
+        let traceIdentifier = UUID()
+        try store.writeFrame(Data("masked frame 0".utf8), named: "001-before.jpg", inTraceWithIdentifier: traceIdentifier)
+        try store.writeTrace(ComputerUseRunTrace(
+            id: traceIdentifier, elfName: "Juniper", modelName: "Claude", subtaskTask: "open Settings", startedAt: Date(),
+            displayWidthInPoints: 1440, displayHeightInPoints: 900, screenshotWidthInPixels: 1280, screenshotHeightInPixels: 800
+        ))
+        #expect(store.listTraces().count == 1)
+        #expect(store.totalSizeInBytes() > 0)
+        store.deleteAllTraces()
+        #expect(store.listTraces().isEmpty)
+        #expect(store.totalSizeInBytes() == 0)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: store.rootFolderURL.path).isEmpty)
+    }
+
+    @Test func aTraceDecodesWithDefaults() throws {
+        let traceIdentifier = UUID()
+        let olderTraceJSON = """
+            {"id": "\(traceIdentifier.uuidString)", "ending": "somethingNewer", "steps": [{"kind": "teleport", "index": 1}, {}]}
+            """
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let trace = try decoder.decode(ComputerUseRunTrace.self, from: Data(olderTraceJSON.utf8))
+        #expect(trace.id == traceIdentifier)
+        #expect(trace.elfName.isEmpty)
+        #expect(trace.ending == .interrupted)
+        #expect(trace.displayScaleFactor == nil)
+        #expect(trace.steps.count == 2)
+        #expect(trace.steps[0].kind == .other)
+        #expect(trace.steps[0].index == 1)
+        #expect(trace.steps[1].outcome == .failed)
+        #expect(trace.steps[1].beforeImageFileName == nil)
+        #expect(trace.steps[1].modifierKeys.isEmpty)
+
+        // A sub-task record from before traces says it has none.
+        let olderSubtaskJSON = #"{"task": "open Settings", "modelName": "Claude"}"#
+        let subtaskRecord = try JSONDecoder().decode(SavedScreenAgentSubtask.self, from: Data(olderSubtaskJSON.utf8))
+        #expect(subtaskRecord.hasTrace == false)
+    }
+
+    @Test func theTestHostUsesAThrowawayFolder() {
+        let defaultRootFolderPath = ComputerUseRunTraceStore.defaultRootFolderURL.standardizedFileURL.path
+        #expect(defaultRootFolderPath.hasPrefix(FileManager.default.temporaryDirectory.standardizedFileURL.path))
+        #expect(defaultRootFolderPath.contains("\(ProcessInfo.processInfo.processIdentifier)"))
+        #expect(!defaultRootFolderPath.contains("Application Support"))
+        #expect(ComputerUseRunTraceStore.shared.rootFolderURL.standardizedFileURL.path == defaultRootFolderPath)
+    }
+}
+
+/// A screen whose waits end because the Mac went to sleep.
+@MainActor
+private final class SleepingDuringWaitFakeScreen: ComputerUseScreen {
+    var captureCount = 0
+    func captureScreen() async throws -> CompanionScreenCapture {
+        captureCount += 1
+        return TraceRecordingFakeScreen.capture(frameNumber: captureCount)
+    }
+    func captureScreenAfterSettling(previousCapture: CompanionScreenCapture) async throws -> CompanionScreenCapture { try await captureScreen() }
+    func captureZoomedRegion(_ regionInScreenshotPixels: CGRect, of capture: CompanionScreenCapture) async throws -> Data { Data() }
+    func perform(_ action: CompanionScreenAction, on capture: CompanionScreenCapture, stepDescription: String) async -> ComputerUseStepPerformance {
+        ComputerUseStepPerformance(outcome: .performed, receipt: nil, approvalWaitSeconds: 0, askedForApproval: false)
+    }
+    func pointerLocationInScreenshotPixels(on capture: CompanionScreenCapture) -> CGPoint? { nil }
+    func wait(seconds: Double) async throws {
+        throw ComputerUseScreenUnavailableError(unavailability: .wentToSleep)
+    }
+    func describeInterface(on capture: CompanionScreenCapture) async -> String? { nil }
+    func targetRegionChanged(since capture: CompanionScreenCapture, aroundScreenshotPixel screenshotPixel: CGPoint) async -> Bool { false }
+}

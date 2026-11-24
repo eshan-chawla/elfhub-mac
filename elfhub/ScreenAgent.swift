@@ -292,15 +292,31 @@ enum ScreenAgentRunner {
         /// The request's budget, shared with its other sub-tasks.
         requestBudget: ComputerUseRequestBudget,
         toolContext: ElfToolContext,
+        /// What the sub-task's run trace is filed under; nil keeps none.
+        traceIdentity: ComputerUseRunTraceIdentity? = nil,
+        runTraceStore: ComputerUseRunTraceStore = .shared,
+        recordsRunTraces: Bool = ComputerUseRunTraceSettings.recordsRunTraces(),
         onStepPerformed: @escaping (PerformedComputerUseStep) -> Void
     ) async throws -> ScreenAgentRunResult {
         let coordinateConvention = languageModelProvider.capabilities.visionProfile.coordinateConvention
+        // With recording off there's no recorder at all: nothing extra is
+        // captured and nothing is written.
+        let runTraceRecorder: ComputerUseRunTraceRecorder? = recordsRunTraces ? traceIdentity.map { traceIdentity in
+            ComputerUseRunTraceRecorder(
+                identity: traceIdentity,
+                elfName: toolContext.elf.configuration.identity.name,
+                subtaskTask: subtask.task,
+                firstCapture: firstCapture,
+                store: runTraceStore
+            )
+        } : nil
         let computerUseSession = ComputerUseSession(
             screen: screen,
             firstCapture: firstCapture,
             coordinateConvention: coordinateConvention,
             requestBudget: requestBudget,
-            limits: limits
+            limits: limits,
+            traceRecorder: runTraceRecorder
         )
         computerUseSession.onStepPerformed = onStepPerformed
         let reportBackRecord = ReportBackRecord()
@@ -331,6 +347,13 @@ enum ScreenAgentRunner {
         initialRequest.usesAnthropicComputerToolset = usesAnthropicComputerToolset
         initialRequest.usageCategory = .screenWork
 
+        /// The trace ends as the record does (Task 2's sleep or lock is the
+        /// user's step, with why), once every frame is on disk.
+        func finishRunTrace(with report: ScreenAgentReport) async {
+            guard let runTraceRecorder else { return }
+            let recordedEnding = SavedScreenAgentSubtask.Ending.recordedEnding(for: report.ending)
+            await runTraceRecorder.finish(ending: recordedEnding.ending, endingReason: recordedEnding.reason)
+        }
         func runResult(with report: ScreenAgentReport) -> ScreenAgentRunResult {
             ScreenAgentRunResult(
                 report: report,
@@ -365,14 +388,19 @@ enum ScreenAgentRunner {
                 lastRoundInstruction: ScreenAgentPrompt.reportNowInstruction,
                 runEndingToolNames: [Self.reportBackToolName],
                 // Nobody hears the screen agent: only its report goes back.
-                onReplyTextDelta: { _ in },
-                onModelRoundEnded: {}
+                // A run being recorded keeps each round's words with its steps.
+                onReplyTextDelta: { textDelta in runTraceRecorder?.modelReplyTextArrived(textDelta) },
+                onModelRoundEnded: { runTraceRecorder?.modelRoundEnded() }
             )
         } catch {
             // A stopped turn (Esc, a newer turn) isn't the model failing: a
             // request cut off mid-stream throws its own error, so a cancelled
             // task counts as stopped whatever it threw.
-            if error is CancellationError || Task.isCancelled { throw error }
+            if error is CancellationError || Task.isCancelled {
+                // A run stopped with Esc still keeps its trace so far.
+                await runTraceRecorder?.finish(ending: .stoppedByUser, endingReason: nil)
+                throw error
+            }
             let ending: ScreenAgentReport.Ending
             if let loopError = error as? ElfAgentLoopError, loopError == .budgetExceeded {
                 // The request's time is up: out of steps, not a failure.
@@ -388,6 +416,7 @@ enum ScreenAgentRunner {
                 ending: ending,
                 stepsLeftForRequest: stepsLeftForRequest()
             )
+            await finishRunTrace(with: failedReport)
             return runResult(with: failedReport)
         }
 
@@ -450,6 +479,7 @@ enum ScreenAgentRunner {
                 stepsLeftForRequest: stepsLeftForRequest()
             )
         }
+        await finishRunTrace(with: report)
         return runResult(with: report)
     }
 }

@@ -1,0 +1,769 @@
+//
+//  ComputerUseRunTrace.swift
+//  elfhub
+//
+//  A run trace: one screen agent sub-task kept step by step, with the
+//  screenshot before and after each step, so the user can replay what the
+//  screen agent did and see where each click landed. Off by default
+//  (Settings › Tools & capabilities › "Record screen agent runs").
+//
+//  Privacy: traces stay in ~/Library/Application Support/elfhub/RunTraces,
+//  apart from chats and Elfs (an .elf export never holds them; deleting
+//  chats leaves them), and are never sent anywhere. Only the screenshots the
+//  model could be sent are stored — privacy-filtered and with personal
+//  numbers masked (`imageData`, never `comparisonImageData`) — and typed text
+//  is only ever its length. Whole traces are deleted, oldest first, once
+//  they pass 1 GB together.
+//
+//  Three parts: the trace (Codable, decoded field by field with defaults),
+//  the store (one folder per trace: trace.json plus NNN-before.jpg and
+//  NNN-after.jpg) and the recorder ComputerUseSession tells about each step.
+//
+
+import AppKit
+import Foundation
+import os
+
+/// Its own logger: writes happen off the main actor.
+nonisolated private let runTraceLogger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "elfhub", category: "run-trace")
+
+/// The setting that turns recording on (off by default).
+nonisolated enum ComputerUseRunTraceSettings {
+    static let recordsRunTracesKey = "recordsComputerUseRunTraces"
+
+    static func recordsRunTraces(userDefaults: UserDefaults = .standard) -> Bool {
+        userDefaults.bool(forKey: recordsRunTracesKey)
+    }
+}
+
+// MARK: - The trace
+
+/// One screen agent sub-task, step by step.
+nonisolated struct ComputerUseRunTrace: Codable, Equatable, Sendable, Identifiable {
+    /// The sub-task's id in the request's audit record
+    /// (`SavedScreenAgentSubtask.id`), and the trace's folder name.
+    let id: UUID
+    /// The request's audit record (`SavedScreenAgentRun.id`).
+    var runIdentifier: UUID?
+    var elfName: String
+    /// The screen agent's model, as Settings › Models names it.
+    var modelName: String
+    /// The Elf's wording of the sub-task.
+    var subtaskTask: String
+    var startedAt: Date
+    var finishedAt: Date?
+    /// How the sub-task ended; nil when the trace was never finished.
+    var ending: SavedScreenAgentSubtask.Ending?
+    var endingReason: String?
+    /// The display the run worked on.
+    var displayWidthInPoints: Int
+    var displayHeightInPoints: Int
+    /// Its backing scale (2 on a Retina display); nil when unknown.
+    var displayScaleFactor: Double?
+    /// The screenshots' size: step points are in these pixels.
+    var screenshotWidthInPixels: Int
+    var screenshotHeightInPixels: Int
+    var steps: [ComputerUseRunTraceStep]
+
+    init(
+        id: UUID,
+        runIdentifier: UUID? = nil,
+        elfName: String,
+        modelName: String,
+        subtaskTask: String,
+        startedAt: Date,
+        displayWidthInPoints: Int,
+        displayHeightInPoints: Int,
+        displayScaleFactor: Double? = nil,
+        screenshotWidthInPixels: Int,
+        screenshotHeightInPixels: Int,
+        steps: [ComputerUseRunTraceStep] = []
+    ) {
+        self.id = id
+        self.runIdentifier = runIdentifier
+        self.elfName = elfName
+        self.modelName = modelName
+        self.subtaskTask = subtaskTask
+        self.startedAt = startedAt
+        self.finishedAt = nil
+        self.ending = nil
+        self.endingReason = nil
+        self.displayWidthInPoints = displayWidthInPoints
+        self.displayHeightInPoints = displayHeightInPoints
+        self.displayScaleFactor = displayScaleFactor
+        self.screenshotWidthInPixels = screenshotWidthInPixels
+        self.screenshotHeightInPixels = screenshotHeightInPixels
+        self.steps = steps
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, runIdentifier, elfName, modelName, subtaskTask, startedAt, finishedAt, ending, endingReason
+        case displayWidthInPoints, displayHeightInPoints, displayScaleFactor, screenshotWidthInPixels, screenshotHeightInPixels, steps
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = (try? container.decodeIfPresent(UUID.self, forKey: .id)) ?? UUID()
+        runIdentifier = try? container.decodeIfPresent(UUID.self, forKey: .runIdentifier)
+        elfName = (try? container.decodeIfPresent(String.self, forKey: .elfName)) ?? ""
+        modelName = (try? container.decodeIfPresent(String.self, forKey: .modelName)) ?? ""
+        subtaskTask = (try? container.decodeIfPresent(String.self, forKey: .subtaskTask)) ?? ""
+        startedAt = (try? container.decodeIfPresent(Date.self, forKey: .startedAt)) ?? Date(timeIntervalSince1970: 0)
+        finishedAt = try? container.decodeIfPresent(Date.self, forKey: .finishedAt)
+        // An ending a newer build wrote still ended.
+        if let endingRawValue = try? container.decodeIfPresent(String.self, forKey: .ending) {
+            ending = SavedScreenAgentSubtask.Ending(rawValue: endingRawValue) ?? .interrupted
+        } else {
+            ending = nil
+        }
+        endingReason = try? container.decodeIfPresent(String.self, forKey: .endingReason)
+        displayWidthInPoints = (try? container.decodeIfPresent(Int.self, forKey: .displayWidthInPoints)) ?? 0
+        displayHeightInPoints = (try? container.decodeIfPresent(Int.self, forKey: .displayHeightInPoints)) ?? 0
+        displayScaleFactor = try? container.decodeIfPresent(Double.self, forKey: .displayScaleFactor)
+        screenshotWidthInPixels = (try? container.decodeIfPresent(Int.self, forKey: .screenshotWidthInPixels)) ?? 0
+        screenshotHeightInPixels = (try? container.decodeIfPresent(Int.self, forKey: .screenshotHeightInPixels)) ?? 0
+        steps = (try? container.decodeIfPresent([ComputerUseRunTraceStep].self, forKey: .steps)) ?? []
+    }
+}
+
+/// One step of a trace: an action, a wait or a screenshot.
+nonisolated struct ComputerUseRunTraceStep: Codable, Equatable, Sendable {
+    enum Kind: String, Codable, Sendable {
+        case click
+        case doubleClick
+        case tripleClick
+        case rightClick
+        case drag
+        case scroll
+        case type
+        case key
+        case move
+        case wait
+        case screenshot
+        case openAppOrWebsite
+        /// A kind a newer build wrote.
+        case other
+    }
+
+    enum Outcome: String, Codable, Sendable {
+        case performed
+        /// The user said no, or didn't answer the approval in time.
+        case declined
+        /// Not carried out by elfhub's own rule (a call it couldn't read, a
+        /// target that changed since the screenshot, a wait over the limit).
+        case refused
+        /// The user's own step (a password, a private app, the Mac asleep or locked).
+        case usersStep
+        /// Tried, but it couldn't be done.
+        case failed
+        /// Esc, or the user took over the mouse or keyboard.
+        case stoppedByUser
+    }
+
+    static let maximumModelTextCharacters = 1_000
+    static let declinedReason = "the user said no, or didn't answer the approval in time."
+
+    /// 1-based, in the order the steps ran.
+    var index: Int
+    /// The screen agent's round it ran in (1-based).
+    var round: Int
+    var time: Date
+    var kind: Kind
+    /// Keys held around a click, drag or scroll ("cmd", "shift").
+    var modifierKeys: [String]
+    /// The receipt's line ("click “Export…” (button) in Numbers"); typed
+    /// text only as its length.
+    var recordLine: String
+    var outcome: Outcome
+    var outcomeReason: String?
+    /// Where it landed, in screenshot pixels: where the click really went
+    /// (snapped to the control), or the point the model gave.
+    var targetScreenshotPixel: CGPoint?
+    /// Where a drag let go, in screenshot pixels.
+    var dragEndScreenshotPixel: CGPoint?
+    /// How many characters a type step typed — never the text.
+    var typedCharacterCount: Int?
+    /// How long a wait waited.
+    var secondsWaited: Double?
+    /// Files in the trace's folder; a frame shared by two steps is one file.
+    var beforeImageFileName: String?
+    var afterImageFileName: String?
+    /// What the screen agent wrote in this step's round, cut to 1,000 characters.
+    var modelText: String?
+
+    init(
+        index: Int,
+        round: Int,
+        time: Date,
+        kind: Kind,
+        modifierKeys: [String] = [],
+        recordLine: String,
+        outcome: Outcome,
+        outcomeReason: String? = nil,
+        targetScreenshotPixel: CGPoint? = nil,
+        dragEndScreenshotPixel: CGPoint? = nil,
+        typedCharacterCount: Int? = nil,
+        secondsWaited: Double? = nil,
+        beforeImageFileName: String? = nil,
+        afterImageFileName: String? = nil,
+        modelText: String? = nil
+    ) {
+        self.index = index
+        self.round = round
+        self.time = time
+        self.kind = kind
+        self.modifierKeys = modifierKeys
+        self.recordLine = recordLine
+        self.outcome = outcome
+        self.outcomeReason = outcomeReason
+        self.targetScreenshotPixel = targetScreenshotPixel
+        self.dragEndScreenshotPixel = dragEndScreenshotPixel
+        self.typedCharacterCount = typedCharacterCount
+        self.secondsWaited = secondsWaited
+        self.beforeImageFileName = beforeImageFileName
+        self.afterImageFileName = afterImageFileName
+        self.modelText = modelText
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case index, round, time, kind, modifierKeys, recordLine, outcome, outcomeReason, targetScreenshotPixel, dragEndScreenshotPixel
+        case typedCharacterCount, secondsWaited, beforeImageFileName, afterImageFileName, modelText
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        index = (try? container.decodeIfPresent(Int.self, forKey: .index)) ?? 0
+        round = (try? container.decodeIfPresent(Int.self, forKey: .round)) ?? 0
+        time = (try? container.decodeIfPresent(Date.self, forKey: .time)) ?? Date(timeIntervalSince1970: 0)
+        let kindRawValue = (try? container.decodeIfPresent(String.self, forKey: .kind)) ?? ""
+        kind = Kind(rawValue: kindRawValue) ?? .other
+        modifierKeys = (try? container.decodeIfPresent([String].self, forKey: .modifierKeys)) ?? []
+        recordLine = (try? container.decodeIfPresent(String.self, forKey: .recordLine)) ?? ""
+        // An outcome a newer build wrote didn't plainly work.
+        let outcomeRawValue = (try? container.decodeIfPresent(String.self, forKey: .outcome)) ?? ""
+        outcome = Outcome(rawValue: outcomeRawValue) ?? .failed
+        outcomeReason = try? container.decodeIfPresent(String.self, forKey: .outcomeReason)
+        targetScreenshotPixel = try? container.decodeIfPresent(CGPoint.self, forKey: .targetScreenshotPixel)
+        dragEndScreenshotPixel = try? container.decodeIfPresent(CGPoint.self, forKey: .dragEndScreenshotPixel)
+        typedCharacterCount = try? container.decodeIfPresent(Int.self, forKey: .typedCharacterCount)
+        secondsWaited = try? container.decodeIfPresent(Double.self, forKey: .secondsWaited)
+        beforeImageFileName = try? container.decodeIfPresent(String.self, forKey: .beforeImageFileName)
+        afterImageFileName = try? container.decodeIfPresent(String.self, forKey: .afterImageFileName)
+        modelText = try? container.decodeIfPresent(String.self, forKey: .modelText)
+    }
+
+    static func kind(of action: CompanionScreenAction) -> Kind {
+        switch action {
+        case .click: return .click
+        case .doubleClick: return .doubleClick
+        case .tripleClick: return .tripleClick
+        case .rightClick: return .rightClick
+        case .drag: return .drag
+        case .scroll: return .scroll
+        case .type: return .type
+        case .key: return .key
+        case .moveMouse: return .move
+        case .openApplication, .openWebsite: return .openAppOrWebsite
+        case let .withModifierKeys(_, innerAction): return kind(of: innerAction)
+        }
+    }
+
+    /// A call refused before it became an action, by the name the model
+    /// gave it.
+    static func kind(ofCallNamed callName: String) -> Kind {
+        switch callName {
+        case "left_click", "click": return .click
+        case "double_click": return .doubleClick
+        case "triple_click": return .tripleClick
+        case "right_click": return .rightClick
+        case "left_click_drag", "drag": return .drag
+        case "scroll": return .scroll
+        case "type": return .type
+        case "key": return .key
+        case "mouse_move", "move": return .move
+        case "wait": return .wait
+        case "screenshot", "take_screenshot": return .screenshot
+        case "open_app_or_website": return .openAppOrWebsite
+        default: return .other
+        }
+    }
+
+    static func modifierKeys(of action: CompanionScreenAction) -> [String] {
+        if case let .withModifierKeys(modifierNames, innerAction) = action {
+            return modifierNames + modifierKeys(of: innerAction)
+        }
+        return []
+    }
+
+    /// The point the model gave (a drag: where it picks up), when the step
+    /// has one.
+    static func targetScreenshotPixel(of action: CompanionScreenAction) -> CGPoint? {
+        switch action {
+        case let .click(screenshotPixel, _, _), let .doubleClick(screenshotPixel, _, _),
+             let .rightClick(screenshotPixel, _, _), let .tripleClick(screenshotPixel, _, _),
+             let .scroll(screenshotPixel, _, _, _), let .moveMouse(screenshotPixel, _):
+            return screenshotPixel
+        case let .drag(startPixel, _, _):
+            return startPixel
+        case let .withModifierKeys(_, innerAction):
+            return targetScreenshotPixel(of: innerAction)
+        case .type, .key, .openApplication, .openWebsite:
+            return nil
+        }
+    }
+
+    static func dragEndScreenshotPixel(of action: CompanionScreenAction) -> CGPoint? {
+        switch action {
+        case let .drag(_, endPixel, _): return endPixel
+        case let .withModifierKeys(_, innerAction): return dragEndScreenshotPixel(of: innerAction)
+        default: return nil
+        }
+    }
+
+    /// Typed text can be anything the user dictated, so only its length is kept.
+    @MainActor
+    static func typedCharacterCount(of action: CompanionScreenAction) -> Int? {
+        if case let .type(typedText) = action.withoutModifierKeys { return typedText.count }
+        return nil
+    }
+
+    /// The step's description when there's no receipt, typed text only as its length.
+    @MainActor
+    static func recordLineWithoutTypedText(of action: CompanionScreenAction) -> String {
+        if case let .type(typedText) = action.withoutModifierKeys {
+            return "type \(typedText.count) characters"
+        }
+        return action.humanReadableDescription
+    }
+}
+
+// MARK: - The store
+
+/// The traces on this Mac: one folder per trace under RunTraces. Every
+/// method is plain file work, safe from any thread; the recorder calls them
+/// off the main actor.
+nonisolated final class ComputerUseRunTraceStore: Sendable {
+    static let shared = ComputerUseRunTraceStore()
+
+    static let traceFileName = "trace.json"
+    /// Past this, whole traces are deleted, oldest first.
+    static let defaultMaximumTotalSizeInBytes: Int64 = 1_000_000_000
+
+    let rootFolderURL: URL
+    let maximumTotalSizeInBytes: Int64
+
+    init(
+        rootFolderURL: URL = ComputerUseRunTraceStore.defaultRootFolderURL,
+        maximumTotalSizeInBytes: Int64 = ComputerUseRunTraceStore.defaultMaximumTotalSizeInBytes
+    ) {
+        self.rootFolderURL = rootFolderURL
+        self.maximumTotalSizeInBytes = maximumTotalSizeInBytes
+    }
+
+    static var defaultRootFolderURL: URL {
+        // The unit-test host never writes to the user's real traces.
+        if CompanionManager.isRunningUnitTests {
+            return FileManager.default.temporaryDirectory
+                .appendingPathComponent("elfhub-tests-run-traces-\(ProcessInfo.processInfo.processIdentifier)", isDirectory: true)
+        }
+        let applicationSupportDirectoryURL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
+        return applicationSupportDirectoryURL
+            .appendingPathComponent("elfhub", isDirectory: true)
+            .appendingPathComponent("RunTraces", isDirectory: true)
+    }
+
+    func folderURL(forTraceWithIdentifier traceIdentifier: UUID) -> URL {
+        rootFolderURL.appendingPathComponent(traceIdentifier.uuidString, isDirectory: true)
+    }
+
+    // MARK: Writing
+
+    func writeFrame(_ imageData: Data, named fileName: String, inTraceWithIdentifier traceIdentifier: UUID) throws {
+        let traceFolderURL = folderURL(forTraceWithIdentifier: traceIdentifier)
+        try FileManager.default.createDirectory(at: traceFolderURL, withIntermediateDirectories: true)
+        try imageData.write(to: traceFolderURL.appendingPathComponent(fileName), options: .atomic)
+    }
+
+    func writeTrace(_ trace: ComputerUseRunTrace) throws {
+        let traceFolderURL = folderURL(forTraceWithIdentifier: trace.id)
+        try FileManager.default.createDirectory(at: traceFolderURL, withIntermediateDirectories: true)
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        encoder.outputFormatting = [.sortedKeys, .prettyPrinted]
+        try encoder.encode(trace).write(to: traceFolderURL.appendingPathComponent(Self.traceFileName), options: .atomic)
+    }
+
+    // MARK: Reading
+
+    /// Every trace that loads, newest first.
+    func listTraces() -> [ComputerUseRunTrace] {
+        traceFolderURLs()
+            .compactMap { traceFolderURL in UUID(uuidString: traceFolderURL.lastPathComponent).flatMap(loadTrace(withIdentifier:)) }
+            .sorted { $0.startedAt > $1.startedAt }
+    }
+
+    func loadTrace(withIdentifier traceIdentifier: UUID) -> ComputerUseRunTrace? {
+        let traceFileURL = folderURL(forTraceWithIdentifier: traceIdentifier).appendingPathComponent(Self.traceFileName)
+        guard let traceData = try? Data(contentsOf: traceFileURL) else { return nil }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try? decoder.decode(ComputerUseRunTrace.self, from: traceData)
+    }
+
+    func containsTrace(withIdentifier traceIdentifier: UUID) -> Bool {
+        FileManager.default.fileExists(
+            atPath: folderURL(forTraceWithIdentifier: traceIdentifier).appendingPathComponent(Self.traceFileName).path
+        )
+    }
+
+    /// A step's image file, or nil when it has none or the file is gone.
+    func imageURL(forFileName imageFileName: String?, inTraceWithIdentifier traceIdentifier: UUID) -> URL? {
+        // Only a plain name in the trace's own folder.
+        guard let imageFileName, !imageFileName.isEmpty, !imageFileName.contains("/"), imageFileName != ".." else { return nil }
+        let imageFileURL = folderURL(forTraceWithIdentifier: traceIdentifier).appendingPathComponent(imageFileName)
+        return FileManager.default.fileExists(atPath: imageFileURL.path) ? imageFileURL : nil
+    }
+
+    func beforeImageURL(of step: ComputerUseRunTraceStep, inTraceWithIdentifier traceIdentifier: UUID) -> URL? {
+        imageURL(forFileName: step.beforeImageFileName, inTraceWithIdentifier: traceIdentifier)
+    }
+
+    func afterImageURL(of step: ComputerUseRunTraceStep, inTraceWithIdentifier traceIdentifier: UUID) -> URL? {
+        imageURL(forFileName: step.afterImageFileName, inTraceWithIdentifier: traceIdentifier)
+    }
+
+    func totalSizeInBytes() -> Int64 {
+        traceFolderURLs().reduce(0) { totalSizeInBytes, traceFolderURL in totalSizeInBytes + Self.sizeInBytes(ofFolder: traceFolderURL) }
+    }
+
+    // MARK: Deleting
+
+    func deleteTrace(withIdentifier traceIdentifier: UUID) {
+        try? FileManager.default.removeItem(at: folderURL(forTraceWithIdentifier: traceIdentifier))
+    }
+
+    func deleteAllTraces() {
+        for traceFolderURL in traceFolderURLs() {
+            try? FileManager.default.removeItem(at: traceFolderURL)
+        }
+    }
+
+    /// Deletes whole traces, oldest first, until the total is under the cap.
+    /// The trace just finished is never the one deleted.
+    func deleteOldestTracesWhileOverSizeCap(keepingTraceWithIdentifier keptTraceIdentifier: UUID? = nil) {
+        let traceFolderURLsOldestFirst = traceFolderURLs().sorted { firstFolderURL, secondFolderURL in
+            Self.creationDate(of: firstFolderURL) < Self.creationDate(of: secondFolderURL)
+        }
+        var folderSizes = traceFolderURLsOldestFirst.map { traceFolderURL in (traceFolderURL, Self.sizeInBytes(ofFolder: traceFolderURL)) }
+        var totalSizeInBytes = folderSizes.reduce(0) { $0 + $1.1 }
+        while totalSizeInBytes >= maximumTotalSizeInBytes,
+              let oldestIndex = folderSizes.firstIndex(where: { $0.0.lastPathComponent != keptTraceIdentifier?.uuidString }) {
+            let (oldestFolderURL, oldestFolderSizeInBytes) = folderSizes.remove(at: oldestIndex)
+            try? FileManager.default.removeItem(at: oldestFolderURL)
+            totalSizeInBytes -= oldestFolderSizeInBytes
+        }
+    }
+
+    @MainActor
+    func revealInFinder() {
+        try? FileManager.default.createDirectory(at: rootFolderURL, withIntermediateDirectories: true)
+        NSWorkspace.shared.open(rootFolderURL)
+    }
+
+    // MARK: Helpers
+
+    /// Only folders named like a trace: nothing else in the folder is touched.
+    private func traceFolderURLs() -> [URL] {
+        let folderContents = (try? FileManager.default.contentsOfDirectory(
+            at: rootFolderURL,
+            includingPropertiesForKeys: [.isDirectoryKey, .creationDateKey]
+        )) ?? []
+        return folderContents.filter { folderURL in
+            UUID(uuidString: folderURL.lastPathComponent) != nil
+                && (try? folderURL.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
+        }
+    }
+
+    private static func creationDate(of folderURL: URL) -> Date {
+        (try? folderURL.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast
+    }
+
+    private static func sizeInBytes(ofFolder folderURL: URL) -> Int64 {
+        guard let fileEnumerator = FileManager.default.enumerator(at: folderURL, includingPropertiesForKeys: [.fileSizeKey]) else { return 0 }
+        var totalSizeInBytes: Int64 = 0
+        for case let fileURL as URL in fileEnumerator {
+            totalSizeInBytes += Int64((try? fileURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+        }
+        return totalSizeInBytes
+    }
+}
+
+// MARK: - The recorder
+
+/// What a sub-task's trace is filed under, from the request's audit record.
+struct ComputerUseRunTraceIdentity {
+    /// The sub-task's `SavedScreenAgentSubtask.id`.
+    var traceIdentifier: UUID
+    var runIdentifier: UUID?
+    var modelName: String
+}
+
+/// Builds one sub-task's trace as ComputerUseSession runs it. Made only
+/// while recording is on: with it off there's no recorder, so no extra
+/// capture is taken and nothing is written.
+///
+/// Frames: a step's before is the screenshot the model saw (or, for a later
+/// step in the same round, the capture taken after the step before it); its
+/// after is the round's settled capture, or that in-between capture, or —
+/// when no look follows (the run ended, the report round) — a plain one.
+/// Each frame is written once, off the main actor, as it arrives.
+@MainActor
+final class ComputerUseRunTraceRecorder {
+    private(set) var trace: ComputerUseRunTrace
+    private let store: ComputerUseRunTraceStore
+
+    private var roundNumber = 0
+    private var stepIndicesInRoundInProgress: [Int] = []
+    /// The step (an index into `trace.steps`) whose after frame comes with
+    /// the next capture.
+    private var stepIndexAwaitingAfterFrame: Int?
+    /// A capture taken in this round after an earlier step, which is the
+    /// next step's before (the model's own screenshot stays as it was).
+    private var frameTakenSinceModelScreenshot: Data?
+    /// The newest frame written, so a frame shared by two steps is one file.
+    private var lastWrittenFrame: (imageData: Data, fileName: String)?
+    private var modelTextOfRoundBeingStreamed = ""
+    private var textOfLastEndedModelRound: String?
+    private var pendingWrites: Task<Void, Never>?
+    private var hasFinished = false
+
+    init(
+        identity: ComputerUseRunTraceIdentity,
+        elfName: String,
+        subtaskTask: String,
+        firstCapture: CompanionScreenCapture,
+        store: ComputerUseRunTraceStore,
+        startedAt: Date = Date()
+    ) {
+        self.store = store
+        let displayScaleFactor = NSScreen.screens.first { screen in
+            (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value == firstCapture.displayID
+        }.map { Double($0.backingScaleFactor) }
+        self.trace = ComputerUseRunTrace(
+            id: identity.traceIdentifier,
+            runIdentifier: identity.runIdentifier,
+            elfName: elfName,
+            modelName: identity.modelName,
+            subtaskTask: subtaskTask,
+            startedAt: startedAt,
+            displayWidthInPoints: firstCapture.displayWidthInPoints,
+            displayHeightInPoints: firstCapture.displayHeightInPoints,
+            displayScaleFactor: displayScaleFactor,
+            screenshotWidthInPixels: firstCapture.screenshotWidthInPixels,
+            screenshotHeightInPixels: firstCapture.screenshotHeightInPixels
+        )
+    }
+
+    // MARK: The model's words
+
+    func modelReplyTextArrived(_ textDelta: String) {
+        // A new reply has begun: the last one's words belong to its own round.
+        if modelTextOfRoundBeingStreamed.isEmpty {
+            textOfLastEndedModelRound = nil
+        }
+        modelTextOfRoundBeingStreamed += textDelta
+    }
+
+    /// The model's reply is in; its screen calls (if any) finish after this.
+    func modelRoundEnded() {
+        let trimmedText = modelTextOfRoundBeingStreamed.trimmingCharacters(in: .whitespacesAndNewlines)
+        textOfLastEndedModelRound = trimmedText.isEmpty ? nil : String(trimmedText.prefix(ComputerUseRunTraceStep.maximumModelTextCharacters))
+        modelTextOfRoundBeingStreamed = ""
+    }
+
+    // MARK: Rounds and steps
+
+    func beginRound() {
+        roundNumber += 1
+        stepIndicesInRoundInProgress = []
+        frameTakenSinceModelScreenshot = nil
+    }
+
+    /// Whether an earlier step in this round still needs its after frame —
+    /// the session then takes one capture before the next step runs.
+    var hasStepAwaitingAfterFrame: Bool { stepIndexAwaitingAfterFrame != nil }
+
+    /// The capture taken after an earlier step in this round: that step's
+    /// after, and the next step's before.
+    func recordFrameAfterEarlierStep(_ capture: CompanionScreenCapture) {
+        frameTakenSinceModelScreenshot = capture.imageData
+        attachAfterFrame(capture.imageData)
+    }
+
+    /// Nothing more will come for the step waiting for its after frame.
+    func giveUpOnAfterFrame() {
+        stepIndexAwaitingAfterFrame = nil
+    }
+
+    /// One step. `screenshotTheModelSaw` is the session's latest capture;
+    /// the before is that, or the capture taken since in this round.
+    /// `hasBeforeFrame` false for a step that never reached the screen.
+    func recordStep(
+        kind: ComputerUseRunTraceStep.Kind,
+        modifierKeys: [String] = [],
+        recordLine: String,
+        outcome: ComputerUseRunTraceStep.Outcome,
+        outcomeReason: String? = nil,
+        targetScreenshotPixel: CGPoint? = nil,
+        dragEndScreenshotPixel: CGPoint? = nil,
+        typedCharacterCount: Int? = nil,
+        secondsWaited: Double? = nil,
+        screenshotTheModelSaw: CompanionScreenCapture,
+        hasBeforeFrame: Bool,
+        awaitsAfterFrame: Bool,
+        time: Date = Date()
+    ) {
+        let stepIndex = trace.steps.count + 1
+        var step = ComputerUseRunTraceStep(
+            index: stepIndex,
+            round: roundNumber,
+            time: time,
+            kind: kind,
+            modifierKeys: modifierKeys,
+            recordLine: recordLine,
+            outcome: outcome,
+            outcomeReason: outcomeReason,
+            targetScreenshotPixel: targetScreenshotPixel,
+            dragEndScreenshotPixel: dragEndScreenshotPixel,
+            typedCharacterCount: typedCharacterCount,
+            secondsWaited: secondsWaited
+        )
+        if hasBeforeFrame {
+            step.beforeImageFileName = fileName(
+                forFrame: frameTakenSinceModelScreenshot ?? screenshotTheModelSaw.imageData,
+                preferredFileName: Self.frameFileName(stepIndex: stepIndex, side: "before")
+            )
+        }
+        trace.steps.append(step)
+        stepIndicesInRoundInProgress.append(trace.steps.count - 1)
+        // A step that never reached the screen leaves an earlier step's
+        // after to the next capture.
+        if awaitsAfterFrame {
+            stepIndexAwaitingAfterFrame = trace.steps.count - 1
+        }
+    }
+
+    /// A screenshot call: no before; the new capture is its after, and the
+    /// after of the step waiting for one.
+    func recordScreenshot(newCapture: CompanionScreenCapture) {
+        attachAfterFrame(newCapture.imageData)
+        let stepIndex = trace.steps.count + 1
+        var step = ComputerUseRunTraceStep(index: stepIndex, round: roundNumber, time: Date(), kind: .screenshot, recordLine: "take a screenshot", outcome: .performed)
+        step.afterImageFileName = fileName(forFrame: newCapture.imageData, preferredFileName: Self.frameFileName(stepIndex: stepIndex, side: "after"))
+        trace.steps.append(step)
+        stepIndicesInRoundInProgress.append(trace.steps.count - 1)
+        // The model saw this one: the next step's before is it.
+        frameTakenSinceModelScreenshot = nil
+    }
+
+    /// The round is over: `settledCapture` is its fresh look (nil when it
+    /// took none). Returns whether a step still waits for an after frame,
+    /// for the session to take a plain capture.
+    func finishRound(settledCapture: CompanionScreenCapture?) -> Bool {
+        if let settledCapture {
+            attachAfterFrame(settledCapture.imageData)
+        }
+        attachModelTextToRoundInProgress()
+        stepIndicesInRoundInProgress = []
+        return stepIndexAwaitingAfterFrame != nil
+    }
+
+    /// The plain capture taken when the round took no look.
+    func recordFinalAfterFrame(_ capture: CompanionScreenCapture) {
+        attachAfterFrame(capture.imageData)
+    }
+
+    // MARK: Finishing
+
+    /// Writes trace.json once every frame is on disk, then keeps the
+    /// traces under the cap. Returns whether the trace was written; a
+    /// failure is logged and never stops the run.
+    @discardableResult
+    func finish(ending: SavedScreenAgentSubtask.Ending, endingReason: String?, finishedAt: Date = Date()) async -> Bool {
+        guard !hasFinished else { return false }
+        hasFinished = true
+        // A round stopped before it finished (Esc): its words so far,
+        // even when the reply was still arriving.
+        if !stepIndicesInRoundInProgress.isEmpty {
+            if textOfLastEndedModelRound == nil {
+                modelRoundEnded()
+            }
+            attachModelTextToRoundInProgress()
+        }
+        stepIndexAwaitingAfterFrame = nil
+        trace.ending = ending
+        trace.endingReason = endingReason.map { String($0.prefix(ScreenAgentReport.maximumEndingReasonCharacters)) }
+        trace.finishedAt = finishedAt
+        let finishedTrace = trace
+        let store = store
+        let framesWritten = pendingWrites
+        return await Task.detached(priority: .utility) {
+            await framesWritten?.value
+            do {
+                try store.writeTrace(finishedTrace)
+            } catch {
+                runTraceLogger.error("Run trace: couldn't write the trace: \(error.localizedDescription, privacy: .public)")
+                return false
+            }
+            store.deleteOldestTracesWhileOverSizeCap(keepingTraceWithIdentifier: finishedTrace.id)
+            return true
+        }.value
+    }
+
+    // MARK: Helpers
+
+    private static func frameFileName(stepIndex: Int, side: String) -> String {
+        String(format: "%03d-%@.jpg", stepIndex, side)
+    }
+
+    private func attachAfterFrame(_ imageData: Data) {
+        guard let stepIndexAwaitingAfterFrame else { return }
+        self.stepIndexAwaitingAfterFrame = nil
+        let stepNumber = trace.steps[stepIndexAwaitingAfterFrame].index
+        trace.steps[stepIndexAwaitingAfterFrame].afterImageFileName = fileName(
+            forFrame: imageData,
+            preferredFileName: Self.frameFileName(stepIndex: stepNumber, side: "after")
+        )
+    }
+
+    private func attachModelTextToRoundInProgress() {
+        guard let textOfLastEndedModelRound else { return }
+        for stepIndex in stepIndicesInRoundInProgress where trace.steps[stepIndex].modelText == nil {
+            trace.steps[stepIndex].modelText = textOfLastEndedModelRound
+        }
+        self.textOfLastEndedModelRound = nil
+    }
+
+    /// The file a frame is kept in: the newest one written when it's the
+    /// same frame, otherwise a new file written off the main actor, after
+    /// the writes before it.
+    private func fileName(forFrame imageData: Data, preferredFileName: String) -> String {
+        if let lastWrittenFrame, lastWrittenFrame.imageData == imageData {
+            return lastWrittenFrame.fileName
+        }
+        lastWrittenFrame = (imageData, preferredFileName)
+        let store = store
+        let traceIdentifier = trace.id
+        let writesBefore = pendingWrites
+        pendingWrites = Task.detached(priority: .utility) {
+            await writesBefore?.value
+            do {
+                try store.writeFrame(imageData, named: preferredFileName, inTraceWithIdentifier: traceIdentifier)
+            } catch {
+                runTraceLogger.error("Run trace: couldn't write a frame: \(error.localizedDescription, privacy: .public)")
+            }
+        }
+        return preferredFileName
+    }
+}

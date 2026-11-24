@@ -184,6 +184,10 @@ struct ComputerUseStepPerformance: Equatable {
     /// Set when the step was refused because the Mac slept, the screen
     /// locked or the user switched away (the outcome is then the user's step).
     var screenUnavailability: ComputerUseScreenUnavailability? = nil
+    /// Where the step was aimed once resolved (snapped to the real control),
+    /// in the screenshot's pixels — for the run trace's marker. Nil for
+    /// steps without a point, or that never got that far.
+    var resolvedTargetScreenshotPixel: CGPoint? = nil
 }
 
 /// What the user has allowed so far in one multi-step run: once they've
@@ -1077,12 +1081,14 @@ final class ScreenActionCoordinator: ObservableObject {
         // outcome (the run's time budget leaves it out).
         var approvalWaitSeconds: TimeInterval = 0
         var askedForApproval = false
+        var resolvedTargetScreenshotPixel: CGPoint?
         func performance(_ outcome: ComputerUseActionOutcome, receipt: ComputerUseStepReceipt? = nil) -> ComputerUseStepPerformance {
             ComputerUseStepPerformance(
                 outcome: outcome,
                 receipt: receipt,
                 approvalWaitSeconds: approvalWaitSeconds,
-                askedForApproval: askedForApproval
+                askedForApproval: askedForApproval,
+                resolvedTargetScreenshotPixel: resolvedTargetScreenshotPixel
             )
         }
         // Asleep, locked or another user's session: refused as the user's
@@ -1123,6 +1129,7 @@ final class ScreenActionCoordinator: ObservableObject {
 
         let screenCaptures = [screenCapture]
         var resolvedAction = await resolveSingleAction(action, screenCaptures: screenCaptures, userUtterance: userUtterance)
+        resolvedTargetScreenshotPixel = resolvedAction.appKitTargetPoint.map { screenCapture.screenshotPixel(fromAppKitGlobalPoint: $0) }
         guard turnToken == currentTurnToken, !Task.isCancelled else { return performance(.stoppedByUser) }
 
         if case let .usersStep(reason) = resolvedAction.consentDecision {
@@ -1185,6 +1192,7 @@ final class ScreenActionCoordinator: ObservableObject {
                 return performance(.handedToUser(reason: reason))
             }
             resolvedAction = freshlyResolvedAction
+            resolvedTargetScreenshotPixel = resolvedAction.appKitTargetPoint.map { screenCapture.screenshotPixel(fromAppKitGlobalPoint: $0) }
         } else if !runApproval.isApproved {
             // Firing without a card: the standing "do it without asking" mode.
             runApproval.recordApproval(provenanceWithoutAsking, applicationBundleIdentifier: targetApplicationBundleIdentifier)

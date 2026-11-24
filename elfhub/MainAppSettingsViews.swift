@@ -228,6 +228,8 @@ private struct ToolsAndCapabilitiesSettingsContent: View {
             ScreenAgentModelSettingsRow(providerConfigurationStore: companionManager.providerConfigurationStore)
             SettingsRowDivider()
             SpokenStopSettingsRow()
+            SettingsRowDivider()
+            RunTraceRecordingSettingsRow()
 
             // Only shown while a step waits for a yes.
             ScreenActionConsentCard(
@@ -307,6 +309,10 @@ private struct PrivacySettingsContent: View {
 
         SettingsSection(title: "Action log") {
             ComputerUseAuditLogSettingsSection(computerUseAuditLog: ComputerUseAuditLog.shared)
+        }
+
+        SettingsSection(title: "Run traces") {
+            RunTraceStorageSettingsSection(runTraceStore: ComputerUseRunTraceStore.shared)
         }
     }
 }
@@ -524,6 +530,44 @@ struct ComputerUseAuditLogSettingsSection: View {
     }
 }
 
+/// Settings › Privacy & permissions: the screen agent runs kept for replay
+/// (recorded only while "Record screen agent runs" is on).
+struct RunTraceStorageSettingsSection: View {
+    let runTraceStore: ComputerUseRunTraceStore
+    @State private var traceStorageSizeInBytes: Int64 = 0
+    @State private var isConfirmingDeleteAllTraces = false
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Button("Show in Finder") { runTraceStore.revealInFinder() }
+                .pointerCursor()
+            Text(traceStorageSizeInBytes > 0
+                 ? "Traces use \(ByteCountFormatter.string(fromByteCount: traceStorageSizeInBytes, countStyle: .file))"
+                 : "No runs recorded")
+                .font(DS.Typography.interface(size: 12))
+                .foregroundColor(DS.Colors.textSecondary)
+            Spacer()
+            Button("Delete all traces…") { isConfirmingDeleteAllTraces = true }
+                .dsDestructiveSecondaryButtonStyle()
+                .disabled(traceStorageSizeInBytes == 0)
+        }
+        .padding(.vertical, 10)
+        .onAppear { traceStorageSizeInBytes = runTraceStore.totalSizeInBytes() }
+        .confirmationDialog(
+            "Delete all run traces?",
+            isPresented: $isConfirmingDeleteAllTraces,
+            titleVisibility: .visible
+        ) {
+            Button("Delete all traces", role: .destructive) {
+                runTraceStore.deleteAllTraces()
+                traceStorageSizeInBytes = runTraceStore.totalSizeInBytes()
+            }
+        } message: {
+            Text("This removes every recorded run and its screenshots from this Mac. Your chats and action log stay. It can't be undone.")
+        }
+    }
+}
+
 // MARK: - Web search
 
 /// How elfs search the web (Settings › Tools & capabilities): DuckDuckGo with no key by
@@ -690,6 +734,20 @@ struct SpokenStopSettingsRow: View {
             }
         }
         .onAppear { unavailableReason = SpokenStopListener.unavailableReason }
+    }
+}
+
+/// Settings › Tools & capabilities: keeping screen agent runs for replay (off by default).
+struct RunTraceRecordingSettingsRow: View {
+    @AppStorage(ComputerUseRunTraceSettings.recordsRunTracesKey) private var recordsRunTraces = false
+
+    var body: some View {
+        SettingsToggleRow(
+            iconName: "film.stack",
+            title: "Record screen agent runs",
+            detail: "Saves every step with a screenshot before and after it, on this Mac only, so you can replay the run.",
+            isOn: $recordsRunTraces
+        )
     }
 }
 
