@@ -405,19 +405,6 @@ enum CompanionScreenCaptureUtility {
         return screensWithDisplayIDs[cursorScreenIndex].displayID
     }
 
-    /// The push-to-talk screenshot is taken at key-up, while the speech is
-    /// transcribed. If the mouse moved to another monitor before the turn
-    /// was sent, that screenshot shows the wrong screen and is retaken.
-    /// An unknown cursor screen keeps the prefetch rather than guessing.
-    nonisolated static func shouldReusePrefetchedScreenCaptures(
-        _ prefetchedScreenCaptures: [CompanionScreenCapture]?,
-        cursorDisplayIDWhenTurnIsSent: CGDirectDisplayID?
-    ) -> Bool {
-        guard let prefetchedCapture = prefetchedScreenCaptures?.first else { return false }
-        guard let cursorDisplayIDWhenTurnIsSent else { return true }
-        return prefetchedCapture.displayID == cursorDisplayIDWhenTurnIsSent
-    }
-
     private static func nsScreensByDisplayID() -> [CGDirectDisplayID: NSScreen] {
         var nsScreenByDisplayID: [CGDirectDisplayID: NSScreen] = [:]
         for screen in NSScreen.screens {

@@ -183,6 +183,11 @@ struct ScreenLookToolTests {
         #expect(prompt.contains(ElfPromptContext.lookAtScreenOnRequestSentence))
         #expect(!prompt.contains("you can see the screen they're working on."))
         #expect(prompt.contains(CompanionPromptBuilder.lookFirstInstruction))
+        // Looking comes before the answer when the question needs the screen.
+        #expect(prompt.contains(CompanionPromptBuilder.toolGuidanceHowLineForScreenOnRequest))
+        #expect(prompt.contains("when the question needs the screen, call look_at_screen first (a short \"let me look\" is fine) and answer once you've seen it."))
+        #expect(prompt.contains("apart from look_at_screen, never call a tool without also replying in words"))
+        #expect(!prompt.contains("how: always write your full spoken reply as normal text first"))
         #expect(prompt.contains(ModelCoordinateConvention.imagePixels.systemPromptCoordinateDescriptionForScreenshotsOnRequest))
         #expect(prompt.contains("acting on the screen: you can look at the user's screen (look_at_screen), but you don't click or type yourself."))
         #expect(prompt.contains("if no screenshot came with it, call look_at_screen before pointing, or describe what the report says."))
@@ -481,6 +486,148 @@ struct ScreenLookToolTests {
         }
     }
 
+    // MARK: - A key-up screenshot still being taken
+
+    @Test func theFirstLookAwaitsAPendingHeldCapture() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        // The key-up capture finishes only once the look is waiting for it.
+        let (captureGate, openCaptureGate) = AsyncStream<Void>.makeStream()
+        let pendingHeldCapture = PendingHeldScreenCapture(
+            displayID: 1,
+            captureTask: Task { [heldImageData] in
+                for await _ in captureGate { break }
+                return [FakeComputerUseScreen.capture(imageData: heldImageData)]
+            }
+        )
+        let freshCaptureSource = FreshCaptureSource()
+        let screenLook = ScreenLookForTurn(
+            heldCaptures: [],
+            pendingHeldCapture: pendingHeldCapture,
+            coordinateConvention: .imagePixels,
+            captureFreshScreen: { try freshCaptureSource.capture() }
+        )
+        let lookTask = Task { try await look(with: screenLook, toolContext: toolContext) }
+        openCaptureGate.yield(())
+        openCaptureGate.finish()
+        let lookOutcome = try await lookTask.value
+        #expect(lookOutcome.image?.data == heldImageData)
+        #expect(lookOutcome.resultText.hasPrefix("here's the user's screen as it was when they finished asking"))
+        #expect(freshCaptureSource.captureCount == 0)
+        #expect(screenLook.firstCaptureShownToElf?.imageData == heldImageData)
+    }
+
+    @Test func aPendingHeldCaptureThatFailedOrDoesNotFitFallsBackToAFreshOne() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let failedHeldCapture = PendingHeldScreenCapture(displayID: 1, captureTask: Task { nil })
+        let freshCaptureSource = FreshCaptureSource(capturesToHandOut: [FakeComputerUseScreen.capture(imageData: firstFreshImageData)])
+        let screenLookAfterFailure = ScreenLookForTurn(
+            heldCaptures: [],
+            pendingHeldCapture: failedHeldCapture,
+            coordinateConvention: .imagePixels,
+            captureFreshScreen: { try freshCaptureSource.capture() }
+        )
+        let outcomeAfterFailure = try await look(with: screenLookAfterFailure, toolContext: toolContext)
+        #expect(outcomeAfterFailure.image?.data == firstFreshImageData)
+        #expect(freshCaptureSource.captureCount == 1)
+        #expect(screenLookAfterFailure.firstCaptureShownToElf == nil)
+
+        // Sized for another model: a fresh one at this model's size instead.
+        let oversizedHeldCapture = PendingHeldScreenCapture(displayID: 1, captureTask: Task { [heldImageData] in
+            [FakeComputerUseScreen.capture(imageData: heldImageData)]
+        })
+        let secondFreshCaptureSource = FreshCaptureSource(capturesToHandOut: [FakeComputerUseScreen.capture(imageData: secondFreshImageData)])
+        let screenLookWithOversizedCapture = ScreenLookForTurn(
+            heldCaptures: [],
+            pendingHeldCapture: oversizedHeldCapture,
+            heldCapturesFitTheModel: { _ in false },
+            coordinateConvention: .imagePixels,
+            captureFreshScreen: { try secondFreshCaptureSource.capture() }
+        )
+        let outcomeWithOversizedCapture = try await look(with: screenLookWithOversizedCapture, toolContext: toolContext)
+        #expect(outcomeWithOversizedCapture.image?.data == secondFreshImageData)
+        #expect(secondFreshCaptureSource.captureCount == 1)
+    }
+
+    @Test func aTurnWhoseElfMayNeverLookDoesNotWaitForTheKeyUpCapture() async throws {
+        // Takes five seconds: waiting for it would show in the time taken.
+        let slowHeldCapture = PendingHeldScreenCapture(displayID: 1, captureTask: Task { [heldImageData] in
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            return [FakeComputerUseScreen.capture(imageData: heldImageData)]
+        })
+        defer { slowHeldCapture.captureTask.cancel() }
+        let startedAt = Date()
+        let useWhenTheElfLooksOnRequest = await CompanionTurnPipeline.pendingHeldCaptureUse(
+            for: slowHeldCapture,
+            turnMayGoWithoutOne: true,
+            fitsTheModel: { _ in true }
+        )
+        #expect(Date().timeIntervalSince(startedAt) < 2, "the turn shouldn't wait for a screenshot the Elf may never ask for")
+        guard case let .leftForTheFirstLook(pendingHeldCaptureForFirstLook) = useWhenTheElfLooksOnRequest else {
+            Issue.record("expected the capture to be left for the first look, got \(useWhenTheElfLooksOnRequest)")
+            return
+        }
+        #expect(pendingHeldCaptureForFirstLook.displayID == 1)
+
+        // Needed now (the user drew, or the model can't ask): awaited.
+        let finishedHeldCapture = PendingHeldScreenCapture(displayID: 1, captureTask: Task { [heldImageData] in
+            [FakeComputerUseScreen.capture(imageData: heldImageData)]
+        })
+        let useWhenNeededNow = await CompanionTurnPipeline.pendingHeldCaptureUse(
+            for: finishedHeldCapture,
+            turnMayGoWithoutOne: false,
+            fitsTheModel: { _ in true }
+        )
+        guard case let .ready(readyCaptures) = useWhenNeededNow else {
+            Issue.record("expected the capture to be ready, got \(useWhenNeededNow)")
+            return
+        }
+        #expect(readyCaptures.first?.imageData == heldImageData)
+        // A failed or oversized one is taken again.
+        let failedUse = await CompanionTurnPipeline.pendingHeldCaptureUse(
+            for: PendingHeldScreenCapture(displayID: 1, captureTask: Task { nil }),
+            turnMayGoWithoutOne: false,
+            fitsTheModel: { _ in true }
+        )
+        let oversizedUse = await CompanionTurnPipeline.pendingHeldCaptureUse(
+            for: finishedHeldCapture,
+            turnMayGoWithoutOne: false,
+            fitsTheModel: { _ in false }
+        )
+        guard case .captureAgain = failedUse, case .captureAgain = oversizedUse else {
+            Issue.record("expected both to be taken again, got \(failedUse) and \(oversizedUse)")
+            return
+        }
+    }
+
+    // MARK: - A locked screen
+
+    @Test func noLookWhileTheScreenIsLocked() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        var sessionUnavailability: ComputerUseScreenUnavailability? = .screenLocked
+        let freshCaptureSource = FreshCaptureSource()
+        let screenLook = ScreenLookForTurn(
+            heldCaptures: [FakeComputerUseScreen.capture(imageData: heldImageData)],
+            coordinateConvention: .imagePixels,
+            currentScreenUnavailability: { sessionUnavailability },
+            captureFreshScreen: { try freshCaptureSource.capture() }
+        )
+        let lockedOutcome = try await look(with: screenLook, toolContext: toolContext)
+        #expect(lockedOutcome.isFailure)
+        #expect(lockedOutcome.resultText == "couldn't look: the screen locked.")
+        #expect(lockedOutcome.image == nil)
+        #expect(!screenLook.hasShownTheElfTheScreen)
+        #expect(freshCaptureSource.captureCount == 0)
+        #expect(!toolContext.influencedBy.contains(.screen))
+
+        // Unlocked again: the look works, and still gets the held screenshot.
+        sessionUnavailability = nil
+        let unlockedOutcome = try await look(with: screenLook, toolContext: toolContext)
+        #expect(unlockedOutcome.image?.data == heldImageData)
+    }
+
     // MARK: - When the voice screenshot is taken
 
     @Test func theVoicePrefetchHappensAtKeyUp() {
@@ -505,11 +652,13 @@ struct ScreenLookToolTests {
         #expect(heldVoiceScreenCapture.takeForTurn() == nil)
 
         // A turn takes it: nothing is left held, and the turn still gets it.
-        heldVoiceScreenCapture.startCapture { [FakeComputerUseScreen.capture(imageData: Data([0x02]))] }
-        let takenCaptureTask = heldVoiceScreenCapture.takeForTurn()
+        heldVoiceScreenCapture.startCapture(displayID: 4) { [FakeComputerUseScreen.capture(imageData: Data([0x02]))] }
+        let takenCapture = heldVoiceScreenCapture.takeForTurn()
         #expect(!heldVoiceScreenCapture.isHoldingACapture)
+        // Its display is known before the screenshot is done.
+        #expect(takenCapture?.displayID == 4)
         heldVoiceScreenCapture.dropIfNoTurnTookIt(dictationIsInProgress: false)
-        #expect(await takenCaptureTask?.value?.first?.imageData == Data([0x02]))
+        #expect(await takenCapture?.captureTask.value?.first?.imageData == Data([0x02]))
 
         // Esc, or an answer to a consent card: dropped.
         heldVoiceScreenCapture.startCapture { [FakeComputerUseScreen.capture(imageData: Data([0x03]))] }

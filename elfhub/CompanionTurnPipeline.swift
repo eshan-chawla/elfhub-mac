@@ -210,7 +210,9 @@ final class CompanionTurnPipeline {
     ///   after a stretch on the fallback.
     func runTurn(
         userText: String,
-        prefetchedScreenCaptures: [CompanionScreenCapture]?,
+        /// A voice turn's screenshot from push-to-talk's release, perhaps
+        /// still being taken; nil takes one when the turn is sent (typed chat).
+        pendingHeldScreenCapture: PendingHeldScreenCapture?,
         userInkStrokes: [UserInkStroke] = [],
         isSpokenTurn: Bool = false,
         speakingElf: Elf? = nil,
@@ -246,33 +248,25 @@ final class CompanionTurnPipeline {
         }
 
         var screenCaptures: [CompanionScreenCapture]
-        // The screenshot taken at key-up was sized for the main model; a
-        // side elf's model with smaller image limits gets a new one. It's
-        // held, not sent: the Elf gets it when it looks (see ScreenLookForTurn).
-        let prefetchedScreenCapturesFitTheModel = (prefetchedScreenCaptures ?? []).allSatisfy { prefetchedScreenCapture in
-            ScreenshotGeometry.imageFits(
-                widthInPixels: prefetchedScreenCapture.screenshotWidthInPixels,
-                heightInPixels: prefetchedScreenCapture.screenshotHeightInPixels,
-                profile: turnConfiguration.visionProfile
-            )
-        }
+        // A voice turn's key-up screenshot is held, not sent: the Elf gets it
+        // when it looks (see ScreenLookForTurn), so the turn doesn't wait for
+        // it unless it needs it now. One sized for another model (a side
+        // elf's with smaller image limits) is taken again at this one's size.
+        var pendingHeldCaptureForFirstLook: PendingHeldScreenCapture?
         if !turnConfiguration.supportsVision {
             // Text-only models still talk and chat: no screenshot is taken,
             // so a missing Screen Recording permission can't fail the turn.
             screenCaptures = []
-        } else if let prefetchedScreenCaptures, !prefetchedScreenCaptures.isEmpty, prefetchedScreenCapturesFitTheModel {
-            screenCaptures = prefetchedScreenCaptures
         } else {
-            screenCaptures = try await Self.heldScreenCaptures(
+            (screenCaptures, pendingHeldCaptureForFirstLook) = try await Self.screenCapturesStartingTheTurn(
+                pendingHeldScreenCapture: pendingHeldScreenCapture,
                 turnMayGoWithoutOne: Self.turnMayGoWithoutAHeldCapture(
                     modelSupportsVision: turnConfiguration.supportsVision,
                     modelSupportsToolCalling: turnConfiguration.supportsToolCalling,
                     answeringElfHasTools: elfForTools != nil,
                     userDrewOnScreen: !userInkStrokes.isEmpty
                 ),
-                capture: {
-                    try await CompanionScreenCaptureUtility.captureCursorScreenAsJPEG(visionProfile: turnConfiguration.visionProfile)
-                }
+                visionProfile: turnConfiguration.visionProfile
             )
         }
         try Task.checkCancellation()
@@ -283,6 +277,7 @@ final class CompanionTurnPipeline {
                 languageModelProvider: try providerConfigurationStore.makeProvider(for: turnConfiguration),
                 userText: userText,
                 screenCaptures: screenCaptures,
+                pendingHeldCaptureForFirstLook: pendingHeldCaptureForFirstLook,
                 userInkStrokes: userInkStrokes,
                 isSpokenTurn: isSpokenTurn,
                 screenActionTurnToken: screenActionTurnToken,
@@ -327,27 +322,22 @@ final class CompanionTurnPipeline {
             // Same screenshot when it's within the fallback's image limits;
             // otherwise a new one sized for it (an oversized image would be
             // shrunk by the provider and the coordinates would drift).
+            // A key-up screenshot still left for the first look is left
+            // again, or awaited now if the fallback needs it at once.
             let fallbackVisionProfile = fallbackConfigurationForThisTurn.visionProfile
-            let screenCapturesFitTheFallback = screenCaptures.allSatisfy { screenCapture in
-                ScreenshotGeometry.imageFits(
-                    widthInPixels: screenCapture.screenshotWidthInPixels,
-                    heightInPixels: screenCapture.screenshotHeightInPixels,
-                    profile: fallbackVisionProfile
-                )
-            }
             if !fallbackConfigurationForThisTurn.supportsVision {
                 screenCaptures = []
-            } else if screenCaptures.isEmpty || !screenCapturesFitTheFallback {
-                screenCaptures = try await Self.heldScreenCaptures(
+                pendingHeldCaptureForFirstLook = nil
+            } else if screenCaptures.isEmpty || !Self.screenCaptures(screenCaptures, fit: fallbackVisionProfile) {
+                (screenCaptures, pendingHeldCaptureForFirstLook) = try await Self.screenCapturesStartingTheTurn(
+                    pendingHeldScreenCapture: pendingHeldCaptureForFirstLook,
                     turnMayGoWithoutOne: Self.turnMayGoWithoutAHeldCapture(
                         modelSupportsVision: fallbackConfigurationForThisTurn.supportsVision,
                         modelSupportsToolCalling: fallbackConfigurationForThisTurn.supportsToolCalling,
                         answeringElfHasTools: elfForTools != nil,
                         userDrewOnScreen: !userInkStrokes.isEmpty
                     ),
-                    capture: {
-                        try await CompanionScreenCaptureUtility.captureCursorScreenAsJPEG(visionProfile: fallbackVisionProfile)
-                    }
+                    visionProfile: fallbackVisionProfile
                 )
                 try Task.checkCancellation()
             }
@@ -356,6 +346,7 @@ final class CompanionTurnPipeline {
                 languageModelProvider: try providerConfigurationStore.makeProvider(for: fallbackConfigurationForThisTurn),
                 userText: userText,
                 screenCaptures: screenCaptures,
+                pendingHeldCaptureForFirstLook: pendingHeldCaptureForFirstLook,
                 userInkStrokes: userInkStrokes,
                 isSpokenTurn: isSpokenTurn,
                 screenActionTurnToken: screenActionTurnToken,
@@ -411,6 +402,7 @@ final class CompanionTurnPipeline {
         languageModelProvider: LanguageModelProvider,
         userText: String,
         screenCaptures capturedScreenCaptures: [CompanionScreenCapture],
+        pendingHeldCaptureForFirstLook: PendingHeldScreenCapture?,
         userInkStrokes: [UserInkStroke],
         isSpokenTurn: Bool,
         screenActionTurnToken: ScreenActionTurnToken,
@@ -436,12 +428,22 @@ final class CompanionTurnPipeline {
             modelSupportsToolCalling: usesNativeGuidanceTools,
             answeringElfHasTools: elfToolContextForTurn != nil
         )
+        // The held capture's display, known at once even while a key-up
+        // capture is still being taken.
+        let heldCaptureDisplayID = capturedScreenCaptures.first?.displayID ?? pendingHeldCaptureForFirstLook?.displayID
+        let wakeGuard = screenActionCoordinator.wakeGuard
         let screenLook: ScreenLookForTurn? = capabilities.supportsVision
             ? ScreenLookForTurn(
                 heldCaptures: capturedScreenCaptures,
+                pendingHeldCapture: pendingHeldCaptureForFirstLook,
+                heldCapturesFitTheModel: { [visionProfile = capabilities.visionProfile] heldCaptures in
+                    Self.screenCaptures(heldCaptures, fit: visionProfile)
+                },
                 coordinateConvention: coordinateConvention,
-                captureFreshScreen: { [heldDisplayID = capturedScreenCaptures.first?.displayID, visionProfile = capabilities.visionProfile] in
-                    try await CompanionScreenCaptureUtility.captureDisplayAsJPEG(displayID: heldDisplayID, visionProfile: visionProfile)
+                // The session as it is now: a look after the user unlocked works.
+                currentScreenUnavailability: { wakeGuard.currentSessionUnavailability() },
+                captureFreshScreen: { [visionProfile = capabilities.visionProfile] in
+                    try await CompanionScreenCaptureUtility.captureDisplayAsJPEG(displayID: heldCaptureDisplayID, visionProfile: visionProfile)
                 }
             )
             : nil
@@ -464,7 +466,7 @@ final class CompanionTurnPipeline {
             screenWork = makeScreenWorkForTurn(
                 screenAgentConfiguration: screenAgentConfiguration,
                 userText: userText,
-                requestedDisplayID: capturedScreenCaptures.first?.displayID,
+                requestedDisplayID: heldCaptureDisplayID,
                 // This call's model, so a ChatGPT-plan fallback gets
                 // screenshots at its own size — and none when it can't see.
                 elfVisionProfile: capabilities.supportsVision ? capabilities.visionProfile : nil,
@@ -671,7 +673,15 @@ final class CompanionTurnPipeline {
                 )
             }
         }
-        let replyText = usesElfFileTags ? ElfToolTags.textWithoutElfTags(agentLoopResult.replyText) : agentLoopResult.replyText
+        var replyText = usesElfFileTags ? ElfToolTags.textWithoutElfTags(agentLoopResult.replyText) : agentLoopResult.replyText
+        // The Mac went to sleep during screen work: the hand-over ended the
+        // Elf's run, and the turn finishes here with a fixed reply instead
+        // of a model request the sleep would cut off.
+        if screenWork?.stoppedBecauseTheMacWentToSleep == true {
+            let replyTextDelta = Self.replyTextDeltaAfterTheMacWentToSleep(replyTextSoFar: replyText)
+            onReplyTextDelta(replyTextDelta)
+            replyText += replyTextDelta
+        }
 
         // Pointing and marks, from tools and tags alike, land on the newest
         // screenshot the Elf saw — and nowhere when it saw none.
@@ -746,7 +756,8 @@ final class CompanionTurnPipeline {
             notepad: shownNotepad,
             fileChanges: turnFileChanges,
             screenStepDescriptions: screenWork?.performedStepDescriptions ?? [],
-            screenStepLeftWaitingForApproval: screenWork?.stepLeftWaitingForApproval
+            screenStepLeftWaitingForApproval: screenWork?.stepLeftWaitingForApproval,
+            screenWorkStoppedBecause: screenWork?.screenUnavailabilityThatStoppedTheWork
         )
         if let elfToolContextForTurn, !turnFileChanges.isEmpty {
             // Keeps the change list within its limits (500 changes, 30 days,
@@ -861,7 +872,11 @@ final class CompanionTurnPipeline {
                 }
             },
             elfCoordinateConvention: elfVisionProfile?.coordinateConvention ?? .imagePixels,
-            screenLook: screenLook
+            screenLook: screenLook,
+            // The session as it is now, never the last run's remembered sleep:
+            // a hand-over after the user unlocked works.
+            currentScreenUnavailability: { screenActionCoordinator.wakeGuard.currentSessionUnavailability() },
+            endsTheElfsRunWhenTheMacSleeps: true
         )
     }
 
@@ -874,7 +889,10 @@ final class CompanionTurnPipeline {
         notepad: SavedNotepad?,
         fileChanges: [ElfChangeLogEntry],
         screenStepDescriptions: [String] = [],
-        screenStepLeftWaitingForApproval: String? = nil
+        screenStepLeftWaitingForApproval: String? = nil,
+        /// The Mac sleeping, locking or switching user that stopped the
+        /// screen work, so the note says why instead of "didn't okay it".
+        screenWorkStoppedBecause screenUnavailability: ComputerUseScreenUnavailability? = nil
     ) -> String {
         var assistantTextForHistory = notepad.map { spokenText + "\n\n" + $0.textForConversationHistory } ?? spokenText
         let chatNotes = fileChanges.map(ElfFileTools.chatNote)
@@ -888,11 +906,36 @@ final class CompanionTurnPipeline {
         }
         // Where a run paused for the user's okay and stopped, so "continue"
         // or "okay, go on" next turn picks up there instead of starting over.
-        if let screenStepLeftWaitingForApproval {
+        if let screenStepLeftWaitingForApproval, let screenUnavailability {
+            assistantTextForHistory += "\n\n(you stopped before: " + screenStepLeftWaitingForApproval
+                + " — " + Self.reasonWithoutClosingPeriod(screenUnavailability)
+                + "; carry on if they ask, looking at the screen again first.)"
+        } else if let screenStepLeftWaitingForApproval {
             assistantTextForHistory += "\n\n(you stopped before: " + screenStepLeftWaitingForApproval
                 + " — the user didn't okay it. if they now ask you to continue, carry on from there, looking at the screen again first.)"
+        } else if let screenUnavailability {
+            // Nothing was left waiting: the sleep or lock ended a wait.
+            assistantTextForHistory += "\n\n(the screen work stopped while waiting: "
+                + Self.reasonWithoutClosingPeriod(screenUnavailability)
+                + "; carry on if they ask, looking at the screen again first.)"
         }
         return assistantTextForHistory
+    }
+
+    /// "the Mac went to sleep", to sit inside a note's sentence.
+    private static func reasonWithoutClosingPeriod(_ screenUnavailability: ComputerUseScreenUnavailability) -> String {
+        var reason = screenUnavailability.reason
+        if reason.hasSuffix(".") {
+            reason.removeLast()
+        }
+        return reason
+    }
+
+    /// What follows the Elf's words when the Mac went to sleep during
+    /// screen work: the fixed reply, set apart from anything said before.
+    static func replyTextDeltaAfterTheMacWentToSleep(replyTextSoFar: String) -> String {
+        let separator = replyTextSoFar.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "" : " "
+        return separator + ScreenWorkForTurn.macWentToSleepReply
     }
 
     /// Saves the request's screen steps as a recipe (ScreenRecipeNotes) when
@@ -974,6 +1017,73 @@ final class CompanionTurnPipeline {
             guard turnMayGoWithoutOne else { throw error }
             return []
         }
+    }
+
+    /// What a voice turn does with its key-up screenshot, which may still be
+    /// being taken.
+    enum PendingHeldCaptureUse {
+        /// Awaited now; it worked and fits the model.
+        case ready([CompanionScreenCapture])
+        /// Not awaited: the Elf's first look_at_screen awaits it, so a turn
+        /// whose Elf never looks never waits for it.
+        case leftForTheFirstLook(PendingHeldScreenCapture)
+        /// Awaited now, but it failed or was sized for another model: a new
+        /// one is taken.
+        case captureAgain
+    }
+
+    /// The key-up screenshot is awaited before the model only when the turn
+    /// needs it now: the user drew on it, or the model can't ask for it.
+    static func pendingHeldCaptureUse(
+        for pendingHeldScreenCapture: PendingHeldScreenCapture,
+        turnMayGoWithoutOne: Bool,
+        fitsTheModel: ([CompanionScreenCapture]) -> Bool
+    ) async -> PendingHeldCaptureUse {
+        if turnMayGoWithoutOne {
+            return .leftForTheFirstLook(pendingHeldScreenCapture)
+        }
+        let heldCaptures = await pendingHeldScreenCapture.captureTask.value ?? []
+        guard !heldCaptures.isEmpty, fitsTheModel(heldCaptures) else { return .captureAgain }
+        return .ready(heldCaptures)
+    }
+
+    /// Whether screenshots fit a model's image limits (a side elf's model
+    /// can take smaller images than the one the key-up capture was sized for).
+    static func screenCaptures(_ screenCaptures: [CompanionScreenCapture], fit visionProfile: ModelVisionProfile) -> Bool {
+        screenCaptures.allSatisfy { screenCapture in
+            ScreenshotGeometry.imageFits(
+                widthInPixels: screenCapture.screenshotWidthInPixels,
+                heightInPixels: screenCapture.screenshotHeightInPixels,
+                profile: visionProfile
+            )
+        }
+    }
+
+    /// The screenshot a turn starts with, and the key-up one left for the
+    /// Elf's first look when it isn't needed yet.
+    private static func screenCapturesStartingTheTurn(
+        pendingHeldScreenCapture: PendingHeldScreenCapture?,
+        turnMayGoWithoutOne: Bool,
+        visionProfile: ModelVisionProfile
+    ) async throws -> (screenCaptures: [CompanionScreenCapture], pendingHeldCaptureForFirstLook: PendingHeldScreenCapture?) {
+        if let pendingHeldScreenCapture {
+            switch await pendingHeldCaptureUse(
+                for: pendingHeldScreenCapture,
+                turnMayGoWithoutOne: turnMayGoWithoutOne,
+                fitsTheModel: { screenCaptures($0, fit: visionProfile) }
+            ) {
+            case let .ready(heldCaptures):
+                return (heldCaptures, nil)
+            case let .leftForTheFirstLook(pendingHeldCaptureForFirstLook):
+                return ([], pendingHeldCaptureForFirstLook)
+            case .captureAgain:
+                break
+            }
+        }
+        let heldCaptures = try await heldScreenCaptures(turnMayGoWithoutOne: turnMayGoWithoutOne) {
+            try await CompanionScreenCaptureUtility.captureCursorScreenAsJPEG(visionProfile: visionProfile)
+        }
+        return (heldCaptures, nil)
     }
 
     /// Whether the answering Elf asks for the screen with look_at_screen:
@@ -1193,12 +1303,16 @@ enum CompanionPromptBuilder {
     /// before it looked would be blind, and isn't drawn.
     static let lookFirstInstruction = "look first: you see the screen only after calling look_at_screen (or when the user drew on it). before pointing or annotating, look; point and mark only on the newest screenshot you got."
 
+    /// The same how line, with looking carved out: an Elf that needs the
+    /// screen to answer looks before it replies, instead of answering blind.
+    static let toolGuidanceHowLineForScreenOnRequest = "how: when the question needs the screen, call look_at_screen first (a short \"let me look\" is fine) and answer once you've seen it. otherwise, write your full spoken reply as normal text first, then use the tools. call point_at at most once, for the single most relevant element. call annotate once per mark. apart from look_at_screen, never call a tool without also replying in words, and never describe the tool calls out loud — they're silent."
+
     private static let toolGuidanceInstructionsForScreenOnRequest = """
     \(whenToPointAndAnnotate)
 
     \(lookFirstInstruction)
 
-    \(toolGuidanceHowLine)
+    \(toolGuidanceHowLineForScreenOnRequest)
     """
 
     private static let tagGuidanceInstructions = """

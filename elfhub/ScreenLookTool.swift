@@ -14,20 +14,46 @@
 //  the screenshot with the message (see CompanionTurnPipeline).
 //
 
+import CoreGraphics
 import Foundation
+
+/// A voice turn's held screenshot that may still be being taken: started at
+/// push-to-talk's release, so the turn never waits for it unless it needs
+/// it now. Which display it shows is known at once (the one under the
+/// cursor at key-up).
+struct PendingHeldScreenCapture {
+    let displayID: CGDirectDisplayID?
+    let captureTask: Task<[CompanionScreenCapture]?, Never>
+
+    /// Whether the turn can still use it: the user hasn't moved the mouse to
+    /// another monitor since key-up (an unknown screen keeps it).
+    static func isStillOnTheUsersScreen(heldCaptureDisplayID: CGDirectDisplayID?, cursorDisplayIDWhenTurnIsSent: CGDirectDisplayID?) -> Bool {
+        guard let heldCaptureDisplayID, let cursorDisplayIDWhenTurnIsSent else { return true }
+        return heldCaptureDisplayID == cursorDisplayIDWhenTurnIsSent
+    }
+}
 
 /// What one turn's Elf has been shown of the screen, and how it gets more.
 @MainActor
 final class ScreenLookForTurn {
     /// Taken when the request ended, kept in memory, and dropped with the
-    /// turn unless the Elf was shown it.
-    let heldCaptures: [CompanionScreenCapture]
+    /// turn unless the Elf was shown it. Empty while a voice turn's capture
+    /// is still pending, until the first look awaits it.
+    private(set) var heldCaptures: [CompanionScreenCapture]
+    /// A voice turn's key-up capture the turn didn't wait for: the first look
+    /// awaits it (a fresh capture when it failed, or doesn't fit the model).
+    private var pendingHeldCapture: PendingHeldScreenCapture?
+    private let heldCapturesFitTheModel: ([CompanionScreenCapture]) -> Bool
     /// A capture of the held capture's display (the one under the cursor
     /// when there's none) at the Elf's image size, with the same privacy
     /// checks as every screenshot that leaves the Mac.
     let captureFreshScreen: () async throws -> CompanionScreenCapture
     /// How the Elf gives coordinates, for each screenshot's description.
     let coordinateConvention: ModelCoordinateConvention
+    /// The login session's state now (locked, or another user's): nothing
+    /// is captured then. Never the run's remembered sleep, which would
+    /// refuse a look after the user unlocked.
+    private let currentScreenUnavailability: () -> ComputerUseScreenUnavailability?
 
     /// The newest screenshot the Elf saw: pointing and marks land on it.
     /// Nil before it saw any, and again when the screen agent changed the
@@ -44,12 +70,30 @@ final class ScreenLookForTurn {
 
     init(
         heldCaptures: [CompanionScreenCapture],
+        pendingHeldCapture: PendingHeldScreenCapture? = nil,
+        heldCapturesFitTheModel: @escaping ([CompanionScreenCapture]) -> Bool = { _ in true },
         coordinateConvention: ModelCoordinateConvention,
+        currentScreenUnavailability: @escaping () -> ComputerUseScreenUnavailability? = { nil },
         captureFreshScreen: @escaping () async throws -> CompanionScreenCapture
     ) {
         self.heldCaptures = heldCaptures
+        self.pendingHeldCapture = heldCaptures.isEmpty ? pendingHeldCapture : nil
+        self.heldCapturesFitTheModel = heldCapturesFitTheModel
         self.coordinateConvention = coordinateConvention
+        self.currentScreenUnavailability = currentScreenUnavailability
         self.captureFreshScreen = captureFreshScreen
+    }
+
+    /// The pending key-up capture, awaited now; nothing is kept when it
+    /// failed or was sized for another model.
+    private func heldCapturesAwaitingThePendingOne() async -> [CompanionScreenCapture] {
+        guard heldCaptures.isEmpty, let pendingHeldCapture else { return heldCaptures }
+        self.pendingHeldCapture = nil
+        let pendingCaptures = await pendingHeldCapture.captureTask.value ?? []
+        if !pendingCaptures.isEmpty, heldCapturesFitTheModel(pendingCaptures) {
+            heldCaptures = pendingCaptures
+        }
+        return heldCaptures
     }
 
     var hasShownTheElfTheScreen: Bool {
@@ -71,10 +115,17 @@ final class ScreenLookForTurn {
 
     /// look_at_screen: the held capture the first time, a fresh one after.
     func look(toolContext: ElfToolContext) async throws -> ElfToolOutcome {
+        // A locked screen or another user's session: nothing is captured or
+        // shown (the held screenshot no longer shows what the user sees).
+        if let screenUnavailability = currentScreenUnavailability() {
+            return .failure(LookAtScreenTool.screenUnavailableReason(screenUnavailability))
+        }
         let capture: CompanionScreenCapture
         let whatTheImageIs: String
-        let showsTheHeldCapture = mayShowHeldCapture && !heldCaptures.isEmpty
-        if showsTheHeldCapture, let heldCapture = heldCaptures.first {
+        let availableHeldCaptures = mayShowHeldCapture ? await heldCapturesAwaitingThePendingOne() : []
+        try Task.checkCancellation()
+        let showsTheHeldCapture = mayShowHeldCapture && !availableHeldCaptures.isEmpty
+        if showsTheHeldCapture, let heldCapture = availableHeldCaptures.first {
             capture = heldCapture
             whatTheImageIs = "here's the user's screen as it was when they finished asking"
         } else {
@@ -121,29 +172,30 @@ final class ScreenLookForTurn {
 /// never kept in memory past the press that made it.
 @MainActor
 final class HeldVoiceScreenCapture {
-    private var captureTask: Task<[CompanionScreenCapture]?, Never>?
+    private var heldCapture: PendingHeldScreenCapture?
 
     var isHoldingACapture: Bool {
-        captureTask != nil
+        heldCapture != nil
     }
 
-    /// Starts taking the screenshot, replacing any held one.
-    func startCapture(_ capture: @escaping @MainActor () async -> [CompanionScreenCapture]?) {
-        captureTask?.cancel()
-        captureTask = Task { await capture() }
+    /// Starts taking the screenshot of `displayID` (the display under the
+    /// cursor now), replacing any held one.
+    func startCapture(displayID: CGDirectDisplayID? = nil, _ capture: @escaping @MainActor () async -> [CompanionScreenCapture]?) {
+        heldCapture?.captureTask.cancel()
+        heldCapture = PendingHeldScreenCapture(displayID: displayID, captureTask: Task { await capture() })
     }
 
     /// The turn takes the screenshot (still being taken, perhaps); nothing
     /// is held after.
-    func takeForTurn() -> Task<[CompanionScreenCapture]?, Never>? {
-        let takenCaptureTask = captureTask
-        captureTask = nil
-        return takenCaptureTask
+    func takeForTurn() -> PendingHeldScreenCapture? {
+        let takenCapture = heldCapture
+        heldCapture = nil
+        return takenCapture
     }
 
     func drop() {
-        captureTask?.cancel()
-        captureTask = nil
+        heldCapture?.captureTask.cancel()
+        heldCapture = nil
     }
 
     /// Called when dictation goes idle. A transcript hands the screenshot to
@@ -162,6 +214,10 @@ struct LookAtScreenTool: ElfTool {
 
     static func captureFailedReason(_ errorDescription: String) -> String {
         "couldn't capture the screen: \(errorDescription)"
+    }
+
+    static func screenUnavailableReason(_ screenUnavailability: ComputerUseScreenUnavailability) -> String {
+        "couldn't look: \(screenUnavailability.reason)"
     }
 
     static let toolDefinition = LanguageModelToolDefinition(

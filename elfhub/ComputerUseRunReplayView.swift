@@ -342,7 +342,7 @@ enum ComputerUseRunReplayWording {
 
     static func symbolName(for screenUnavailability: ComputerUseScreenUnavailability) -> String {
         switch screenUnavailability {
-        case .wentToSleep: return "moon.zzz"
+        case .wentToSleep, .displayWentToSleep: return "moon.zzz"
         case .screenLocked: return "lock"
         case .switchedToAnotherUser: return "person.2"
         }

@@ -411,6 +411,10 @@ final class ScreenActionCoordinator: ObservableObject {
     /// Where the pointer was when the current run started, so it goes back
     /// there at the end if the user hasn't moved it.
     private var pointerLocationBeforeComputerUseRun: CGPoint?
+    /// Puts the pointer back when a run ends; replaced in tests so none is moved.
+    var restorePointerIfUntouched: (CGPoint) -> Void = { originalPointerLocation in
+        ScreenActionSynthesizer.restorePointerIfUntouched(to: originalPointerLocation)
+    }
     private var isFiringComputerUseRunStep = false
     /// The run in progress; an older run finishing late can't end it.
     private var currentComputerUseRunIdentifier: UUID?
@@ -1018,14 +1022,19 @@ final class ScreenActionCoordinator: ObservableObject {
     /// Does nothing for a run a newer one replaced.
     func finishComputerUseRun(_ runIdentifier: UUID, didTryToAct: Bool = true) {
         guard runIdentifier == currentComputerUseRunIdentifier else { return }
+        // Read while the run is still active, so the sleep or lock the run
+        // saw counts as well as the session's state now.
+        let screenIsUnavailable = currentScreenUnavailability() != nil
         currentComputerUseRunIdentifier = nil
         computerUseRunLastStepEndedAt = nil
         isComputerUseRunActive = false
         wakeGuard.allowSleep()
         wakeGuard.stopWatching()
-        if didTryToAct {
+        // Putting the pointer back is a synthetic event too: none is posted
+        // on a sleeping or locked screen, or into another user's session.
+        if didTryToAct && !screenIsUnavailable {
             if let pointerLocationBeforeComputerUseRun {
-                ScreenActionSynthesizer.restorePointerIfUntouched(to: pointerLocationBeforeComputerUseRun)
+                restorePointerIfUntouched(pointerLocationBeforeComputerUseRun)
             }
         }
         if didTryToAct || computerUseRunShowedWaiting {

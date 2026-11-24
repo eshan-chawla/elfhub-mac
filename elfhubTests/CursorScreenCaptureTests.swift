@@ -63,18 +63,19 @@ struct CursorScreenCaptureTests {
         )
     }
 
+    // The key-up capture's display is known at once, so the check needs no
+    // finished screenshot.
     @Test func prefetchedCaptureIsReusedWhenCursorStayedOnItsScreen() {
-        #expect(CompanionScreenCaptureUtility.shouldReusePrefetchedScreenCaptures([makeCapture(displayID: 7)], cursorDisplayIDWhenTurnIsSent: 7))
+        #expect(PendingHeldScreenCapture.isStillOnTheUsersScreen(heldCaptureDisplayID: 7, cursorDisplayIDWhenTurnIsSent: 7))
     }
 
     @Test func prefetchedCaptureIsDiscardedWhenCursorChangedScreens() {
-        #expect(!CompanionScreenCaptureUtility.shouldReusePrefetchedScreenCaptures([makeCapture(displayID: 7)], cursorDisplayIDWhenTurnIsSent: 9))
-        #expect(!CompanionScreenCaptureUtility.shouldReusePrefetchedScreenCaptures(nil, cursorDisplayIDWhenTurnIsSent: 7))
-        #expect(!CompanionScreenCaptureUtility.shouldReusePrefetchedScreenCaptures([], cursorDisplayIDWhenTurnIsSent: 7))
+        #expect(!PendingHeldScreenCapture.isStillOnTheUsersScreen(heldCaptureDisplayID: 7, cursorDisplayIDWhenTurnIsSent: 9))
     }
 
     @Test func prefetchedCaptureIsKeptWhenCursorScreenIsUnknown() {
-        #expect(CompanionScreenCaptureUtility.shouldReusePrefetchedScreenCaptures([makeCapture(displayID: 7)], cursorDisplayIDWhenTurnIsSent: nil))
+        #expect(PendingHeldScreenCapture.isStillOnTheUsersScreen(heldCaptureDisplayID: 7, cursorDisplayIDWhenTurnIsSent: nil))
+        #expect(PendingHeldScreenCapture.isStillOnTheUsersScreen(heldCaptureDisplayID: nil, cursorDisplayIDWhenTurnIsSent: 7))
     }
 
     // MARK: - A stray screen number from the model

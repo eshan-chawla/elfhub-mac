@@ -169,6 +169,33 @@ struct ComputerUseWakeGuardTests {
         }
     }
 
+    @Test func thePointerIsNeverPutBackOnASleepingOrLockedScreen() {
+        let wakeGuard = FakeComputerUseWakeGuard()
+        let screenActionCoordinator = ScreenActionCoordinator(wakeGuard: wakeGuard)
+        var restoredPointerLocations: [CGPoint] = []
+        screenActionCoordinator.restorePointerIfUntouched = { originalPointerLocation in
+            restoredPointerLocations.append(originalPointerLocation)
+        }
+        // The Mac slept during the run: no synthetic move at its end.
+        let sleptRunIdentifier = screenActionCoordinator.beginComputerUseRun()
+        wakeGuard.simulate(.wentToSleep)
+        screenActionCoordinator.finishComputerUseRun(sleptRunIdentifier, didTryToAct: true)
+        #expect(restoredPointerLocations.isEmpty)
+
+        // Locked with no notification seen: the session check finds it.
+        let lockedRunIdentifier = screenActionCoordinator.beginComputerUseRun()
+        wakeGuard.sessionUnavailability = .screenLocked
+        screenActionCoordinator.finishComputerUseRun(lockedRunIdentifier, didTryToAct: true)
+        #expect(restoredPointerLocations.isEmpty)
+
+        // An ordinary run puts it back (when the pointer's place is known).
+        wakeGuard.sessionUnavailability = nil
+        let ordinaryRunIdentifier = screenActionCoordinator.beginComputerUseRun()
+        screenActionCoordinator.finishComputerUseRun(ordinaryRunIdentifier, didTryToAct: true)
+        let pointerLocationIsKnown = ScreenActionSynthesizer.currentPointerLocation() != nil
+        #expect(restoredPointerLocations.count == (pointerLocationIsKnown ? 1 : 0))
+    }
+
     @Test func sleepEndsAWaitAtOnce() async throws {
         let wakeGuard = FakeComputerUseWakeGuard()
         let screenActionCoordinator = ScreenActionCoordinator(wakeGuard: wakeGuard)

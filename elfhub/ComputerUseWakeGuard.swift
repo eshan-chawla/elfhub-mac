@@ -23,7 +23,11 @@ import os
 
 /// Why the screen can't be worked on any more during a run.
 enum ComputerUseScreenUnavailability: Equatable, Sendable {
+    /// The Mac itself is going to sleep: the turn ends without another
+    /// model request, which the sleep would cut off.
     case wentToSleep
+    /// Only the display slept; the Mac is still awake.
+    case displayWentToSleep
     case screenLocked
     case switchedToAnotherUser
 
@@ -31,7 +35,7 @@ enum ComputerUseScreenUnavailability: Equatable, Sendable {
     /// told it and tells the user (nothing resumes on its own).
     var reason: String {
         switch self {
-        case .wentToSleep: return "the Mac went to sleep."
+        case .wentToSleep, .displayWentToSleep: return "the Mac went to sleep."
         case .screenLocked: return "the screen locked."
         case .switchedToAnotherUser: return "you switched to another user."
         }
@@ -136,7 +140,7 @@ final class SystemComputerUseWakeGuard: ComputerUseWakeGuarding {
         let workspaceNotificationCenter = NSWorkspace.shared.notificationCenter
         let watchedWorkspaceNotifications: [(Notification.Name, ComputerUseScreenUnavailability)] = [
             (NSWorkspace.willSleepNotification, .wentToSleep),
-            (NSWorkspace.screensDidSleepNotification, .wentToSleep),
+            (NSWorkspace.screensDidSleepNotification, .displayWentToSleep),
             (NSWorkspace.sessionDidResignActiveNotification, .switchedToAnotherUser),
         ]
         for (notificationName, unavailability) in watchedWorkspaceNotifications {

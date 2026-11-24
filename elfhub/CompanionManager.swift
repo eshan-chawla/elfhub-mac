@@ -1772,7 +1772,9 @@ final class CompanionManager: ObservableObject {
             // transcribed. After Esc there's no recording, and nothing to
             // take it for.
             if Self.takesHeldScreenshot(onShortcutTransition: transition, pushToTalkWasRecording: pushToTalkWasRecording) {
-                heldVoiceScreenCapture.startCapture { [companionTurnPipeline] in
+                heldVoiceScreenCapture.startCapture(
+                    displayID: CompanionScreenCaptureUtility.displayIDOfScreenUnderCursor()
+                ) { [companionTurnPipeline] in
                     try? await companionTurnPipeline.captureCursorScreenForActiveModel()
                 }
             }
@@ -1812,10 +1814,17 @@ final class CompanionManager: ObservableObject {
 
         let responseIdentifier = UUID()
         inFlightResponseIdentifier = responseIdentifier
-        let prefetchedScreenCaptureTask = heldVoiceScreenCapture.takeForTurn()
         // Read now, while the user has just finished talking: if the mouse
-        // moved to another monitor since key-up, that's the screen they mean.
+        // moved to another monitor since key-up, that's the screen they mean,
+        // and the key-up screenshot isn't used. Known without waiting for
+        // the screenshot, which the turn only awaits when it needs it.
         let cursorDisplayIDWhenTurnIsSent = CompanionScreenCaptureUtility.displayIDOfScreenUnderCursor()
+        let pendingHeldScreenCapture = heldVoiceScreenCapture.takeForTurn().flatMap { pendingHeldScreenCapture in
+            PendingHeldScreenCapture.isStillOnTheUsersScreen(
+                heldCaptureDisplayID: pendingHeldScreenCapture.displayID,
+                cursorDisplayIDWhenTurnIsSent: cursorDisplayIDWhenTurnIsSent
+            ) ? pendingHeldScreenCapture : nil
+        }
         // Voice turns are part of the conversation history, next to typed
         // ones. Recorded before the turn runs: after a quiet spell this starts
         // a new conversation, which also clears what the model remembers.
@@ -1841,11 +1850,6 @@ final class CompanionManager: ObservableObject {
             var rawReplyText = ""
             var languageModelSwitchNotice: LanguageModelSwitchNotice?
             do {
-                let prefetchedScreenCaptures = await prefetchedScreenCaptureTask?.value
-                let reusablePrefetchedScreenCaptures = CompanionScreenCaptureUtility.shouldReusePrefetchedScreenCaptures(
-                    prefetchedScreenCaptures,
-                    cursorDisplayIDWhenTurnIsSent: cursorDisplayIDWhenTurnIsSent
-                ) ? prefetchedScreenCaptures : nil
                 // A long request to a side elf becomes a background task:
                 // the elf says it's on it, and the turn ends there.
                 let turnResult: CompanionTurnPipeline.TurnResult
@@ -1859,7 +1863,7 @@ final class CompanionManager: ObservableObject {
                 } else {
                 turnResult = try await companionTurnPipeline.runTurn(
                     userText: transcript,
-                    prefetchedScreenCaptures: reusablePrefetchedScreenCaptures,
+                    pendingHeldScreenCapture: pendingHeldScreenCapture,
                     userInkStrokes: userInkStrokes,
                     isSpokenTurn: true,
                     speakingElf: speakingElf,
@@ -2012,7 +2016,7 @@ final class CompanionManager: ObservableObject {
             } else {
             turnResult = try await companionTurnPipeline.runTurn(
                 userText: userText,
-                prefetchedScreenCaptures: nil,
+                pendingHeldScreenCapture: nil,
                 speakingElf: speakingElf,
                 conversationIdentifier: conversationIdentifier,
                 onReplyTextDelta: { [turnLatencyTimeline] replyTextDelta in
