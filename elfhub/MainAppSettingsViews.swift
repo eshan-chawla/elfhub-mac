@@ -775,7 +775,7 @@ struct SpeakUpdatesWhileActingSettingsRow: View {
         SettingsToggleRow(
             iconName: "speaker.wave.2",
             title: "Speak updates while acting",
-            detail: "Off: the Elf works quietly and only says how it went at the end. Approval requests still appear on screen, with a chime.",
+            detail: "Off: the Elf works quietly and only says how it went at the end. Approval requests still appear on screen, with a chime when sound cues are on.",
             isOn: $speaksUpdatesWhileActing
         )
     }

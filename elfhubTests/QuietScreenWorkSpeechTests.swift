@@ -3,10 +3,11 @@
 //  elfhubTests
 //
 //  "Speak updates while acting" switched off: approval cards chime instead
-//  of asking out loud, the run's own lines (timeout, takeover, stopped) go
-//  unsaid, the Elf's words around a hand-over aren't spoken and only its
-//  closing summary is, its prompt stops asking it to announce hand-overs,
-//  and the chat still gets every word. Switched on, speech is as before.
+//  of asking out loud (again for a bare "yes" to a send), the run's own
+//  lines (takeover, stopped) go unsaid while a timeout is still said, the
+//  Elf's words around a hand-over aren't spoken and only its closing
+//  summary is, its prompt stops asking it to announce hand-overs, and the
+//  chat still gets every word. Switched on, speech is as before.
 //
 
 import Combine
@@ -101,12 +102,6 @@ struct QuietScreenWorkSpeechTests {
         #expect(recordedCoordinator.spokenLines.isEmpty)
         #expect(recordedCoordinator.chimeCount == 1)
 
-        // A bare "yes" asks for the verb again: still unsaid, and the same
-        // card doesn't chime again.
-        screenActionCoordinator.askToRestateConsequentialVerb()
-        #expect(recordedCoordinator.spokenLines.isEmpty)
-        #expect(recordedCoordinator.chimeCount == 1)
-
         // The turn that armed the card ends: its chime already played.
         screenActionCoordinator.playNeedsConfirmationChimeOncePerCard()
         #expect(recordedCoordinator.chimeCount == 1)
@@ -114,6 +109,42 @@ struct QuietScreenWorkSpeechTests {
         // Cancelling the card says nothing either.
         screenActionCoordinator.cancelPendingActions()
         #expect(recordedCoordinator.spokenLines.isEmpty)
+    }
+
+    @Test func withUpdatesOffABareYesChimesAgainInsteadOfAskingForTheVerb() {
+        let recordedCoordinator = makeRecordedCoordinator(speaksUpdatesWhileActing: false)
+        let screenActionCoordinator = recordedCoordinator.screenActionCoordinator
+        screenActionCoordinator.armPendingConsent(
+            resolvedActions: [resolvedSendClick()],
+            screenCaptures: [],
+            userUtterance: "send the email",
+            spokenIntroduction: nil
+        )
+        #expect(recordedCoordinator.chimeCount == 1)
+        // A bare "yes" to a send: not said, but the card chimes again so the
+        // yes doesn't seem ignored — each time.
+        screenActionCoordinator.askToRestateConsequentialVerb()
+        #expect(recordedCoordinator.spokenLines.isEmpty)
+        #expect(recordedCoordinator.chimeCount == 2)
+        screenActionCoordinator.askToRestateConsequentialVerb()
+        #expect(recordedCoordinator.chimeCount == 3)
+        #expect(screenActionCoordinator.pendingConsent != nil)
+        screenActionCoordinator.cancelPendingActions(speakDenial: false)
+    }
+
+    @Test func withUpdatesOnABareYesIsAskedToNameTheVerb() {
+        let recordedCoordinator = makeRecordedCoordinator(speaksUpdatesWhileActing: true)
+        let screenActionCoordinator = recordedCoordinator.screenActionCoordinator
+        screenActionCoordinator.armPendingConsent(
+            resolvedActions: [resolvedSendClick()],
+            screenCaptures: [],
+            userUtterance: "send the email",
+            spokenIntroduction: nil
+        )
+        screenActionCoordinator.askToRestateConsequentialVerb()
+        #expect(recordedCoordinator.spokenLines.last == "just to be sure, say \"send it\" and i'll do it, or say no.")
+        #expect(recordedCoordinator.chimeCount == 0)
+        screenActionCoordinator.cancelPendingActions(speakDenial: false)
     }
 
     @Test func withUpdatesOnTheApprovalPromptIsSpokenAndTheTurnEndChimes() {
@@ -155,14 +186,16 @@ struct QuietScreenWorkSpeechTests {
         return recordedCoordinator
     }
 
-    @Test func withUpdatesOffTheTakeoverAndTimeoutLinesAreSilent() async {
+    @Test func withUpdatesOffTheTakeoverIsSilentButATimeoutIsSaid() async {
         let recordedCoordinator = await letARunsApprovalCardTimeOut(speaksUpdatesWhileActing: false)
-        #expect(recordedCoordinator.spokenLines.isEmpty)
+        // The card's prompt and the takeover go unsaid; the user didn't
+        // cause the timeout, so it's still said.
+        #expect(recordedCoordinator.spokenLines == ["i didn't hear a yes, so i stopped there."])
         #expect(recordedCoordinator.chimeCount == 1)
 
         // Outside screen work, lines are said as always.
         recordedCoordinator.screenActionCoordinator.speakUnlessScreenWorkIsQuiet("i'd need accessibility permission.")
-        #expect(recordedCoordinator.spokenLines == ["i'd need accessibility permission."])
+        #expect(recordedCoordinator.spokenLines.last == "i'd need accessibility permission.")
     }
 
     @Test func withUpdatesOnTheTakeoverAndTimeoutLinesAreSpoken() async {

@@ -297,8 +297,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   both; decided once per run so the tools never change mid-turn; a search it ran counts as using the web and its results may be opened with
   fetch_page), sends a turn the server paused back to continue, collects guidance calls from every round (answered "shown"; all dropped when
   a tool's outcome `invalidatesEarlierGuidance`, that round's answered "not shown", `guidanceWasInvalidated`; before the Elf saw any
-  screenshot, `hasScreenToPointOn` false, they're answered "not shown: look at the screen first (look_at_screen)", never drawn, and get
-  another round; a `look_at_screen` in the last round isn't taken), sends a tool outcome with an
+  screenshot, `reasonGuidanceIsNotShown` returning the look-first reason, they're answered "not shown: look at the screen first
+  (look_at_screen)", never drawn, and get another round; with marks off after a hand-over, the marks-off reason, with no extra round; a `look_at_screen` in the last round isn't taken), sends a tool outcome with an
   image as `.computerToolResult` without a toolset name, stops when it has answered and needs no result, caps rounds (main 3) with "answer
   now" on the last — `lastRoundInstruction`, the screen agent's "report now" — (the only text added for one round, since none follows it),
   checks cancellation before every round and tool.

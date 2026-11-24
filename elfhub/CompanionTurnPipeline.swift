@@ -682,7 +682,8 @@ final class CompanionTurnPipeline {
             guidanceToolNames: GuidanceToolDefinitions.toolNames,
             maximumRounds: maximumRounds,
             computerUseExecutor: nil,
-            // Pointing before the Elf saw any screenshot would be blind. A
+            // Pointing before the Elf saw any screenshot would be blind, and
+            // after a hand-over with marks switched off it isn't wanted. A
             // model that can't look is answered as before.
             reasonGuidanceIsNotShown: {
                 Self.reasonGuidanceIsNotShown(
@@ -1253,9 +1254,6 @@ final class CompanionTurnPipeline {
         !speaksUpdatesWhileActing && offersHandOverToScreenAgent
     }
 
-    /// Places the pointer and annotations on their screens, hands them to
-    /// the overlay, and returns them so chat history can redraw them later.
-    @discardableResult
     /// Why pointing and marks the Elf makes right now aren't drawn, or nil
     /// when they are. After a hand-over, with marks switched off, nothing is
     /// drawn however the Elf looks; before any hand-over only the look-first
@@ -1286,6 +1284,9 @@ final class CompanionTurnPipeline {
         handoverCount > 0 && !showsMarksWhileActing ? [] : decodedCommands
     }
 
+    /// Places the pointer and annotations on their screens, hands them to
+    /// the overlay, and returns them so chat history can redraw them later.
+    @discardableResult
     private func placeGuidance(
         from guidanceDecodeResult: GuidanceDecodeResult,
         screenCaptures: [CompanionScreenCapture],

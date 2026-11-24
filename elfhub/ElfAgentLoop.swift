@@ -289,7 +289,8 @@ enum ElfAgentLoop {
             let isFinalRound = roundNumber == maximumRounds
             let computerUseToolCallIdentifiers = Set(computerUseToolCalls.map(\.toolCallIdentifier))
             // This round's pointing was written against what the Elf had seen
-            // before the round: with no screenshot yet, it was made blind.
+            // before the round: with no screenshot yet, it was made blind; with
+            // marks switched off after a hand-over, it isn't drawn at all.
             let reasonThisRoundsGuidanceIsNotShown = reasonGuidanceIsNotShown()
             if reasonThisRoundsGuidanceIsNotShown == nil {
                 guidanceToolCalls += roundResponse.toolCalls.filter { toolCall in

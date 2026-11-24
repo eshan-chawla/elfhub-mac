@@ -88,13 +88,15 @@ One entry per test file, with what it covers.
   the test host, the session state's reasons, no step firing on a locked screen or in another user's session — logged as the user's step —,
   sleep ending a wait at once while Esc still does, a lock mid-run ending the sub-task as the user's step, the pointer never put back on
   a sleeping or locked screen; `FakeComputerUseWakeGuard`)
-- `ComputerUseFeedbackSettingsTests` (both quiet-screen-work switches on by default; each reads its own key, from a throwaway suite)
+- `ComputerUseFeedbackSettingsTests` (both quiet-screen-work switches on by default; each reads its own key, from an in-memory `UserDefaults`
+  subclass, so no preferences file is written)
 - `QuietScreenWorkMarksTests` (marks off: no pointer preview or 350 ms pause before a step, the approval card still shows its target,
   nothing placed after a hand-over, point_at / annotate answered "not shown: on-screen marks are off…", the prompt's no-pointing line;
   marks on: today's preview and prompt)
-- `QuietScreenWorkSpeechTests` (updates off: approval prompts and the restate prompt unsaid, one chime per card, also at turn end; the
-  timeout and takeover lines unsaid during a run, lines outside screen work said; the presenter leaving the line before each hand-over
-  unsaid, keeping its notepad line, and saying only the closing summary; a turn without a hand-over said at round end; Esc dropping held
+- `QuietScreenWorkSpeechTests` (updates off: approval prompts unsaid, one chime per card, also at turn end; a bare "yes" to a send
+  chiming again each time; the takeover unsaid during a run but a timeout said, lines outside screen work said; the presenter leaving the line before each hand-over
+  unsaid, keeping its notepad line, and saying only the closing summary, also when that round points or saves a file (presenter
+  and through `ElfAgentLoop`); a turn without a hand-over said at round end; Esc dropping held
   sentences; the prompt's announcement line swapped and nothing else; the same chat text either way. Updates on: sentence by sentence)
 - `ComputerUseRunTraceTests` (nothing recorded or captured with recording off; a before and after per action, a shared frame stored once,
   the marker where the click landed; a round's later actions getting their own after while `latestCapture` stays the model's; the report

@@ -397,8 +397,9 @@
   (`screenCapturesAttachedToFirstMessage`); text-only models get none. `ScreenLookForTurn.latestCaptureShownToElf` is the one "newest
   screen the Elf saw" for the turn (looks, the attached screenshot, and a hand-over's fresh screenshot): pointing and marks, tools and
   tags alike, land on it (`CompanionTurnPipeline.guidanceCaptures`) and nowhere when there's none. Pointing made before the Elf saw any
-  screenshot (`ElfAgentLoop.run(…, hasScreenToPointOn:)`) is answered "not shown: look at the screen first (look_at_screen)", isn't drawn,
-  and gets the Elf another round. The prompt says so (`ElfPromptContext.looksAtScreenOnRequest`,
+  screenshot (`ElfAgentLoop.run(…, reasonGuidanceIsNotShown:)` returns `guidanceNotShownBeforeLookingText`) is answered "not shown: look
+  at the screen first (look_at_screen)", isn't drawn, and gets the Elf another round (with marks off after a hand-over the reason is the
+  marks-off one instead, with no extra round; see Quiet screen work). The prompt says so (`ElfPromptContext.looksAtScreenOnRequest`,
   `CompanionPromptBuilder.lookFirstInstruction`, `systemPromptCoordinateDescriptionForScreenshotsOnRequest`,
   `screenAgentHandoverInstructionsForScreenOnRequest`), and its how line (`toolGuidanceHowLineForScreenOnRequest`) has the Elf call
   look_at_screen first when the question needs the screen and answer after, instead of replying in full before any tool; the tag-model
@@ -493,19 +494,25 @@
 - **Quiet screen work** (`ComputerUseFeedbackSettings`; two switches under Settings › Tools & capabilities › Acting on your screen,
   both on by default, with both on nothing differs from before). "Show pointer and marks while acting" off: `ScreenActionCoordinator`
   (`showsMarksWhileActing`, read live, wired in `wireScreenActionCoordinator`) skips the pointer preview and its 350 ms pause before each
-  fired step (`previewTargetBeforeFiring`); the approval card's preview and a user's-step preview stay, as they are part of a question.
+  fired step (`previewTargetBeforeFiring`); the approval card's preview and a user's-step preview stay, as they are part of a question —
+  and once a run's card is answered (approved, declined, timed out, cancelled) `requestApprovalInComputerUseRun` emits
+  `CompanionEvent.actionPreviewDismissed`, which hides only an action-preview pointer (never the Elf's own pointing), so it doesn't sit
+  on that target through later steps. The hand-over report's "point_at and annotate now refer to this screenshot" sentence, and the
+  look-first note, are replaced by `ScreenWorkForTurn.marksAreOffNote` (`showsMarksWhileActing` set from the turn's snapshot).
   `CompanionTurnPipeline` reads the setting once per turn: if the turn handed over (`ScreenWorkForTurn.handoverCount > 0`) the guidance
   commands are emptied before `placeGuidance`, `point_at` / `annotate` are answered "not shown: on-screen marks are off during screen
   work; describe it instead" (`ElfAgentLoop`'s `reasonGuidanceIsNotShown`, the widened look-first pre-check), and the system prompt's
   hand-over line says not to point or annotate (only the prompt differs; earlier messages are never edited). Background tasks use the
-  same coordinator and follow the same rule. The spoken-updates switch is read by the speech side (see its own section).
-  "Speak updates while acting" off: `ScreenActionCoordinator.speaksUpdatesWhileActing` (read live) makes `speakUnlessScreenWorkIsQuiet`
+  same coordinator and follow the same rule.
+  "Speak updates while acting" off (the row says approval requests still appear "with a chime when sound cues are on"): `ScreenActionCoordinator.speaksUpdatesWhileActing` (read live) makes `speakUnlessScreenWorkIsQuiet`
   drop its line while a run or an approval card is in progress (`silencesSpokenUpdatesNow`: `isComputerUseRunActive || pendingConsent !=
-  nil`) — the approval prompt, the restate-the-verb prompt, the timeout, the takeover, "stopped." and a cancelled card's denial; a line
-  that hands a step to the user (password, Secure Event Input, Accessibility) still goes straight to `speak`. In place of the card's
-  prompt `CompanionEarcon.needsConfirmation` plays once for that card (`playNeedsConfirmationChimeOncePerCard`, injectable as
-  `playNeedsConfirmationChime`); the chime at the end of a turn whose card is still pending goes through the same method, so a card
-  never chimes twice. The spoken stop's "stopped." (`spokenStopListener.onStopHeard`) follows `silencesSpokenUpdatesNow`. A background
+  nil`) — the approval prompt, the takeover, "stopped." and a declined card's denial (lines the user caused). A run's card timing
+  out still says "i didn't hear a yes, so i stopped there." (straight to `speak`: nothing else would tell them), and a line that hands
+  a step to the user (password, Secure Event Input, Accessibility) still goes straight to `speak`. In place of the card's prompt
+  `CompanionEarcon.needsConfirmation` plays once for that card (`playNeedsConfirmationChimeOncePerCard`, injectable as
+  `playNeedsConfirmationChime`); the chime at the end of a turn whose card is still pending goes through the same method, so it isn't
+  doubled. A bare "yes" to a consequential card (`askToRestateConsequentialVerb`) chimes again each time instead of asking for the verb
+  aloud (past the once-per-card rule), so the yes doesn't seem ignored. The spoken stop's "stopped." (`spokenStopListener.onStopHeard`) follows `silencesSpokenUpdatesNow`. A background
   task's first-step card goes silent the same way; the finished-task report keeps its own setting. The Elf's side: see Text-to-Speech.
 - **Run traces** (`ComputerUseRunTrace.swift`): with "Record screen agent runs" on (Settings › Tools & capabilities › Acting on your
   screen; `ComputerUseRunTraceSettings`, key `recordsComputerUseRunTraces`, off by default), `ScreenAgentRunner.runSubtask` makes one

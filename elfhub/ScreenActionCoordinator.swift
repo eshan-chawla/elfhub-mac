@@ -359,8 +359,9 @@ final class ScreenActionCoordinator: ObservableObject {
     var showsMarksWhileActing: () -> Bool = { true }
     /// Read live each time a line would be said while a run or an approval
     /// card is in progress: off leaves those lines unsaid (the card's
-    /// prompt, the timeout, the takeover, "stopped." and the rest); the
-    /// card's chime and its words on screen stand in for its prompt.
+    /// prompt, the takeover, "stopped.", a declined card and the rest); the
+    /// card's chime and its words on screen stand in for its prompt. A run
+    /// that times out on its card still says so.
     var speaksUpdatesWhileActing: () -> Bool = { true }
     /// The "needs your okay" chime; replaced in tests so none plays.
     var playNeedsConfirmationChime: () -> Void = {
@@ -557,6 +558,8 @@ final class ScreenActionCoordinator: ObservableObject {
     }
 
     /// Shows the consent card for these actions and asks out loud.
+    /// Internal, not private, only so tests can drive it: it skips the
+    /// turn-token, action-mode and Accessibility checks its callers make.
     func armPendingConsent(
         resolvedActions: [ResolvedScreenAction],
         screenCaptures: [CompanionScreenCapture],
@@ -643,8 +646,10 @@ final class ScreenActionCoordinator: ObservableObject {
             // already confirm/cancel or arm a newer one).
             guard pendingConsent?.id == consentID else { return }
             // A run waiting on this card stops; say so rather than go quiet.
+            // Said even with spoken updates off: the user didn't cause this
+            // ending, and nothing else would tell them the work stopped.
             if pendingRunApprovalContinuation != nil {
-                speakUnlessScreenWorkIsQuiet("i didn't hear a yes, so i stopped there.")
+                speak?("i didn't hear a yes, so i stopped there.")
             }
             cancelPendingActions(speakDenial: false)
         }
@@ -676,8 +681,15 @@ final class ScreenActionCoordinator: ObservableObject {
     /// it, and give them the full time again to answer.
     func askToRestateConsequentialVerb() {
         guard let pendingConsent else { return }
-        let verb = pendingConsent.confirmationEffects.first?.spokenVerb ?? "do"
-        speakWhileConsentIsPending("just to be sure, say \"\(verb) it\" and i'll do it, or say no.", consentIdentifier: pendingConsent.id)
+        if silencesSpokenUpdatesNow {
+            // With spoken updates off the card chimes again — past the
+            // once-per-card rule — so the yes doesn't seem ignored; the card
+            // already shows what to say ("yes, send it").
+            playNeedsConfirmationChime()
+        } else {
+            let verb = pendingConsent.confirmationEffects.first?.spokenVerb ?? "do"
+            speakWhileConsentIsPending("just to be sure, say \"\(verb) it\" and i'll do it, or say no.", consentIdentifier: pendingConsent.id)
+        }
         startPendingConsentTimeout(for: pendingConsent.id)
     }
 
@@ -1322,7 +1334,8 @@ final class ScreenActionCoordinator: ObservableObject {
 
     /// Shows the consent card for one run step and waits for the answer:
     /// the provenance of a yes, or nil for no, a timeout, a newer turn or
-    /// the run being cancelled.
+    /// the run being cancelled. Internal, not private, only so tests can
+    /// drive it: it skips the checks `performActionInComputerUseRun` makes.
     func requestApprovalInComputerUseRun(
         for resolvedAction: ResolvedScreenAction,
         screenCaptures: [CompanionScreenCapture],
