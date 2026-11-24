@@ -475,7 +475,8 @@
   Elf's run like a stop (`endsTheElfsRunWhenTheMacSleeps`, foreground only) and the turn finishes locally with
   `ScreenWorkForTurn.macWentToSleepReply` and no further model request; a lock, another user or only the display sleeping
   (`screensDidSleep`, `.displayWentToSleep`, same wording) keep the Elf's round. Outside a run, `look_at_screen` (`ScreenLookForTurn`) and a
-  hand-over (`ScreenWorkForTurn.currentScreenUnavailability`, before the first capture) check the session as it is now —
+  hand-over (`ScreenWorkForTurn.currentScreenUnavailability`, before the first capture; foreground turns and background tasks alike,
+  so a task that starts while the Mac is locked never captures the lock screen) check the session as it is now —
   `wakeGuard.currentSessionUnavailability()`, never the run's remembered flag — and answer "couldn't look: …" / refuse with the reason;
   `finishComputerUseRun` doesn't put the pointer back (`restorePointerIfUntouched`) while the screen is unavailable. The unit-test host
   gets `InertComputerUseWakeGuard` (no assertion, no observers); tests inject a fake.

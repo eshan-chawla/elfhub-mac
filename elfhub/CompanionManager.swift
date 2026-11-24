@@ -1098,7 +1098,10 @@ final class CompanionManager: ObservableObject {
                     firstCapture: firstCapture,
                     modelName: ScreenWorkForTurn.screenAgentModelName(for: screenAgentConfiguration)
                 ))
-            }
+            },
+            // A task can start while the Mac is locked or another user is
+            // on it: no hand-over then, so the lock screen is never captured.
+            currentScreenUnavailability: { screenActionCoordinator.wakeGuard.currentSessionUnavailability() }
         )
         return .granted(ElfWorkerScreenAccess(
             screenWork: screenWork,

@@ -35,6 +35,8 @@ struct ElfTaskScreenTests {
         var screenWorkDeadlineFromNowOverride: TimeInterval?
         /// The deadline the screen work was given: the scheduler's, or the override.
         var screenWorkDeadlineUsed: Date?
+        /// The login session as CompanionManager reads it (locked, or another user's).
+        var sessionUnavailability: ComputerUseScreenUnavailability?
     }
 
     private func makeScheduler(
@@ -67,7 +69,8 @@ struct ElfTaskScreenTests {
                             screen: recorder.screen,
                             firstCapture: FakeComputerUseScreen.capture(imageData: FakeComputerUseScreen.jpegData(withBoxAt: nil))
                         ))
-                    }
+                    },
+                    currentScreenUnavailability: { recorder.sessionUnavailability }
                 )
                 return .granted(ElfWorkerScreenAccess(
                     screenWork: screenWork,
@@ -399,6 +402,32 @@ struct ElfTaskScreenTests {
         #expect(parkedTask.status == .needsInput)
         #expect(parkedTask.pendingQuestion == "the Mac went to sleep. should i carry on another way, or leave it there?")
         #expect(recorder.screen.performedActions.isEmpty)
+    }
+
+    @Test func aBackgroundTaskNeverCapturesALockedScreen() async throws {
+        let recorder = ScreenAccessRecorder()
+        // The Mac was locked when the task's hand-over came.
+        recorder.sessionUnavailability = .screenLocked
+        let (scheduler, provider, cleanUp) = try makeScheduler(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([requestScreenCall()]),
+            ScriptedLanguageModelProvider.toolCalls([handOverCall()]),
+            ScriptedLanguageModelProvider.toolCalls([finishCall("Couldn't use the screen while it was locked.")]),
+        ], recorder: recorder)
+        defer { cleanUp() }
+        let elfTask = try scheduler.enqueue(elfIdentifier: "juniper", instruction: "export my budget")
+        await scheduler.waitUntilIdle()
+        try scheduler.answer(taskIdentifier: elfTask.id, answer: "yes")
+        await scheduler.waitUntilIdle()
+        // Refused before the screen agent was prepared, so nothing was captured.
+        #expect(recorder.preparedCount == 0)
+        #expect(recorder.screen.captureCount == 0)
+        #expect(recorder.screen.performedActions.isEmpty)
+        let workerTextAfterHandOver = provider.receivedRequests.last?.messages.last?.content.compactMap { block -> String? in
+            if case let .toolResult(_, _, resultText) = block { return resultText }
+            return nil
+        }.joined() ?? ""
+        #expect(workerTextAfterHandOver.contains(ScreenWorkForTurn.screenUnavailableReason(.screenLocked)))
+        #expect(scheduler.task(withIdentifier: elfTask.id)?.status == .done)
     }
 
     @Test func whenTheScreenCantBeUsedTheTaskIsToldWhy() async throws {

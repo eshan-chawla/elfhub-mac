@@ -124,7 +124,8 @@ One entry per test file, with what it covers.
 - `ElfTaskScreenTests` (request_screen parks the task, a granted run hands over to the screen agent instead of acting — no image, no screen
   tools — and reads its report, screen work ending before the run so a report that ran out of time is still read and the task finishes, no
   hand-over without a grant, a no carries on without, stopped on screen, at the user's step or after the Mac slept asks how to go on,
-  unavailable screen explained, the task keeping its screen work record as it runs)
+  unavailable screen explained, a locked screen refusing the task's hand-over before any capture, the task keeping its screen work
+  record as it runs)
 - `ScreenAgentRunRecordTests` (a record decodes with defaults and a damaged one never breaks the chat or task, totals and closing open
   sub-tasks, the card's words, sub-task records sent live — open, after each step, finished with the report and their own share of the
   budget — and closed as stopped on Esc before the error goes on, nothing recorded when the screen agent can't start, the reply's record
