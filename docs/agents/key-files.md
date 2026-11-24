@@ -156,8 +156,10 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   approval provenance; typed text only as a length), size-capped, toggle/reveal/delete in Settings › Privacy & permissions.
 - **`CompanionTurnLatencyTimeline.swift`** (~70 lines) — `companionLogger` (unified log, private user text) and per-turn latency milestones
   (transcript, first reply text, first speech, first screen action) as log lines and signposts.
-- **`UserInterruptionMonitor.swift`** (~168 lines) — Esc kill switch + physical-input takeover detection (active tap while acting;
-  listen-only Esc while listening, thinking, talking or marks are visible).
+- **`UserInterruptionMonitor.swift`** (~300 lines) — Esc kill switch + physical-input takeover detection (active tap while acting;
+  listen-only Esc while listening, thinking, talking or marks are visible). A stopped tap passes everything through and is removed only once
+  events stop arriving (the next step reuses it), so a click's mouse-up still queued in it is never dropped; `CoreGraphicsInterruptionEventTap`
+  is the real tap behind the `InterruptionEventTap` protocol.
 - **`CompanionScreenCaptureUtility.swift`** (~430 lines) — ScreenCaptureKit capture of the display under the cursor (or a given display,
   `captureDisplayAsJPEG`, and a full-resolution zoom of part of it, `captureZoomedRegionAsJPEG`), sized by `ModelVisionProfile`, excluding
   elfhub and privacy-blocklisted windows; pixel→AppKit/CG mapping; shared `targetCapture(screenNumber:in:)`.
