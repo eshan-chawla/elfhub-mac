@@ -624,8 +624,9 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `PersonAvatar` (circle).
 - **`ScreenCapturePrivacyBlocklist.swift`** (~179 lines) — Apps (password managers, Keychain, Passwords) whose windows are excluded from
   every screenshot at capture time; editable in Settings › Privacy & permissions.
-- **`OpenAppOrWebsite.swift`** (~105 lines) — The direct route during a run: `open_app_or_website` (offered beside the screen steps) opens
-  an app by name (`ApplicationLocator`: the Applications folders and one level down, any case) or an http(s) address in the user's browser —
+- **`OpenAppOrWebsite.swift`** (~135 lines) — The direct route during a run: `open_app_or_website` (offered beside the screen steps) opens
+  an app by name (`ApplicationLocator`: the Applications folders and one level down, any case) or an http(s) address in the browser in front (so a run in Chrome
+  stays in Chrome; otherwise the default browser) —
   `CompanionScreenAction.openApplication` / `.openWebsite`, judged like any step (an app on the privacy list or a private website is the
   user's step; the app it opens is the app the step works in; a website the user didn't name asks first, and the card shows the whole
   address).

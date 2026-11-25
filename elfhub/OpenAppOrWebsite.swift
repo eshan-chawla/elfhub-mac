@@ -73,9 +73,36 @@ enum ApplicationLocator {
         applicationURL(named: applicationName).flatMap { Bundle(url: $0)?.bundleIdentifier }
     }
 
-    /// The browser a website opens in.
+    /// The user's default browser for the address.
     static func defaultBrowserBundleIdentifier(for websiteURL: URL) -> String? {
         NSWorkspace.shared.urlForApplication(toOpen: websiteURL).flatMap { Bundle(url: $0)?.bundleIdentifier }
+    }
+
+    /// The browser a website opens in, given the app in front.
+    static func browserBundleIdentifier(for websiteURL: URL, frontmostApplicationBundleIdentifier: String?) -> String? {
+        let bundleIdentifiersOfAppsThatOpenWebsites = NSWorkspace.shared.urlsForApplications(toOpen: websiteURL)
+            .compactMap { Bundle(url: $0)?.bundleIdentifier }
+        return browserBundleIdentifier(
+            frontmostApplicationBundleIdentifier: frontmostApplicationBundleIdentifier,
+            bundleIdentifiersOfAppsThatOpenWebsites: bundleIdentifiersOfAppsThatOpenWebsites,
+            defaultBrowserBundleIdentifier: defaultBrowserBundleIdentifier(for: websiteURL)
+        )
+    }
+
+    /// The browser in front when there is one, so a run working in Chrome
+    /// opens the page in Chrome too — the default browser (Safari, say)
+    /// would pull the work into a second browser, away from the tabs and
+    /// sign-ins it was using. Otherwise the default browser.
+    static func browserBundleIdentifier(
+        frontmostApplicationBundleIdentifier: String?,
+        bundleIdentifiersOfAppsThatOpenWebsites: [String],
+        defaultBrowserBundleIdentifier: String?
+    ) -> String? {
+        if let frontmostApplicationBundleIdentifier,
+           bundleIdentifiersOfAppsThatOpenWebsites.contains(frontmostApplicationBundleIdentifier) {
+            return frontmostApplicationBundleIdentifier
+        }
+        return defaultBrowserBundleIdentifier
     }
 
     /// Opens the app (or brings it to the front); false when it isn't installed or won't open.
@@ -86,11 +113,17 @@ enum ApplicationLocator {
         return (try? await NSWorkspace.shared.openApplication(at: applicationURL, configuration: openConfiguration)) != nil
     }
 
-    /// Opens the address in the user's browser.
-    static func openWebsite(_ websiteURL: URL) async -> Bool {
+    /// Opens the address in the browser chosen for it (see
+    /// `browserBundleIdentifier(for:frontmostApplicationBundleIdentifier:)`),
+    /// or the default browser when that one can't be found.
+    static func openWebsite(_ websiteURL: URL, inBrowserWithBundleIdentifier browserBundleIdentifier: String?) async -> Bool {
         guard ["http", "https"].contains(websiteURL.scheme?.lowercased()) else { return false }
         let openConfiguration = NSWorkspace.OpenConfiguration()
         openConfiguration.activates = true
+        if let browserBundleIdentifier,
+           let browserApplicationURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: browserBundleIdentifier) {
+            return (try? await NSWorkspace.shared.open([websiteURL], withApplicationAt: browserApplicationURL, configuration: openConfiguration)) != nil
+        }
         return (try? await NSWorkspace.shared.open(websiteURL, configuration: openConfiguration)) != nil
     }
 }

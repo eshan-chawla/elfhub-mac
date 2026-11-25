@@ -76,7 +76,7 @@ One entry per test file, with what it covers.
   it refused, budgets, failures, the same action repeated never nudged or stopped, a looking step, fingerprint)
 - `ScreenPrivacyReviewTests` (numbers hidden in the controls list, titles inside the fence, invisible characters removed, rows outside the
   window left out, screen grants only from the user's words and running out, unnamed websites ask)
-- `OpenAppOrWebsiteTests` (open steps from the tool, http(s) only, one at a time, apps found by name, plain descriptions)
+- `OpenAppOrWebsiteTests` (open steps from the tool, http(s) only, one at a time, apps found by name, a website opens in the browser in front, plain descriptions)
 - `ScreenRecipeTests` (only runs that worked, one note per app, newest first without repeats, eight at most)
 - `SpokenStopCommandTests` (stop words heard, negations and nouns not, only the newest words)
 - `SensitiveIdentifierTests` (cards with checksum, SSN/SIN/health card, labelled values, everyday numbers left alone, box conversion, a card

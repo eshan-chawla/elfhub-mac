@@ -52,6 +52,27 @@ struct OpenAppOrWebsiteTests {
         #expect(ApplicationLocator.applicationURL(named: "Pages", in: [applicationsFolder]) == nil)
     }
 
+    @Test func aWebsiteOpensInTheBrowserInFrontNotTheDefaultOne() {
+        let installedBrowsers = ["com.apple.Safari", "com.google.Chrome"]
+        // Working in Chrome with Safari as the default: stays in Chrome.
+        #expect(ApplicationLocator.browserBundleIdentifier(
+            frontmostApplicationBundleIdentifier: "com.google.Chrome",
+            bundleIdentifiersOfAppsThatOpenWebsites: installedBrowsers,
+            defaultBrowserBundleIdentifier: "com.apple.Safari"
+        ) == "com.google.Chrome")
+        // An app in front that isn't a browser: the default browser.
+        #expect(ApplicationLocator.browserBundleIdentifier(
+            frontmostApplicationBundleIdentifier: "com.apple.iWork.Numbers",
+            bundleIdentifiersOfAppsThatOpenWebsites: installedBrowsers,
+            defaultBrowserBundleIdentifier: "com.apple.Safari"
+        ) == "com.apple.Safari")
+        #expect(ApplicationLocator.browserBundleIdentifier(
+            frontmostApplicationBundleIdentifier: nil,
+            bundleIdentifiersOfAppsThatOpenWebsites: installedBrowsers,
+            defaultBrowserBundleIdentifier: "com.apple.Safari"
+        ) == "com.apple.Safari")
+    }
+
     @Test func openStepsAreDescribedPlainly() throws {
         #expect(CompanionScreenAction.openApplication(name: "Numbers").humanReadableDescription == "open Numbers")
         let exampleURL = try #require(URL(string: "https://example.com/pricing"))
