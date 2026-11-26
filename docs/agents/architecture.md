@@ -436,7 +436,8 @@
   Elf's hand-over instructions tell it to put the exact names, values and limits into the hand-over. The screen agent acts **step by
   step** (computer use): each step runs right away and the model gets the result with a fresh screenshot before the next
   (`ComputerUseSession`, run from `ElfAgentLoop`; each screenshot comes with the window's controls and where to click them,
-  `AccessibilitySnapshot`; Claude 5 models on the Claude API use Claude's `computer_toolset_20260801`, others the extended
+  `AccessibilitySnapshot`; in a browser the page's web area is read first and deeper than the window, `AccessibilityTreeWalker`;
+  Claude 5 models on the Claude API use Claude's `computer_toolset_20260801`, others the extended
   `perform_screen_action`; limits from `ComputerUseRunLimits` — Settings › Tools & capabilities "Steps per task"
   (`ComputerUseStepLimitSettingsRow`, 15 by default, or 30 / 50 / 100 / 250), 12 s of active time per step (3 minutes at 15), all pooled per
   request across its sub-tasks (`ComputerUseRequestBudget`) and enforced by each sub-task's `ComputerUseLoopGuard`; active time is the app's

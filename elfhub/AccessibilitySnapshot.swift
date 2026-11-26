@@ -12,7 +12,8 @@
 //
 //  AccessibilitySnapshotter reads the tree off the main thread: the focused
 //  window only, one batched call per element, 50 ms per call, depth 12, and
-//  0.3 s in all, so a slow app costs at most that. Chromium browsers and
+//  0.3 s in all (0.4 s in a browser, where the page is read first and deeper:
+//  see AccessibilityTreeWalker), so a slow app costs at most that. Chromium browsers and
 //  Electron apps only expose their content once asked
 //  (AXManualAccessibility), which is done once per app.
 //
@@ -35,6 +36,8 @@ struct AccessibilitySnapshotElement: Equatable, Sendable {
     let isEnabled: Bool
     let isSecureTextField: Bool
     var subrole: String? = nil
+    /// A link's address (http or https only), for reading a page's links.
+    var linkAddress: String? = nil
 }
 
 struct AccessibilitySnapshot: Equatable, Sendable {
@@ -49,10 +52,6 @@ struct AccessibilitySnapshot: Equatable, Sendable {
 }
 
 enum AccessibilitySnapshotter {
-    nonisolated static let maximumDepth = 12
-    nonisolated static let maximumElementsVisited = 1_500
-    nonisolated static let deadlineInSeconds: TimeInterval = 0.3
-
     /// Apps already asked to expose their content, by process.
     nonisolated(unsafe) private static var processIdentifiersWithManualAccessibility: Set<pid_t> = []
     nonisolated private static let manualAccessibilityLock = NSLock()
@@ -70,12 +69,13 @@ enum AccessibilitySnapshotter {
         if await PrivateWebsiteList.isFrontmostBrowserShowingPrivateWebsite() {
             return nil
         }
+        let bundleIdentifier = frontmostApplication.bundleIdentifier
         return await Task.detached(priority: .userInitiated) {
-            snapshotSynchronously(processIdentifier: processIdentifier, applicationName: applicationName)
+            snapshotSynchronously(processIdentifier: processIdentifier, applicationName: applicationName, bundleIdentifier: bundleIdentifier)
         }.value
     }
 
-    nonisolated private static func snapshotSynchronously(processIdentifier: pid_t, applicationName: String?) -> AccessibilitySnapshot? {
+    nonisolated private static func snapshotSynchronously(processIdentifier: pid_t, applicationName: String?, bundleIdentifier: String?) -> AccessibilitySnapshot? {
         guard AXIsProcessTrusted() else { return nil }
         let applicationElement = AXUIElementCreateApplication(processIdentifier)
         AXUIElementSetMessagingTimeout(applicationElement, AccessibilityElementLocator.messagingTimeoutInSeconds)
@@ -90,54 +90,22 @@ enum AccessibilitySnapshotter {
             return CGRect(origin: windowPosition, size: windowSize)
         }()
 
-        let deadline = Date().addingTimeInterval(deadlineInSeconds)
-        var collectedElements: [AccessibilitySnapshotElement] = []
-        var elementsToVisit: [(element: AXUIElement, depth: Int)] = [(windowElement, 0)]
-        var visitedElementCount = 0
-        var wasTruncated = false
         let attributeNames = [
             kAXRoleAttribute, kAXSubroleAttribute, kAXTitleAttribute, kAXDescriptionAttribute,
             kAXValueAttribute, kAXPositionAttribute, kAXSizeAttribute, kAXEnabledAttribute, kAXChildrenAttribute,
+            "AXURL",
         ] as CFArray
-
-        while let (element, depth) = elementsToVisit.popLast() {
-            if visitedElementCount >= maximumElementsVisited || Date() >= deadline {
-                wasTruncated = true
-                break
-            }
-            visitedElementCount += 1
-            AXUIElementSetMessagingTimeout(element, AccessibilityElementLocator.messagingTimeoutInSeconds)
-            var attributeValuesReference: CFArray?
-            guard AXUIElementCopyMultipleAttributeValues(element, attributeNames, [], &attributeValuesReference) == .success,
-                  let attributeValues = attributeValuesReference as? [Any], attributeValues.count == 9 else { continue }
-
-            let role = stringValue(attributeValues[0] as CFTypeRef)
-            let subrole = stringValue(attributeValues[1] as CFTypeRef)
-            let title = [stringValue(attributeValues[2] as CFTypeRef), stringValue(attributeValues[3] as CFTypeRef)]
-                .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
-                .first { !$0.isEmpty }
-            let isSecureTextField = subrole == (kAXSecureTextFieldSubrole as String)
-            // A password field's value is never read at all.
-            let value = isSecureTextField ? nil : displayValue(attributeValues[4] as CFTypeRef)
-            if let role,
-               let position = pointValue(attributeValues[5] as CFTypeRef),
-               let size = sizeValue(attributeValues[6] as CFTypeRef) {
-                collectedElements.append(AccessibilitySnapshotElement(
-                    role: role,
-                    title: title,
-                    value: value,
-                    frameInCoreGraphicsGlobalCoordinates: CGRect(origin: position, size: size),
-                    isEnabled: (attributeValues[7] as? Bool) ?? true,
-                    isSecureTextField: isSecureTextField,
-                    subrole: subrole
-                ))
-            }
-            guard depth < maximumDepth, let children = attributeValues[8] as? [AXUIElement] else { continue }
-            // Reversed so the walk keeps the window's reading order.
-            for childElement in children.reversed() {
-                elementsToVisit.append((childElement, depth + 1))
-            }
-        }
+        let treeWalker = AccessibilityTreeWalker<AXUIElement>(
+            readNode: { element in readNode(element, attributeNames: attributeNames) },
+            isSameNode: { firstElement, secondElement in CFEqual(firstElement, secondElement) },
+            currentTime: { Date().timeIntervalSinceReferenceDate }
+        )
+        let walkResult = treeWalker.walk(
+            windowNode: windowElement,
+            isBrowser: AccessibilityElementLocator.isBrowser(bundleIdentifier: bundleIdentifier)
+        )
+        let collectedElements = walkResult.elements
+        let wasTruncated = walkResult.wasTruncated
 
         return AccessibilitySnapshot(
             applicationName: applicationName,
@@ -159,6 +127,61 @@ enum AccessibilitySnapshotter {
     }
 
     // MARK: Reading values
+
+    /// Reads one element's attributes in a single batched call.
+    nonisolated private static func readNode(_ element: AXUIElement, attributeNames: CFArray) -> AccessibilityWalkedNode<AXUIElement>? {
+        AXUIElementSetMessagingTimeout(element, AccessibilityElementLocator.messagingTimeoutInSeconds)
+        var attributeValuesReference: CFArray?
+        guard AXUIElementCopyMultipleAttributeValues(element, attributeNames, [], &attributeValuesReference) == .success,
+              let attributeValues = attributeValuesReference as? [Any], attributeValues.count == 10 else { return nil }
+
+        let role = stringValue(attributeValues[0] as CFTypeRef)
+        let subrole = stringValue(attributeValues[1] as CFTypeRef)
+        let title = [stringValue(attributeValues[2] as CFTypeRef), stringValue(attributeValues[3] as CFTypeRef)]
+            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first { !$0.isEmpty }
+        let isSecureTextField = subrole == (kAXSecureTextFieldSubrole as String)
+        // A password field's value is never read at all.
+        let value = isSecureTextField ? nil : displayValue(attributeValues[4] as CFTypeRef)
+        var readElement: AccessibilitySnapshotElement?
+        if let role,
+           let position = pointValue(attributeValues[5] as CFTypeRef),
+           let size = sizeValue(attributeValues[6] as CFTypeRef) {
+            readElement = AccessibilitySnapshotElement(
+                role: role,
+                title: title,
+                value: value,
+                frameInCoreGraphicsGlobalCoordinates: CGRect(origin: position, size: size),
+                isEnabled: (attributeValues[7] as? Bool) ?? true,
+                isSecureTextField: isSecureTextField,
+                subrole: subrole,
+                linkAddress: webAddressText(from: attributeValues[9])
+            )
+        }
+        return AccessibilityWalkedNode(
+            role: role,
+            element: readElement,
+            children: (attributeValues[8] as? [AXUIElement]) ?? []
+        )
+    }
+
+    /// A link's address as text when it is a web address (http or https);
+    /// file:, javascript: and the rest are never kept. Accepts the URL
+    /// Accessibility gives or a string.
+    nonisolated static func webAddressText(from attributeValue: Any?) -> String? {
+        let addressText: String?
+        if let url = attributeValue as? URL {
+            addressText = url.absoluteString
+        } else if let text = attributeValue as? String {
+            addressText = text
+        } else {
+            addressText = nil
+        }
+        guard let addressText,
+              let scheme = URL(string: addressText)?.scheme?.lowercased(),
+              scheme == "http" || scheme == "https" else { return nil }
+        return addressText
+    }
 
     nonisolated private static func copyAttribute(_ attributeName: String, of element: AXUIElement) -> CFTypeRef? {
         var attributeValue: CFTypeRef?

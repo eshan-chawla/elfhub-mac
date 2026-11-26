@@ -1,0 +1,141 @@
+//
+//  AccessibilitySnapshotWalkTests.swift
+//  elfhubTests
+//
+//  How the controls list is gathered from a window's Accessibility tree,
+//  tested on a fake tree (never a real app): in a browser the page is
+//  walked first and deeper than the window, once, and the browser's own
+//  controls after it; other apps keep the plain window walk; links keep
+//  only web addresses; the element and time limits stop the walk.
+//
+
+import CoreGraphics
+import Foundation
+import Testing
+@testable import elfhub
+
+struct AccessibilitySnapshotWalkTests {
+
+    /// A fake Accessibility node: a role, a title, a frame and children.
+    final class FakeNode {
+        let role: String
+        let title: String
+        let frame: CGRect
+        var children: [FakeNode]
+
+        init(role: String, title: String = "", frame: CGRect = CGRect(x: 0, y: 0, width: 10, height: 10), children: [FakeNode] = []) {
+            self.role = role
+            self.title = title
+            self.frame = frame
+            self.children = children
+        }
+    }
+
+    private func makeWalker(clock: @escaping () -> TimeInterval = { 0 }) -> AccessibilityTreeWalker<FakeNode> {
+        AccessibilityTreeWalker<FakeNode>(
+            readNode: { node in
+                AccessibilityWalkedNode(
+                    role: node.role,
+                    element: AccessibilitySnapshotElement(
+                        role: node.role,
+                        title: node.title,
+                        value: nil,
+                        frameInCoreGraphicsGlobalCoordinates: node.frame,
+                        isEnabled: true,
+                        isSecureTextField: false
+                    ),
+                    children: node.children
+                )
+            },
+            isSameNode: { firstNode, secondNode in firstNode === secondNode },
+            currentTime: clock
+        )
+    }
+
+    private func button(_ title: String) -> FakeNode { FakeNode(role: "AXButton", title: title) }
+
+    private func titles(_ result: AccessibilityTreeWalkResult) -> [String] {
+        result.elements.compactMap { $0.title }.filter { !$0.isEmpty }
+    }
+
+    /// window → [toolbar → buttons, group → group → web area → page controls]
+    private func makeBrowserWindow(pageControls: [FakeNode]) -> (window: FakeNode, webArea: FakeNode) {
+        let webArea = FakeNode(role: "AXWebArea", frame: CGRect(x: 0, y: 100, width: 1000, height: 700), children: pageControls)
+        let toolbar = FakeNode(role: "AXToolbar", children: [button("Back"), button("Reload")])
+        let window = FakeNode(role: "AXWindow", children: [
+            toolbar,
+            FakeNode(role: "AXGroup", children: [FakeNode(role: "AXGroup", children: [webArea])]),
+        ])
+        return (window, webArea)
+    }
+
+    @Test func aBrowsersPageIsWalkedBeforeItsToolbar() {
+        let (window, _) = makeBrowserWindow(pageControls: [button("Buy now"), button("Add to cart")])
+        let result = makeWalker().walk(windowNode: window, isBrowser: true)
+        #expect(titles(result) == ["Buy now", "Add to cart", "Back", "Reload"])
+        #expect(!result.wasTruncated)
+    }
+
+    @Test func thePageIsReadDeeperThanTheWindowLimit() {
+        var deepestNode = button("Deep control")
+        for _ in 0..<19 { deepestNode = FakeNode(role: "AXGroup", children: [deepestNode]) }
+        let (window, _) = makeBrowserWindow(pageControls: [deepestNode])
+        let result = makeWalker().walk(windowNode: window, isBrowser: true)
+        #expect(titles(result).contains("Deep control"))
+    }
+
+    @Test func theWebAreaIsNotWalkedTwice() {
+        let (window, _) = makeBrowserWindow(pageControls: [button("Buy now"), button("Add to cart")])
+        let result = makeWalker().walk(windowNode: window, isBrowser: true)
+        #expect(titles(result).filter { $0 == "Buy now" }.count == 1)
+        #expect(titles(result).filter { $0 == "Add to cart" }.count == 1)
+        // The web area itself is listed once, by the page part only.
+        #expect(result.elements.filter { $0.role == "AXWebArea" }.count == 1)
+    }
+
+    @Test func theLargestWebAreaIsThePage() {
+        let sidePanel = FakeNode(role: "AXWebArea", frame: CGRect(x: 1000, y: 100, width: 200, height: 300), children: [button("Panel button")])
+        let page = FakeNode(role: "AXWebArea", frame: CGRect(x: 0, y: 100, width: 1000, height: 700), children: [button("Page button")])
+        let window = FakeNode(role: "AXWindow", children: [button("Back"), sidePanel, page])
+        let result = makeWalker().walk(windowNode: window, isBrowser: true)
+        #expect(titles(result).first == "Page button")
+        #expect(titles(result).contains("Panel button"))
+    }
+
+    @Test func nonBrowsersKeepTheWindowWalk() {
+        var deepestNode = button("Deep control")
+        for _ in 0..<19 { deepestNode = FakeNode(role: "AXGroup", children: [deepestNode]) }
+        let (window, _) = makeBrowserWindow(pageControls: [button("Buy now"), deepestNode])
+        let result = makeWalker().walk(windowNode: window, isBrowser: false)
+        // Window order (toolbar first), the web area itself listed, the deep control cut off by depth 12.
+        #expect(titles(result) == ["Back", "Reload", "Buy now"])
+        #expect(result.elements.contains { $0.role == "AXWebArea" })
+    }
+
+    @Test func linkAddressesAreKeptOnlyForWebAddresses() {
+        #expect(AccessibilitySnapshotter.webAddressText(from: URL(string: "https://example.com/a?b=1")!) == "https://example.com/a?b=1")
+        #expect(AccessibilitySnapshotter.webAddressText(from: "http://example.com") == "http://example.com")
+        #expect(AccessibilitySnapshotter.webAddressText(from: URL(string: "file:///etc/passwd")!) == nil)
+        #expect(AccessibilitySnapshotter.webAddressText(from: "javascript:alert(1)") == nil)
+        #expect(AccessibilitySnapshotter.webAddressText(from: 42) == nil)
+        #expect(AccessibilitySnapshotter.webAddressText(from: nil) == nil)
+    }
+
+    @Test func theElementLimitsStopTheWalk() {
+        let manyControls = (0..<2_000).map { button("Control \($0)") }
+        let (window, _) = makeBrowserWindow(pageControls: manyControls)
+        let result = makeWalker().walk(windowNode: window, isBrowser: true)
+        // 1,200 visited in the page part: the web area itself plus 1,199 controls.
+        #expect(titles(result).filter { $0.hasPrefix("Control ") }.count == 1_199)
+        #expect(result.wasTruncated)
+    }
+
+    @Test func thePageDeadlineStopsThePageWalk() {
+        let (window, _) = makeBrowserWindow(pageControls: (0..<50).map { button("Control \($0)") })
+        var currentTime: TimeInterval = 0
+        // Each look at the clock advances 0.01 s: the 0.3 s page deadline passes mid-page.
+        let result = makeWalker(clock: { currentTime += 0.01; return currentTime }).walk(windowNode: window, isBrowser: true)
+        #expect(result.wasTruncated)
+        #expect(titles(result).filter { $0.hasPrefix("Control ") }.count < 50)
+    }
+}

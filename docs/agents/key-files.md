@@ -504,12 +504,17 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `ComputerUseWakeGuarding` from begin to finish; `screenBecameUnavailable(reason:)` / `screenUnavailability` refuse every later step as
   the user's step (checked with the session state before each step and before firing), drop a waiting card and end
   `waitInComputerUseRun`.
-- **`AccessibilitySnapshot.swift`** (~360 lines) — During a run, the window in front read through Accessibility (`AccessibilitySnapshotter`:
-  focused window, one batched call per element, 50 ms each, depth 12, 0.3 s in all, `AXManualAccessibility` asked once per app so
+- **`AccessibilitySnapshot.swift`** (~390 lines) — During a run, the window in front read through Accessibility (`AccessibilitySnapshotter`:
+  focused window, one batched call per element, 50 ms each, depth 12, 0.3 s in all (browsers: page first, see `AccessibilityTreeWalker.swift`), links' http(s) addresses kept as
+  `linkAddress`, `AXManualAccessibility` asked once per app so
   Chromium/Electron expose their content) and listed beside each screenshot (`AccessibilitySnapshotFormatter`: role, name, value, the point
   to click in the model's coordinates; only controls on the captured screen and inside the window, never a password field's value or a
   personal number, screen text — window title included — cut short, stripped of invisible formatting characters and fenced with a random
   marker as content, ≤100 rows). A listed point is clicked like any other — same consent, snapping and AXPress.
+- **`AccessibilityTreeWalker.swift`** (~150 lines) — The order and limits of the controls walk, generic over the node type with the node
+  reader and clock injected (fake tree in tests). Browser with a web area found (largest one, breadth first, depth ≤10, ≤300 nodes):
+  the page first (depth 30 from the web area, 0.3 s, 1,200 elements), then the rest of the window (depth 12) skipping the page, 0.4 s and
+  1,500 elements in all. Otherwise the plain window walk (depth 12, 0.3 s, 1,500).
 - **`ComputerUseSession.swift`** (~825 lines) — One multi-step run on the screen (a screen agent's sub-task, foreground or background):
   `ComputerUseSession` runs each model round's screen calls in order (`stepsTaken` counts the rounds that acted or looked, waits apart; a
   round counts the moment its first action is performed, so a round that Esc, a declined card or the user's own step ends partway still
