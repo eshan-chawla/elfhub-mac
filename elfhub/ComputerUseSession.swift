@@ -378,6 +378,22 @@ final class ComputerUseSession: ComputerUseStepExecutor {
             }
 
         case .readPage:
+            // The request's rounds of only reading the page are used up:
+            // refused like a wait over the limit, as a failed step.
+            guard requestBudget.pageReadOnlyRoundsLeft > 0 else {
+                round.aStepFailed = true
+                round.results.append((toolCall, "Error: " + BrowserPageReadingRules.noPageReadsLeftReason, nil, true))
+                traceRecorder?.recordStep(
+                    kind: .readPage,
+                    recordLine: "page not read",
+                    outcome: .refused,
+                    outcomeReason: BrowserPageReadingRules.noPageReadsLeftReason,
+                    screenshotTheModelSaw: latestCapture,
+                    hasBeforeFrame: false,
+                    awaitsAfterFrame: false
+                )
+                break
+            }
             round.readThePage = true
             await readBrowserPage(for: toolCall, round: &round)
 
@@ -642,7 +658,7 @@ final class ComputerUseSession: ComputerUseStepExecutor {
 
         if round.ending == nil {
             let guardVerdict = onlyReadThePage
-                ? loopGuard.recordRoundThatUsedNoStep()
+                ? loopGuard.recordPageReadOnlyRound()
                 : loopGuard.recordStep(
                     actions: round.performedActions,
                     anyStepFailed: round.aStepFailed,

@@ -93,7 +93,8 @@ struct ComputerUseLoopGuardTests {
         #expect(ComputerUseRunLimits(maximumSteps: 100).maximumActiveDurationInSeconds == 1_200)
         #expect(ComputerUseRunLimits(maximumSteps: 100).activeDurationDescription == "20 minutes")
         let limits = ComputerUseRunLimits(maximumSteps: 50)
-        #expect(limits.maximumModelRounds == 50 + ComputerUseRunLimits.maximumWaitOnlyRounds + 1)
+        #expect(ComputerUseRunLimits.maximumPageReadOnlyRounds == 30)
+        #expect(limits.maximumModelRounds == 50 + ComputerUseRunLimits.maximumWaitOnlyRounds + ComputerUseRunLimits.maximumPageReadOnlyRounds + 1)
         #expect(limits.maximumWholeRunDurationInSeconds == limits.maximumActiveDurationInSeconds + ComputerUseRunLimits.maximumTotalWaitInSeconds)
     }
 
@@ -159,6 +160,24 @@ struct ComputerUseLoopGuardTests {
             Issue.record("expected polling with tiny waits to run out, got \(lastVerdict)")
             return
         }
+    }
+
+    // MARK: - Reading the page
+
+    @Test func roundsThatOnlyReadThePageUseNoStepsAndRunOutPerRequest() {
+        let requestBudget = ComputerUseRequestBudget(totalSteps: 30, deadline: nil)
+        var firstSubtaskGuard = ComputerUseLoopGuard(limits: .forSubtask(maximumSteps: 25), requestBudget: requestBudget)
+        for _ in 1...(ComputerUseRunLimits.maximumPageReadOnlyRounds - 1) {
+            #expect(firstSubtaskGuard.recordPageReadOnlyRound() == .keepGoing(note: nil))
+        }
+        #expect(firstSubtaskGuard.stepsTaken == 0)
+        #expect(requestBudget.stepsUsed == 0)
+        #expect(requestBudget.pageReadOnlyRoundsLeft == 1)
+        // The request's last one carries on, saying the page won't be read again without another step.
+        var secondSubtaskGuard = ComputerUseLoopGuard(limits: .forSubtask(maximumSteps: 5), requestBudget: requestBudget)
+        #expect(secondSubtaskGuard.recordPageReadOnlyRound() == .keepGoing(note: BrowserPageReadingRules.noPageReadsLeftReason))
+        #expect(requestBudget.pageReadOnlyRoundsLeft == 0)
+        #expect(BrowserPageReadingRules.noPageReadsLeftReason.contains("\(ComputerUseRunLimits.maximumPageReadOnlyRounds)"))
     }
 
     @Test func waitsAreRefusedPastFiveMinutesOrPastTheRunsHalfHour() {

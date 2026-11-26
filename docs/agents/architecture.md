@@ -441,7 +441,7 @@
   its text, headings and every link, button and field numbered, fenced as content, link addresses as host and path only, personal
   numbers hidden as in the controls list, never a password field's value nor a private website's, a blocklisted app's or elfhub's
   page (`BrowserPageReader.swift`); it acts on nothing, so it needs no consent, takes no screenshot and a round that only reads the
-  page uses no step; the run keeps the latest `BrowserPageMap` and the source its elements, and the trace keeps only the count;
+  page uses no step (30 such rounds a request, counted in `maximumModelRounds`; then read_page is refused); the run keeps the latest `BrowserPageMap` and the source its elements, and the trace keeps only the count;
   Claude 5 models on the Claude API use Claude's `computer_toolset_20260801`, others the extended
   `perform_screen_action`; limits from `ComputerUseRunLimits` — Settings › Tools & capabilities "Steps per task"
   (`ComputerUseStepLimitSettingsRow`, 15 by default, or 30 / 50 / 100 / 250), 12 s of active time per step (3 minutes at 15), all pooled per
@@ -451,7 +451,7 @@
   `foregroundDeadline`; background: the worker run's deadline less `ElfTaskScheduler.workerTimeAfterScreenWorkInSeconds` — a 5-minute wait
   plus 3 minutes — so the worker can still read a report that ended for time and finish), at which the sub-task ends "out of steps: this
   request's time ran out" and further hand-overs are refused; waiting is apart: the model's `wait` takes up to 300 s, a round that only
-  waits uses no step and no active time, a request may wait 30 minutes and 30 wait-only rounds in all (so tiny waits can't poll for free),
+  waits uses no step and no active time, a request may wait 30 minutes and 30 wait-only rounds in all (and read the page in 30 read-only rounds) (so tiny waits can't poll for free),
   each sub-task's first message saying how many steps it has and how much waiting and active time the request has left (never "0 minutes";
   the system prompt stays the same for every sub-task), the pill says "waiting 2 min for the screen"
   (`ComputerUseLiveScreen.waitingSummary`), Esc ends a wait at once, and the step-by-step prompt tells the model to wait for loading,

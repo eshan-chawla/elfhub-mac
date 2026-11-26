@@ -278,6 +278,26 @@ struct ComputerUseSessionTests {
         #expect(!session.hasEnded)
     }
 
+    @Test func pageReadsWithoutAnotherStepRunOutAndAreThenRefused() async {
+        let screen = FakeComputerUseScreen()
+        screen.browserPageReadingToReturn = .page(jobsPageMap())
+        let session = makeSession(screen: screen)
+        for roundNumber in 1...ComputerUseRunLimits.maximumPageReadOnlyRounds {
+            _ = await session.runStep([readPageCall("r\(roundNumber)")])
+        }
+        #expect(session.stepsTaken == 0)
+        #expect(screen.browserPageReadCount == ComputerUseRunLimits.maximumPageReadOnlyRounds)
+        let refusedRound = await session.runStep([readPageCall("over"), toolsetCall("a", "left_click", #"{"coordinate":[100,200]}"#)])
+        let results = computerResults(refusedRound)
+        #expect(results.first?.resultText == "Error: " + BrowserPageReadingRules.noPageReadsLeftReason)
+        #expect(results.first?.isError == true)
+        // Refused like a wait over the limit: a failed step, so the rest of the round doesn't run.
+        #expect(results.last?.resultText == ComputerUseSession.notExecutedAfterFailureText)
+        #expect(screen.browserPageReadCount == ComputerUseRunLimits.maximumPageReadOnlyRounds)
+        #expect(screen.performedActions.isEmpty)
+        #expect(session.stepsTaken == 1)
+    }
+
     @Test func stepsTakenCountsTheRoundsThatActed() async {
         let session = makeSession(screen: FakeComputerUseScreen())
         _ = await session.runStep([toolsetCall("a", "left_click", #"{"coordinate":[100,200]}"#)])

@@ -528,9 +528,11 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   elfhub or a blocklisted app in front or a private website → kept private, not a browser → use the screenshot),
   `BrowserPageMapBuilder` (pure, generic over the node: links, buttons, fields numbered in reading order with name from title →
   description → static text ≤3 levels down, http(s) link addresses, state words with the raw value, never a password field's;
-  headings; the page's own text outside controls, " · "), `BrowserPageFormatter` (pure: fenced `<page-marker>` text, host — “title”,
+  headings; the page's own text outside controls, whole pieces until 3,000, " · "; a nameless password field never named by its
+  text), `BrowserPageFormatter` (pure: fenced `<page-marker>` text, host — “title”,
   rows "[N] role “name” → host/path (on screen|above|below)", link addresses without scheme, query or fragment, everything cleaned and
-  personal numbers hidden when asked) and `AccessibilityBrowserPageSource` (`@MainActor`: refusals, the walk off the main thread, the
+  personal numbers hidden when asked — in the page's text also a value judged with the piece before it as its label, then cut) and
+  `AccessibilityBrowserPageSource` (`@MainActor`: refusals, the walk off the main thread, the
   latest map's `AXUIElement`s by number — `elementNode(number:inMapWithIdentifier:)`, for a later step to find element N again).
 - **`ComputerUseSession.swift`** (~895 lines) — One multi-step run on the screen (a screen agent's sub-task, foreground or background):
   `ComputerUseSession` runs each model round's screen calls in order (`stepsTaken` counts the rounds that acted or looked, waits apart; a
@@ -552,7 +554,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `traceRecorder` it tells the run trace each step and frame (one extra capture between a round's steps, never replacing `latestCapture`
   and not counted as the run's time; a plain capture for a last step no look follows). `.readPage` asks the screen for the page
   (`readBrowserPage`), answers with `BrowserPageFormatter`'s text (or the reason, without stopping the round), keeps
-  `latestBrowserPageMap` (nil after a failed read), and a round that only read the page uses no step (`recordRoundThatUsedNoStep`);
+  `latestBrowserPageMap` (nil after a failed read), and a round that only read the page uses no step (`recordPageReadOnlyRound`; 30
+  such rounds a request, then read_page is refused as a failed step, `noPageReadsLeftReason`);
   `ComputerUseLiveScreen.browserPageSource` (an `AccessibilityBrowserPageSource` by default).
 - **`ComputerUseWakeGuard.swift`** (~175 lines) — Keeps the Mac awake during a run and reports sleep, lock and user switching:
   `ComputerUseScreenUnavailability` (went to sleep / only the display slept / screen locked / switched to another user, with the
@@ -609,7 +612,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`LanguageModelPrices.json`** (~80 lines) — Prices per million tokens (input, cache write, cache read, output, long-prompt cards) and web
   search, dated — edit to correct or add prices.
 - **`ComputerUseLoopGuard.swift`** (~375 lines) — Pure run limits: `ComputerUseRunLimits` (steps from Settings, 15 by default; active time
-  12 s a step; waits up to 5 min each, 30 min and 30 wait-only rounds a request; model rounds a run needs), `ComputerUseRequestBudget` (one
+  12 s a step; waits up to 5 min each, 30 min and 30 wait-only rounds a request; 30 rounds of only reading the page a request; model
+  rounds a run needs), `ComputerUseRequestBudget` (one
   per request, shared by its sub-tasks, deterministic — callers pass in seconds: steps, active time, waits, wait-only rounds, approval waits
   and cards; `refusalForWait(seconds:now:)` — too long, the waiting used up, or ending past the deadline —, `outOfTimeReason` naming the
   request's allowance, `isPastDeadline(now:)`, `foregroundDeadline`) and the guard (per sub-task steps and failures against the shared

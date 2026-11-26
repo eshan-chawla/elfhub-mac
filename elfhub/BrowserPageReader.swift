@@ -50,7 +50,10 @@ nonisolated struct BrowserPageMap: Equatable, Sendable {
     let pageHost: String?
     let pageTitle: String?
     let headings: [String]
-    /// The page's own text (not its controls'), joined with " · ".
+    /// The page's own text (not its controls'), whole pieces joined with
+    /// " · ", gathered until 3,000 characters are reached and never cut
+    /// here: BrowserPageFormatter hides personal numbers first, then cuts,
+    /// so no number is cut into a part that no longer looks like one.
     let mainText: String
     let elements: [BrowserPageElement]
     /// More controls than listed, or a walk that stopped at a limit.
@@ -75,6 +78,7 @@ enum BrowserPageReadingRules {
     static let notABrowserReason = "read_page works in a browser; use the screenshot and the controls list."
     static let keptPrivateReason = "not read: this page is kept private."
     static let couldNotReadReason = "couldn't read this page; use the screenshot and the controls list."
+    static let noPageReadsLeftReason = "not read: this request has used its \(ComputerUseRunLimits.maximumPageReadOnlyRounds) rounds of only reading the page. use the screenshot and the controls list."
 
     static let maximumListedElements = 400
     static let maximumHeadings = 40
@@ -159,8 +163,11 @@ enum BrowserPageMapBuilder {
                     hasMoreThanListed = true
                     continue
                 }
-                let name = nonEmptyText(element.title)
-                    ?? firstStaticTextBelow(entryIndex, levelsLeft: BrowserPageReadingRules.maximumNameSearchDepth)
+                // A password field's text inside it could be what was typed.
+                let name = element.isSecureTextField
+                    ? nonEmptyText(element.title)
+                    : nonEmptyText(element.title)
+                        ?? firstStaticTextBelow(entryIndex, levelsLeft: BrowserPageReadingRules.maximumNameSearchDepth)
                 listedElements.append(BrowserPageElement(
                     number: listedElements.count + 1,
                     roleName: roleName,
@@ -191,7 +198,7 @@ enum BrowserPageMapBuilder {
                 .flatMap { URL(string: $0)?.host },
             pageTitle: nonEmptyText(windowTitle),
             headings: headings,
-            mainText: String(mainTextPieces.joined(separator: mainTextSeparator).prefix(BrowserPageReadingRules.maximumMainTextCharacters)),
+            mainText: mainTextPieces.joined(separator: mainTextSeparator),
             elements: listedElements,
             hasMoreThanListed: hasMoreThanListed,
             pageFrameInCoreGraphicsGlobalCoordinates: webAreaEntry.element?.frameInCoreGraphicsGlobalCoordinates
@@ -266,7 +273,7 @@ enum BrowserPageFormatter {
         }
 
         let mainText = AccessibilitySnapshotFormatter.cleanedLongScreenText(
-            pageMap.mainText,
+            mainTextWithLabelledNumbersHidden(pageMap.mainText, hidesPersonalNumbers: hidesPersonalNumbers),
             hidesPersonalNumbers: hidesPersonalNumbers,
             maximumLength: BrowserPageReadingRules.maximumMainTextCharacters
         )
@@ -287,6 +294,24 @@ enum BrowserPageFormatter {
         }
         lines.append("</page-\(fenceMarker)>")
         return lines.joined(separator: "\n")
+    }
+
+    /// A page often puts a label and its value in separate texts
+    /// (<dt>MRN</dt><dd>00482913</dd>), which read "MRN · 00482913" — a
+    /// separator the number finder doesn't take as a label's. So each piece
+    /// is judged with the piece before it as its label, as a field's value
+    /// is with the field's name.
+    private static func mainTextWithLabelledNumbersHidden(_ mainText: String, hidesPersonalNumbers: Bool) -> String {
+        guard hidesPersonalNumbers else { return mainText }
+        let pieces = mainText.components(separatedBy: BrowserPageMapBuilder.mainTextSeparator)
+        let shownPieces = pieces.indices.map { pieceIndex in
+            guard pieceIndex > 0,
+                  AccessibilitySnapshotFormatter.isPersonalNumber(value: pieces[pieceIndex], labelledAs: pieces[pieceIndex - 1]) else {
+                return pieces[pieceIndex]
+            }
+            return AccessibilitySnapshotFormatter.hiddenText
+        }
+        return shownPieces.joined(separator: BrowserPageMapBuilder.mainTextSeparator)
     }
 
     /// "[1] link “open” → example.com/jobs (on screen)"

@@ -225,6 +225,30 @@ struct ScreenAgentTests {
         #expect(runResult.performedStepApplicationBundleIdentifiers.count == 2)
     }
 
+    @Test func pageReadsAndWaitsFitInTheSubtasksModelRounds() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let readPageRounds = (1...ComputerUseRunLimits.maximumPageReadOnlyRounds).map { roundNumber in
+            ScriptedLanguageModelProvider.toolCalls([
+                LanguageModelToolCall(toolCallIdentifier: "read\(roundNumber)", toolName: "read_page", argumentsJSON: "{}"),
+            ])
+        }
+        // One short of the wait-only rounds' own limit, which ends the run.
+        let waitRounds = (1..<ComputerUseRunLimits.maximumWaitOnlyRounds).map { roundNumber in
+            ScriptedLanguageModelProvider.toolCalls([
+                LanguageModelToolCall(toolCallIdentifier: "wait\(roundNumber)", toolName: "wait", argumentsJSON: #"{"duration":1}"#, toolsetName: "computer"),
+            ])
+        }
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: readPageRounds + waitRounds + [
+            ScriptedLanguageModelProvider.toolCalls([clickCall("a", x: 100)]),
+            reportBack("done", "Settings is open"),
+        ])
+        // Two steps, so the click doesn't use the last one (that would end the run out of steps).
+        let runResult = try await runSubtask(provider: provider, screen: FakeComputerUseScreen(), limits: .forSubtask(maximumSteps: 2), toolContext: toolContext)
+        #expect(runResult.report.ending == .reported)
+        #expect(runResult.report.performedStepDescriptions.count == 1)
+    }
+
     @Test func runningOutOfStepsStillReports() async throws {
         let (toolContext, home) = try makeToolContext()
         defer { try? FileManager.default.removeItem(at: home.directory) }

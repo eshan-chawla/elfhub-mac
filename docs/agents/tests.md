@@ -70,7 +70,8 @@ One entry per test file, with what it covers.
   host's own folder, every response recorded with its kind, an Elf turn that can hand over screen work still counts as chat, formatting)
 - `ConversationHistoryBudgetTests` (short chats unchanged, long messages keep start and end, oldest dropped first within the total, the
   newest always kept, the pipeline's history within the budget)
-- `ComputerUseLoopGuardTests` (the step setting and its choices, time and rounds scaling with it, a longer limit past 15, waits using no
+- `ComputerUseLoopGuardTests` (the step setting and its choices, time and rounds scaling with it, read-only rounds using no step and
+  running out per request, a longer limit past 15, waits using no
   steps or active time, polling with tiny waits still running out, waits refused past 5 minutes or the request's half hour, waits and
   wait-only rounds pooled across sub-tasks, the out-of-time reason naming the request's allowance, the deadline, a wait that would end past
   it refused, budgets, failures, the same action repeated never nudged or stopped, a looking step, fingerprint)
@@ -88,11 +89,12 @@ One entry per test file, with what it covers.
   walk, link addresses http(s) only, element and time limits, on a fake tree)
 - `BrowserPageReaderTests` (read_page on a fake tree through the walker: only the page's controls numbered, in reading order, off screen and
   deep ones too; a nameless control named by the text ≤3 levels inside it; headings and the page's own text; 400-control and 40-heading
-  caps, 3,000 characters; non-http links dropped; a password field without its value; element N's node kept; no web area, not a browser,
+  caps, the text in whole pieces up to 3,000 and a number at the mark still hidden; non-http links dropped; a password field without its
+  value or its inner text as a name; element N's node kept; no web area, not a browser,
   private, blocklisted or elfhub in front → the reasons, the private-website check only for a browser)
 - `BrowserPageFormatterTests` (fenced numbered rows with role, name, state; link addresses without scheme, query or fragment and cut;
   on screen / above / below; disabled; no password value; personal numbers hidden when asked; the page can't close the fence; text cut at
-  3,000 and its lines kept; "(… more not listed)"; a page with nothing but its fence)
+  3,000 and its lines kept; a label and its number in separate texts (MRN, date of birth) hidden; "(… more not listed)"; a page with nothing but its fence)
 - `ComputerUseRunSafetyTests` (Esc for the whole run, takeover between steps, run ids, no fallback replay, drag judged where it drops,
   default button double-click)
 - `ComputerUseWakeGuardTests` (the keep-awake assertion held for the whole run and released, a second begin releasing the first, none in
@@ -122,7 +124,7 @@ One entry per test file, with what it covers.
   and a scroll's direction, none for steps without a point; "typed N characters"; a lock or sleep shown as the run's end; Replay hidden
   when the trace is gone or `hasTrace` is false; a trace's size)
 - `ComputerUseSessionTests` (wait-only rounds use no steps, read_page answering with the page — no step, screenshot or action — or why
-  not without stopping the round, the latest map kept, long waits refused with the reason, a run's half hour of waiting, a 50-step
+  not without stopping the round, the latest map kept, refused after the request's 30 read-only rounds, long waits refused with the reason, a run's half hour of waiting, a 50-step
   limit going past 15, the waiting pill, the prompt's step limit and waiting advice, rounds in order with one fresh screenshot, stop at the
   first failure, looking steps, the user stopping ends at once, the guard's summing-up round, in the agent loop, step receipts in the
   results with typed text never in them, titles cleaned, cut and numbers hidden, approval waits reported for every outcome and summed over

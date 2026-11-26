@@ -172,10 +172,28 @@ struct BrowserPageReaderTests {
         #expect(pageMap.pageFrameInCoreGraphicsGlobalCoordinates == CGRect(x: 0, y: 100, width: 1200, height: 700))
     }
 
-    @Test func theMainTextIsCutAtThreeThousandCharacters() throws {
+    @Test func thePagesTextIsGatheredInWholePiecesUpToThreeThousandCharacters() throws {
         let longText = String(repeating: "a", count: 2_000)
-        let pageMap = try pageMap(browserWindow(pageNodes: [staticText(longText), staticText(longText)]))
-        #expect(pageMap.mainText.count <= BrowserPageReadingRules.maximumMainTextCharacters)
+        let pageMap = try pageMap(browserWindow(pageNodes: [staticText(longText), staticText(longText), staticText("never reached")]))
+        // Whole pieces only (BrowserPageFormatter cuts after hiding numbers), and none once 3,000 is reached.
+        #expect(pageMap.mainText == longText + " · " + longText)
+    }
+
+    @Test func aNumberAtTheThreeThousandCharacterMarkIsStillHidden() throws {
+        let filler = String(repeating: "a", count: 2_990)
+        let pageMap = try pageMap(browserWindow(pageNodes: [staticText(filler), staticText("4111 1111 1111 1111")]))
+        let promptText = BrowserPageFormatter.promptText(for: pageMap, visibleFrame: nil, fenceMarker: "f00d", hidesPersonalNumbers: true)
+        #expect(!promptText.contains("4111"))
+        #expect(!promptText.contains("1111"))
+    }
+
+    @Test func aNamelessPasswordFieldNeverTakesTheTextInsideIt() throws {
+        let window = browserWindow(pageNodes: [
+            FakeNode(role: "AXTextField", subrole: "AXSecureTextField", children: [staticText("hunter2")]),
+        ])
+        let pageMap = try pageMap(window)
+        #expect(pageMap.elements.map(\.roleName) == ["password field"])
+        #expect(pageMap.elements.first?.name == nil)
     }
 
     @Test func atMostFourHundredControlsAreListed() throws {
