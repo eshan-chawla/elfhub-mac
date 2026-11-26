@@ -14,15 +14,23 @@ import SwiftUI
 // MARK: - Content
 
 /// The notepad's lines rendered as headings, lists, quotes and code. Read
-/// only, but selectable so any part can be copied.
+/// only, but selectable so any part can be copied. Chat replies use the same
+/// rendering at the chat's reading size (`TextStyle.chatReply`).
 struct NotepadContentView: View {
+    /// The notepad's compact card text, or the chat's larger reading text.
+    enum TextStyle {
+        case notepad
+        case chatReply
+    }
+
     let markdownLines: [String]
     /// The floating window fades each new line in as elfhub writes it.
     var animatesNewLines = false
+    var textStyle: TextStyle = .notepad
 
     var body: some View {
         let notepadBlocks = NotepadBlock.blocks(fromMarkdownLines: markdownLines)
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: spacingBetweenBlocks) {
             ForEach(notepadBlocks.indices, id: \.self) { blockIndex in
                 blockView(notepadBlocks[blockIndex])
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -31,6 +39,31 @@ struct NotepadContentView: View {
         }
         .animation(animatesNewLines ? .easeOut(duration: 0.3) : nil, value: notepadBlocks.count)
         .textSelection(.enabled)
+        // The text can carry words from web pages or the screen, so a link
+        // only ever opens a web page or a new email in the user's own apps —
+        // never a file or another app's URL scheme.
+        .environment(\.openURL, OpenURLAction { clickedLinkURL in
+            Self.isSafeToOpen(clickedLinkURL) ? .systemAction : .discarded
+        })
+    }
+
+    static func isSafeToOpen(_ clickedLinkURL: URL) -> Bool {
+        guard let linkScheme = clickedLinkURL.scheme?.lowercased() else { return false }
+        return ["http", "https", "mailto"].contains(linkScheme)
+    }
+
+    private var spacingBetweenBlocks: CGFloat {
+        switch textStyle {
+        case .notepad: return 8
+        case .chatReply: return 10
+        }
+    }
+
+    private func headingFontSize(forLevel headingLevel: Int) -> CGFloat {
+        switch textStyle {
+        case .notepad: return headingLevel == 1 ? 17 : (headingLevel == 2 ? 15 : 13.5)
+        case .chatReply: return headingLevel == 1 ? 20 : (headingLevel == 2 ? 17 : 15)
+        }
     }
 
     @ViewBuilder
@@ -38,8 +71,9 @@ struct NotepadContentView: View {
         switch notepadBlock.kind {
         case let .heading(level):
             Text(NotepadBlock.attributedText(fromInlineMarkdown: notepadBlock.text))
-                .font(DS.Typography.interface(size: level == 1 ? 17 : (level == 2 ? 15 : 13.5), weight: .semibold))
+                .font(DS.Typography.interface(size: headingFontSize(forLevel: level), weight: .semibold))
                 .foregroundColor(DS.Colors.textPrimary)
+                .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 2)
 
         case .bullet:
@@ -92,8 +126,10 @@ struct NotepadContentView: View {
 
     private func inlineText(_ inlineMarkdown: String) -> some View {
         Text(NotepadBlock.attributedText(fromInlineMarkdown: inlineMarkdown))
-            .font(DS.Typography.interface(size: 13))
+            .font(textStyle == .chatReply ? DS.Typography.body : DS.Typography.interface(size: 13))
             .foregroundColor(DS.Colors.textPrimary)
+            // Chat replies keep the line spacing plain-text replies had.
+            .lineSpacing(textStyle == .chatReply ? 3 : 0)
             .fixedSize(horizontal: false, vertical: true)
     }
 }

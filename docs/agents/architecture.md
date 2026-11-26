@@ -590,7 +590,9 @@
   labels, `sidebarText` on hover, the selected row a plain grey pill `sidebarSelected`; the header is the flat glyph and `BrandWordmark`,
   never typed text); the detail pane gives unstyled buttons `DSButtonStyle(.secondary, .small)` and tints native controls with
   `DS.Colors.controlTint` (mid ink); page titles are Heading L; chat replies show the Elf's `ElfAvatar` and your `PersonAvatar` on neutral
-  bubbles, with your messages in a grey bubble and the Elf's reply as plain text on the page, in one centered reading column
+  bubbles, with your messages in a grey bubble (exactly as typed) and the Elf's reply on the page rendered as markdown — headings,
+  lists, quotes, code and inline styles through `NotepadContentView(textStyle: .chatReply)`; links open only web pages or email,
+  errors and placeholders stay plain text (`TextChatView.rendersAsMarkdown`) — in one centered reading column
   (`TextChatView.readingColumnWidth`), the composer one rounded box with the Elf picker and an ink send button, and an empty chat headed by
   a Fraunces question in the Elf's name; the notepad is a solid surface panel; the action consent card is an approval card with an amber
   left edge ("Go ahead" primary, Cancel secondary); task states use `DSStatusBadge` with `ElfTaskStatus.statusTone`. Emoji no longer appear

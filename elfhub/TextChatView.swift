@@ -1026,11 +1026,18 @@ struct TextChatView: View {
                             .foregroundColor(DS.Colors.destructive)
                             .accessibilityLabel("Error")
                     }
-                    Text(Self.bubbleText(for: message))
-                        .font(DS.Typography.body)
-                        .foregroundColor(Self.bubbleTextColor(for: message))
-                        .lineSpacing(3)
-                        .textSelection(.enabled)
+                    if Self.rendersAsMarkdown(message) {
+                        NotepadContentView(
+                            markdownLines: message.text.components(separatedBy: "\n"),
+                            textStyle: .chatReply
+                        )
+                    } else {
+                        Text(Self.bubbleText(for: message))
+                            .font(DS.Typography.body)
+                            .foregroundColor(Self.bubbleTextColor(for: message))
+                            .lineSpacing(3)
+                            .textSelection(.enabled)
+                    }
                 }
                 // Your messages sit in a quiet grey bubble; the Elf's reply
                 // is plain text on the page.
@@ -1125,6 +1132,13 @@ struct TextChatView: View {
             return message.screenSteps.isEmpty ? "Stopped before replying." : "Stopped before saying anything."
         }
         return "…"
+    }
+
+    /// An Elf's reply is drawn as markdown (headings, lists, code, bold…).
+    /// Your own messages stay exactly as you typed them, and error replies
+    /// and placeholders ("…", "Stopped…") stay plain so they keep their color.
+    static func rendersAsMarkdown(_ message: StoredChatMessage) -> Bool {
+        message.role == .assistant && !message.isError && !message.text.isEmpty
     }
 
     static func bubbleTextColor(for message: StoredChatMessage) -> Color {

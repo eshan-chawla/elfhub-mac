@@ -142,6 +142,62 @@ struct NotepadTests {
         #expect(notepad.markdownText == "# venv\n\n- run **this**")
     }
 
+    // MARK: - Chat replies as markdown
+
+    @Test func aMarkdownReplyBecomesBlocksWithBlankLinesDropped() {
+        let replyText = """
+        ## Make a virtual environment
+
+        Run these **two** steps:
+
+        1. create it
+        2. turn it on
+
+        ```
+        python3 -m venv .venv
+        source .venv/bin/activate
+        ```
+
+        That's it.
+        """
+        let blocks = NotepadBlock.blocks(fromMarkdownLines: replyText.components(separatedBy: "\n"))
+        #expect(blocks.map(\.kind) == [
+            .heading(level: 2),
+            .paragraph,
+            .numbered(number: "1"),
+            .numbered(number: "2"),
+            .code,
+            .paragraph,
+        ])
+        #expect(blocks[4].text == "python3 -m venv .venv\nsource .venv/bin/activate")
+        #expect(String(NotepadBlock.attributedText(fromInlineMarkdown: blocks[1].text).characters) == "Run these two steps:")
+    }
+
+    @Test func aReplyStillStreamingInsideACodeFenceShowsTheCodeSoFar() {
+        let partialReplyText = "Here you go:\n\n```swift\nlet greeting = \"hi\""
+        let blocks = NotepadBlock.blocks(fromMarkdownLines: partialReplyText.components(separatedBy: "\n"))
+        #expect(blocks.map(\.kind) == [.paragraph, .code])
+        #expect(blocks[1].text == "let greeting = \"hi\"")
+    }
+
+    @Test func onlyTheElfsWorkingRepliesRenderAsMarkdown() {
+        #expect(TextChatView.rendersAsMarkdown(StoredChatMessage(role: .assistant, text: "**done**")))
+        #expect(!TextChatView.rendersAsMarkdown(StoredChatMessage(role: .user, text: "**literally this**")))
+        #expect(!TextChatView.rendersAsMarkdown(StoredChatMessage(role: .assistant, text: "")))
+        var errorReply = StoredChatMessage(role: .assistant, text: "The model said no.")
+        errorReply.isError = true
+        #expect(!TextChatView.rendersAsMarkdown(errorReply))
+    }
+
+    @Test func replyLinksOnlyOpenWebPagesAndEmail() throws {
+        #expect(NotepadContentView.isSafeToOpen(try #require(URL(string: "https://example.com"))))
+        #expect(NotepadContentView.isSafeToOpen(try #require(URL(string: "HTTP://example.com"))))
+        #expect(NotepadContentView.isSafeToOpen(try #require(URL(string: "mailto:someone@example.com"))))
+        #expect(!NotepadContentView.isSafeToOpen(try #require(URL(string: "file:///etc/passwd"))))
+        #expect(!NotepadContentView.isSafeToOpen(try #require(URL(string: "x-apple.systempreferences:com.apple.preference.security"))))
+        #expect(!NotepadContentView.isSafeToOpen(try #require(URL(string: "relative/path"))))
+    }
+
     // MARK: - In step with speech
 
     @Test func aLineIsShownWithTheSentenceAfterIt() {
