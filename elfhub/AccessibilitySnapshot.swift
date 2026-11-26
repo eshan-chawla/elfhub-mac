@@ -239,7 +239,7 @@ enum AccessibilitySnapshotFormatter {
     static let maximumTextLength = 80
 
     /// What each listed role is called; roles not here aren't listed.
-    static let readableRoleNames: [String: String] = [
+    nonisolated static let readableRoleNames: [String: String] = [
         "AXButton": "button", "AXLink": "link", "AXTextField": "text field", "AXTextArea": "text area",
         "AXSearchField": "search field", "AXCheckBox": "checkbox", "AXRadioButton": "radio button",
         "AXPopUpButton": "pop-up menu", "AXMenuButton": "menu button", "AXComboBox": "combo box",
@@ -343,7 +343,7 @@ enum AccessibilitySnapshotFormatter {
 
     /// What a role is called ("button"), or nil for roles not listed. Also
     /// names the element in a step's receipt.
-    static func readableRoleName(role: String?, subrole: String?, isSecureTextField: Bool) -> String? {
+    nonisolated static func readableRoleName(role: String?, subrole: String?, isSecureTextField: Bool) -> String? {
         if isSecureTextField { return "password field" }
         if subrole == "AXSearchField" { return "search field" }
         if subrole == "AXTabButton" { return "tab" }

@@ -363,6 +363,9 @@ struct ComputerUseSessionTests {
         // Nothing scrolled: no capture before the click, which is made on the model's screenshot.
         #expect(capturesTakenBeforeTheClick == [0])
         #expect(capturePerformedOn?.imageData == FakeComputerUseScreen.jpegData(withBoxAt: nil))
+        #expect(screen.capturesCheckedForChange.map(\.imageData) == [FakeComputerUseScreen.jpegData(withBoxAt: nil)])
+        // Nothing scrolled, so the element isn't read again.
+        #expect(screen.browserPageElementLookups.count == 1)
         let results = computerResults(stepResult)
         #expect(results.count == 1)
         #expect(results.first?.isError == false)
@@ -374,7 +377,11 @@ struct ComputerUseSessionTests {
     @Test func clickElementAfterScrollingClicksOnAFreshCapture() async {
         let screen = FakeComputerUseScreen()
         let (session, _) = await sessionThatReadTheJobsPage(screen: screen)
-        screen.browserPageElementFrameLookupsToReturn = [.inView(frameInCoreGraphicsGlobalCoordinates: submitButtonFrame, wasScrolledIntoView: true)]
+        // Scrolled to, then read again after the fresh capture: it stayed put.
+        screen.browserPageElementFrameLookupsToReturn = [
+            .inView(frameInCoreGraphicsGlobalCoordinates: submitButtonFrame, wasScrolledIntoView: true),
+            .inView(frameInCoreGraphicsGlobalCoordinates: submitButtonFrame.offsetBy(dx: 0, dy: 1.5), wasScrolledIntoView: false),
+        ]
         screen.pageScrollsWhenAnElementIsLookedUp = true
         var capturesTakenBeforeTheClick: [Int] = []
         var capturePerformedOn: CompanionScreenCapture?
@@ -394,9 +401,62 @@ struct ComputerUseSessionTests {
         #expect(capturePerformedOn?.imageData == scrolledScreenData)
         #expect(screen.capturesCheckedForChange.map(\.imageData) == [scrolledScreenData])
         #expect(scrolledScreenData != modelScreenshotData)
+        #expect(screen.browserPageElementLookups.count == 2)
         #expect(screen.performedActions == [.click(screenshotPixel: submitButtonScreenshotPixel, label: "Submit", screenNumber: nil)])
         #expect(computerResults(stepResult).first?.isError == false)
         #expect(session.stepsTaken == 1)
+    }
+
+    @Test func clickElementStillScrollingAfterTheCaptureIsCapturedOnceMore() async {
+        let screen = FakeComputerUseScreen()
+        let (session, _) = await sessionThatReadTheJobsPage(screen: screen)
+        // A smooth scroll still under way at the capture: the element moved
+        // 40 points since, so the screen is captured again and the click
+        // made where it settled (40 points lower: 35.6 pixels).
+        let settledFrame = submitButtonFrame.offsetBy(dx: 0, dy: 40)
+        screen.browserPageElementFrameLookupsToReturn = [
+            .inView(frameInCoreGraphicsGlobalCoordinates: submitButtonFrame, wasScrolledIntoView: true),
+            .inView(frameInCoreGraphicsGlobalCoordinates: settledFrame, wasScrolledIntoView: false),
+            .inView(frameInCoreGraphicsGlobalCoordinates: settledFrame, wasScrolledIntoView: false),
+        ]
+        var capturesTakenBeforeTheClick: [Int] = []
+        screen.performThrough = { _, _, _ in
+            capturesTakenBeforeTheClick.append(screen.captureCount)
+            return nil
+        }
+        let stepResult = await session.runStep([clickElementCall("c", number: 1)])
+        #expect(capturesTakenBeforeTheClick == [2])
+        #expect(screen.browserPageElementLookups.count == 3)
+        guard case let .click(screenshotPixel, _, _)? = screen.performedActions.first else {
+            Issue.record("expected a click, got \(screen.performedActions)")
+            return
+        }
+        #expect(abs(screenshotPixel.x - 160) < 0.001)
+        #expect(abs(screenshotPixel.y - (320 + 40 * 8.0 / 9.0)) < 0.001)
+        #expect(computerResults(stepResult).first?.isError == false)
+    }
+
+    @Test func clickElementThatKeepsMovingAfterScrollingIsRefused() async {
+        let screen = FakeComputerUseScreen()
+        let (session, _) = await sessionThatReadTheJobsPage(screen: screen)
+        screen.browserPageElementFrameLookupsToReturn = [
+            .inView(frameInCoreGraphicsGlobalCoordinates: submitButtonFrame, wasScrolledIntoView: true),
+            .inView(frameInCoreGraphicsGlobalCoordinates: submitButtonFrame.offsetBy(dx: 0, dy: 40), wasScrolledIntoView: false),
+            .inView(frameInCoreGraphicsGlobalCoordinates: submitButtonFrame.offsetBy(dx: 0, dy: 80), wasScrolledIntoView: false),
+        ]
+        let stepResult = await session.runStep([clickElementCall("c", number: 1)])
+        expectClickElementRefused(stepResult, reason: "element 1 couldn't be scrolled into view; use the screenshot.", screen: screen, session: session)
+    }
+
+    @Test func clickElementWhosePageChangesAfterScrollingIsRefused() async {
+        let screen = FakeComputerUseScreen()
+        let (session, _) = await sessionThatReadTheJobsPage(screen: screen)
+        screen.browserPageElementFrameLookupsToReturn = [
+            .inView(frameInCoreGraphicsGlobalCoordinates: submitButtonFrame, wasScrolledIntoView: true),
+            .pageChanged,
+        ]
+        let stepResult = await session.runStep([clickElementCall("c", number: 1)])
+        expectClickElementRefused(stepResult, reason: "the page has changed since read_page; read the page again.", screen: screen, session: session)
     }
 
     private func expectClickElementRefused(

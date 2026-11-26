@@ -643,19 +643,43 @@ final class ComputerUseSession: ComputerUseStepExecutor {
         }
 
         var captureForClick = latestCapture
+        var elementFrameForClick = elementFrame
         if wasScrolledIntoView {
             round.needsFreshScreenshot = true
-            do {
-                captureForClick = try await screen.captureScreen()
-            } catch {
-                round.aStepFailed = true
-                round.results.append((toolCall, "Error: couldn't take a screenshot (\(error.localizedDescription)).", nil, true))
-                return
+            // A smooth scroll can still be moving at the capture: the element
+            // is read again after it, and a capture it has moved away from
+            // since is taken once more; still moving after that, it's refused.
+            var hasCapturedAgain = false
+            while true {
+                do {
+                    captureForClick = try await screen.captureScreen()
+                } catch {
+                    refuseBrowserPageElementClick(number: elementNumber, reason: "couldn't take a screenshot (\(error.localizedDescription)).", for: toolCall, round: &round)
+                    return
+                }
+                let frameAfterCapture: CGRect
+                switch await screen.browserPageElementFrameAfterBringingIntoView(elementNumber: elementNumber, in: pageMap) {
+                case let .inView(frameInCoreGraphicsGlobalCoordinates, _):
+                    frameAfterCapture = frameInCoreGraphicsGlobalCoordinates
+                case .pageChanged:
+                    refuseBrowserPageElementClick(number: elementNumber, reason: BrowserPageElementClickRules.pageChangedReason, for: toolCall, round: &round)
+                    return
+                case .couldNotBeScrolledIntoView:
+                    refuseBrowserPageElementClick(number: elementNumber, reason: BrowserPageElementClickRules.couldNotScrollIntoViewReason(elementNumber: elementNumber), for: toolCall, round: &round)
+                    return
+                }
+                guard BrowserPageElementClickRules.elementMoved(from: elementFrameForClick, to: frameAfterCapture) else { break }
+                guard !hasCapturedAgain else {
+                    refuseBrowserPageElementClick(number: elementNumber, reason: BrowserPageElementClickRules.couldNotScrollIntoViewReason(elementNumber: elementNumber), for: toolCall, round: &round)
+                    return
+                }
+                hasCapturedAgain = true
+                elementFrameForClick = frameAfterCapture
             }
             // The click's before frame in the trace is the scrolled screen.
             traceRecorder?.recordFrameTakenBeforeNextStep(captureForClick)
         }
-        let elementCentre = CGPoint(x: elementFrame.midX, y: elementFrame.midY)
+        let elementCentre = CGPoint(x: elementFrameForClick.midX, y: elementFrameForClick.midY)
         guard let targetPixel = captureForClick.screenshotPixel(
             fromCoreGraphicsGlobalPoint: elementCentre,
             coreGraphicsDisplayBounds: screen.coreGraphicsDisplayBounds(of: captureForClick)

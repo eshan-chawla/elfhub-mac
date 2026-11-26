@@ -89,10 +89,10 @@ enum BrowserPageReadingRules {
     static let maximumHeadings = 40
     static let maximumMainTextCharacters = 3_000
     /// How far down a nameless control's text is looked for.
-    static let maximumNameSearchDepth = 3
+    nonisolated static let maximumNameSearchDepth = 3
 
     /// The roles numbered on the map (AccessibilitySnapshotFormatter's names).
-    static let interactiveRoleNames: Set<String> = [
+    nonisolated static let interactiveRoleNames: Set<String> = [
         "link", "button", "text field", "text area", "search field", "password field", "checkbox",
         "radio button", "pop-up menu", "combo box", "menu button", "tab", "slider",
     ]
@@ -140,7 +140,7 @@ enum BrowserPageMapBuilder {
             isInsideInteractiveElement[entryIndex] = isInsideInteractiveElement[parentEntryIndex]
                 || interactiveRoleNameOfEntry[parentEntryIndex] != nil
         }
-        func firstStaticTextBelow(_ entryIndex: Int, levelsLeft: Int) -> String? {
+        func firstStaticTextBelowEntry(_ entryIndex: Int, levelsLeft: Int) -> String? {
             guard levelsLeft > 0 else { return nil }
             for childEntryIndex in childEntryIndices[entryIndex] {
                 if entries[childEntryIndex].role == "AXStaticText",
@@ -148,7 +148,7 @@ enum BrowserPageMapBuilder {
                    let childText = staticTextContent(of: childElement) {
                     return childText
                 }
-                if let deeperText = firstStaticTextBelow(childEntryIndex, levelsLeft: levelsLeft - 1) {
+                if let deeperText = firstStaticTextBelowEntry(childEntryIndex, levelsLeft: levelsLeft - 1) {
                     return deeperText
                 }
             }
@@ -168,11 +168,9 @@ enum BrowserPageMapBuilder {
                     hasMoreThanListed = true
                     continue
                 }
-                // A password field's text inside it could be what was typed.
-                let name = element.isSecureTextField
-                    ? nonEmptyText(element.title)
-                    : nonEmptyText(element.title)
-                        ?? firstStaticTextBelow(entryIndex, levelsLeft: BrowserPageReadingRules.maximumNameSearchDepth)
+                let name = elementName(of: element, firstStaticTextBelow: {
+                    firstStaticTextBelowEntry(entryIndex, levelsLeft: BrowserPageReadingRules.maximumNameSearchDepth)
+                })
                 listedElements.append(BrowserPageElement(
                     number: listedElements.count + 1,
                     roleName: roleName,
@@ -187,7 +185,7 @@ enum BrowserPageMapBuilder {
                 guard headings.count < BrowserPageReadingRules.maximumHeadings,
                       let headingText = nonEmptyText(element.title)
                         ?? nonEmptyText(element.value)
-                        ?? firstStaticTextBelow(entryIndex, levelsLeft: BrowserPageReadingRules.maximumNameSearchDepth) else { continue }
+                        ?? firstStaticTextBelowEntry(entryIndex, levelsLeft: BrowserPageReadingRules.maximumNameSearchDepth) else { continue }
                 headings.append(headingText)
             } else if entry.role == "AXStaticText", !isInsideInteractiveElement[entryIndex],
                       mainTextLength < BrowserPageReadingRules.maximumMainTextCharacters,
@@ -199,8 +197,7 @@ enum BrowserPageMapBuilder {
 
         let pageMap = BrowserPageMap(
             mapIdentifier: mapIdentifier,
-            pageHost: AccessibilitySnapshotter.webAddressText(from: webAreaEntry.element?.linkAddress)
-                .flatMap { URL(string: $0)?.host },
+            pageHost: pageHost(fromWebAreaAddress: webAreaEntry.element?.linkAddress),
             pageTitle: nonEmptyText(windowTitle),
             headings: headings,
             mainText: mainTextPieces.joined(separator: mainTextSeparator),
@@ -213,9 +210,64 @@ enum BrowserPageMapBuilder {
 
     static let mainTextSeparator = " · "
 
+    /// A page's host from its web area's address: web addresses (http or
+    /// https) only. read_page and click_element both use it, so a page is
+    /// always recognised by the same host.
+    nonisolated static func pageHost(fromWebAreaAddress webAreaAddress: String?) -> String? {
+        AccessibilitySnapshotter.webAddressText(from: webAreaAddress).flatMap { URL(string: $0)?.host }
+    }
+
+    /// A control's name: its title (or description), else the first text
+    /// inside it (`firstStaticTextBelow`). A password field's text inside
+    /// it could be what was typed, so it is never named by it. read_page
+    /// and click_element both use it, so a control is named the same way.
+    nonisolated static func elementName(of element: AccessibilitySnapshotElement, firstStaticTextBelow: () -> String?) -> String? {
+        if element.isSecureTextField {
+            return nonEmptyText(element.title)
+        }
+        return nonEmptyText(element.title) ?? firstStaticTextBelow()
+    }
+
+    /// The first static text under `node`, at most `levelsLeft` levels
+    /// down, depth first in child order — read node by node, as read_page's
+    /// walk would have found it (click_element reading a control again).
+    nonisolated static func firstStaticTextBelow<Node>(
+        _ node: Node,
+        levelsLeft: Int,
+        readNode: (Node) -> AccessibilityWalkedNode<Node>?
+    ) -> String? {
+        guard levelsLeft > 0, let walkedNode = readNode(node) else { return nil }
+        return firstStaticText(amongChildrenOf: walkedNode, levelsLeft: levelsLeft, readNode: readNode)
+    }
+
+    nonisolated private static func firstStaticText<Node>(
+        amongChildrenOf walkedNode: AccessibilityWalkedNode<Node>,
+        levelsLeft: Int,
+        readNode: (Node) -> AccessibilityWalkedNode<Node>?
+    ) -> String? {
+        guard levelsLeft > 0 else { return nil }
+        for childNode in walkedNode.children {
+            guard let walkedChild = readNode(childNode) else { continue }
+            if walkedChild.role == "AXStaticText", let childElement = walkedChild.element,
+               let childText = staticTextContent(of: childElement) {
+                return childText
+            }
+            if let deeperText = firstStaticText(amongChildrenOf: walkedChild, levelsLeft: levelsLeft - 1, readNode: readNode) {
+                return deeperText
+            }
+        }
+        return nil
+    }
+
     private static func interactiveRoleName<Node>(of entry: AccessibilityWalkEntry<Node>) -> String? {
-        guard let element = entry.element,
-              let roleName = AccessibilitySnapshotFormatter.readableRoleName(
+        guard let element = entry.element else { return nil }
+        return interactiveRoleName(of: element)
+    }
+
+    /// The control's role in the map's words, or nil when it isn't one the
+    /// map numbers. click_element compares a control's role again with it.
+    nonisolated static func interactiveRoleName(of element: AccessibilitySnapshotElement) -> String? {
+        guard let roleName = AccessibilitySnapshotFormatter.readableRoleName(
                 role: element.role,
                 subrole: element.subrole,
                 isSecureTextField: element.isSecureTextField
@@ -225,11 +277,11 @@ enum BrowserPageMapBuilder {
     }
 
     /// A static text's words (its value; some pages put them in the title).
-    private static func staticTextContent(of element: AccessibilitySnapshotElement) -> String? {
+    nonisolated private static func staticTextContent(of element: AccessibilitySnapshotElement) -> String? {
         nonEmptyText(element.value) ?? nonEmptyText(element.title)
     }
 
-    private static func nonEmptyText(_ text: String?) -> String? {
+    nonisolated private static func nonEmptyText(_ text: String?) -> String? {
         guard let trimmedText = text?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmedText.isEmpty else { return nil }
         return trimmedText
     }

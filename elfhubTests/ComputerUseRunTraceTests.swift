@@ -49,7 +49,14 @@ final class TraceRecordingFakeScreen: ComputerUseScreen {
         return capture
     }
 
+    /// This many captures fail (from the next one) before they work again.
+    var failingCaptureCount = 0
+
     func captureScreen() async throws -> CompanionScreenCapture {
+        if failingCaptureCount > 0 {
+            failingCaptureCount -= 1
+            throw CocoaError(.featureUnsupported)
+        }
         captureCount += 1
         return Self.capture(frameNumber: captureCount)
     }
@@ -607,6 +614,46 @@ struct ComputerUseRunTraceTests {
             TraceRecordingFakeScreen.maskedImageData(frameNumber: 2),
         ])
         #expect(ComputerUseRunTraceStep.kind(ofCallNamed: "click_element") == .click)
+    }
+
+    @Test func aClickOnAPageElementWhoseFreshCaptureFailedIsRecordedAsRefused() async throws {
+        let store = makeThrowawayStore()
+        defer { store.deleteAllTraces() }
+        let screen = TraceRecordingFakeScreen()
+        let applyButtonFrame = CGRect(x: 135, y: 350, width: 90, height: 20)
+        screen.browserPageReadingToReturn = .page(BrowserPageMap(
+            mapIdentifier: UUID(),
+            pageHost: "jobs.example.com",
+            pageTitle: "Jobs",
+            headings: [],
+            mainText: "",
+            elements: [
+                BrowserPageElement(number: 1, roleName: "button", name: "Apply", linkAddress: nil, stateText: nil, isEnabled: true,
+                                   frameInCoreGraphicsGlobalCoordinates: applyButtonFrame),
+            ],
+            hasMoreThanListed: false,
+            pageFrameInCoreGraphicsGlobalCoordinates: CGRect(x: 0, y: 100, width: 1440, height: 800)
+        ))
+        screen.browserPageElementFrameLookupToReturn = .inView(frameInCoreGraphicsGlobalCoordinates: applyButtonFrame, wasScrolledIntoView: true)
+        let (session, recorder) = makeRecordedSession(screen: screen, store: store)
+        _ = await session.runStep([LanguageModelToolCall(toolCallIdentifier: "r", toolName: GuidanceToolDefinitions.readPageToolName, argumentsJSON: "{}")])
+        screen.failingCaptureCount = 1
+        let stepResult = await session.runStep([
+            LanguageModelToolCall(toolCallIdentifier: "c", toolName: GuidanceToolDefinitions.clickElementToolName, argumentsJSON: #"{"number":1}"#),
+        ])
+        await recorder.finish(ending: .reported, endingReason: nil)
+        let clickResult = stepResult.resultBlocks.compactMap { resultBlock -> LanguageModelComputerToolResult? in
+            if case let .computerToolResult(computerToolResult) = resultBlock { return computerToolResult }
+            return nil
+        }.first
+        #expect(clickResult?.isError == true)
+        #expect(clickResult?.resultText.hasPrefix("Error: couldn't take a screenshot (") == true)
+        #expect(screen.capturesPassedToPerform.isEmpty)
+        let trace = try #require(store.loadTrace(withIdentifier: recorder.trace.id))
+        #expect(trace.steps.map(\.kind) == [.readPage, .click])
+        #expect(trace.steps.last?.recordLine == "click element 1")
+        #expect(trace.steps.last?.outcome == .refused)
+        #expect(trace.steps.last?.outcomeReason?.hasPrefix("couldn't take a screenshot (") == true)
     }
 
     @Test func aRefusedCallsWordsAreCut() async throws {

@@ -526,15 +526,20 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`BrowserPageTools.swift`** (~45 lines) — `read_page`'s tool definition (`readPageToolName`, `readPageToolDefinition`, no arguments)
   and `click_element`'s (`clickElementToolName`, `clickElementToolDefinition`, `{"number": integer}` required), both offered beside the
   screen steps in every round of a run.
-- **`BrowserPageElementClicking.swift`** (~195 lines) — click_element: `BrowserPageElementFrameLookup` (in view with its frame and
-  whether it scrolled / page changed / couldn't be scrolled into view), `BrowserPageElementPlacement`, `BrowserPageElementClickRules`
-  (pure: the refusal reasons; `frameAfterBringingIntoView` — read the element, a different page host or an unreadable element is
-  "page changed", out of the page's visible area → scroll once, wait 0.25 s, read again; `actionDescription` "click element 12 (link
-  “open”)", cleaned) and `AccessibilityBrowserPageSource`'s `frameAfterBringingIntoView` (the latest map's node only, the browser still
-  in front, the front window's web area host and frame, the element still inside that web area, `AXScrollToVisible`, off the main thread).
-- **`BrowserPageReader.swift`** (~430 lines) — read_page: the whole browser page from Accessibility. `BrowserPageElement` /
+- **`BrowserPageElementClicking.swift`** (~270 lines) — click_element: `BrowserPageElementFrameLookup` (in view with its frame and
+  whether it scrolled / page changed / couldn't be scrolled into view), `BrowserPageElementPlacement` (host, page and element frames,
+  role and name now, whether it's on top at its centre), `BrowserPageElementClickRules` (pure: the refusal reasons;
+  `frameAfterBringingIntoView` — read the element, a different page host, role or name or an unreadable element is "page changed", out
+  of the page's visible area or covered at its centre → scroll once, wait 0.25 s, read again; `elementMoved` (> 2 points);
+  `actionDescription` "click element 12 (link “open”)", cleaned) and `AccessibilityBrowserPageSource`'s `frameAfterBringingIntoView`
+  (the latest map's node only, the browser still in front, the front window's web area host and frame, the element still inside that
+  web area, its role and name read as read_page reads them, a hit test at its centre — itself, inside it or its 2 nearest parents —,
+  `AXScrollToVisible`, off the main thread).
+- **`BrowserPageReader.swift`** (~520 lines) — read_page: the whole browser page from Accessibility. `BrowserPageElement` /
   `BrowserPageMap` / `BrowserPageReading` (Sendable values), `BrowserPageSource` (`readPage`, and `frameAfterBringingIntoView` for
-  click_element with no Accessibility types in it; Stage 2 may add an extension-backed one),
+  click_element with no Accessibility types in it; Stage 2 may add an extension-backed one); the builder's `pageHost(fromWebAreaAddress:)`,
+  `elementName`, `firstStaticTextBelow` and `interactiveRoleName(of:)` are shared with click_element so both recognise a page and a
+  control the same way,
   `BrowserPageReadingRules` (the three refusal reasons, limits: 400 controls, 40 headings, 3,000 characters of text; `refusalReason`:
   elfhub or a blocklisted app in front or a private website → kept private, not a browser → use the screenshot),
   `BrowserPageMapBuilder` (pure, generic over the node: links, buttons, fields numbered in reading order with name from title →
@@ -545,7 +550,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   personal numbers hidden when asked — in the page's text also a value judged with the piece before it as its label, then cut) and
   `AccessibilityBrowserPageSource` (`@MainActor`: refusals, the walk off the main thread, the
   latest map's `AXUIElement`s by number — `elementNode(number:inMapWithIdentifier:)`, for a later step to find element N again).
-- **`ComputerUseSession.swift`** (~1,070 lines) — One multi-step run on the screen (a screen agent's sub-task, foreground or background):
+- **`ComputerUseSession.swift`** (~1,100 lines) — One multi-step run on the screen (a screen agent's sub-task, foreground or background):
   `ComputerUseSession` runs each model round's screen calls in order (`stepsTaken` counts the rounds that acted or looked, waits apart; a
   round counts the moment its first action is performed, so a round that Esc, a declined card or the user's own step ends partway still
   counts beside the action it listed — steps are rounds, while the numbered step lines are actions) (a round can also be fed a call at a
@@ -571,7 +576,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   no map → "call read_page first.", a number not in it, the page changed or the element not scrollable into view → refused as a failed
   step; asleep or locked → the user's step, nothing scrolled; otherwise the screen finds it again
   (`browserPageElementFrameAfterBringingIntoView`), a fresh capture when it scrolled (the trace's before for the click, `latestCapture`
-  unchanged), its centre → that capture's pixel (`coreGraphicsDisplayBounds(of:)`; off that display → refused), then the same
+  unchanged; the element read again after it, moved > 2 points → captured once more, still moving → refused; a failed capture is a
+  refused step in the trace too), its centre → that capture's pixel (`coreGraphicsDisplayBounds(of:)`; off that display → refused), then the same
   `performScreenAction` as a model's click (target check against that capture, consent, receipt, one step).
 - **`ComputerUseWakeGuard.swift`** (~175 lines) — Keeps the Mac awake during a run and reports sleep, lock and user switching:
   `ComputerUseScreenUnavailability` (went to sleep / only the display slept / screen locked / switched to another user, with the

@@ -94,8 +94,9 @@ One entry per test file, with what it covers.
   value or its inner text as a name; element N's node kept; no web area, not a browser,
   private, blocklisted or elfhub in front → the reasons, the private-website check only for a browser)
 - `BrowserPageElementClickTests` (click_element's finding of element N with the page faked: in view → no scroll; out of view → one
-  scroll, a 0.25 s wait, read again; still out of view or of no size → couldn't scroll; unreadable or another page host, before or after
-  scrolling → page changed; the refusal texts; the step's words "click element 12 (link “open”)", cleaned)
+  scroll, a 0.25 s wait, read again; still out of view or of no size → couldn't scroll; covered at its centre → scrolled once, then in
+  view or couldn't scroll; unreadable, another page host, role or name, before or after scrolling → page changed; the shared page host and
+  control name rules; the refusal texts; the step's words "click element 12 (link “open”)", cleaned)
 - `BrowserPageFormatterTests` (fenced numbered rows with role, name, state; link addresses without scheme, query or fragment and cut;
   on screen / above / below; disabled; no password value; personal numbers hidden when asked; the page can't close the fence; text cut at
   3,000 and its lines kept; a label and its number in separate texts (MRN, date of birth) hidden; "(… more not listed)"; a page with nothing but its fence)
@@ -123,7 +124,8 @@ One entry per test file, with what it covers.
   refused waits and a sleep mid-wait; the run's words, ending and identity through `runSubtask`; a hand-over setting `hasTrace`; the 1 GB
   cap deleting the oldest; leftover frames removed but not the trace being recorded; delete all; decoding with defaults; the test host's
   throwaway folder; a read_page step kept as its kind and element count, never the page's text; a scrolled click_element kept as a
-  click at its pixel, with the fresh capture as its before and the earlier step's after taken before the scroll;
+  click at its pixel, with the fresh capture as its before and the earlier step's after taken before the scroll; one whose fresh
+  capture failed kept as a refused click;
   `TraceRecordingFakeScreen`)
 - `ComputerUseRunReplayTests` (playback shows each step's before then after, skipping a missing side, stops on the last frame and starts
   over; stepping pauses and opens a step on its first frame; the marker on the resolved point, placed into a scaled view, a drag's line
@@ -132,7 +134,8 @@ One entry per test file, with what it covers.
 - `ComputerUseSessionTests` (wait-only rounds use no steps, read_page answering with the page — no step, screenshot or action — or why
   not without stopping the round, the latest map kept, refused after the request's 30 read-only rounds; click_element clicking the
   element's centre pixel through the usual step — on the model's screenshot, or on a fresh capture after scrolling (also the target
-  check's) — and refused with no map, after a failed read, an unknown number, a changed page, one it couldn't scroll to or another display
+  check's), read again after that capture (moved → captured once more and clicked where it settled; still moving or changed → refused)
+  — and refused with no map, after a failed read, an unknown number, a changed page, one it couldn't scroll to or another display
   without acting, a locked screen ending the run before anything scrolls; long waits refused with the reason, a run's half hour of waiting, a 50-step
   limit going past 15, the waiting pill, the prompt's step limit and waiting advice, rounds in order with one fresh screenshot, stop at the
   first failure, looking steps, the user stopping ends at once, the guard's summing-up round, in the agent loop, step receipts in the
