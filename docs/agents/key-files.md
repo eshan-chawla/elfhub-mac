@@ -233,8 +233,9 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   redrawn at display size, scaled to fit), `CollapsibleScreenshotRow`, `ScreenshotViewerSheet` (Original / With marks).
 - **`Notepad.swift`** (~245 lines) — Pure notepad model: `NotepadTagParser` (`[NOTEPAD:...]` / `[NOTEPAD_LINE:...]`), `SavedNotepad`
   (plain-text and markdown copies, history text), `NotepadBlock` (markdown lines → headings, lists, quotes, code, rules).
-- **`NotepadViews.swift`** (~305 lines) — `NotepadContentView` (rendered, selectable lines), `NotepadCopyButton` (Copy / Copy as Markdown),
-  `FloatingNotepadView` (the window's content: close, title, copy, scrolling lines), `SavedNotepadCard` (the notepad in chat).
+- **`NotepadViews.swift`** (~390 lines) — `NotepadContentView` (rendered, selectable lines; the `.chatReply` style draws chat replies;
+  links open only http(s)/mailto), `NotepadCopyButton` (Copy / Copy as Markdown), `FloatingNotepadView` (the window's content: close,
+  title, copy, scrolling lines), `SavedNotepadCard` (the notepad in chat).
 - **`NotepadPanelManager.swift`** (~275 lines) — The floating notepad `NSPanel` driven by `.notepadOpened` / `.notepadLineWritten`;
   placement, growth and closing.
 - **`UserScreenInk.swift`** (~350 lines) — Drawing on screen while holding push-to-talk: `UserInkStroke`, `UserScreenInkRecorder` (active
