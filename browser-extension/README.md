@@ -1,0 +1,14 @@
+# elfhub browser extension
+
+Lets elfhub's screen agent read the page in front of it from the page itself (one pass over the DOM) instead of through
+Accessibility. Chromium browsers, Manifest V3. Load it unpacked: open `chrome://extensions`, switch on Developer mode, press
+"Load unpacked" and choose the folder holding these files (elfhub's setup writes them for you).
+
+What it reads: the active tab of the focused window, only http and https pages and never a website elfhub treats as private.
+It lists the interactive elements (role, name, link, value, state, position), the headings and the visible text. Password and
+one-time-code fields never carry their value. The only change it makes to a page is a `data-elfhub-id` attribute on elements.
+
+What it never does: click, type, submit, navigate, or make network requests. It talks only to elfhub's native messaging host
+(`com.elfhub.browser_bridge`). Every click still goes through elfhub's consent checks.
+
+Limits in this version: the main frame only (same-origin iframes are a later addition); open shadow roots are included.

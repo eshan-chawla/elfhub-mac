@@ -244,3 +244,5 @@ One entry per test file, with what it covers.
   list)
 - `LanguageModelFallbackTests` (next-turn routing, the hour rule, switch decision, notices, screenshot fit)
 - `LanguageModelReliabilityTests` (retry policy, cache breakpoints, effort gating, image labels, stop reasons, stream errors)
+- `BrowserExtensionFilesTests` (browser-extension/ files equal their embedded copies with none missing or extra, the extension ID is what
+  Chrome derives from the manifest key, only the nativeMessaging / scripting / tabs permissions, no click or network calls in the JS)
