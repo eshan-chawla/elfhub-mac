@@ -48,6 +48,8 @@ nonisolated struct AccessibilityTreeWalker<Node> {
 
     nonisolated static var webAreaSearchDepthLimit: Int { 10 }
     nonisolated static var webAreaSearchElementLimit: Int { 300 }
+    /// The search's own time cap, so a slow browser can't use up the walk's time before any control is read.
+    nonisolated static var webAreaSearchTimeLimitInSeconds: TimeInterval { 0.1 }
     nonisolated static var pageDepthLimit: Int { 30 }
     nonisolated static var pageElementLimit: Int { 1_200 }
     nonisolated static var pageTimeLimitInSeconds: TimeInterval { 0.3 }
@@ -57,11 +59,13 @@ nonisolated struct AccessibilityTreeWalker<Node> {
     nonisolated func walk(windowNode: Node, isBrowser: Bool) -> AccessibilityTreeWalkResult {
         let walkStartTime = currentTime()
         guard isBrowser, let pageWebAreaNode = largestWebArea(in: windowNode) else {
+            // No web area found (or the search ran out of time): the plain walk, with a fresh
+            // deadline that starts now, after any search, so a slow search costs it nothing.
             let plainWalk = collectElements(
                 startingAt: windowNode,
                 depthLimit: Self.plainWalkDepthLimit,
                 elementLimit: Self.plainWalkElementLimit,
-                deadline: walkStartTime + Self.plainWalkTimeLimitInSeconds,
+                deadline: currentTime() + Self.plainWalkTimeLimitInSeconds,
                 skippedNode: nil
             )
             return AccessibilityTreeWalkResult(elements: plainWalk.elements, wasTruncated: plainWalk.wasTruncated)
@@ -95,7 +99,9 @@ nonisolated struct AccessibilityTreeWalker<Node> {
         var nextIndexToVisit = 0
         var largestWebAreaNode: Node?
         var largestWebAreaSize: CGFloat = -1
-        while nextIndexToVisit < nodesToVisit.count, nextIndexToVisit < Self.webAreaSearchElementLimit {
+        let searchDeadline = currentTime() + Self.webAreaSearchTimeLimitInSeconds
+        while nextIndexToVisit < nodesToVisit.count, nextIndexToVisit < Self.webAreaSearchElementLimit,
+              currentTime() < searchDeadline {
             let (node, depth) = nodesToVisit[nextIndexToVisit]
             nextIndexToVisit += 1
             guard let walkedNode = readNode(node) else { continue }

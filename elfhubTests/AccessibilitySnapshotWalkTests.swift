@@ -31,10 +31,18 @@ struct AccessibilitySnapshotWalkTests {
         }
     }
 
-    private func makeWalker(clock: @escaping () -> TimeInterval = { 0 }) -> AccessibilityTreeWalker<FakeNode> {
+    /// A clock that moves only when a node is read, so time limits are exact.
+    final class FakeClock {
+        var now: TimeInterval = 0
+        let secondsPerRead: TimeInterval
+        init(secondsPerRead: TimeInterval = 0) { self.secondsPerRead = secondsPerRead }
+    }
+
+    private func makeWalker(fakeClock: FakeClock = FakeClock()) -> AccessibilityTreeWalker<FakeNode> {
         AccessibilityTreeWalker<FakeNode>(
             readNode: { node in
-                AccessibilityWalkedNode(
+                fakeClock.now += fakeClock.secondsPerRead
+                return AccessibilityWalkedNode(
                     role: node.role,
                     element: AccessibilitySnapshotElement(
                         role: node.role,
@@ -48,7 +56,7 @@ struct AccessibilitySnapshotWalkTests {
                 )
             },
             isSameNode: { firstNode, secondNode in firstNode === secondNode },
-            currentTime: clock
+            currentTime: { fakeClock.now }
         )
     }
 
@@ -131,11 +139,36 @@ struct AccessibilitySnapshotWalkTests {
     }
 
     @Test func thePageDeadlineStopsThePageWalk() {
-        let (window, _) = makeBrowserWindow(pageControls: (0..<50).map { button("Control \($0)") })
-        var currentTime: TimeInterval = 0
-        // Each look at the clock advances 0.01 s: the 0.3 s page deadline passes mid-page.
-        let result = makeWalker(clock: { currentTime += 0.01; return currentTime }).walk(windowNode: window, isBrowser: true)
+        let page = FakeNode(role: "AXWebArea", frame: CGRect(x: 0, y: 100, width: 1000, height: 700),
+                            children: (0..<50).map { button("Control \($0)") })
+        let window = FakeNode(role: "AXWindow", children: [page, FakeNode(role: "AXToolbar", children: [button("Back")])])
+        // 1/16 s per read (exact in binary): the search reads 2 nodes and passes its 0.1 s,
+        // the page part reads the web area and 2 controls before 0.3 s passes.
+        let result = makeWalker(fakeClock: FakeClock(secondsPerRead: 0.0625)).walk(windowNode: window, isBrowser: true)
+        #expect(titles(result).filter { $0.hasPrefix("Control ") }.count == 2)
         #expect(result.wasTruncated)
-        #expect(titles(result).filter { $0.hasPrefix("Control ") }.count < 50)
+    }
+
+    @Test func aSlowWebAreaSearchFallsBackToThePlainWalk() {
+        let page = FakeNode(role: "AXWebArea", frame: CGRect(x: 0, y: 100, width: 1000, height: 700), children: [button("Page button")])
+        let toolbarButtons = (0..<10).map { button("Button \($0)") }
+        let window = FakeNode(role: "AXWindow", children: toolbarButtons + [FakeNode(role: "AXGroup", children: [page])])
+        // The search reads 2 nodes (0.125 s) and gives up before reaching the page; the plain walk then
+        // gets a fresh 0.3 s: it reads the window and 4 buttons before time runs out.
+        let result = makeWalker(fakeClock: FakeClock(secondsPerRead: 0.0625)).walk(windowNode: window, isBrowser: true)
+        #expect(titles(result) == ["Button 0", "Button 1", "Button 2", "Button 3"])
+        #expect(result.wasTruncated)
+    }
+
+    @Test func theWindowPartIsCutAtTheRemainingElementBudget() {
+        let page = FakeNode(role: "AXWebArea", frame: CGRect(x: 0, y: 100, width: 1000, height: 700),
+                            children: (0..<1_199).map { button("Control \($0)") })
+        let toolbar = FakeNode(role: "AXToolbar", children: (0..<500).map { button("Toolbar \($0)") })
+        let window = FakeNode(role: "AXWindow", children: [page, toolbar])
+        let result = makeWalker().walk(windowNode: window, isBrowser: true)
+        // Page part: 1,200 visited. Window part: the 300 left of 1,500 (the window, the toolbar, 298 buttons).
+        #expect(result.elements.count == 1_500)
+        #expect(titles(result).filter { $0.hasPrefix("Toolbar ") }.count == 298)
+        #expect(result.wasTruncated)
     }
 }
