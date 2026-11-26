@@ -8,6 +8,7 @@
 //
 
 import CoreGraphics
+import Foundation
 import Testing
 @testable import elfhub
 
@@ -156,5 +157,62 @@ struct ScreenshotGeometryTests {
             sentImageSizeForScreenNumber: { _ in CGSize(width: 1000, height: 1000) }
         )
         #expect(converted == command)
+    }
+
+    // MARK: - Core Graphics global points and screenshot pixels
+
+    /// A Retina display (1512×982 points) sent at 1280×831, placed right of
+    /// and above the main display, so its origin isn't zero.
+    @MainActor private func retinaCaptureOnASecondDisplay() -> CompanionScreenCapture {
+        CompanionScreenCapture(
+            imageData: Data(),
+            label: "screen 2",
+            isCursorScreen: true,
+            displayWidthInPoints: 1512,
+            displayHeightInPoints: 982,
+            displayFrame: CGRect(x: 1728, y: 200, width: 1512, height: 982),
+            screenshotWidthInPixels: 1280,
+            screenshotHeightInPixels: 831,
+            displayID: 0
+        )
+    }
+
+    private let secondDisplayBoundsInCoreGraphicsGlobalCoordinates = CGRect(x: 1728, y: -300, width: 1512, height: 982)
+
+    @MainActor @Test func aCoreGraphicsPointRoundTripsThroughTheScreenshotPixel() throws {
+        let capture = retinaCaptureOnASecondDisplay()
+        for screenshotPixel in [CGPoint(x: 0, y: 0), CGPoint(x: 640, y: 415.5), CGPoint(x: 1279, y: 830), CGPoint(x: 37.25, y: 802)] {
+            let coreGraphicsGlobalPoint = capture.coreGraphicsGlobalPoint(
+                fromScreenshotPixel: screenshotPixel,
+                coreGraphicsDisplayBounds: secondDisplayBoundsInCoreGraphicsGlobalCoordinates
+            )
+            let roundTrippedPixel = try #require(capture.screenshotPixel(
+                fromCoreGraphicsGlobalPoint: coreGraphicsGlobalPoint,
+                coreGraphicsDisplayBounds: secondDisplayBoundsInCoreGraphicsGlobalCoordinates
+            ))
+            #expect(abs(roundTrippedPixel.x - screenshotPixel.x) < 0.001)
+            #expect(abs(roundTrippedPixel.y - screenshotPixel.y) < 0.001)
+        }
+    }
+
+    @MainActor @Test func aCoreGraphicsPointIsScaledIntoTheScreenshotFromTheDisplaysOrigin() throws {
+        let capture = retinaCaptureOnASecondDisplay()
+        // The display's centre is the screenshot's centre.
+        let centrePixel = try #require(capture.screenshotPixel(
+            fromCoreGraphicsGlobalPoint: CGPoint(x: 1728 + 756, y: -300 + 491),
+            coreGraphicsDisplayBounds: secondDisplayBoundsInCoreGraphicsGlobalCoordinates
+        ))
+        #expect(abs(centrePixel.x - 640) < 0.001)
+        #expect(abs(centrePixel.y - 415.5) < 0.001)
+    }
+
+    @MainActor @Test func aCoreGraphicsPointOffTheCapturedDisplayHasNoScreenshotPixel() {
+        let capture = retinaCaptureOnASecondDisplay()
+        for offDisplayPoint in [CGPoint(x: 500, y: 100), CGPoint(x: 1728 + 1512 + 5, y: 0), CGPoint(x: 2000, y: -301), CGPoint(x: 2000, y: 700)] {
+            #expect(capture.screenshotPixel(
+                fromCoreGraphicsGlobalPoint: offDisplayPoint,
+                coreGraphicsDisplayBounds: secondDisplayBoundsInCoreGraphicsGlobalCoordinates
+            ) == nil, "point \(offDisplayPoint)")
+        }
     }
 }

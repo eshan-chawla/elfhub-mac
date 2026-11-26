@@ -31,6 +31,9 @@ enum ComputerUseStepCommand: Equatable {
     /// Read the whole page in the browser in front (read_page); it acts on
     /// nothing, so it uses no step and takes no screenshot.
     case readPage
+    /// Click element `number` of the latest read_page list (click_element):
+    /// found again on the page, then an ordinary click.
+    case clickElement(number: Int)
     /// Not carried out; the reason goes back to the model as an error.
     case refuse(reason: String)
 }
@@ -53,6 +56,7 @@ enum ComputerUseToolCallTranslator {
             || toolCall.toolName == GuidanceToolDefinitions.screenActionToolName
             || toolCall.toolName == GuidanceToolDefinitions.openAppOrWebsiteToolName
             || toolCall.toolName == GuidanceToolDefinitions.readPageToolName
+            || toolCall.toolName == GuidanceToolDefinitions.clickElementToolName
     }
 
     static func command(
@@ -70,6 +74,12 @@ enum ComputerUseToolCallTranslator {
         }
         if toolCall.toolName == GuidanceToolDefinitions.readPageToolName {
             return .readPage
+        }
+        if toolCall.toolName == GuidanceToolDefinitions.clickElementToolName {
+            guard let elementNumber = stepReader.wholeNumber(named: "number"), elementNumber >= 1 else {
+                return .refuse(reason: BrowserPageElementClickRules.missingNumberReason)
+            }
+            return .clickElement(number: elementNumber)
         }
         return functionToolCommand(stepReader: stepReader)
     }
@@ -285,6 +295,17 @@ private struct StepArgumentReader {
 
     func integer(named argumentName: String) -> Int? {
         number(named: argumentName).map { Int($0.rounded()) }
+    }
+
+    /// A whole number (3, 3.0 or "3"), or nil — never a rounded 2.5, and
+    /// never true or false (which JSON decoding also gives as a number).
+    func wholeNumber(named argumentName: String) -> Int? {
+        if let numberValue = arguments[argumentName] as? NSNumber, CFGetTypeID(numberValue) == CFBooleanGetTypeID() {
+            return nil
+        }
+        guard let number = number(named: argumentName), number == number.rounded(),
+              abs(number) <= Double(Int32.max) else { return nil }
+        return Int(number)
     }
 
     /// A `[x, y]` argument (Claude's toolset), in screenshot pixels.

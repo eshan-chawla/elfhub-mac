@@ -7,7 +7,8 @@ One entry per test file, with what it covers.
 - `LanguageModelProviderTests`
 - `ProviderConfigurationTests`
 - `ScreenActionParsingTests`
-- `ScreenshotGeometryTests`
+- `ScreenshotGeometryTests` (also a Core Graphics point to a screenshot pixel and back on a Retina display with a non-zero origin, nil
+  off the captured display)
 - `ScreenAnnotationParsingTests`
 - `ConsentPolicyTests`
 - `EscapeStopTests` (when the Esc tap runs)
@@ -53,7 +54,7 @@ One entry per test file, with what it covers.
 - `ComputerUseProviderTests` (the computer toolset only direct and on models that take it, results echo `toolset_name` with the screenshot,
   images after tool messages for other providers, Gemini's function responses before a result's screenshot, no fallback during a run)
 - `ComputerUseToolCallTranslatorTests` (toolset members and perform_screen_action to steps, in each coordinate convention, refusals, zoom
-  size, read_page as its own command)
+  size, read_page as its own command, click_element with its number and refused without a whole number ≥ 1)
 - `ServiceAccountTests` (one key used in several places becomes one account, numbered names for different keys, imports skip what's done and
   don't bring back a removed row, legacy items collected per service and custom host, replacing updates and removing deletes the old copies,
   the same key reused, which account a use picks, a model using its service's key, usages, kinds, what each service powers, fallbacks to
@@ -92,6 +93,9 @@ One entry per test file, with what it covers.
   caps, the text in whole pieces up to 3,000 and a number at the mark still hidden; non-http links dropped; a password field without its
   value or its inner text as a name; element N's node kept; no web area, not a browser,
   private, blocklisted or elfhub in front → the reasons, the private-website check only for a browser)
+- `BrowserPageElementClickTests` (click_element's finding of element N with the page faked: in view → no scroll; out of view → one
+  scroll, a 0.25 s wait, read again; still out of view or of no size → couldn't scroll; unreadable or another page host, before or after
+  scrolling → page changed; the refusal texts; the step's words "click element 12 (link “open”)", cleaned)
 - `BrowserPageFormatterTests` (fenced numbered rows with role, name, state; link addresses without scheme, query or fragment and cut;
   on screen / above / below; disabled; no password value; personal numbers hidden when asked; the page can't close the fence; text cut at
   3,000 and its lines kept; a label and its number in separate texts (MRN, date of birth) hidden; "(… more not listed)"; a page with nothing but its fence)
@@ -118,13 +122,18 @@ One entry per test file, with what it covers.
   a refused call's words cut; only masked frames stored; declined and user's-step steps with their reason; waits,
   refused waits and a sleep mid-wait; the run's words, ending and identity through `runSubtask`; a hand-over setting `hasTrace`; the 1 GB
   cap deleting the oldest; leftover frames removed but not the trace being recorded; delete all; decoding with defaults; the test host's
-  throwaway folder; a read_page step kept as its kind and element count, never the page's text; `TraceRecordingFakeScreen`)
+  throwaway folder; a read_page step kept as its kind and element count, never the page's text; a scrolled click_element kept as a
+  click at its pixel, with the fresh capture as its before and the earlier step's after taken before the scroll;
+  `TraceRecordingFakeScreen`)
 - `ComputerUseRunReplayTests` (playback shows each step's before then after, skipping a missing side, stops on the last frame and starts
   over; stepping pauses and opens a step on its first frame; the marker on the resolved point, placed into a scaled view, a drag's line
   and a scroll's direction, none for steps without a point; "typed N characters"; a lock or sleep shown as the run's end; Replay hidden
   when the trace is gone or `hasTrace` is false; a trace's size)
 - `ComputerUseSessionTests` (wait-only rounds use no steps, read_page answering with the page — no step, screenshot or action — or why
-  not without stopping the round, the latest map kept, refused after the request's 30 read-only rounds, long waits refused with the reason, a run's half hour of waiting, a 50-step
+  not without stopping the round, the latest map kept, refused after the request's 30 read-only rounds; click_element clicking the
+  element's centre pixel through the usual step — on the model's screenshot, or on a fresh capture after scrolling (also the target
+  check's) — and refused with no map, after a failed read, an unknown number, a changed page, one it couldn't scroll to or another display
+  without acting, a locked screen ending the run before anything scrolls; long waits refused with the reason, a run's half hour of waiting, a 50-step
   limit going past 15, the waiting pill, the prompt's step limit and waiting advice, rounds in order with one fresh screenshot, stop at the
   first failure, looking steps, the user stopping ends at once, the guard's summing-up round, in the agent loop, step receipts in the
   results with typed text never in them, titles cleaned, cut and numbers hidden, approval waits reported for every outcome and summed over
@@ -174,7 +183,8 @@ One entry per test file, with what it covers.
   reasons cut and stripped of quote marks, hand-overs left when known, which endings close screen work for the turn; the runner starts a
   fresh conversation without the Elf's name, counts as screen work, reports its steps and steps left, still reports when out of steps,
   reminds a silent model twice, the user stopping or a step that's theirs ends it, a failing model becomes a report, cancelling throws,
-  its safety rule speaking of its sub-task, being told not to wait or screenshot after every step, and to read_page in a browser)
+  its safety rule speaking of its sub-task, being told not to wait or screenshot after every step, to read_page in a browser and then
+  click_element by number, with the tool's description and schema)
 - `ElfScreenHolderTests` (screen follows who answers, guidance tools only for the holder, Esc back to main, pill names the elf)
 - `SideElfTurnTests` (history per speaker, side elf's folder, role and rounds)
 - `ElevenLabsVoiceTests` (the presets file ships and hangs together, retiring voices point to their replacements and keep their names,

@@ -72,6 +72,11 @@ nonisolated enum BrowserPageReading: Equatable, Sendable {
 @MainActor
 protocol BrowserPageSource: AnyObject {
     func readPage() async -> BrowserPageReading
+    /// click_element: element `elementNumber` of `pageMap` as it is now,
+    /// scrolled into the page's visible area first when it's outside it.
+    /// Only frames and the page's host go in or out (no Accessibility
+    /// types), so a source that isn't Accessibility can answer it too.
+    func frameAfterBringingIntoView(elementNumber: Int, in pageMap: BrowserPageMap) async -> BrowserPageElementFrameLookup
 }
 
 enum BrowserPageReadingRules {

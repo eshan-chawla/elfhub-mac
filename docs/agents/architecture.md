@@ -442,6 +442,13 @@
   numbers hidden as in the controls list, never a password field's value nor a private website's, a blocklisted app's or elfhub's
   page (`BrowserPageReader.swift`); it acts on nothing, so it needs no consent, takes no screenshot and a round that only reads the
   page uses no step (30 such rounds a request, counted in `maximumModelRounds`; then read_page is refused); the run keeps the latest `BrowserPageMap` and the source its elements, and the trace keeps only the count;
+  then `click_element(number)` — offered in every round — clicks element N of that latest list: no map → "call read_page first.";
+  the element is found again (`BrowserPageSource.frameAfterBringingIntoView`: the same browser in front, the same page host, the
+  element still in that page, else "the page has changed since read_page; read the page again." — another element is never guessed);
+  outside the page's visible area it is scrolled to with `AXScrollToVisible` (0.25 s to settle, read again, else "couldn't be scrolled
+  into view"); after a scroll a fresh capture is taken and the click is made and its target checked on it; its centre becomes that
+  capture's pixel (another display → refused) and it is then an ordinary click through the same step path (consent, snapping, receipt,
+  the trace's click, one step) (`BrowserPageElementClicking.swift`);
   Claude 5 models on the Claude API use Claude's `computer_toolset_20260801`, others the extended
   `perform_screen_action`; limits from `ComputerUseRunLimits` — Settings › Tools & capabilities "Steps per task"
   (`ComputerUseStepLimitSettingsRow`, 15 by default, or 30 / 50 / 100 / 250), 12 s of active time per step (3 minutes at 15), all pooled per

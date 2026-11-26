@@ -179,7 +179,7 @@ struct ScreenAgentTests {
         })
         #expect(firstRequest.systemPrompt.contains("report_back"))
         #expect(!firstRequest.systemPrompt.contains(Self.elfNameThatMustNotLeak))
-        #expect(firstRequest.tools.map(\.name) == ["perform_screen_action", "open_app_or_website", "read_page", "report_back"])
+        #expect(firstRequest.tools.map(\.name) == ["perform_screen_action", "open_app_or_website", "read_page", "click_element", "report_back"])
         #expect(firstRequest.reasoningEffort == .medium)
     }
 
@@ -405,6 +405,19 @@ struct ScreenAgentTests {
         #expect(systemPrompt.contains("- in a browser, call read_page when a page opens or changes: it gives the whole page at once — text, headings and every link, button and field — so you don't scroll screenshots looking for things. the screenshot still shows what happened after each step."))
         #expect(GuidanceToolDefinitions.readPageToolDefinition.name == "read_page")
         #expect(GuidanceToolDefinitions.readPageToolDefinition.description == "Read the page in the browser in front, all of it at once: its text, headings and every link, button and field, numbered — not only what's on screen. Use it when a page opens instead of scrolling screenshots to look for things.")
+    }
+
+    @Test func theScreenAgentIsToldToClickPageElementsByNumber() {
+        let systemPrompt = ScreenAgentPrompt.systemPrompt(coordinateConvention: .imagePixels)
+        #expect(systemPrompt.contains("- then click with click_element and the element's number — it scrolls to the element if needed and is surer than a point read off the screenshot. after the page changes, read_page again before using numbers."))
+        // Right after the read_page line.
+        #expect(systemPrompt.contains("the screenshot still shows what happened after each step.\n- then click with click_element"))
+        #expect(GuidanceToolDefinitions.clickElementToolDefinition.name == "click_element")
+        #expect(GuidanceToolDefinitions.clickElementToolDefinition.description == "Click an element from the latest read_page list by its number. It scrolls the element into view first if it's off screen. Returns a fresh screenshot.")
+        let inputSchema = GuidanceToolDefinitions.clickElementToolDefinition.inputSchema
+        #expect(inputSchema["required"] as? [String] == ["number"])
+        let numberProperty = (inputSchema["properties"] as? [String: Any])?["number"] as? [String: Any]
+        #expect(numberProperty?["type"] as? String == "integer")
     }
 
     @Test func theScreenAgentsSafetyRuleSpeaksOfItsSubtask() {

@@ -133,6 +133,12 @@ nonisolated struct AccessibilityTreeWalker<Node> {
         return AccessibilityPageWalkResult(entries: pageWalk.entries, wasTruncated: pageWalk.wasTruncated)
     }
 
+    /// click_element: the window's page as it is now, found the same way
+    /// the walks find it, or nil.
+    nonisolated func pageWebArea(in windowNode: Node) -> Node? {
+        largestWebArea(in: windowNode)
+    }
+
     /// Breadth first, so the page near the top is found before deep nodes
     /// are read; the one with the largest on-screen area wins.
     nonisolated private func largestWebArea(in windowNode: Node) -> Node? {
