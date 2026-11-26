@@ -361,7 +361,7 @@ extension GuidanceToolDefinitions {
                 "keys": ["type": "string", "description": "shortcut such as cmd+s, return, tab, esc"],
                 "modifiers": ["type": "string", "description": "click, drag or scroll with keys held, like cmd or shift+cmd"],
                 "repeat": ["type": "integer", "description": "key: how many times (1-20). scroll: how far, in tenths of the screen (5 = half a screen, 10 = a full screen)"],
-                "seconds": ["type": "number", "description": "wait: how many seconds, up to 300. use it while something loads, downloads, installs, builds or writes its answer, instead of checking again and again; it doesn't use up your steps and you get a fresh screenshot after it"],
+                "seconds": ["type": "number", "description": "wait: how many seconds, up to 300. use it only when the screenshot shows something still loading, downloading, installing, building or writing its answer, instead of checking again and again — not after every step, since a fresh screenshot already comes once the screen settles; it doesn't use up your steps and you get a fresh screenshot after it"],
             ],
             "required": ["action"],
         ]

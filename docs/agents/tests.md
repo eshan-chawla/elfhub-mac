@@ -14,6 +14,8 @@ One entry per test file, with what it covers.
 - `AppUpdateTests` (which builds update, feed override, shipped Sparkle settings)
 - `AppBrandingTests` (igloo menu bar template icon)
 - `OnboardingV2Tests` (suggested names pass the rules and route without a pause, Suggest another, the natural voice offer and switch rules)
+- `UserInterruptionMonitorTapDrainTests` (a stopped acting tap stays until events stop passing through, the next step reuses it, a
+  draining tap passes everything and reports nothing, switching modes replaces the tap)
 - `VisualSnapshotTests` (renders screens offscreen to PNGs — the Elf's pen on white, dark and orange backgrounds, every onboarding step, the
   main Elf's page, a side Elf's Work view, the Elf settings sheet, the main window's pages (`MainAppView(…,
   showsPagesBeforeSetupForSnapshots:)`), the menu bar panel, the notepad and the status pill, the "Screen agent" card folded and open
@@ -74,7 +76,7 @@ One entry per test file, with what it covers.
   it refused, budgets, failures, the same action repeated never nudged or stopped, a looking step, fingerprint)
 - `ScreenPrivacyReviewTests` (numbers hidden in the controls list, titles inside the fence, invisible characters removed, rows outside the
   window left out, screen grants only from the user's words and running out, unnamed websites ask)
-- `OpenAppOrWebsiteTests` (open steps from the tool, http(s) only, one at a time, apps found by name, plain descriptions)
+- `OpenAppOrWebsiteTests` (open steps from the tool, http(s) only, one at a time, apps found by name, a website opens in the browser in front, plain descriptions)
 - `ScreenRecipeTests` (only runs that worked, one note per app, newest first without repeats, eight at most)
 - `SpokenStopCommandTests` (stop words heard, negations and nouns not, only the newest words)
 - `SensitiveIdentifierTests` (cards with checksum, SSN/SIN/health card, labelled values, everyday numbers left alone, box conversion, a card
@@ -160,7 +162,7 @@ One entry per test file, with what it covers.
   reasons cut and stripped of quote marks, hand-overs left when known, which endings close screen work for the turn; the runner starts a
   fresh conversation without the Elf's name, counts as screen work, reports its steps and steps left, still reports when out of steps,
   reminds a silent model twice, the user stopping or a step that's theirs ends it, a failing model becomes a report, cancelling throws,
-  its safety rule speaking of its sub-task)
+  its safety rule speaking of its sub-task, and being told not to wait or screenshot after every step)
 - `ElfScreenHolderTests` (screen follows who answers, guidance tools only for the holder, Esc back to main, pill names the elf)
 - `SideElfTurnTests` (history per speaker, side elf's folder, role and rounds)
 - `ElevenLabsVoiceTests` (the presets file ships and hangs together, retiring voices point to their replacements and keep their names,

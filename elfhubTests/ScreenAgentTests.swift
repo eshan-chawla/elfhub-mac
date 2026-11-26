@@ -369,6 +369,13 @@ struct ScreenAgentTests {
         #expect(systemPrompt.contains(ScreenAgentPrompt.reportBackAloneRule))
     }
 
+    @Test func theScreenAgentIsToldNotToWaitAfterEveryStep() {
+        let systemPrompt = ScreenAgentPrompt.systemPrompt(coordinateConvention: .imagePixels)
+        #expect(systemPrompt.contains("don't add wait or screenshot after a click, a key, typing or a scroll"))
+        #expect(systemPrompt.contains("waiting: only when the screenshot you got shows something still in progress"))
+        #expect(systemPrompt.contains("when a click changed nothing, waiting won't help"))
+    }
+
     @Test func theScreenAgentsSafetyRuleSpeaksOfItsSubtask() {
         let systemPrompt = ScreenAgentPrompt.systemPrompt(coordinateConvention: .imagePixels)
         #expect(systemPrompt.contains(ScreenAgentPrompt.screenContentSafetyRule))

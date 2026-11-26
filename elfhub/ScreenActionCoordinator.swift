@@ -961,7 +961,7 @@ final class ScreenActionCoordinator: ObservableObject {
         case let .openApplication(name):
             return await ApplicationLocator.openApplication(named: name)
         case let .openWebsite(url):
-            return await ApplicationLocator.openWebsite(url)
+            return await ApplicationLocator.openWebsite(url, inBrowserWithBundleIdentifier: resolvedAction.openedApplicationBundleIdentifier)
         }
         return true
     }
@@ -1504,7 +1504,10 @@ final class ScreenActionCoordinator: ObservableObject {
         case let .openApplication(name):
             openedApplicationBundleIdentifier = ApplicationLocator.bundleIdentifier(ofApplicationNamed: name)
         case let .openWebsite(url):
-            openedApplicationBundleIdentifier = ApplicationLocator.defaultBrowserBundleIdentifier(for: url)
+            openedApplicationBundleIdentifier = ApplicationLocator.browserBundleIdentifier(
+                for: url,
+                frontmostApplicationBundleIdentifier: frontmostApplicationBundleIdentifier
+            )
             openedWebsiteHost = url.host
         default:
             break
