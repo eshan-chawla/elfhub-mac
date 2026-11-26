@@ -18,9 +18,10 @@
 //  (AXManualAccessibility), which is done once per app.
 //
 //  AccessibilitySnapshotFormatter (pure, unit-tested) turns it into text:
-//  only controls on the captured screen, password fields never with a
-//  value, screen text cut short and fenced with a random marker so it can't
-//  pose as instructions, at most `maximumRows` rows.
+//  only controls on the captured screen (a browser page's only inside the
+//  page's area), password fields never with a value, screen text cut short
+//  (and bounded before it is cleaned) and fenced with a random marker so it
+//  can't pose as instructions, at most `maximumRows` rows.
 //
 
 import AppKit
@@ -49,6 +50,28 @@ struct AccessibilitySnapshot: Equatable, Sendable {
     /// The window's frame (Core Graphics global): controls scrolled outside
     /// it aren't listed.
     var windowFrame: CGRect? = nil
+    /// How many of `elements`, from the start, are the browser page's.
+    var pageElementCount: Int = 0
+    /// The page's web area on screen (Core Graphics global). A page control
+    /// centred outside it (scrolled under the toolbar, or behind a side
+    /// panel or the downloads bar) isn't listed: its point would land on
+    /// the browser's own controls.
+    var pageFrame: CGRect? = nil
+}
+
+extension AccessibilitySnapshot {
+    /// A snapshot from the walker's result, keeping which controls are the page's.
+    nonisolated init(applicationName: String?, windowTitle: String?, walkResult: AccessibilityTreeWalkResult, windowFrame: CGRect?) {
+        self.init(
+            applicationName: applicationName,
+            windowTitle: windowTitle,
+            elements: walkResult.elements,
+            wasTruncated: walkResult.wasTruncated,
+            windowFrame: windowFrame,
+            pageElementCount: walkResult.pageElementCount,
+            pageFrame: walkResult.pageFrameInCoreGraphicsGlobalCoordinates
+        )
+    }
 }
 
 enum AccessibilitySnapshotter {
@@ -93,14 +116,11 @@ enum AccessibilitySnapshotter {
             windowNode: windowElement,
             isBrowser: AccessibilityElementLocator.isBrowser(bundleIdentifier: bundleIdentifier)
         )
-        let collectedElements = walkResult.elements
-        let wasTruncated = walkResult.wasTruncated
 
         return AccessibilitySnapshot(
             applicationName: applicationName,
             windowTitle: windowTitle,
-            elements: collectedElements,
-            wasTruncated: wasTruncated,
+            walkResult: walkResult,
             windowFrame: windowFrame
         )
     }
@@ -270,13 +290,23 @@ enum AccessibilitySnapshotFormatter {
         var listedRowKeys: Set<String> = []
         var hasMoreThanListed = snapshot.wasTruncated
 
-        for element in snapshot.elements {
+        for (elementIndex, element) in snapshot.elements.enumerated() {
             guard let roleName = readableRoleName(for: element) else { continue }
             let label = element.title ?? (element.role == "AXStaticText" || element.role == "AXHeading" ? element.value : nil)
             guard let label = label.map(cleanedScreenText), !label.isEmpty else { continue }
+            let elementCentreInGlobalCoordinates = CGPoint(
+                x: element.frameInCoreGraphicsGlobalCoordinates.midX,
+                y: element.frameInCoreGraphicsGlobalCoordinates.midY
+            )
             // Rows scrolled outside a smaller window can't be clicked.
-            if let windowFrame = snapshot.windowFrame,
-               !windowFrame.contains(CGPoint(x: element.frameInCoreGraphicsGlobalCoordinates.midX, y: element.frameInCoreGraphicsGlobalCoordinates.midY)) {
+            if let windowFrame = snapshot.windowFrame, !windowFrame.contains(elementCentreInGlobalCoordinates) {
+                continue
+            }
+            // A page control centred outside the page (scrolled under the
+            // tab strip, toolbar or bookmarks bar, or behind a side panel)
+            // would be clicked on the browser's own controls there.
+            let isPageElement = elementIndex < snapshot.pageElementCount
+            if isPageElement, let pageFrame = snapshot.pageFrame, !pageFrame.contains(elementCentreInGlobalCoordinates) {
                 continue
             }
 
@@ -373,6 +403,10 @@ enum AccessibilitySnapshotFormatter {
     /// Whether a field's value is a personal number, judged with the
     /// field's name ("MRN" with "00482913" counts).
     static func isPersonalNumber(value: String, labelledAs label: String) -> Bool {
+        // A field's text can be megabytes; only the label's end and the
+        // value's start sit next to each other, and the model sees far less.
+        let value = String(value.prefix(maximumCleanedScreenTextLength))
+        let label = String(label.suffix(maximumCleanedScreenTextLength))
         let labelledValue = label + ": " + value
         let valueStart = labelledValue.index(labelledValue.endIndex, offsetBy: -value.count)
         return SensitiveIdentifierDetector.sensitiveRanges(in: labelledValue).contains { $0.upperBound > valueStart }
@@ -380,11 +414,18 @@ enum AccessibilitySnapshotFormatter {
 
     static let hiddenText = "[hidden]"
 
+    /// How much of one screen text is cleaned at most. A label or value can
+    /// be megabytes (a raw JSON view is one static text), and masking runs
+    /// on the main thread; the model is shown at most 80 characters of its
+    /// first line, so cutting this far out keeps masking before any cut it sees.
+    static let maximumCleanedScreenTextLength = 4_000
+
     /// One line, cut short, with no angle brackets (so it can't close the
     /// fence), no invisible formatting characters (direction overrides,
     /// zero-width spaces), and — when asked — personal numbers hidden.
     static func cleanedScreenText(_ screenText: String, hidesPersonalNumbers: Bool) -> String {
-        let visibleText = visibleScreenText(screenText, hidesPersonalNumbers: hidesPersonalNumbers)
+        let boundedScreenText = String(screenText.prefix(maximumCleanedScreenTextLength))
+        let visibleText = visibleScreenText(boundedScreenText, hidesPersonalNumbers: hidesPersonalNumbers)
         let firstLine = visibleText
             .components(separatedBy: .newlines)
             .first { !$0.trimmingCharacters(in: .whitespaces).isEmpty } ?? ""

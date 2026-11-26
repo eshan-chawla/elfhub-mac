@@ -507,21 +507,23 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `ComputerUseWakeGuarding` from begin to finish; `screenBecameUnavailable(reason:)` / `screenUnavailability` refuse every later step as
   the user's step (checked with the session state before each step and before firing), drop a waiting card and end
   `waitInComputerUseRun`.
-- **`AccessibilitySnapshot.swift`** (~430 lines) — During a run, the window in front read through Accessibility (`AccessibilitySnapshotter`:
-  focused window, one batched call per element, 50 ms each, depth 12, 0.3 s in all (browsers: page first, see
+- **`AccessibilitySnapshot.swift`** (~470 lines) — During a run, the window in front read through Accessibility
+  (`AccessibilitySnapshotter`: focused window, one batched call per element, 50 ms each, depth 12, 0.3 s in all (browsers: page first, see
   `AccessibilityTreeWalker.swift`), links' http(s) addresses kept as `linkAddress`, `AXManualAccessibility` asked once per app so
   Chromium/Electron expose their content) and listed beside each screenshot (`AccessibilitySnapshotFormatter`: role, name, value, the point
-  to click in the model's coordinates; only controls on the captured screen and inside the window, never a password field's value or a
-  personal number, screen text — window title included — cut short, stripped of invisible formatting characters and fenced with a random
-  marker as content, ≤100 rows). A listed point is clicked like any other — same consent, snapping and AXPress. Also lends read_page
-  its walker with the real adapter (`accessibilityTreeWalker()`), the focused window and its title, and the text cleaning
-  (`cleanedLongScreenText` for a page's text, `isPersonalNumber(value:labelledAs:)`).
-- **`AccessibilityTreeWalker.swift`** (~220 lines) — The order and limits of the controls walk, generic over the node type with the
+  to click in the model's coordinates; only controls on the captured screen and inside the window — a browser page's only inside the
+  page's web area (`pageElementCount`, `pageFrame`, from the walk) —, never a password field's value or a personal number, screen text
+  — window title included — cut to 4,000 characters before cleaning (`maximumCleanedScreenTextLength`), then cut short, stripped of
+  invisible formatting characters and fenced with a random marker as content, ≤100 rows). A listed point is clicked like any other —
+  same consent, snapping and AXPress. Also lends read_page its walker with the real adapter (`accessibilityTreeWalker()`), the
+  focused window and its title, and the text cleaning (`cleanedLongScreenText` for a page's text, `isPersonalNumber(value:labelledAs:)`).
+- **`AccessibilityTreeWalker.swift`** (~240 lines) — The order and limits of the controls walk, generic over the node type with the
   node reader and clock injected (fake tree in tests). Browser: finds the page's web area (largest, breadth first, depth ≤10, ≤300
   nodes, 0.1 s cap; none in time → the plain walk with a fresh deadline), then the page first (depth 30 from the web area, 0.3 s,
-  1,200 elements), then the rest of the window (depth 12) skipping the page, 0.4 s and 1,500 elements in all. Other apps: the plain
-  window walk (depth 12, 0.3 s, 1,500). `walkWholePage` (read_page): only the page's web area, depth 40, 4,000 nodes, 1.5 s with the
-  search, every node as an `AccessibilityWalkEntry` with its parent's entry (`AccessibilityPageWalkResult`); `pageWebArea(in:)`
+  1,200 elements), then the rest of the window (depth 12) skipping the page, 0.4 s and 1,500 elements in all; the result says how many
+  controls came from the page and the web area's frame. Other apps: the plain window walk (depth 12, 0.3 s, 1,500). `walkWholePage`
+  (read_page): only the page's web area, depth 40, 4,000 nodes, 1.5 s with the search, every node as an `AccessibilityWalkEntry`
+  with its parent's entry (`AccessibilityPageWalkResult`); `pageWebArea(in:)`
   (click_element: the window's page now, found the same way).
 - **`BrowserPageTools.swift`** (~45 lines) — `read_page`'s tool definition (`readPageToolName`, `readPageToolDefinition`, no arguments)
   and `click_element`'s (`clickElementToolName`, `clickElementToolDefinition`, `{"number": integer}` required), both offered beside the
@@ -540,7 +542,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   click_element with no Accessibility types in it; Stage 2 may add an extension-backed one); the builder's `pageHost(fromWebAreaAddress:)`,
   `elementName`, `firstStaticTextBelow` and `interactiveRoleName(of:)` are shared with click_element so both recognise a page and a
   control the same way,
-  `BrowserPageReadingRules` (the three refusal reasons, limits: 400 controls, 40 headings, 3,000 characters of text; `refusalReason`:
+  `BrowserPageReadingRules` (the three refusal reasons, limits: 400 controls, 40 headings, 3,000 characters of text, each text piece
+  cut to 20,000 and each heading, name and value to 2,000 so a megabyte-long text can't stall the formatter; `refusalReason`:
   elfhub or a blocklisted app in front or a private website → kept private, not a browser → use the screenshot),
   `BrowserPageMapBuilder` (pure, generic over the node: links, buttons, fields numbered in reading order with name from title →
   description → static text ≤3 levels down, http(s) link addresses, state words with the raw value, never a password field's;
@@ -577,8 +580,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   step; asleep or locked → the user's step, nothing scrolled; otherwise the screen finds it again
   (`browserPageElementFrameAfterBringingIntoView`), a fresh capture when it scrolled (the trace's before for the click, `latestCapture`
   unchanged; the element read again after it, moved > 2 points → captured once more, still moving → refused; a failed capture is a
-  refused step in the trace too), its centre → that capture's pixel (`coreGraphicsDisplayBounds(of:)`; off that display → refused), then the same
-  `performScreenAction` as a model's click (target check against that capture, consent, receipt, one step).
+  refused step in the trace too), its centre → that capture's pixel (`coreGraphicsDisplayBounds(of:)`; off that display → refused),
+  then the same `performScreenAction` as a model's click (target check against that capture, consent, receipt, one step).
 - **`ComputerUseWakeGuard.swift`** (~175 lines) — Keeps the Mac awake during a run and reports sleep, lock and user switching:
   `ComputerUseScreenUnavailability` (went to sleep / only the display slept / screen locked / switched to another user, with the
   reason told to the Elf;

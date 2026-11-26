@@ -85,12 +85,14 @@ One entry per test file, with what it covers.
   number blacked out through real text recognition)
 - `PrivateWebsiteTests` (sites and subdomains, look-alikes, patient portals by name, acting there is the user's step)
 - `AccessibilitySnapshotTests` (rows in the model's coordinates, fenced screen text, no password values, only this screen and useful roles,
-  row cap)
+  row cap, a megabyte-long label or value cut before it's cleaned and formatted in well under a second)
 - `AccessibilitySnapshotWalkTests` (browser page walked first and deeper, once, largest web area is the page, non-browsers keep the window
-  walk, link addresses http(s) only, element and time limits, on a fake tree)
+  walk, link addresses http(s) only, element and time limits, the page's frame returned and a page control centred under the toolbar
+  not listed while the toolbar's own button is, on a fake tree)
 - `BrowserPageReaderTests` (read_page on a fake tree through the walker: only the page's controls numbered, in reading order, off screen and
   deep ones too; a nameless control named by the text ≤3 levels inside it; headings and the page's own text; 400-control and 40-heading
-  caps, the text in whole pieces up to 3,000 and a number at the mark still hidden; non-http links dropped; a password field without its
+  caps, the text in whole pieces up to 3,000 and a number at the mark still hidden; a megabyte-long text, heading, name and value cut
+  (20,000 / 2,000) and read and formatted in well under a second; non-http links dropped; a password field without its
   value or its inner text as a name; element N's node kept; no web area, not a browser,
   private, blocklisted or elfhub in front → the reasons, the private-website check only for a browser)
 - `BrowserPageElementClickTests` (click_element's finding of element N with the page faked: in view → no scroll; out of view → one
@@ -99,7 +101,8 @@ One entry per test file, with what it covers.
   control name rules; the refusal texts; the step's words "click element 12 (link “open”)", cleaned)
 - `BrowserPageFormatterTests` (fenced numbered rows with role, name, state; link addresses without scheme, query or fragment and cut;
   on screen / above / below; disabled; no password value; personal numbers hidden when asked; the page can't close the fence; text cut at
-  3,000 and its lines kept; a label and its number in separate texts (MRN, date of birth) hidden; "(… more not listed)"; a page with nothing but its fence)
+  3,000 and its lines kept; a label and its number in separate texts (MRN, date of birth) hidden; "(… more not listed)"; a page with
+  nothing but its fence)
 - `ComputerUseRunSafetyTests` (Esc for the whole run, takeover between steps, run ids, no fallback replay, drag judged where it drops,
   default button double-click)
 - `ComputerUseWakeGuardTests` (the keep-awake assertion held for the whole run and released, a second begin releasing the first, none in
@@ -136,7 +139,8 @@ One entry per test file, with what it covers.
   element's centre pixel through the usual step — on the model's screenshot, or on a fresh capture after scrolling (also the target
   check's), read again after that capture (moved → captured once more and clicked where it settled; still moving or changed → refused)
   — and refused with no map, after a failed read, an unknown number, a changed page, one it couldn't scroll to or another display
-  without acting, a locked screen ending the run before anything scrolls; long waits refused with the reason, a run's half hour of waiting, a 50-step
+  without acting, a locked screen ending the run before anything scrolls; long waits refused with the reason, a run's half hour of
+  waiting, a 50-step
   limit going past 15, the waiting pill, the prompt's step limit and waiting advice, rounds in order with one fresh screenshot, stop at the
   first failure, looking steps, the user stopping ends at once, the guard's summing-up round, in the agent loop, step receipts in the
   results with typed text never in them, titles cleaned, cut and numbers hidden, approval waits reported for every outcome and summed over

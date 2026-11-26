@@ -6,7 +6,9 @@
 //  tested on a fake tree (never a real app): in a browser the page is
 //  walked first and deeper than the window, once, and the browser's own
 //  controls after it; other apps keep the plain window walk; links keep
-//  only web addresses; the element and time limits stop the walk.
+//  only web addresses; the element and time limits stop the walk; a page
+//  control outside the page's area on screen (under the toolbar) isn't
+//  listed.
 //
 
 import CoreGraphics
@@ -158,6 +160,50 @@ struct AccessibilitySnapshotWalkTests {
         let result = makeWalker(fakeClock: FakeClock(secondsPerRead: 0.0625)).walk(windowNode: window, isBrowser: true)
         #expect(titles(result) == ["Button 0", "Button 1", "Button 2", "Button 3"])
         #expect(result.wasTruncated)
+    }
+
+    // MARK: - Page controls outside the page's area on screen
+
+    private let capture = CompanionScreenCapture(
+        imageData: Data(),
+        label: "user's screen",
+        isCursorScreen: true,
+        displayWidthInPoints: 1440,
+        displayHeightInPoints: 900,
+        displayFrame: CGRect(x: 0, y: 0, width: 1440, height: 900),
+        screenshotWidthInPixels: 1440,
+        screenshotHeightInPixels: 900,
+        displayID: CGMainDisplayID()
+    )
+
+    @Test func theWalkGivesThePagesFrame() {
+        let (window, webArea) = makeBrowserWindow(pageControls: [button("Buy now")])
+        #expect(makeWalker().walk(windowNode: window, isBrowser: true).pageFrameInCoreGraphicsGlobalCoordinates == webArea.frame)
+        #expect(makeWalker().walk(windowNode: window, isBrowser: false).pageFrameInCoreGraphicsGlobalCoordinates == nil)
+    }
+
+    @Test func aPageControlScrolledUnderTheBrowsersToolbarIsNotListed() {
+        // The page starts at y 100; the band above it (inside the window) is the tab strip and toolbar,
+        // so a click on a page control centred there would land on the browser's own controls.
+        let underTheToolbar = FakeNode(role: "AXButton", title: "Under the toolbar", frame: CGRect(x: 300, y: 60, width: 80, height: 20))
+        let onThePage = FakeNode(role: "AXButton", title: "On the page", frame: CGRect(x: 300, y: 300, width: 80, height: 20))
+        let webArea = FakeNode(role: "AXWebArea", frame: CGRect(x: 0, y: 100, width: 1000, height: 700), children: [underTheToolbar, onThePage])
+        let toolbar = FakeNode(role: "AXToolbar", children: [
+            FakeNode(role: "AXButton", title: "Back", frame: CGRect(x: 10, y: 60, width: 30, height: 20)),
+        ])
+        let window = FakeNode(role: "AXWindow", children: [toolbar, FakeNode(role: "AXGroup", children: [webArea])])
+        let walkResult = makeWalker().walk(windowNode: window, isBrowser: true)
+        let snapshot = AccessibilitySnapshot(
+            applicationName: "Chrome",
+            windowTitle: "Shop",
+            walkResult: walkResult,
+            windowFrame: CGRect(x: 0, y: 0, width: 1000, height: 800)
+        )
+        let text = AccessibilitySnapshotFormatter.promptText(for: snapshot, screenCapture: capture, convention: .imagePixels, fenceMarker: "f00d")
+        #expect(text.contains("“On the page”"))
+        #expect(!text.contains("Under the toolbar"))
+        // The browser's own controls there keep the window's rule.
+        #expect(text.contains("“Back”"))
     }
 
     @Test func theWindowPartIsCutAtTheRemainingElementBudget() {

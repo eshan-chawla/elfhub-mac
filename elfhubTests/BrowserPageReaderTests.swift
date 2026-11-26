@@ -187,6 +187,30 @@ struct BrowserPageReaderTests {
         #expect(!promptText.contains("1111"))
     }
 
+    @Test func aHugeTextIsCappedAndReadQuickly() throws {
+        // A raw JSON view or a <pre> log is one multi-megabyte static text.
+        let oneMegabyteOfText = String(repeating: "log line 12345 ", count: 70_000)
+        let window = browserWindow(pageNodes: [
+            FakeNode(role: "AXHeading", title: oneMegabyteOfText),
+            staticText(oneMegabyteOfText),
+            FakeNode(role: "AXButton", title: oneMegabyteOfText),
+            FakeNode(role: "AXTextArea", title: "Log", value: oneMegabyteOfText),
+        ])
+        let startTime = Date()
+        let pageMap = try pageMap(window)
+        let promptText = BrowserPageFormatter.promptText(for: pageMap, visibleFrame: nil, fenceMarker: "f00d", hidesPersonalNumbers: true)
+        let elapsedSeconds = Date().timeIntervalSince(startTime)
+
+        #expect(pageMap.mainText.count <= BrowserPageReadingRules.maximumMainTextPieceCharacters)
+        #expect(pageMap.headings.allSatisfy { $0.count <= BrowserPageReadingRules.maximumShortTextCharacters })
+        #expect(pageMap.elements.allSatisfy { ($0.name?.count ?? 0) <= BrowserPageReadingRules.maximumShortTextCharacters })
+        // The value plus its "= “" and "”".
+        #expect(pageMap.elements.allSatisfy { ($0.stateText?.count ?? 0) <= BrowserPageReadingRules.maximumShortTextCharacters + 4 })
+        #expect(promptText.count < 10_000)
+        // A generous bound: the uncapped text took seconds on the main thread.
+        #expect(elapsedSeconds < 1)
+    }
+
     @Test func aNamelessPasswordFieldNeverTakesTheTextInsideIt() throws {
         let window = browserWindow(pageNodes: [
             FakeNode(role: "AXTextField", subrole: "AXSecureTextField", children: [staticText("hunter2")]),

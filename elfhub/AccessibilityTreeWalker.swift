@@ -14,7 +14,9 @@
 //  found first (the largest web area: Chrome's side panels are web areas
 //  too) and walked first and deeply, then the rest of the window, skipping
 //  the page. Other apps, and browsers with no web area found, keep the
-//  plain window walk.
+//  plain window walk. The page's frame and how many controls came from it
+//  are returned too, so the controls list can leave out page controls
+//  centred outside the page (under the toolbar, behind a side panel).
 //
 //  read_page walks the same way, but only the page, much deeper and for
 //  longer (walkWholePage), and keeps where each node sits in the tree so
@@ -36,6 +38,11 @@ nonisolated struct AccessibilityTreeWalkResult {
     /// Page controls first (in a browser), then the rest of the window.
     let elements: [AccessibilitySnapshotElement]
     let wasTruncated: Bool
+    /// How many of `elements`, from the start, were read from the page.
+    var pageElementCount: Int = 0
+    /// The page's web area on screen (Core Graphics global), or nil outside
+    /// a browser or when its frame couldn't be read.
+    var pageFrameInCoreGraphicsGlobalCoordinates: CGRect? = nil
 }
 
 /// One node a walk read, with the entry of its parent (nil for where the
@@ -50,7 +57,8 @@ nonisolated struct AccessibilityWalkEntry<Node> {
 /// read_page's walk of one page: its web area first, then everything under it.
 nonisolated struct AccessibilityPageWalkResult<Node> {
     let entries: [AccessibilityWalkEntry<Node>]
-    /// The walk stopped early (depth, time or size limit): there's more than read.
+    /// The walk stopped early at its time or size limit: there's more than
+    /// read. (Children past the depth limit are left out without setting it.)
     let wasTruncated: Bool
 }
 
@@ -84,7 +92,7 @@ nonisolated struct AccessibilityTreeWalker<Node> {
 
     nonisolated func walk(windowNode: Node, isBrowser: Bool) -> AccessibilityTreeWalkResult {
         let walkStartTime = currentTime()
-        guard isBrowser, let pageWebAreaNode = largestWebArea(in: windowNode) else {
+        guard isBrowser, let pageWebArea = largestWebAreaWithFrame(in: windowNode) else {
             // No web area found (or the search ran out of time): the plain walk, with a fresh
             // deadline that starts now, after any search, so a slow search costs it nothing.
             let plainWalk = collectElements(
@@ -98,7 +106,7 @@ nonisolated struct AccessibilityTreeWalker<Node> {
         }
 
         let pageWalk = collectElements(
-            startingAt: pageWebAreaNode,
+            startingAt: pageWebArea.node,
             depthLimit: Self.pageDepthLimit,
             elementLimit: Self.pageElementLimit,
             deadline: walkStartTime + Self.pageTimeLimitInSeconds,
@@ -110,11 +118,14 @@ nonisolated struct AccessibilityTreeWalker<Node> {
             depthLimit: Self.plainWalkDepthLimit,
             elementLimit: Self.browserTotalElementLimit - pageWalk.visitedElementCount,
             deadline: walkStartTime + Self.browserTotalTimeLimitInSeconds,
-            skippedNode: pageWebAreaNode
+            skippedNode: pageWebArea.node
         )
         return AccessibilityTreeWalkResult(
             elements: pageWalk.elements + windowWalk.elements,
-            wasTruncated: pageWalk.wasTruncated || windowWalk.wasTruncated
+            wasTruncated: pageWalk.wasTruncated || windowWalk.wasTruncated,
+            pageElementCount: pageWalk.elements.count,
+            // A page whose frame wasn't read keeps only the window's rule.
+            pageFrameInCoreGraphicsGlobalCoordinates: pageWebArea.frame.isEmpty ? nil : pageWebArea.frame
         )
     }
 
@@ -139,12 +150,17 @@ nonisolated struct AccessibilityTreeWalker<Node> {
         largestWebArea(in: windowNode)
     }
 
-    /// Breadth first, so the page near the top is found before deep nodes
-    /// are read; the one with the largest on-screen area wins.
     nonisolated private func largestWebArea(in windowNode: Node) -> Node? {
+        largestWebAreaWithFrame(in: windowNode)?.node
+    }
+
+    /// Breadth first, so the page near the top is found before deep nodes
+    /// are read; the one with the largest on-screen area wins. Its frame is
+    /// .zero when it wasn't read.
+    nonisolated private func largestWebAreaWithFrame(in windowNode: Node) -> (node: Node, frame: CGRect)? {
         var nodesToVisit: [(node: Node, depth: Int)] = [(windowNode, 0)]
         var nextIndexToVisit = 0
-        var largestWebAreaNode: Node?
+        var largestWebArea: (node: Node, frame: CGRect)?
         var largestWebAreaSize: CGFloat = -1
         let searchDeadline = currentTime() + Self.webAreaSearchTimeLimitInSeconds
         while nextIndexToVisit < nodesToVisit.count, nextIndexToVisit < Self.webAreaSearchElementLimit,
@@ -157,7 +173,7 @@ nonisolated struct AccessibilityTreeWalker<Node> {
                 let webAreaSize = frame.width * frame.height
                 if webAreaSize > largestWebAreaSize {
                     largestWebAreaSize = webAreaSize
-                    largestWebAreaNode = node
+                    largestWebArea = (node, frame)
                 }
                 // A page's own frames are inside it; its depth isn't searched.
                 continue
@@ -165,7 +181,7 @@ nonisolated struct AccessibilityTreeWalker<Node> {
             guard depth < Self.webAreaSearchDepthLimit else { continue }
             nodesToVisit += walkedNode.children.map { ($0, depth + 1) }
         }
-        return largestWebAreaNode
+        return largestWebArea
     }
 
     nonisolated private func collectElements(

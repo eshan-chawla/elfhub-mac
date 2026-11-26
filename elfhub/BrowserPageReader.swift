@@ -50,13 +50,15 @@ nonisolated struct BrowserPageMap: Equatable, Sendable {
     let pageHost: String?
     let pageTitle: String?
     let headings: [String]
-    /// The page's own text (not its controls'), whole pieces joined with
-    /// " · ", gathered until 3,000 characters are reached and never cut
-    /// here: BrowserPageFormatter hides personal numbers first, then cuts,
-    /// so no number is cut into a part that no longer looks like one.
+    /// The page's own text (not its controls'), pieces joined with " · ",
+    /// gathered until 3,000 characters are reached and not cut to 3,000
+    /// here (only each piece to 20,000): BrowserPageFormatter hides personal
+    /// numbers first, then cuts, so no number is cut into a part that no
+    /// longer looks like one.
     let mainText: String
     let elements: [BrowserPageElement]
-    /// More controls than listed, or a walk that stopped at a limit.
+    /// More controls than listed, or a walk that stopped at its time or
+    /// size limit (children past the depth limit don't set it).
     let hasMoreThanListed: Bool
     /// The page's area on screen when read (what "on screen" is judged against).
     let pageFrameInCoreGraphicsGlobalCoordinates: CGRect?
@@ -88,6 +90,13 @@ enum BrowserPageReadingRules {
     static let maximumListedElements = 400
     static let maximumHeadings = 40
     static let maximumMainTextCharacters = 3_000
+    /// One page text can be megabytes (a raw JSON view, a <pre> log), and
+    /// the formatter masks and cleans on the main thread, so each piece is
+    /// cut here first — far past what the model is shown (3,000 in all; 80
+    /// for a heading, name or value), so masking still runs before any cut
+    /// the model sees.
+    nonisolated static let maximumMainTextPieceCharacters = 20_000
+    nonisolated static let maximumShortTextCharacters = 2_000
     /// How far down a nameless control's text is looked for.
     nonisolated static let maximumNameSearchDepth = 3
 
@@ -186,10 +195,11 @@ enum BrowserPageMapBuilder {
                       let headingText = nonEmptyText(element.title)
                         ?? nonEmptyText(element.value)
                         ?? firstStaticTextBelowEntry(entryIndex, levelsLeft: BrowserPageReadingRules.maximumNameSearchDepth) else { continue }
-                headings.append(headingText)
+                headings.append(String(headingText.prefix(BrowserPageReadingRules.maximumShortTextCharacters)))
             } else if entry.role == "AXStaticText", !isInsideInteractiveElement[entryIndex],
                       mainTextLength < BrowserPageReadingRules.maximumMainTextCharacters,
-                      let pieceOfText = staticTextContent(of: element) {
+                      let wholePieceOfText = staticTextContent(of: element) {
+                let pieceOfText = String(wholePieceOfText.prefix(BrowserPageReadingRules.maximumMainTextPieceCharacters))
                 mainTextPieces.append(pieceOfText)
                 mainTextLength += pieceOfText.count + mainTextSeparator.count
             }
@@ -222,10 +232,11 @@ enum BrowserPageMapBuilder {
     /// it could be what was typed, so it is never named by it. read_page
     /// and click_element both use it, so a control is named the same way.
     nonisolated static func elementName(of element: AccessibilitySnapshotElement, firstStaticTextBelow: () -> String?) -> String? {
-        if element.isSecureTextField {
-            return nonEmptyText(element.title)
-        }
-        return nonEmptyText(element.title) ?? firstStaticTextBelow()
+        let wholeName = element.isSecureTextField
+            ? nonEmptyText(element.title)
+            : nonEmptyText(element.title) ?? firstStaticTextBelow()
+        // Cut here, where read_page and click_element both get it, so a long name still matches.
+        return wholeName.map { String($0.prefix(BrowserPageReadingRules.maximumShortTextCharacters)) }
     }
 
     /// The first static text under `node`, at most `levelsLeft` levels
@@ -287,14 +298,16 @@ enum BrowserPageMapBuilder {
     }
 
     /// The controls list's words for a control's state, with the value as
-    /// read (BrowserPageFormatter cleans it); never a password field's.
+    /// read (BrowserPageFormatter cleans it, so it is only cut short here);
+    /// never a password field's.
     private static func stateText(for element: AccessibilitySnapshotElement) -> String? {
         guard !element.isSecureTextField, let value = element.value else { return nil }
         switch element.role {
         case "AXCheckBox", "AXRadioButton":
             return value == "1" ? "(checked)" : "(not checked)"
         case "AXTextField", "AXTextArea", "AXComboBox", "AXPopUpButton", "AXSlider":
-            return nonEmptyText(value) == nil ? "(empty)" : "= “\(value)”"
+            let shortenedValue = String(value.prefix(BrowserPageReadingRules.maximumShortTextCharacters))
+            return nonEmptyText(value) == nil ? "(empty)" : "= “\(shortenedValue)”"
         default:
             return nil
         }

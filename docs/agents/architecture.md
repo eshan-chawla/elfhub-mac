@@ -436,12 +436,18 @@
   Elf's hand-over instructions tell it to put the exact names, values and limits into the hand-over. The screen agent acts **step by
   step** (computer use): each step runs right away and the model gets the result with a fresh screenshot before the next
   (`ComputerUseSession`, run from `ElfAgentLoop`; each screenshot comes with the window's controls and where to click them,
-  `AccessibilitySnapshot`; in a browser the page's web area is read first and deeper than the window, `AccessibilityTreeWalker`;
+  `AccessibilitySnapshot`; in a browser the page's web area is read first and deeper than the window, `AccessibilityTreeWalker`,
+  and a page control centred outside the web area's frame — scrolled under the tab strip, toolbar or bookmarks bar, or behind a side
+  panel — isn't listed, since its point would land on the browser's own controls; each screen text is cut to 4,000 characters before
+  it is cleaned, so a megabyte-long one can't stall the main thread;
   in a browser the agent can also call `read_page` — offered in every round — for the whole page at once, off screen included:
   its text, headings and every link, button and field numbered, fenced as content, link addresses as host and path only, personal
   numbers hidden as in the controls list, never a password field's value nor a private website's, a blocklisted app's or elfhub's
-  page (`BrowserPageReader.swift`); it acts on nothing, so it needs no consent, takes no screenshot and a round that only reads the
-  page uses no step (30 such rounds a request, counted in `maximumModelRounds`; then read_page is refused); the run keeps the latest `BrowserPageMap` and the source its elements, and the trace keeps only the count;
+  page (`BrowserPageReader.swift`; each text piece cut to 20,000 characters and each heading, name and value to 2,000 before the
+  formatter masks and cleans them on the main thread — far past what the model is shown); it acts on nothing, so it needs no
+  consent, takes no screenshot and a round that only reads the page uses no step (30 such rounds a request, counted in
+  `maximumModelRounds`; then read_page is refused); the run keeps the latest `BrowserPageMap` and the source its elements, and the
+  trace keeps only the count;
   then `click_element(number)` — offered in every round — clicks element N of that latest list: no map → "call read_page first.";
   the element is found again (`BrowserPageSource.frameAfterBringingIntoView`: the same browser in front, the same page host, the
   element still in that page with the same role and name, else "the page has changed since read_page; read the page again." — another
@@ -461,7 +467,8 @@
   `foregroundDeadline`; background: the worker run's deadline less `ElfTaskScheduler.workerTimeAfterScreenWorkInSeconds` — a 5-minute wait
   plus 3 minutes — so the worker can still read a report that ended for time and finish), at which the sub-task ends "out of steps: this
   request's time ran out" and further hand-overs are refused; waiting is apart: the model's `wait` takes up to 300 s, a round that only
-  waits uses no step and no active time, a request may wait 30 minutes and 30 wait-only rounds in all (and read the page in 30 read-only rounds) (so tiny waits can't poll for free),
+  waits uses no step and no active time, a request may wait 30 minutes and 30 wait-only rounds in all (and read the page in 30
+  read-only rounds) (so tiny waits can't poll for free),
   each sub-task's first message saying how many steps it has and how much waiting and active time the request has left (never "0 minutes";
   the system prompt stays the same for every sub-task), the pill says "waiting 2 min for the screen"
   (`ComputerUseLiveScreen.waitingSummary`), Esc ends a wait at once, and the step-by-step prompt tells the model to wait for loading,
