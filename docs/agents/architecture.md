@@ -437,6 +437,11 @@
   step** (computer use): each step runs right away and the model gets the result with a fresh screenshot before the next
   (`ComputerUseSession`, run from `ElfAgentLoop`; each screenshot comes with the window's controls and where to click them,
   `AccessibilitySnapshot`; in a browser the page's web area is read first and deeper than the window, `AccessibilityTreeWalker`;
+  in a browser the agent can also call `read_page` — offered in every round — for the whole page at once, off screen included:
+  its text, headings and every link, button and field numbered, fenced as content, link addresses as host and path only, personal
+  numbers hidden as in the controls list, never a password field's value nor a private website's, a blocklisted app's or elfhub's
+  page (`BrowserPageReader.swift`); it acts on nothing, so it needs no consent, takes no screenshot and a round that only reads the
+  page uses no step; the run keeps the latest `BrowserPageMap` and the source its elements, and the trace keeps only the count;
   Claude 5 models on the Claude API use Claude's `computer_toolset_20260801`, others the extended
   `perform_screen_action`; limits from `ComputerUseRunLimits` — Settings › Tools & capabilities "Steps per task"
   (`ComputerUseStepLimitSettingsRow`, 15 by default, or 30 / 50 / 100 / 250), 12 s of active time per step (3 minutes at 15), all pooled per

@@ -133,4 +133,11 @@ struct ComputerUseToolCallTranslatorTests {
         #expect(ComputerUseToolCallTranslator.isComputerUseCall(functionCall("{}")))
         #expect(!ComputerUseToolCallTranslator.isComputerUseCall(LanguageModelToolCall(toolCallIdentifier: "x", toolName: "point_at", argumentsJSON: "{}")))
     }
+
+    @Test func readPageIsAStepCommandOfItsOwn() {
+        let readPageCall = LanguageModelToolCall(toolCallIdentifier: "call_read", toolName: GuidanceToolDefinitions.readPageToolName, argumentsJSON: "{}")
+        #expect(GuidanceToolDefinitions.readPageToolName == "read_page")
+        #expect(ComputerUseToolCallTranslator.isComputerUseCall(readPageCall))
+        #expect(command(readPageCall) == .readPage)
+    }
 }

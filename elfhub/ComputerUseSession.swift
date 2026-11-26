@@ -16,7 +16,10 @@
 //     the run at once — no more model rounds;
 //   - ComputerUseLoopGuard's stop (the step budget, time, failures in a
 //     row, waiting too long) is written into the last step's result, which
-//     tells the screen agent to take no more steps and call report_back.
+//     tells the screen agent to take no more steps and call report_back;
+//   - read_page answers with the whole browser page as text: it acts on
+//     nothing, so it asks no consent, takes no screenshot, and a round that
+//     only read the page uses no step.
 //  Consent, previews and the actual events are ScreenActionCoordinator's
 //  (through ComputerUseLiveScreen); this type only sequences them, so it is
 //  tested against a pretend screen.
@@ -85,6 +88,8 @@ protocol ComputerUseScreen: AnyObject {
     /// Why the screen can't be used right now (asleep, locked, another
     /// user), or nil — checked before a capture only the trace wants.
     func currentScreenUnavailability() -> ComputerUseScreenUnavailability?
+    /// The whole page in the browser in front (read_page), or why not.
+    func readBrowserPage() async -> BrowserPageReading
 }
 
 extension ComputerUseScreen {
@@ -130,6 +135,9 @@ final class ComputerUseSession: ComputerUseStepExecutor {
     private var clickTargetsHeldBackAsChanged: [CGPoint] = []
     /// Whether the last finished round had a step that failed.
     private(set) var lastRoundHadFailure = false
+    /// The page read_page read last, for a later step that names one of its
+    /// elements; nil once a read fails (the page in front isn't that one).
+    private(set) var latestBrowserPageMap: BrowserPageMap?
     /// Told about each step as it's performed, so the chat lists the run's
     /// steps live — and a run stopped with Esc still shows how far it got.
     var onStepPerformed: (PerformedComputerUseStep) -> Void = { _ in }
@@ -182,6 +190,9 @@ final class ComputerUseSession: ComputerUseStepExecutor {
         /// It waited, and did nothing else (no acting, looking or zooming):
         /// such a round uses no step.
         var waited = false
+        /// It read the page (read_page), which uses no step either.
+        var readThePage = false
+        /// Anything but waiting or reading the page.
         var didSomethingOtherThanWait = false
         /// Its first performed action counted it as a step, so a round the
         /// user ends partway (Esc, a declined card, their step) still counts.
@@ -253,7 +264,10 @@ final class ComputerUseSession: ComputerUseStepExecutor {
             convention: coordinateConvention,
             sentImageSize: latestCapture.sentImageSize
         )
-        if case .wait = stepCommand {} else {
+        switch stepCommand {
+        case .wait, .readPage:
+            break
+        default:
             round.didSomethingOtherThanWait = true
         }
         switch stepCommand {
@@ -362,6 +376,10 @@ final class ComputerUseSession: ComputerUseStepExecutor {
                 round.results.append((toolCall, Self.notExecutedAfterRunEndedText, nil, true))
                 recordWaitStep(outcome: .stoppedByUser, secondsWaited: secondsWaitedBeforeStopping)
             }
+
+        case .readPage:
+            round.readThePage = true
+            await readBrowserPage(for: toolCall, round: &round)
 
         case .cursorPosition:
             let pointerText = screen.pointerLocationInScreenshotPixels(on: latestCapture).map { pointerPixel in
@@ -509,6 +527,44 @@ final class ComputerUseSession: ComputerUseStepExecutor {
         }
     }
 
+    /// read_page: the page as fenced text for the model. Nothing is acted
+    /// on and no screenshot is taken; a page that isn't read is said why,
+    /// without stopping the round. The trace keeps only how many controls
+    /// the page had, never its text.
+    private func readBrowserPage(for toolCall: LanguageModelToolCall, round: inout RoundInProgress) async {
+        switch await screen.readBrowserPage() {
+        case let .page(pageMap):
+            latestBrowserPageMap = pageMap
+            let pageText = BrowserPageFormatter.promptText(
+                for: pageMap,
+                visibleFrame: pageMap.pageFrameInCoreGraphicsGlobalCoordinates,
+                fenceMarker: AccessibilitySnapshotFormatter.makeFenceMarker(),
+                hidesPersonalNumbers: ScreenshotSensitiveContentMasker.isEnabled
+            )
+            round.results.append((toolCall, pageText, nil, false))
+            traceRecorder?.recordStep(
+                kind: .readPage,
+                recordLine: "read the page (\(pageMap.elements.count) elements)",
+                outcome: .performed,
+                screenshotTheModelSaw: latestCapture,
+                hasBeforeFrame: false,
+                awaitsAfterFrame: false
+            )
+        case let .notRead(reason):
+            latestBrowserPageMap = nil
+            round.results.append((toolCall, reason, nil, true))
+            traceRecorder?.recordStep(
+                kind: .readPage,
+                recordLine: "page not read",
+                outcome: .refused,
+                outcomeReason: reason,
+                screenshotTheModelSaw: latestCapture,
+                hasBeforeFrame: false,
+                awaitsAfterFrame: false
+            )
+        }
+    }
+
     /// A refused call's name and reason in the trace, at most this long.
     static let maximumRefusedCallTraceCharacters = 200
 
@@ -576,19 +632,25 @@ final class ComputerUseSession: ComputerUseStepExecutor {
         let timeSpentLooking = Date().timeIntervalSince(lookingStartedAt)
         await finishTraceRound(settledCapture: settledCaptureForTrace)
         let onlyWaited = round.waited && !round.didSomethingOtherThanWait && !round.aStepFailed
+        // Reading the page acts on nothing, so a round that only read it
+        // isn't a step (nor a failure in a row); the request's time still holds.
+        let onlyReadThePage = round.readThePage && !round.waited && !round.didSomethingOtherThanWait && !round.aStepFailed
         // A round that only waited uses no active time, its look included.
         if !onlyWaited {
             requestBudget.recordActiveTime(seconds: timeSpentLooking)
         }
 
         if round.ending == nil {
-            switch loopGuard.recordStep(
-                actions: round.performedActions,
-                anyStepFailed: round.aStepFailed,
-                screenChanged: screenChanged,
-                onlyWaited: onlyWaited,
-                alreadyCountedAsStep: round.countedAsStep
-            ) {
+            let guardVerdict = onlyReadThePage
+                ? loopGuard.recordRoundThatUsedNoStep()
+                : loopGuard.recordStep(
+                    actions: round.performedActions,
+                    anyStepFailed: round.aStepFailed,
+                    screenChanged: screenChanged,
+                    onlyWaited: onlyWaited,
+                    alreadyCountedAsStep: round.countedAsStep
+                )
+            switch guardVerdict {
             case let .keepGoing(note):
                 if let note, !round.results.isEmpty {
                     round.results[round.results.count - 1].text += "\n\n" + note
@@ -685,6 +747,8 @@ final class ComputerUseLiveScreen: ComputerUseScreen {
     private let userUtterance: String
     private let turnToken: ScreenActionTurnToken
     private let runApproval: ComputerUseRunApproval
+    /// Where read_page reads the page; it keeps the latest map's elements.
+    let browserPageSource: BrowserPageSource
 
     init(
         screenActionCoordinator: ScreenActionCoordinator,
@@ -694,8 +758,10 @@ final class ComputerUseLiveScreen: ComputerUseScreen {
         turnToken: ScreenActionTurnToken,
         // Shared by every sub-task of one request, so "Ask first" asks once
         // per app for the request, not once per sub-task.
-        runApproval: ComputerUseRunApproval
+        runApproval: ComputerUseRunApproval,
+        browserPageSource: BrowserPageSource? = nil
     ) {
+        self.browserPageSource = browserPageSource ?? AccessibilityBrowserPageSource()
         self.runApproval = runApproval
         self.screenActionCoordinator = screenActionCoordinator
         self.visionProfile = visionProfile
@@ -796,6 +862,10 @@ final class ComputerUseLiveScreen: ComputerUseScreen {
 
     func currentScreenUnavailability() -> ComputerUseScreenUnavailability? {
         screenActionCoordinator.currentScreenUnavailability()
+    }
+
+    func readBrowserPage() async -> BrowserPageReading {
+        await browserPageSource.readPage()
     }
 
     func describeInterface(on capture: CompanionScreenCapture) async -> String? {

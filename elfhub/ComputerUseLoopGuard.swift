@@ -241,6 +241,16 @@ struct ComputerUseLoopGuard {
         requestBudget.recordStep()
     }
 
+    /// A round that used no step (it only read the page): not counted, and
+    /// it leaves the failures in a row as they were; only the request's
+    /// time can stop the run here.
+    func recordRoundThatUsedNoStep() -> ComputerUseGuardVerdict {
+        if requestBudget.hasRunOutOfActiveTime {
+            return .stopAndSummarize(reason: requestBudget.outOfTimeReason)
+        }
+        return .keepGoing(note: nil)
+    }
+
     /// Records one step (one model round's batch) and says whether to go on.
     /// `actions` are what it did on screen (empty when it only looked);
     /// `screenChanged` is nil when that wasn't measured.

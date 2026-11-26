@@ -131,6 +131,14 @@ final class FakeComputerUseScreen: ComputerUseScreen {
 
     var interfaceDescriptionToReturn: String?
     func describeInterface(on capture: CompanionScreenCapture) async -> String? { interfaceDescriptionToReturn }
+
+    /// What read_page finds; a pretend screen isn't a browser.
+    var browserPageReadingToReturn = BrowserPageReading.notRead(reason: BrowserPageReadingRules.notABrowserReason)
+    var browserPageReadCount = 0
+    func readBrowserPage() async -> BrowserPageReading {
+        browserPageReadCount += 1
+        return browserPageReadingToReturn
+    }
 }
 
 @MainActor
@@ -181,6 +189,93 @@ struct ComputerUseSessionTests {
         let session = makeSession(screen: screen)
         let stepResult = await session.runStep([toolsetCall("a", "left_click", #"{"coordinate":[100,200]}"#)])
         #expect(computerResults(stepResult).last?.resultText.hasSuffix("- button “Export” at (124, 98)") == true)
+    }
+
+    // MARK: - read_page
+
+    private func readPageCall(_ identifier: String) -> LanguageModelToolCall {
+        LanguageModelToolCall(toolCallIdentifier: identifier, toolName: GuidanceToolDefinitions.readPageToolName, argumentsJSON: "{}")
+    }
+
+    private func jobsPageMap() -> BrowserPageMap {
+        BrowserPageMap(
+            mapIdentifier: UUID(),
+            pageHost: "jobs.apple.com",
+            pageTitle: "Jobs at Apple",
+            headings: ["Software Engineer"],
+            mainText: "Cupertino, California",
+            elements: [
+                BrowserPageElement(number: 1, roleName: "button", name: "Submit", linkAddress: nil, stateText: nil, isEnabled: true,
+                                   frameInCoreGraphicsGlobalCoordinates: CGRect(x: 100, y: 300, width: 80, height: 20)),
+            ],
+            hasMoreThanListed: false,
+            pageFrameInCoreGraphicsGlobalCoordinates: CGRect(x: 0, y: 100, width: 1200, height: 700)
+        )
+    }
+
+    @Test func readPageReturnsThePageWithoutAStepOrAScreenshot() async {
+        let screen = FakeComputerUseScreen()
+        let pageMap = jobsPageMap()
+        screen.browserPageReadingToReturn = .page(pageMap)
+        let session = makeSession(screen: screen)
+        let stepResult = await session.runStep([readPageCall("r")])
+        #expect(computerResults(stepResult).count == 1)
+        let result = computerResults(stepResult).first
+        #expect(result?.toolCallIdentifier == "r")
+        #expect(result?.toolsetName == nil)
+        #expect(result?.isError == false)
+        #expect(result?.image == nil)
+        #expect(result?.resultText.contains("[1] button “Submit” (on screen)") == true)
+        #expect(result?.resultText.contains("page: jobs.apple.com — “Jobs at Apple”") == true)
+        #expect(screen.browserPageReadCount == 1)
+        #expect(screen.performedActions.isEmpty)
+        #expect(screen.captureCount == 0)
+        #expect(session.stepsTaken == 0)
+        #expect(session.requestBudget.stepsLeft == ComputerUseRunLimits.standard.maximumSteps)
+        #expect(stepResult.ending == nil)
+        #expect(session.latestBrowserPageMap == pageMap)
+    }
+
+    @Test func aPageThatIsntReadSaysWhyAndDoesntStopTheRound() async {
+        let screen = FakeComputerUseScreen()
+        screen.browserPageReadingToReturn = .page(jobsPageMap())
+        let session = makeSession(screen: screen)
+        _ = await session.runStep([readPageCall("r1")])
+        screen.browserPageReadingToReturn = .notRead(reason: BrowserPageReadingRules.keptPrivateReason)
+        let stepResult = await session.runStep([readPageCall("r2"), toolsetCall("a", "left_click", #"{"coordinate":[100,200]}"#)])
+        let results = computerResults(stepResult)
+        #expect(results.first?.resultText == BrowserPageReadingRules.keptPrivateReason)
+        #expect(results.first?.isError == true)
+        // The click after it still runs.
+        #expect(screen.performedActions.count == 1)
+        #expect(results.last?.isError == false)
+        // An older page's map isn't kept once a read fails.
+        #expect(session.latestBrowserPageMap == nil)
+    }
+
+    @Test func aRoundThatReadsThePageAndClicksIsOneStep() async {
+        let screen = FakeComputerUseScreen()
+        screen.browserPageReadingToReturn = .page(jobsPageMap())
+        let session = makeSession(screen: screen)
+        _ = await session.runStep([readPageCall("r"), toolsetCall("a", "left_click", #"{"coordinate":[100,200]}"#)])
+        #expect(session.stepsTaken == 1)
+    }
+
+    @Test func readingThePageNeverUsesUpTheRunsSteps() async {
+        let screen = FakeComputerUseScreen()
+        screen.browserPageReadingToReturn = .page(jobsPageMap())
+        let session = ComputerUseSession(
+            screen: screen,
+            firstCapture: FakeComputerUseScreen.capture(imageData: FakeComputerUseScreen.jpegData(withBoxAt: nil)),
+            coordinateConvention: .imagePixels,
+            limits: .forSubtask(maximumSteps: 2)
+        )
+        for roundNumber in 1...4 {
+            let stepResult = await session.runStep([readPageCall("r\(roundNumber)")])
+            #expect(stepResult.ending == nil)
+        }
+        #expect(session.stepsTaken == 0)
+        #expect(!session.hasEnded)
     }
 
     @Test func stepsTakenCountsTheRoundsThatActed() async {

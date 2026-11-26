@@ -179,7 +179,7 @@ struct ScreenAgentTests {
         })
         #expect(firstRequest.systemPrompt.contains("report_back"))
         #expect(!firstRequest.systemPrompt.contains(Self.elfNameThatMustNotLeak))
-        #expect(firstRequest.tools.map(\.name) == ["perform_screen_action", "open_app_or_website", "report_back"])
+        #expect(firstRequest.tools.map(\.name) == ["perform_screen_action", "open_app_or_website", "read_page", "report_back"])
         #expect(firstRequest.reasoningEffort == .medium)
     }
 
@@ -374,6 +374,13 @@ struct ScreenAgentTests {
         #expect(systemPrompt.contains("don't add wait or screenshot after a click, a key, typing or a scroll"))
         #expect(systemPrompt.contains("waiting: only when the screenshot you got shows something still in progress"))
         #expect(systemPrompt.contains("when a click changed nothing, waiting won't help"))
+    }
+
+    @Test func theScreenAgentIsToldToReadTheWholePageInABrowser() {
+        let systemPrompt = ScreenAgentPrompt.systemPrompt(coordinateConvention: .imagePixels)
+        #expect(systemPrompt.contains("- in a browser, call read_page when a page opens or changes: it gives the whole page at once — text, headings and every link, button and field — so you don't scroll screenshots looking for things. the screenshot still shows what happened after each step."))
+        #expect(GuidanceToolDefinitions.readPageToolDefinition.name == "read_page")
+        #expect(GuidanceToolDefinitions.readPageToolDefinition.description == "Read the page in the browser in front, all of it at once: its text, headings and every link, button and field, numbered — not only what's on screen. Use it when a page opens instead of scrolling screenshots to look for things.")
     }
 
     @Test func theScreenAgentsSafetyRuleSpeaksOfItsSubtask() {

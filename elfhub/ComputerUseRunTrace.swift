@@ -141,6 +141,8 @@ nonisolated struct ComputerUseRunTraceStep: Codable, Equatable, Sendable {
         case wait
         case screenshot
         case openAppOrWebsite
+        /// read_page: the page read, kept only as how many controls it had.
+        case readPage
         /// A kind a newer build wrote.
         case other
     }
@@ -284,6 +286,7 @@ nonisolated struct ComputerUseRunTraceStep: Codable, Equatable, Sendable {
         case "wait": return .wait
         case "screenshot", "take_screenshot": return .screenshot
         case "open_app_or_website": return .openAppOrWebsite
+        case "read_page": return .readPage
         default: return .other
         }
     }

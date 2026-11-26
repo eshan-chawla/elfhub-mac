@@ -81,26 +81,15 @@ enum AccessibilitySnapshotter {
         AXUIElementSetMessagingTimeout(applicationElement, AccessibilityElementLocator.messagingTimeoutInSeconds)
         enableManualAccessibilityOnce(applicationElement: applicationElement, processIdentifier: processIdentifier)
 
-        guard let windowElement = elementAttribute(kAXFocusedWindowAttribute, of: applicationElement)
-                ?? elementAttribute(kAXMainWindowAttribute, of: applicationElement) else { return nil }
-        let windowTitle = stringValue(copyAttribute(kAXTitleAttribute, of: windowElement))
+        guard let windowElement = focusedWindowElement(of: applicationElement) else { return nil }
+        let windowTitle = windowTitle(of: windowElement)
         let windowFrame: CGRect? = {
             guard let windowPosition = pointValue(copyAttribute(kAXPositionAttribute, of: windowElement)),
                   let windowSize = sizeValue(copyAttribute(kAXSizeAttribute, of: windowElement)) else { return nil }
             return CGRect(origin: windowPosition, size: windowSize)
         }()
 
-        let attributeNames = [
-            kAXRoleAttribute, kAXSubroleAttribute, kAXTitleAttribute, kAXDescriptionAttribute,
-            kAXValueAttribute, kAXPositionAttribute, kAXSizeAttribute, kAXEnabledAttribute, kAXChildrenAttribute,
-            "AXURL",
-        ] as CFArray
-        let treeWalker = AccessibilityTreeWalker<AXUIElement>(
-            readNode: { element in readNode(element, attributeNames: attributeNames) },
-            isSameNode: { firstElement, secondElement in CFEqual(firstElement, secondElement) },
-            currentTime: { Date().timeIntervalSinceReferenceDate }
-        )
-        let walkResult = treeWalker.walk(
+        let walkResult = accessibilityTreeWalker().walk(
             windowNode: windowElement,
             isBrowser: AccessibilityElementLocator.isBrowser(bundleIdentifier: bundleIdentifier)
         )
@@ -114,6 +103,31 @@ enum AccessibilitySnapshotter {
             wasTruncated: wasTruncated,
             windowFrame: windowFrame
         )
+    }
+
+    /// The walker with the real Accessibility adapter (also read_page's).
+    nonisolated static func accessibilityTreeWalker() -> AccessibilityTreeWalker<AXUIElement> {
+        let attributeNames = [
+            kAXRoleAttribute, kAXSubroleAttribute, kAXTitleAttribute, kAXDescriptionAttribute,
+            kAXValueAttribute, kAXPositionAttribute, kAXSizeAttribute, kAXEnabledAttribute, kAXChildrenAttribute,
+            "AXURL",
+        ] as CFArray
+        return AccessibilityTreeWalker<AXUIElement>(
+            readNode: { element in readNode(element, attributeNames: attributeNames) },
+            isSameNode: { firstElement, secondElement in CFEqual(firstElement, secondElement) },
+            currentTime: { Date().timeIntervalSinceReferenceDate }
+        )
+    }
+
+    /// The app's focused window, else its main window.
+    nonisolated static func focusedWindowElement(of applicationElement: AXUIElement) -> AXUIElement? {
+        elementAttribute(kAXFocusedWindowAttribute, of: applicationElement)
+            ?? elementAttribute(kAXMainWindowAttribute, of: applicationElement)
+    }
+
+    /// A window's title (a browser's is the page's title).
+    nonisolated static func windowTitle(of windowElement: AXUIElement) -> String? {
+        stringValue(copyAttribute(kAXTitleAttribute, of: windowElement))
     }
 
     /// Chromium browsers and Electron apps build their Accessibility tree
@@ -342,13 +356,8 @@ enum AccessibilitySnapshotFormatter {
     private static func stateText(for element: AccessibilitySnapshotElement, hidesPersonalNumbers: Bool) -> String? {
         guard !element.isSecureTextField, let value = element.value else { return nil }
         let cleanedScreenText = { (screenText: String) in Self.cleanedScreenText(screenText, hidesPersonalNumbers: hidesPersonalNumbers) }
-        if hidesPersonalNumbers, let title = element.title {
-            let labelledValue = title + ": " + value
-            let valueStart = labelledValue.index(labelledValue.endIndex, offsetBy: -value.count)
-            let touchesTheValue = SensitiveIdentifierDetector.sensitiveRanges(in: labelledValue).contains { $0.upperBound > valueStart }
-            if touchesTheValue {
-                return "= “\(hiddenText)”"
-            }
+        if hidesPersonalNumbers, let title = element.title, isPersonalNumber(value: value, labelledAs: title) {
+            return "= “\(hiddenText)”"
         }
         switch element.role {
         case "AXCheckBox", "AXRadioButton":
@@ -361,28 +370,60 @@ enum AccessibilitySnapshotFormatter {
         }
     }
 
+    /// Whether a field's value is a personal number, judged with the
+    /// field's name ("MRN" with "00482913" counts).
+    static func isPersonalNumber(value: String, labelledAs label: String) -> Bool {
+        let labelledValue = label + ": " + value
+        let valueStart = labelledValue.index(labelledValue.endIndex, offsetBy: -value.count)
+        return SensitiveIdentifierDetector.sensitiveRanges(in: labelledValue).contains { $0.upperBound > valueStart }
+    }
+
     static let hiddenText = "[hidden]"
 
     /// One line, cut short, with no angle brackets (so it can't close the
     /// fence), no invisible formatting characters (direction overrides,
     /// zero-width spaces), and — when asked — personal numbers hidden.
     static func cleanedScreenText(_ screenText: String, hidesPersonalNumbers: Bool) -> String {
+        let visibleText = visibleScreenText(screenText, hidesPersonalNumbers: hidesPersonalNumbers)
+        let firstLine = visibleText
+            .components(separatedBy: .newlines)
+            .first { !$0.trimmingCharacters(in: .whitespaces).isEmpty } ?? ""
+        return fenceSafeText(firstLine, cutAt: maximumTextLength)
+    }
+
+    /// The same cleaning for a long piece of screen text (a page's text):
+    /// every line kept, joined with spaces, cut at `maximumLength` instead.
+    static func cleanedLongScreenText(_ screenText: String, hidesPersonalNumbers: Bool, maximumLength: Int) -> String {
+        let visibleText = visibleScreenText(screenText, hidesPersonalNumbers: hidesPersonalNumbers)
+        let joinedLines = visibleText
+            .components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+        return fenceSafeText(joinedLines, cutAt: maximumLength)
+    }
+
+    /// No invisible formatting characters, and — when asked — personal numbers hidden.
+    private static func visibleScreenText(_ screenText: String, hidesPersonalNumbers: Bool) -> String {
         var visibleText = String(String.UnicodeScalarView(screenText.unicodeScalars.filter { $0.properties.generalCategory != .format }))
         if hidesPersonalNumbers {
             for sensitiveRange in SensitiveIdentifierDetector.sensitiveRanges(in: visibleText).reversed() {
                 visibleText.replaceSubrange(sensitiveRange, with: hiddenText)
             }
         }
-        let firstLine = visibleText
-            .components(separatedBy: .newlines)
-            .first { !$0.trimmingCharacters(in: .whitespaces).isEmpty } ?? ""
-        let withoutBrackets = firstLine
+        return visibleText
+    }
+
+    /// No angle brackets (so it can't close the fence) nor curly quotes (so
+    /// it can't close a quote around it), cut short.
+    private static func fenceSafeText(_ text: String, cutAt maximumLength: Int) -> String {
+        let withoutBrackets = text
             .replacingOccurrences(of: "<", with: "‹")
             .replacingOccurrences(of: ">", with: "›")
             .replacingOccurrences(of: "“", with: "\"")
             .replacingOccurrences(of: "”", with: "\"")
             .trimmingCharacters(in: .whitespaces)
-        guard withoutBrackets.count > maximumTextLength else { return withoutBrackets }
-        return String(withoutBrackets.prefix(maximumTextLength)).trimmingCharacters(in: .whitespaces) + "…"
+        guard withoutBrackets.count > maximumLength else { return withoutBrackets }
+        return String(withoutBrackets.prefix(maximumLength)).trimmingCharacters(in: .whitespaces) + "…"
     }
 }

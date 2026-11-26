@@ -181,7 +181,7 @@ nonisolated enum ComputerUseRunReplayMarker: Equatable, Sendable {
             case .left: scrollLineEnd = CGPoint(x: targetScreenshotPixel.x - horizontalLength, y: targetScreenshotPixel.y)
             }
             return .line(start: targetScreenshotPixel, end: scrollLineEnd)
-        case .type, .key, .wait, .screenshot, .openAppOrWebsite, .other:
+        case .type, .key, .wait, .screenshot, .openAppOrWebsite, .readPage, .other:
             return nil
         }
     }

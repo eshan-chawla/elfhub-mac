@@ -53,7 +53,7 @@ One entry per test file, with what it covers.
 - `ComputerUseProviderTests` (the computer toolset only direct and on models that take it, results echo `toolset_name` with the screenshot,
   images after tool messages for other providers, Gemini's function responses before a result's screenshot, no fallback during a run)
 - `ComputerUseToolCallTranslatorTests` (toolset members and perform_screen_action to steps, in each coordinate convention, refusals, zoom
-  size)
+  size, read_page as its own command)
 - `ServiceAccountTests` (one key used in several places becomes one account, numbered names for different keys, imports skip what's done and
   don't bring back a removed row, legacy items collected per service and custom host, replacing updates and removing deletes the old copies,
   the same key reused, which account a use picks, a model using its service's key, usages, kinds, what each service powers, fallbacks to
@@ -86,6 +86,13 @@ One entry per test file, with what it covers.
   row cap)
 - `AccessibilitySnapshotWalkTests` (browser page walked first and deeper, once, largest web area is the page, non-browsers keep the window
   walk, link addresses http(s) only, element and time limits, on a fake tree)
+- `BrowserPageReaderTests` (read_page on a fake tree through the walker: only the page's controls numbered, in reading order, off screen and
+  deep ones too; a nameless control named by the text ≤3 levels inside it; headings and the page's own text; 400-control and 40-heading
+  caps, 3,000 characters; non-http links dropped; a password field without its value; element N's node kept; no web area, not a browser,
+  private, blocklisted or elfhub in front → the reasons, the private-website check only for a browser)
+- `BrowserPageFormatterTests` (fenced numbered rows with role, name, state; link addresses without scheme, query or fragment and cut;
+  on screen / above / below; disabled; no password value; personal numbers hidden when asked; the page can't close the fence; text cut at
+  3,000 and its lines kept; "(… more not listed)"; a page with nothing but its fence)
 - `ComputerUseRunSafetyTests` (Esc for the whole run, takeover between steps, run ids, no fallback replay, drag judged where it drops,
   default button double-click)
 - `ComputerUseWakeGuardTests` (the keep-awake assertion held for the whole run and released, a second begin releasing the first, none in
@@ -109,12 +116,13 @@ One entry per test file, with what it covers.
   a refused call's words cut; only masked frames stored; declined and user's-step steps with their reason; waits,
   refused waits and a sleep mid-wait; the run's words, ending and identity through `runSubtask`; a hand-over setting `hasTrace`; the 1 GB
   cap deleting the oldest; leftover frames removed but not the trace being recorded; delete all; decoding with defaults; the test host's
-  throwaway folder; `TraceRecordingFakeScreen`)
+  throwaway folder; a read_page step kept as its kind and element count, never the page's text; `TraceRecordingFakeScreen`)
 - `ComputerUseRunReplayTests` (playback shows each step's before then after, skipping a missing side, stops on the last frame and starts
   over; stepping pauses and opens a step on its first frame; the marker on the resolved point, placed into a scaled view, a drag's line
   and a scroll's direction, none for steps without a point; "typed N characters"; a lock or sleep shown as the run's end; Replay hidden
   when the trace is gone or `hasTrace` is false; a trace's size)
-- `ComputerUseSessionTests` (wait-only rounds use no steps, long waits refused with the reason, a run's half hour of waiting, a 50-step
+- `ComputerUseSessionTests` (wait-only rounds use no steps, read_page answering with the page — no step, screenshot or action — or why
+  not without stopping the round, the latest map kept, long waits refused with the reason, a run's half hour of waiting, a 50-step
   limit going past 15, the waiting pill, the prompt's step limit and waiting advice, rounds in order with one fresh screenshot, stop at the
   first failure, looking steps, the user stopping ends at once, the guard's summing-up round, in the agent loop, step receipts in the
   results with typed text never in them, titles cleaned, cut and numbers hidden, approval waits reported for every outcome and summed over
@@ -164,7 +172,7 @@ One entry per test file, with what it covers.
   reasons cut and stripped of quote marks, hand-overs left when known, which endings close screen work for the turn; the runner starts a
   fresh conversation without the Elf's name, counts as screen work, reports its steps and steps left, still reports when out of steps,
   reminds a silent model twice, the user stopping or a step that's theirs ends it, a failing model becomes a report, cancelling throws,
-  its safety rule speaking of its sub-task, and being told not to wait or screenshot after every step)
+  its safety rule speaking of its sub-task, being told not to wait or screenshot after every step, and to read_page in a browser)
 - `ElfScreenHolderTests` (screen follows who answers, guidance tools only for the holder, Esc back to main, pill names the elf)
 - `SideElfTurnTests` (history per speaker, side elf's folder, role and rounds)
 - `ElevenLabsVoiceTests` (the presets file ships and hangs together, retiring voices point to their replacements and keep their names,

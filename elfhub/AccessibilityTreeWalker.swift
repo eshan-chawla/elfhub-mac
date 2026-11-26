@@ -16,6 +16,10 @@
 //  the page. Other apps, and browsers with no web area found, keep the
 //  plain window walk.
 //
+//  read_page walks the same way, but only the page, much deeper and for
+//  longer (walkWholePage), and keeps where each node sits in the tree so
+//  BrowserPageMapBuilder can tell a link's own text from the page's.
+//
 
 import CoreGraphics
 import Foundation
@@ -31,6 +35,22 @@ nonisolated struct AccessibilityWalkedNode<Node> {
 nonisolated struct AccessibilityTreeWalkResult {
     /// Page controls first (in a browser), then the rest of the window.
     let elements: [AccessibilitySnapshotElement]
+    let wasTruncated: Bool
+}
+
+/// One node a walk read, with the entry of its parent (nil for where the
+/// walk started), in reading order: a parent always comes before its children.
+nonisolated struct AccessibilityWalkEntry<Node> {
+    let node: Node
+    let role: String?
+    let element: AccessibilitySnapshotElement?
+    let parentEntryIndex: Int?
+}
+
+/// read_page's walk of one page: its web area first, then everything under it.
+nonisolated struct AccessibilityPageWalkResult<Node> {
+    let entries: [AccessibilityWalkEntry<Node>]
+    /// The walk stopped early (depth, time or size limit): there's more than read.
     let wasTruncated: Bool
 }
 
@@ -55,6 +75,12 @@ nonisolated struct AccessibilityTreeWalker<Node> {
     nonisolated static var pageTimeLimitInSeconds: TimeInterval { 0.3 }
     nonisolated static var browserTotalElementLimit: Int { 1_500 }
     nonisolated static var browserTotalTimeLimitInSeconds: TimeInterval { 0.4 }
+
+    /// read_page reads the whole page, off screen too, so it goes far
+    /// deeper and longer than the controls list beside each screenshot.
+    nonisolated static var wholePageDepthLimit: Int { 40 }
+    nonisolated static var wholePageElementLimit: Int { 4_000 }
+    nonisolated static var wholePageTimeLimitInSeconds: TimeInterval { 1.5 }
 
     nonisolated func walk(windowNode: Node, isBrowser: Bool) -> AccessibilityTreeWalkResult {
         let walkStartTime = currentTime()
@@ -90,6 +116,21 @@ nonisolated struct AccessibilityTreeWalker<Node> {
             elements: pageWalk.elements + windowWalk.elements,
             wasTruncated: pageWalk.wasTruncated || windowWalk.wasTruncated
         )
+    }
+
+    /// read_page: the page's web area and every node under it, or nil when
+    /// no web area is found. The time limit counts the search too.
+    nonisolated func walkWholePage(windowNode: Node) -> AccessibilityPageWalkResult<Node>? {
+        let walkStartTime = currentTime()
+        guard let pageWebAreaNode = largestWebArea(in: windowNode) else { return nil }
+        let pageWalk = walkEntries(
+            startingAt: pageWebAreaNode,
+            depthLimit: Self.wholePageDepthLimit,
+            elementLimit: Self.wholePageElementLimit,
+            deadline: walkStartTime + Self.wholePageTimeLimitInSeconds,
+            skippedNode: nil
+        )
+        return AccessibilityPageWalkResult(entries: pageWalk.entries, wasTruncated: pageWalk.wasTruncated)
     }
 
     /// Breadth first, so the page near the top is found before deep nodes
@@ -128,11 +169,29 @@ nonisolated struct AccessibilityTreeWalker<Node> {
         deadline: TimeInterval,
         skippedNode: Node?
     ) -> (elements: [AccessibilitySnapshotElement], visitedElementCount: Int, wasTruncated: Bool) {
-        var collectedElements: [AccessibilitySnapshotElement] = []
-        var nodesToVisit: [(node: Node, depth: Int)] = [(startNode, 0)]
+        let walk = walkEntries(
+            startingAt: startNode,
+            depthLimit: depthLimit,
+            elementLimit: elementLimit,
+            deadline: deadline,
+            skippedNode: skippedNode
+        )
+        return (walk.entries.compactMap(\.element), walk.visitedElementCount, walk.wasTruncated)
+    }
+
+    /// Depth first, in reading order: every node read, with its parent's entry.
+    nonisolated private func walkEntries(
+        startingAt startNode: Node,
+        depthLimit: Int,
+        elementLimit: Int,
+        deadline: TimeInterval,
+        skippedNode: Node?
+    ) -> (entries: [AccessibilityWalkEntry<Node>], visitedElementCount: Int, wasTruncated: Bool) {
+        var walkedEntries: [AccessibilityWalkEntry<Node>] = []
+        var nodesToVisit: [(node: Node, depth: Int, parentEntryIndex: Int?)] = [(startNode, 0, nil)]
         var visitedElementCount = 0
         var wasTruncated = false
-        while let (node, depth) = nodesToVisit.popLast() {
+        while let (node, depth, parentEntryIndex) = nodesToVisit.popLast() {
             if let skippedNode, isSameNode(node, skippedNode) { continue }
             if visitedElementCount >= elementLimit || currentTime() >= deadline {
                 wasTruncated = true
@@ -140,15 +199,19 @@ nonisolated struct AccessibilityTreeWalker<Node> {
             }
             visitedElementCount += 1
             guard let walkedNode = readNode(node) else { continue }
-            if let element = walkedNode.element {
-                collectedElements.append(element)
-            }
+            walkedEntries.append(AccessibilityWalkEntry(
+                node: node,
+                role: walkedNode.role,
+                element: walkedNode.element,
+                parentEntryIndex: parentEntryIndex
+            ))
+            let entryIndex = walkedEntries.count - 1
             guard depth < depthLimit else { continue }
             // Reversed so the walk keeps the window's reading order.
             for childNode in walkedNode.children.reversed() {
-                nodesToVisit.append((childNode, depth + 1))
+                nodesToVisit.append((childNode, depth + 1, entryIndex))
             }
         }
-        return (collectedElements, visitedElementCount, wasTruncated)
+        return (walkedEntries, visitedElementCount, wasTruncated)
     }
 }

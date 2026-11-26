@@ -28,6 +28,9 @@ enum ComputerUseStepCommand: Equatable {
     case wait(seconds: Double)
     /// Say where the pointer is.
     case cursorPosition
+    /// Read the whole page in the browser in front (read_page); it acts on
+    /// nothing, so it uses no step and takes no screenshot.
+    case readPage
     /// Not carried out; the reason goes back to the model as an error.
     case refuse(reason: String)
 }
@@ -49,6 +52,7 @@ enum ComputerUseToolCallTranslator {
         toolCall.toolsetName == claudeComputerToolsetName
             || toolCall.toolName == GuidanceToolDefinitions.screenActionToolName
             || toolCall.toolName == GuidanceToolDefinitions.openAppOrWebsiteToolName
+            || toolCall.toolName == GuidanceToolDefinitions.readPageToolName
     }
 
     static func command(
@@ -63,6 +67,9 @@ enum ComputerUseToolCallTranslator {
         }
         if toolCall.toolName == GuidanceToolDefinitions.openAppOrWebsiteToolName {
             return openCommand(applicationName: stepReader.string(named: "app"), websiteAddress: stepReader.string(named: "website"))
+        }
+        if toolCall.toolName == GuidanceToolDefinitions.readPageToolName {
+            return .readPage
         }
         return functionToolCommand(stepReader: stepReader)
     }

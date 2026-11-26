@@ -1,0 +1,24 @@
+//
+//  BrowserPageTools.swift
+//  elfhub
+//
+//  The screen agent's tools for working in a browser from the page itself
+//  rather than from screenshots. read_page hands back the whole page at
+//  once (BrowserPageReader.swift): it acts on nothing, so it needs no
+//  consent, takes no screenshot and uses none of the run's steps.
+//
+
+import Foundation
+
+extension GuidanceToolDefinitions {
+    static let readPageToolName = "read_page"
+
+    /// Offered beside the screen steps in every round of a run (a tool list
+    /// that changed between rounds would break the prompt cache).
+    static let readPageToolDefinition = LanguageModelToolDefinition(
+        name: readPageToolName,
+        description: "Read the page in the browser in front, all of it at once: its text, headings and every link, button and field, numbered — not only what's on screen. Use it when a page opens instead of scrolling screenshots to look for things.",
+        // No arguments, written as look_at_screen's are.
+        inputSchema: ["type": "object", "properties": [:]]
+    )
+}

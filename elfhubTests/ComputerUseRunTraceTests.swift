@@ -81,6 +81,9 @@ final class TraceRecordingFakeScreen: ComputerUseScreen {
     func wait(seconds: Double) async throws {}
     func describeInterface(on capture: CompanionScreenCapture) async -> String? { nil }
     func targetRegionChanged(since capture: CompanionScreenCapture, aroundScreenshotPixel screenshotPixel: CGPoint) async -> Bool { false }
+
+    var browserPageReadingToReturn = BrowserPageReading.notRead(reason: BrowserPageReadingRules.notABrowserReason)
+    func readBrowserPage() async -> BrowserPageReading { browserPageReadingToReturn }
 }
 
 @MainActor
@@ -510,6 +513,49 @@ struct ComputerUseRunTraceTests {
         #expect(trace.steps[1].outcomeReason?.isEmpty == false)
     }
 
+    @Test func aPageReadIsRecordedWithItsCountButNeverItsText() async throws {
+        let store = makeThrowawayStore()
+        defer { store.deleteAllTraces() }
+        let screen = TraceRecordingFakeScreen()
+        screen.browserPageReadingToReturn = .page(BrowserPageMap(
+            mapIdentifier: UUID(),
+            pageHost: "secret-host.example",
+            pageTitle: "Secret page title",
+            headings: ["Secret heading"],
+            mainText: "Secret page text",
+            elements: [
+                BrowserPageElement(number: 1, roleName: "button", name: "Secret button", linkAddress: nil, stateText: nil, isEnabled: true,
+                                   frameInCoreGraphicsGlobalCoordinates: CGRect(x: 10, y: 10, width: 10, height: 10)),
+                BrowserPageElement(number: 2, roleName: "text field", name: "Secret field", linkAddress: nil, stateText: "= “Secret value”", isEnabled: true,
+                                   frameInCoreGraphicsGlobalCoordinates: CGRect(x: 10, y: 30, width: 10, height: 10)),
+            ],
+            hasMoreThanListed: false,
+            pageFrameInCoreGraphicsGlobalCoordinates: nil
+        ))
+        let (session, recorder) = makeRecordedSession(screen: screen, store: store)
+        let readPageCall = { (identifier: String) in
+            LanguageModelToolCall(toolCallIdentifier: identifier, toolName: GuidanceToolDefinitions.readPageToolName, argumentsJSON: "{}")
+        }
+        _ = await session.runStep([readPageCall("r1")])
+        screen.browserPageReadingToReturn = .notRead(reason: BrowserPageReadingRules.keptPrivateReason)
+        _ = await session.runStep([readPageCall("r2")])
+        await recorder.finish(ending: .reported, endingReason: nil)
+        let trace = try #require(store.loadTrace(withIdentifier: recorder.trace.id))
+        #expect(trace.steps.map(\.kind) == [.readPage, .readPage])
+        #expect(trace.steps.map(\.recordLine) == ["read the page (2 elements)", "page not read"])
+        #expect(trace.steps.map(\.outcome) == [.performed, .refused])
+        #expect(trace.steps.allSatisfy { $0.beforeImageFileName == nil && $0.afterImageFileName == nil })
+        // No capture was taken for reading the page.
+        #expect(screen.captureCount == 0)
+        let traceFolder = store.folderURL(forTraceWithIdentifier: trace.id)
+        for storedFileName in try FileManager.default.contentsOfDirectory(atPath: traceFolder.path) {
+            let storedText = String(decoding: try Data(contentsOf: traceFolder.appendingPathComponent(storedFileName)), as: UTF8.self)
+            #expect(!storedText.contains("Secret"))
+            #expect(!storedText.contains("secret-host"))
+        }
+        #expect(ComputerUseRunTraceStep.kind(ofCallNamed: "read_page") == .readPage)
+    }
+
     @Test func aRefusedCallsWordsAreCut() async throws {
         let store = makeThrowawayStore()
         defer { store.deleteAllTraces() }
@@ -668,4 +714,5 @@ private final class SleepingDuringWaitFakeScreen: ComputerUseScreen {
     }
     func describeInterface(on capture: CompanionScreenCapture) async -> String? { nil }
     func targetRegionChanged(since capture: CompanionScreenCapture, aroundScreenshotPixel screenshotPixel: CGPoint) async -> Bool { false }
+    func readBrowserPage() async -> BrowserPageReading { .notRead(reason: BrowserPageReadingRules.notABrowserReason) }
 }
