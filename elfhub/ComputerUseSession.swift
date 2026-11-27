@@ -940,7 +940,9 @@ final class ComputerUseLiveScreen: ComputerUseScreen {
     private let userUtterance: String
     private let turnToken: ScreenActionTurnToken
     private let runApproval: ComputerUseRunApproval
-    /// Where read_page reads the page; it keeps the latest map's elements.
+    /// Where read_page reads the page (the browser extension when the
+    /// browser in front is connected, else Accessibility); it keeps the
+    /// latest map's elements.
     let browserPageSource: BrowserPageSource
 
     init(
@@ -954,7 +956,7 @@ final class ComputerUseLiveScreen: ComputerUseScreen {
         runApproval: ComputerUseRunApproval,
         browserPageSource: BrowserPageSource? = nil
     ) {
-        self.browserPageSource = browserPageSource ?? AccessibilityBrowserPageSource()
+        self.browserPageSource = browserPageSource ?? CompositeBrowserPageSource()
         self.runApproval = runApproval
         self.screenActionCoordinator = screenActionCoordinator
         self.visionProfile = visionProfile

@@ -269,7 +269,13 @@
     if (!qualifiesAsInteractive(element, name)) {
       return null;
     }
-    const description = { id: identifierFor(element, identifiersGivenInThisRead), role: roleOf(element), name };
+    const description = {
+      id: identifierFor(element, identifiersGivenInThisRead),
+      role: roleOf(element),
+      name,
+      // elfhub's words for a control depend on it too (a <textarea> is a text area, a <select> a pop-up menu).
+      tagName: element.tagName.toLowerCase(),
+    };
     const address = element.tagName.toLowerCase() === "a" ? absoluteWebAddress(element) : undefined;
     if (address) description.href = address;
     if (isPasswordLike(element)) {
@@ -329,21 +335,45 @@
     };
   }
 
+  // Whether the element's centre is inside the viewport and the element (or something inside it) is what a
+  // click there would reach.
+  function isOnTopAtItsCentre(element, rectangle) {
+    const centreX = rectangle.x + rectangle.width / 2;
+    const centreY = rectangle.y + rectangle.height / 2;
+    if (centreX < 0 || centreY < 0 || centreX >= window.innerWidth || centreY >= window.innerHeight) {
+      return false;
+    }
+    // Inside a shadow root document.elementFromPoint stops at the host, so ask the element's own root.
+    const ownRoot = element.getRootNode();
+    const hitTestRoot = ownRoot && typeof ownRoot.elementFromPoint === "function" ? ownRoot : document;
+    const elementAtCentre = hitTestRoot.elementFromPoint(centreX, centreY);
+    return !!elementAtCentre && (elementAtCentre === element || element.contains(elementAtCentre));
+  }
+
+  // Scrolls only an element that isn't already in view and on top, so the screenshot elfhub took still
+  // matches the page. The role and name let elfhub check this is still the control it listed.
   function scrollElementIntoView(elementId) {
     const element = elementWithIdentifier(elementId);
     if (!element) {
       return { notFound: true };
     }
-    element.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
-    const rectangle = rectangleOf(element);
-    const centreX = rectangle.x + rectangle.width / 2;
-    const centreY = rectangle.y + rectangle.height / 2;
-    // Inside a shadow root document.elementFromPoint stops at the host, so ask the element's own root.
-    const ownRoot = element.getRootNode();
-    const hitTestRoot = ownRoot && typeof ownRoot.elementFromPoint === "function" ? ownRoot : document;
-    const elementAtCentre = hitTestRoot.elementFromPoint(centreX, centreY);
-    const isOnTop = !!elementAtCentre && (elementAtCentre === element || element.contains(elementAtCentre));
-    return { rect: rectangle, isOnTop };
+    let rectangle = rectangleOf(element);
+    let isOnTop = isOnTopAtItsCentre(element, rectangle);
+    let wasScrolled = false;
+    if (!isOnTop) {
+      element.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
+      wasScrolled = true;
+      rectangle = rectangleOf(element);
+      isOnTop = isOnTopAtItsCentre(element, rectangle);
+    }
+    return {
+      rect: rectangle,
+      isOnTop,
+      wasScrolled,
+      role: roleOf(element),
+      name: accessibleName(element),
+      viewport: { width: window.innerWidth, height: window.innerHeight },
+    };
   }
 
   globalThis.elfhubReadPageMap = readPageMap;

@@ -579,6 +579,30 @@
   again on `tracesDidChangeNotification`); the trace is loaded off the main actor when pressed. Settings › Privacy & permissions › Run
   traces › "Replays…" (`ComputerUseRunTraceListSheet`) lists every trace newest first (Elf, sub-task, steps, date, size) with Replay
   and Delete… (asks first), so runs whose chat wasn't saved can still be replayed.
+- **Browser pages** (read_page / click_element's source; `ExtensionBrowserPageSource.swift`, `BrowserExtensionBridge.swift`):
+  `ComputerUseLiveScreen` reads pages through `CompositeBrowserPageSource`. When the browser in front has a connected elfhub extension
+  (Chromium only) the page is read by the page itself — every control with its accessible name, the page's own text — else through
+  Accessibility (`AccessibilityBrowserPageSource`, which also takes over when the extension can't answer: no reply, an error, a
+  non-web page, another tab or profile than the front window's). A privacy refusal is never followed by another source's try. Both
+  give the same `BrowserPageMap` in the same words and limits, and a click goes back to the source that made the map.
+  - The extension source applies the Accessibility source's refusals before asking anything (`BrowserPageReadingRules`), pings the
+    browser's connections (one per profile; with several, the one whose window is focused, none → unavailable), refuses when the
+    active tab's address (from the ping, used for nothing else and never logged) or the address the page map comes back with is a
+    private website, and needs that address's host to be the front window's web-area host from Accessibility, whose frame places the
+    viewport's CSS-pixel rects on screen (points per CSS pixel = web-area width ÷ viewport width, any zoom). Roles map to the
+    controls list's words (textbox → text field, a textarea → text area, a select → pop-up menu, a typed combobox → combo box, …);
+    a password field never carries a value; the extension's "truncated" means more elements only at its 1,000-element cap.
+  - click_element: the latest map only, the same browser in front and connected, the same page host, then "scrollIntoView" (the
+    extension scrolls only an element that isn't in view and on top; "element not found" or a role or name other than the map's —
+    a page can copy `data-elfhub-id` — is "page changed"; not on top after scrolling → couldn't be scrolled into view). The frame
+    then goes through the same click path as Accessibility's (`ScreenActionCoordinator`); the extension never clicks.
+  - The bridge: Chrome starts the native messaging host `com.elfhub.browser_bridge`, a script that `exec`s
+    `/usr/bin/nc -U` on ~/Library/Application Support/elfhub/browser-bridge.sock; nc relays native messaging (4-byte little-endian
+    length + JSON; elfhub reads at most 8 MB of one) to `BrowserExtensionBridge`, which listens there (stale socket removed, 0600)
+    from launch to quit, never in the unit-test host. A connection is kept only from `/usr/bin/nc`, run by the same user, whose
+    parent is a running Chromium browser app (`ChromiumBrowserList`); it remembers that browser and the extension's hello.
+    Requests carry a uuid id and are matched to their responses; a closed connection fails its pending requests at once. Sockets
+    are read and written on one serial queue; state lives on the main actor (`connections`, `connectedBrowserNames` for Settings).
 - **Screenshot Geometry**: `ScreenshotGeometry` sizes every capture to the active model's image limits (`ModelVisionProfile`, derived from
   `ProviderConfiguration`) — never larger, since oversized images are silently resized by providers and coordinates drift.
 - **Event Bus**: `CompanionEventBus` carries turn/speech/guidance/action events from `CompanionManager` and `ScreenActionCoordinator` to

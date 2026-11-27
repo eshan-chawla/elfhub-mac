@@ -537,14 +537,34 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   (the latest map's node only, the browser still in front, the front window's web area host and frame, the element still inside that
   web area, its role and name read as read_page reads them, a hit test at its centre — itself, inside it or its 2 nearest parents —,
   `AXScrollToVisible`, off the main thread).
-- **`BrowserExtensionFiles.swift`** (~580 lines) — `BrowserExtensionFiles`: `extensionIdentifier` (derived from the manifest's "key") and the
-  exact text of each file of the browser extension (`manifest.json`, `page_map.js`, `service_worker.js`) for Setup to write to disk.
-- **`browser-extension/`** (outside the app target; ~560 lines of plain JS) — the Manifest V3 Chromium extension: `service_worker.js`
+- **`BrowserExtensionFiles.swift`** (~620 lines) — `BrowserExtensionFiles`: `extensionIdentifier` (derived from the manifest's "key") and
+  the exact text of each file of the browser extension (`manifest.json`, `page_map.js`, `service_worker.js`) for Setup to write to disk.
+- **`browser-extension/`** (outside the app target; ~590 lines of plain JS) — the Manifest V3 Chromium extension: `service_worker.js`
   (native messaging to `com.elfhub.browser_bridge`, ping / pageMap / scrollIntoView, 5 s per request, setTimeout reconnect 1/2/5 s then a 30 s alarm),
-  `page_map.js` (read-only DOM walk incl. open shadow roots; writes only `data-elfhub-id`; never a password value), `README.md`.
+  `page_map.js` (read-only DOM walk incl. open shadow roots; writes only `data-elfhub-id`; never a password value; each element's
+  `tagName`; scrollIntoView scrolls only an element not already in view and on top and answers rect, isOnTop, wasScrolled, role,
+  name and viewport), `README.md`.
+- **`BrowserExtensionBridge.swift`** (~640 lines) — the app end of the extension's native messaging: `NativeMessageFraming` (pure:
+  4-byte little-endian length + JSON, `IncrementalDecoder`, a declared length over 8 MB refused), `ChromiumBrowserList` (the
+  Chromium browsers in one place: `knownBrowsers` bundle id + app name for Setup, `bundleIdentifierPrefixes` derived from
+  `AccessibilityElementLocator`'s list without Safari, Firefox, Zen and Kagi), `BridgePeerFacts` / `BrowserExtensionBridgePeerRules`
+  (pure `acceptance(for:)`: same uid, `/usr/bin/nc`, parent a running Chromium app; `facts(forConnectedSocket:)` via getpeereid,
+  LOCAL_PEERPID, proc_pidpath, proc_pidinfo), `BrowserExtensionBridge` (`@MainActor` `ObservableObject`, `shared`,
+  `productionSocketPath` = ~/Library/Application Support/elfhub/browser-bridge.sock, injectable socket path and peer validator;
+  `connections` with each browser and hello, `connectedBrowserNames`, `request(_:elementIdentifier:on:timeoutSeconds:)` matched by id,
+  failed at once when its connection closes; started in `CompanionManager.start` outside the test host, stopped in `stop`) and
+  `BrowserExtensionSocketServer` (POSIX socket, 0600, accept and reads by DispatchSource on one serial queue, events to the main queue).
+- **`ExtensionBrowserPageSource.swift`** (~570 lines) — read_page / click_element through the extension: seams
+  (`ExtensionPageSourceEnvironment`, `BrowserExtensionConnecting`), `ExtensionPageGeometry` (viewport CSS px → global points by the web
+  area's frame), `ExtensionPageMapBuilder` (pure: payload → `BrowserPageMap` in the Accessibility path's role and state words, ≤ 400,
+  more listed only at the extension's 1,000 cap or past 400), `ExtensionBrowserPageSource` (the same refusals, the focused connection,
+  private checks on the ping's and the returned address, the front window's web-area host must match, scrollIntoView with role/name
+  re-checked), `LiveExtensionPageSourceEnvironment` and `CompositeBrowserPageSource` (extension first, Accessibility on unavailable,
+  never after a privacy refusal; clicks go to the source that made the map; what `ComputerUseLiveScreen` uses).
 - **`BrowserPageReader.swift`** (~520 lines) — read_page: the whole browser page from Accessibility. `BrowserPageElement` /
   `BrowserPageMap` / `BrowserPageReading` (Sendable values), `BrowserPageSource` (`readPage`, and `frameAfterBringingIntoView` for
-  click_element with no Accessibility types in it; Stage 2 may add an extension-backed one); the builder's `pageHost(fromWebAreaAddress:)`,
+  click_element with no Accessibility types in it; `ExtensionBrowserPageSource` is the other one); the builder's
+  `pageHost(fromWebAreaAddress:)`,
   `elementName`, `firstStaticTextBelow` and `interactiveRoleName(of:)` are shared with click_element so both recognise a page and a
   control the same way,
   `BrowserPageReadingRules` (the three refusal reasons, limits: 400 controls, 40 headings, 3,000 characters of text, each text piece

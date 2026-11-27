@@ -246,3 +246,15 @@ One entry per test file, with what it covers.
 - `LanguageModelReliabilityTests` (retry policy, cache breakpoints, effort gating, image labels, stop reasons, stream errors)
 - `BrowserExtensionFilesTests` (browser-extension/ files equal their embedded copies with none missing or extra, the extension ID is what
   Chrome derives from the manifest key, only the alarms / nativeMessaging / scripting / tabs permissions, no click or network calls in the JS)
+- `BrowserExtensionBridgeTests` (suites `NativeMessageFramingTests`: round trip, split chunks, two in one chunk, over 8 MB refused;
+  `BrowserExtensionBridgePeerRulesTests`: nc + Chromium parent + same uid accepted, another executable, a non-browser or Safari parent,
+  another uid refused; `ChromiumBrowserListTests`; `BrowserExtensionBridgeSocketTests` over a real socket in a short /tmp path with a fake
+  nc client: stale file replaced by a 0600 socket and removed at stop, hello kept, response matched by id, the extension's error,
+  timeout, a closed connection failing its request at once, an 8 MB+ header dropping the connection, a refused peer, stop)
+- `ExtensionBrowserPageSourceTests` (suites `ExtensionPageGeometryTests`: 100 % and 150 % zoom, non-zero origin;
+  `ExtensionPageMapBuilderTests`: role words, numbering, state words, frames, password without value, http(s) links only, 400 cap,
+  truncated text alone isn't more elements, cuts, malformed; `ExtensionBrowserPageSourceTests` with a fake bridge and Mac: read through
+  the connection, unavailable cases, the same refusals without asking the extension, private returned or pinged address, host mismatch,
+  the focused connection of several; click lookup: frame, not scrolled, not on top, not found, role/name changed, stale map / closed
+  connection / other app / other host; `CompositeBrowserPageSourceTests`: extension when connected, Accessibility otherwise or on
+  unavailable, never after a privacy refusal, clicks to the map's source)

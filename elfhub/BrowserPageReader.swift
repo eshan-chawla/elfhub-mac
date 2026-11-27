@@ -87,8 +87,8 @@ enum BrowserPageReadingRules {
     static let couldNotReadReason = "couldn't read this page; use the screenshot and the controls list."
     static let noPageReadsLeftReason = "not read: this request has used its \(ComputerUseRunLimits.maximumPageReadOnlyRounds) rounds of only reading the page. use the screenshot and the controls list."
 
-    static let maximumListedElements = 400
-    static let maximumHeadings = 40
+    nonisolated static let maximumListedElements = 400
+    nonisolated static let maximumHeadings = 40
     static let maximumMainTextCharacters = 3_000
     /// One page text can be megabytes (a raw JSON view, a <pre> log), and
     /// the formatter masks and cleans on the main thread, so each piece is
