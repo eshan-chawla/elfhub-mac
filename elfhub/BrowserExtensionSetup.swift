@@ -6,7 +6,8 @@
 //  a Chromium browser needs to let elfhub's extension reach elfhub, all under
 //  the user's ~/Library/Application Support:
 //    - the extension's files (elfhub/BrowserExtension), which the user loads
-//      unpacked; written over on every set up so a reload picks up a new version;
+//      unpacked; written over on every set up when they differ, so a reload
+//      picks up a new version;
 //    - the native messaging host, a two-line script (elfhub/BrowserBridge)
 //      that execs /usr/bin/nc on the bridge's socket (BrowserExtensionBridge);
 //    - one host manifest per installed browser, naming that script and
@@ -25,6 +26,12 @@ struct BrowserExtensionSetup {
     /// version than the one elfhub writes (an unpacked extension updates only
     /// when it's reloaded).
     static let reloadNotice = "Reload the extension in your browser to update it."
+
+    /// The two steps the Settings row shows until the extension connects.
+    static let loadingStepTexts = [
+        "Open chrome://extensions (or edge://extensions, brave://extensions) and turn on Developer mode.",
+        "Choose Load unpacked and pick elfhub's extension folder (Show folder opens it).",
+    ]
 
     let homeFolderURL: URL
     let socketPath: String
@@ -76,11 +83,21 @@ struct BrowserExtensionSetup {
 
     // MARK: Writing
 
+    /// Writes the file unless it already holds exactly these bytes, so
+    /// opening Settings (which refreshes an existing set up) rewrites nothing
+    /// that is already current.
+    private func writeFileIfChanged(_ fileData: Data, to fileURL: URL) throws {
+        if let existingFileData = try? Data(contentsOf: fileURL), existingFileData == fileData {
+            return
+        }
+        try fileData.write(to: fileURL, options: .atomic)
+    }
+
     /// Writes every embedded extension file, replacing older copies.
     func writeExtensionFiles() throws {
         try FileManager.default.createDirectory(at: extensionFolder, withIntermediateDirectories: true)
         for (fileName, fileContents) in BrowserExtensionFiles.files {
-            try Data(fileContents.utf8).write(to: extensionFolder.appendingPathComponent(fileName), options: .atomic)
+            try writeFileIfChanged(Data(fileContents.utf8), to: extensionFolder.appendingPathComponent(fileName))
         }
     }
 
@@ -104,8 +121,9 @@ struct BrowserExtensionSetup {
             at: nativeHostScriptURL.deletingLastPathComponent(),
             withIntermediateDirectories: true
         )
-        try Data(Self.nativeHostScriptText(socketPath: socketPath).utf8).write(to: nativeHostScriptURL, options: .atomic)
-        // The browser runs it directly, so it must be executable.
+        try writeFileIfChanged(Data(Self.nativeHostScriptText(socketPath: socketPath).utf8), to: nativeHostScriptURL)
+        // The browser runs it directly, so it must be executable (set even
+        // when the text was already right).
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: nativeHostScriptPath)
     }
 
@@ -144,7 +162,7 @@ struct BrowserExtensionSetup {
             // The profile folder exists, so this makes only the leaf (and
             // leaves one that's already there as it is).
             try FileManager.default.createDirectory(at: nativeMessagingHostsFolder(for: knownBrowser), withIntermediateDirectories: true)
-            try manifestData.write(to: nativeHostManifestURL(for: knownBrowser), options: .atomic)
+            try writeFileIfChanged(manifestData, to: nativeHostManifestURL(for: knownBrowser))
             browsersSetUp.append(knownBrowser)
         }
         return browsersSetUp
@@ -182,13 +200,25 @@ struct BrowserExtensionSetup {
     }
 
     /// Deletes exactly what set up wrote: each browser's host manifest, the
-    /// script and the extension folder. The folders around them stay.
+    /// script and the extension folder. The folders around them stay. One
+    /// that can't be removed doesn't stop the rest; the first error is
+    /// thrown once everything else has been tried.
     func remove() throws {
         var pathsToRemove = ChromiumBrowserList.knownBrowsers.map { nativeHostManifestURL(for: $0).path }
         pathsToRemove.append(nativeHostScriptPath)
         pathsToRemove.append(extensionFolder.path)
+        var firstRemovalError: Error?
         for pathToRemove in pathsToRemove where FileManager.default.fileExists(atPath: pathToRemove) {
-            try FileManager.default.removeItem(atPath: pathToRemove)
+            do {
+                try FileManager.default.removeItem(atPath: pathToRemove)
+            } catch {
+                if firstRemovalError == nil {
+                    firstRemovalError = error
+                }
+            }
+        }
+        if let firstRemovalError {
+            throw firstRemovalError
         }
     }
 
@@ -240,10 +270,74 @@ nonisolated enum BrowserExtensionSetupStatus: Equatable {
         }
     }
 
+    /// What the row says, in place of the loading steps, when the bridge
+    /// isn't listening because it couldn't start (nil while it listens or
+    /// before it was ever started).
+    static func bridgeProblemText(isBridgeListening: Bool, lastBridgeStartError: BrowserExtensionBridgeError?) -> String? {
+        guard !isBridgeListening, let lastBridgeStartError else { return nil }
+        switch lastBridgeStartError {
+        case .socketInUseByAnotherApp:
+            // The published app beside an Xcode build: the first one keeps it.
+            return "Another elfhub is using the browser extension."
+        default:
+            return "elfhub couldn't open the connection the extension uses."
+        }
+    }
+
     /// "A", "A and B", "A, B and C".
     private static func joinedBrowserNames(_ browserNames: [String]) -> String {
         guard let lastBrowserName = browserNames.last else { return "" }
         guard browserNames.count > 1 else { return lastBrowserName }
         return browserNames.dropLast().joined(separator: ", ") + " and " + lastBrowserName
+    }
+}
+
+/// The Settings row's own state and what its buttons do, apart from the view
+/// so it can be tested with a throwaway home folder.
+struct BrowserExtensionSettingsRowState {
+    var isSetUp = false
+    /// Set by Set up when no Chromium browser has a profile folder yet.
+    var foundNoBrowserToSetUp = false
+    var setupFailureText: String?
+
+    /// Set up (or Show folder): writes everything; returns whether it worked,
+    /// so the view shows the folder only then.
+    mutating func setUp(using browserExtensionSetup: BrowserExtensionSetup) -> Bool {
+        var didSetUp = false
+        do {
+            let browsersSetUp = try browserExtensionSetup.setUp()
+            foundNoBrowserToSetUp = browsersSetUp.isEmpty
+            setupFailureText = nil
+            didSetUp = true
+        } catch {
+            setupFailureText = "Couldn't set up the extension: \(error.localizedDescription)"
+        }
+        isSetUp = browserExtensionSetup.isSetUp
+        return didSetUp
+    }
+
+    mutating func remove(using browserExtensionSetup: BrowserExtensionSetup) {
+        do {
+            try browserExtensionSetup.remove()
+            setupFailureText = nil
+        } catch {
+            setupFailureText = "Couldn't remove the extension's files: \(error.localizedDescription)"
+        }
+        foundNoBrowserToSetUp = false
+        isSetUp = browserExtensionSetup.isSetUp
+    }
+
+    /// When the row appears: a newer elfhub writes its newer extension files
+    /// over the old ones, so "Reload the extension" is true advice; nothing
+    /// is written when it was never set up. A refresh that works clears an
+    /// earlier failure, which no longer describes the files.
+    mutating func refresh(using browserExtensionSetup: BrowserExtensionSetup) {
+        do {
+            try browserExtensionSetup.refreshIfAlreadySetUp()
+            setupFailureText = nil
+        } catch {
+            setupFailureText = "Couldn't update the extension's files: \(error.localizedDescription)"
+        }
+        isSetUp = browserExtensionSetup.isSetUp
     }
 }

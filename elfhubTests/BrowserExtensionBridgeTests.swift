@@ -11,6 +11,7 @@
 //  injected to accept it; never the real socket, a real browser or ~/Library).
 //
 
+import AppKit
 import Darwin
 import Foundation
 import Testing
@@ -172,8 +173,8 @@ struct ChromiumBrowserListTests {
         let knownBundleIdentifiers = ChromiumBrowserList.knownBrowsers.map(\.bundleIdentifier)
         #expect(knownBundleIdentifiers == [
             "com.google.Chrome", "com.google.Chrome.beta", "com.google.Chrome.canary", "org.chromium.Chromium",
-            "com.microsoft.edgemac", "com.brave.Browser", "company.thebrowser.Browser", "com.vivaldi.Vivaldi",
-            "com.operasoftware.Opera",
+            "com.microsoft.edgemac", "com.microsoft.edgemac.Beta", "com.microsoft.edgemac.Dev", "com.microsoft.edgemac.Canary",
+            "com.brave.Browser", "company.thebrowser.Browser", "com.vivaldi.Vivaldi", "com.operasoftware.Opera",
         ])
         for knownBrowser in ChromiumBrowserList.knownBrowsers {
             #expect(ChromiumBrowserList.isChromiumBrowser(bundleIdentifier: knownBrowser.bundleIdentifier))
@@ -290,8 +291,28 @@ struct BrowserExtensionBridgeSocketTests {
         return "/tmp/elfhub-test-\(randomHex).sock"
     }
 
-    private func makeBridge(socketPath: String, accepts: Bool = true) -> BrowserExtensionBridge {
-        BrowserExtensionBridge(socketPath: socketPath, peerValidator: { _ in accepts ? Self.chromeAcceptance : nil })
+    /// The bridge watches this center for browsers quitting instead of NSWorkspace's real one.
+    private let applicationNotificationCenter = NotificationCenter()
+
+    private func makeBridge(
+        socketPath: String,
+        accepts: Bool = true,
+        acceptance: BridgePeerAcceptance = Self.chromeAcceptance
+    ) -> BrowserExtensionBridge {
+        BrowserExtensionBridge(
+            socketPath: socketPath,
+            peerValidator: { _ in accepts ? acceptance : nil },
+            applicationNotificationCenter: applicationNotificationCenter
+        )
+    }
+
+    /// What NSWorkspace posts when an app quits, here for this test process's own app.
+    private func postThisProcessTerminated() {
+        applicationNotificationCenter.post(
+            name: NSWorkspace.didTerminateApplicationNotification,
+            object: nil,
+            userInfo: [NSWorkspace.applicationUserInfoKey: NSRunningApplication.current]
+        )
     }
 
     private func connectClient(to socketPath: String) async throws -> FakeNativeMessagingClient {
@@ -340,6 +361,82 @@ struct BrowserExtensionBridgeSocketTests {
         // The first still has its socket and still answers on it.
         #expect(servingBridge.isListening)
         #expect(BrowserExtensionSocketServer.isSocketAnswering(at: socketPath))
+    }
+
+    @Test func theListeningStateAndTheLastStartErrorArePublishedForSettings() throws {
+        let socketPath = temporarySocketPath()
+        defer { unlink(socketPath) }
+        let servingBridge = makeBridge(socketPath: socketPath)
+        #expect(!servingBridge.isListening)
+        #expect(servingBridge.lastStartError == nil)
+        try servingBridge.start()
+        #expect(servingBridge.isListening)
+        #expect(servingBridge.lastStartError == nil)
+
+        let secondBridge = makeBridge(socketPath: socketPath)
+        #expect(throws: BrowserExtensionBridgeError.socketInUseByAnotherApp) {
+            try secondBridge.start()
+        }
+        #expect(!secondBridge.isListening)
+        #expect(secondBridge.lastStartError == .socketInUseByAnotherApp)
+
+        // Once the other one quits, trying again (as Settings does) works and clears the error.
+        servingBridge.stop()
+        #expect(!servingBridge.isListening)
+        try secondBridge.start()
+        #expect(secondBridge.isListening)
+        #expect(secondBridge.lastStartError == nil)
+        secondBridge.stop()
+    }
+
+    @Test func aBrowserThatQuitsHasItsConnectionsDroppedAndItsRequestsFailed() async throws {
+        let socketPath = temporarySocketPath()
+        defer { unlink(socketPath) }
+        // The browser behind this connection is, for the test, this very process.
+        let thisProcessAsBrowser = BridgePeerAcceptance(
+            browserProcessIdentifier: ProcessInfo.processInfo.processIdentifier,
+            browserBundleIdentifier: "com.google.Chrome",
+            browserName: "Google Chrome"
+        )
+        let bridge = makeBridge(socketPath: socketPath, acceptance: thisProcessAsBrowser)
+        try bridge.start()
+        defer { bridge.stop() }
+        let client = try await connectClient(to: socketPath)
+        defer { client.closeConnection() }
+        #expect(await waitUntil { !bridge.connections.isEmpty })
+        let connectionIdentifier = try #require(bridge.connections.first?.connectionIdentifier)
+
+        // nc may outlive the browser (or its pid be reused), so the quit alone ends the connection.
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 100_000_000)
+            postThisProcessTerminated()
+        }
+        await #expect(throws: BrowserExtensionBridgeError.connectionClosed) {
+            _ = try await bridge.request("ping", elementIdentifier: nil, on: connectionIdentifier, timeoutSeconds: 600)
+        }
+        #expect(bridge.connections.isEmpty)
+        #expect(bridge.connectedBrowserNames.isEmpty)
+        #expect(!bridge.isConnectionOpen(connectionIdentifier))
+        // nc's end is closed too: after the ping that was sent, end of file.
+        #expect(await Task.detached { () -> Bool in
+            _ = client.receiveMessage()
+            return client.isClosedByOtherEnd()
+        }.value)
+    }
+
+    @Test func anotherAppQuittingLeavesTheConnectionsAlone() async throws {
+        let socketPath = temporarySocketPath()
+        defer { unlink(socketPath) }
+        let bridge = makeBridge(socketPath: socketPath)
+        try bridge.start()
+        defer { bridge.stop() }
+        let client = try await connectClient(to: socketPath)
+        defer { client.closeConnection() }
+        #expect(await waitUntil { !bridge.connections.isEmpty })
+
+        // The connection's browser is pid 4242; this process is not it.
+        postThisProcessTerminated()
+        #expect(bridge.connections.count == 1)
     }
 
     @Test func aDeadSocketLeftBehindIsReplaced() throws {

@@ -77,6 +77,9 @@ struct BrowserExtensionSetupTests {
             "com.google.Chrome.canary": applicationSupportPath + "/Google/Chrome Canary/NativeMessagingHosts",
             "org.chromium.Chromium": applicationSupportPath + "/Chromium/NativeMessagingHosts",
             "com.microsoft.edgemac": applicationSupportPath + "/Microsoft Edge/NativeMessagingHosts",
+            "com.microsoft.edgemac.Beta": applicationSupportPath + "/Microsoft Edge Beta/NativeMessagingHosts",
+            "com.microsoft.edgemac.Dev": applicationSupportPath + "/Microsoft Edge Dev/NativeMessagingHosts",
+            "com.microsoft.edgemac.Canary": applicationSupportPath + "/Microsoft Edge Canary/NativeMessagingHosts",
             "com.brave.Browser": applicationSupportPath + "/BraveSoftware/Brave-Browser/NativeMessagingHosts",
             "company.thebrowser.Browser": applicationSupportPath + "/Arc/User Data/NativeMessagingHosts",
             "com.vivaldi.Vivaldi": applicationSupportPath + "/Vivaldi/NativeMessagingHosts",
@@ -251,6 +254,58 @@ struct BrowserExtensionSetupTests {
             .appendingPathComponent("Google/Chrome/NativeMessagingHosts/com.elfhub.browser_bridge.json").path))
     }
 
+    @Test func settingUpAgainLeavesFilesThatAreAlreadyTheSameButStillFixesTheScriptsMode() throws {
+        let temporaryHomeFolderURL = try Self.makeTemporaryHomeFolder()
+        defer { try? FileManager.default.removeItem(at: temporaryHomeFolderURL) }
+        try Self.makeBrowserProfileFolder("Google/Chrome", in: temporaryHomeFolderURL)
+        let browserExtensionSetup = Self.makeSetup(home: temporaryHomeFolderURL)
+        try browserExtensionSetup.setUp()
+        let chromeBrowser = try #require(ChromiumBrowserList.knownBrowsers.first { $0.bundleIdentifier == "com.google.Chrome" })
+        let writtenFilePaths = [
+            browserExtensionSetup.extensionFolder.appendingPathComponent("page_map.js").path,
+            browserExtensionSetup.nativeHostScriptPath,
+            browserExtensionSetup.nativeHostManifestURL(for: chromeBrowser).path,
+        ]
+        // An atomic write replaces the file, so a file left alone keeps its file number.
+        func fileNumbers() throws -> [Int] {
+            try writtenFilePaths.map { writtenFilePath in
+                try #require(try FileManager.default.attributesOfItem(atPath: writtenFilePath)[.systemFileNumber] as? Int)
+            }
+        }
+        let fileNumbersAfterFirstSetUp = try fileNumbers()
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: browserExtensionSetup.nativeHostScriptPath)
+
+        try browserExtensionSetup.setUp()
+
+        #expect(try fileNumbers() == fileNumbersAfterFirstSetUp)
+        let scriptAttributes = try FileManager.default.attributesOfItem(atPath: browserExtensionSetup.nativeHostScriptPath)
+        #expect((scriptAttributes[.posixPermissions] as? NSNumber)?.int16Value == 0o755)
+    }
+
+    @Test func removeGoesOnPastAFailureAndThrowsTheFirstOneAtTheEnd() throws {
+        let temporaryHomeFolderURL = try Self.makeTemporaryHomeFolder()
+        try Self.makeBrowserProfileFolder("Google/Chrome", in: temporaryHomeFolderURL)
+        let browserExtensionSetup = Self.makeSetup(home: temporaryHomeFolderURL)
+        try browserExtensionSetup.setUp()
+        let chromeBrowser = try #require(ChromiumBrowserList.knownBrowsers.first { $0.bundleIdentifier == "com.google.Chrome" })
+        // A folder that can't be changed keeps Chrome's manifest from being removed.
+        let chromeHostsFolderPath = browserExtensionSetup.nativeMessagingHostsFolder(for: chromeBrowser).path
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: chromeHostsFolderPath)
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: chromeHostsFolderPath)
+            try? FileManager.default.removeItem(at: temporaryHomeFolderURL)
+        }
+
+        #expect(throws: (any Error).self) {
+            try browserExtensionSetup.remove()
+        }
+
+        // What came after the failure was still removed.
+        #expect(FileManager.default.fileExists(atPath: browserExtensionSetup.nativeHostManifestURL(for: chromeBrowser).path))
+        #expect(!FileManager.default.fileExists(atPath: browserExtensionSetup.nativeHostScriptPath))
+        #expect(!FileManager.default.fileExists(atPath: browserExtensionSetup.extensionFolder.path))
+    }
+
     @Test func removeWhenNothingWasSetUpDoesNothingAndDoesNotFail() throws {
         let temporaryHomeFolderURL = try Self.makeTemporaryHomeFolder()
         defer { try? FileManager.default.removeItem(at: temporaryHomeFolderURL) }
@@ -282,6 +337,51 @@ struct BrowserExtensionSetupTests {
         #expect(try String(contentsOf: oldManifestURL, encoding: .utf8) == BrowserExtensionFiles.files["manifest.json"])
         let edgeBrowser = try #require(ChromiumBrowserList.knownBrowsers.first { $0.bundleIdentifier == "com.microsoft.edgemac" })
         #expect(FileManager.default.fileExists(atPath: browserExtensionSetup.nativeHostManifestURL(for: edgeBrowser).path))
+    }
+}
+
+// MARK: - The Settings row's state
+
+@MainActor
+struct BrowserExtensionSettingsRowStateTests {
+
+    @Test func aSuccessfulRefreshClearsAnEarlierFailure() throws {
+        let temporaryHomeFolderURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("elfhub-extension-row-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(
+            at: temporaryHomeFolderURL.appendingPathComponent("Library/Application Support/Google/Chrome", isDirectory: true),
+            withIntermediateDirectories: true
+        )
+        let browserExtensionSetup = BrowserExtensionSetup(
+            homeFolderURL: temporaryHomeFolderURL,
+            socketPath: "/private/tmp/elfhub test/browser-bridge.sock"
+        )
+        var rowState = BrowserExtensionSettingsRowState()
+        let didSetUp = rowState.setUp(using: browserExtensionSetup)
+        #expect(didSetUp)
+        #expect(rowState.isSetUp)
+        #expect(rowState.setupFailureText == nil)
+
+        // A changed file in a folder that can't be written: the refresh fails and says so.
+        let extensionFolderPath = browserExtensionSetup.extensionFolder.path
+        try Data("{}".utf8).write(to: browserExtensionSetup.extensionFolder.appendingPathComponent("manifest.json"))
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: extensionFolderPath)
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: extensionFolderPath)
+            try? FileManager.default.removeItem(at: temporaryHomeFolderURL)
+        }
+        rowState.refresh(using: browserExtensionSetup)
+        #expect(rowState.setupFailureText?.hasPrefix("Couldn't update the extension's files") == true)
+
+        // Once it can be written again, the next refresh succeeds and the old failure goes away.
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: extensionFolderPath)
+        rowState.refresh(using: browserExtensionSetup)
+        #expect(rowState.setupFailureText == nil)
+        #expect(rowState.isSetUp)
+
+        rowState.remove(using: browserExtensionSetup)
+        #expect(!rowState.isSetUp)
+        #expect(rowState.setupFailureText == nil)
     }
 }
 
@@ -324,5 +424,22 @@ struct BrowserExtensionSetupStatusTests {
             connectedExtensionVersions: [], embeddedExtensionVersion: "1.1.0"
         ))
         #expect(BrowserExtensionSetup.reloadNotice == "Reload the extension in your browser to update it.")
+    }
+
+    @Test func theTwoLoadingStepsSayWhereTheFolderIs() {
+        #expect(BrowserExtensionSetup.loadingStepTexts == [
+            "Open chrome://extensions (or edge://extensions, brave://extensions) and turn on Developer mode.",
+            "Choose Load unpacked and pick elfhub's extension folder (Show folder opens it).",
+        ])
+    }
+
+    @Test func aBridgeThatCouldNotStartIsSaidInsteadOfTheLoadingSteps() {
+        #expect(BrowserExtensionSetupStatus.bridgeProblemText(isBridgeListening: false, lastBridgeStartError: .socketInUseByAnotherApp)
+                == "Another elfhub is using the browser extension.")
+        #expect(BrowserExtensionSetupStatus.bridgeProblemText(isBridgeListening: false, lastBridgeStartError: .couldNotListen("bind failed (48)"))
+                == "elfhub couldn't open the connection the extension uses.")
+        // Listening, or not started yet: nothing to say.
+        #expect(BrowserExtensionSetupStatus.bridgeProblemText(isBridgeListening: true, lastBridgeStartError: nil) == nil)
+        #expect(BrowserExtensionSetupStatus.bridgeProblemText(isBridgeListening: false, lastBridgeStartError: nil) == nil)
     }
 }

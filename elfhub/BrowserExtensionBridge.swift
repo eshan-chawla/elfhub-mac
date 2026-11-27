@@ -12,7 +12,12 @@
 //  Only nc started by a Chromium browser, as this user, may connect
 //  (BrowserExtensionBridgePeerRules, pure and tested): the socket is the
 //  user's alone (0600), but any program of theirs could open it, and the
-//  page map it would answer with goes straight to the model.
+//  page map it would answer with goes straight to the model. What protects
+//  the model is the browser's pid: each connection is filed under its nc's
+//  parent, and a page is read only through a connection filed under the pid
+//  of the app in front. A program that starts nc itself is nc's parent, so
+//  its connection is never asked for the page in front, whatever bundle id
+//  it shows. Connections of a browser that quits are dropped at once.
 //
 //  BrowserExtensionBridge keeps the open connections (one per browser, or
 //  per profile of one browser), each with its browser and the extension's
@@ -20,7 +25,9 @@
 //  to their responses by id. Sockets are read and written on one serial
 //  queue (BrowserExtensionSocketServer); everything else happens on the main
 //  actor. It is started at launch (never in the unit-test host) and stopped
-//  at quit. ExtensionBrowserPageSource reads pages through it.
+//  at quit; Settings tries again when it shows the row and it isn't
+//  listening, and shows why it couldn't start. ExtensionBrowserPageSource
+//  reads pages through it.
 //
 
 import AppKit
@@ -119,6 +126,18 @@ nonisolated enum ChromiumBrowserList {
             applicationSupportProfileFolder: "Microsoft Edge"
         ),
         KnownBrowser(
+            bundleIdentifier: "com.microsoft.edgemac.Beta", applicationName: "Microsoft Edge Beta",
+            applicationSupportProfileFolder: "Microsoft Edge Beta"
+        ),
+        KnownBrowser(
+            bundleIdentifier: "com.microsoft.edgemac.Dev", applicationName: "Microsoft Edge Dev",
+            applicationSupportProfileFolder: "Microsoft Edge Dev"
+        ),
+        KnownBrowser(
+            bundleIdentifier: "com.microsoft.edgemac.Canary", applicationName: "Microsoft Edge Canary",
+            applicationSupportProfileFolder: "Microsoft Edge Canary"
+        ),
+        KnownBrowser(
             bundleIdentifier: "com.brave.Browser", applicationName: "Brave Browser",
             applicationSupportProfileFolder: "BraveSoftware/Brave-Browser"
         ),
@@ -179,6 +198,9 @@ nonisolated enum BrowserExtensionBridgePeerRules {
 
     /// The browser behind the connection, or nil to refuse it: only
     /// /usr/bin/nc, run by this user, started by a Chromium browser app.
+    /// The bundle id only sorts out what clearly isn't a browser; the
+    /// protection is the parent's pid kept with the connection, which
+    /// readers match against the pid of the app in front.
     static func acceptance(for peerFacts: BridgePeerFacts) -> BridgePeerAcceptance? {
         guard let peerUserIdentifier = peerFacts.peerUserIdentifier,
               peerUserIdentifier == peerFacts.ourUserIdentifier,
@@ -284,10 +306,19 @@ final class BrowserExtensionBridge: ObservableObject {
     @Published private(set) var connections: [BrowserExtensionConnectionInfo] = []
     /// The connected browsers' names (Settings shows "Connected in …").
     @Published private(set) var connectedBrowserNames: [String] = []
+    /// Whether the socket is open (Settings shows why when it isn't).
+    @Published private(set) var isListening = false
+    /// Why the latest start failed (another elfhub has the socket, say);
+    /// nil once a start succeeds.
+    @Published private(set) var lastStartError: BrowserExtensionBridgeError?
 
     private let socketPath: String
     private let peerValidator: @Sendable (BridgePeerFacts) -> BridgePeerAcceptance?
-    private var socketServer: BrowserExtensionSocketServer?
+    private var socketServer: BrowserExtensionSocketServer? {
+        didSet { isListening = socketServer != nil }
+    }
+    /// Watches for browsers quitting (see dropConnections(ofTerminatedBrowserProcessIdentifier:)).
+    private var applicationTerminationObserver: NSObjectProtocol?
     /// Raised at every start and stop, so events still on their way from a
     /// stopped server are ignored.
     private var socketServerGeneration = 0
@@ -299,19 +330,46 @@ final class BrowserExtensionBridge: ObservableObject {
     }
     private var pendingRequestsByIdentifier: [String: PendingRequest] = [:]
 
+    /// `applicationNotificationCenter` is NSWorkspace's in the app; tests
+    /// pass their own to post a browser quitting.
     init(
         socketPath: String,
-        peerValidator: @escaping @Sendable (BridgePeerFacts) -> BridgePeerAcceptance? = BrowserExtensionBridgePeerRules.acceptance(for:)
+        peerValidator: @escaping @Sendable (BridgePeerFacts) -> BridgePeerAcceptance? = BrowserExtensionBridgePeerRules.acceptance(for:),
+        applicationNotificationCenter: NotificationCenter = NSWorkspace.shared.notificationCenter
     ) {
         self.socketPath = socketPath
         self.peerValidator = peerValidator
+        applicationTerminationObserver = applicationNotificationCenter.addObserver(
+            forName: NSWorkspace.didTerminateApplicationNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] notification in
+            let terminatedApplication = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            guard let terminatedProcessIdentifier = terminatedApplication?.processIdentifier else { return }
+            MainActor.assumeIsolated {
+                self?.dropConnections(ofTerminatedBrowserProcessIdentifier: terminatedProcessIdentifier)
+            }
+        }
     }
 
-    var isListening: Bool { socketServer != nil }
-
-    /// Starts listening (does nothing while already listening).
+    /// Starts listening (does nothing while already listening). A failure
+    /// is thrown and also kept in `lastStartError` for Settings.
     func start() throws {
         guard socketServer == nil else { return }
+        do {
+            try startSocketServer()
+            lastStartError = nil
+        } catch let bridgeError as BrowserExtensionBridgeError {
+            lastStartError = bridgeError
+            throw bridgeError
+        } catch {
+            let bridgeError = BrowserExtensionBridgeError.couldNotListen(error.localizedDescription)
+            lastStartError = bridgeError
+            throw bridgeError
+        }
+    }
+
+    private func startSocketServer() throws {
         socketServerGeneration += 1
         let generation = socketServerGeneration
         let newSocketServer = BrowserExtensionSocketServer(
@@ -396,6 +454,30 @@ final class BrowserExtensionBridge: ObservableObject {
         return response
     }
 
+    /// A browser that quit takes its connections with it: nc can outlive
+    /// it (holding the socket open) and its pid can later be another app's,
+    /// so they are forgotten now, their requests failed and nc's end closed.
+    func dropConnections(ofTerminatedBrowserProcessIdentifier terminatedProcessIdentifier: pid_t) {
+        let droppedConnectionIdentifiers = connections
+            .filter { $0.browserProcessIdentifier == terminatedProcessIdentifier }
+            .map(\.connectionIdentifier)
+        for droppedConnectionIdentifier in droppedConnectionIdentifiers {
+            forgetConnection(droppedConnectionIdentifier)
+            socketServer?.closeConnectionFromApp(droppedConnectionIdentifier)
+        }
+    }
+
+    private func forgetConnection(_ connectionIdentifier: UUID) {
+        connections.removeAll { $0.connectionIdentifier == connectionIdentifier }
+        updateConnectedBrowserNames()
+        let requestIdentifiersOnConnection = pendingRequestsByIdentifier
+            .filter { $0.value.connectionIdentifier == connectionIdentifier }
+            .map(\.key)
+        for requestIdentifier in requestIdentifiersOnConnection {
+            finishPendingRequest(requestIdentifier, with: .failure(BrowserExtensionBridgeError.connectionClosed))
+        }
+    }
+
     private func finishPendingRequest(_ requestIdentifier: String, with result: Result<ReceivedNativeMessage, Error>) {
         guard let pendingRequest = pendingRequestsByIdentifier.removeValue(forKey: requestIdentifier) else { return }
         pendingRequest.timeoutTask.cancel()
@@ -430,14 +512,7 @@ final class BrowserExtensionBridge: ObservableObject {
             // Anything else (a late answer to a request that timed out) is dropped.
 
         case let .connectionClosed(connectionIdentifier):
-            connections.removeAll { $0.connectionIdentifier == connectionIdentifier }
-            updateConnectedBrowserNames()
-            let requestIdentifiersOnConnection = pendingRequestsByIdentifier
-                .filter { $0.value.connectionIdentifier == connectionIdentifier }
-                .map(\.key)
-            for requestIdentifier in requestIdentifiersOnConnection {
-                finishPendingRequest(requestIdentifier, with: .failure(BrowserExtensionBridgeError.connectionClosed))
-            }
+            forgetConnection(connectionIdentifier)
         }
     }
 
@@ -633,6 +708,13 @@ nonisolated final class BrowserExtensionSocketServer: @unchecked Sendable {
             if !writeCompletely(framedMessage, to: openConnection.socketFileDescriptor) {
                 closeConnection(connectionIdentifier)
             }
+        }
+    }
+
+    /// Closes one connection the app no longer wants (its browser quit).
+    func closeConnectionFromApp(_ connectionIdentifier: UUID) {
+        socketQueue.async { [weak self] in
+            self?.closeConnection(connectionIdentifier)
         }
     }
 
