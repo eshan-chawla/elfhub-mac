@@ -111,8 +111,13 @@ struct BrowserExtensionSetupTests {
         }
     }
 
-    @Test func theEmbeddedExtensionIsVersionOnePointOneSinceTheProtocolChanged() {
-        #expect(BrowserExtensionSetup.embeddedExtensionVersion == "1.1.0")
+    @Test func theEmbeddedExtensionIsVersionOnePointTwoSoLoadedOnePointOneCopiesAreToldToReload() {
+        // 1.2.0 answers pageMap and scrollIntoView only while its window is focused.
+        #expect(BrowserExtensionSetup.embeddedExtensionVersion == "1.2.0")
+        #expect(BrowserExtensionSetup.connectedExtensionNeedsReload(
+            connectedExtensionVersions: ["1.1.0"],
+            embeddedExtensionVersion: BrowserExtensionSetup.embeddedExtensionVersion
+        ))
     }
 
     // MARK: The native messaging host script

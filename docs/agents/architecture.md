@@ -638,7 +638,7 @@
     place of the steps says "Another elfhub is using the browser extension." (`socketInUseByAnotherApp`) or that elfhub couldn't open
     the extension's connection (`BrowserExtensionSetupStatus.bridgeProblemText`); the row's state and actions are
     `BrowserExtensionSettingsRowState` (tested). A connected extension whose
-    hello version isn't the embedded manifest's (1.1.0: role, name and document token in scrollIntoView) gets "Reload the extension
+    hello version isn't the embedded manifest's (1.2.0: answers only while its window is focused) gets "Reload the extension
     in your browser to update it." Nothing is downloaded and no browser is launched.
 - **Screenshot Geometry**: `ScreenshotGeometry` sizes every capture to the active model's image limits (`ModelVisionProfile`, derived from
   `ProviderConfiguration`) — never larger, since oversized images are silently resized by providers and coordinates drift.
