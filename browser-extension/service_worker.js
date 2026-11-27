@@ -12,15 +12,20 @@ const RECONNECT_ALARM_PERIOD_MINUTES = 0.5;
 // A connection only counts as working once elfhub has answered or the port has stayed open this long;
 // a host that exits within milliseconds must not reset the backoff.
 const CONNECTION_PROVEN_AFTER_MILLISECONDS = 10000;
+// Focus and tab changes come in bursts; while elfhub isn't there each would start the host again, so they
+// reconnect at most once per this interval (the retries and the alarm are not limited by it).
+const BROWSER_EVENT_RECONNECT_INTERVAL_MILLISECONDS = 10000;
 
 let nativePort = null;
 let reconnectAttemptCount = 0;
 let reconnectTimerIdentifier = null;
+let lastConnectAttemptTime = 0;
 
 function connectToElfhub() {
   if (nativePort) {
     return;
   }
+  lastConnectAttemptTime = Date.now();
   let newPort;
   try {
     newPort = chrome.runtime.connectNative(NATIVE_HOST_NAME);
@@ -50,6 +55,13 @@ function connectToElfhub() {
     scheduleReconnect();
   });
   sendHello(newPort);
+}
+
+function connectToElfhubAfterBrowserEvent() {
+  if (nativePort || Date.now() - lastConnectAttemptTime < BROWSER_EVENT_RECONNECT_INTERVAL_MILLISECONDS) {
+    return;
+  }
+  connectToElfhub();
 }
 
 function scheduleReconnect() {
@@ -137,6 +149,11 @@ async function answerRequest(request) {
       url: activeTab && activeTab.url ? activeTab.url : "",
     };
   }
+  // A page is read or scrolled only while its browser window is the one the user is in, so nothing can
+  // read pages in the background while the user works in another app or a window this extension can't see.
+  if ((request.type === "pageMap" || request.type === "scrollIntoView") && !(await isBrowserWindowFocused())) {
+    throw new Error("browser window not in front");
+  }
   if (request.type === "pageMap") {
     return await runInActiveTab(readPageMapInPage, []);
   }
@@ -190,8 +207,8 @@ chrome.alarms.onAlarm.addListener((alarm) => {
     connectToElfhub();
   }
 });
-chrome.windows.onFocusChanged.addListener(connectToElfhub);
-chrome.tabs.onActivated.addListener(connectToElfhub);
+chrome.windows.onFocusChanged.addListener(connectToElfhubAfterBrowserEvent);
+chrome.tabs.onActivated.addListener(connectToElfhubAfterBrowserEvent);
 chrome.alarms.get(RECONNECT_ALARM_NAME).then((existingAlarm) => {
   if (!existingAlarm) {
     chrome.alarms.create(RECONNECT_ALARM_NAME, { periodInMinutes: RECONNECT_ALARM_PERIOD_MINUTES });

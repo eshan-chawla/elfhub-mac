@@ -10,10 +10,11 @@
 //
 //  - The same refusals first (elfhub, a blocklisted app or a private website
 //    in front, not a browser: BrowserPageReadingRules), so the extension is
-//    never even asked about such a page; then the active tab's address
-//    (from a ping) and the address the page map comes back with are checked
-//    against the private websites again, and the latter must be the front
-//    window's page as Accessibility sees it.
+//    never even asked about such a page; then the extension's window must be
+//    the focused one (its ping says so), the active tab's address (from the
+//    ping) and the address the page map comes back with are checked against
+//    the private websites again, and the latter must be the front window's
+//    address as Accessibility sees it (ExtensionPageAddressMatching).
 //  - The page's rects are CSS pixels in its viewport; the web area's frame
 //    from Accessibility places them on screen at any zoom
 //    (ExtensionPageGeometry).
@@ -45,8 +46,11 @@ nonisolated struct ExtensionPageFrontApplication: Equatable, Sendable {
 
 /// The front window's page as Accessibility sees it.
 nonisolated struct ExtensionPageWebArea: Equatable, Sendable {
-    let pageHost: String?
+    /// The web area's AXURL (http or https only).
+    let pageAddress: String?
     let frameInCoreGraphicsGlobalCoordinates: CGRect
+
+    var pageHost: String? { BrowserPageMapBuilder.pageHost(fromWebAreaAddress: pageAddress) }
 }
 
 /// What the extension source needs from the Mac (faked in tests).
@@ -109,6 +113,43 @@ nonisolated enum ExtensionPageGeometry {
             width: viewportRect.width * pointsPerCSSPixel,
             height: viewportRect.height * pointsPerCSSPixel
         )
+    }
+}
+
+// MARK: - Same page
+
+/// Whether the extension's page is the one in the front window. The host
+/// alone isn't enough: when the window in front is one the extension can't
+/// see (incognito, another profile), Chrome answers for another window, and
+/// that window can show another page of the same site.
+nonisolated enum ExtensionPageAddressMatching {
+    /// page_map.js cuts its address here, so a longer one is compared this far.
+    static let extensionAddressLengthLimit = 2_000
+
+    /// The same address without its fragment (a jump within the document);
+    /// scheme and host compared without case.
+    static func isSamePage(frontWindowAddress: String?, pageMapAddress: String?) -> Bool {
+        guard let frontWindowAddress, let pageMapAddress,
+              let frontWindowPage = comparableAddress(frontWindowAddress),
+              let pageMapPage = comparableAddress(pageMapAddress) else { return false }
+        return frontWindowPage == pageMapPage
+    }
+
+    private static func comparableAddress(_ address: String) -> String? {
+        let addressAsTheExtensionSendsIt = String(address.prefix(extensionAddressLengthLimit))
+        let addressWithoutFragment = addressAsTheExtensionSendsIt
+            .split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false)
+            .first.map(String.init) ?? ""
+        guard !addressWithoutFragment.isEmpty else { return nil }
+        // A cut can split a %-escape so the address no longer parses; then it
+        // is compared exactly as it is.
+        guard var addressComponents = URLComponents(string: addressWithoutFragment),
+              let scheme = addressComponents.scheme, let host = addressComponents.host, !host.isEmpty else {
+            return addressWithoutFragment
+        }
+        addressComponents.scheme = scheme.lowercased()
+        addressComponents.host = host.lowercased()
+        return addressComponents.string
     }
 }
 
@@ -305,6 +346,8 @@ final class ExtensionBrowserPageSource: ExtensionBrowserPageReading {
         let mapIdentifier: UUID
         let connectionIdentifier: UUID
         let browserProcessIdentifier: pid_t
+        /// The page's address, which the front window must still show.
+        let pageAddress: String?
         let elementEntries: [ExtensionPageElementEntry]
         let viewportWidthInCSSPixels: Double
         /// The document the map was read from (see frameAfterBringingIntoView).
@@ -365,10 +408,15 @@ final class ExtensionBrowserPageSource: ExtensionBrowserPageReading {
             return .reading(.notRead(reason: BrowserPageReadingRules.keptPrivateReason))
         }
         // The page must be the front window's (not another window's, tab's
-        // or profile's), and its frame places the elements on screen.
-        guard let returnedPageHost,
+        // or profile's, even of the same site), and its frame places the
+        // elements on screen.
+        let returnedPageAddress = pageMapPayload["url"] as? String
+        guard returnedPageHost != nil,
               let frontPageWebArea = await environment.frontWindowPageWebArea(processIdentifier: browserProcessIdentifier),
-              frontPageWebArea.pageHost == returnedPageHost,
+              ExtensionPageAddressMatching.isSamePage(
+                  frontWindowAddress: frontPageWebArea.pageAddress,
+                  pageMapAddress: returnedPageAddress
+              ),
               !frontPageWebArea.frameInCoreGraphicsGlobalCoordinates.isEmpty,
               let pageMapBuild = ExtensionPageMapBuilder.build(
                   fromPageMapPayload: pageMapPayload,
@@ -379,6 +427,7 @@ final class ExtensionBrowserPageSource: ExtensionBrowserPageReading {
             mapIdentifier: pageMapBuild.pageMap.mapIdentifier,
             connectionIdentifier: chosenConnection.connectionIdentifier,
             browserProcessIdentifier: browserProcessIdentifier,
+            pageAddress: returnedPageAddress,
             elementEntries: pageMapBuild.elementEntries,
             viewportWidthInCSSPixels: pageMapBuild.viewportWidthInCSSPixels,
             documentToken: pageMapBuild.documentToken
@@ -391,9 +440,11 @@ final class ExtensionBrowserPageSource: ExtensionBrowserPageReading {
         let activeTabHost: String?
     }
 
-    /// The browser's one connection, or — when it has several (one per
-    /// profile) — the one whose window is focused. Each is pinged; one that
-    /// doesn't answer isn't used.
+    /// The one connection whose browser window is focused (a browser has one
+    /// per profile). Each is pinged; one that doesn't answer isn't used.
+    /// Focus is needed even with a single connection: when the window in
+    /// front is one the extension can't see (incognito, another profile),
+    /// Chrome answers for the last window it can see, which isn't focused.
     private func chosenConnection(forBrowserProcessIdentifier browserProcessIdentifier: pid_t) async -> ChosenConnection? {
         let candidateConnections = bridge.connections(forBrowserProcessIdentifier: browserProcessIdentifier)
         guard !candidateConnections.isEmpty else { return nil }
@@ -413,16 +464,13 @@ final class ExtensionBrowserPageSource: ExtensionBrowserPageReading {
                 pingResponse["browserWindowFocused"] as? Bool == true
             ))
         }
-        if candidateConnections.count == 1 {
-            return answeredConnections.first?.connection
-        }
         let focusedConnections = answeredConnections.filter(\.isBrowserWindowFocused)
         return focusedConnections.count == 1 ? focusedConnections[0].connection : nil
     }
 
     func frameAfterBringingIntoView(elementNumber: Int, in pageMap: BrowserPageMap) async -> BrowserPageElementFrameLookup {
         // Only the latest map's numbers mean anything; the same browser must
-        // still be in front, connected, showing the same page.
+        // still be in front, connected, showing the same page (host and address).
         guard let latestMapLookup, latestMapLookup.mapIdentifier == pageMap.mapIdentifier,
               let pageElement = pageMap.elements.first(where: { $0.number == elementNumber }),
               latestMapLookup.elementEntries.indices.contains(elementNumber - 1),
@@ -430,6 +478,10 @@ final class ExtensionBrowserPageSource: ExtensionBrowserPageReading {
               environment.frontmostApplication?.processIdentifier == latestMapLookup.browserProcessIdentifier,
               let frontPageWebArea = await environment.frontWindowPageWebArea(processIdentifier: latestMapLookup.browserProcessIdentifier),
               frontPageWebArea.pageHost == pageMap.pageHost,
+              ExtensionPageAddressMatching.isSamePage(
+                  frontWindowAddress: frontPageWebArea.pageAddress,
+                  pageMapAddress: latestMapLookup.pageAddress
+              ),
               !frontPageWebArea.frameInCoreGraphicsGlobalCoordinates.isEmpty else { return .pageChanged }
         let elementEntry = latestMapLookup.elementEntries[elementNumber - 1]
 
@@ -523,7 +575,7 @@ final class LiveExtensionPageSourceEnvironment: ExtensionPageSourceEnvironment {
     }
 
     /// The front window's page found as read_page's walk finds it (the
-    /// largest web area), with its host and frame.
+    /// largest web area), with its address and frame.
     nonisolated private static func frontWindowPageWebAreaSynchronously(processIdentifier: pid_t) -> ExtensionPageWebArea? {
         guard AXIsProcessTrusted() else { return nil }
         let applicationElement = AXUIElementCreateApplication(processIdentifier)
@@ -535,7 +587,7 @@ final class LiveExtensionPageSourceEnvironment: ExtensionPageSourceEnvironment {
               let pageWebArea = accessibilityTreeWalker.pageWebArea(in: windowElement),
               let pageWebAreaElement = accessibilityTreeWalker.readNode(pageWebArea)?.element else { return nil }
         return ExtensionPageWebArea(
-            pageHost: BrowserPageMapBuilder.pageHost(fromWebAreaAddress: pageWebAreaElement.linkAddress),
+            pageAddress: pageWebAreaElement.linkAddress,
             frameInCoreGraphicsGlobalCoordinates: pageWebAreaElement.frameInCoreGraphicsGlobalCoordinates
         )
     }

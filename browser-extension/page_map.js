@@ -36,12 +36,18 @@
     return collapseWhitespace(text).slice(0, maximumLength);
   }
 
-  // Every element in document order, descending into open shadow roots.
-  function collectElementsMatching(rootNode, selector, collectedElements) {
-    for (const matchingElement of rootNode.querySelectorAll(selector)) {
-      collectedElements.push(matchingElement);
+  // Every element matching the selector in document order, each open shadow root's elements right where its
+  // host sits (after the host, before the host's next sibling), as a reader sees the page. A generator, so the
+  // walk stops as soon as enough elements are listed.
+  function* elementsMatchingInDocumentOrder(rootNode, selector) {
+    for (const element of rootNode.querySelectorAll("*")) {
+      if (element.matches(selector)) {
+        yield element;
+      }
+      if (element.shadowRoot) {
+        yield* elementsMatchingInDocumentOrder(element.shadowRoot, selector);
+      }
     }
-    return collectedElements;
   }
 
   function collectAllRoots(rootNode, roots) {
@@ -321,18 +327,15 @@
     const elements = [];
     const identifiersGivenInThisRead = new Set();
     let truncated = false;
-    for (const rootNode of collectAllRoots(document, [])) {
-      for (const element of collectElementsMatching(rootNode, INTERACTIVE_SELECTOR, [])) {
-        if (!isVisible(element)) continue;
-        const description = describe(element, identifiersGivenInThisRead);
-        if (!description) continue;
-        if (elements.length >= MAXIMUM_ELEMENT_COUNT) {
-          truncated = true;
-          break;
-        }
-        elements.push(description);
+    for (const element of elementsMatchingInDocumentOrder(document, INTERACTIVE_SELECTOR)) {
+      if (!isVisible(element)) continue;
+      const description = describe(element, identifiersGivenInThisRead);
+      if (!description) continue;
+      if (elements.length >= MAXIMUM_ELEMENT_COUNT) {
+        truncated = true;
+        break;
       }
-      if (truncated) break;
+      elements.push(description);
     }
     const wholeText = collapseWhitespace(document.body ? document.body.innerText : "");
     if (wholeText.length > MAXIMUM_TEXT_LENGTH) truncated = true;

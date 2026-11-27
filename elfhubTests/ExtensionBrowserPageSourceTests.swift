@@ -51,6 +51,46 @@ struct ExtensionPageGeometryTests {
     }
 }
 
+struct ExtensionPageAddressMatchingTests {
+
+    @Test func theSameAddressWithoutItsFragmentIsTheSamePage() {
+        #expect(ExtensionPageAddressMatching.isSamePage(
+            frontWindowAddress: "https://jobs.apple.com/en-us/search?team=ai#top",
+            pageMapAddress: "https://jobs.apple.com/en-us/search?team=ai"
+        ))
+        #expect(ExtensionPageAddressMatching.isSamePage(
+            frontWindowAddress: "https://Jobs.Apple.com/en-us/search",
+            pageMapAddress: "https://jobs.apple.com/en-us/search#results"
+        ))
+    }
+
+    @Test func anotherPathQueryOrSchemeIsAnotherPage() {
+        #expect(!ExtensionPageAddressMatching.isSamePage(
+            frontWindowAddress: "https://jobs.apple.com/en-us/details/1",
+            pageMapAddress: "https://jobs.apple.com/en-us/search"
+        ))
+        #expect(!ExtensionPageAddressMatching.isSamePage(
+            frontWindowAddress: "https://jobs.apple.com/en-us/search?team=hw",
+            pageMapAddress: "https://jobs.apple.com/en-us/search?team=ai"
+        ))
+        #expect(!ExtensionPageAddressMatching.isSamePage(
+            frontWindowAddress: "http://jobs.apple.com/en-us/search",
+            pageMapAddress: "https://jobs.apple.com/en-us/search"
+        ))
+        #expect(!ExtensionPageAddressMatching.isSamePage(frontWindowAddress: nil, pageMapAddress: "https://jobs.apple.com/"))
+        #expect(!ExtensionPageAddressMatching.isSamePage(frontWindowAddress: "https://jobs.apple.com/", pageMapAddress: nil))
+    }
+
+    @Test func aVeryLongAddressIsComparedAsFarAsTheExtensionSendsIt() {
+        // page_map.js cuts the address at 2,000 characters; Accessibility gives it whole.
+        let longAddress = "https://jobs.apple.com/search?q=" + String(repeating: "a", count: 3_000)
+        #expect(ExtensionPageAddressMatching.isSamePage(
+            frontWindowAddress: longAddress,
+            pageMapAddress: String(longAddress.prefix(2_000))
+        ))
+    }
+}
+
 // MARK: - Page map
 
 /// A page map payload as page_map.js sends it.
@@ -95,6 +135,11 @@ private func pageElementPayload(
 }
 
 private let webAreaFrame = CGRect(x: 0, y: 100, width: 1200, height: 700)
+
+/// The front window's web area as Accessibility reads it: its address (AXURL) and frame.
+private func frontWebArea(address: String) -> ExtensionPageWebArea {
+    ExtensionPageWebArea(pageAddress: address, frameInCoreGraphicsGlobalCoordinates: webAreaFrame)
+}
 
 struct ExtensionPageMapBuilderTests {
 
@@ -241,7 +286,7 @@ final class FakeExtensionPageEnvironment: ExtensionPageSourceEnvironment {
     var blocklistedBundleIdentifiers: Set<String> = []
     var privateHosts: Set<String> = ["mychart.example.org"]
     var isShowingPrivateWebsiteInFrontWindow = false
-    var frontPageWebArea: ExtensionPageWebArea? = ExtensionPageWebArea(pageHost: "jobs.apple.com", frameInCoreGraphicsGlobalCoordinates: webAreaFrame)
+    var frontPageWebArea: ExtensionPageWebArea? = frontWebArea(address: "https://jobs.apple.com/en-us/search?team=ai")
     private(set) var webAreaReadCount = 0
 
     func isBlocklistedApp(bundleIdentifier: String?) -> Bool {
@@ -394,7 +439,7 @@ struct ExtensionBrowserPageSourceTests {
 
     @Test func aPrivateAddressReturnedByTheExtensionIsNeverRead() async {
         let connectionIdentifier = connectChrome(page: pageMapPayload(url: "https://mychart.example.org/results", elements: []))
-        environment.frontPageWebArea = ExtensionPageWebArea(pageHost: "mychart.example.org", frameInCoreGraphicsGlobalCoordinates: webAreaFrame)
+        environment.frontPageWebArea = frontWebArea(address: "https://mychart.example.org/results")
         let source = makeSource()
         #expect(await source.readPageThroughExtension() == .reading(.notRead(reason: BrowserPageReadingRules.keptPrivateReason)))
         // Its elements are not kept for a click either.
@@ -416,11 +461,37 @@ struct ExtensionBrowserPageSourceTests {
 
     @Test func aPageWhoseHostIsNotTheFrontWindowsIsUnavailable() async {
         _ = connectChrome()
-        environment.frontPageWebArea = ExtensionPageWebArea(pageHost: "news.example.com", frameInCoreGraphicsGlobalCoordinates: webAreaFrame)
+        environment.frontPageWebArea = frontWebArea(address: "https://news.example.com/")
         #expect(await makeSource().readPageThroughExtension() == .unavailable)
 
         environment.frontPageWebArea = nil
         #expect(await makeSource().readPageThroughExtension() == .unavailable)
+    }
+
+    @Test func anotherPageOfTheSameHostIsUnavailableButAnotherFragmentIsTheSamePage() async throws {
+        // The extension's window shows /search; the window in front shows /details (another window, an
+        // incognito one, or another profile without the extension): its elements would be another page's.
+        _ = connectChrome()
+        environment.frontPageWebArea = frontWebArea(address: "https://jobs.apple.com/en-us/details/200554359")
+        #expect(await makeSource().readPageThroughExtension() == .unavailable)
+
+        // The same query, another order of parameters: still another address, so not this page.
+        environment.frontPageWebArea = frontWebArea(address: "https://jobs.apple.com/en-us/search?team=hw")
+        #expect(await makeSource().readPageThroughExtension() == .unavailable)
+
+        // Only the fragment differs (a jump within the same document): the same page.
+        environment.frontPageWebArea = frontWebArea(address: "https://jobs.apple.com/en-us/search?team=ai#results")
+        let pageMap = try await readMap(from: makeSource())
+        #expect(pageMap.elements.count == 3)
+    }
+
+    @Test func aSingleConnectionWhoseWindowIsNotFocusedIsUnavailable() async {
+        // The window in front is one the extension can't see (incognito, another profile): Chrome then
+        // answers for its last focused window, which isn't focused and isn't what the user is looking at.
+        let connectionIdentifier = connectChrome()
+        bridge.responses[connectionIdentifier]?["ping"] = pingResponse(focused: false)
+        #expect(await makeSource().readPageThroughExtension() == .unavailable)
+        #expect(!bridge.requestTypes().contains("pageMap"))
     }
 
     @Test func aFailedOrSilentExtensionIsUnavailable() async {
@@ -559,9 +630,11 @@ struct ExtensionBrowserPageSourceTests {
         #expect(await source.frameAfterBringingIntoView(elementNumber: 3, in: olderMap) == .pageChanged)
         #expect(await source.frameAfterBringingIntoView(elementNumber: 9, in: pageMap) == .pageChanged)
 
-        environment.frontPageWebArea = ExtensionPageWebArea(pageHost: "news.example.com", frameInCoreGraphicsGlobalCoordinates: webAreaFrame)
+        environment.frontPageWebArea = frontWebArea(address: "https://news.example.com/")
         #expect(await source.frameAfterBringingIntoView(elementNumber: 3, in: pageMap) == .pageChanged)
-        environment.frontPageWebArea = ExtensionPageWebArea(pageHost: "jobs.apple.com", frameInCoreGraphicsGlobalCoordinates: webAreaFrame)
+        environment.frontPageWebArea = frontWebArea(address: "https://jobs.apple.com/en-us/details/200554359")
+        #expect(await source.frameAfterBringingIntoView(elementNumber: 3, in: pageMap) == .pageChanged)
+        environment.frontPageWebArea = frontWebArea(address: "https://jobs.apple.com/en-us/search?team=ai")
 
         environment.frontmostApplication = ExtensionPageFrontApplication(processIdentifier: 5555, bundleIdentifier: "com.apple.Notes")
         #expect(await source.frameAfterBringingIntoView(elementNumber: 3, in: pageMap) == .pageChanged)
