@@ -244,24 +244,32 @@ One entry per test file, with what it covers.
   list)
 - `LanguageModelFallbackTests` (next-turn routing, the hour rule, switch decision, notices, screenshot fit)
 - `LanguageModelReliabilityTests` (retry policy, cache breakpoints, effort gating, image labels, stop reasons, stream errors)
-- `BrowserExtensionFilesTests` (browser-extension/ files equal their embedded copies with none missing or extra, the extension ID is what
-  Chrome derives from the manifest key, only the alarms / nativeMessaging / scripting / tabs permissions, no click or network calls in the JS)
+- `BrowserExtensionFilesTests` (browser-extension/ files equal their embedded copies with none missing or extra, the extension ID is
+  what Chrome derives from the manifest key, only the alarms / nativeMessaging / scripting / tabs permissions, no click or network
+  calls in the JS)
 - `BrowserExtensionBridgeTests` (suites `NativeMessageFramingTests`: round trip, split chunks, two in one chunk, over 8 MB refused;
   `BrowserExtensionBridgePeerRulesTests`: nc + Chromium parent + same uid accepted, another executable, a non-browser or Safari parent,
   another uid refused; `ChromiumBrowserListTests`; `BrowserExtensionBridgeSocketTests` over a real socket in a short /tmp path with a fake
   nc client: stale file replaced by a 0600 socket and removed at stop, a live socket left alone (this bridge stays stopped), a dead
   socket replaced, a failing accept pausing instead of spinning, hello kept, response matched by id, the extension's error,
-  timeout, a closed connection failing its request at once, an 8 MB+ header dropping the connection, a refused peer, stop; the
-  exact Chromium prefix set)
+  timeout, a closed connection failing its request at once, an 8 MB+ header dropping the connection, a refused peer, stop, the
+  published listening state and last start error, a quitting browser's connection dropped and its request failed (a notification
+  posted on an injected center) while another app quitting changes nothing; the exact Chromium prefix set, Edge's channels)
 - `BrowserExtensionSetupTests` (suites `BrowserExtensionSetupTests` in a temp home: the folders, each browser's NativeMessagingHosts
   folder, the extension files equal the embedded ones and replace older ones, version 1.1.0, the script text with the quoted socket
   path and 0755, escaping, manifests only for installed browsers (Chrome + Brave, not Edge) with the exact fields, isSetUp through
-  set up and remove, a manifest pointing elsewhere or not JSON, remove leaving siblings, refresh only when set up;
-  `BrowserExtensionSetupStatusTests`: the three statuses' words and when a connected extension needs reloading)
+  set up and remove, a manifest pointing elsewhere or not JSON, remove leaving siblings, files with the same bytes left alone (same
+  file number) with the script's mode fixed, remove going on past a failure (a read-only folder) and throwing, refresh only when
+  set up; `BrowserExtensionSettingsRowStateTests`: a failed refresh says so and a working one clears it, set up and remove;
+  `BrowserExtensionSetupStatusTests`: the three statuses' words, when a connected extension needs reloading, the two steps'
+  words, and the bridge problem line for another elfhub, another start error, listening and not started)
 - `ExtensionBrowserPageSourceTests` (suites `ExtensionPageGeometryTests`: 100 % and 150 % zoom, non-zero origin;
+  `ExtensionPageAddressMatchingTests`: fragment and host case ignored, another path / query / scheme or none differs, a long
+  address compared as far as the extension sends it;
   `ExtensionPageMapBuilderTests`: role words, numbering, state words, frames, password without value, http(s) links only, 400 cap,
   truncated text alone isn't more elements, cuts, malformed; `ExtensionBrowserPageSourceTests` with a fake bridge and Mac: read through
-  the connection, unavailable cases, the same refusals without asking the extension, private returned or pinged address, host mismatch,
-  the focused connection of several; click lookup: frame, not scrolled, not on top, not found, role/name changed, stale map / closed
-  connection / other app / other host, another or missing document token; `CompositeBrowserPageSourceTests`: extension when connected,
+  the connection, unavailable cases, the same refusals without asking the extension, private returned or pinged address, host
+  mismatch, another page of the same host (a fragment alone is the same page), one unfocused connection, the focused connection of
+  several; click lookup: frame, not scrolled, not on top, not found, role/name changed, stale map / closed connection / other app /
+  other host or address, another or missing document token; `CompositeBrowserPageSourceTests`: extension when connected,
   Accessibility otherwise or on unavailable, never after a privacy refusal, clicks to the map's source)

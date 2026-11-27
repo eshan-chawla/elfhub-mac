@@ -106,12 +106,20 @@ unit-testable `ScreenActionParsing`; how much consent each action needs is decid
 `click_element` (click element N of the latest read_page list) resolves to an ordinary click at the element's centre, performed through
 the same step path as the model's own clicks, so consent, snapping, the audit record and the trace are unchanged — it adds no way to act.
 
-**Browser extension**: it only reads pages and scrolls an element into view; it never clicks, types or makes network requests, never
-reads a private website, and talks only to elfhub's bridge (native messaging over a local socket). Why this shape: an extension that only
-reads keeps every click on the one path that has consent (`click_element` → an ordinary click through `ScreenActionCoordinator`), so
-there is no second action path. It doesn't use `chrome.debugger`, which would show Chrome's "is debugging this browser" bar and could
-itself click and type; the DevTools protocol on the user's own profile is refused since Chrome 136 (remote debugging needs a separate
-data folder); and AppleScript's "execute JavaScript" needs a hidden per-browser "Allow JavaScript from Apple Events" toggle and reaches
-every tab. Native messaging needs only a host manifest per browser naming elfhub's script, with `allowed_origins` holding only elfhub's
-extension ID (pinned by the manifest's "key"), and the script is two lines that relay to the socket, so nothing listens on the network.
-Setup writes files the user loads unpacked; elfhub never installs into or launches a browser.
+**Browser extension**: it only reads pages and scrolls an element into view; it never clicks, types or makes network requests, elfhub
+never asks it for a private website, and it talks only to elfhub's bridge (native messaging over a local socket). Why this shape: an
+extension that only reads keeps every click on the one path that has consent (`click_element` → an ordinary click through
+`ScreenActionCoordinator`), so there is no second action path. It doesn't use `chrome.debugger`, which would show Chrome's "is debugging
+this browser" bar and could itself click and type; the DevTools protocol on the user's own profile is refused since Chrome 136 (remote
+debugging needs a separate data folder); and AppleScript's "execute JavaScript" needs a hidden per-browser "Allow JavaScript from Apple
+Events" toggle and reaches every tab. Native messaging needs only a host manifest per browser naming elfhub's script, with
+`allowed_origins` holding only elfhub's extension ID (pinned by the manifest's "key"), and the script is two lines that relay to the
+socket, so nothing listens on the network. Setup writes files the user loads unpacked; elfhub never installs into or launches a browser.
+The private-website rule lives in elfhub, not the extension: elfhub checks the ping's address before asking and the returned page's
+after. The extension can't tell elfhub from another program of the same user: the bridge checks who connects to elfhub, but
+nothing checks who answers on the socket, and any process of the user's can bind that path while elfhub isn't running (or replace
+the host script or manifest, which are the user's files) and then ask for page maps of any http(s) page, private ones included.
+A signed helper wouldn't close this, since the manifest and script it would be named in are user-writable too. The risk is
+accepted because such a process already runs as the user and can read their files, cookies and browser profile directly; the
+extension adds a narrower view of the same data. To keep it from reading in the background, the extension answers pageMap and
+scrollIntoView only while its browser window is focused ("browser window not in front" otherwise).

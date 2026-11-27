@@ -586,13 +586,17 @@
   non-web page, another tab or profile than the front window's). A privacy refusal is never followed by another source's try. Both
   give the same `BrowserPageMap` in the same words and limits, and a click goes back to the source that made the map.
   - The extension source applies the Accessibility source's refusals before asking anything (`BrowserPageReadingRules`), pings the
-    browser's connections (one per profile; with several, the one whose window is focused, none → unavailable), refuses when the
-    active tab's address (from the ping, used for nothing else and never logged) or the address the page map comes back with is a
-    private website, and needs that address's host to be the front window's web-area host from Accessibility, whose frame places the
+    browser's connections (one per profile) and uses the one whose window is focused, even when there is only one (the window in
+    front may be incognito or another profile's, which the extension can't see; Chrome then answers for a hidden window; none
+    focused → unavailable). It refuses when the active tab's address (from the ping, used for nothing else and never logged) or the
+    address the page map comes back with is a private website, and needs that address to be the front window's web-area AXURL from
+    Accessibility, both without the fragment (`ExtensionPageAddressMatching`; the same host isn't enough: another window can show
+    another page of the same site). The web area's frame places the
     viewport's CSS-pixel rects on screen (points per CSS pixel = web-area width ÷ viewport width, any zoom). Roles map to the
     controls list's words (textbox → text field, a textarea → text area, a select → pop-up menu, a typed combobox → combo box, …);
     a password field never carries a value; the extension's "truncated" means more elements only at its 1,000-element cap.
-  - click_element: the latest map only, the same browser in front and connected, the same page host, then "scrollIntoView" (the
+  - click_element: the latest map only, the same browser in front and connected, the same page host and address, then
+    "scrollIntoView" (the
     extension scrolls only an element that isn't in view and on top; "element not found" — no element or several with that id —,
     a role or name other than the map's — a page can copy `data-elfhub-id` —, or a document token other than the map's — ids
     restart with every document, so a same-template page or a reload on the same host would match — is "page changed"; not on top
@@ -605,21 +609,35 @@
     (the published app beside an Xcode build) and is left alone: this app's bridge then stays stopped. Accepting pauses 1 s after
     an accept failure that won't clear at once (out of descriptors), instead of spinning. A connection is kept only from
     `/usr/bin/nc`, run by the same user, whose parent is a running Chromium browser app (`ChromiumBrowserList`); it remembers that
-    browser and the extension's hello.
+    browser's pid and the extension's hello. The pid is what protects: a page is read only through a connection filed under the pid
+    of the app in front (a program that starts nc itself is nc's parent). When a browser quits
+    (`NSWorkspace.didTerminateApplicationNotification`) its connections are dropped, their requests failed and nc's end closed (nc
+    can outlive the browser, and its pid can be reused). `isListening` and `lastStartError` are published for Settings.
+  - The extension answers pageMap and scrollIntoView only while its browser window is focused ("browser window not in front"), so
+    nothing can read pages in the background; elfhub never asks it for a private website (checked before and after), but the
+    extension can't tell elfhub from another program of the user's on the socket (accepted; see architecture-decisions.md). Focus
+    and tab-change reconnects are limited to one per 10 s. page_map.js lists elements in document order, each open shadow root's
+    right where its host sits.
     Requests carry a uuid id and are matched to their responses; a closed connection fails its pending requests at once. Sockets
     are read and written on one serial queue; state lives on the main actor (`connections`, `connectedBrowserNames` for Settings).
   - Setup (`BrowserExtensionSetup`, Settings › Tools & capabilities › Acting on your screen › "Browser extension",
     `BrowserExtensionSettingsRow`): Set up writes, under ~/Library/Application Support, the extension's embedded files to
-    `elfhub/BrowserExtension` (written over every time, so a reload picks up a new version), the host script
+    `elfhub/BrowserExtension` (written over when they differ, so a reload picks up a new version), the host script
     `elfhub/BrowserBridge/elfhub-browser-bridge` (`#!/bin/sh` + `exec /usr/bin/nc -U "<socket>"`, the path double-quoted, 0755)
     and `com.elfhub.browser_bridge.json` (JSONSerialization; name, "elfhub", the script's path, stdio, `allowed_origins` only
     `chrome-extension://<elfhub's id>/`) into the NativeMessagingHosts folder of each browser whose profile folder exists
     (`ChromiumBrowserList.knownBrowsers`' `applicationSupportProfileFolder`: Google/Chrome, Chrome Beta and Canary, Chromium,
-    Microsoft Edge, BraveSoftware/Brave-Browser, Arc/User Data, Vivaldi, com.operasoftware.Opera; only the leaf is made), then shows
-    the extension folder in Finder with the two steps (Developer mode, Load unpacked). "Set up" means the script plus at least one
+    Microsoft Edge and Edge Beta, Dev and Canary, BraveSoftware/Brave-Browser, Arc/User Data, Vivaldi, com.operasoftware.Opera; only
+    the leaf is made), then shows the extension folder in Finder with the two steps (Developer mode; Load unpacked, picking elfhub's
+    extension folder, which Show folder opens). A file already holding the same bytes isn't written again (the script's 0755 is set
+    anyway). "Set up" means the script plus at least one
     manifest pointing at it. The row's status: "Connected in …" (the bridge's browsers), "Set up — load it in your browser" or "Not
     set up"; Show folder writes everything again (a browser installed since gets its manifest) and Remove deletes only the manifests,
-    the script and the extension folder. Opening Settings writes the files again when already set up, and a connected extension whose
+    the script and the extension folder (going on past a failure, then throwing the first). Opening Settings writes the files again
+    when already set up (a refresh that works clears an earlier failure), tries to start the bridge when it isn't listening, and in
+    place of the steps says "Another elfhub is using the browser extension." (`socketInUseByAnotherApp`) or that elfhub couldn't open
+    the extension's connection (`BrowserExtensionSetupStatus.bridgeProblemText`); the row's state and actions are
+    `BrowserExtensionSettingsRowState` (tested). A connected extension whose
     hello version isn't the embedded manifest's (1.1.0: role, name and document token in scrollIntoView) gets "Reload the extension
     in your browser to update it." Nothing is downloaded and no browser is launched.
 - **Screenshot Geometry**: `ScreenshotGeometry` sizes every capture to the active model's image limits (`ModelVisionProfile`, derived from
