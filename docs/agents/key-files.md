@@ -537,10 +537,10 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   (the latest map's node only, the browser still in front, the front window's web area host and frame, the element still inside that
   web area, its role and name read as read_page reads them, a hit test at its centre — itself, inside it or its 2 nearest parents —,
   `AXScrollToVisible`, off the main thread).
-- **`BrowserExtensionFiles.swift`** (~525 lines) — `BrowserExtensionFiles`: `extensionIdentifier` (derived from the manifest's "key") and the
+- **`BrowserExtensionFiles.swift`** (~580 lines) — `BrowserExtensionFiles`: `extensionIdentifier` (derived from the manifest's "key") and the
   exact text of each file of the browser extension (`manifest.json`, `page_map.js`, `service_worker.js`) for Setup to write to disk.
-- **`browser-extension/`** (outside the app target; ~500 lines of plain JS) — the Manifest V3 Chromium extension: `service_worker.js`
-  (native messaging to `com.elfhub.browser_bridge`, ping / pageMap / scrollIntoView, 5 s per request, setTimeout reconnect 1/2/5/30 s),
+- **`browser-extension/`** (outside the app target; ~560 lines of plain JS) — the Manifest V3 Chromium extension: `service_worker.js`
+  (native messaging to `com.elfhub.browser_bridge`, ping / pageMap / scrollIntoView, 5 s per request, setTimeout reconnect 1/2/5 s then a 30 s alarm),
   `page_map.js` (read-only DOM walk incl. open shadow roots; writes only `data-elfhub-id`; never a password value), `README.md`.
 - **`BrowserPageReader.swift`** (~520 lines) — read_page: the whole browser page from Accessibility. `BrowserPageElement` /
   `BrowserPageMap` / `BrowserPageReading` (Sendable values), `BrowserPageSource` (`readPage`, and `frameAfterBringingIntoView` for

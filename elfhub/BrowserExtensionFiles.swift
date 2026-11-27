@@ -25,7 +25,7 @@ enum BrowserExtensionFiles {
   "version": "1.0.0",
   "minimum_chrome_version": "116",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA10Oj4qiSCokMdaY/6DJ/gCGVUBHXlU/vsiiaNxyZcz/hItw0r3QS90zuRpVyyMtqP0ZPkCehbe2WeSnUAyoV6L/YXDmN22QmZdhwFeIvvrdhzf35qE5fDrPdwqrUPyGJGA6fO16TsORgoyUHTcWlJAr58rHd1sF1p61b2R4MRPrQulfKTY5bMCbl6gg0Ktsi6jwSYiCu1Ak+62bgVJ9WS6HguIKJBafZ6cF4cghG3LawAfYeLGT3dcLKalHgPkXuKS3lJ7dQZmp+DFtEypq0WSiSsXetbuqQqJ02q1U5EWdq8/9gzogx6rcHJB9zdPohr+m07R9mVHd87Fv32Jd2EQIDAQAB",
-  "permissions": ["nativeMessaging", "scripting", "tabs"],
+  "permissions": ["alarms", "nativeMessaging", "scripting", "tabs"],
   "host_permissions": ["<all_urls>"],
   "background": {
     "service_worker": "service_worker.js"
@@ -52,7 +52,17 @@ enum BrowserExtensionFiles {
     "[contenteditable=true]", "[contenteditable='']", "[onclick]", "[tabindex]",
   ].join(",");
 
+  // Roles that make an element a control. Any other explicit role (presentation, dialog, main, menu,
+  // listbox, ...) does not, even though the element may match a selector above.
+  const INTERACTIVE_ROLES = [
+    "button", "link", "checkbox", "radio", "tab", "menuitem", "switch", "combobox", "textbox", "searchbox", "option",
+  ];
+  const NATIVE_CONTROL_SELECTOR = "a[href], button, input, select, textarea, summary";
+  const MAXIMUM_ADDRESS_LENGTH = 2000;
+
   const SECRET_AUTOCOMPLETE_PATTERN = /cc-|one-time-code|current-password|new-password/i;
+  // Ids this file hands out; anything else found in the attribute (the page may set its own) is replaced.
+  const ELEMENT_ID_PATTERN = /^e\d{1,7}$/;
 
   function collapseWhitespace(text) {
     return (text || "").replace(/\s+/g, " ").trim();
@@ -141,6 +151,10 @@ enum BrowserExtensionFiles {
     if (collapseWhitespace(fallbackAttributeText)) {
       return shortened(fallbackAttributeText, MAXIMUM_NAME_LENGTH);
     }
+    // A field the page masks hides its text on purpose, so its text is never used as its name.
+    if (isMaskedByStyle(element)) {
+      return "";
+    }
     const tagName = element.tagName.toLowerCase();
     if (tagName === "input" && ["button", "submit", "reset"].includes(element.type) && element.value) {
       return shortened(element.value, MAXIMUM_NAME_LENGTH);
@@ -171,12 +185,21 @@ enum BrowserExtensionFiles {
     return "button";
   }
 
+  // Masked by CSS (-webkit-text-security) counts as a password too: the page hides it on purpose.
+  function isMaskedByStyle(element) {
+    const textSecurity = getComputedStyle(element).getPropertyValue("-webkit-text-security");
+    return textSecurity !== "" && textSecurity !== "none";
+  }
+
   function isPasswordLike(element) {
-    if (element.tagName.toLowerCase() !== "input") {
-      return false;
+    const tagName = element.tagName.toLowerCase();
+    const isFormControl = tagName === "input" || tagName === "textarea" || tagName === "select";
+    if (isFormControl) {
+      const inputType = (element.getAttribute("type") || "").toLowerCase();
+      if (tagName === "input" && inputType === "password") return true;
+      if (SECRET_AUTOCOMPLETE_PATTERN.test(element.getAttribute("autocomplete") || "")) return true;
     }
-    const inputType = (element.getAttribute("type") || "").toLowerCase();
-    return inputType === "password" || SECRET_AUTOCOMPLETE_PATTERN.test(element.getAttribute("autocomplete") || "");
+    return isMaskedByStyle(element);
   }
 
   function absoluteWebAddress(element) {
@@ -186,7 +209,9 @@ enum BrowserExtensionFiles {
     }
     try {
       const resolvedAddress = new URL(rawAddress, document.baseURI);
-      return resolvedAddress.protocol === "http:" || resolvedAddress.protocol === "https:" ? resolvedAddress.href : undefined;
+      return resolvedAddress.protocol === "http:" || resolvedAddress.protocol === "https:"
+        ? resolvedAddress.href.slice(0, MAXIMUM_ADDRESS_LENGTH)
+        : undefined;
     } catch (error) {
       return undefined;
     }
@@ -211,28 +236,34 @@ enum BrowserExtensionFiles {
     return undefined;
   }
 
-  let nextIdentifierNumber = 1;
-
-  // This file runs again on every read, so the counter restarts: continue after the highest id the
-  // page already carries, so a new id never collides with one handed out earlier.
+  // The counter lives on the isolated world's globalThis because this file runs again on every read.
+  // It also continues after the highest id the page already carries (valid ids only), so a new id
+  // never collides with one handed out earlier.
   function continueCounterAfterExistingIdentifiers() {
+    let nextNumber = globalThis.elfhubNextIdentifierNumber || 1;
     for (const rootNode of collectAllRoots(document, [])) {
       for (const element of rootNode.querySelectorAll("[" + ELEMENT_ID_ATTRIBUTE + "]")) {
-        const identifierNumber = Number((element.getAttribute(ELEMENT_ID_ATTRIBUTE) || "").replace(/^e/, ""));
-        if (identifierNumber >= nextIdentifierNumber) nextIdentifierNumber = identifierNumber + 1;
+        const existingIdentifier = element.getAttribute(ELEMENT_ID_ATTRIBUTE) || "";
+        if (!ELEMENT_ID_PATTERN.test(existingIdentifier)) continue;
+        const identifierNumber = Number(existingIdentifier.slice(1));
+        if (identifierNumber >= nextNumber) nextNumber = identifierNumber + 1;
       }
     }
+    globalThis.elfhubNextIdentifierNumber = nextNumber;
   }
 
-  // Reuses an id this page already carries so ids survive re-reads.
-  function identifierFor(element) {
-    const existingIdentifier = element.getAttribute(ELEMENT_ID_ATTRIBUTE);
-    if (existingIdentifier) {
+  // Reuses a valid id this page already carries so ids survive re-reads. An id the page made up, or one
+  // already given to another element in this read, gets a fresh id.
+  function identifierFor(element, identifiersGivenInThisRead) {
+    const existingIdentifier = element.getAttribute(ELEMENT_ID_ATTRIBUTE) || "";
+    if (ELEMENT_ID_PATTERN.test(existingIdentifier) && !identifiersGivenInThisRead.has(existingIdentifier)) {
+      identifiersGivenInThisRead.add(existingIdentifier);
       return existingIdentifier;
     }
-    const newIdentifier = "e" + nextIdentifierNumber;
-    nextIdentifierNumber += 1;
+    const newIdentifier = "e" + globalThis.elfhubNextIdentifierNumber;
+    globalThis.elfhubNextIdentifierNumber += 1;
     element.setAttribute(ELEMENT_ID_ATTRIBUTE, newIdentifier);
+    identifiersGivenInThisRead.add(newIdentifier);
     return newIdentifier;
   }
 
@@ -253,22 +284,28 @@ enum BrowserExtensionFiles {
   }
 
   function qualifiesAsInteractive(element, name) {
-    if (element.matches("[onclick], [tabindex]") && !element.matches(
-      "a[href], button, input, select, textarea, summary, [role], [contenteditable]")) {
-      // Only counted when it has a name and a non-negative tabindex (or an onclick).
-      const hasOnclick = element.hasAttribute("onclick");
-      const tabIndexValue = element.hasAttribute("tabindex") ? Number(element.getAttribute("tabindex")) : -1;
-      return name !== "" && (hasOnclick || tabIndexValue >= 0);
+    const explicitRole = (element.getAttribute("role") || "").split(/\s+/)[0].toLowerCase();
+    if (explicitRole === "presentation" || explicitRole === "none") {
+      return false;
     }
-    return true;
+    if (element.matches(NATIVE_CONTROL_SELECTOR) || INTERACTIVE_ROLES.includes(explicitRole)) {
+      return true;
+    }
+    if (element.isContentEditable && element.getAttribute("contenteditable") !== "false") {
+      return true;
+    }
+    // Anything else (a div with a click handler or a tab stop) counts only with a name and a real tab stop.
+    const hasOnclick = element.hasAttribute("onclick");
+    const hasTabStop = element.hasAttribute("tabindex") && Number(element.getAttribute("tabindex")) >= 0;
+    return name !== "" && (hasOnclick || hasTabStop);
   }
 
-  function describe(element) {
+  function describe(element, identifiersGivenInThisRead) {
     const name = accessibleName(element);
     if (!qualifiesAsInteractive(element, name)) {
       return null;
     }
-    const description = { id: identifierFor(element), role: roleOf(element), name };
+    const description = { id: identifierFor(element, identifiersGivenInThisRead), role: roleOf(element), name };
     const address = element.tagName.toLowerCase() === "a" ? absoluteWebAddress(element) : undefined;
     if (address) description.href = address;
     if (isPasswordLike(element)) {
@@ -299,11 +336,12 @@ enum BrowserExtensionFiles {
   function readPageMap() {
     continueCounterAfterExistingIdentifiers();
     const elements = [];
+    const identifiersGivenInThisRead = new Set();
     let truncated = false;
     for (const rootNode of collectAllRoots(document, [])) {
       for (const element of collectElementsMatching(rootNode, INTERACTIVE_SELECTOR, [])) {
         if (!isVisible(element)) continue;
-        const description = describe(element);
+        const description = describe(element, identifiersGivenInThisRead);
         if (!description) continue;
         if (elements.length >= MAXIMUM_ELEMENT_COUNT) {
           truncated = true;
@@ -316,8 +354,8 @@ enum BrowserExtensionFiles {
     const wholeText = collapseWhitespace(document.body ? document.body.innerText : "");
     if (wholeText.length > MAXIMUM_TEXT_LENGTH) truncated = true;
     return {
-      url: location.href,
-      title: document.title,
+      url: location.href.slice(0, MAXIMUM_ADDRESS_LENGTH),
+      title: document.title.slice(0, MAXIMUM_ADDRESS_LENGTH),
       viewport: { width: window.innerWidth, height: window.innerHeight },
       devicePixelRatio: window.devicePixelRatio,
       elements,
@@ -336,7 +374,10 @@ enum BrowserExtensionFiles {
     const rectangle = rectangleOf(element);
     const centreX = rectangle.x + rectangle.width / 2;
     const centreY = rectangle.y + rectangle.height / 2;
-    const elementAtCentre = document.elementFromPoint(centreX, centreY);
+    // Inside a shadow root document.elementFromPoint stops at the host, so ask the element's own root.
+    const ownRoot = element.getRootNode();
+    const hitTestRoot = ownRoot && typeof ownRoot.elementFromPoint === "function" ? ownRoot : document;
+    const elementAtCentre = hitTestRoot.elementFromPoint(centreX, centreY);
     const isOnTop = !!elementAtCentre && (elementAtCentre === element || element.contains(elementAtCentre));
     return { rect: rectangle, isOnTop };
   }
@@ -353,8 +394,14 @@ enum BrowserExtensionFiles {
 
 const NATIVE_HOST_NAME = "com.elfhub.browser_bridge";
 const REQUEST_TIMEOUT_MILLISECONDS = 5000;
-// Waits before each reconnect attempt; the last value repeats forever.
-const RECONNECT_DELAYS_MILLISECONDS = [1000, 2000, 5000, 30000];
+// Quick retries first (setTimeout, only while this worker stays awake). After these the alarm below
+// takes over, because a suspended worker loses its timers but not its alarms.
+const RECONNECT_DELAYS_MILLISECONDS = [1000, 2000, 5000];
+const RECONNECT_ALARM_NAME = "elfhub-reconnect";
+const RECONNECT_ALARM_PERIOD_MINUTES = 0.5;
+// A connection only counts as working once elfhub has answered or the port has stayed open this long;
+// a host that exits within milliseconds must not reset the backoff.
+const CONNECTION_PROVEN_AFTER_MILLISECONDS = 10000;
 
 let nativePort = null;
 let reconnectAttemptCount = 0;
@@ -372,10 +419,21 @@ function connectToElfhub() {
     return;
   }
   nativePort = newPort;
-  newPort.onMessage.addListener((request) => handleRequest(newPort, request));
+  const provenTimerIdentifier = setTimeout(() => {
+    if (nativePort === newPort) {
+      reconnectAttemptCount = 0;
+    }
+  }, CONNECTION_PROVEN_AFTER_MILLISECONDS);
+  newPort.onMessage.addListener((request) => {
+    if (nativePort === newPort) {
+      reconnectAttemptCount = 0;
+    }
+    handleRequest(newPort, request);
+  });
   newPort.onDisconnect.addListener(() => {
     // Reading lastError marks it as handled (elfhub not installed or not running is normal).
     void chrome.runtime.lastError;
+    clearTimeout(provenTimerIdentifier);
     if (nativePort === newPort) {
       nativePort = null;
     }
@@ -385,14 +443,12 @@ function connectToElfhub() {
 }
 
 function scheduleReconnect() {
-  // setTimeout rather than chrome.alarms: no extra permission. While a port is open the worker
-  // stays alive; while elfhub is not running a worker that is stopped is restarted by the browser's
-  // next startup/install event or the next time it wakes, which is acceptable for a bridge.
-  if (reconnectTimerIdentifier !== null) {
+  // Quick setTimeout tiers while the worker is awake. Once they are used up the repeating alarm
+  // (and browser focus or tab events) reconnects, even after the worker was suspended and woken.
+  if (reconnectTimerIdentifier !== null || reconnectAttemptCount >= RECONNECT_DELAYS_MILLISECONDS.length) {
     return;
   }
-  const delayIndex = Math.min(reconnectAttemptCount, RECONNECT_DELAYS_MILLISECONDS.length - 1);
-  const delayMilliseconds = RECONNECT_DELAYS_MILLISECONDS[delayIndex];
+  const delayMilliseconds = RECONNECT_DELAYS_MILLISECONDS[reconnectAttemptCount];
   reconnectAttemptCount += 1;
   reconnectTimerIdentifier = setTimeout(() => {
     reconnectTimerIdentifier = null;
@@ -417,8 +473,6 @@ async function sendHello(port) {
       extensionVersion: chrome.runtime.getManifest().version,
       browserWindowFocused,
     });
-    // A hello that went through means the connection works: start the backoff over.
-    reconnectAttemptCount = 0;
   } catch (error) {
     // The port closed meanwhile; onDisconnect schedules the reconnect.
   }
@@ -517,8 +571,22 @@ async function handleRequest(port, request) {
   }
 }
 
+// Listeners are registered synchronously at top level so a woken worker receives the event that woke it.
+// connectToElfhub does nothing while a port is already open.
 chrome.runtime.onStartup.addListener(connectToElfhub);
 chrome.runtime.onInstalled.addListener(connectToElfhub);
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name === RECONNECT_ALARM_NAME) {
+    connectToElfhub();
+  }
+});
+chrome.windows.onFocusChanged.addListener(connectToElfhub);
+chrome.tabs.onActivated.addListener(connectToElfhub);
+chrome.alarms.get(RECONNECT_ALARM_NAME).then((existingAlarm) => {
+  if (!existingAlarm) {
+    chrome.alarms.create(RECONNECT_ALARM_NAME, { periodInMinutes: RECONNECT_ALARM_PERIOD_MINUTES });
+  }
+});
 connectToElfhub();
 
 """#,

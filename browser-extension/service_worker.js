@@ -4,8 +4,14 @@
 
 const NATIVE_HOST_NAME = "com.elfhub.browser_bridge";
 const REQUEST_TIMEOUT_MILLISECONDS = 5000;
-// Waits before each reconnect attempt; the last value repeats forever.
-const RECONNECT_DELAYS_MILLISECONDS = [1000, 2000, 5000, 30000];
+// Quick retries first (setTimeout, only while this worker stays awake). After these the alarm below
+// takes over, because a suspended worker loses its timers but not its alarms.
+const RECONNECT_DELAYS_MILLISECONDS = [1000, 2000, 5000];
+const RECONNECT_ALARM_NAME = "elfhub-reconnect";
+const RECONNECT_ALARM_PERIOD_MINUTES = 0.5;
+// A connection only counts as working once elfhub has answered or the port has stayed open this long;
+// a host that exits within milliseconds must not reset the backoff.
+const CONNECTION_PROVEN_AFTER_MILLISECONDS = 10000;
 
 let nativePort = null;
 let reconnectAttemptCount = 0;
@@ -23,10 +29,21 @@ function connectToElfhub() {
     return;
   }
   nativePort = newPort;
-  newPort.onMessage.addListener((request) => handleRequest(newPort, request));
+  const provenTimerIdentifier = setTimeout(() => {
+    if (nativePort === newPort) {
+      reconnectAttemptCount = 0;
+    }
+  }, CONNECTION_PROVEN_AFTER_MILLISECONDS);
+  newPort.onMessage.addListener((request) => {
+    if (nativePort === newPort) {
+      reconnectAttemptCount = 0;
+    }
+    handleRequest(newPort, request);
+  });
   newPort.onDisconnect.addListener(() => {
     // Reading lastError marks it as handled (elfhub not installed or not running is normal).
     void chrome.runtime.lastError;
+    clearTimeout(provenTimerIdentifier);
     if (nativePort === newPort) {
       nativePort = null;
     }
@@ -36,14 +53,12 @@ function connectToElfhub() {
 }
 
 function scheduleReconnect() {
-  // setTimeout rather than chrome.alarms: no extra permission. While a port is open the worker
-  // stays alive; while elfhub is not running a worker that is stopped is restarted by the browser's
-  // next startup/install event or the next time it wakes, which is acceptable for a bridge.
-  if (reconnectTimerIdentifier !== null) {
+  // Quick setTimeout tiers while the worker is awake. Once they are used up the repeating alarm
+  // (and browser focus or tab events) reconnects, even after the worker was suspended and woken.
+  if (reconnectTimerIdentifier !== null || reconnectAttemptCount >= RECONNECT_DELAYS_MILLISECONDS.length) {
     return;
   }
-  const delayIndex = Math.min(reconnectAttemptCount, RECONNECT_DELAYS_MILLISECONDS.length - 1);
-  const delayMilliseconds = RECONNECT_DELAYS_MILLISECONDS[delayIndex];
+  const delayMilliseconds = RECONNECT_DELAYS_MILLISECONDS[reconnectAttemptCount];
   reconnectAttemptCount += 1;
   reconnectTimerIdentifier = setTimeout(() => {
     reconnectTimerIdentifier = null;
@@ -68,8 +83,6 @@ async function sendHello(port) {
       extensionVersion: chrome.runtime.getManifest().version,
       browserWindowFocused,
     });
-    // A hello that went through means the connection works: start the backoff over.
-    reconnectAttemptCount = 0;
   } catch (error) {
     // The port closed meanwhile; onDisconnect schedules the reconnect.
   }
@@ -168,6 +181,20 @@ async function handleRequest(port, request) {
   }
 }
 
+// Listeners are registered synchronously at top level so a woken worker receives the event that woke it.
+// connectToElfhub does nothing while a port is already open.
 chrome.runtime.onStartup.addListener(connectToElfhub);
 chrome.runtime.onInstalled.addListener(connectToElfhub);
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name === RECONNECT_ALARM_NAME) {
+    connectToElfhub();
+  }
+});
+chrome.windows.onFocusChanged.addListener(connectToElfhub);
+chrome.tabs.onActivated.addListener(connectToElfhub);
+chrome.alarms.get(RECONNECT_ALARM_NAME).then((existingAlarm) => {
+  if (!existingAlarm) {
+    chrome.alarms.create(RECONNECT_ALARM_NAME, { periodInMinutes: RECONNECT_ALARM_PERIOD_MINUTES });
+  }
+});
 connectToElfhub();

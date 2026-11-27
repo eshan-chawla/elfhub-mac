@@ -16,7 +16,17 @@
     "[contenteditable=true]", "[contenteditable='']", "[onclick]", "[tabindex]",
   ].join(",");
 
+  // Roles that make an element a control. Any other explicit role (presentation, dialog, main, menu,
+  // listbox, ...) does not, even though the element may match a selector above.
+  const INTERACTIVE_ROLES = [
+    "button", "link", "checkbox", "radio", "tab", "menuitem", "switch", "combobox", "textbox", "searchbox", "option",
+  ];
+  const NATIVE_CONTROL_SELECTOR = "a[href], button, input, select, textarea, summary";
+  const MAXIMUM_ADDRESS_LENGTH = 2000;
+
   const SECRET_AUTOCOMPLETE_PATTERN = /cc-|one-time-code|current-password|new-password/i;
+  // Ids this file hands out; anything else found in the attribute (the page may set its own) is replaced.
+  const ELEMENT_ID_PATTERN = /^e\d{1,7}$/;
 
   function collapseWhitespace(text) {
     return (text || "").replace(/\s+/g, " ").trim();
@@ -105,6 +115,10 @@
     if (collapseWhitespace(fallbackAttributeText)) {
       return shortened(fallbackAttributeText, MAXIMUM_NAME_LENGTH);
     }
+    // A field the page masks hides its text on purpose, so its text is never used as its name.
+    if (isMaskedByStyle(element)) {
+      return "";
+    }
     const tagName = element.tagName.toLowerCase();
     if (tagName === "input" && ["button", "submit", "reset"].includes(element.type) && element.value) {
       return shortened(element.value, MAXIMUM_NAME_LENGTH);
@@ -135,12 +149,21 @@
     return "button";
   }
 
+  // Masked by CSS (-webkit-text-security) counts as a password too: the page hides it on purpose.
+  function isMaskedByStyle(element) {
+    const textSecurity = getComputedStyle(element).getPropertyValue("-webkit-text-security");
+    return textSecurity !== "" && textSecurity !== "none";
+  }
+
   function isPasswordLike(element) {
-    if (element.tagName.toLowerCase() !== "input") {
-      return false;
+    const tagName = element.tagName.toLowerCase();
+    const isFormControl = tagName === "input" || tagName === "textarea" || tagName === "select";
+    if (isFormControl) {
+      const inputType = (element.getAttribute("type") || "").toLowerCase();
+      if (tagName === "input" && inputType === "password") return true;
+      if (SECRET_AUTOCOMPLETE_PATTERN.test(element.getAttribute("autocomplete") || "")) return true;
     }
-    const inputType = (element.getAttribute("type") || "").toLowerCase();
-    return inputType === "password" || SECRET_AUTOCOMPLETE_PATTERN.test(element.getAttribute("autocomplete") || "");
+    return isMaskedByStyle(element);
   }
 
   function absoluteWebAddress(element) {
@@ -150,7 +173,9 @@
     }
     try {
       const resolvedAddress = new URL(rawAddress, document.baseURI);
-      return resolvedAddress.protocol === "http:" || resolvedAddress.protocol === "https:" ? resolvedAddress.href : undefined;
+      return resolvedAddress.protocol === "http:" || resolvedAddress.protocol === "https:"
+        ? resolvedAddress.href.slice(0, MAXIMUM_ADDRESS_LENGTH)
+        : undefined;
     } catch (error) {
       return undefined;
     }
@@ -175,28 +200,34 @@
     return undefined;
   }
 
-  let nextIdentifierNumber = 1;
-
-  // This file runs again on every read, so the counter restarts: continue after the highest id the
-  // page already carries, so a new id never collides with one handed out earlier.
+  // The counter lives on the isolated world's globalThis because this file runs again on every read.
+  // It also continues after the highest id the page already carries (valid ids only), so a new id
+  // never collides with one handed out earlier.
   function continueCounterAfterExistingIdentifiers() {
+    let nextNumber = globalThis.elfhubNextIdentifierNumber || 1;
     for (const rootNode of collectAllRoots(document, [])) {
       for (const element of rootNode.querySelectorAll("[" + ELEMENT_ID_ATTRIBUTE + "]")) {
-        const identifierNumber = Number((element.getAttribute(ELEMENT_ID_ATTRIBUTE) || "").replace(/^e/, ""));
-        if (identifierNumber >= nextIdentifierNumber) nextIdentifierNumber = identifierNumber + 1;
+        const existingIdentifier = element.getAttribute(ELEMENT_ID_ATTRIBUTE) || "";
+        if (!ELEMENT_ID_PATTERN.test(existingIdentifier)) continue;
+        const identifierNumber = Number(existingIdentifier.slice(1));
+        if (identifierNumber >= nextNumber) nextNumber = identifierNumber + 1;
       }
     }
+    globalThis.elfhubNextIdentifierNumber = nextNumber;
   }
 
-  // Reuses an id this page already carries so ids survive re-reads.
-  function identifierFor(element) {
-    const existingIdentifier = element.getAttribute(ELEMENT_ID_ATTRIBUTE);
-    if (existingIdentifier) {
+  // Reuses a valid id this page already carries so ids survive re-reads. An id the page made up, or one
+  // already given to another element in this read, gets a fresh id.
+  function identifierFor(element, identifiersGivenInThisRead) {
+    const existingIdentifier = element.getAttribute(ELEMENT_ID_ATTRIBUTE) || "";
+    if (ELEMENT_ID_PATTERN.test(existingIdentifier) && !identifiersGivenInThisRead.has(existingIdentifier)) {
+      identifiersGivenInThisRead.add(existingIdentifier);
       return existingIdentifier;
     }
-    const newIdentifier = "e" + nextIdentifierNumber;
-    nextIdentifierNumber += 1;
+    const newIdentifier = "e" + globalThis.elfhubNextIdentifierNumber;
+    globalThis.elfhubNextIdentifierNumber += 1;
     element.setAttribute(ELEMENT_ID_ATTRIBUTE, newIdentifier);
+    identifiersGivenInThisRead.add(newIdentifier);
     return newIdentifier;
   }
 
@@ -217,22 +248,28 @@
   }
 
   function qualifiesAsInteractive(element, name) {
-    if (element.matches("[onclick], [tabindex]") && !element.matches(
-      "a[href], button, input, select, textarea, summary, [role], [contenteditable]")) {
-      // Only counted when it has a name and a non-negative tabindex (or an onclick).
-      const hasOnclick = element.hasAttribute("onclick");
-      const tabIndexValue = element.hasAttribute("tabindex") ? Number(element.getAttribute("tabindex")) : -1;
-      return name !== "" && (hasOnclick || tabIndexValue >= 0);
+    const explicitRole = (element.getAttribute("role") || "").split(/\s+/)[0].toLowerCase();
+    if (explicitRole === "presentation" || explicitRole === "none") {
+      return false;
     }
-    return true;
+    if (element.matches(NATIVE_CONTROL_SELECTOR) || INTERACTIVE_ROLES.includes(explicitRole)) {
+      return true;
+    }
+    if (element.isContentEditable && element.getAttribute("contenteditable") !== "false") {
+      return true;
+    }
+    // Anything else (a div with a click handler or a tab stop) counts only with a name and a real tab stop.
+    const hasOnclick = element.hasAttribute("onclick");
+    const hasTabStop = element.hasAttribute("tabindex") && Number(element.getAttribute("tabindex")) >= 0;
+    return name !== "" && (hasOnclick || hasTabStop);
   }
 
-  function describe(element) {
+  function describe(element, identifiersGivenInThisRead) {
     const name = accessibleName(element);
     if (!qualifiesAsInteractive(element, name)) {
       return null;
     }
-    const description = { id: identifierFor(element), role: roleOf(element), name };
+    const description = { id: identifierFor(element, identifiersGivenInThisRead), role: roleOf(element), name };
     const address = element.tagName.toLowerCase() === "a" ? absoluteWebAddress(element) : undefined;
     if (address) description.href = address;
     if (isPasswordLike(element)) {
@@ -263,11 +300,12 @@
   function readPageMap() {
     continueCounterAfterExistingIdentifiers();
     const elements = [];
+    const identifiersGivenInThisRead = new Set();
     let truncated = false;
     for (const rootNode of collectAllRoots(document, [])) {
       for (const element of collectElementsMatching(rootNode, INTERACTIVE_SELECTOR, [])) {
         if (!isVisible(element)) continue;
-        const description = describe(element);
+        const description = describe(element, identifiersGivenInThisRead);
         if (!description) continue;
         if (elements.length >= MAXIMUM_ELEMENT_COUNT) {
           truncated = true;
@@ -280,8 +318,8 @@
     const wholeText = collapseWhitespace(document.body ? document.body.innerText : "");
     if (wholeText.length > MAXIMUM_TEXT_LENGTH) truncated = true;
     return {
-      url: location.href,
-      title: document.title,
+      url: location.href.slice(0, MAXIMUM_ADDRESS_LENGTH),
+      title: document.title.slice(0, MAXIMUM_ADDRESS_LENGTH),
       viewport: { width: window.innerWidth, height: window.innerHeight },
       devicePixelRatio: window.devicePixelRatio,
       elements,
@@ -300,7 +338,10 @@
     const rectangle = rectangleOf(element);
     const centreX = rectangle.x + rectangle.width / 2;
     const centreY = rectangle.y + rectangle.height / 2;
-    const elementAtCentre = document.elementFromPoint(centreX, centreY);
+    // Inside a shadow root document.elementFromPoint stops at the host, so ask the element's own root.
+    const ownRoot = element.getRootNode();
+    const hitTestRoot = ownRoot && typeof ownRoot.elementFromPoint === "function" ? ownRoot : document;
+    const elementAtCentre = hitTestRoot.elementFromPoint(centreX, centreY);
     const isOnTop = !!elementAtCentre && (elementAtCentre === element || element.contains(elementAtCentre));
     return { rect: rectangle, isOnTop };
   }

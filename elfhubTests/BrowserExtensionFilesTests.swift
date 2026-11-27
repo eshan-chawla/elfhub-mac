@@ -58,7 +58,7 @@ struct BrowserExtensionFilesTests {
     @Test func theManifestAsksForNoMorePermissionsThanItNeeds() throws {
         let manifest = try Self.manifestDictionary()
         #expect(manifest["manifest_version"] as? Int == 3)
-        #expect(Set(manifest["permissions"] as? [String] ?? []) == ["nativeMessaging", "scripting", "tabs"])
+        #expect(Set(manifest["permissions"] as? [String] ?? []) == ["alarms", "nativeMessaging", "scripting", "tabs"])
         #expect(manifest["host_permissions"] as? [String] == ["<all_urls>"])
         #expect(manifest["optional_permissions"] == nil)
         #expect(manifest["optional_host_permissions"] == nil)

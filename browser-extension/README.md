@@ -12,3 +12,7 @@ What it never does: click, type, submit, navigate, or make network requests. It 
 (`com.elfhub.browser_bridge`). Every click still goes through elfhub's consent checks.
 
 Limits in this version: the main frame only (same-origin iframes are a later addition); open shadow roots are included.
+
+Reconnecting: the extension reconnects to elfhub with quick retries (1, 2 and 5 seconds) and then every 30 seconds through a
+repeating alarm (the "alarms" permission), which also wakes a suspended service worker. It reconnects when the browser window
+focus or the active tab changes too. This is why the extension asks for the permissions nativeMessaging, scripting, tabs and alarms.
