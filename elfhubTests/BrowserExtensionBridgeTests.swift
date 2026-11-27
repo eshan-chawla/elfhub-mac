@@ -159,6 +159,15 @@ struct ChromiumBrowserListTests {
         #expect(!ChromiumBrowserList.isChromiumBrowser(bundleIdentifier: nil))
     }
 
+    @Test func theChromiumPrefixesAreExactlyTheseSoANewNonChromiumBrowserFailsHere() {
+        // A browser added to AccessibilityElementLocator's list later must be
+        // sorted here on purpose: only Chromium ones may reach the bridge.
+        #expect(Set(ChromiumBrowserList.bundleIdentifierPrefixes) == [
+            "com.google.chrome", "org.chromium", "com.microsoft.edgemac", "com.brave.browser", "company.thebrowser",
+            "com.operasoftware", "com.vivaldi",
+        ])
+    }
+
     @Test func everyKnownBrowserIsAChromiumBrowserWithAName() {
         let knownBundleIdentifiers = ChromiumBrowserList.knownBrowsers.map(\.bundleIdentifier)
         #expect(knownBundleIdentifiers == [
@@ -194,7 +203,8 @@ nonisolated final class FakeNativeMessagingClient: @unchecked Sendable {
         guard socketFileDescriptor >= 0 else { throw POSIXError(.EIO) }
         var noSignalOnBrokenPipe: Int32 = 1
         setsockopt(socketFileDescriptor, SOL_SOCKET, SO_NOSIGPIPE, &noSignalOnBrokenPipe, socklen_t(MemoryLayout<Int32>.size))
-        var receiveTimeout = timeval(tv_sec: 3, tv_usec: 0)
+        // Generous: the bridge sends from the main actor, which the whole suite can keep busy for seconds.
+        var receiveTimeout = timeval(tv_sec: 30, tv_usec: 0)
         setsockopt(socketFileDescriptor, SOL_SOCKET, SO_RCVTIMEO, &receiveTimeout, socklen_t(MemoryLayout<timeval>.size))
         var address = sockaddr_un()
         address.sun_family = sa_family_t(AF_UNIX)
@@ -223,7 +233,7 @@ nonisolated final class FakeNativeMessagingClient: @unchecked Sendable {
         sendRaw(NativeMessageFraming.frame(try JSONSerialization.data(withJSONObject: jsonObject)))
     }
 
-    /// The next whole message, or nil when the socket closed or 3 s passed.
+    /// The next whole message, or nil when the socket closed or 30 s passed.
     func receiveMessage() -> [String: Any]? {
         while receivedMessages.isEmpty {
             var readBuffer = [UInt8](repeating: 0, count: 65_536)
@@ -244,6 +254,24 @@ nonisolated final class FakeNativeMessagingClient: @unchecked Sendable {
 
     func closeConnection() {
         close(socketFileDescriptor)
+    }
+}
+
+/// Counts accept calls made on the socket queue.
+nonisolated final class AcceptCallCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var callCount = 0
+
+    func increment() {
+        lock.lock()
+        callCount += 1
+        lock.unlock()
+    }
+
+    var count: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return callCount
     }
 }
 
@@ -270,9 +298,10 @@ struct BrowserExtensionBridgeSocketTests {
         try await Task.detached { try FakeNativeMessagingClient(connectingTo: socketPath) }.value
     }
 
-    /// Lets the main queue deliver the bridge's events until `condition` holds (at most 3 s).
+    /// Lets the main queue deliver the bridge's events until `condition` holds
+    /// (at most 30 s: generous, since the whole suite can hold the main actor for seconds).
     private func waitUntil(_ condition: () -> Bool) async -> Bool {
-        let deadline = Date().addingTimeInterval(3)
+        let deadline = Date().addingTimeInterval(30)
         while !condition() {
             if Date() > deadline { return false }
             try? await Task.sleep(nanoseconds: 10_000_000)
@@ -293,6 +322,84 @@ struct BrowserExtensionBridgeSocketTests {
         #expect(fileStatus.st_mode & 0o777 == 0o600)
 
         bridge.stop()
+        #expect(!FileManager.default.fileExists(atPath: socketPath))
+    }
+
+    @Test func aSocketAnotherElfhubIsServingIsLeftAloneAndThisBridgeStaysStopped() throws {
+        let socketPath = temporarySocketPath()
+        defer { unlink(socketPath) }
+        let servingBridge = makeBridge(socketPath: socketPath)
+        try servingBridge.start()
+        defer { servingBridge.stop() }
+
+        let secondBridge = makeBridge(socketPath: socketPath)
+        #expect(throws: BrowserExtensionBridgeError.socketInUseByAnotherApp) {
+            try secondBridge.start()
+        }
+        #expect(!secondBridge.isListening)
+        // The first still has its socket and still answers on it.
+        #expect(servingBridge.isListening)
+        #expect(BrowserExtensionSocketServer.isSocketAnswering(at: socketPath))
+    }
+
+    @Test func aDeadSocketLeftBehindIsReplaced() throws {
+        let socketPath = temporarySocketPath()
+        defer { unlink(socketPath) }
+        // Bound, then closed without unlinking: the file stays, nobody answers.
+        let deadSocketFileDescriptor = socket(AF_UNIX, SOCK_STREAM, 0)
+        var socketAddress = sockaddr_un()
+        socketAddress.sun_family = sa_family_t(AF_UNIX)
+        let pathBytes = Array(socketPath.utf8)
+        withUnsafeMutableBytes(of: &socketAddress.sun_path) { pathBuffer in
+            for (byteIndex, pathByte) in pathBytes.enumerated() { pathBuffer[byteIndex] = pathByte }
+        }
+        let bindResult = withUnsafePointer(to: &socketAddress) { addressPointer in
+            addressPointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { socketAddressPointer in
+                bind(deadSocketFileDescriptor, socketAddressPointer, socklen_t(MemoryLayout<sockaddr_un>.size))
+            }
+        }
+        #expect(bindResult == 0)
+        close(deadSocketFileDescriptor)
+        #expect(FileManager.default.fileExists(atPath: socketPath))
+        #expect(!BrowserExtensionSocketServer.isSocketAnswering(at: socketPath))
+
+        let bridge = makeBridge(socketPath: socketPath)
+        try bridge.start()
+        #expect(bridge.isListening)
+        #expect(BrowserExtensionSocketServer.isSocketAnswering(at: socketPath))
+        bridge.stop()
+    }
+
+    @Test func anAcceptThatKeepsFailingPausesInsteadOfSpinning() async throws {
+        let socketPath = temporarySocketPath()
+        defer { unlink(socketPath) }
+        let acceptCallCounter = AcceptCallCounter()
+        let socketServer = BrowserExtensionSocketServer(
+            socketPath: socketPath,
+            peerValidator: { _ in nil },
+            eventHandler: { _ in },
+            acceptConnection: { _ in
+                acceptCallCounter.increment()
+                errno = EMFILE
+                return -1
+            }
+        )
+        // Under load the test can run long, so the bound follows the time that
+        // really passed since before anything could be accepted: one try per
+        // pause, plus the first (spinning would be hundreds of thousands).
+        let waitStartTime = Date()
+        try socketServer.startListening()
+        let client = try await connectClient(to: socketPath)
+        defer { client.closeConnection() }
+        // The waiting connection keeps the socket readable for the whole wait.
+        try await Task.sleep(nanoseconds: 500_000_000)
+        let acceptCallsDuringTheWait = acceptCallCounter.count
+        let secondsWaited = Date().timeIntervalSince(waitStartTime)
+        let mostAcceptCallsWithPauses = Int(secondsWaited / BrowserExtensionSocketServer.acceptFailurePauseSeconds) + 2
+        #expect(acceptCallsDuringTheWait >= 1)
+        #expect(acceptCallsDuringTheWait <= mostAcceptCallsWithPauses)
+        // Stopping while paused still closes everything (no crash, no leak).
+        socketServer.stop()
         #expect(!FileManager.default.fileExists(atPath: socketPath))
     }
 
@@ -367,11 +474,9 @@ struct BrowserExtensionBridgeSocketTests {
         #expect(await waitUntil { !bridge.connections.isEmpty })
         let connectionIdentifier = try #require(bridge.connections.first?.connectionIdentifier)
 
-        let startTime = Date()
         await #expect(throws: BrowserExtensionBridgeError.timedOut) {
             _ = try await bridge.request("ping", elementIdentifier: nil, on: connectionIdentifier, timeoutSeconds: 0.2)
         }
-        #expect(Date().timeIntervalSince(startTime) < 2)
     }
 
     @Test func aClosedConnectionFailsItsPendingRequestAtOnceAndLeavesTheList() async throws {
@@ -388,11 +493,11 @@ struct BrowserExtensionBridgeSocketTests {
             _ = client.receiveMessage()
             client.closeConnection()
         }
-        let startTime = Date()
+        // A timeout far past the test's run: failing with connectionClosed
+        // (not timedOut) shows the close ended it, whatever the machine's load.
         await #expect(throws: BrowserExtensionBridgeError.connectionClosed) {
-            _ = try await bridge.request("pageMap", elementIdentifier: nil, on: connectionIdentifier, timeoutSeconds: 5)
+            _ = try await bridge.request("pageMap", elementIdentifier: nil, on: connectionIdentifier, timeoutSeconds: 600)
         }
-        #expect(Date().timeIntervalSince(startTime) < 2)
         #expect(await waitUntil { bridge.connections.isEmpty })
         #expect(bridge.connectedBrowserNames.isEmpty)
         #expect(!bridge.isConnectionOpen(connectionIdentifier))

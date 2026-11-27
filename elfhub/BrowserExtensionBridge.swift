@@ -220,6 +220,9 @@ nonisolated struct BrowserExtensionConnectionInfo: Equatable, Sendable {
 
 nonisolated enum BrowserExtensionBridgeError: Error, Equatable {
     case couldNotListen(String)
+    /// Something (another elfhub: the published app beside an Xcode build)
+    /// already answers on the socket, so this app's bridge stays stopped.
+    case socketInUseByAnotherApp
     case notConnected
     case connectionClosed
     case timedOut
@@ -444,20 +447,58 @@ nonisolated final class BrowserExtensionSocketServer: @unchecked Sendable {
     }
 
     private var acceptSource: DispatchSourceRead?
+    /// Set while accepting is paused after a failure (see acceptWaitingConnections).
+    private var isAcceptSourceSuspended = false
     private var openConnectionsByIdentifier: [UUID: OpenConnection] = [:]
     /// The socket file this server made, so stopping removes only it (not
     /// one another elfhub put at the same path since).
     private var socketFileIdentity: (device: dev_t, inode: ino_t)?
     private var readBuffer = [UInt8](repeating: 0, count: 65_536)
+    /// accept(2), behind a seam so a test can make it fail.
+    private let acceptConnection: @Sendable (Int32) -> Int32
+
+    /// How long accepting pauses after accept fails for a reason that
+    /// won't clear at once (out of file descriptors, say): the listening
+    /// socket stays readable meanwhile, so retrying straight away would spin.
+    static let acceptFailurePauseSeconds = 1.0
 
     init(
         socketPath: String,
         peerValidator: @escaping @Sendable (BridgePeerFacts) -> BridgePeerAcceptance?,
-        eventHandler: @escaping @Sendable (BrowserExtensionSocketEvent) -> Void
+        eventHandler: @escaping @Sendable (BrowserExtensionSocketEvent) -> Void,
+        acceptConnection: @escaping @Sendable (Int32) -> Int32 = { listeningSocketFileDescriptor in
+            accept(listeningSocketFileDescriptor, nil, nil)
+        }
     ) {
         self.socketPath = socketPath
         self.peerValidator = peerValidator
         self.eventHandler = eventHandler
+        self.acceptConnection = acceptConnection
+    }
+
+    /// Whether something accepts a connection on `socketPath` now (a live
+    /// socket, not one left behind by an app that didn't quit cleanly).
+    static func isSocketAnswering(at socketPath: String) -> Bool {
+        var socketAddress = sockaddr_un()
+        let socketPathBytes = Array(socketPath.utf8)
+        guard socketPathBytes.count < MemoryLayout.size(ofValue: socketAddress.sun_path) else { return false }
+        socketAddress.sun_family = sa_family_t(AF_UNIX)
+        withUnsafeMutableBytes(of: &socketAddress.sun_path) { pathBuffer in
+            for (byteIndex, pathByte) in socketPathBytes.enumerated() {
+                pathBuffer[byteIndex] = pathByte
+            }
+        }
+        let probeSocketFileDescriptor = socket(AF_UNIX, SOCK_STREAM, 0)
+        guard probeSocketFileDescriptor >= 0 else { return false }
+        defer { close(probeSocketFileDescriptor) }
+        var noSignalOnBrokenPipe: Int32 = 1
+        setsockopt(probeSocketFileDescriptor, SOL_SOCKET, SO_NOSIGPIPE, &noSignalOnBrokenPipe, socklen_t(MemoryLayout<Int32>.size))
+        let connectResult = withUnsafePointer(to: &socketAddress) { addressPointer in
+            addressPointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { socketAddressPointer in
+                connect(probeSocketFileDescriptor, socketAddressPointer, socklen_t(MemoryLayout<sockaddr_un>.size))
+            }
+        }
+        return connectResult == 0
     }
 
     /// Creates the folder, removes a stale socket, binds, makes the socket
@@ -479,7 +520,12 @@ nonisolated final class BrowserExtensionSocketServer: @unchecked Sendable {
             }
         }
 
-        // A socket left by an elfhub that didn't quit cleanly.
+        // A live socket belongs to another elfhub that is running: taking
+        // its path would cut its extension off, so this one stays stopped.
+        // A dead one was left by an elfhub that didn't quit cleanly.
+        if Self.isSocketAnswering(at: socketPath) {
+            throw BrowserExtensionBridgeError.socketInUseByAnotherApp
+        }
         unlink(socketPath)
         let listeningSocketFileDescriptor = socket(AF_UNIX, SOCK_STREAM, 0)
         guard listeningSocketFileDescriptor >= 0 else {
@@ -531,6 +577,11 @@ nonisolated final class BrowserExtensionSocketServer: @unchecked Sendable {
     func stop() {
         socketQueue.sync {
             acceptSource?.cancel()
+            // A suspended source only finishes cancelling once resumed.
+            if isAcceptSourceSuspended {
+                acceptSource?.resume()
+                isAcceptSourceSuspended = false
+            }
             acceptSource = nil
             for openConnection in openConnectionsByIdentifier.values {
                 openConnection.readSource.cancel()
@@ -558,8 +609,22 @@ nonisolated final class BrowserExtensionSocketServer: @unchecked Sendable {
 
     private func acceptWaitingConnections(listeningSocketFileDescriptor: Int32) {
         while true {
-            let connectionSocketFileDescriptor = accept(listeningSocketFileDescriptor, nil, nil)
-            guard connectionSocketFileDescriptor >= 0 else { return }
+            let connectionSocketFileDescriptor = acceptConnection(listeningSocketFileDescriptor)
+            if connectionSocketFileDescriptor < 0 {
+                let acceptErrorNumber = errno
+                switch acceptErrorNumber {
+                case EAGAIN, EWOULDBLOCK:
+                    // Nobody else is waiting.
+                    return
+                case EINTR, ECONNABORTED:
+                    continue
+                default:
+                    // Out of descriptors or memory: the waiting connection
+                    // keeps the socket readable, so pause instead of spinning.
+                    pauseAccepting()
+                    return
+                }
+            }
             _ = fcntl(connectionSocketFileDescriptor, F_SETFD, FD_CLOEXEC)
             // Reads never block the queue; writes wait a moment when the
             // socket is full (writeCompletely).
@@ -587,6 +652,18 @@ nonisolated final class BrowserExtensionSocketServer: @unchecked Sendable {
             )
             eventHandler(.connectionOpened(connectionIdentifier: connectionIdentifier, acceptance: acceptance))
             readSource.resume()
+        }
+    }
+
+    private func pauseAccepting() {
+        guard let acceptSource, !isAcceptSourceSuspended else { return }
+        acceptSource.suspend()
+        isAcceptSourceSuspended = true
+        socketQueue.asyncAfter(deadline: .now() + Self.acceptFailurePauseSeconds) { [weak self] in
+            // Stopped meanwhile (stop resumes it itself), or another source since.
+            guard let self, isAcceptSourceSuspended, self.acceptSource === acceptSource else { return }
+            isAcceptSourceSuspended = false
+            acceptSource.resume()
         }
     }
 

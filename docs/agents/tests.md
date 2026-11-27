@@ -101,8 +101,8 @@ One entry per test file, with what it covers.
   control name rules; the refusal texts; the step's words "click element 12 (link “open”)", cleaned)
 - `BrowserPageFormatterTests` (fenced numbered rows with role, name, state; link addresses without scheme, query or fragment and cut;
   on screen / above / below; disabled; no password value; personal numbers hidden when asked; the page can't close the fence; text cut at
-  3,000 and its lines kept; a label and its number in separate texts (MRN, date of birth) hidden; "(… more not listed)"; a page with
-  nothing but its fence)
+  3,000 and its lines kept; a label and its number in separate texts (MRN, date of birth) hidden, and side by side in the extension's
+  single collapsed block of text; "(… more not listed)"; a page with nothing but its fence)
 - `ComputerUseRunSafetyTests` (Esc for the whole run, takeover between steps, run ids, no fallback replay, drag judged where it drops,
   default button double-click)
 - `ComputerUseWakeGuardTests` (the keep-awake assertion held for the whole run and released, a second begin releasing the first, none in
@@ -249,12 +249,14 @@ One entry per test file, with what it covers.
 - `BrowserExtensionBridgeTests` (suites `NativeMessageFramingTests`: round trip, split chunks, two in one chunk, over 8 MB refused;
   `BrowserExtensionBridgePeerRulesTests`: nc + Chromium parent + same uid accepted, another executable, a non-browser or Safari parent,
   another uid refused; `ChromiumBrowserListTests`; `BrowserExtensionBridgeSocketTests` over a real socket in a short /tmp path with a fake
-  nc client: stale file replaced by a 0600 socket and removed at stop, hello kept, response matched by id, the extension's error,
-  timeout, a closed connection failing its request at once, an 8 MB+ header dropping the connection, a refused peer, stop)
+  nc client: stale file replaced by a 0600 socket and removed at stop, a live socket left alone (this bridge stays stopped), a dead
+  socket replaced, a failing accept pausing instead of spinning, hello kept, response matched by id, the extension's error,
+  timeout, a closed connection failing its request at once, an 8 MB+ header dropping the connection, a refused peer, stop; the
+  exact Chromium prefix set)
 - `ExtensionBrowserPageSourceTests` (suites `ExtensionPageGeometryTests`: 100 % and 150 % zoom, non-zero origin;
   `ExtensionPageMapBuilderTests`: role words, numbering, state words, frames, password without value, http(s) links only, 400 cap,
   truncated text alone isn't more elements, cuts, malformed; `ExtensionBrowserPageSourceTests` with a fake bridge and Mac: read through
   the connection, unavailable cases, the same refusals without asking the extension, private returned or pinged address, host mismatch,
   the focused connection of several; click lookup: frame, not scrolled, not on top, not found, role/name changed, stale map / closed
-  connection / other app / other host; `CompositeBrowserPageSourceTests`: extension when connected, Accessibility otherwise or on
-  unavailable, never after a privacy refusal, clicks to the map's source)
+  connection / other app / other host, another or missing document token; `CompositeBrowserPageSourceTests`: extension when connected,
+  Accessibility otherwise or on unavailable, never after a privacy refusal, clicks to the map's source)

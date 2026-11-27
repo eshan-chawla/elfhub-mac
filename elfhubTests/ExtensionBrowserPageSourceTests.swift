@@ -61,9 +61,10 @@ private func pageMapPayload(
     elements: [[String: Any]],
     headings: [String] = ["Search jobs"],
     text: String = "Find your role.",
-    truncated: Bool = false
+    truncated: Bool = false,
+    documentToken: String? = "document-1"
 ) -> [String: Any] {
-    [
+    var payload: [String: Any] = [
         "id": "request-1", "ok": true,
         "url": url, "title": title,
         "viewport": ["width": viewportWidth, "height": 700],
@@ -73,6 +74,8 @@ private func pageMapPayload(
         "text": text,
         "truncated": truncated,
     ]
+    payload["documentToken"] = documentToken
+    return payload
 }
 
 private func pageElementPayload(
@@ -455,13 +458,16 @@ struct ExtensionBrowserPageSourceTests {
         isOnTop: Bool = true,
         wasScrolled: Bool = true,
         role: String = "button",
-        name: String = "Apply"
+        name: String = "Apply",
+        documentToken: String? = "document-1"
     ) -> Result<[String: Any], BrowserExtensionBridgeError> {
-        .success([
+        var response: [String: Any] = [
             "ok": true, "isOnTop": isOnTop, "wasScrolled": wasScrolled, "role": role, "name": name,
             "rect": ["x": rect.origin.x, "y": rect.origin.y, "width": rect.width, "height": rect.height],
             "viewport": ["width": 1200, "height": 700],
-        ])
+        ]
+        response["documentToken"] = documentToken
+        return .success(response)
     }
 
     @Test func anElementBroughtIntoViewGivesItsFrameOnScreen() async throws {
@@ -508,6 +514,35 @@ struct ExtensionBrowserPageSourceTests {
         bridge.responses[connectionIdentifier]?["scrollIntoView"] = scrollResponse(name: "Delete account")
         #expect(await source.frameAfterBringingIntoView(elementNumber: 3, in: pageMap) == .pageChanged)
         bridge.responses[connectionIdentifier]?["scrollIntoView"] = scrollResponse(role: "link")
+        #expect(await source.frameAfterBringingIntoView(elementNumber: 3, in: pageMap) == .pageChanged)
+    }
+
+    @Test func theSameControlOnAnotherDocumentOfTheSameHostMeansThePageChanged() async throws {
+        // A page from the same template: same host, same id, role and name,
+        // but another document (another page, or the page loaded again).
+        let connectionIdentifier = connectChrome()
+        let source = makeSource()
+        let pageMap = try await readMap(from: source)
+        bridge.responses[connectionIdentifier]?["scrollIntoView"] = scrollResponse(documentToken: "document-2")
+        #expect(await source.frameAfterBringingIntoView(elementNumber: 3, in: pageMap) == .pageChanged)
+
+        bridge.responses[connectionIdentifier]?["scrollIntoView"] = scrollResponse(documentToken: nil)
+        #expect(await source.frameAfterBringingIntoView(elementNumber: 3, in: pageMap) == .pageChanged)
+
+        bridge.responses[connectionIdentifier]?["scrollIntoView"] = scrollResponse(documentToken: "document-1")
+        guard case .inView = await source.frameAfterBringingIntoView(elementNumber: 3, in: pageMap) else {
+            Issue.record("the document that was read should be found")
+            return
+        }
+    }
+
+    @Test func aMapReadWithoutADocumentTokenIsNeverClickedThrough() async throws {
+        var pageWithoutToken = threeElementPage()
+        pageWithoutToken["documentToken"] = nil
+        let connectionIdentifier = connectChrome(page: pageWithoutToken)
+        let source = makeSource()
+        let pageMap = try await readMap(from: source)
+        bridge.responses[connectionIdentifier]?["scrollIntoView"] = scrollResponse()
         #expect(await source.frameAfterBringingIntoView(elementNumber: 3, in: pageMap) == .pageChanged)
     }
 

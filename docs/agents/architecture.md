@@ -593,14 +593,19 @@
     controls list's words (textbox → text field, a textarea → text area, a select → pop-up menu, a typed combobox → combo box, …);
     a password field never carries a value; the extension's "truncated" means more elements only at its 1,000-element cap.
   - click_element: the latest map only, the same browser in front and connected, the same page host, then "scrollIntoView" (the
-    extension scrolls only an element that isn't in view and on top; "element not found" or a role or name other than the map's —
-    a page can copy `data-elfhub-id` — is "page changed"; not on top after scrolling → couldn't be scrolled into view). The frame
+    extension scrolls only an element that isn't in view and on top; "element not found" — no element or several with that id —,
+    a role or name other than the map's — a page can copy `data-elfhub-id` —, or a document token other than the map's — ids
+    restart with every document, so a same-template page or a reload on the same host would match — is "page changed"; not on top
+    after scrolling → couldn't be scrolled into view). The frame
     then goes through the same click path as Accessibility's (`ScreenActionCoordinator`); the extension never clicks.
   - The bridge: Chrome starts the native messaging host `com.elfhub.browser_bridge`, a script that `exec`s
     `/usr/bin/nc -U` on ~/Library/Application Support/elfhub/browser-bridge.sock; nc relays native messaging (4-byte little-endian
-    length + JSON; elfhub reads at most 8 MB of one) to `BrowserExtensionBridge`, which listens there (stale socket removed, 0600)
-    from launch to quit, never in the unit-test host. A connection is kept only from `/usr/bin/nc`, run by the same user, whose
-    parent is a running Chromium browser app (`ChromiumBrowserList`); it remembers that browser and the extension's hello.
+    length + JSON; elfhub reads at most 8 MB of one) to `BrowserExtensionBridge`, which listens there (0600) from launch to quit,
+    never in the unit-test host. A socket left behind is replaced, but one that still answers belongs to another running elfhub
+    (the published app beside an Xcode build) and is left alone: this app's bridge then stays stopped. Accepting pauses 1 s after
+    an accept failure that won't clear at once (out of descriptors), instead of spinning. A connection is kept only from
+    `/usr/bin/nc`, run by the same user, whose parent is a running Chromium browser app (`ChromiumBrowserList`); it remembers that
+    browser and the extension's hello.
     Requests carry a uuid id and are matched to their responses; a closed connection fails its pending requests at once. Sockets
     are read and written on one serial queue; state lives on the main actor (`connections`, `connectedBrowserNames` for Settings).
 - **Screenshot Geometry**: `ScreenshotGeometry` sizes every capture to the active model's image limits (`ModelVisionProfile`, derived from

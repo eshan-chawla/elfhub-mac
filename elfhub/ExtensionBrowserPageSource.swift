@@ -128,6 +128,8 @@ nonisolated struct ExtensionPageMapBuild {
     /// Element N is `elementEntries[N - 1]`.
     let elementEntries: [ExtensionPageElementEntry]
     let viewportWidthInCSSPixels: Double
+    /// page_map.js's random token for the document it read (nil when it sent none).
+    let documentToken: String?
 }
 
 nonisolated enum ExtensionPageMapBuilder {
@@ -203,7 +205,12 @@ nonisolated enum ExtensionPageMapBuilder {
             hasMoreThanListed: hasMoreThanListed,
             pageFrameInCoreGraphicsGlobalCoordinates: webAreaFrame
         )
-        return ExtensionPageMapBuild(pageMap: pageMap, elementEntries: elementEntries, viewportWidthInCSSPixels: viewportWidthInCSSPixels)
+        return ExtensionPageMapBuild(
+            pageMap: pageMap,
+            elementEntries: elementEntries,
+            viewportWidthInCSSPixels: viewportWidthInCSSPixels,
+            documentToken: nonEmptyText(payload["documentToken"] as? String)
+        )
     }
 
     /// The controls list's word for an element the extension found (the
@@ -300,6 +307,8 @@ final class ExtensionBrowserPageSource: ExtensionBrowserPageReading {
         let browserProcessIdentifier: pid_t
         let elementEntries: [ExtensionPageElementEntry]
         let viewportWidthInCSSPixels: Double
+        /// The document the map was read from (see frameAfterBringingIntoView).
+        let documentToken: String?
     }
     private var latestMapLookup: LatestMapLookup?
 
@@ -371,7 +380,8 @@ final class ExtensionBrowserPageSource: ExtensionBrowserPageReading {
             connectionIdentifier: chosenConnection.connectionIdentifier,
             browserProcessIdentifier: browserProcessIdentifier,
             elementEntries: pageMapBuild.elementEntries,
-            viewportWidthInCSSPixels: pageMapBuild.viewportWidthInCSSPixels
+            viewportWidthInCSSPixels: pageMapBuild.viewportWidthInCSSPixels,
+            documentToken: pageMapBuild.documentToken
         )
         return .reading(.page(pageMapBuild.pageMap))
     }
@@ -436,6 +446,13 @@ final class ExtensionBrowserPageSource: ExtensionBrowserPageReading {
             // page isn't the one that was read any more.
             return .pageChanged
         }
+
+        // Ids restart with every document, so another page on the same host
+        // (or the same page loaded again) can have the same id on the same
+        // kind of control: only the very document that was read will do.
+        guard let mapDocumentToken = latestMapLookup.documentToken,
+              let foundDocumentToken = scrollResponse["documentToken"] as? String,
+              foundDocumentToken == mapDocumentToken else { return .pageChanged }
 
         // A page can set or copy data-elfhub-id, so the element found must
         // still be the control that was listed.

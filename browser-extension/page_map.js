@@ -231,15 +231,28 @@
     return newIdentifier;
   }
 
+  // The one element carrying this id, or null when none or several do (a page can copy the attribute, and
+  // guessing which copy is meant could click the wrong control).
   function elementWithIdentifier(identifier) {
     const selector = "[" + ELEMENT_ID_ATTRIBUTE + "=" + JSON.stringify(identifier) + "]";
+    const matchingElements = [];
     for (const rootNode of collectAllRoots(document, [])) {
-      const matchingElement = rootNode.querySelector(selector);
-      if (matchingElement) {
-        return matchingElement;
+      for (const matchingElement of rootNode.querySelectorAll(selector)) {
+        matchingElements.push(matchingElement);
       }
     }
-    return null;
+    return matchingElements.length === 1 ? matchingElements[0] : null;
+  }
+
+  // A random token for this document, kept in the isolated world, which lasts exactly as long as the document.
+  // Ids restart on every page, so a page built from the same template gives the same control the same id;
+  // the token tells elfhub the page is still the one it read. getRandomValues works on http pages too.
+  function documentToken() {
+    if (!globalThis.elfhubDocumentToken) {
+      const randomBytes = crypto.getRandomValues(new Uint8Array(16));
+      globalThis.elfhubDocumentToken = Array.from(randomBytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+    }
+    return globalThis.elfhubDocumentToken;
   }
 
   function rectangleOf(element) {
@@ -332,6 +345,7 @@
       headings: readHeadings(),
       text: wholeText.slice(0, MAXIMUM_TEXT_LENGTH),
       truncated,
+      documentToken: documentToken(),
     };
   }
 
@@ -373,6 +387,7 @@
       role: roleOf(element),
       name: accessibleName(element),
       viewport: { width: window.innerWidth, height: window.innerHeight },
+      documentToken: documentToken(),
     };
   }
 
