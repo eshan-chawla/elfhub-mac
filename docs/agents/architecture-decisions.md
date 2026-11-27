@@ -105,3 +105,13 @@ wrote; an Elf's own CLICK/KEY tags are dropped, and `handleParsedActions` is no 
 unit-testable `ScreenActionParsing`; how much consent each action needs is decided only by `ConsentPolicy` from the real target.
 `click_element` (click element N of the latest read_page list) resolves to an ordinary click at the element's centre, performed through
 the same step path as the model's own clicks, so consent, snapping, the audit record and the trace are unchanged — it adds no way to act.
+
+**Browser extension**: it only reads pages and scrolls an element into view; it never clicks, types or makes network requests, never
+reads a private website, and talks only to elfhub's bridge (native messaging over a local socket). Why this shape: an extension that only
+reads keeps every click on the one path that has consent (`click_element` → an ordinary click through `ScreenActionCoordinator`), so
+there is no second action path. It doesn't use `chrome.debugger`, which would show Chrome's "is debugging this browser" bar and could
+itself click and type; the DevTools protocol on the user's own profile is refused since Chrome 136 (remote debugging needs a separate
+data folder); and AppleScript's "execute JavaScript" needs a hidden per-browser "Allow JavaScript from Apple Events" toggle and reaches
+every tab. Native messaging needs only a host manifest per browser naming elfhub's script, with `allowed_origins` holding only elfhub's
+extension ID (pinned by the manifest's "key"), and the script is two lines that relay to the socket, so nothing listens on the network.
+Setup writes files the user loads unpacked; elfhub never installs into or launches a browser.

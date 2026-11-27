@@ -253,6 +253,11 @@ One entry per test file, with what it covers.
   socket replaced, a failing accept pausing instead of spinning, hello kept, response matched by id, the extension's error,
   timeout, a closed connection failing its request at once, an 8 MB+ header dropping the connection, a refused peer, stop; the
   exact Chromium prefix set)
+- `BrowserExtensionSetupTests` (suites `BrowserExtensionSetupTests` in a temp home: the folders, each browser's NativeMessagingHosts
+  folder, the extension files equal the embedded ones and replace older ones, version 1.1.0, the script text with the quoted socket
+  path and 0755, escaping, manifests only for installed browsers (Chrome + Brave, not Edge) with the exact fields, isSetUp through
+  set up and remove, a manifest pointing elsewhere or not JSON, remove leaving siblings, refresh only when set up;
+  `BrowserExtensionSetupStatusTests`: the three statuses' words and when a connected extension needs reloading)
 - `ExtensionBrowserPageSourceTests` (suites `ExtensionPageGeometryTests`: 100 % and 150 % zoom, non-zero origin;
   `ExtensionPageMapBuilderTests`: role words, numbering, state words, frames, password without value, http(s) links only, 400 cap,
   truncated text alone isn't more elements, cuts, malformed; `ExtensionBrowserPageSourceTests` with a fake bridge and Mac: read through

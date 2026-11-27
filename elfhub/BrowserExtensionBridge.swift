@@ -90,19 +90,50 @@ nonisolated enum ChromiumBrowserList {
     nonisolated struct KnownBrowser: Equatable, Sendable {
         let bundleIdentifier: String
         let applicationName: String
+        /// The browser's own folder under ~/Library/Application Support (the
+        /// parent of its NativeMessagingHosts folder). It exists only once the
+        /// browser has run, so Setup treats it as "installed".
+        let applicationSupportProfileFolder: String
     }
 
     /// The browsers Setup knows where to install the native messaging host for.
     static let knownBrowsers: [KnownBrowser] = [
-        KnownBrowser(bundleIdentifier: "com.google.Chrome", applicationName: "Google Chrome"),
-        KnownBrowser(bundleIdentifier: "com.google.Chrome.beta", applicationName: "Google Chrome Beta"),
-        KnownBrowser(bundleIdentifier: "com.google.Chrome.canary", applicationName: "Google Chrome Canary"),
-        KnownBrowser(bundleIdentifier: "org.chromium.Chromium", applicationName: "Chromium"),
-        KnownBrowser(bundleIdentifier: "com.microsoft.edgemac", applicationName: "Microsoft Edge"),
-        KnownBrowser(bundleIdentifier: "com.brave.Browser", applicationName: "Brave Browser"),
-        KnownBrowser(bundleIdentifier: "company.thebrowser.Browser", applicationName: "Arc"),
-        KnownBrowser(bundleIdentifier: "com.vivaldi.Vivaldi", applicationName: "Vivaldi"),
-        KnownBrowser(bundleIdentifier: "com.operasoftware.Opera", applicationName: "Opera"),
+        KnownBrowser(
+            bundleIdentifier: "com.google.Chrome", applicationName: "Google Chrome",
+            applicationSupportProfileFolder: "Google/Chrome"
+        ),
+        KnownBrowser(
+            bundleIdentifier: "com.google.Chrome.beta", applicationName: "Google Chrome Beta",
+            applicationSupportProfileFolder: "Google/Chrome Beta"
+        ),
+        KnownBrowser(
+            bundleIdentifier: "com.google.Chrome.canary", applicationName: "Google Chrome Canary",
+            applicationSupportProfileFolder: "Google/Chrome Canary"
+        ),
+        KnownBrowser(
+            bundleIdentifier: "org.chromium.Chromium", applicationName: "Chromium",
+            applicationSupportProfileFolder: "Chromium"
+        ),
+        KnownBrowser(
+            bundleIdentifier: "com.microsoft.edgemac", applicationName: "Microsoft Edge",
+            applicationSupportProfileFolder: "Microsoft Edge"
+        ),
+        KnownBrowser(
+            bundleIdentifier: "com.brave.Browser", applicationName: "Brave Browser",
+            applicationSupportProfileFolder: "BraveSoftware/Brave-Browser"
+        ),
+        KnownBrowser(
+            bundleIdentifier: "company.thebrowser.Browser", applicationName: "Arc",
+            applicationSupportProfileFolder: "Arc/User Data"
+        ),
+        KnownBrowser(
+            bundleIdentifier: "com.vivaldi.Vivaldi", applicationName: "Vivaldi",
+            applicationSupportProfileFolder: "Vivaldi"
+        ),
+        KnownBrowser(
+            bundleIdentifier: "com.operasoftware.Opera", applicationName: "Opera",
+            applicationSupportProfileFolder: "com.operasoftware.Opera"
+        ),
     ]
 
     /// The browsers elfhub knows that aren't Chromium (no Chrome extensions).

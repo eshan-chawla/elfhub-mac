@@ -608,6 +608,20 @@
     browser and the extension's hello.
     Requests carry a uuid id and are matched to their responses; a closed connection fails its pending requests at once. Sockets
     are read and written on one serial queue; state lives on the main actor (`connections`, `connectedBrowserNames` for Settings).
+  - Setup (`BrowserExtensionSetup`, Settings › Tools & capabilities › Acting on your screen › "Browser extension",
+    `BrowserExtensionSettingsRow`): Set up writes, under ~/Library/Application Support, the extension's embedded files to
+    `elfhub/BrowserExtension` (written over every time, so a reload picks up a new version), the host script
+    `elfhub/BrowserBridge/elfhub-browser-bridge` (`#!/bin/sh` + `exec /usr/bin/nc -U "<socket>"`, the path double-quoted, 0755)
+    and `com.elfhub.browser_bridge.json` (JSONSerialization; name, "elfhub", the script's path, stdio, `allowed_origins` only
+    `chrome-extension://<elfhub's id>/`) into the NativeMessagingHosts folder of each browser whose profile folder exists
+    (`ChromiumBrowserList.knownBrowsers`' `applicationSupportProfileFolder`: Google/Chrome, Chrome Beta and Canary, Chromium,
+    Microsoft Edge, BraveSoftware/Brave-Browser, Arc/User Data, Vivaldi, com.operasoftware.Opera; only the leaf is made), then shows
+    the extension folder in Finder with the two steps (Developer mode, Load unpacked). "Set up" means the script plus at least one
+    manifest pointing at it. The row's status: "Connected in …" (the bridge's browsers), "Set up — load it in your browser" or "Not
+    set up"; Show folder writes everything again (a browser installed since gets its manifest) and Remove deletes only the manifests,
+    the script and the extension folder. Opening Settings writes the files again when already set up, and a connected extension whose
+    hello version isn't the embedded manifest's (1.1.0: role, name and document token in scrollIntoView) gets "Reload the extension
+    in your browser to update it." Nothing is downloaded and no browser is launched.
 - **Screenshot Geometry**: `ScreenshotGeometry` sizes every capture to the active model's image limits (`ModelVisionProfile`, derived from
   `ProviderConfiguration`) — never larger, since oversized images are silently resized by providers and coordinates drift.
 - **Event Bus**: `CompanionEventBus` carries turn/speech/guidance/action events from `CompanionManager` and `ScreenActionCoordinator` to

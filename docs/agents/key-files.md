@@ -60,7 +60,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   and cost, updates, then Tutorial and setup last (Replay the tutorial, Redo onboarding…); Accounts (`AccountsSettingsContent`); Models;
   Tools & capabilities — acting on your screen (Take actions, every "Before acting" mode explained, `explainsEveryMode`, steps per task, the
   model for screen work (`ScreenAgentModelSettingsRow`), spoken stop, "Record screen agent runs" (`RunTraceRecordingSettingsRow`), the
-  pending consent card), web search and the Elfs' reach; Controls —
+  browser extension (`BrowserExtensionSettingsRow`), the pending consent card), web search and the Elfs' reach; Controls —
   input mode, keys, live captions, task reports; Privacy & permissions — macOS permissions, chats (incl. "Name chats automatically") and
   memory, screenshots (personal numbers, private websites, blocked apps), action log, run traces (`RunTraceStorageSettingsSection`:
   Replays… (`ComputerUseRunTraceListSheet`), space used, Show in Finder, Delete all traces…); delete buttons are red-labelled and set
@@ -544,9 +544,16 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `page_map.js` (read-only DOM walk incl. open shadow roots; writes only `data-elfhub-id`; never a password value; each element's
   `tagName`; a random `documentToken` per document in both answers; scrollIntoView finds only a unique id, scrolls only an element
   not already in view and on top and answers rect, isOnTop, wasScrolled, role, name and viewport), `README.md`.
-- **`BrowserExtensionBridge.swift`** (~720 lines) — the app end of the extension's native messaging: `NativeMessageFraming` (pure:
+- **`BrowserExtensionSetup.swift`** (~250 lines) — `BrowserExtensionSetup` (injectable home folder and socket path): `extensionFolder`,
+  `nativeHostScriptPath`, `writeExtensionFiles`, `writeNativeHostScript` (`nativeHostScriptText`, quoted socket path, 0755),
+  `writeNativeHostManifests` (installed browsers only), `setUp`, `refreshIfAlreadySetUp`, `isSetUp`, `remove`,
+  `embeddedExtensionVersion`, `connectedExtensionNeedsReload`; `BrowserExtensionSetupStatus` (what the Settings row says).
+- **`BrowserExtensionSettingsRow.swift`** (~175 lines) — Settings › Tools & capabilities › Acting on your screen › "Browser
+  extension": status badge, Set up (the one primary action; reveals the folder in Finder) then the two load steps, Show folder,
+  Remove, and the reload notice when a connected extension is another version.
+- **`BrowserExtensionBridge.swift`** (~750 lines) — the app end of the extension's native messaging: `NativeMessageFraming` (pure:
   4-byte little-endian length + JSON, `IncrementalDecoder`, a declared length over 8 MB refused), `ChromiumBrowserList` (the
-  Chromium browsers in one place: `knownBrowsers` bundle id + app name for Setup, `bundleIdentifierPrefixes` derived from
+  Chromium browsers in one place: `knownBrowsers` bundle id + app name + Application Support profile folder for Setup, `bundleIdentifierPrefixes` derived from
   `AccessibilityElementLocator`'s list without Safari, Firefox, Zen and Kagi), `BridgePeerFacts` / `BrowserExtensionBridgePeerRules`
   (pure `acceptance(for:)`: same uid, `/usr/bin/nc`, parent a running Chromium app; `facts(forConnectedSocket:)` via getpeereid,
   LOCAL_PEERPID, proc_pidpath, proc_pidinfo), `BrowserExtensionBridge` (`@MainActor` `ObservableObject`, `shared`,
