@@ -234,6 +234,8 @@ private struct ToolsAndCapabilitiesSettingsContent: View {
             ShowMarksWhileActingSettingsRow()
             SettingsRowDivider()
             RunTraceRecordingSettingsRow()
+            SettingsRowDivider()
+            BrowserExtensionSettingsRow()
 
             // Only shown while a step waits for a yes.
             ScreenActionConsentCard(

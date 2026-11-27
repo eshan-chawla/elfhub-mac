@@ -16,7 +16,13 @@
 //     the run at once — no more model rounds;
 //   - ComputerUseLoopGuard's stop (the step budget, time, failures in a
 //     row, waiting too long) is written into the last step's result, which
-//     tells the screen agent to take no more steps and call report_back.
+//     tells the screen agent to take no more steps and call report_back;
+//   - read_page answers with the whole browser page as text: it acts on
+//     nothing, so it asks no consent, takes no screenshot, and a round that
+//     only read the page uses no step;
+//   - click_element finds element N of the latest read_page list again
+//     (scrolled into view when needed) and is then an ordinary click on its
+//     centre, through the same path as the model's own clicks — one step.
 //  Consent, previews and the actual events are ScreenActionCoordinator's
 //  (through ComputerUseLiveScreen); this type only sequences them, so it is
 //  tested against a pretend screen.
@@ -85,6 +91,14 @@ protocol ComputerUseScreen: AnyObject {
     /// Why the screen can't be used right now (asleep, locked, another
     /// user), or nil — checked before a capture only the trace wants.
     func currentScreenUnavailability() -> ComputerUseScreenUnavailability?
+    /// The whole page in the browser in front (read_page), or why not.
+    func readBrowserPage() async -> BrowserPageReading
+    /// click_element: element `elementNumber` of `pageMap` found again on
+    /// the page, scrolled into view first when it's outside it.
+    func browserPageElementFrameAfterBringingIntoView(elementNumber: Int, in pageMap: BrowserPageMap) async -> BrowserPageElementFrameLookup
+    /// The display `capture` shows, in Core Graphics global coordinates
+    /// (top-left origin), to turn a page element's frame into its pixels.
+    func coreGraphicsDisplayBounds(of capture: CompanionScreenCapture) -> CGRect
 }
 
 extension ComputerUseScreen {
@@ -130,6 +144,9 @@ final class ComputerUseSession: ComputerUseStepExecutor {
     private var clickTargetsHeldBackAsChanged: [CGPoint] = []
     /// Whether the last finished round had a step that failed.
     private(set) var lastRoundHadFailure = false
+    /// The page read_page read last, for a later step that names one of its
+    /// elements; nil once a read fails (the page in front isn't that one).
+    private(set) var latestBrowserPageMap: BrowserPageMap?
     /// Told about each step as it's performed, so the chat lists the run's
     /// steps live — and a run stopped with Esc still shows how far it got.
     var onStepPerformed: (PerformedComputerUseStep) -> Void = { _ in }
@@ -182,6 +199,9 @@ final class ComputerUseSession: ComputerUseStepExecutor {
         /// It waited, and did nothing else (no acting, looking or zooming):
         /// such a round uses no step.
         var waited = false
+        /// It read the page (read_page), which uses no step either.
+        var readThePage = false
+        /// Anything but waiting or reading the page.
         var didSomethingOtherThanWait = false
         /// Its first performed action counted it as a step, so a round the
         /// user ends partway (Esc, a declined card, their step) still counts.
@@ -253,7 +273,10 @@ final class ComputerUseSession: ComputerUseStepExecutor {
             convention: coordinateConvention,
             sentImageSize: latestCapture.sentImageSize
         )
-        if case .wait = stepCommand {} else {
+        switch stepCommand {
+        case .wait, .readPage:
+            break
+        default:
             round.didSomethingOtherThanWait = true
         }
         switch stepCommand {
@@ -363,6 +386,26 @@ final class ComputerUseSession: ComputerUseStepExecutor {
                 recordWaitStep(outcome: .stoppedByUser, secondsWaited: secondsWaitedBeforeStopping)
             }
 
+        case .readPage:
+            // The request's rounds of only reading the page are used up:
+            // refused like a wait over the limit, as a failed step.
+            guard requestBudget.pageReadOnlyRoundsLeft > 0 else {
+                round.aStepFailed = true
+                round.results.append((toolCall, "Error: " + BrowserPageReadingRules.noPageReadsLeftReason, nil, true))
+                traceRecorder?.recordStep(
+                    kind: .readPage,
+                    recordLine: "page not read",
+                    outcome: .refused,
+                    outcomeReason: BrowserPageReadingRules.noPageReadsLeftReason,
+                    screenshotTheModelSaw: latestCapture,
+                    hasBeforeFrame: false,
+                    awaitsAfterFrame: false
+                )
+                break
+            }
+            round.readThePage = true
+            await readBrowserPage(for: toolCall, round: &round)
+
         case .cursorPosition:
             let pointerText = screen.pointerLocationInScreenshotPixels(on: latestCapture).map { pointerPixel in
                 let modelPoint = ScreenshotGeometry.modelCoordinate(
@@ -375,137 +418,343 @@ final class ComputerUseSession: ComputerUseStepExecutor {
             round.results.append((toolCall, pointerText, nil, false))
 
         case let .act(action, repeatCount):
-            // A click aimed at something that has since changed (a
-            // dialog opened over it) would land on what the model never saw.
-            if let targetPixel = Self.clickTargetPixel(of: action),
-               !clickTargetsHeldBackAsChanged.contains(where: { hypot($0.x - targetPixel.x, $0.y - targetPixel.y) <= Self.sameClickTargetDistanceInPixels }),
-               await screen.targetRegionChanged(since: latestCapture, aroundScreenshotPixel: targetPixel) {
-                clickTargetsHeldBackAsChanged.append(targetPixel)
-                round.aStepFailed = true
-                round.needsFreshScreenshot = true
-                round.results.append((toolCall, "Error: that part of the screen changed since your screenshot (something opened or moved), so nothing was done. look at the fresh screenshot before trying again.", nil, true))
-                traceRecorder?.recordStep(
-                    kind: ComputerUseRunTraceStep.kind(of: action),
-                    modifierKeys: ComputerUseRunTraceStep.modifierKeys(of: action),
-                    recordLine: ComputerUseRunTraceStep.recordLineWithoutTypedText(of: action),
-                    outcome: .refused,
-                    outcomeReason: Self.targetChangedTraceReason,
-                    targetScreenshotPixel: targetPixel,
-                    dragEndScreenshotPixel: ComputerUseRunTraceStep.dragEndScreenshotPixel(of: action),
-                    screenshotTheModelSaw: latestCapture,
-                    hasBeforeFrame: true,
-                    awaitsAfterFrame: false,
-                    typedText: ComputerUseRunTraceStep.typedText(of: action)
-                )
-                return
+            await performScreenAction(
+                action,
+                repeatCount: repeatCount,
+                on: latestCapture,
+                actionDescription: action.humanReadableDescription,
+                for: toolCall,
+                round: &round,
+                approvalWaitSeconds: &approvalWaitSecondsInThisCall,
+                traceCaptureSeconds: &traceCaptureSecondsInThisCall
+            )
+
+        case let .clickElement(elementNumber):
+            await clickBrowserPageElement(
+                number: elementNumber,
+                for: toolCall,
+                round: &round,
+                approvalWaitSeconds: &approvalWaitSecondsInThisCall,
+                traceCaptureSeconds: &traceCaptureSecondsInThisCall
+            )
+        }
+    }
+
+    /// Acts on the screen through `screen.perform` (ScreenActionCoordinator:
+    /// consent, snapping, the action log), `repeatCount` times, and answers
+    /// the call. `capture` is the screenshot the action's pixels belong to
+    /// — the model's, or one taken after click_element scrolled — and what
+    /// the click target is checked against. Adds the approval card's wait
+    /// and the trace's own captures to the call's tallies.
+    private func performScreenAction(
+        _ action: CompanionScreenAction,
+        repeatCount: Int,
+        on capture: CompanionScreenCapture,
+        actionDescription: String,
+        for toolCall: LanguageModelToolCall,
+        round: inout RoundInProgress,
+        approvalWaitSeconds approvalWaitSecondsInThisCall: inout TimeInterval,
+        traceCaptureSeconds traceCaptureSecondsInThisCall: inout TimeInterval
+    ) async {
+        // A click aimed at something that has since changed (a
+        // dialog opened over it) would land on what the model never saw.
+        if let targetPixel = Self.clickTargetPixel(of: action),
+           !clickTargetsHeldBackAsChanged.contains(where: { hypot($0.x - targetPixel.x, $0.y - targetPixel.y) <= Self.sameClickTargetDistanceInPixels }),
+           await screen.targetRegionChanged(since: capture, aroundScreenshotPixel: targetPixel) {
+            clickTargetsHeldBackAsChanged.append(targetPixel)
+            round.aStepFailed = true
+            round.needsFreshScreenshot = true
+            round.results.append((toolCall, "Error: that part of the screen changed since your screenshot (something opened or moved), so nothing was done. look at the fresh screenshot before trying again.", nil, true))
+            traceRecorder?.recordStep(
+                kind: ComputerUseRunTraceStep.kind(of: action),
+                modifierKeys: ComputerUseRunTraceStep.modifierKeys(of: action),
+                recordLine: ComputerUseRunTraceStep.recordLineWithoutTypedText(of: action),
+                outcome: .refused,
+                outcomeReason: Self.targetChangedTraceReason,
+                targetScreenshotPixel: targetPixel,
+                dragEndScreenshotPixel: ComputerUseRunTraceStep.dragEndScreenshotPixel(of: action),
+                screenshotTheModelSaw: capture,
+                hasBeforeFrame: true,
+                awaitsAfterFrame: false,
+                typedText: ComputerUseRunTraceStep.typedText(of: action)
+            )
+            return
+        }
+        traceCaptureSecondsInThisCall += await takeTraceFrameForEarlierStepIfNeeded()
+        let traceStepStartedAt = Date()
+        let captureBeforeStep = capture
+        let stepDescription = "step \(round.stepNumber) of \(loopGuard.limits.maximumSteps) · \(actionDescription)"
+        var lastOutcome = ComputerUseActionOutcome.performed
+        var lastReceipt: ComputerUseStepReceipt?
+        var lastScreenUnavailability: ComputerUseScreenUnavailability?
+        var lastResolvedTargetScreenshotPixel: CGPoint?
+        didTryToAct = true
+        let actingStartedAt = Date()
+        for _ in 0..<repeatCount {
+            let stepPerformance = await screen.perform(action, on: capture, stepDescription: stepDescription)
+            requestBudget.recordApprovalWait(seconds: stepPerformance.approvalWaitSeconds, askedForApproval: stepPerformance.askedForApproval)
+            approvalWaitSecondsInThisCall += stepPerformance.approvalWaitSeconds
+            round.approvalWaitSeconds += stepPerformance.approvalWaitSeconds
+            lastOutcome = stepPerformance.outcome
+            lastReceipt = stepPerformance.receipt
+            lastScreenUnavailability = stepPerformance.screenUnavailability
+            lastResolvedTargetScreenshotPixel = stepPerformance.resolvedTargetScreenshotPixel ?? lastResolvedTargetScreenshotPixel
+            guard lastOutcome == .performed else { break }
+        }
+        round.timeSpentActing += Date().timeIntervalSince(actingStartedAt)
+        // The step as the trace keeps it: where the click really
+        // landed (snapped to the control), else the model's point.
+        func recordActionStep(recordLine: String, outcome: ComputerUseRunTraceStep.Outcome, outcomeReason: String? = nil) {
+            traceRecorder?.recordStep(
+                kind: ComputerUseRunTraceStep.kind(of: action),
+                modifierKeys: ComputerUseRunTraceStep.modifierKeys(of: action),
+                recordLine: recordLine,
+                outcome: outcome,
+                outcomeReason: outcomeReason,
+                targetScreenshotPixel: lastResolvedTargetScreenshotPixel ?? ComputerUseRunTraceStep.targetScreenshotPixel(of: action),
+                dragEndScreenshotPixel: ComputerUseRunTraceStep.dragEndScreenshotPixel(of: action),
+                typedCharacterCount: ComputerUseRunTraceStep.typedCharacterCount(of: action),
+                screenshotTheModelSaw: captureBeforeStep,
+                hasBeforeFrame: true,
+                // A step that may have changed the screen gets the next look.
+                awaitsAfterFrame: outcome == .performed || outcome == .failed,
+                typedText: ComputerUseRunTraceStep.typedText(of: action),
+                time: traceStepStartedAt
+            )
+        }
+        let recordLineWithoutTypedText = repeatCount > 1
+            ? ComputerUseRunTraceStep.recordLineWithoutTypedText(of: action) + " ×\(repeatCount)"
+            : ComputerUseRunTraceStep.recordLineWithoutTypedText(of: action)
+        switch lastOutcome {
+        case .performed:
+            round.performedActions.append(action)
+            // Without a receipt, the action's own description, typed
+            // text only as its length.
+            let receipt: ComputerUseStepReceipt
+            if let lastReceipt {
+                receipt = lastReceipt
+            } else if case let .type(typedText) = action.withoutModifierKeys {
+                receipt = ComputerUseStepReceipt(actionDescription: "type \(typedText.count) characters")
+            } else {
+                receipt = ComputerUseStepReceipt(actionDescription: action.humanReadableDescription)
             }
-            traceCaptureSecondsInThisCall += await takeTraceFrameForEarlierStepIfNeeded()
-            let traceStepStartedAt = Date()
-            let captureBeforeStep = latestCapture
-            let stepDescription = "step \(round.stepNumber) of \(loopGuard.limits.maximumSteps) · \(action.humanReadableDescription)"
-            var lastOutcome = ComputerUseActionOutcome.performed
-            var lastReceipt: ComputerUseStepReceipt?
-            var lastScreenUnavailability: ComputerUseScreenUnavailability?
-            var lastResolvedTargetScreenshotPixel: CGPoint?
-            didTryToAct = true
-            let actingStartedAt = Date()
-            for _ in 0..<repeatCount {
-                let stepPerformance = await screen.perform(action, on: latestCapture, stepDescription: stepDescription)
-                requestBudget.recordApprovalWait(seconds: stepPerformance.approvalWaitSeconds, askedForApproval: stepPerformance.askedForApproval)
-                approvalWaitSecondsInThisCall += stepPerformance.approvalWaitSeconds
-                round.approvalWaitSeconds += stepPerformance.approvalWaitSeconds
-                lastOutcome = stepPerformance.outcome
-                lastReceipt = stepPerformance.receipt
-                lastScreenUnavailability = stepPerformance.screenUnavailability
-                lastResolvedTargetScreenshotPixel = stepPerformance.resolvedTargetScreenshotPixel ?? lastResolvedTargetScreenshotPixel
-                guard lastOutcome == .performed else { break }
+            if !round.countedAsStep {
+                loopGuard.countRoundAsStep()
+                round.countedAsStep = true
             }
-            round.timeSpentActing += Date().timeIntervalSince(actingStartedAt)
-            // The step as the trace keeps it: where the click really
-            // landed (snapped to the control), else the model's point.
-            func recordActionStep(recordLine: String, outcome: ComputerUseRunTraceStep.Outcome, outcomeReason: String? = nil) {
-                traceRecorder?.recordStep(
-                    kind: ComputerUseRunTraceStep.kind(of: action),
-                    modifierKeys: ComputerUseRunTraceStep.modifierKeys(of: action),
-                    recordLine: recordLine,
-                    outcome: outcome,
-                    outcomeReason: outcomeReason,
-                    targetScreenshotPixel: lastResolvedTargetScreenshotPixel ?? ComputerUseRunTraceStep.targetScreenshotPixel(of: action),
-                    dragEndScreenshotPixel: ComputerUseRunTraceStep.dragEndScreenshotPixel(of: action),
-                    typedCharacterCount: ComputerUseRunTraceStep.typedCharacterCount(of: action),
-                    screenshotTheModelSaw: captureBeforeStep,
-                    hasBeforeFrame: true,
-                    // A step that may have changed the screen gets the next look.
-                    awaitsAfterFrame: outcome == .performed || outcome == .failed,
-                    typedText: ComputerUseRunTraceStep.typedText(of: action),
-                    time: traceStepStartedAt
-                )
+            let historyDescription = repeatCount > 1 ? "\(receipt.actionDescription) ×\(repeatCount)" : receipt.actionDescription
+            let recordLine = receipt.recordLine(repeatCount: repeatCount)
+            performedStepDescriptions.append(historyDescription)
+            performedStepRecordLines.append(recordLine)
+            onStepPerformed(PerformedComputerUseStep(historyDescription: historyDescription, recordLine: recordLine))
+            recordActionStep(recordLine: recordLine, outcome: .performed)
+            performedStepApplicationBundleIdentifiers.append(receipt.applicationBundleIdentifier)
+            round.needsFreshScreenshot = true
+            round.results.append((toolCall, receipt.textForModel(repeatCount: repeatCount), nil, false))
+        case let .notPerformed(reason):
+            round.aStepFailed = true
+            round.needsFreshScreenshot = true
+            round.results.append((toolCall, "Error: " + reason, nil, true))
+            recordActionStep(recordLine: recordLineWithoutTypedText, outcome: .failed, outcomeReason: reason)
+        case .declinedByUser:
+            // Remembered for the history: a later "continue" then knows
+            // which step was waiting for the user's okay.
+            // Typed text only as its length, as for performed steps.
+            if case let .type(typedText) = action.withoutModifierKeys {
+                stepLeftWaitingForApproval = "type \(typedText.count) characters"
+            } else {
+                stepLeftWaitingForApproval = action.humanReadableDescription
             }
-            let recordLineWithoutTypedText = repeatCount > 1
-                ? ComputerUseRunTraceStep.recordLineWithoutTypedText(of: action) + " ×\(repeatCount)"
-                : ComputerUseRunTraceStep.recordLineWithoutTypedText(of: action)
-            switch lastOutcome {
-            case .performed:
-                round.performedActions.append(action)
-                // Without a receipt, the action's own description, typed
-                // text only as its length.
-                let receipt: ComputerUseStepReceipt
-                if let lastReceipt {
-                    receipt = lastReceipt
-                } else if case let .type(typedText) = action.withoutModifierKeys {
-                    receipt = ComputerUseStepReceipt(actionDescription: "type \(typedText.count) characters")
-                } else {
-                    receipt = ComputerUseStepReceipt(actionDescription: action.humanReadableDescription)
-                }
-                if !round.countedAsStep {
-                    loopGuard.countRoundAsStep()
-                    round.countedAsStep = true
-                }
-                let historyDescription = repeatCount > 1 ? "\(receipt.actionDescription) ×\(repeatCount)" : receipt.actionDescription
-                let recordLine = receipt.recordLine(repeatCount: repeatCount)
-                performedStepDescriptions.append(historyDescription)
-                performedStepRecordLines.append(recordLine)
-                onStepPerformed(PerformedComputerUseStep(historyDescription: historyDescription, recordLine: recordLine))
-                recordActionStep(recordLine: recordLine, outcome: .performed)
-                performedStepApplicationBundleIdentifiers.append(receipt.applicationBundleIdentifier)
-                round.needsFreshScreenshot = true
-                round.results.append((toolCall, receipt.textForModel(repeatCount: repeatCount), nil, false))
-            case let .notPerformed(reason):
-                round.aStepFailed = true
-                round.needsFreshScreenshot = true
-                round.results.append((toolCall, "Error: " + reason, nil, true))
-                recordActionStep(recordLine: recordLineWithoutTypedText, outcome: .failed, outcomeReason: reason)
-            case .declinedByUser:
-                // Remembered for the history: a later "continue" then knows
-                // which step was waiting for the user's okay.
-                // Typed text only as its length, as for performed steps.
+            round.ending = .stopNow(spokenReason: nil)
+            round.results.append((toolCall, "Not executed: the user stopped this.", nil, true))
+            recordActionStep(recordLine: recordLineWithoutTypedText, outcome: .declined, outcomeReason: ComputerUseRunTraceStep.declinedReason)
+        case .stoppedByUser:
+            round.ending = .stopNow(spokenReason: nil)
+            round.results.append((toolCall, "Not executed: the user stopped this.", nil, true))
+            recordActionStep(recordLine: recordLineWithoutTypedText, outcome: .stoppedByUser)
+        case let .handedToUser(reason):
+            if let lastScreenUnavailability {
+                // Refused because the Mac slept or locked: once it's
+                // back, "continue" picks up at this step.
+                screenUnavailabilityThatEndedTheRun = lastScreenUnavailability
                 if case let .type(typedText) = action.withoutModifierKeys {
                     stepLeftWaitingForApproval = "type \(typedText.count) characters"
                 } else {
                     stepLeftWaitingForApproval = action.humanReadableDescription
                 }
-                round.ending = .stopNow(spokenReason: nil)
-                round.results.append((toolCall, "Not executed: the user stopped this.", nil, true))
-                recordActionStep(recordLine: recordLineWithoutTypedText, outcome: .declined, outcomeReason: ComputerUseRunTraceStep.declinedReason)
-            case .stoppedByUser:
-                round.ending = .stopNow(spokenReason: nil)
-                round.results.append((toolCall, "Not executed: the user stopped this.", nil, true))
-                recordActionStep(recordLine: recordLineWithoutTypedText, outcome: .stoppedByUser)
-            case let .handedToUser(reason):
-                if let lastScreenUnavailability {
-                    // Refused because the Mac slept or locked: once it's
-                    // back, "continue" picks up at this step.
-                    screenUnavailabilityThatEndedTheRun = lastScreenUnavailability
-                    if case let .type(typedText) = action.withoutModifierKeys {
-                        stepLeftWaitingForApproval = "type \(typedText.count) characters"
-                    } else {
-                        stepLeftWaitingForApproval = action.humanReadableDescription
-                    }
-                }
-                round.ending = .stopNow(spokenReason: reason)
-                round.results.append((toolCall, "Not executed: " + reason, nil, true))
-                recordActionStep(recordLine: recordLineWithoutTypedText, outcome: .usersStep, outcomeReason: reason)
             }
+            round.ending = .stopNow(spokenReason: reason)
+            round.results.append((toolCall, "Not executed: " + reason, nil, true))
+            recordActionStep(recordLine: recordLineWithoutTypedText, outcome: .usersStep, outcomeReason: reason)
+        }
+    }
+
+    /// click_element: element N of the latest read_page list, found again
+    /// on the page (scrolled into view when it's outside it), then clicked at
+    /// its centre exactly as the model's own click would be. When the page
+    /// scrolled, the screenshot the model saw no longer matches the screen,
+    /// so a fresh one is taken and the click is made — and its target
+    /// checked — on that. The model's own screenshot (`latestCapture`) stays
+    /// as it was, so any later pixel step in the round is still checked
+    /// against what the model saw. Anything uncertain is refused with what
+    /// to do instead; another element is never guessed.
+    private func clickBrowserPageElement(
+        number elementNumber: Int,
+        for toolCall: LanguageModelToolCall,
+        round: inout RoundInProgress,
+        approvalWaitSeconds approvalWaitSecondsInThisCall: inout TimeInterval,
+        traceCaptureSeconds traceCaptureSecondsInThisCall: inout TimeInterval
+    ) async {
+        guard let pageMap = latestBrowserPageMap else {
+            refuseBrowserPageElementClick(number: elementNumber, reason: BrowserPageElementClickRules.noPageReadYetReason, for: toolCall, round: &round)
+            return
+        }
+        guard let pageElement = pageMap.elements.first(where: { $0.number == elementNumber }) else {
+            refuseBrowserPageElementClick(number: elementNumber, reason: BrowserPageElementClickRules.noSuchElementReason(elementNumber: elementNumber), for: toolCall, round: &round)
+            return
+        }
+        // Asleep or locked: nothing scrolls and nothing is captured; the
+        // user's step, as a click refused for the same reason is.
+        if let screenUnavailability = screen.currentScreenUnavailability() {
+            screenUnavailabilityThatEndedTheRun = screenUnavailability
+            stepLeftWaitingForApproval = "click element \(elementNumber)"
+            round.ending = .stopNow(spokenReason: screenUnavailability.reason)
+            round.results.append((toolCall, "Not executed: " + screenUnavailability.reason, nil, true))
+            return
+        }
+        // An earlier step's after frame is taken before anything scrolls.
+        traceCaptureSecondsInThisCall += await takeTraceFrameForEarlierStepIfNeeded()
+
+        let elementFrame: CGRect
+        let wasScrolledIntoView: Bool
+        switch await screen.browserPageElementFrameAfterBringingIntoView(elementNumber: elementNumber, in: pageMap) {
+        case let .inView(frameInCoreGraphicsGlobalCoordinates, scrolled):
+            elementFrame = frameInCoreGraphicsGlobalCoordinates
+            wasScrolledIntoView = scrolled
+        case .pageChanged:
+            // Finding it may have scrolled before the page was found changed.
+            round.needsFreshScreenshot = true
+            refuseBrowserPageElementClick(number: elementNumber, reason: BrowserPageElementClickRules.pageChangedReason, for: toolCall, round: &round)
+            return
+        case .couldNotBeScrolledIntoView:
+            round.needsFreshScreenshot = true
+            refuseBrowserPageElementClick(number: elementNumber, reason: BrowserPageElementClickRules.couldNotScrollIntoViewReason(elementNumber: elementNumber), for: toolCall, round: &round)
+            return
+        }
+
+        var captureForClick = latestCapture
+        var elementFrameForClick = elementFrame
+        if wasScrolledIntoView {
+            round.needsFreshScreenshot = true
+            // A smooth scroll can still be moving at the capture: the element
+            // is read again after it, and a capture it has moved away from
+            // since is taken once more; still moving after that, it's refused.
+            var hasCapturedAgain = false
+            while true {
+                do {
+                    captureForClick = try await screen.captureScreen()
+                } catch {
+                    refuseBrowserPageElementClick(number: elementNumber, reason: "couldn't take a screenshot (\(error.localizedDescription)).", for: toolCall, round: &round)
+                    return
+                }
+                let frameAfterCapture: CGRect
+                switch await screen.browserPageElementFrameAfterBringingIntoView(elementNumber: elementNumber, in: pageMap) {
+                case let .inView(frameInCoreGraphicsGlobalCoordinates, _):
+                    frameAfterCapture = frameInCoreGraphicsGlobalCoordinates
+                case .pageChanged:
+                    refuseBrowserPageElementClick(number: elementNumber, reason: BrowserPageElementClickRules.pageChangedReason, for: toolCall, round: &round)
+                    return
+                case .couldNotBeScrolledIntoView:
+                    refuseBrowserPageElementClick(number: elementNumber, reason: BrowserPageElementClickRules.couldNotScrollIntoViewReason(elementNumber: elementNumber), for: toolCall, round: &round)
+                    return
+                }
+                guard BrowserPageElementClickRules.elementMoved(from: elementFrameForClick, to: frameAfterCapture) else { break }
+                guard !hasCapturedAgain else {
+                    refuseBrowserPageElementClick(number: elementNumber, reason: BrowserPageElementClickRules.couldNotScrollIntoViewReason(elementNumber: elementNumber), for: toolCall, round: &round)
+                    return
+                }
+                hasCapturedAgain = true
+                elementFrameForClick = frameAfterCapture
+            }
+            // The click's before frame in the trace is the scrolled screen.
+            traceRecorder?.recordFrameTakenBeforeNextStep(captureForClick)
+        }
+        let elementCentre = CGPoint(x: elementFrameForClick.midX, y: elementFrameForClick.midY)
+        guard let targetPixel = captureForClick.screenshotPixel(
+            fromCoreGraphicsGlobalPoint: elementCentre,
+            coreGraphicsDisplayBounds: screen.coreGraphicsDisplayBounds(of: captureForClick)
+        ) else {
+            refuseBrowserPageElementClick(number: elementNumber, reason: BrowserPageElementClickRules.onAnotherScreenReason(elementNumber: elementNumber), for: toolCall, round: &round)
+            return
+        }
+        let hidesPersonalNumbers = ScreenshotSensitiveContentMasker.isEnabled
+        await performScreenAction(
+            .click(
+                screenshotPixel: targetPixel,
+                label: BrowserPageElementClickRules.cleanedName(of: pageElement, hidesPersonalNumbers: hidesPersonalNumbers),
+                screenNumber: nil
+            ),
+            repeatCount: 1,
+            on: captureForClick,
+            actionDescription: BrowserPageElementClickRules.actionDescription(for: pageElement, hidesPersonalNumbers: hidesPersonalNumbers),
+            for: toolCall,
+            round: &round,
+            approvalWaitSeconds: &approvalWaitSecondsInThisCall,
+            traceCaptureSeconds: &traceCaptureSecondsInThisCall
+        )
+    }
+
+    /// A click_element that can't be done: a failed step, as any refused
+    /// call is (the rest of the round doesn't run), with what to do instead.
+    private func refuseBrowserPageElementClick(number elementNumber: Int, reason: String, for toolCall: LanguageModelToolCall, round: inout RoundInProgress) {
+        round.aStepFailed = true
+        round.results.append((toolCall, "Error: " + reason, nil, true))
+        traceRecorder?.recordStep(
+            kind: .click,
+            recordLine: "click element \(elementNumber)",
+            outcome: .refused,
+            outcomeReason: reason,
+            screenshotTheModelSaw: latestCapture,
+            hasBeforeFrame: false,
+            awaitsAfterFrame: false
+        )
+    }
+
+    /// read_page: the page as fenced text for the model. Nothing is acted
+    /// on and no screenshot is taken; a page that isn't read is said why,
+    /// without stopping the round. The trace keeps only how many controls
+    /// the page had, never its text.
+    private func readBrowserPage(for toolCall: LanguageModelToolCall, round: inout RoundInProgress) async {
+        switch await screen.readBrowserPage() {
+        case let .page(pageMap):
+            latestBrowserPageMap = pageMap
+            let pageText = BrowserPageFormatter.promptText(
+                for: pageMap,
+                visibleFrame: pageMap.pageFrameInCoreGraphicsGlobalCoordinates,
+                fenceMarker: AccessibilitySnapshotFormatter.makeFenceMarker(),
+                hidesPersonalNumbers: ScreenshotSensitiveContentMasker.isEnabled
+            )
+            round.results.append((toolCall, pageText, nil, false))
+            traceRecorder?.recordStep(
+                kind: .readPage,
+                recordLine: "read the page (\(pageMap.elements.count) elements)",
+                outcome: .performed,
+                screenshotTheModelSaw: latestCapture,
+                hasBeforeFrame: false,
+                awaitsAfterFrame: false
+            )
+        case let .notRead(reason):
+            latestBrowserPageMap = nil
+            round.results.append((toolCall, reason, nil, true))
+            traceRecorder?.recordStep(
+                kind: .readPage,
+                recordLine: "page not read",
+                outcome: .refused,
+                outcomeReason: reason,
+                screenshotTheModelSaw: latestCapture,
+                hasBeforeFrame: false,
+                awaitsAfterFrame: false
+            )
         }
     }
 
@@ -576,19 +825,25 @@ final class ComputerUseSession: ComputerUseStepExecutor {
         let timeSpentLooking = Date().timeIntervalSince(lookingStartedAt)
         await finishTraceRound(settledCapture: settledCaptureForTrace)
         let onlyWaited = round.waited && !round.didSomethingOtherThanWait && !round.aStepFailed
+        // Reading the page acts on nothing, so a round that only read it
+        // isn't a step (nor a failure in a row); the request's time still holds.
+        let onlyReadThePage = round.readThePage && !round.waited && !round.didSomethingOtherThanWait && !round.aStepFailed
         // A round that only waited uses no active time, its look included.
         if !onlyWaited {
             requestBudget.recordActiveTime(seconds: timeSpentLooking)
         }
 
         if round.ending == nil {
-            switch loopGuard.recordStep(
-                actions: round.performedActions,
-                anyStepFailed: round.aStepFailed,
-                screenChanged: screenChanged,
-                onlyWaited: onlyWaited,
-                alreadyCountedAsStep: round.countedAsStep
-            ) {
+            let guardVerdict = onlyReadThePage
+                ? loopGuard.recordPageReadOnlyRound()
+                : loopGuard.recordStep(
+                    actions: round.performedActions,
+                    anyStepFailed: round.aStepFailed,
+                    screenChanged: screenChanged,
+                    onlyWaited: onlyWaited,
+                    alreadyCountedAsStep: round.countedAsStep
+                )
+            switch guardVerdict {
             case let .keepGoing(note):
                 if let note, !round.results.isEmpty {
                     round.results[round.results.count - 1].text += "\n\n" + note
@@ -685,6 +940,10 @@ final class ComputerUseLiveScreen: ComputerUseScreen {
     private let userUtterance: String
     private let turnToken: ScreenActionTurnToken
     private let runApproval: ComputerUseRunApproval
+    /// Where read_page reads the page (the browser extension when the
+    /// browser in front is connected, else Accessibility); it keeps the
+    /// latest map's elements.
+    let browserPageSource: BrowserPageSource
 
     init(
         screenActionCoordinator: ScreenActionCoordinator,
@@ -694,8 +953,10 @@ final class ComputerUseLiveScreen: ComputerUseScreen {
         turnToken: ScreenActionTurnToken,
         // Shared by every sub-task of one request, so "Ask first" asks once
         // per app for the request, not once per sub-task.
-        runApproval: ComputerUseRunApproval
+        runApproval: ComputerUseRunApproval,
+        browserPageSource: BrowserPageSource? = nil
     ) {
+        self.browserPageSource = browserPageSource ?? CompositeBrowserPageSource()
         self.runApproval = runApproval
         self.screenActionCoordinator = screenActionCoordinator
         self.visionProfile = visionProfile
@@ -796,6 +1057,18 @@ final class ComputerUseLiveScreen: ComputerUseScreen {
 
     func currentScreenUnavailability() -> ComputerUseScreenUnavailability? {
         screenActionCoordinator.currentScreenUnavailability()
+    }
+
+    func readBrowserPage() async -> BrowserPageReading {
+        await browserPageSource.readPage()
+    }
+
+    func browserPageElementFrameAfterBringingIntoView(elementNumber: Int, in pageMap: BrowserPageMap) async -> BrowserPageElementFrameLookup {
+        await browserPageSource.frameAfterBringingIntoView(elementNumber: elementNumber, in: pageMap)
+    }
+
+    func coreGraphicsDisplayBounds(of capture: CompanionScreenCapture) -> CGRect {
+        CGDisplayBounds(capture.displayID)
     }
 
     func describeInterface(on capture: CompanionScreenCapture) async -> String? {

@@ -1,0 +1,343 @@
+//
+//  BrowserExtensionSetup.swift
+//  elfhub
+//
+//  Settings › Tools & capabilities › "Browser extension" › Set up. Writes what
+//  a Chromium browser needs to let elfhub's extension reach elfhub, all under
+//  the user's ~/Library/Application Support:
+//    - the extension's files (elfhub/BrowserExtension), which the user loads
+//      unpacked; written over on every set up when they differ, so a reload
+//      picks up a new version;
+//    - the native messaging host, a two-line script (elfhub/BrowserBridge)
+//      that execs /usr/bin/nc on the bridge's socket (BrowserExtensionBridge);
+//    - one host manifest per installed browser, naming that script and
+//      allowing only elfhub's extension ID to start it.
+//  Nothing here makes a network request or launches a browser. The home
+//  folder and socket path are injected so tests use a throwaway folder.
+//
+
+import Foundation
+
+struct BrowserExtensionSetup {
+    /// The native messaging host name the extension's connectNative asks for.
+    static let nativeHostName = "com.elfhub.browser_bridge"
+
+    /// What the Settings row shows when a connected extension is another
+    /// version than the one elfhub writes (an unpacked extension updates only
+    /// when it's reloaded).
+    static let reloadNotice = "Reload the extension in your browser to update it."
+
+    /// The two steps the Settings row shows until the extension connects.
+    static let loadingStepTexts = [
+        "Open chrome://extensions (or edge://extensions, brave://extensions) and turn on Developer mode.",
+        "Choose Load unpacked and pick elfhub's extension folder (Show folder opens it).",
+    ]
+
+    let homeFolderURL: URL
+    let socketPath: String
+
+    init(
+        homeFolderURL: URL = FileManager.default.homeDirectoryForCurrentUser,
+        socketPath: String = BrowserExtensionBridge.productionSocketPath
+    ) {
+        self.homeFolderURL = homeFolderURL
+        self.socketPath = socketPath
+    }
+
+    // MARK: Where things go
+
+    private var applicationSupportFolderURL: URL {
+        homeFolderURL
+            .appendingPathComponent("Library", isDirectory: true)
+            .appendingPathComponent("Application Support", isDirectory: true)
+    }
+
+    private var elfhubApplicationSupportFolderURL: URL {
+        applicationSupportFolderURL.appendingPathComponent("elfhub", isDirectory: true)
+    }
+
+    /// The folder the user picks in "Load unpacked".
+    var extensionFolder: URL {
+        elfhubApplicationSupportFolderURL.appendingPathComponent("BrowserExtension", isDirectory: true)
+    }
+
+    var nativeHostScriptPath: String {
+        elfhubApplicationSupportFolderURL
+            .appendingPathComponent("BrowserBridge", isDirectory: true)
+            .appendingPathComponent("elfhub-browser-bridge")
+            .path
+    }
+
+    /// The browser's profile folder: it exists once the browser has run.
+    private func applicationSupportProfileFolderURL(for knownBrowser: ChromiumBrowserList.KnownBrowser) -> URL {
+        applicationSupportFolderURL.appendingPathComponent(knownBrowser.applicationSupportProfileFolder, isDirectory: true)
+    }
+
+    func nativeMessagingHostsFolder(for knownBrowser: ChromiumBrowserList.KnownBrowser) -> URL {
+        applicationSupportProfileFolderURL(for: knownBrowser).appendingPathComponent("NativeMessagingHosts", isDirectory: true)
+    }
+
+    func nativeHostManifestURL(for knownBrowser: ChromiumBrowserList.KnownBrowser) -> URL {
+        nativeMessagingHostsFolder(for: knownBrowser).appendingPathComponent("\(Self.nativeHostName).json")
+    }
+
+    // MARK: Writing
+
+    /// Writes the file unless it already holds exactly these bytes, so
+    /// opening Settings (which refreshes an existing set up) rewrites nothing
+    /// that is already current.
+    private func writeFileIfChanged(_ fileData: Data, to fileURL: URL) throws {
+        if let existingFileData = try? Data(contentsOf: fileURL), existingFileData == fileData {
+            return
+        }
+        try fileData.write(to: fileURL, options: .atomic)
+    }
+
+    /// Writes every embedded extension file, replacing older copies.
+    func writeExtensionFiles() throws {
+        try FileManager.default.createDirectory(at: extensionFolder, withIntermediateDirectories: true)
+        for (fileName, fileContents) in BrowserExtensionFiles.files {
+            try writeFileIfChanged(Data(fileContents.utf8), to: extensionFolder.appendingPathComponent(fileName))
+        }
+    }
+
+    /// The host script. The socket path has a space in it ("Application
+    /// Support"), so it's double-quoted, with the characters the shell would
+    /// still expand inside double quotes escaped.
+    static func nativeHostScriptText(socketPath: String) -> String {
+        var quotedSocketPath = ""
+        for character in socketPath {
+            if character == "\\" || character == "\"" || character == "$" || character == "`" {
+                quotedSocketPath.append("\\")
+            }
+            quotedSocketPath.append(character)
+        }
+        return "#!/bin/sh\nexec /usr/bin/nc -U \"\(quotedSocketPath)\"\n"
+    }
+
+    func writeNativeHostScript() throws {
+        let nativeHostScriptURL = URL(fileURLWithPath: nativeHostScriptPath)
+        try FileManager.default.createDirectory(
+            at: nativeHostScriptURL.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        try writeFileIfChanged(Data(Self.nativeHostScriptText(socketPath: socketPath).utf8), to: nativeHostScriptURL)
+        // The browser runs it directly, so it must be executable (set even
+        // when the text was already right).
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: nativeHostScriptPath)
+    }
+
+    private var nativeHostManifestData: Data {
+        get throws {
+            let nativeHostManifest: [String: Any] = [
+                "name": Self.nativeHostName,
+                "description": "elfhub",
+                "path": nativeHostScriptPath,
+                "type": "stdio",
+                // Only elfhub's extension (its ID is pinned by the manifest's key)
+                // may start the host.
+                "allowed_origins": ["chrome-extension://\(BrowserExtensionFiles.extensionIdentifier)/"],
+            ]
+            return try JSONSerialization.data(
+                withJSONObject: nativeHostManifest,
+                options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+            )
+        }
+    }
+
+    /// Writes the host manifest for every installed browser (its profile
+    /// folder exists; only the NativeMessagingHosts leaf is created) and
+    /// returns those browsers, in the list's order.
+    @discardableResult
+    func writeNativeHostManifests() throws -> [ChromiumBrowserList.KnownBrowser] {
+        let manifestData = try nativeHostManifestData
+        var browsersSetUp: [ChromiumBrowserList.KnownBrowser] = []
+        for knownBrowser in ChromiumBrowserList.knownBrowsers {
+            var isDirectory: ObjCBool = false
+            let profileFolderExists = FileManager.default.fileExists(
+                atPath: applicationSupportProfileFolderURL(for: knownBrowser).path,
+                isDirectory: &isDirectory
+            )
+            guard profileFolderExists && isDirectory.boolValue else { continue }
+            // The profile folder exists, so this makes only the leaf (and
+            // leaves one that's already there as it is).
+            try FileManager.default.createDirectory(at: nativeMessagingHostsFolder(for: knownBrowser), withIntermediateDirectories: true)
+            try writeFileIfChanged(manifestData, to: nativeHostManifestURL(for: knownBrowser))
+            browsersSetUp.append(knownBrowser)
+        }
+        return browsersSetUp
+    }
+
+    /// Writes the extension's files, the host script and the manifests.
+    /// Returns the browsers the host was set up for.
+    @discardableResult
+    func setUp() throws -> [ChromiumBrowserList.KnownBrowser] {
+        try writeExtensionFiles()
+        try writeNativeHostScript()
+        return try writeNativeHostManifests()
+    }
+
+    /// When already set up, writes everything again: a newer elfhub's
+    /// extension files replace the old ones (the user then reloads), and a
+    /// browser installed since gets its manifest. Returns whether it did.
+    @discardableResult
+    func refreshIfAlreadySetUp() throws -> Bool {
+        guard isSetUp else { return false }
+        try setUp()
+        return true
+    }
+
+    // MARK: State and removal
+
+    /// The script is there and at least one browser's manifest points at it.
+    var isSetUp: Bool {
+        guard FileManager.default.fileExists(atPath: nativeHostScriptPath) else { return false }
+        return ChromiumBrowserList.knownBrowsers.contains { knownBrowser in
+            guard let manifestData = try? Data(contentsOf: nativeHostManifestURL(for: knownBrowser)),
+                  let manifest = try? JSONSerialization.jsonObject(with: manifestData) as? [String: Any] else { return false }
+            return manifest["path"] as? String == nativeHostScriptPath
+        }
+    }
+
+    /// Deletes exactly what set up wrote: each browser's host manifest, the
+    /// script and the extension folder. The folders around them stay. One
+    /// that can't be removed doesn't stop the rest; the first error is
+    /// thrown once everything else has been tried.
+    func remove() throws {
+        var pathsToRemove = ChromiumBrowserList.knownBrowsers.map { nativeHostManifestURL(for: $0).path }
+        pathsToRemove.append(nativeHostScriptPath)
+        pathsToRemove.append(extensionFolder.path)
+        var firstRemovalError: Error?
+        for pathToRemove in pathsToRemove where FileManager.default.fileExists(atPath: pathToRemove) {
+            do {
+                try FileManager.default.removeItem(atPath: pathToRemove)
+            } catch {
+                if firstRemovalError == nil {
+                    firstRemovalError = error
+                }
+            }
+        }
+        if let firstRemovalError {
+            throw firstRemovalError
+        }
+    }
+
+    // MARK: Versions
+
+    /// The "version" in the embedded manifest.json.
+    static var embeddedExtensionVersion: String? {
+        guard let manifestText = BrowserExtensionFiles.files["manifest.json"],
+              let manifest = try? JSONSerialization.jsonObject(with: Data(manifestText.utf8)) as? [String: Any] else { return nil }
+        return manifest["version"] as? String
+    }
+
+    /// True when a connected extension said (in its hello) it is another
+    /// version than the embedded one. A connection whose hello hasn't
+    /// arrived yet has no version and isn't judged.
+    static func connectedExtensionNeedsReload(connectedExtensionVersions: [String?], embeddedExtensionVersion: String?) -> Bool {
+        guard let embeddedExtensionVersion else { return false }
+        return connectedExtensionVersions.contains { connectedExtensionVersion in
+            guard let connectedExtensionVersion else { return false }
+            return connectedExtensionVersion != embeddedExtensionVersion
+        }
+    }
+}
+
+/// What the Settings row says about the extension.
+nonisolated enum BrowserExtensionSetupStatus: Equatable {
+    case connected(browserNames: [String])
+    case setUpButNotConnected
+    case notSetUp
+
+    init(connectedBrowserNames: [String], isSetUp: Bool) {
+        if !connectedBrowserNames.isEmpty {
+            self = .connected(browserNames: connectedBrowserNames)
+        } else if isSetUp {
+            self = .setUpButNotConnected
+        } else {
+            self = .notSetUp
+        }
+    }
+
+    var statusText: String {
+        switch self {
+        case let .connected(browserNames):
+            return "Connected in \(Self.joinedBrowserNames(browserNames))"
+        case .setUpButNotConnected:
+            return "Set up — load it in your browser"
+        case .notSetUp:
+            return "Not set up"
+        }
+    }
+
+    /// What the row says, in place of the loading steps, when the bridge
+    /// isn't listening because it couldn't start (nil while it listens or
+    /// before it was ever started).
+    static func bridgeProblemText(isBridgeListening: Bool, lastBridgeStartError: BrowserExtensionBridgeError?) -> String? {
+        guard !isBridgeListening, let lastBridgeStartError else { return nil }
+        switch lastBridgeStartError {
+        case .socketInUseByAnotherApp:
+            // The published app beside an Xcode build: the first one keeps it.
+            return "Another elfhub is using the browser extension."
+        default:
+            return "elfhub couldn't open the connection the extension uses."
+        }
+    }
+
+    /// "A", "A and B", "A, B and C".
+    private static func joinedBrowserNames(_ browserNames: [String]) -> String {
+        guard let lastBrowserName = browserNames.last else { return "" }
+        guard browserNames.count > 1 else { return lastBrowserName }
+        return browserNames.dropLast().joined(separator: ", ") + " and " + lastBrowserName
+    }
+}
+
+/// The Settings row's own state and what its buttons do, apart from the view
+/// so it can be tested with a throwaway home folder.
+struct BrowserExtensionSettingsRowState {
+    var isSetUp = false
+    /// Set by Set up when no Chromium browser has a profile folder yet.
+    var foundNoBrowserToSetUp = false
+    var setupFailureText: String?
+
+    /// Set up (or Show folder): writes everything; returns whether it worked,
+    /// so the view shows the folder only then.
+    mutating func setUp(using browserExtensionSetup: BrowserExtensionSetup) -> Bool {
+        var didSetUp = false
+        do {
+            let browsersSetUp = try browserExtensionSetup.setUp()
+            foundNoBrowserToSetUp = browsersSetUp.isEmpty
+            setupFailureText = nil
+            didSetUp = true
+        } catch {
+            setupFailureText = "Couldn't set up the extension: \(error.localizedDescription)"
+        }
+        isSetUp = browserExtensionSetup.isSetUp
+        return didSetUp
+    }
+
+    mutating func remove(using browserExtensionSetup: BrowserExtensionSetup) {
+        do {
+            try browserExtensionSetup.remove()
+            setupFailureText = nil
+        } catch {
+            setupFailureText = "Couldn't remove the extension's files: \(error.localizedDescription)"
+        }
+        foundNoBrowserToSetUp = false
+        isSetUp = browserExtensionSetup.isSetUp
+    }
+
+    /// When the row appears: a newer elfhub writes its newer extension files
+    /// over the old ones, so "Reload the extension" is true advice; nothing
+    /// is written when it was never set up. A refresh that works clears an
+    /// earlier failure, which no longer describes the files.
+    mutating func refresh(using browserExtensionSetup: BrowserExtensionSetup) {
+        do {
+            try browserExtensionSetup.refreshIfAlreadySetUp()
+            setupFailureText = nil
+        } catch {
+            setupFailureText = "Couldn't update the extension's files: \(error.localizedDescription)"
+        }
+        isSetUp = browserExtensionSetup.isSetUp
+    }
+}

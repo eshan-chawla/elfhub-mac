@@ -1,0 +1,78 @@
+//
+//  BrowserExtensionFilesTests.swift
+//  elfhubTests
+//
+//  The browser extension ships twice: as plain files in browser-extension/ (what a developer loads
+//  unpacked) and as text embedded in the app (what Setup writes to disk). These tests keep the two
+//  identical, keep the embedded extension ID equal to the one Chrome derives from the manifest's
+//  key, and keep the manifest's permissions as narrow as the extension needs.
+//
+
+import CryptoKit
+import Foundation
+import Testing
+@testable import elfhub
+
+struct BrowserExtensionFilesTests {
+
+    /// The repo's browser-extension/ folder, found from this file's own location.
+    private static var extensionFolderURL: URL {
+        URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("browser-extension", isDirectory: true)
+    }
+
+    private static func manifestDictionary() throws -> [String: Any] {
+        let manifestData = try Data(contentsOf: extensionFolderURL.appendingPathComponent("manifest.json"))
+        return try #require(try JSONSerialization.jsonObject(with: manifestData) as? [String: Any])
+    }
+
+    @Test func everyExtensionFileMatchesItsEmbeddedCopyAndNoneIsMissingOrExtra() throws {
+        let fileNamesOnDisk = try FileManager.default
+            .contentsOfDirectory(atPath: Self.extensionFolderURL.path)
+            .filter { $0 != "README.md" && !$0.hasPrefix(".") }
+        #expect(Set(fileNamesOnDisk) == Set(BrowserExtensionFiles.files.keys))
+
+        for (fileName, embeddedContents) in BrowserExtensionFiles.files {
+            let contentsOnDisk = try String(
+                contentsOf: Self.extensionFolderURL.appendingPathComponent(fileName),
+                encoding: .utf8
+            )
+            #expect(contentsOnDisk == embeddedContents, "\(fileName) differs from its embedded copy")
+        }
+    }
+
+    @Test func theExtensionIdentifierIsWhatChromeDerivesFromTheManifestKey() throws {
+        let manifestKeyBase64 = try #require(try Self.manifestDictionary()["key"] as? String)
+        let publicKeyDER = try #require(Data(base64Encoded: manifestKeyBase64))
+        let firstSixteenBytesOfHash = Array(SHA256.hash(data: publicKeyDER).prefix(16))
+        // Each hex digit 0-f becomes a-p.
+        let derivedIdentifier = firstSixteenBytesOfHash.flatMap { byte in [byte >> 4, byte & 0x0f] }
+            .map { String(UnicodeScalar(UInt8(ascii: "a") + $0)) }
+            .joined()
+        #expect(derivedIdentifier.count == 32)
+        #expect(BrowserExtensionFiles.extensionIdentifier == derivedIdentifier)
+    }
+
+    @Test func theManifestAsksForNoMorePermissionsThanItNeeds() throws {
+        let manifest = try Self.manifestDictionary()
+        #expect(manifest["manifest_version"] as? Int == 3)
+        #expect(Set(manifest["permissions"] as? [String] ?? []) == ["alarms", "nativeMessaging", "scripting", "tabs"])
+        #expect(manifest["host_permissions"] as? [String] == ["<all_urls>"])
+        #expect(manifest["optional_permissions"] == nil)
+        #expect(manifest["optional_host_permissions"] == nil)
+        #expect(manifest["content_security_policy"] == nil)
+        #expect(manifest["externally_connectable"] == nil)
+        #expect(manifest["content_scripts"] == nil)
+    }
+
+    @Test func theExtensionCodeNeverActsOrUsesTheNetwork() {
+        let forbiddenCalls = [".click(", "dispatchEvent", ".submit(", "fetch(", "XMLHttpRequest", "WebSocket", "sendBeacon"]
+        for (fileName, embeddedContents) in BrowserExtensionFiles.files where fileName.hasSuffix(".js") {
+            for forbiddenCall in forbiddenCalls {
+                #expect(!embeddedContents.contains(forbiddenCall), "\(fileName) contains \(forbiddenCall)")
+            }
+        }
+    }
+}

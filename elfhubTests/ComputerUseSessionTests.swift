@@ -125,12 +125,45 @@ final class FakeComputerUseScreen: ComputerUseScreen {
     /// Whether the target's part of the screen changed since the
     /// screenshot the model saw.
     var targetRegionHasChanged = false
+    /// The capture each click target was checked against, in order.
+    var capturesCheckedForChange: [CompanionScreenCapture] = []
     func targetRegionChanged(since capture: CompanionScreenCapture, aroundScreenshotPixel screenshotPixel: CGPoint) async -> Bool {
-        targetRegionHasChanged
+        capturesCheckedForChange.append(capture)
+        return targetRegionHasChanged
     }
+
+    /// Why the screen can't be used now (asleep, locked), or nil.
+    var screenUnavailabilityToReturn: ComputerUseScreenUnavailability?
+    func currentScreenUnavailability() -> ComputerUseScreenUnavailability? { screenUnavailabilityToReturn }
 
     var interfaceDescriptionToReturn: String?
     func describeInterface(on capture: CompanionScreenCapture) async -> String? { interfaceDescriptionToReturn }
+
+    /// What read_page finds; a pretend screen isn't a browser.
+    var browserPageReadingToReturn = BrowserPageReading.notRead(reason: BrowserPageReadingRules.notABrowserReason)
+    var browserPageReadCount = 0
+    func readBrowserPage() async -> BrowserPageReading {
+        browserPageReadCount += 1
+        return browserPageReadingToReturn
+    }
+
+    /// What finding a page element again gives, handed out in order; once
+    /// used up, the page has changed.
+    var browserPageElementFrameLookupsToReturn: [BrowserPageElementFrameLookup] = []
+    /// Each element looked up, with the map it was looked up in.
+    var browserPageElementLookups: [(elementNumber: Int, mapIdentifier: UUID)] = []
+    /// Finding an element scrolls the page (the next capture differs).
+    var pageScrollsWhenAnElementIsLookedUp = false
+    func browserPageElementFrameAfterBringingIntoView(elementNumber: Int, in pageMap: BrowserPageMap) async -> BrowserPageElementFrameLookup {
+        browserPageElementLookups.append((elementNumber, pageMap.mapIdentifier))
+        if pageScrollsWhenAnElementIsLookedUp { screenVersion += 1 }
+        return browserPageElementFrameLookupsToReturn.isEmpty ? .pageChanged : browserPageElementFrameLookupsToReturn.removeFirst()
+    }
+
+    /// The pretend display: 1440×900 points at the origin (sent at 1280×800).
+    func coreGraphicsDisplayBounds(of capture: CompanionScreenCapture) -> CGRect {
+        CGRect(x: 0, y: 0, width: 1440, height: 900)
+    }
 }
 
 @MainActor
@@ -181,6 +214,334 @@ struct ComputerUseSessionTests {
         let session = makeSession(screen: screen)
         let stepResult = await session.runStep([toolsetCall("a", "left_click", #"{"coordinate":[100,200]}"#)])
         #expect(computerResults(stepResult).last?.resultText.hasSuffix("- button “Export” at (124, 98)") == true)
+    }
+
+    // MARK: - read_page
+
+    private func readPageCall(_ identifier: String) -> LanguageModelToolCall {
+        LanguageModelToolCall(toolCallIdentifier: identifier, toolName: GuidanceToolDefinitions.readPageToolName, argumentsJSON: "{}")
+    }
+
+    private func jobsPageMap() -> BrowserPageMap {
+        BrowserPageMap(
+            mapIdentifier: UUID(),
+            pageHost: "jobs.apple.com",
+            pageTitle: "Jobs at Apple",
+            headings: ["Software Engineer"],
+            mainText: "Cupertino, California",
+            elements: [
+                BrowserPageElement(number: 1, roleName: "button", name: "Submit", linkAddress: nil, stateText: nil, isEnabled: true,
+                                   frameInCoreGraphicsGlobalCoordinates: CGRect(x: 100, y: 300, width: 80, height: 20)),
+            ],
+            hasMoreThanListed: false,
+            pageFrameInCoreGraphicsGlobalCoordinates: CGRect(x: 0, y: 100, width: 1200, height: 700)
+        )
+    }
+
+    @Test func readPageReturnsThePageWithoutAStepOrAScreenshot() async {
+        let screen = FakeComputerUseScreen()
+        let pageMap = jobsPageMap()
+        screen.browserPageReadingToReturn = .page(pageMap)
+        let session = makeSession(screen: screen)
+        let stepResult = await session.runStep([readPageCall("r")])
+        #expect(computerResults(stepResult).count == 1)
+        let result = computerResults(stepResult).first
+        #expect(result?.toolCallIdentifier == "r")
+        #expect(result?.toolsetName == nil)
+        #expect(result?.isError == false)
+        #expect(result?.image == nil)
+        #expect(result?.resultText.contains("[1] button “Submit” (on screen)") == true)
+        #expect(result?.resultText.contains("page: jobs.apple.com — “Jobs at Apple”") == true)
+        #expect(screen.browserPageReadCount == 1)
+        #expect(screen.performedActions.isEmpty)
+        #expect(screen.captureCount == 0)
+        #expect(session.stepsTaken == 0)
+        #expect(session.requestBudget.stepsLeft == ComputerUseRunLimits.standard.maximumSteps)
+        #expect(stepResult.ending == nil)
+        #expect(session.latestBrowserPageMap == pageMap)
+    }
+
+    @Test func aPageThatIsntReadSaysWhyAndDoesntStopTheRound() async {
+        let screen = FakeComputerUseScreen()
+        screen.browserPageReadingToReturn = .page(jobsPageMap())
+        let session = makeSession(screen: screen)
+        _ = await session.runStep([readPageCall("r1")])
+        screen.browserPageReadingToReturn = .notRead(reason: BrowserPageReadingRules.keptPrivateReason)
+        let stepResult = await session.runStep([readPageCall("r2"), toolsetCall("a", "left_click", #"{"coordinate":[100,200]}"#)])
+        let results = computerResults(stepResult)
+        #expect(results.first?.resultText == BrowserPageReadingRules.keptPrivateReason)
+        #expect(results.first?.isError == true)
+        // The click after it still runs.
+        #expect(screen.performedActions.count == 1)
+        #expect(results.last?.isError == false)
+        // An older page's map isn't kept once a read fails.
+        #expect(session.latestBrowserPageMap == nil)
+    }
+
+    @Test func aRoundThatReadsThePageAndClicksIsOneStep() async {
+        let screen = FakeComputerUseScreen()
+        screen.browserPageReadingToReturn = .page(jobsPageMap())
+        let session = makeSession(screen: screen)
+        _ = await session.runStep([readPageCall("r"), toolsetCall("a", "left_click", #"{"coordinate":[100,200]}"#)])
+        #expect(session.stepsTaken == 1)
+    }
+
+    @Test func readingThePageNeverUsesUpTheRunsSteps() async {
+        let screen = FakeComputerUseScreen()
+        screen.browserPageReadingToReturn = .page(jobsPageMap())
+        let session = ComputerUseSession(
+            screen: screen,
+            firstCapture: FakeComputerUseScreen.capture(imageData: FakeComputerUseScreen.jpegData(withBoxAt: nil)),
+            coordinateConvention: .imagePixels,
+            limits: .forSubtask(maximumSteps: 2)
+        )
+        for roundNumber in 1...4 {
+            let stepResult = await session.runStep([readPageCall("r\(roundNumber)")])
+            #expect(stepResult.ending == nil)
+        }
+        #expect(session.stepsTaken == 0)
+        #expect(!session.hasEnded)
+    }
+
+    @Test func pageReadsWithoutAnotherStepRunOutAndAreThenRefused() async {
+        let screen = FakeComputerUseScreen()
+        screen.browserPageReadingToReturn = .page(jobsPageMap())
+        let session = makeSession(screen: screen)
+        for roundNumber in 1...ComputerUseRunLimits.maximumPageReadOnlyRounds {
+            _ = await session.runStep([readPageCall("r\(roundNumber)")])
+        }
+        #expect(session.stepsTaken == 0)
+        #expect(screen.browserPageReadCount == ComputerUseRunLimits.maximumPageReadOnlyRounds)
+        let refusedRound = await session.runStep([readPageCall("over"), toolsetCall("a", "left_click", #"{"coordinate":[100,200]}"#)])
+        let results = computerResults(refusedRound)
+        #expect(results.first?.resultText == "Error: " + BrowserPageReadingRules.noPageReadsLeftReason)
+        #expect(results.first?.isError == true)
+        // Refused like a wait over the limit: a failed step, so the rest of the round doesn't run.
+        #expect(results.last?.resultText == ComputerUseSession.notExecutedAfterFailureText)
+        #expect(screen.browserPageReadCount == ComputerUseRunLimits.maximumPageReadOnlyRounds)
+        #expect(screen.performedActions.isEmpty)
+        #expect(session.stepsTaken == 1)
+    }
+
+    // MARK: - click_element
+
+    private func clickElementCall(_ identifier: String, number elementNumber: Int) -> LanguageModelToolCall {
+        LanguageModelToolCall(toolCallIdentifier: identifier, toolName: GuidanceToolDefinitions.clickElementToolName, argumentsJSON: #"{"number":\#(elementNumber)}"#)
+    }
+
+    /// Element 1, "Submit": its centre (180, 360) in points is (160, 320)
+    /// in the 1280×800 screenshot of the 1440×900 display.
+    private let submitButtonFrame = CGRect(x: 135, y: 350, width: 90, height: 20)
+    private let submitButtonScreenshotPixel = CGPoint(x: 160, y: 320)
+
+    /// A session that has read the jobs page; the read uses no step.
+    private func sessionThatReadTheJobsPage(screen: FakeComputerUseScreen) async -> (session: ComputerUseSession, pageMap: BrowserPageMap) {
+        let pageMap = jobsPageMap()
+        screen.browserPageReadingToReturn = .page(pageMap)
+        let session = makeSession(screen: screen)
+        _ = await session.runStep([readPageCall("read")])
+        return (session, pageMap)
+    }
+
+    @Test func clickElementClicksTheElementsCentreThroughTheUsualStep() async {
+        let screen = FakeComputerUseScreen()
+        let (session, pageMap) = await sessionThatReadTheJobsPage(screen: screen)
+        screen.browserPageElementFrameLookupsToReturn = [.inView(frameInCoreGraphicsGlobalCoordinates: submitButtonFrame, wasScrolledIntoView: false)]
+        var capturesTakenBeforeTheClick: [Int] = []
+        var capturePerformedOn: CompanionScreenCapture?
+        screen.performThrough = { _, capture, _ in
+            capturesTakenBeforeTheClick.append(screen.captureCount)
+            capturePerformedOn = capture
+            return nil
+        }
+        let stepResult = await session.runStep([clickElementCall("c", number: 1)])
+
+        #expect(screen.browserPageElementLookups.map(\.elementNumber) == [1])
+        #expect(screen.browserPageElementLookups.map(\.mapIdentifier) == [pageMap.mapIdentifier])
+        #expect(screen.performedActions == [.click(screenshotPixel: submitButtonScreenshotPixel, label: "Submit", screenNumber: nil)])
+        #expect(screen.performedStepDescriptions == ["step 1 of \(ComputerUseRunLimits.standard.maximumSteps) · click element 1 (button “Submit”)"])
+        // Nothing scrolled: no capture before the click, which is made on the model's screenshot.
+        #expect(capturesTakenBeforeTheClick == [0])
+        #expect(capturePerformedOn?.imageData == FakeComputerUseScreen.jpegData(withBoxAt: nil))
+        #expect(screen.capturesCheckedForChange.map(\.imageData) == [FakeComputerUseScreen.jpegData(withBoxAt: nil)])
+        // Nothing scrolled, so the element isn't read again.
+        #expect(screen.browserPageElementLookups.count == 1)
+        let results = computerResults(stepResult)
+        #expect(results.count == 1)
+        #expect(results.first?.isError == false)
+        #expect(results.first?.image != nil)
+        #expect(session.stepsTaken == 1)
+        #expect(session.performedStepDescriptions == ["click the Submit"])
+    }
+
+    @Test func clickElementAfterScrollingClicksOnAFreshCapture() async {
+        let screen = FakeComputerUseScreen()
+        let (session, _) = await sessionThatReadTheJobsPage(screen: screen)
+        // Scrolled to, then read again after the fresh capture: it stayed put.
+        screen.browserPageElementFrameLookupsToReturn = [
+            .inView(frameInCoreGraphicsGlobalCoordinates: submitButtonFrame, wasScrolledIntoView: true),
+            .inView(frameInCoreGraphicsGlobalCoordinates: submitButtonFrame.offsetBy(dx: 0, dy: 1.5), wasScrolledIntoView: false),
+        ]
+        screen.pageScrollsWhenAnElementIsLookedUp = true
+        var capturesTakenBeforeTheClick: [Int] = []
+        var capturePerformedOn: CompanionScreenCapture?
+        screen.performThrough = { _, capture, _ in
+            capturesTakenBeforeTheClick.append(screen.captureCount)
+            capturePerformedOn = capture
+            return nil
+        }
+        let modelScreenshotData = session.latestCapture.imageData
+        let stepResult = await session.runStep([clickElementCall("c", number: 1)])
+        // The fresh capture is taken before the click (then the round's settled look).
+        #expect(capturesTakenBeforeTheClick == [1])
+        #expect(screen.captureCount == 2)
+        // The click, and the check that its target hasn't changed, are on the
+        // scrolled screen, not on the screenshot the model saw before.
+        let scrolledScreenData = FakeComputerUseScreen.jpegData(withBoxAt: CGPoint(x: 130, y: 300))
+        #expect(capturePerformedOn?.imageData == scrolledScreenData)
+        #expect(screen.capturesCheckedForChange.map(\.imageData) == [scrolledScreenData])
+        #expect(scrolledScreenData != modelScreenshotData)
+        #expect(screen.browserPageElementLookups.count == 2)
+        #expect(screen.performedActions == [.click(screenshotPixel: submitButtonScreenshotPixel, label: "Submit", screenNumber: nil)])
+        #expect(computerResults(stepResult).first?.isError == false)
+        #expect(session.stepsTaken == 1)
+    }
+
+    @Test func clickElementStillScrollingAfterTheCaptureIsCapturedOnceMore() async {
+        let screen = FakeComputerUseScreen()
+        let (session, _) = await sessionThatReadTheJobsPage(screen: screen)
+        // A smooth scroll still under way at the capture: the element moved
+        // 40 points since, so the screen is captured again and the click
+        // made where it settled (40 points lower: 35.6 pixels).
+        let settledFrame = submitButtonFrame.offsetBy(dx: 0, dy: 40)
+        screen.browserPageElementFrameLookupsToReturn = [
+            .inView(frameInCoreGraphicsGlobalCoordinates: submitButtonFrame, wasScrolledIntoView: true),
+            .inView(frameInCoreGraphicsGlobalCoordinates: settledFrame, wasScrolledIntoView: false),
+            .inView(frameInCoreGraphicsGlobalCoordinates: settledFrame, wasScrolledIntoView: false),
+        ]
+        var capturesTakenBeforeTheClick: [Int] = []
+        screen.performThrough = { _, _, _ in
+            capturesTakenBeforeTheClick.append(screen.captureCount)
+            return nil
+        }
+        let stepResult = await session.runStep([clickElementCall("c", number: 1)])
+        #expect(capturesTakenBeforeTheClick == [2])
+        #expect(screen.browserPageElementLookups.count == 3)
+        guard case let .click(screenshotPixel, _, _)? = screen.performedActions.first else {
+            Issue.record("expected a click, got \(screen.performedActions)")
+            return
+        }
+        #expect(abs(screenshotPixel.x - 160) < 0.001)
+        #expect(abs(screenshotPixel.y - (320 + 40 * 8.0 / 9.0)) < 0.001)
+        #expect(computerResults(stepResult).first?.isError == false)
+    }
+
+    @Test func clickElementThatKeepsMovingAfterScrollingIsRefused() async {
+        let screen = FakeComputerUseScreen()
+        let (session, _) = await sessionThatReadTheJobsPage(screen: screen)
+        screen.browserPageElementFrameLookupsToReturn = [
+            .inView(frameInCoreGraphicsGlobalCoordinates: submitButtonFrame, wasScrolledIntoView: true),
+            .inView(frameInCoreGraphicsGlobalCoordinates: submitButtonFrame.offsetBy(dx: 0, dy: 40), wasScrolledIntoView: false),
+            .inView(frameInCoreGraphicsGlobalCoordinates: submitButtonFrame.offsetBy(dx: 0, dy: 80), wasScrolledIntoView: false),
+        ]
+        let stepResult = await session.runStep([clickElementCall("c", number: 1)])
+        expectClickElementRefused(stepResult, reason: "element 1 couldn't be scrolled into view; use the screenshot.", screen: screen, session: session)
+    }
+
+    @Test func clickElementWhosePageChangesAfterScrollingIsRefused() async {
+        let screen = FakeComputerUseScreen()
+        let (session, _) = await sessionThatReadTheJobsPage(screen: screen)
+        screen.browserPageElementFrameLookupsToReturn = [
+            .inView(frameInCoreGraphicsGlobalCoordinates: submitButtonFrame, wasScrolledIntoView: true),
+            .pageChanged,
+        ]
+        let stepResult = await session.runStep([clickElementCall("c", number: 1)])
+        expectClickElementRefused(stepResult, reason: "the page has changed since read_page; read the page again.", screen: screen, session: session)
+    }
+
+    private func expectClickElementRefused(
+        _ stepResult: ComputerUseStepResult,
+        reason: String,
+        screen: FakeComputerUseScreen,
+        session: ComputerUseSession
+    ) {
+        let results = computerResults(stepResult)
+        #expect(results.first?.resultText.hasPrefix("Error: " + reason) == true)
+        #expect(results.first?.isError == true)
+        #expect(screen.performedActions.isEmpty)
+        #expect(screen.performedStepDescriptions.isEmpty)
+        // Like any refused call, the round counts as a failed step.
+        #expect(session.lastRoundHadFailure)
+    }
+
+    @Test func clickElementBeforeAnyPageWasReadIsRefused() async {
+        let screen = FakeComputerUseScreen()
+        let session = makeSession(screen: screen)
+        let stepResult = await session.runStep([clickElementCall("c", number: 1), toolsetCall("a", "left_click", #"{"coordinate":[100,200]}"#)])
+        expectClickElementRefused(stepResult, reason: "call read_page first.", screen: screen, session: session)
+        #expect(screen.browserPageElementLookups.isEmpty)
+        // Refused like any step: the rest of the round doesn't run.
+        #expect(computerResults(stepResult).last?.resultText == ComputerUseSession.notExecutedAfterFailureText)
+    }
+
+    @Test func clickElementAfterAPageThatWasntReadIsRefused() async {
+        let screen = FakeComputerUseScreen()
+        let (session, _) = await sessionThatReadTheJobsPage(screen: screen)
+        screen.browserPageReadingToReturn = .notRead(reason: BrowserPageReadingRules.keptPrivateReason)
+        _ = await session.runStep([readPageCall("read again")])
+        let stepResult = await session.runStep([clickElementCall("c", number: 1)])
+        expectClickElementRefused(stepResult, reason: "call read_page first.", screen: screen, session: session)
+        #expect(screen.browserPageElementLookups.isEmpty)
+    }
+
+    @Test func clickElementWithANumberNotInTheListIsRefused() async {
+        let screen = FakeComputerUseScreen()
+        let (session, _) = await sessionThatReadTheJobsPage(screen: screen)
+        let stepResult = await session.runStep([clickElementCall("c", number: 5)])
+        expectClickElementRefused(stepResult, reason: "there's no element 5 in the last read_page list; read the page again.", screen: screen, session: session)
+        #expect(screen.browserPageElementLookups.isEmpty)
+    }
+
+    @Test func clickElementOnAPageThatChangedIsRefused() async {
+        let screen = FakeComputerUseScreen()
+        let (session, _) = await sessionThatReadTheJobsPage(screen: screen)
+        screen.browserPageElementFrameLookupsToReturn = [.pageChanged]
+        let stepResult = await session.runStep([clickElementCall("c", number: 1)])
+        expectClickElementRefused(stepResult, reason: "the page has changed since read_page; read the page again.", screen: screen, session: session)
+    }
+
+    @Test func clickElementThatCantBeScrolledIntoViewIsRefused() async {
+        let screen = FakeComputerUseScreen()
+        let (session, _) = await sessionThatReadTheJobsPage(screen: screen)
+        screen.browserPageElementFrameLookupsToReturn = [.couldNotBeScrolledIntoView]
+        let stepResult = await session.runStep([clickElementCall("c", number: 1)])
+        expectClickElementRefused(stepResult, reason: "element 1 couldn't be scrolled into view; use the screenshot.", screen: screen, session: session)
+        // The page may have moved: the model gets a fresh look.
+        #expect(computerResults(stepResult).first?.image != nil)
+    }
+
+    @Test func clickElementOnAnotherDisplayIsRefused() async {
+        let screen = FakeComputerUseScreen()
+        let (session, _) = await sessionThatReadTheJobsPage(screen: screen)
+        screen.browserPageElementFrameLookupsToReturn = [
+            .inView(frameInCoreGraphicsGlobalCoordinates: CGRect(x: 1_600, y: 300, width: 80, height: 20), wasScrolledIntoView: false),
+        ]
+        let stepResult = await session.runStep([clickElementCall("c", number: 1)])
+        expectClickElementRefused(stepResult, reason: "element 1 is on another screen; use the screenshot.", screen: screen, session: session)
+    }
+
+    @Test func clickElementWhileTheScreenIsLockedEndsTheRunWithoutScrolling() async {
+        let screen = FakeComputerUseScreen()
+        let (session, _) = await sessionThatReadTheJobsPage(screen: screen)
+        screen.screenUnavailabilityToReturn = .screenLocked
+        let stepResult = await session.runStep([clickElementCall("c", number: 1)])
+        #expect(screen.browserPageElementLookups.isEmpty)
+        #expect(screen.performedActions.isEmpty)
+        #expect(computerResults(stepResult).first?.resultText.hasPrefix("Not executed: ") == true)
+        if case .stopNow = stepResult.ending {} else {
+            Issue.record("expected the run to stop, got \(String(describing: stepResult.ending))")
+        }
+        #expect(session.screenUnavailabilityThatEndedTheRun == .screenLocked)
     }
 
     @Test func stepsTakenCountsTheRoundsThatActed() async {

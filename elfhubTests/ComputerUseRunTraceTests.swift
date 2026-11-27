@@ -49,7 +49,14 @@ final class TraceRecordingFakeScreen: ComputerUseScreen {
         return capture
     }
 
+    /// This many captures fail (from the next one) before they work again.
+    var failingCaptureCount = 0
+
     func captureScreen() async throws -> CompanionScreenCapture {
+        if failingCaptureCount > 0 {
+            failingCaptureCount -= 1
+            throw CocoaError(.featureUnsupported)
+        }
         captureCount += 1
         return Self.capture(frameNumber: captureCount)
     }
@@ -81,6 +88,16 @@ final class TraceRecordingFakeScreen: ComputerUseScreen {
     func wait(seconds: Double) async throws {}
     func describeInterface(on capture: CompanionScreenCapture) async -> String? { nil }
     func targetRegionChanged(since capture: CompanionScreenCapture, aroundScreenshotPixel screenshotPixel: CGPoint) async -> Bool { false }
+
+    var browserPageReadingToReturn = BrowserPageReading.notRead(reason: BrowserPageReadingRules.notABrowserReason)
+    func readBrowserPage() async -> BrowserPageReading { browserPageReadingToReturn }
+
+    var browserPageElementFrameLookupToReturn = BrowserPageElementFrameLookup.pageChanged
+    func browserPageElementFrameAfterBringingIntoView(elementNumber: Int, in pageMap: BrowserPageMap) async -> BrowserPageElementFrameLookup {
+        browserPageElementFrameLookupToReturn
+    }
+
+    func coreGraphicsDisplayBounds(of capture: CompanionScreenCapture) -> CGRect { CGRect(x: 0, y: 0, width: 1440, height: 900) }
 }
 
 @MainActor
@@ -510,6 +527,135 @@ struct ComputerUseRunTraceTests {
         #expect(trace.steps[1].outcomeReason?.isEmpty == false)
     }
 
+    @Test func aPageReadIsRecordedWithItsCountButNeverItsText() async throws {
+        let store = makeThrowawayStore()
+        defer { store.deleteAllTraces() }
+        let screen = TraceRecordingFakeScreen()
+        screen.browserPageReadingToReturn = .page(BrowserPageMap(
+            mapIdentifier: UUID(),
+            pageHost: "secret-host.example",
+            pageTitle: "Secret page title",
+            headings: ["Secret heading"],
+            mainText: "Secret page text",
+            elements: [
+                BrowserPageElement(number: 1, roleName: "button", name: "Secret button", linkAddress: nil, stateText: nil, isEnabled: true,
+                                   frameInCoreGraphicsGlobalCoordinates: CGRect(x: 10, y: 10, width: 10, height: 10)),
+                BrowserPageElement(number: 2, roleName: "text field", name: "Secret field", linkAddress: nil, stateText: "= “Secret value”", isEnabled: true,
+                                   frameInCoreGraphicsGlobalCoordinates: CGRect(x: 10, y: 30, width: 10, height: 10)),
+            ],
+            hasMoreThanListed: false,
+            pageFrameInCoreGraphicsGlobalCoordinates: nil
+        ))
+        let (session, recorder) = makeRecordedSession(screen: screen, store: store)
+        let readPageCall = { (identifier: String) in
+            LanguageModelToolCall(toolCallIdentifier: identifier, toolName: GuidanceToolDefinitions.readPageToolName, argumentsJSON: "{}")
+        }
+        _ = await session.runStep([readPageCall("r1")])
+        screen.browserPageReadingToReturn = .notRead(reason: BrowserPageReadingRules.keptPrivateReason)
+        _ = await session.runStep([readPageCall("r2")])
+        await recorder.finish(ending: .reported, endingReason: nil)
+        let trace = try #require(store.loadTrace(withIdentifier: recorder.trace.id))
+        #expect(trace.steps.map(\.kind) == [.readPage, .readPage])
+        #expect(trace.steps.map(\.recordLine) == ["read the page (2 elements)", "page not read"])
+        #expect(trace.steps.map(\.outcome) == [.performed, .refused])
+        #expect(trace.steps.allSatisfy { $0.beforeImageFileName == nil && $0.afterImageFileName == nil })
+        // No capture was taken for reading the page.
+        #expect(screen.captureCount == 0)
+        let traceFolder = store.folderURL(forTraceWithIdentifier: trace.id)
+        for storedFileName in try FileManager.default.contentsOfDirectory(atPath: traceFolder.path) {
+            let storedText = String(decoding: try Data(contentsOf: traceFolder.appendingPathComponent(storedFileName)), as: UTF8.self)
+            #expect(!storedText.contains("Secret"))
+            #expect(!storedText.contains("secret-host"))
+        }
+        #expect(ComputerUseRunTraceStep.kind(ofCallNamed: "read_page") == .readPage)
+    }
+
+    @Test func aClickOnAPageElementIsRecordedAsAClickOnTheScrolledScreen() async throws {
+        let store = makeThrowawayStore()
+        defer { store.deleteAllTraces() }
+        let screen = TraceRecordingFakeScreen()
+        // Element 1's centre (180, 360) in points is (160, 320) in the 1280×800 screenshot.
+        let applyButtonFrame = CGRect(x: 135, y: 350, width: 90, height: 20)
+        screen.browserPageReadingToReturn = .page(BrowserPageMap(
+            mapIdentifier: UUID(),
+            pageHost: "jobs.example.com",
+            pageTitle: "Jobs",
+            headings: [],
+            mainText: "",
+            elements: [
+                BrowserPageElement(number: 1, roleName: "button", name: "Apply", linkAddress: nil, stateText: nil, isEnabled: true,
+                                   frameInCoreGraphicsGlobalCoordinates: applyButtonFrame),
+            ],
+            hasMoreThanListed: false,
+            pageFrameInCoreGraphicsGlobalCoordinates: CGRect(x: 0, y: 100, width: 1440, height: 800)
+        ))
+        screen.browserPageElementFrameLookupToReturn = .inView(frameInCoreGraphicsGlobalCoordinates: applyButtonFrame, wasScrolledIntoView: true)
+        let (session, recorder) = makeRecordedSession(screen: screen, store: store)
+        _ = await session.runStep([LanguageModelToolCall(toolCallIdentifier: "r", toolName: GuidanceToolDefinitions.readPageToolName, argumentsJSON: "{}")])
+        _ = await session.runStep([
+            toolsetCall("k", "key", #"{"text":"escape"}"#),
+            LanguageModelToolCall(toolCallIdentifier: "c", toolName: GuidanceToolDefinitions.clickElementToolName, argumentsJSON: #"{"number":1}"#),
+        ])
+        await recorder.finish(ending: .reported, endingReason: nil)
+        let trace = try #require(store.loadTrace(withIdentifier: recorder.trace.id))
+        #expect(trace.steps.map(\.kind) == [.readPage, .key, .click])
+        let keyStep = trace.steps[1]
+        let clickStep = trace.steps[2]
+        #expect(clickStep.outcome == .performed)
+        #expect(clickStep.targetScreenshotPixel == CGPoint(x: 160, y: 320))
+        // Frame 1 is the key's after, taken before anything scrolled; frame 2
+        // the fresh capture after scrolling, which the click is made on and
+        // which is its before; frame 3 the round's settled look.
+        #expect(imageData(of: keyStep.afterImageFileName, in: trace, store: store) == TraceRecordingFakeScreen.maskedImageData(frameNumber: 1))
+        #expect(imageData(of: clickStep.beforeImageFileName, in: trace, store: store) == TraceRecordingFakeScreen.maskedImageData(frameNumber: 2))
+        #expect(imageData(of: clickStep.afterImageFileName, in: trace, store: store) == TraceRecordingFakeScreen.maskedImageData(frameNumber: 3))
+        #expect(screen.capturesPassedToPerform.map(\.imageData) == [
+            TraceRecordingFakeScreen.maskedImageData(frameNumber: 0),
+            TraceRecordingFakeScreen.maskedImageData(frameNumber: 2),
+        ])
+        #expect(ComputerUseRunTraceStep.kind(ofCallNamed: "click_element") == .click)
+    }
+
+    @Test func aClickOnAPageElementWhoseFreshCaptureFailedIsRecordedAsRefused() async throws {
+        let store = makeThrowawayStore()
+        defer { store.deleteAllTraces() }
+        let screen = TraceRecordingFakeScreen()
+        let applyButtonFrame = CGRect(x: 135, y: 350, width: 90, height: 20)
+        screen.browserPageReadingToReturn = .page(BrowserPageMap(
+            mapIdentifier: UUID(),
+            pageHost: "jobs.example.com",
+            pageTitle: "Jobs",
+            headings: [],
+            mainText: "",
+            elements: [
+                BrowserPageElement(number: 1, roleName: "button", name: "Apply", linkAddress: nil, stateText: nil, isEnabled: true,
+                                   frameInCoreGraphicsGlobalCoordinates: applyButtonFrame),
+            ],
+            hasMoreThanListed: false,
+            pageFrameInCoreGraphicsGlobalCoordinates: CGRect(x: 0, y: 100, width: 1440, height: 800)
+        ))
+        screen.browserPageElementFrameLookupToReturn = .inView(frameInCoreGraphicsGlobalCoordinates: applyButtonFrame, wasScrolledIntoView: true)
+        let (session, recorder) = makeRecordedSession(screen: screen, store: store)
+        _ = await session.runStep([LanguageModelToolCall(toolCallIdentifier: "r", toolName: GuidanceToolDefinitions.readPageToolName, argumentsJSON: "{}")])
+        screen.failingCaptureCount = 1
+        let stepResult = await session.runStep([
+            LanguageModelToolCall(toolCallIdentifier: "c", toolName: GuidanceToolDefinitions.clickElementToolName, argumentsJSON: #"{"number":1}"#),
+        ])
+        await recorder.finish(ending: .reported, endingReason: nil)
+        let clickResult = stepResult.resultBlocks.compactMap { resultBlock -> LanguageModelComputerToolResult? in
+            if case let .computerToolResult(computerToolResult) = resultBlock { return computerToolResult }
+            return nil
+        }.first
+        #expect(clickResult?.isError == true)
+        #expect(clickResult?.resultText.hasPrefix("Error: couldn't take a screenshot (") == true)
+        #expect(screen.capturesPassedToPerform.isEmpty)
+        let trace = try #require(store.loadTrace(withIdentifier: recorder.trace.id))
+        #expect(trace.steps.map(\.kind) == [.readPage, .click])
+        #expect(trace.steps.last?.recordLine == "click element 1")
+        #expect(trace.steps.last?.outcome == .refused)
+        #expect(trace.steps.last?.outcomeReason?.hasPrefix("couldn't take a screenshot (") == true)
+    }
+
     @Test func aRefusedCallsWordsAreCut() async throws {
         let store = makeThrowawayStore()
         defer { store.deleteAllTraces() }
@@ -668,4 +814,7 @@ private final class SleepingDuringWaitFakeScreen: ComputerUseScreen {
     }
     func describeInterface(on capture: CompanionScreenCapture) async -> String? { nil }
     func targetRegionChanged(since capture: CompanionScreenCapture, aroundScreenshotPixel screenshotPixel: CGPoint) async -> Bool { false }
+    func readBrowserPage() async -> BrowserPageReading { .notRead(reason: BrowserPageReadingRules.notABrowserReason) }
+    func browserPageElementFrameAfterBringingIntoView(elementNumber: Int, in pageMap: BrowserPageMap) async -> BrowserPageElementFrameLookup { .pageChanged }
+    func coreGraphicsDisplayBounds(of capture: CompanionScreenCapture) -> CGRect { CGRect(x: 0, y: 0, width: 1440, height: 900) }
 }

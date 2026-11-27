@@ -133,4 +133,30 @@ struct ComputerUseToolCallTranslatorTests {
         #expect(ComputerUseToolCallTranslator.isComputerUseCall(functionCall("{}")))
         #expect(!ComputerUseToolCallTranslator.isComputerUseCall(LanguageModelToolCall(toolCallIdentifier: "x", toolName: "point_at", argumentsJSON: "{}")))
     }
+
+    @Test func readPageIsAStepCommandOfItsOwn() {
+        let readPageCall = LanguageModelToolCall(toolCallIdentifier: "call_read", toolName: GuidanceToolDefinitions.readPageToolName, argumentsJSON: "{}")
+        #expect(GuidanceToolDefinitions.readPageToolName == "read_page")
+        #expect(ComputerUseToolCallTranslator.isComputerUseCall(readPageCall))
+        #expect(command(readPageCall) == .readPage)
+    }
+
+    private func clickElementCall(_ argumentsJSON: String) -> LanguageModelToolCall {
+        LanguageModelToolCall(toolCallIdentifier: "call_click_element", toolName: GuidanceToolDefinitions.clickElementToolName, argumentsJSON: argumentsJSON)
+    }
+
+    @Test func clickElementNamesTheElementByItsNumber() {
+        #expect(GuidanceToolDefinitions.clickElementToolName == "click_element")
+        #expect(ComputerUseToolCallTranslator.isComputerUseCall(clickElementCall(#"{"number":3}"#)))
+        #expect(command(clickElementCall(#"{"number":3}"#)) == .clickElement(number: 3))
+        #expect(command(clickElementCall(#"{"number":3.0}"#)) == .clickElement(number: 3))
+        #expect(command(clickElementCall(#"{"number":"12"}"#)) == .clickElement(number: 12))
+    }
+
+    @Test func clickElementWithoutAWholeNumberFromOneUpIsRefused() {
+        let refusal = ComputerUseStepCommand.refuse(reason: "click_element needs the number of an element from read_page.")
+        for argumentsJSON in [#"{}"#, #"{"number":0}"#, #"{"number":-2}"#, #"{"number":2.5}"#, #"{"number":"two"}"#, #"{"number":true}"#, #"{"number":null}"#] {
+            #expect(command(clickElementCall(argumentsJSON)) == refusal, "arguments \(argumentsJSON)")
+        }
+    }
 }

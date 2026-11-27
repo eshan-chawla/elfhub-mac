@@ -103,6 +103,30 @@ struct AccessibilitySnapshotTests {
         #expect(text.contains("“Disabled”") && text.contains("(disabled)"))
     }
 
+    @Test func aHugeTextIsCutBeforeItIsCleaned() {
+        let oneMegabyteOfText = String(repeating: "log line 12345 ", count: 70_000)
+        let startTime = Date()
+        let text = AccessibilitySnapshotFormatter.promptText(
+            for: AccessibilitySnapshot(
+                applicationName: "Numbers",
+                windowTitle: oneMegabyteOfText,
+                elements: [
+                    element("AXStaticText", nil, value: oneMegabyteOfText),
+                    element("AXTextArea", oneMegabyteOfText, value: oneMegabyteOfText, frame: CGRect(x: 100, y: 200, width: 300, height: 100)),
+                ],
+                wasTruncated: false
+            ),
+            screenCapture: capture,
+            convention: .imagePixels,
+            fenceMarker: "f00d",
+            hidesPersonalNumbers: true
+        )
+        let elapsedSeconds = Date().timeIntervalSince(startTime)
+        #expect(text.count < 2_000)
+        // A generous bound: the uncut text was masked whole on the main thread.
+        #expect(elapsedSeconds < 1)
+    }
+
     @Test func aLongListIsCutAndSaysSo() {
         let manyButtons = (0..<500).map { buttonNumber in
             element("AXButton", "Button \(buttonNumber)", frame: CGRect(x: 10, y: CGFloat(buttonNumber % 800), width: 20, height: 1))

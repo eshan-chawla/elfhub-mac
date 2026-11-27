@@ -76,11 +76,29 @@ struct CompanionScreenCapture {
     /// multi-monitor layouts — the most load-bearing detail for clicking the
     /// right spot.
     func coreGraphicsGlobalPoint(fromScreenshotPixel screenshotPixel: CGPoint) -> CGPoint {
+        coreGraphicsGlobalPoint(fromScreenshotPixel: screenshotPixel, coreGraphicsDisplayBounds: CGDisplayBounds(displayID))
+    }
+
+    /// The same, with this display's top-left-origin bounds given (so it is
+    /// tested without a real display).
+    func coreGraphicsGlobalPoint(fromScreenshotPixel screenshotPixel: CGPoint, coreGraphicsDisplayBounds: CGRect) -> CGPoint {
         let displayLocalPoint = displayLocalPoint(fromScreenshotPixel: screenshotPixel)
-        let coreGraphicsDisplayBounds = CGDisplayBounds(displayID)
         return CGPoint(
             x: coreGraphicsDisplayBounds.origin.x + displayLocalPoint.x,
             y: coreGraphicsDisplayBounds.origin.y + displayLocalPoint.y
+        )
+    }
+
+    /// The inverse of coreGraphicsGlobalPoint(fromScreenshotPixel:): where a
+    /// Core Graphics global point (an Accessibility frame's, say) lands in
+    /// this screenshot, or nil when it isn't on this display at all.
+    func screenshotPixel(fromCoreGraphicsGlobalPoint coreGraphicsGlobalPoint: CGPoint, coreGraphicsDisplayBounds: CGRect) -> CGPoint? {
+        guard coreGraphicsDisplayBounds.contains(coreGraphicsGlobalPoint) else { return nil }
+        let displayLocalX = coreGraphicsGlobalPoint.x - coreGraphicsDisplayBounds.origin.x
+        let displayLocalY = coreGraphicsGlobalPoint.y - coreGraphicsDisplayBounds.origin.y
+        return CGPoint(
+            x: displayLocalX * (CGFloat(screenshotWidthInPixels) / CGFloat(displayWidthInPoints)),
+            y: displayLocalY * (CGFloat(screenshotHeightInPixels) / CGFloat(displayHeightInPoints))
         )
     }
 

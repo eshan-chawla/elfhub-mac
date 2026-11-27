@@ -51,6 +51,10 @@ nonisolated struct ComputerUseRunLimits: Equatable, Sendable {
     /// Rounds that only waited; enough for long work, but tiny waits one
     /// after another (polling) still run out.
     static let maximumWaitOnlyRounds = 30
+    /// Rounds that only read the page (read_page), per request: a page or
+    /// two per step is plenty, and a model reading again and again (each
+    /// read re-sends the whole page) still runs out.
+    static let maximumPageReadOnlyRounds = 30
 
     let maximumSteps: Int
 
@@ -86,10 +90,10 @@ nonisolated struct ComputerUseRunLimits: Equatable, Sendable {
         maximumActiveDurationInSeconds + Self.maximumTotalWaitInSeconds
     }
 
-    /// Model rounds a turn needs for the run: every step and every wait,
-    /// plus the summing-up round.
+    /// Model rounds a turn needs for the run: every step, every wait and
+    /// every round of only reading the page, plus the summing-up round.
     var maximumModelRounds: Int {
-        maximumSteps + Self.maximumWaitOnlyRounds + 1
+        maximumSteps + Self.maximumWaitOnlyRounds + Self.maximumPageReadOnlyRounds + 1
     }
 
     /// "3 minutes", "50 minutes" — for the reason a run stopped.
@@ -119,6 +123,8 @@ final class ComputerUseRequestBudget {
     /// Time spent in waits the model asked for; not active time.
     private(set) var waitedSeconds: TimeInterval = 0
     private(set) var waitOnlyRoundsUsed = 0
+    private(set) var pageReadOnlyRoundsUsed = 0
+    var pageReadOnlyRoundsLeft: Int { max(0, ComputerUseRunLimits.maximumPageReadOnlyRounds - pageReadOnlyRoundsUsed) }
     /// Time approval cards waited for the user, and how many were shown.
     private(set) var approvalWaitSeconds: TimeInterval = 0
     private(set) var approvalsAsked = 0
@@ -208,6 +214,11 @@ final class ComputerUseRequestBudget {
         stepsUsed += 1
     }
 
+    /// Counts a round that only read the page (read_page).
+    func recordPageReadOnlyRound() {
+        pageReadOnlyRoundsUsed += 1
+    }
+
     /// Counts a round that only waited; true while the request may still
     /// have another (tiny waits one after another, polling, run out).
     func recordWaitOnlyRound() -> Bool {
@@ -239,6 +250,21 @@ struct ComputerUseLoopGuard {
     mutating func countRoundAsStep() {
         stepsTaken += 1
         requestBudget.recordStep()
+    }
+
+    /// A round that only read the page: no step, and the failures in a row
+    /// stay as they were; it counts against the request's page reads (once
+    /// they're used up, read_page is refused) and only its time stops the run.
+    func recordPageReadOnlyRound() -> ComputerUseGuardVerdict {
+        requestBudget.recordPageReadOnlyRound()
+        if requestBudget.hasRunOutOfActiveTime {
+            return .stopAndSummarize(reason: requestBudget.outOfTimeReason)
+        }
+        // Said once, with the last one, so the next read_page isn't a surprise.
+        if requestBudget.pageReadOnlyRoundsLeft == 0 {
+            return .keepGoing(note: BrowserPageReadingRules.noPageReadsLeftReason)
+        }
+        return .keepGoing(note: nil)
     }
 
     /// Records one step (one model round's batch) and says whether to go on.

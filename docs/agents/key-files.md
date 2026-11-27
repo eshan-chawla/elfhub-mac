@@ -60,7 +60,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   and cost, updates, then Tutorial and setup last (Replay the tutorial, Redo onboarding…); Accounts (`AccountsSettingsContent`); Models;
   Tools & capabilities — acting on your screen (Take actions, every "Before acting" mode explained, `explainsEveryMode`, steps per task, the
   model for screen work (`ScreenAgentModelSettingsRow`), spoken stop, "Record screen agent runs" (`RunTraceRecordingSettingsRow`), the
-  pending consent card), web search and the Elfs' reach; Controls —
+  browser extension (`BrowserExtensionSettingsRow`), the pending consent card), web search and the Elfs' reach; Controls —
   input mode, keys, live captions, task reports; Privacy & permissions — macOS permissions, chats (incl. "Name chats automatically") and
   memory, screenshots (personal numbers, private websites, blocked apps), action log, run traces (`RunTraceStorageSettingsSection`:
   Replays… (`ComputerUseRunTraceListSheet`), space used, Show in Finder, Delete all traces…); delete buttons are red-labelled and set
@@ -162,7 +162,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   is the real tap behind the `InterruptionEventTap` protocol.
 - **`CompanionScreenCaptureUtility.swift`** (~430 lines) — ScreenCaptureKit capture of the display under the cursor (or a given display,
   `captureDisplayAsJPEG`, and a full-resolution zoom of part of it, `captureZoomedRegionAsJPEG`), sized by `ModelVisionProfile`, excluding
-  elfhub and privacy-blocklisted windows; pixel→AppKit/CG mapping; shared `targetCapture(screenNumber:in:)`.
+  elfhub and privacy-blocklisted windows; pixel→AppKit/CG mapping (and back: `screenshotPixel(fromCoreGraphicsGlobalPoint:
+  coreGraphicsDisplayBounds:)`, nil off the display, for click_element); shared `targetCapture(screenNumber:in:)`.
 - **`BuddyDictationManager.swift`** (~815 lines) — Push-to-talk voice pipeline. Handles microphone capture via `AVAudioEngine`,
   provider-aware permission checks, keyboard/button dictation sessions, transcript finalization, the persisted shortcut choice and shortcut
   parsing, contextual keyterms, and live audio-level reporting for waveform feedback.
@@ -324,7 +325,9 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   soul or notes — the first message: sub-task, what the Elf knows, done when, the budget line (its steps, the
   request's active time and waiting left), the controls list, with the first screenshot; `reportReminder` for a model that only talks,
   `reportNowInstruction` on its last allowed round) and `ScreenAgentRunner.runSubtask` (a fresh conversation per sub-task: `ElfAgentLoop`
-  with a new `ComputerUseSession`, the computer toolset or `perform_screen_action`, `open_app_or_website` and its own `report_back` tool
+  with a new `ComputerUseSession`, the computer toolset or `perform_screen_action`, `open_app_or_website`, `read_page`, `click_element`
+  and its own
+  `report_back` tool
   (`ElfToolGroup.screen`, ends the run; an unknown status counts as partly done), medium effort, counted as screen work, never spoken; the
   report from the session's ending first — Esc or a no → stopped by the user, a step that's theirs → their step with its reason — then
   report_back (out of steps when the guard ended the run; when screen calls sent with it never ran or a started one failed —
@@ -504,13 +507,94 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `ComputerUseWakeGuarding` from begin to finish; `screenBecameUnavailable(reason:)` / `screenUnavailability` refuse every later step as
   the user's step (checked with the session state before each step and before firing), drop a waiting card and end
   `waitInComputerUseRun`.
-- **`AccessibilitySnapshot.swift`** (~360 lines) — During a run, the window in front read through Accessibility (`AccessibilitySnapshotter`:
-  focused window, one batched call per element, 50 ms each, depth 12, 0.3 s in all, `AXManualAccessibility` asked once per app so
+- **`AccessibilitySnapshot.swift`** (~470 lines) — During a run, the window in front read through Accessibility
+  (`AccessibilitySnapshotter`: focused window, one batched call per element, 50 ms each, depth 12, 0.3 s in all (browsers: page first, see
+  `AccessibilityTreeWalker.swift`), links' http(s) addresses kept as `linkAddress`, `AXManualAccessibility` asked once per app so
   Chromium/Electron expose their content) and listed beside each screenshot (`AccessibilitySnapshotFormatter`: role, name, value, the point
-  to click in the model's coordinates; only controls on the captured screen and inside the window, never a password field's value or a
-  personal number, screen text — window title included — cut short, stripped of invisible formatting characters and fenced with a random
-  marker as content, ≤100 rows). A listed point is clicked like any other — same consent, snapping and AXPress.
-- **`ComputerUseSession.swift`** (~825 lines) — One multi-step run on the screen (a screen agent's sub-task, foreground or background):
+  to click in the model's coordinates; only controls on the captured screen and inside the window — a browser page's only inside the
+  page's web area (`pageElementCount`, `pageFrame`, from the walk) —, never a password field's value or a personal number, screen text
+  — window title included — cut to 4,000 characters before cleaning (`maximumCleanedScreenTextLength`), then cut short, stripped of
+  invisible formatting characters and fenced with a random marker as content, ≤100 rows). A listed point is clicked like any other —
+  same consent, snapping and AXPress. Also lends read_page its walker with the real adapter (`accessibilityTreeWalker()`), the
+  focused window and its title, and the text cleaning (`cleanedLongScreenText` for a page's text, `isPersonalNumber(value:labelledAs:)`).
+- **`AccessibilityTreeWalker.swift`** (~240 lines) — The order and limits of the controls walk, generic over the node type with the
+  node reader and clock injected (fake tree in tests). Browser: finds the page's web area (largest, breadth first, depth ≤10, ≤300
+  nodes, 0.1 s cap; none in time → the plain walk with a fresh deadline), then the page first (depth 30 from the web area, 0.3 s,
+  1,200 elements), then the rest of the window (depth 12) skipping the page, 0.4 s and 1,500 elements in all; the result says how many
+  controls came from the page and the web area's frame. Other apps: the plain window walk (depth 12, 0.3 s, 1,500). `walkWholePage`
+  (read_page): only the page's web area, depth 40, 4,000 nodes, 1.5 s with the search, every node as an `AccessibilityWalkEntry`
+  with its parent's entry (`AccessibilityPageWalkResult`); `pageWebArea(in:)`
+  (click_element: the window's page now, found the same way).
+- **`BrowserPageTools.swift`** (~45 lines) — `read_page`'s tool definition (`readPageToolName`, `readPageToolDefinition`, no arguments)
+  and `click_element`'s (`clickElementToolName`, `clickElementToolDefinition`, `{"number": integer}` required), both offered beside the
+  screen steps in every round of a run.
+- **`BrowserPageElementClicking.swift`** (~270 lines) — click_element: `BrowserPageElementFrameLookup` (in view with its frame and
+  whether it scrolled / page changed / couldn't be scrolled into view), `BrowserPageElementPlacement` (host, page and element frames,
+  role and name now, whether it's on top at its centre), `BrowserPageElementClickRules` (pure: the refusal reasons;
+  `frameAfterBringingIntoView` — read the element, a different page host, role or name or an unreadable element is "page changed", out
+  of the page's visible area or covered at its centre → scroll once, wait 0.25 s, read again; `elementMoved` (> 2 points);
+  `actionDescription` "click element 12 (link “open”)", cleaned) and `AccessibilityBrowserPageSource`'s `frameAfterBringingIntoView`
+  (the latest map's node only, the browser still in front, the front window's web area host and frame, the element still inside that
+  web area, its role and name read as read_page reads them, a hit test at its centre — itself, inside it or its 2 nearest parents —,
+  `AXScrollToVisible`, off the main thread).
+- **`BrowserExtensionFiles.swift`** (~660 lines) — `BrowserExtensionFiles`: `extensionIdentifier` (derived from the manifest's "key") and
+  the exact text of each file of the browser extension (`manifest.json`, `page_map.js`, `service_worker.js`) for Setup to write to disk.
+- **`browser-extension/`** (outside the app target; ~610 lines of plain JS) — the Manifest V3 Chromium extension: `service_worker.js`
+  (native messaging to `com.elfhub.browser_bridge`, ping / pageMap / scrollIntoView, 5 s per request, pageMap and scrollIntoView
+  only while its window is focused, setTimeout reconnect 1/2/5 s then a 30 s alarm, focus/tab reconnects at most once per 10 s),
+  `page_map.js` (read-only DOM walk in document order, each open shadow root where its host sits; writes only `data-elfhub-id`;
+  never a password value; each element's
+  `tagName`; a random `documentToken` per document in both answers; scrollIntoView finds only a unique id, scrolls only an element
+  not already in view and on top and answers rect, isOnTop, wasScrolled, role, name and viewport), `README.md`.
+- **`BrowserExtensionSetup.swift`** (~345 lines) — `BrowserExtensionSetup` (injectable home folder and socket path): `extensionFolder`,
+  `nativeHostScriptPath`, `writeExtensionFiles`, `writeNativeHostScript` (`nativeHostScriptText`, quoted socket path, 0755),
+  `writeNativeHostManifests` (installed browsers only; a file already holding the same bytes is left alone), `setUp`,
+  `refreshIfAlreadySetUp`, `isSetUp`, `remove` (goes on past a failure, throws the first), `embeddedExtensionVersion`,
+  `connectedExtensionNeedsReload`, `loadingStepTexts`; `BrowserExtensionSetupStatus` (what the Settings row says, and
+  `bridgeProblemText` when the bridge couldn't start); `BrowserExtensionSettingsRowState` (the row's state and button actions).
+- **`BrowserExtensionSettingsRow.swift`** (~175 lines) — Settings › Tools & capabilities › Acting on your screen › "Browser
+  extension": status badge, Set up (the one primary action; reveals the folder in Finder) then the two load steps (or why the
+  bridge couldn't start, after trying to start it again), Show folder, Remove, and the reload notice when a connected extension is
+  another version.
+- **`BrowserExtensionBridge.swift`** (~830 lines) — the app end of the extension's native messaging: `NativeMessageFraming` (pure:
+  4-byte little-endian length + JSON, `IncrementalDecoder`, a declared length over 8 MB refused), `ChromiumBrowserList` (the
+  Chromium browsers in one place: `knownBrowsers` bundle id + app name + Application Support profile folder for Setup, Edge's
+  Beta, Dev and Canary included; `bundleIdentifierPrefixes` derived from
+  `AccessibilityElementLocator`'s list without Safari, Firefox, Zen and Kagi), `BridgePeerFacts` / `BrowserExtensionBridgePeerRules`
+  (pure `acceptance(for:)`: same uid, `/usr/bin/nc`, parent a running Chromium app; `facts(forConnectedSocket:)` via getpeereid,
+  LOCAL_PEERPID, proc_pidpath, proc_pidinfo), `BrowserExtensionBridge` (`@MainActor` `ObservableObject`, `shared`,
+  `productionSocketPath` = ~/Library/Application Support/elfhub/browser-bridge.sock, injectable socket path and peer validator;
+  `connections` with each browser and hello, `connectedBrowserNames`, published `isListening` and `lastStartError`,
+  `request(_:elementIdentifier:on:timeoutSeconds:)` matched by id, failed at once when its connection closes; a browser that quits
+  has its connections dropped (`dropConnections(ofTerminatedBrowserProcessIdentifier:)`, injectable notification center); started
+  in `CompanionManager.start` outside the test host, stopped in `stop`) and
+  `BrowserExtensionSocketServer` (POSIX socket, 0600, accept and reads by DispatchSource on one serial queue, events to the main queue;
+  `isSocketAnswering(at:)` — a live socket is another elfhub's and is left alone; accept failures pause accepting for 1 s).
+- **`ExtensionBrowserPageSource.swift`** (~640 lines) — read_page / click_element through the extension: seams
+  (`ExtensionPageSourceEnvironment`, `BrowserExtensionConnecting`), `ExtensionPageGeometry` (viewport CSS px → global points by the web
+  area's frame), `ExtensionPageMapBuilder` (pure: payload → `BrowserPageMap` in the Accessibility path's role and state words, ≤ 400,
+  more listed only at the extension's 1,000 cap or past 400), `ExtensionPageAddressMatching` (pure: the same address without its
+  fragment), `ExtensionBrowserPageSource` (the same refusals, the focused connection even when it is the only one, private checks on
+  the ping's and the returned address, the front window's web-area address must match, scrollIntoView with role, name and the map's
+  document token re-checked), `LiveExtensionPageSourceEnvironment` and `CompositeBrowserPageSource` (extension first, Accessibility
+  on unavailable, never after a privacy refusal; clicks go to the source that made the map; what `ComputerUseLiveScreen` uses).
+- **`BrowserPageReader.swift`** (~520 lines) — read_page: the whole browser page from Accessibility. `BrowserPageElement` /
+  `BrowserPageMap` / `BrowserPageReading` (Sendable values), `BrowserPageSource` (`readPage`, and `frameAfterBringingIntoView` for
+  click_element with no Accessibility types in it; `ExtensionBrowserPageSource` is the other one); the builder's
+  `pageHost(fromWebAreaAddress:)`, `elementName`, `firstStaticTextBelow` and `interactiveRoleName(of:)` are shared with
+  click_element so both recognise a page and a control the same way,
+  `BrowserPageReadingRules` (the three refusal reasons, limits: 400 controls, 40 headings, 3,000 characters of text, each text piece
+  cut to 20,000 and each heading, name and value to 2,000 so a megabyte-long text can't stall the formatter; `refusalReason`:
+  elfhub or a blocklisted app in front or a private website → kept private, not a browser → use the screenshot),
+  `BrowserPageMapBuilder` (pure, generic over the node: links, buttons, fields numbered in reading order with name from title →
+  description → static text ≤3 levels down, http(s) link addresses, state words with the raw value, never a password field's;
+  headings; the page's own text outside controls, whole pieces until 3,000, " · "; a nameless password field never named by its
+  text), `BrowserPageFormatter` (pure: fenced `<page-marker>` text, host — “title”,
+  rows "[N] role “name” → host/path (on screen|above|below)", link addresses without scheme, query or fragment, everything cleaned and
+  personal numbers hidden when asked — in the page's text also a value judged with the piece before it as its label, then cut) and
+  `AccessibilityBrowserPageSource` (`@MainActor`: refusals, the walk off the main thread, the
+  latest map's `AXUIElement`s by number — `elementNode(number:inMapWithIdentifier:)`, for a later step to find element N again).
+- **`ComputerUseSession.swift`** (~1,100 lines) — One multi-step run on the screen (a screen agent's sub-task, foreground or background):
   `ComputerUseSession` runs each model round's screen calls in order (`stepsTaken` counts the rounds that acted or looked, waits apart; a
   round counts the moment its first action is performed, so a round that Esc, a declined card or the user's own step ends partway still
   counts beside the action it listed — steps are rounds, while the numbered step lines are actions) (a round can also be fed a call at a
@@ -528,7 +612,17 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   capture; its waits go through the coordinator so sleep or a lock ends them). A step or wait ended by sleep, a lock or a user switch ends
   the run as the user's step, keeps the refused step for "continue" and sets `screenUnavailabilityThatEndedTheRun`. With a
   `traceRecorder` it tells the run trace each step and frame (one extra capture between a round's steps, never replacing `latestCapture`
-  and not counted as the run's time; a plain capture for a last step no look follows).
+  and not counted as the run's time; a plain capture for a last step no look follows). `.readPage` asks the screen for the page
+  (`readBrowserPage`), answers with `BrowserPageFormatter`'s text (or the reason, without stopping the round), keeps
+  `latestBrowserPageMap` (nil after a failed read), and a round that only read the page uses no step (`recordPageReadOnlyRound`; 30
+  such rounds a request, then read_page is refused as a failed step, `noPageReadsLeftReason`);
+  `ComputerUseLiveScreen.browserPageSource` (an `AccessibilityBrowserPageSource` by default). `.clickElement` (`clickBrowserPageElement`):
+  no map → "call read_page first.", a number not in it, the page changed or the element not scrollable into view → refused as a failed
+  step; asleep or locked → the user's step, nothing scrolled; otherwise the screen finds it again
+  (`browserPageElementFrameAfterBringingIntoView`), a fresh capture when it scrolled (the trace's before for the click, `latestCapture`
+  unchanged; the element read again after it, moved > 2 points → captured once more, still moving → refused; a failed capture is a
+  refused step in the trace too), its centre → that capture's pixel (`coreGraphicsDisplayBounds(of:)`; off that display → refused),
+  then the same `performScreenAction` as a model's click (target check against that capture, consent, receipt, one step).
 - **`ComputerUseWakeGuard.swift`** (~175 lines) — Keeps the Mac awake during a run and reports sleep, lock and user switching:
   `ComputerUseScreenUnavailability` (went to sleep / only the display slept / screen locked / switched to another user, with the
   reason told to the Elf;
@@ -541,7 +635,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   your screen has a row for each (`SpeakUpdatesWhileActingSettingsRow`, `ShowMarksWhileActingSettingsRow`).
 - **`ComputerUseRunTrace.swift`** (~940 lines) — Run traces, for replaying a screen agent sub-task: `ComputerUseRunTraceSettings`
   (`recordsComputerUseRunTraces`, off by default), `ComputerUseRunTrace` / `ComputerUseRunTraceStep` (Codable, decoded field by field
-  with defaults; kind, outcome and reason, record line, target and drag end in screenshot pixels, typed length, seconds waited,
+  with defaults; kind — `.readPage` kept as "read the page (N elements)" or "page not read", never page text; click_element is a
+  `.click` —, outcome and reason, record line, target and drag end in screenshot pixels, typed length, seconds waited,
   before/after file names, the round's model text), `ComputerUseRunTraceStore` (`RunTraces/<sub-task id>/` under Application Support, a
   throwaway folder in the test host; list, load, image URLs, delete one or all, total and per-trace size, the 1 GB oldest-first cap,
   leftover frames without `trace.json` removed except the trace being recorded, Show in Finder) and the `@MainActor`
@@ -554,9 +649,10 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   trace still on disk), the `ComputerUseRunReplayView` sheet (steps list, frame with `BeforeAfterPicker` and marker in `DS.Colors.accent`,
   placeholder for a missing frame, controls with ← / → / space / Esc) and `ComputerUseRunTraceListSheet` (Settings' "Replays…": newest
   first, Replay and Delete… with a confirmation).
-- **`ComputerUseToolCallTranslator.swift`** (~340 lines) — Pure: Claude's computer toolset members (a click, drag or scroll's `text` = keys
+- **`ComputerUseToolCallTranslator.swift`** (~375 lines) — Pure: Claude's computer toolset members (a click, drag or scroll's `text` = keys
   held) and the extended `perform_screen_action` (`modifiers`) (`computerUseStepToolDefinition`, in the model's coordinate convention) →
-  `ComputerUseStepCommand` (act ×repeat, screenshot, zoom, wait, cursor position, refuse with a reason).
+  `ComputerUseStepCommand` (act ×repeat, screenshot, zoom, wait, cursor position, read page, click element N, refuse with a reason);
+  `read_page`, `click_element` (a whole number ≥ 1, else refused) and `open_app_or_website` count as screen calls (`isComputerUseCall`).
 - **`ConversationHistoryBudget.swift`** (~60 lines) — The history sent with each turn within a size budget: messages shortened (start and
   end kept), the total capped oldest first, the newest exchange always kept.
 - **`LanguageModelUsage.swift`** (~560 lines) — Usage and cost: `LanguageModelTokenPrices`, `LanguageModelPriceList` (the bundled
@@ -583,7 +679,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`LanguageModelPrices.json`** (~80 lines) — Prices per million tokens (input, cache write, cache read, output, long-prompt cards) and web
   search, dated — edit to correct or add prices.
 - **`ComputerUseLoopGuard.swift`** (~375 lines) — Pure run limits: `ComputerUseRunLimits` (steps from Settings, 15 by default; active time
-  12 s a step; waits up to 5 min each, 30 min and 30 wait-only rounds a request; model rounds a run needs), `ComputerUseRequestBudget` (one
+  12 s a step; waits up to 5 min each, 30 min and 30 wait-only rounds a request; 30 rounds of only reading the page a request; model
+  rounds a run needs), `ComputerUseRequestBudget` (one
   per request, shared by its sub-tasks, deterministic — callers pass in seconds: steps, active time, waits, wait-only rounds, approval waits
   and cards; `refusalForWait(seconds:now:)` — too long, the waiting used up, or ending past the deadline —, `outOfTimeReason` naming the
   request's allowance, `isPastDeadline(now:)`, `foregroundDeadline`) and the guard (per sub-task steps and failures against the shared

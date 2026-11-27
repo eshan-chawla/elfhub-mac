@@ -436,7 +436,29 @@
   Elf's hand-over instructions tell it to put the exact names, values and limits into the hand-over. The screen agent acts **step by
   step** (computer use): each step runs right away and the model gets the result with a fresh screenshot before the next
   (`ComputerUseSession`, run from `ElfAgentLoop`; each screenshot comes with the window's controls and where to click them,
-  `AccessibilitySnapshot`; Claude 5 models on the Claude API use Claude's `computer_toolset_20260801`, others the extended
+  `AccessibilitySnapshot`; in a browser the page's web area is read first and deeper than the window, `AccessibilityTreeWalker`,
+  and a page control centred outside the web area's frame — scrolled under the tab strip, toolbar or bookmarks bar, or behind a side
+  panel — isn't listed, since its point would land on the browser's own controls; each screen text is cut to 4,000 characters before
+  it is cleaned, so a megabyte-long one can't stall the main thread;
+  in a browser the agent can also call `read_page` — offered in every round — for the whole page at once, off screen included:
+  its text, headings and every link, button and field numbered, fenced as content, link addresses as host and path only, personal
+  numbers hidden as in the controls list, never a password field's value nor a private website's, a blocklisted app's or elfhub's
+  page (`BrowserPageReader.swift`; each text piece cut to 20,000 characters and each heading, name and value to 2,000 before the
+  formatter masks and cleans them on the main thread — far past what the model is shown); it acts on nothing, so it needs no
+  consent, takes no screenshot and a round that only reads the page uses no step (30 such rounds a request, counted in
+  `maximumModelRounds`; then read_page is refused); the run keeps the latest `BrowserPageMap` and the source its elements, and the
+  trace keeps only the count;
+  then `click_element(number)` — offered in every round — clicks element N of that latest list: no map → "call read_page first.";
+  the element is found again (`BrowserPageSource.frameAfterBringingIntoView`: the same browser in front, the same page host, the
+  element still in that page with the same role and name, else "the page has changed since read_page; read the page again." — another
+  element is never guessed); outside the page's visible area, or covered at its centre (Accessibility's hit test finds neither it, nor
+  something inside it, nor its 2 nearest parents: a sticky header, a banner, a clipping container), it is scrolled to with
+  `AXScrollToVisible` (0.25 s to settle, read again, else "couldn't be scrolled into view"); after a scroll a fresh capture is taken
+  and the click is made and its target checked on it (the element read again after the capture; moved more than 2 points → captured
+  once more, still moving → refused); its centre becomes that
+  capture's pixel (another display → refused) and it is then an ordinary click through the same step path (consent, snapping, receipt,
+  the trace's click, one step) (`BrowserPageElementClicking.swift`);
+  Claude 5 models on the Claude API use Claude's `computer_toolset_20260801`, others the extended
   `perform_screen_action`; limits from `ComputerUseRunLimits` — Settings › Tools & capabilities "Steps per task"
   (`ComputerUseStepLimitSettingsRow`, 15 by default, or 30 / 50 / 100 / 250), 12 s of active time per step (3 minutes at 15), all pooled per
   request across its sub-tasks (`ComputerUseRequestBudget`) and enforced by each sub-task's `ComputerUseLoopGuard`; active time is the app's
@@ -445,7 +467,8 @@
   `foregroundDeadline`; background: the worker run's deadline less `ElfTaskScheduler.workerTimeAfterScreenWorkInSeconds` — a 5-minute wait
   plus 3 minutes — so the worker can still read a report that ended for time and finish), at which the sub-task ends "out of steps: this
   request's time ran out" and further hand-overs are refused; waiting is apart: the model's `wait` takes up to 300 s, a round that only
-  waits uses no step and no active time, a request may wait 30 minutes and 30 wait-only rounds in all (so tiny waits can't poll for free),
+  waits uses no step and no active time, a request may wait 30 minutes and 30 wait-only rounds in all (and read the page in 30
+  read-only rounds) (so tiny waits can't poll for free),
   each sub-task's first message saying how many steps it has and how much waiting and active time the request has left (never "0 minutes";
   the system prompt stays the same for every sub-task), the pill says "waiting 2 min for the screen"
   (`ComputerUseLiveScreen.waitingSummary`), Esc ends a wait at once, and the step-by-step prompt tells the model to wait for loading,
@@ -556,6 +579,67 @@
   again on `tracesDidChangeNotification`); the trace is loaded off the main actor when pressed. Settings › Privacy & permissions › Run
   traces › "Replays…" (`ComputerUseRunTraceListSheet`) lists every trace newest first (Elf, sub-task, steps, date, size) with Replay
   and Delete… (asks first), so runs whose chat wasn't saved can still be replayed.
+- **Browser pages** (read_page / click_element's source; `ExtensionBrowserPageSource.swift`, `BrowserExtensionBridge.swift`):
+  `ComputerUseLiveScreen` reads pages through `CompositeBrowserPageSource`. When the browser in front has a connected elfhub extension
+  (Chromium only) the page is read by the page itself — every control with its accessible name, the page's own text — else through
+  Accessibility (`AccessibilityBrowserPageSource`, which also takes over when the extension can't answer: no reply, an error, a
+  non-web page, another tab or profile than the front window's). A privacy refusal is never followed by another source's try. Both
+  give the same `BrowserPageMap` in the same words and limits, and a click goes back to the source that made the map.
+  - The extension source applies the Accessibility source's refusals before asking anything (`BrowserPageReadingRules`), pings the
+    browser's connections (one per profile) and uses the one whose window is focused, even when there is only one (the window in
+    front may be incognito or another profile's, which the extension can't see; Chrome then answers for a hidden window; none
+    focused → unavailable). It refuses when the active tab's address (from the ping, used for nothing else and never logged) or the
+    address the page map comes back with is a private website, and needs that address to be the front window's web-area AXURL from
+    Accessibility, both without the fragment (`ExtensionPageAddressMatching`; the same host isn't enough: another window can show
+    another page of the same site). The web area's frame places the
+    viewport's CSS-pixel rects on screen (points per CSS pixel = web-area width ÷ viewport width, any zoom). Roles map to the
+    controls list's words (textbox → text field, a textarea → text area, a select → pop-up menu, a typed combobox → combo box, …);
+    a password field never carries a value; the extension's "truncated" means more elements only at its 1,000-element cap.
+  - click_element: the latest map only, the same browser in front and connected, the same page host and address, then
+    "scrollIntoView" (the
+    extension scrolls only an element that isn't in view and on top; "element not found" — no element or several with that id —,
+    a role or name other than the map's — a page can copy `data-elfhub-id` —, or a document token other than the map's — ids
+    restart with every document, so a same-template page or a reload on the same host would match — is "page changed"; not on top
+    after scrolling → couldn't be scrolled into view). The frame
+    then goes through the same click path as Accessibility's (`ScreenActionCoordinator`); the extension never clicks.
+  - The bridge: Chrome starts the native messaging host `com.elfhub.browser_bridge`, a script that `exec`s
+    `/usr/bin/nc -U` on ~/Library/Application Support/elfhub/browser-bridge.sock; nc relays native messaging (4-byte little-endian
+    length + JSON; elfhub reads at most 8 MB of one) to `BrowserExtensionBridge`, which listens there (0600) from launch to quit,
+    never in the unit-test host. A socket left behind is replaced, but one that still answers belongs to another running elfhub
+    (the published app beside an Xcode build) and is left alone: this app's bridge then stays stopped. Accepting pauses 1 s after
+    an accept failure that won't clear at once (out of descriptors), instead of spinning. A connection is kept only from
+    `/usr/bin/nc`, run by the same user, whose parent is a running Chromium browser app (`ChromiumBrowserList`); it remembers that
+    browser's pid and the extension's hello. The pid is what protects: a page is read only through a connection filed under the pid
+    of the app in front (a program that starts nc itself is nc's parent). When a browser quits
+    (`NSWorkspace.didTerminateApplicationNotification`) its connections are dropped, their requests failed and nc's end closed (nc
+    can outlive the browser, and its pid can be reused). `isListening` and `lastStartError` are published for Settings.
+  - The extension answers pageMap and scrollIntoView only while its browser window is focused ("browser window not in front"), so
+    nothing can read pages in the background; elfhub never asks it for a private website (checked before and after), but the
+    extension can't tell elfhub from another program of the user's on the socket (accepted; see architecture-decisions.md). Focus
+    and tab-change reconnects are limited to one per 10 s. page_map.js lists elements in document order, each open shadow root's
+    right where its host sits.
+    Requests carry a uuid id and are matched to their responses; a closed connection fails its pending requests at once. Sockets
+    are read and written on one serial queue; state lives on the main actor (`connections`, `connectedBrowserNames` for Settings).
+  - Setup (`BrowserExtensionSetup`, Settings › Tools & capabilities › Acting on your screen › "Browser extension",
+    `BrowserExtensionSettingsRow`): Set up writes, under ~/Library/Application Support, the extension's embedded files to
+    `elfhub/BrowserExtension` (written over when they differ, so a reload picks up a new version), the host script
+    `elfhub/BrowserBridge/elfhub-browser-bridge` (`#!/bin/sh` + `exec /usr/bin/nc -U "<socket>"`, the path double-quoted, 0755)
+    and `com.elfhub.browser_bridge.json` (JSONSerialization; name, "elfhub", the script's path, stdio, `allowed_origins` only
+    `chrome-extension://<elfhub's id>/`) into the NativeMessagingHosts folder of each browser whose profile folder exists
+    (`ChromiumBrowserList.knownBrowsers`' `applicationSupportProfileFolder`: Google/Chrome, Chrome Beta and Canary, Chromium,
+    Microsoft Edge and Edge Beta, Dev and Canary, BraveSoftware/Brave-Browser, Arc/User Data, Vivaldi, com.operasoftware.Opera; only
+    the leaf is made), then shows the extension folder in Finder with the two steps (Developer mode; Load unpacked, picking elfhub's
+    extension folder, which Show folder opens). A file already holding the same bytes isn't written again (the script's 0755 is set
+    anyway). "Set up" means the script plus at least one
+    manifest pointing at it. The row's status: "Connected in …" (the bridge's browsers), "Set up — load it in your browser" or "Not
+    set up"; Show folder writes everything again (a browser installed since gets its manifest) and Remove deletes only the manifests,
+    the script and the extension folder (going on past a failure, then throwing the first). Opening Settings writes the files again
+    when already set up (a refresh that works clears an earlier failure), tries to start the bridge when it isn't listening, and in
+    place of the steps says "Another elfhub is using the browser extension." (`socketInUseByAnotherApp`) or that elfhub couldn't open
+    the extension's connection (`BrowserExtensionSetupStatus.bridgeProblemText`); the row's state and actions are
+    `BrowserExtensionSettingsRowState` (tested). A connected extension whose
+    hello version isn't the embedded manifest's (1.2.0: answers only while its window is focused) gets "Reload the extension
+    in your browser to update it." Nothing is downloaded and no browser is launched.
 - **Screenshot Geometry**: `ScreenshotGeometry` sizes every capture to the active model's image limits (`ModelVisionProfile`, derived from
   `ProviderConfiguration`) — never larger, since oversized images are silently resized by providers and coordinates drift.
 - **Event Bus**: `CompanionEventBus` carries turn/speech/guidance/action events from `CompanionManager` and `ScreenActionCoordinator` to

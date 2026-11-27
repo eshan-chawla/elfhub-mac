@@ -141,6 +141,8 @@ nonisolated struct ComputerUseRunTraceStep: Codable, Equatable, Sendable {
         case wait
         case screenshot
         case openAppOrWebsite
+        /// read_page: the page read, kept only as how many controls it had.
+        case readPage
         /// A kind a newer build wrote.
         case other
     }
@@ -284,6 +286,9 @@ nonisolated struct ComputerUseRunTraceStep: Codable, Equatable, Sendable {
         case "wait": return .wait
         case "screenshot", "take_screenshot": return .screenshot
         case "open_app_or_website": return .openAppOrWebsite
+        case "read_page": return .readPage
+        // A page element is clicked like any click.
+        case "click_element": return .click
         default: return .other
         }
     }
@@ -665,6 +670,13 @@ final class ComputerUseRunTraceRecorder {
     func recordFrameAfterEarlierStep(_ capture: CompanionScreenCapture) {
         frameTakenSinceModelScreenshot = capture.imageData
         attachAfterFrame(capture.imageData)
+    }
+
+    /// A capture taken in this round for the next step to act on (the
+    /// screen after click_element scrolled to its element): that step's
+    /// before, without being any earlier step's after.
+    func recordFrameTakenBeforeNextStep(_ capture: CompanionScreenCapture) {
+        frameTakenSinceModelScreenshot = capture.imageData
     }
 
     /// Nothing more will come for the step waiting for its after frame.

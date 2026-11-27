@@ -12,14 +12,16 @@
 //
 //  AccessibilitySnapshotter reads the tree off the main thread: the focused
 //  window only, one batched call per element, 50 ms per call, depth 12, and
-//  0.3 s in all, so a slow app costs at most that. Chromium browsers and
+//  0.3 s in all (0.4 s in a browser, where the page is read first and deeper:
+//  see AccessibilityTreeWalker), so a slow app costs at most that. Chromium browsers and
 //  Electron apps only expose their content once asked
 //  (AXManualAccessibility), which is done once per app.
 //
 //  AccessibilitySnapshotFormatter (pure, unit-tested) turns it into text:
-//  only controls on the captured screen, password fields never with a
-//  value, screen text cut short and fenced with a random marker so it can't
-//  pose as instructions, at most `maximumRows` rows.
+//  only controls on the captured screen (a browser page's only inside the
+//  page's area), password fields never with a value, screen text cut short
+//  (and bounded before it is cleaned) and fenced with a random marker so it
+//  can't pose as instructions, at most `maximumRows` rows.
 //
 
 import AppKit
@@ -35,6 +37,8 @@ struct AccessibilitySnapshotElement: Equatable, Sendable {
     let isEnabled: Bool
     let isSecureTextField: Bool
     var subrole: String? = nil
+    /// A link's address (http or https only), for reading a page's links.
+    var linkAddress: String? = nil
 }
 
 struct AccessibilitySnapshot: Equatable, Sendable {
@@ -46,13 +50,31 @@ struct AccessibilitySnapshot: Equatable, Sendable {
     /// The window's frame (Core Graphics global): controls scrolled outside
     /// it aren't listed.
     var windowFrame: CGRect? = nil
+    /// How many of `elements`, from the start, are the browser page's.
+    var pageElementCount: Int = 0
+    /// The page's web area on screen (Core Graphics global). A page control
+    /// centred outside it (scrolled under the toolbar, or behind a side
+    /// panel or the downloads bar) isn't listed: its point would land on
+    /// the browser's own controls.
+    var pageFrame: CGRect? = nil
+}
+
+extension AccessibilitySnapshot {
+    /// A snapshot from the walker's result, keeping which controls are the page's.
+    nonisolated init(applicationName: String?, windowTitle: String?, walkResult: AccessibilityTreeWalkResult, windowFrame: CGRect?) {
+        self.init(
+            applicationName: applicationName,
+            windowTitle: windowTitle,
+            elements: walkResult.elements,
+            wasTruncated: walkResult.wasTruncated,
+            windowFrame: windowFrame,
+            pageElementCount: walkResult.pageElementCount,
+            pageFrame: walkResult.pageFrameInCoreGraphicsGlobalCoordinates
+        )
+    }
 }
 
 enum AccessibilitySnapshotter {
-    nonisolated static let maximumDepth = 12
-    nonisolated static let maximumElementsVisited = 1_500
-    nonisolated static let deadlineInSeconds: TimeInterval = 0.3
-
     /// Apps already asked to expose their content, by process.
     nonisolated(unsafe) private static var processIdentifiersWithManualAccessibility: Set<pid_t> = []
     nonisolated private static let manualAccessibilityLock = NSLock()
@@ -70,82 +92,62 @@ enum AccessibilitySnapshotter {
         if await PrivateWebsiteList.isFrontmostBrowserShowingPrivateWebsite() {
             return nil
         }
+        let bundleIdentifier = frontmostApplication.bundleIdentifier
         return await Task.detached(priority: .userInitiated) {
-            snapshotSynchronously(processIdentifier: processIdentifier, applicationName: applicationName)
+            snapshotSynchronously(processIdentifier: processIdentifier, applicationName: applicationName, bundleIdentifier: bundleIdentifier)
         }.value
     }
 
-    nonisolated private static func snapshotSynchronously(processIdentifier: pid_t, applicationName: String?) -> AccessibilitySnapshot? {
+    nonisolated private static func snapshotSynchronously(processIdentifier: pid_t, applicationName: String?, bundleIdentifier: String?) -> AccessibilitySnapshot? {
         guard AXIsProcessTrusted() else { return nil }
         let applicationElement = AXUIElementCreateApplication(processIdentifier)
         AXUIElementSetMessagingTimeout(applicationElement, AccessibilityElementLocator.messagingTimeoutInSeconds)
         enableManualAccessibilityOnce(applicationElement: applicationElement, processIdentifier: processIdentifier)
 
-        guard let windowElement = elementAttribute(kAXFocusedWindowAttribute, of: applicationElement)
-                ?? elementAttribute(kAXMainWindowAttribute, of: applicationElement) else { return nil }
-        let windowTitle = stringValue(copyAttribute(kAXTitleAttribute, of: windowElement))
+        guard let windowElement = focusedWindowElement(of: applicationElement) else { return nil }
+        let windowTitle = windowTitle(of: windowElement)
         let windowFrame: CGRect? = {
             guard let windowPosition = pointValue(copyAttribute(kAXPositionAttribute, of: windowElement)),
                   let windowSize = sizeValue(copyAttribute(kAXSizeAttribute, of: windowElement)) else { return nil }
             return CGRect(origin: windowPosition, size: windowSize)
         }()
 
-        let deadline = Date().addingTimeInterval(deadlineInSeconds)
-        var collectedElements: [AccessibilitySnapshotElement] = []
-        var elementsToVisit: [(element: AXUIElement, depth: Int)] = [(windowElement, 0)]
-        var visitedElementCount = 0
-        var wasTruncated = false
-        let attributeNames = [
-            kAXRoleAttribute, kAXSubroleAttribute, kAXTitleAttribute, kAXDescriptionAttribute,
-            kAXValueAttribute, kAXPositionAttribute, kAXSizeAttribute, kAXEnabledAttribute, kAXChildrenAttribute,
-        ] as CFArray
-
-        while let (element, depth) = elementsToVisit.popLast() {
-            if visitedElementCount >= maximumElementsVisited || Date() >= deadline {
-                wasTruncated = true
-                break
-            }
-            visitedElementCount += 1
-            AXUIElementSetMessagingTimeout(element, AccessibilityElementLocator.messagingTimeoutInSeconds)
-            var attributeValuesReference: CFArray?
-            guard AXUIElementCopyMultipleAttributeValues(element, attributeNames, [], &attributeValuesReference) == .success,
-                  let attributeValues = attributeValuesReference as? [Any], attributeValues.count == 9 else { continue }
-
-            let role = stringValue(attributeValues[0] as CFTypeRef)
-            let subrole = stringValue(attributeValues[1] as CFTypeRef)
-            let title = [stringValue(attributeValues[2] as CFTypeRef), stringValue(attributeValues[3] as CFTypeRef)]
-                .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
-                .first { !$0.isEmpty }
-            let isSecureTextField = subrole == (kAXSecureTextFieldSubrole as String)
-            // A password field's value is never read at all.
-            let value = isSecureTextField ? nil : displayValue(attributeValues[4] as CFTypeRef)
-            if let role,
-               let position = pointValue(attributeValues[5] as CFTypeRef),
-               let size = sizeValue(attributeValues[6] as CFTypeRef) {
-                collectedElements.append(AccessibilitySnapshotElement(
-                    role: role,
-                    title: title,
-                    value: value,
-                    frameInCoreGraphicsGlobalCoordinates: CGRect(origin: position, size: size),
-                    isEnabled: (attributeValues[7] as? Bool) ?? true,
-                    isSecureTextField: isSecureTextField,
-                    subrole: subrole
-                ))
-            }
-            guard depth < maximumDepth, let children = attributeValues[8] as? [AXUIElement] else { continue }
-            // Reversed so the walk keeps the window's reading order.
-            for childElement in children.reversed() {
-                elementsToVisit.append((childElement, depth + 1))
-            }
-        }
+        let walkResult = accessibilityTreeWalker().walk(
+            windowNode: windowElement,
+            isBrowser: AccessibilityElementLocator.isBrowser(bundleIdentifier: bundleIdentifier)
+        )
 
         return AccessibilitySnapshot(
             applicationName: applicationName,
             windowTitle: windowTitle,
-            elements: collectedElements,
-            wasTruncated: wasTruncated,
+            walkResult: walkResult,
             windowFrame: windowFrame
         )
+    }
+
+    /// The walker with the real Accessibility adapter (also read_page's).
+    nonisolated static func accessibilityTreeWalker() -> AccessibilityTreeWalker<AXUIElement> {
+        let attributeNames = [
+            kAXRoleAttribute, kAXSubroleAttribute, kAXTitleAttribute, kAXDescriptionAttribute,
+            kAXValueAttribute, kAXPositionAttribute, kAXSizeAttribute, kAXEnabledAttribute, kAXChildrenAttribute,
+            "AXURL",
+        ] as CFArray
+        return AccessibilityTreeWalker<AXUIElement>(
+            readNode: { element in readNode(element, attributeNames: attributeNames) },
+            isSameNode: { firstElement, secondElement in CFEqual(firstElement, secondElement) },
+            currentTime: { Date().timeIntervalSinceReferenceDate }
+        )
+    }
+
+    /// The app's focused window, else its main window.
+    nonisolated static func focusedWindowElement(of applicationElement: AXUIElement) -> AXUIElement? {
+        elementAttribute(kAXFocusedWindowAttribute, of: applicationElement)
+            ?? elementAttribute(kAXMainWindowAttribute, of: applicationElement)
+    }
+
+    /// A window's title (a browser's is the page's title).
+    nonisolated static func windowTitle(of windowElement: AXUIElement) -> String? {
+        stringValue(copyAttribute(kAXTitleAttribute, of: windowElement))
     }
 
     /// Chromium browsers and Electron apps build their Accessibility tree
@@ -159,6 +161,61 @@ enum AccessibilitySnapshotter {
     }
 
     // MARK: Reading values
+
+    /// Reads one element's attributes in a single batched call.
+    nonisolated private static func readNode(_ element: AXUIElement, attributeNames: CFArray) -> AccessibilityWalkedNode<AXUIElement>? {
+        AXUIElementSetMessagingTimeout(element, AccessibilityElementLocator.messagingTimeoutInSeconds)
+        var attributeValuesReference: CFArray?
+        guard AXUIElementCopyMultipleAttributeValues(element, attributeNames, [], &attributeValuesReference) == .success,
+              let attributeValues = attributeValuesReference as? [Any], attributeValues.count == 10 else { return nil }
+
+        let role = stringValue(attributeValues[0] as CFTypeRef)
+        let subrole = stringValue(attributeValues[1] as CFTypeRef)
+        let title = [stringValue(attributeValues[2] as CFTypeRef), stringValue(attributeValues[3] as CFTypeRef)]
+            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first { !$0.isEmpty }
+        let isSecureTextField = subrole == (kAXSecureTextFieldSubrole as String)
+        // A password field's value is never read at all.
+        let value = isSecureTextField ? nil : displayValue(attributeValues[4] as CFTypeRef)
+        var readElement: AccessibilitySnapshotElement?
+        if let role,
+           let position = pointValue(attributeValues[5] as CFTypeRef),
+           let size = sizeValue(attributeValues[6] as CFTypeRef) {
+            readElement = AccessibilitySnapshotElement(
+                role: role,
+                title: title,
+                value: value,
+                frameInCoreGraphicsGlobalCoordinates: CGRect(origin: position, size: size),
+                isEnabled: (attributeValues[7] as? Bool) ?? true,
+                isSecureTextField: isSecureTextField,
+                subrole: subrole,
+                linkAddress: webAddressText(from: attributeValues[9])
+            )
+        }
+        return AccessibilityWalkedNode(
+            role: role,
+            element: readElement,
+            children: (attributeValues[8] as? [AXUIElement]) ?? []
+        )
+    }
+
+    /// A link's address as text when it is a web address (http or https);
+    /// file:, javascript: and the rest are never kept. Accepts the URL
+    /// Accessibility gives or a string.
+    nonisolated static func webAddressText(from attributeValue: Any?) -> String? {
+        let addressText: String?
+        if let url = attributeValue as? URL {
+            addressText = url.absoluteString
+        } else if let text = attributeValue as? String {
+            addressText = text
+        } else {
+            addressText = nil
+        }
+        guard let addressText,
+              let scheme = URL(string: addressText)?.scheme?.lowercased(),
+              scheme == "http" || scheme == "https" else { return nil }
+        return addressText
+    }
 
     nonisolated private static func copyAttribute(_ attributeName: String, of element: AXUIElement) -> CFTypeRef? {
         var attributeValue: CFTypeRef?
@@ -202,7 +259,7 @@ enum AccessibilitySnapshotFormatter {
     static let maximumTextLength = 80
 
     /// What each listed role is called; roles not here aren't listed.
-    static let readableRoleNames: [String: String] = [
+    nonisolated static let readableRoleNames: [String: String] = [
         "AXButton": "button", "AXLink": "link", "AXTextField": "text field", "AXTextArea": "text area",
         "AXSearchField": "search field", "AXCheckBox": "checkbox", "AXRadioButton": "radio button",
         "AXPopUpButton": "pop-up menu", "AXMenuButton": "menu button", "AXComboBox": "combo box",
@@ -233,13 +290,23 @@ enum AccessibilitySnapshotFormatter {
         var listedRowKeys: Set<String> = []
         var hasMoreThanListed = snapshot.wasTruncated
 
-        for element in snapshot.elements {
+        for (elementIndex, element) in snapshot.elements.enumerated() {
             guard let roleName = readableRoleName(for: element) else { continue }
             let label = element.title ?? (element.role == "AXStaticText" || element.role == "AXHeading" ? element.value : nil)
             guard let label = label.map(cleanedScreenText), !label.isEmpty else { continue }
+            let elementCentreInGlobalCoordinates = CGPoint(
+                x: element.frameInCoreGraphicsGlobalCoordinates.midX,
+                y: element.frameInCoreGraphicsGlobalCoordinates.midY
+            )
             // Rows scrolled outside a smaller window can't be clicked.
-            if let windowFrame = snapshot.windowFrame,
-               !windowFrame.contains(CGPoint(x: element.frameInCoreGraphicsGlobalCoordinates.midX, y: element.frameInCoreGraphicsGlobalCoordinates.midY)) {
+            if let windowFrame = snapshot.windowFrame, !windowFrame.contains(elementCentreInGlobalCoordinates) {
+                continue
+            }
+            // A page control centred outside the page (scrolled under the
+            // tab strip, toolbar or bookmarks bar, or behind a side panel)
+            // would be clicked on the browser's own controls there.
+            let isPageElement = elementIndex < snapshot.pageElementCount
+            if isPageElement, let pageFrame = snapshot.pageFrame, !pageFrame.contains(elementCentreInGlobalCoordinates) {
                 continue
             }
 
@@ -306,7 +373,7 @@ enum AccessibilitySnapshotFormatter {
 
     /// What a role is called ("button"), or nil for roles not listed. Also
     /// names the element in a step's receipt.
-    static func readableRoleName(role: String?, subrole: String?, isSecureTextField: Bool) -> String? {
+    nonisolated static func readableRoleName(role: String?, subrole: String?, isSecureTextField: Bool) -> String? {
         if isSecureTextField { return "password field" }
         if subrole == "AXSearchField" { return "search field" }
         if subrole == "AXTabButton" { return "tab" }
@@ -319,13 +386,8 @@ enum AccessibilitySnapshotFormatter {
     private static func stateText(for element: AccessibilitySnapshotElement, hidesPersonalNumbers: Bool) -> String? {
         guard !element.isSecureTextField, let value = element.value else { return nil }
         let cleanedScreenText = { (screenText: String) in Self.cleanedScreenText(screenText, hidesPersonalNumbers: hidesPersonalNumbers) }
-        if hidesPersonalNumbers, let title = element.title {
-            let labelledValue = title + ": " + value
-            let valueStart = labelledValue.index(labelledValue.endIndex, offsetBy: -value.count)
-            let touchesTheValue = SensitiveIdentifierDetector.sensitiveRanges(in: labelledValue).contains { $0.upperBound > valueStart }
-            if touchesTheValue {
-                return "= “\(hiddenText)”"
-            }
+        if hidesPersonalNumbers, let title = element.title, isPersonalNumber(value: value, labelledAs: title) {
+            return "= “\(hiddenText)”"
         }
         switch element.role {
         case "AXCheckBox", "AXRadioButton":
@@ -338,28 +400,71 @@ enum AccessibilitySnapshotFormatter {
         }
     }
 
+    /// Whether a field's value is a personal number, judged with the
+    /// field's name ("MRN" with "00482913" counts).
+    static func isPersonalNumber(value: String, labelledAs label: String) -> Bool {
+        // A field's text can be megabytes; only the label's end and the
+        // value's start sit next to each other, and the model sees far less.
+        let value = String(value.prefix(maximumCleanedScreenTextLength))
+        let label = String(label.suffix(maximumCleanedScreenTextLength))
+        let labelledValue = label + ": " + value
+        let valueStart = labelledValue.index(labelledValue.endIndex, offsetBy: -value.count)
+        return SensitiveIdentifierDetector.sensitiveRanges(in: labelledValue).contains { $0.upperBound > valueStart }
+    }
+
     static let hiddenText = "[hidden]"
+
+    /// How much of one screen text is cleaned at most. A label or value can
+    /// be megabytes (a raw JSON view is one static text), and masking runs
+    /// on the main thread; the model is shown at most 80 characters of its
+    /// first line, so cutting this far out keeps masking before any cut it sees.
+    static let maximumCleanedScreenTextLength = 4_000
 
     /// One line, cut short, with no angle brackets (so it can't close the
     /// fence), no invisible formatting characters (direction overrides,
     /// zero-width spaces), and — when asked — personal numbers hidden.
     static func cleanedScreenText(_ screenText: String, hidesPersonalNumbers: Bool) -> String {
+        let boundedScreenText = String(screenText.prefix(maximumCleanedScreenTextLength))
+        let visibleText = visibleScreenText(boundedScreenText, hidesPersonalNumbers: hidesPersonalNumbers)
+        let firstLine = visibleText
+            .components(separatedBy: .newlines)
+            .first { !$0.trimmingCharacters(in: .whitespaces).isEmpty } ?? ""
+        return fenceSafeText(firstLine, cutAt: maximumTextLength)
+    }
+
+    /// The same cleaning for a long piece of screen text (a page's text):
+    /// every line kept, joined with spaces, cut at `maximumLength` instead.
+    static func cleanedLongScreenText(_ screenText: String, hidesPersonalNumbers: Bool, maximumLength: Int) -> String {
+        let visibleText = visibleScreenText(screenText, hidesPersonalNumbers: hidesPersonalNumbers)
+        let joinedLines = visibleText
+            .components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+        return fenceSafeText(joinedLines, cutAt: maximumLength)
+    }
+
+    /// No invisible formatting characters, and — when asked — personal numbers hidden.
+    private static func visibleScreenText(_ screenText: String, hidesPersonalNumbers: Bool) -> String {
         var visibleText = String(String.UnicodeScalarView(screenText.unicodeScalars.filter { $0.properties.generalCategory != .format }))
         if hidesPersonalNumbers {
             for sensitiveRange in SensitiveIdentifierDetector.sensitiveRanges(in: visibleText).reversed() {
                 visibleText.replaceSubrange(sensitiveRange, with: hiddenText)
             }
         }
-        let firstLine = visibleText
-            .components(separatedBy: .newlines)
-            .first { !$0.trimmingCharacters(in: .whitespaces).isEmpty } ?? ""
-        let withoutBrackets = firstLine
+        return visibleText
+    }
+
+    /// No angle brackets (so it can't close the fence) nor curly quotes (so
+    /// it can't close a quote around it), cut short.
+    private static func fenceSafeText(_ text: String, cutAt maximumLength: Int) -> String {
+        let withoutBrackets = text
             .replacingOccurrences(of: "<", with: "‹")
             .replacingOccurrences(of: ">", with: "›")
             .replacingOccurrences(of: "“", with: "\"")
             .replacingOccurrences(of: "”", with: "\"")
             .trimmingCharacters(in: .whitespaces)
-        guard withoutBrackets.count > maximumTextLength else { return withoutBrackets }
-        return String(withoutBrackets.prefix(maximumTextLength)).trimmingCharacters(in: .whitespaces) + "…"
+        guard withoutBrackets.count > maximumLength else { return withoutBrackets }
+        return String(withoutBrackets.prefix(maximumLength)).trimmingCharacters(in: .whitespaces) + "…"
     }
 }

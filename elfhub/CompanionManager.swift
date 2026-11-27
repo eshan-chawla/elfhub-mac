@@ -1182,6 +1182,13 @@ final class CompanionManager: ObservableObject {
             }
             elfTaskScheduler.loadTasksAndResumeInterruptedOnes()
             mainElfMemoryKeeper.start()
+            // The socket the browser extension's native messaging host
+            // connects to (never the test host's: it would take the real one).
+            do {
+                try BrowserExtensionBridge.shared.start()
+            } catch {
+                print("⚠️ elfhub: the browser extension bridge couldn't start: \(error)")
+            }
         }
         // .elf files opened before elfhub finished starting.
         isReadyForElfImports = true
@@ -1449,6 +1456,7 @@ final class CompanionManager: ObservableObject {
         notepadPanelManager.closeNotepad()
         escapeStopMonitor.stop()
         screenActionCoordinator.stopRunningActions(spokenReason: nil)
+        BrowserExtensionBridge.shared.stop()
 
         currentResponseTask?.cancel()
         currentResponseTask = nil
