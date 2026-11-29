@@ -1,0 +1,244 @@
+//
+//  BrowserExtensionBrowserList.swift
+//  elfhub
+//
+//  The Chromium browsers installed on this Mac, each with whether elfhub's
+//  extension is connected from it and an Install button. Shown in
+//  onboarding's Browser step and in Settings › Tools & capabilities ›
+//  "Browser extension".
+//
+//  Install writes the files (BrowserExtensionSetup, with that browser's host
+//  manifest even if it has never run), copies the extension folder's path to
+//  the clipboard and opens the browser on its own extensions page; the two
+//  steps left to the user (Developer mode, then Load unpacked and paste the
+//  path into Go to Folder) show, with "Copy path again", until that browser
+//  connects. Chrome lets no app add an extension by itself, so this is as
+//  direct as it gets. Manage, on a connected browser, opens its
+//  extensions page again (to reload or remove the extension).
+//
+//  The installed browsers are looked up when the list appears and whenever
+//  elfhub comes back to the front (a browser may have been installed since);
+//  never in the unit-test host, which also never starts the bridge or writes
+//  files from here.
+//
+
+import AppKit
+import SwiftUI
+
+struct BrowserExtensionBrowserList: View {
+    @ObservedObject private var browserExtensionBridge = BrowserExtensionBridge.shared
+
+    @Binding var rowState: BrowserExtensionSettingsRowState
+    let browserExtensionSetup: BrowserExtensionSetup
+
+    @State private var installedBrowsers: [ChromiumBrowserList.KnownBrowser] = []
+    @State private var applicationURLsByBundleIdentifier: [String: URL] = [:]
+    @State private var hasLookedForBrowsers = false
+    /// Set when the browser couldn't be opened on its extensions page.
+    @State private var couldNotOpenPageText: String?
+
+    @Environment(\.usesSettingsListStyle) private var usesSettingsListStyle
+
+    private var browserStatuses: [BrowserExtensionBrowserStatus] {
+        BrowserExtensionBrowserStatus.statuses(
+            installedBrowsers: installedBrowsers,
+            connectedBrowserBundleIdentifiers: browserExtensionBridge.connections.map(\.browserBundleIdentifier)
+        )
+    }
+
+    private var bridgeProblemText: String? {
+        BrowserExtensionSetupStatus.bridgeProblemText(
+            isBridgeListening: browserExtensionBridge.isListening,
+            lastBridgeStartError: browserExtensionBridge.lastStartError
+        )
+    }
+
+    private var connectedExtensionNeedsReload: Bool {
+        BrowserExtensionSetup.connectedExtensionNeedsReload(
+            connectedExtensionVersions: browserExtensionBridge.connections.map(\.extensionVersion),
+            embeddedExtensionVersion: BrowserExtensionSetup.embeddedExtensionVersion
+        )
+    }
+
+    /// The browser Install was pressed for, while it isn't connected yet.
+    private var browserStillLoading: ChromiumBrowserList.KnownBrowser? {
+        guard let browserWaitingToLoad = rowState.browserWaitingToLoad else { return nil }
+        let isConnected = browserStatuses.contains { browserStatus in
+            browserStatus.knownBrowser == browserWaitingToLoad && browserStatus.isConnected
+        }
+        return isConnected ? nil : browserWaitingToLoad
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if connectedExtensionNeedsReload {
+                noticeText(BrowserExtensionSetup.reloadNotice)
+            }
+            if let setupFailureText = rowState.setupFailureText {
+                noticeText(setupFailureText)
+            }
+            if let couldNotOpenPageText {
+                noticeText(couldNotOpenPageText)
+            }
+
+            if hasLookedForBrowsers && installedBrowsers.isEmpty {
+                detailText("elfhub didn't find Chrome, Edge, Brave, Arc, Vivaldi or Opera on this Mac. Safari and other browsers are read from the screen, without an extension.")
+            } else {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(browserStatuses) { browserStatus in
+                        browserRow(browserStatus)
+                    }
+                }
+            }
+
+            // When the bridge couldn't start, loading the extension wouldn't
+            // help, so the list says why instead of the steps.
+            if let bridgeProblemText {
+                noticeText(bridgeProblemText)
+            } else if let browserStillLoading {
+                loadingSteps(for: browserStillLoading)
+            }
+        }
+        .onAppear {
+            // A snapshot test may render the list: it must not touch the real
+            // socket, ~/Library or Launch Services.
+            guard !CompanionManager.isRunningUnitTests else { return }
+            startBridgeIfNotListening()
+            lookForInstalledBrowsers()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            guard !CompanionManager.isRunningUnitTests else { return }
+            lookForInstalledBrowsers()
+        }
+    }
+
+    // MARK: Rows
+
+    private func browserRow(_ browserStatus: BrowserExtensionBrowserStatus) -> some View {
+        HStack(spacing: 8) {
+            browserIcon(for: browserStatus.knownBrowser)
+            Text(browserStatus.knownBrowser.applicationName)
+                .font(SettingsRowMetrics.detailFont(usesSettingsListStyle: usesSettingsListStyle))
+                .foregroundColor(DS.Colors.textPrimary)
+            Spacer(minLength: 12)
+            if browserStatus.isConnected {
+                // Green only for "connected": color is kept for meaning.
+                DSStatusBadge(text: "Connected", tone: .success)
+                Button("Manage") { openExtensionsPage(in: browserStatus.knownBrowser) }
+                    .dsGhostButtonStyle(size: .small)
+                    .help("Open \(browserStatus.knownBrowser.extensionsPageAddress) to reload or remove the extension")
+            } else {
+                Button("Install") { install(in: browserStatus.knownBrowser) }
+                    .dsSecondaryButtonStyle(size: .small)
+                    .help("Opens \(browserStatus.knownBrowser.applicationName) on its extensions page and copies the extension folder's path")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func browserIcon(for knownBrowser: ChromiumBrowserList.KnownBrowser) -> some View {
+        if let applicationURL = applicationURLsByBundleIdentifier[knownBrowser.bundleIdentifier] {
+            Image(nsImage: NSWorkspace.shared.icon(forFile: applicationURL.path))
+                .resizable()
+                .frame(width: 18, height: 18)
+        } else {
+            Image(systemName: "globe")
+                .frame(width: 18, height: 18)
+                .foregroundColor(DS.Colors.textTertiary)
+        }
+    }
+
+    private func loadingSteps(for knownBrowser: ChromiumBrowserList.KnownBrowser) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ForEach(Array(BrowserExtensionSetup.loadingStepTexts(for: knownBrowser).enumerated()), id: \.offset) { stepIndex, stepText in
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text("\(stepIndex + 1).")
+                        .font(SettingsRowMetrics.detailFont(usesSettingsListStyle: usesSettingsListStyle))
+                        .foregroundColor(DS.Colors.textTertiary)
+                    Text(stepText)
+                        .font(SettingsRowMetrics.detailFont(usesSettingsListStyle: usesSettingsListStyle))
+                        .foregroundColor(DS.Colors.textPrimary)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            // The clipboard may have been used for something else since Install.
+            Button("Copy path again") { copyExtensionFolderPath() }
+                .dsGhostButtonStyle(size: .small)
+                .help(browserExtensionSetup.extensionFolder.path)
+        }
+        .padding(.top, 2)
+    }
+
+    private func detailText(_ text: String) -> some View {
+        Text(text)
+            .font(SettingsRowMetrics.detailFont(usesSettingsListStyle: usesSettingsListStyle))
+            .foregroundColor(SettingsRowMetrics.detailColor(usesSettingsListStyle: usesSettingsListStyle))
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func noticeText(_ text: String) -> some View {
+        Text(text)
+            .font(SettingsRowMetrics.detailFont(usesSettingsListStyle: usesSettingsListStyle))
+            .foregroundColor(DS.Colors.warning)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    // MARK: Actions
+
+    private func lookForInstalledBrowsers() {
+        var foundApplicationURLs: [String: URL] = [:]
+        for knownBrowser in ChromiumBrowserList.knownBrowsers {
+            if let applicationURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: knownBrowser.bundleIdentifier) {
+                foundApplicationURLs[knownBrowser.bundleIdentifier] = applicationURL
+            }
+        }
+        applicationURLsByBundleIdentifier = foundApplicationURLs
+        installedBrowsers = BrowserExtensionSetup.installedBrowsers { bundleIdentifier in
+            foundApplicationURLs[bundleIdentifier] != nil
+        }
+        hasLookedForBrowsers = true
+    }
+
+    /// Writes the files (this browser's host manifest included), copies the
+    /// folder's path for Load unpacked's Go to Folder, then brings the
+    /// browser up on its extensions page. The clipboard is written only on
+    /// this press, and the steps say it was.
+    private func install(in knownBrowser: ChromiumBrowserList.KnownBrowser) {
+        guard rowState.setUp(using: browserExtensionSetup, chosenBrowser: knownBrowser) else { return }
+        copyExtensionFolderPath()
+        openExtensionsPage(in: knownBrowser)
+    }
+
+    private func copyExtensionFolderPath() {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(browserExtensionSetup.extensionFolder.path, forType: .string)
+    }
+
+    private func openExtensionsPage(in knownBrowser: ChromiumBrowserList.KnownBrowser) {
+        couldNotOpenPageText = nil
+        let couldNotOpenText = "Couldn't open \(knownBrowser.applicationName). Open it and go to \(knownBrowser.extensionsPageAddress)."
+        guard let applicationURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: knownBrowser.bundleIdentifier),
+              let extensionsPageURL = URL(string: knownBrowser.extensionsPageAddress) else {
+            couldNotOpenPageText = couldNotOpenText
+            return
+        }
+        let openConfiguration = NSWorkspace.OpenConfiguration()
+        openConfiguration.activates = true
+        Task { @MainActor in
+            do {
+                _ = try await NSWorkspace.shared.open([extensionsPageURL], withApplicationAt: applicationURL, configuration: openConfiguration)
+            } catch {
+                couldNotOpenPageText = couldNotOpenText
+            }
+        }
+    }
+
+    /// The bridge starts at launch; when another elfhub had the socket then,
+    /// it may have quit since, so showing the list tries once more (the
+    /// failure is kept on the bridge and shown above).
+    private func startBridgeIfNotListening() {
+        guard !browserExtensionBridge.isListening else { return }
+        try? browserExtensionBridge.start()
+    }
+}

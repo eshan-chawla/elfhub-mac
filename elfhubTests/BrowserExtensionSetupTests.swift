@@ -345,6 +345,66 @@ struct BrowserExtensionSetupTests {
     }
 }
 
+// MARK: - Install for one browser
+
+@MainActor
+struct BrowserExtensionInstallTests {
+
+    @Test func installingForABrowserThatHasNeverRunStillGivesItTheHostManifest() throws {
+        let temporaryHomeFolderURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("elfhub-extension-install-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(
+            at: temporaryHomeFolderURL.appendingPathComponent("Library/Application Support", isDirectory: true),
+            withIntermediateDirectories: true
+        )
+        defer { try? FileManager.default.removeItem(at: temporaryHomeFolderURL) }
+        let browserExtensionSetup = BrowserExtensionSetup(
+            homeFolderURL: temporaryHomeFolderURL,
+            socketPath: "/private/tmp/elfhub test/browser-bridge.sock"
+        )
+        let braveBrowser = try #require(ChromiumBrowserList.knownBrowsers.first { $0.bundleIdentifier == "com.brave.Browser" })
+        let googleChrome = try #require(ChromiumBrowserList.knownBrowsers.first { $0.bundleIdentifier == "com.google.Chrome" })
+
+        // No browser has a profile folder: only the chosen one gets a manifest.
+        let browsersSetUp = try browserExtensionSetup.setUp(chosenBrowser: braveBrowser)
+        #expect(browsersSetUp == [braveBrowser])
+        #expect(FileManager.default.fileExists(atPath: browserExtensionSetup.nativeHostManifestURL(for: braveBrowser).path))
+        #expect(!FileManager.default.fileExists(atPath: browserExtensionSetup.nativeHostManifestURL(for: googleChrome).path))
+        #expect(browserExtensionSetup.isSetUp)
+    }
+
+    @Test func installRemembersTheBrowserUntilRemoveButShowFolderDoesNot() throws {
+        let temporaryHomeFolderURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("elfhub-extension-install-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(
+            at: temporaryHomeFolderURL.appendingPathComponent("Library/Application Support", isDirectory: true),
+            withIntermediateDirectories: true
+        )
+        defer { try? FileManager.default.removeItem(at: temporaryHomeFolderURL) }
+        let browserExtensionSetup = BrowserExtensionSetup(
+            homeFolderURL: temporaryHomeFolderURL,
+            socketPath: "/private/tmp/elfhub test/browser-bridge.sock"
+        )
+        let arcBrowser = try #require(ChromiumBrowserList.knownBrowsers.first { $0.bundleIdentifier == "company.thebrowser.Browser" })
+
+        var rowState = BrowserExtensionSettingsRowState()
+        let didInstall = rowState.setUp(using: browserExtensionSetup, chosenBrowser: arcBrowser)
+        #expect(didInstall)
+        #expect(rowState.browserWaitingToLoad == arcBrowser)
+        #expect(!rowState.foundNoBrowserToSetUp)
+        #expect(rowState.isSetUp)
+
+        // Show folder writes again without forgetting which browser is loading.
+        let didShowFolder = rowState.setUp(using: browserExtensionSetup)
+        #expect(didShowFolder)
+        #expect(rowState.browserWaitingToLoad == arcBrowser)
+
+        rowState.remove(using: browserExtensionSetup)
+        #expect(rowState.browserWaitingToLoad == nil)
+        #expect(!rowState.isSetUp)
+    }
+}
+
 // MARK: - The Settings row's state
 
 @MainActor
@@ -431,11 +491,54 @@ struct BrowserExtensionSetupStatusTests {
         #expect(BrowserExtensionSetup.reloadNotice == "Reload the extension in your browser to update it.")
     }
 
-    @Test func theTwoLoadingStepsSayWhereTheFolderIs() {
-        #expect(BrowserExtensionSetup.loadingStepTexts == [
-            "Open chrome://extensions (or edge://extensions, brave://extensions) and turn on Developer mode.",
-            "Choose Load unpacked and pick elfhub's extension folder (Show folder opens it).",
+    @Test func theTwoLoadingStepsNameTheBrowserAndItsExtensionsPage() throws {
+        let microsoftEdge = try #require(ChromiumBrowserList.knownBrowsers.first { $0.bundleIdentifier == "com.microsoft.edgemac" })
+        #expect(BrowserExtensionSetup.loadingStepTexts(for: microsoftEdge) == [
+            "In Microsoft Edge, turn on Developer mode at the top right of edge://extensions.",
+            "Click Load unpacked, press ⌘⇧G, paste with ⌘V (the folder's path is copied), press Return, then Select.",
         ])
+    }
+
+    @Test func everyKnownBrowserOpensItsOwnExtensionsPage() {
+        let extensionsPageAddressesByBundleIdentifier = Dictionary(
+            uniqueKeysWithValues: ChromiumBrowserList.knownBrowsers.map { ($0.bundleIdentifier, $0.extensionsPageAddress) }
+        )
+        #expect(extensionsPageAddressesByBundleIdentifier["com.google.Chrome"] == "chrome://extensions")
+        #expect(extensionsPageAddressesByBundleIdentifier["com.microsoft.edgemac.Beta"] == "edge://extensions")
+        #expect(extensionsPageAddressesByBundleIdentifier["com.brave.Browser"] == "brave://extensions")
+        #expect(extensionsPageAddressesByBundleIdentifier["company.thebrowser.Browser"] == "chrome://extensions")
+        #expect(extensionsPageAddressesByBundleIdentifier["com.vivaldi.Vivaldi"] == "vivaldi://extensions")
+        #expect(extensionsPageAddressesByBundleIdentifier["com.operasoftware.Opera"] == "opera://extensions")
+        for knownBrowser in ChromiumBrowserList.knownBrowsers {
+            #expect(knownBrowser.extensionsPageAddress.hasSuffix("://extensions"))
+            #expect(URL(string: knownBrowser.extensionsPageAddress) != nil)
+        }
+    }
+
+    @Test func onlyInstalledBrowsersAreListedInTheKnownOrder() {
+        let installedBundleIdentifiers: Set<String> = ["com.brave.Browser", "com.google.Chrome", "com.apple.Safari"]
+        let installedBrowsers = BrowserExtensionSetup.installedBrowsers { installedBundleIdentifiers.contains($0) }
+        #expect(installedBrowsers.map(\.applicationName) == ["Google Chrome", "Brave Browser"])
+        #expect(BrowserExtensionSetup.installedBrowsers { _ in false }.isEmpty)
+    }
+
+    @Test func aBrowserIsConnectedOnlyWhenAConnectionCameFromItsBundle() throws {
+        let googleChrome = try #require(ChromiumBrowserList.knownBrowsers.first { $0.bundleIdentifier == "com.google.Chrome" })
+        let googleChromeBeta = try #require(ChromiumBrowserList.knownBrowsers.first { $0.bundleIdentifier == "com.google.Chrome.beta" })
+        let browserStatuses = BrowserExtensionBrowserStatus.statuses(
+            installedBrowsers: [googleChrome, googleChromeBeta],
+            connectedBrowserBundleIdentifiers: ["com.google.Chrome", "com.example.SomeOtherBrowser"]
+        )
+        #expect(browserStatuses == [
+            BrowserExtensionBrowserStatus(knownBrowser: googleChrome, isConnected: true),
+            BrowserExtensionBrowserStatus(knownBrowser: googleChromeBeta, isConnected: false),
+        ])
+    }
+
+    @Test func onboardingAsksForTheExtensionAfterPermissionsAndBeforeYourData() {
+        #expect(OnboardingPane.OnboardingStep.shortcutAndPermissions.next == .browser)
+        #expect(OnboardingPane.OnboardingStep.browser.next == .yourData)
+        #expect(OnboardingPane.OnboardingStep.browser.title == "Browser")
     }
 
     @Test func aBridgeThatCouldNotStartIsSaidInsteadOfTheLoadingSteps() {

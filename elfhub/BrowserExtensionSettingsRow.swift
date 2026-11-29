@@ -3,11 +3,11 @@
 //  elfhub
 //
 //  Settings › Tools & capabilities › Acting on your screen › "Browser
-//  extension": whether elfhub's extension is connected, Set up (which writes
-//  the files with BrowserExtensionSetup and shows them in Finder), the two
-//  steps to load it in the browser (or, when the bridge couldn't start, why),
-//  Show folder and Remove. It never launches a browser or makes a network
-//  request; the user loads the extension. Its state and button actions are
+//  extension": whether elfhub's extension is connected, the installed
+//  Chromium browsers each with Install or Manage (BrowserExtensionBrowserList,
+//  the same list as onboarding's Browser step), and once set up Show folder
+//  and Remove. It makes no network request; the user loads the extension in
+//  the browser Install opens. Its state and button actions are
 //  BrowserExtensionSettingsRowState (tested).
 //
 
@@ -25,20 +25,6 @@ struct BrowserExtensionSettingsRow: View {
 
     private var setupStatus: BrowserExtensionSetupStatus {
         BrowserExtensionSetupStatus(connectedBrowserNames: browserExtensionBridge.connectedBrowserNames, isSetUp: rowState.isSetUp)
-    }
-
-    private var bridgeProblemText: String? {
-        BrowserExtensionSetupStatus.bridgeProblemText(
-            isBridgeListening: browserExtensionBridge.isListening,
-            lastBridgeStartError: browserExtensionBridge.lastStartError
-        )
-    }
-
-    private var connectedExtensionNeedsReload: Bool {
-        BrowserExtensionSetup.connectedExtensionNeedsReload(
-            connectedExtensionVersions: browserExtensionBridge.connections.map(\.extensionVersion),
-            embeddedExtensionVersion: BrowserExtensionSetup.embeddedExtensionVersion
-        )
     }
 
     // Green only for "connected": color is kept for meaning.
@@ -68,90 +54,45 @@ struct BrowserExtensionSettingsRow: View {
                     .foregroundColor(SettingsRowMetrics.detailColor(usesSettingsListStyle: usesSettingsListStyle))
                     .fixedSize(horizontal: false, vertical: true)
 
-                if connectedExtensionNeedsReload {
-                    noticeText(BrowserExtensionSetup.reloadNotice)
-                }
                 if rowState.foundNoBrowserToSetUp {
-                    noticeText("elfhub didn't find Chrome, Edge, Brave or Arc on this Mac. Open your browser once, then press Set up again.")
-                }
-                if let setupFailureText = rowState.setupFailureText {
-                    noticeText(setupFailureText)
-                }
-
-                // The steps stay until the extension connects; when the bridge
-                // couldn't start, loading the extension wouldn't help, so the
-                // row says why instead.
-                if let bridgeProblemText {
-                    noticeText(bridgeProblemText)
-                } else if setupStatus == .setUpButNotConnected {
-                    loadingSteps
+                    Text("elfhub didn't find Chrome, Edge, Brave or Arc on this Mac. Open your browser once, then press Show folder again.")
+                        .font(SettingsRowMetrics.detailFont(usesSettingsListStyle: usesSettingsListStyle))
+                        .foregroundColor(DS.Colors.warning)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
 
-                actionButtons
+                BrowserExtensionBrowserList(rowState: $rowState, browserExtensionSetup: browserExtensionSetup)
+
+                if rowState.isSetUp {
+                    managementButtons
+                }
             }
             .padding(.leading, usesSettingsListStyle ? 0 : 24)
         }
         .padding(.vertical, SettingsRowMetrics.verticalPadding(usesSettingsListStyle: usesSettingsListStyle))
         .onAppear {
-            // A snapshot test may render the row: it must not touch the real
-            // socket or ~/Library.
+            // A snapshot test may render the row: it must not touch ~/Library.
             guard !CompanionManager.isRunningUnitTests else { return }
-            startBridgeIfNotListening()
             rowState.refresh(using: browserExtensionSetup)
         }
     }
 
-    private func noticeText(_ text: String) -> some View {
-        Text(text)
-            .font(SettingsRowMetrics.detailFont(usesSettingsListStyle: usesSettingsListStyle))
-            .foregroundColor(DS.Colors.warning)
-            .fixedSize(horizontal: false, vertical: true)
-    }
-
-    private var loadingSteps: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            ForEach(Array(BrowserExtensionSetup.loadingStepTexts.enumerated()), id: \.offset) { stepIndex, stepText in
-                loadingStep(number: stepIndex + 1, text: stepText)
-            }
-        }
-    }
-
-    private func loadingStep(number: Int, text: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text("\(number).")
-                .font(SettingsRowMetrics.detailFont(usesSettingsListStyle: usesSettingsListStyle))
-                .foregroundColor(DS.Colors.textTertiary)
-            Text(text)
-                .font(SettingsRowMetrics.detailFont(usesSettingsListStyle: usesSettingsListStyle))
-                .foregroundColor(DS.Colors.textPrimary)
-                .textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    // One primary action: Set up while it isn't set up; afterwards only the
-    // secondary Show folder and the quiet Remove.
-    @ViewBuilder
-    private var actionButtons: some View {
+    // No primary action here: each browser's Install is the way in, and
+    // these two only manage what's already set up.
+    private var managementButtons: some View {
         HStack(spacing: 8) {
-            if rowState.isSetUp {
-                Button("Show folder") { setUpAndShowFolder() }
-                    .dsSecondaryButtonStyle(size: .small)
-                Button("Remove") { removeSetUp() }
-                    .dsGhostButtonStyle(size: .small)
-            } else {
-                Button("Set up") { setUpAndShowFolder() }
-                    .dsPrimaryButtonStyle(size: .small)
-            }
+            Button("Show folder") { setUpAndShowFolder() }
+                .dsSecondaryButtonStyle(size: .small)
+            Button("Remove") { removeSetUp() }
+                .dsGhostButtonStyle(size: .small)
         }
     }
 
     // MARK: Actions
 
-    /// Writes (or writes again) the files and manifests, then shows the
-    /// extension folder in Finder for "Load unpacked". Writing again on Show
-    /// folder also restores a folder the user deleted and sets up a browser
-    /// installed since.
+    /// Writes the files and manifests again, then shows the extension folder
+    /// in Finder. Writing again also restores a folder the user deleted and
+    /// sets up a browser that has run since.
     private func setUpAndShowFolder() {
         if rowState.setUp(using: browserExtensionSetup) {
             NSWorkspace.shared.activateFileViewerSelecting([browserExtensionSetup.extensionFolder])
@@ -160,13 +101,5 @@ struct BrowserExtensionSettingsRow: View {
 
     private func removeSetUp() {
         rowState.remove(using: browserExtensionSetup)
-    }
-
-    /// The bridge starts at launch; when another elfhub had the socket then,
-    /// it may have quit since, so opening the row tries once more (the
-    /// failure is kept on the bridge and shown above).
-    private func startBridgeIfNotListening() {
-        guard !browserExtensionBridge.isListening else { return }
-        try? browserExtensionBridge.start()
     }
 }

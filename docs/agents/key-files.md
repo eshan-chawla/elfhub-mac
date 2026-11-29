@@ -25,8 +25,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `MainAppNavigation` (Back from Settings returns to the chat, tutorial or elf page; `showMainElfIfElfIsGone`), the sidebar (Elfs section +
   chat list + Tutorial row, or Settings categories) with `SidebarFooterButtons` (Support → `SupportSheet`, then Settings), `MainAppPage`
   (the shared fixed reading column) and the card modifier.
-- **`MainAppOnboardingViews.swift`** (~870 lines) — Six-step onboarding (welcome → your Elf → model → voice → shortcut and permissions →
-  your data with the "Start the tutorial" checkbox), `NameYourElfCard`, the revoked-permissions checklist.
+- **`MainAppOnboardingViews.swift`** (~860 lines) — Seven-step onboarding (welcome → your Elf → model → voice → shortcut and permissions →
+  browser (the extension's Install list) → your data with the "Start the tutorial" checkbox), `NameYourElfCard`, the revoked-permissions checklist.
 - **`GuidedTutorialPane.swift`** (~140 lines) — The tutorial's page in the main window (steps, progress, the natural voice's download
   status).
 - **`MainElfMemory.swift`** (~300 lines) — The main Elf's memory: `MainElfMemorySettings` (on by default), `MainElfMemoryState` (per Mac),
@@ -546,16 +546,20 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   never a password value; each element's
   `tagName`; a random `documentToken` per document in both answers; scrollIntoView finds only a unique id, scrolls only an element
   not already in view and on top and answers rect, isOnTop, wasScrolled, role, name and viewport), `README.md`.
-- **`BrowserExtensionSetup.swift`** (~345 lines) — `BrowserExtensionSetup` (injectable home folder and socket path): `extensionFolder`,
+- **`BrowserExtensionSetup.swift`** (~400 lines) — `BrowserExtensionSetup` (injectable home folder and socket path): `extensionFolder`,
   `nativeHostScriptPath`, `writeExtensionFiles`, `writeNativeHostScript` (`nativeHostScriptText`, quoted socket path, 0755),
-  `writeNativeHostManifests` (installed browsers only; a file already holding the same bytes is left alone), `setUp`,
+  `writeNativeHostManifests` (installed browsers only, plus the browser Install was pressed for; a file already holding the same
+  bytes is left alone), `setUp(chosenBrowser:)`, `installedBrowsers(isApplicationInstalled:)`,
   `refreshIfAlreadySetUp`, `isSetUp`, `remove` (goes on past a failure, throws the first), `embeddedExtensionVersion`,
-  `connectedExtensionNeedsReload`, `loadingStepTexts`; `BrowserExtensionSetupStatus` (what the Settings row says, and
-  `bridgeProblemText` when the bridge couldn't start); `BrowserExtensionSettingsRowState` (the row's state and button actions).
-- **`BrowserExtensionSettingsRow.swift`** (~175 lines) — Settings › Tools & capabilities › Acting on your screen › "Browser
-  extension": status badge, Set up (the one primary action; reveals the folder in Finder) then the two load steps (or why the
-  bridge couldn't start, after trying to start it again), Show folder, Remove, and the reload notice when a connected extension is
-  another version.
+  `connectedExtensionNeedsReload`, `loadingStepTexts(for:)`; `BrowserExtensionBrowserStatus` (one installed browser and whether
+  it's connected); `BrowserExtensionSetupStatus` (what the Settings row says, and `bridgeProblemText` when the bridge couldn't
+  start); `BrowserExtensionSettingsRowState` (the Install list's state and button actions, `browserWaitingToLoad`).
+- **`BrowserExtensionBrowserList.swift`** (~235 lines) — the installed Chromium browsers with their icons, "Connected" + Manage or
+  Install (writes the files, copies the folder's path, opens the browser on its extensions page), that browser's two load steps and Copy path again until it
+  connects (or why the bridge couldn't start, after trying to start it again), the reload, failure and none-found notices. Shown
+  in onboarding's Browser step and the Settings row.
+- **`BrowserExtensionSettingsRow.swift`** (~105 lines) — Settings › Tools & capabilities › Acting on your screen › "Browser
+  extension": status badge, description, `BrowserExtensionBrowserList`, and once set up Show folder and Remove.
 - **`BrowserExtensionBridge.swift`** (~830 lines) — the app end of the extension's native messaging: `NativeMessageFraming` (pure:
   4-byte little-endian length + JSON, `IncrementalDecoder`, a declared length over 8 MB refused), `ChromiumBrowserList` (the
   Chromium browsers in one place: `knownBrowsers` bundle id + app name + Application Support profile folder for Setup, Edge's
