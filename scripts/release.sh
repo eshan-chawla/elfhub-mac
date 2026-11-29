@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 
-# Add Homebrew to PATH so create-dmg and gh are available in non-interactive shells
+# Add Homebrew to PATH so gh and Homebrew's python3 are available in non-interactive shells
 export PATH="/opt/homebrew/bin:$PATH"
 
 # =============================================================================
@@ -35,7 +35,8 @@ export PATH="/opt/homebrew/bin:$PATH"
 # Prerequisites (one-time setup):
 #   - Xcode with your Developer ID Application certificate, selected with
 #     `sudo xcode-select -s /Applications/Xcode.app/Contents/Developer`
-#   - `brew install create-dmg gh`
+#   - `brew install gh python` (Python 3.10 or later; the script installs the
+#     pinned DMG tools from scripts/dmg/requirements.txt into its own venv)
 #   - `gh auth login` (GitHub CLI authenticated)
 #   - `xcrun notarytool store-credentials "AC_PASSWORD"` (Apple notarization credentials)
 #   - Config/Local.xcconfig with your DEVELOPMENT_TEAM and ELFHUB_BUNDLE_IDENTIFIER
@@ -75,6 +76,16 @@ RELEASES_DIR="${PROJECT_DIR}/releases"  # where finished DMGs are kept
 # scripts/dmg/make-dmg-background.swift for the window size and icon
 # positions used in step 4 — regenerate it if you change those.
 DMG_BACKGROUND="${PROJECT_DIR}/scripts/dmg/dmg-background.tiff"
+# The DMG window is built with dmgbuild, which writes the window settings
+# itself (create-dmg asks Finder to, and Finder on macOS 26+ silently drops
+# the background, icon size and window size). It and its two helper packages
+# are pinned with hashes in requirements.txt and installed into a venv in
+# ~/Library/Caches — outside build/, which step 1 empties — only for releases.
+DMG_SETTINGS_FILE="${PROJECT_DIR}/scripts/dmg/dmg-settings.py"
+DMG_TOOLS_REQUIREMENTS_FILE="${PROJECT_DIR}/scripts/dmg/requirements.txt"
+DMG_LAYOUT_CHECK_SCRIPT="${PROJECT_DIR}/scripts/dmg/check-dmg-layout.py"
+DMG_TOOLS_VENV_DIR="${HOME}/Library/Caches/elfhub-release/dmgbuild-venv"
+DMG_TOOLS_PYTHON="${DMG_TOOLS_VENV_DIR}/bin/python3"
 # Swift packages are checked out here (kept between runs) so Sparkle's tools
 # have a fixed path: generate_keys and sign_update.
 SOURCE_PACKAGES_DIR="${BUILD_DIR}/SourcePackages"
@@ -200,6 +211,33 @@ if [ -z "${APP_PUBLIC_ED_KEY}" ] || [ "${KEYCHAIN_PUBLIC_ED_KEY}" != "${APP_PUBL
 fi
 echo "   ✅ Keychain key matches the app"
 
+# The DMG window's background and tools, checked now so a missing piece stops
+# the release before the long archive step rather than after it.
+echo "💿 Checking the DMG tools..."
+if [ ! -f "${DMG_BACKGROUND}" ]; then
+    echo "❌ ${DMG_BACKGROUND} is missing — the DMG window would have no drag-to-Applications arrow."
+    echo "   Make it with: swift scripts/dmg/make-dmg-background.swift"
+    exit 1
+fi
+if ! python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)' 2>/dev/null; then
+    echo "❌ The DMG tools need Python 3.10 or later (found: $(python3 --version 2>&1 || echo none))."
+    echo "   Install it with: brew install python"
+    exit 1
+fi
+# (Re)install when the venv is missing or requirements.txt changed since the
+# last install; a copy of the installed requirements sits in the venv.
+INSTALLED_DMG_TOOLS_REQUIREMENTS="${DMG_TOOLS_VENV_DIR}/installed-requirements.txt"
+if [ ! -x "${DMG_TOOLS_PYTHON}" ] || ! cmp -s "${DMG_TOOLS_REQUIREMENTS_FILE}" "${INSTALLED_DMG_TOOLS_REQUIREMENTS}"; then
+    echo "   Installing the pinned DMG tools into ${DMG_TOOLS_VENV_DIR}..."
+    rm -rf "${DMG_TOOLS_VENV_DIR}"
+    mkdir -p "$(dirname "${DMG_TOOLS_VENV_DIR}")"
+    python3 -m venv "${DMG_TOOLS_VENV_DIR}"
+    "${DMG_TOOLS_PYTHON}" -m pip install --quiet --disable-pip-version-check \
+        --require-hashes --only-binary :all: -r "${DMG_TOOLS_REQUIREMENTS_FILE}"
+    cp "${DMG_TOOLS_REQUIREMENTS_FILE}" "${INSTALLED_DMG_TOOLS_REQUIREMENTS}"
+fi
+echo "   ✅ dmgbuild $("${DMG_TOOLS_PYTHON}" -c 'import importlib.metadata; print(importlib.metadata.version("dmgbuild"))') ready"
+
 # Check if this tag already exists on GitHub to prevent accidental duplicates
 if gh release view "${TAG}" --repo "${GITHUB_REPO}" &>/dev/null; then
     echo ""
@@ -236,9 +274,8 @@ echo ""
 echo "🧹 Cleaning build directory and stale DMGs..."
 # Everything in build/ except the package checkouts (Sparkle's tools live there).
 find "${BUILD_DIR}" -mindepth 1 -maxdepth 1 ! -name "$(basename "${SOURCE_PACKAGES_DIR}")" -exec rm -rf {} + 2>/dev/null || true
-# Remove any leftover temp DMGs from create-dmg (rw.*.dmg), the previous
-# same-named DMG so create-dmg doesn't choke on duplicates, and the previous
-# appcast and notes.
+# Remove the previous DMG (dmgbuild won't write over it), any temp DMGs an
+# older create-dmg run left behind (rw.*.dmg), and the previous appcast and notes.
 rm -f "${RELEASES_DIR}"/rw.*.dmg "${RELEASES_DIR}/${DMG_FILENAME}" "${RELEASES_DIR}/${APPCAST_FILENAME}" "${RELEASES_DIR}/release-notes.md"
 mkdir -p "${BUILD_DIR}" "${EXPORT_DIR}" "${DMG_OUTPUT_DIR}" "${RELEASES_DIR}"
 
@@ -312,32 +349,28 @@ echo "✅ Update settings present and every nested signature checks out"
 
 DMG_PATH="${RELEASES_DIR}/${DMG_FILENAME}"
 
-# Finder opens the DMG's window when people open the file. If the background
-# image is missing, the window still works, just without the arrow and caption.
-# (The ${array[@]+...} form keeps an empty array safe under `set -u` in the
-# bash 3.2 that ships with macOS.)
-CREATE_DMG_BACKGROUND_ARGUMENTS=()
-if [ -f "${DMG_BACKGROUND}" ]; then
-    CREATE_DMG_BACKGROUND_ARGUMENTS=(--background "${DMG_BACKGROUND}")
-else
-    echo "   ⚠️  ${DMG_BACKGROUND} not found — the DMG window will have no arrow"
-fi
+# Finder opens the DMG's window when people open the file: the app on the
+# left, the Applications folder on the right and the background's arrow and
+# "Drag elfhub to Applications" caption between them. dmgbuild lays it out
+# from scripts/dmg/dmg-settings.py (window size, icon size and positions —
+# they must match the drawing in scripts/dmg/make-dmg-background.swift) and
+# gives the volume the app's icon.
+echo "💿 Creating DMG..."
+"${DMG_TOOLS_PYTHON}" -m dmgbuild \
+    -s "${DMG_SETTINGS_FILE}" \
+    -D app_path="${EXPORT_DIR}/${APP_NAME}.app" \
+    -D background="${DMG_BACKGROUND}" \
+    "${APP_NAME}" \
+    "${DMG_PATH}"
 
-echo "💿 Creating DMG (signed with \"${DEVELOPER_ID_SIGNING_IDENTITY}\")..."
-create-dmg \
-    --volname "${APP_NAME}" \
-    --window-pos 200 120 \
-    --window-size 660 400 \
-    --icon-size 100 \
-    --text-size 13 \
-    --icon "${APP_NAME}.app" 160 195 \
-    --hide-extension "${APP_NAME}.app" \
-    --app-drop-link 500 195 \
-    ${CREATE_DMG_BACKGROUND_ARGUMENTS[@]+"${CREATE_DMG_BACKGROUND_ARGUMENTS[@]}"} \
-    --codesign "${DEVELOPER_ID_SIGNING_IDENTITY}" \
-    "${DMG_PATH}" \
-    "${EXPORT_DIR}/${APP_NAME}.app" \
-    2>&1 | tail -3
+# Stop here, before the slow notarization, if the DMG wouldn't open to that
+# window. (The 2026-11-18 DMG opened as a plain white window: create-dmg's
+# Finder step saved only the icon positions and still reported success.)
+"${DMG_TOOLS_PYTHON}" "${DMG_LAYOUT_CHECK_SCRIPT}" "${DMG_PATH}" "${APP_NAME}"
+
+echo "🔏 Signing DMG with \"${DEVELOPER_ID_SIGNING_IDENTITY}\"..."
+codesign --sign "${DEVELOPER_ID_SIGNING_IDENTITY}" --timestamp "${DMG_PATH}"
+codesign --verify --strict "${DMG_PATH}"
 
 echo "✅ DMG created and signed: ${DMG_PATH}"
 

@@ -99,7 +99,8 @@ defaults delete com.elfhub.os ElfhubUpdateFeedURL
 1. Fetches the latest release from GitHub to determine version + build
 2. Archives the app via `xcodebuild` as `com.elfhub.os`
 3. Exports a signed `.app` with Developer ID
-4. Creates a drag-to-Applications DMG and signs it. Its window shows an arrow from the app to Applications (`scripts/dmg/dmg-background.tiff`; after changing the window size or icon positions, regenerate it with `swift scripts/dmg/make-dmg-background.swift`)
+4. Creates a drag-to-Applications DMG with [dmgbuild](https://github.com/dmgbuild/dmgbuild), checks its window, and signs it. The window shows the app, an arrow and the Applications folder (`scripts/dmg/dmg-background.tiff`), with the app's icon on the volume. Layout lives in `scripts/dmg/dmg-settings.py`; `scripts/dmg/check-dmg-layout.py` stops the release before notarizing if the DMG wouldn't open to that window. After changing the window size or icon positions, change all three files together and regenerate the background with `swift scripts/dmg/make-dmg-background.swift`.
+   (dmgbuild writes Finder's window settings itself. The earlier create-dmg asked Finder to save them through AppleScript, and Finder on macOS 26+ silently dropped the background, icon size and window size.)
 5. Notarizes the DMG with Apple (Gatekeeper compliance)
 6. Signs the stapled DMG with Sparkle's `sign_update` (EdDSA) and writes `appcast.xml` (`scripts/sparkle/make-appcast.swift`: version, build, minimum macOS, markdown notes, download URL for this tag)
 7. Creates a GitHub Release with the DMG and `appcast.xml` attached
@@ -110,10 +111,11 @@ defaults delete com.elfhub.os ElfhubUpdateFeedURL
    ```bash
    sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
    ```
-2. **Homebrew tools**:
+2. **Homebrew tools** (Python 3.10 or later for the DMG tools):
    ```bash
-   brew install create-dmg gh
+   brew install gh python
    ```
+   The script installs dmgbuild and its two helper packages, pinned with hashes in `scripts/dmg/requirements.txt`, into a venv at `~/Library/Caches/elfhub-release/dmgbuild-venv` the first time it runs (and again whenever that file changes). They're used only to build the DMG and never ship in the app.
 3. **GitHub CLI auth**:
    ```bash
    gh auth login
