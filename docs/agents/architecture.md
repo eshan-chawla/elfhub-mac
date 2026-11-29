@@ -632,7 +632,12 @@
     everything below (that browser's host manifest even when it has never run, `setUp(chosenBrowser:)`), copies the extension
     folder's path to the clipboard (only on that press) and opens the browser on its own extensions page (`KnownBrowser.extensionsPageAddress`: chrome://, edge://, brave://,
     vivaldi://, opera://extensions), then shows that browser's two steps (`loadingStepTexts(for:)`: Developer mode; Load unpacked,
-    ⌘⇧G, paste, Return, Select) with "Copy path again" until it connects. Writing puts, under ~/Library/Application Support, the extension's embedded files to
+    ⌘⇧G, paste, Return, Select) with "Copy path again" until it connects. Browsers using Chromium's own extensions page
+    (`KnownBrowser.supportsAutomaticSetup`: Chrome and its channels, Chromium, Brave, Vivaldi) also get "Set up for me"
+    (`BrowserExtensionAutomaticSetup`, needs Accessibility): the same preparation, then elfhub opens the page, turns Developer mode on
+    if off, presses Load unpacked, enters the path in Go to Folder and presses the picker's default button, showing the step with Stop,
+    and waits up to 15 s for the connection; elfhub comes back to the front when it connects, and otherwise the manual steps show with
+    the reason. See architecture-decisions.md, "Extension setup". Writing puts, under ~/Library/Application Support, the extension's embedded files to
     `elfhub/BrowserExtension` (written over when they differ, so a reload picks up a new version), the host script
     `elfhub/BrowserBridge/elfhub-browser-bridge` (`#!/bin/sh` + `exec /usr/bin/nc -U "<socket>"`, the path double-quoted, 0755)
     and `com.elfhub.browser_bridge.json` (JSONSerialization; name, "elfhub", the script's path, stdio, `allowed_origins` only

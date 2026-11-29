@@ -104,6 +104,19 @@ nonisolated enum ChromiumBrowserList {
         /// The browser's own extensions page, opened by Install so the user
         /// can turn on Developer mode and load elfhub's extension there.
         let extensionsPageAddress: String
+
+        /// "Set up for me" drives this browser's extensions page; only
+        /// browsers that use Chromium's own page, whose Developer mode toggle
+        /// and Load unpacked button have known DOM ids (devMode,
+        /// loadUnpacked). Edge, Arc and Opera have pages of their own.
+        var supportsAutomaticSetup: Bool {
+            Self.bundleIdentifiersWithAutomaticSetup.contains(bundleIdentifier)
+        }
+
+        static let bundleIdentifiersWithAutomaticSetup: Set<String> = [
+            "com.google.Chrome", "com.google.Chrome.beta", "com.google.Chrome.canary",
+            "org.chromium.Chromium", "com.brave.Browser", "com.vivaldi.Vivaldi",
+        ]
     }
 
     /// The browsers Setup knows where to install the native messaging host for.

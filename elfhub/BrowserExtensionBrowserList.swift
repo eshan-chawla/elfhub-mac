@@ -13,8 +13,12 @@
 //  steps left to the user (Developer mode, then Load unpacked and paste the
 //  path into Go to Folder) show, with "Copy path again", until that browser
 //  connects. Chrome lets no app add an extension by itself, so this is as
-//  direct as it gets. Manage, on a connected browser, opens its
-//  extensions page again (to reload or remove the extension).
+//  direct as it gets by hand. Browsers that use Chromium's own extensions
+//  page also get "Set up for me" (BrowserExtensionAutomaticSetup): the same
+//  preparation, then elfhub does those steps itself through Accessibility,
+//  with a progress line and Stop; when anything is off it stops and the
+//  manual steps show with the reason. Manage, on a connected browser, opens
+//  its extensions page again (to reload or remove the extension).
 //
 //  The installed browsers are looked up when the list appears and whenever
 //  elfhub comes back to the front (a browser may have been installed since);
@@ -36,6 +40,14 @@ struct BrowserExtensionBrowserList: View {
     @State private var hasLookedForBrowsers = false
     /// Set when the browser couldn't be opened on its extensions page.
     @State private var couldNotOpenPageText: String?
+
+    // "Set up for me": the run in progress, its browser and step, and why
+    // the last one fell back to the manual steps.
+    @State private var automaticSetupRun: BrowserExtensionAutomaticSetup?
+    @State private var automaticSetupBrowser: ChromiumBrowserList.KnownBrowser?
+    @State private var automaticSetupStep: BrowserExtensionAutomaticSetup.Step?
+    @State private var automaticSetupFallbackText: String?
+    @State private var hasAccessibilityPermission = true
 
     @Environment(\.usesSettingsListStyle) private var usesSettingsListStyle
 
@@ -80,6 +92,9 @@ struct BrowserExtensionBrowserList: View {
             if let couldNotOpenPageText {
                 noticeText(couldNotOpenPageText)
             }
+            if !hasAccessibilityPermission && installedBrowsers.contains(where: \.supportsAutomaticSetup) {
+                detailText("Set up for me needs Accessibility (Settings › Privacy & permissions); Install works without it.")
+            }
 
             if hasLookedForBrowsers && installedBrowsers.isEmpty {
                 detailText("elfhub didn't find Chrome, Edge, Brave, Arc, Vivaldi or Opera on this Mac. Safari and other browsers are read from the screen, without an extension.")
@@ -95,7 +110,12 @@ struct BrowserExtensionBrowserList: View {
             // help, so the list says why instead of the steps.
             if let bridgeProblemText {
                 noticeText(bridgeProblemText)
+            } else if let automaticSetupBrowser, let automaticSetupStep {
+                automaticSetupProgress(browser: automaticSetupBrowser, step: automaticSetupStep)
             } else if let browserStillLoading {
+                if let automaticSetupFallbackText {
+                    noticeText("\(automaticSetupFallbackText) Finish by hand:")
+                }
                 loadingSteps(for: browserStillLoading)
             }
         }
@@ -109,6 +129,11 @@ struct BrowserExtensionBrowserList: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             guard !CompanionManager.isRunningUnitTests else { return }
             lookForInstalledBrowsers()
+        }
+        .onDisappear {
+            // Leaving the page (onboarding's next step, another Settings
+            // section) stops a run rather than leaving it unseen.
+            automaticSetupRun?.stop()
         }
     }
 
@@ -127,12 +152,37 @@ struct BrowserExtensionBrowserList: View {
                 Button("Manage") { openExtensionsPage(in: browserStatus.knownBrowser) }
                     .dsGhostButtonStyle(size: .small)
                     .help("Open \(browserStatus.knownBrowser.extensionsPageAddress) to reload or remove the extension")
+            } else if browserStatus.knownBrowser.supportsAutomaticSetup {
+                Button("Install by hand") { install(in: browserStatus.knownBrowser) }
+                    .dsGhostButtonStyle(size: .small)
+                    .disabled(automaticSetupRun != nil)
+                    .help("Opens \(browserStatus.knownBrowser.applicationName) on its extensions page and copies the extension folder's path")
+                Button("Set up for me") { startAutomaticSetup(in: browserStatus.knownBrowser) }
+                    .dsSecondaryButtonStyle(size: .small)
+                    .disabled(automaticSetupRun != nil || !hasAccessibilityPermission)
+                    .help("elfhub opens \(browserStatus.knownBrowser.applicationName), turns on Developer mode and loads the extension for you. Takes a few seconds; don't type meanwhile.")
             } else {
                 Button("Install") { install(in: browserStatus.knownBrowser) }
                     .dsSecondaryButtonStyle(size: .small)
+                    .disabled(automaticSetupRun != nil)
                     .help("Opens \(browserStatus.knownBrowser.applicationName) on its extensions page and copies the extension folder's path")
             }
         }
+    }
+
+    private func automaticSetupProgress(browser knownBrowser: ChromiumBrowserList.KnownBrowser, step: BrowserExtensionAutomaticSetup.Step) -> some View {
+        HStack(spacing: 8) {
+            ProgressView()
+                .controlSize(.small)
+            Text("Setting up in \(knownBrowser.applicationName): \(step.progressText)")
+                .font(SettingsRowMetrics.detailFont(usesSettingsListStyle: usesSettingsListStyle))
+                .foregroundColor(DS.Colors.textPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            Button("Stop") { automaticSetupRun?.stop() }
+                .dsGhostButtonStyle(size: .small)
+        }
+        .padding(.top, 2)
     }
 
     @ViewBuilder
@@ -198,6 +248,7 @@ struct BrowserExtensionBrowserList: View {
             foundApplicationURLs[bundleIdentifier] != nil
         }
         hasLookedForBrowsers = true
+        hasAccessibilityPermission = AXIsProcessTrusted()
     }
 
     /// Writes the files (this browser's host manifest included), copies the
@@ -206,8 +257,43 @@ struct BrowserExtensionBrowserList: View {
     /// this press, and the steps say it was.
     private func install(in knownBrowser: ChromiumBrowserList.KnownBrowser) {
         guard rowState.setUp(using: browserExtensionSetup, chosenBrowser: knownBrowser) else { return }
+        automaticSetupFallbackText = nil
         copyExtensionFolderPath()
         openExtensionsPage(in: knownBrowser)
+    }
+
+    /// Prepares as Install does (files, this browser's manifest, the path
+    /// copied so the manual steps are ready), then lets elfhub do the
+    /// browser's steps. Brings elfhub back when the extension connects, so
+    /// "Connected" is seen; otherwise the manual steps show with the reason.
+    private func startAutomaticSetup(in knownBrowser: ChromiumBrowserList.KnownBrowser) {
+        guard automaticSetupRun == nil else { return }
+        guard rowState.setUp(using: browserExtensionSetup, chosenBrowser: knownBrowser) else { return }
+        copyExtensionFolderPath()
+        couldNotOpenPageText = nil
+        automaticSetupFallbackText = nil
+
+        let automaticSetup = BrowserExtensionAutomaticSetup(controller: AccessibilityExtensionsPageController())
+        automaticSetupRun = automaticSetup
+        automaticSetupBrowser = knownBrowser
+        automaticSetupStep = .openingExtensionsPage
+        let extensionFolderPath = browserExtensionSetup.extensionFolder.path
+        Task { @MainActor in
+            let outcome = await automaticSetup.run(for: knownBrowser, extensionFolderPath: extensionFolderPath) { step in
+                automaticSetupStep = step
+            }
+            automaticSetupRun = nil
+            automaticSetupBrowser = nil
+            automaticSetupStep = nil
+            switch outcome {
+            case .connected:
+                NSApp.activate(ignoringOtherApps: true)
+            case .stopped:
+                automaticSetupFallbackText = "Stopped."
+            case let .fellBack(reason):
+                automaticSetupFallbackText = reason
+            }
+        }
     }
 
     private func copyExtensionFolderPath() {

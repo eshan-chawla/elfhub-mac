@@ -554,10 +554,16 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `connectedExtensionNeedsReload`, `loadingStepTexts(for:)`; `BrowserExtensionBrowserStatus` (one installed browser and whether
   it's connected); `BrowserExtensionSetupStatus` (what the Settings row says, and `bridgeProblemText` when the bridge couldn't
   start); `BrowserExtensionSettingsRowState` (the Install list's state and button actions, `browserWaitingToLoad`).
-- **`BrowserExtensionBrowserList.swift`** (~235 lines) — the installed Chromium browsers with their icons, "Connected" + Manage or
-  Install (writes the files, copies the folder's path, opens the browser on its extensions page), that browser's two load steps and Copy path again until it
+- **`BrowserExtensionBrowserList.swift`** (~330 lines) — the installed Chromium browsers with their icons, "Connected" + Manage or
+  Install (writes the files, copies the folder's path, opens the browser on its extensions page) or, where supported, "Set up for me"
+  with its progress line, Stop and fallback reason, that browser's two load steps and Copy path again until it
   connects (or why the bridge couldn't start, after trying to start it again), the reload, failure and none-found notices. Shown
   in onboarding's Browser step and the Settings row.
+- **`BrowserExtensionAutomaticSetup.swift`** (~695 lines) — "Set up for me": `ExtensionsPageControlling` (the seam),
+  `BrowserExtensionAutomaticSetup` (the steps, `Step` progress words, `Outcome`, `Limits`, the checks before every press,
+  `isExtensionsPageAddress`, the action-log entry), `ExtensionsPageElementMatching` (pure: DOM id then English title, breadth first
+  within 40 levels / 3,000 nodes), `AccessibilityExtensionsPageController` (AX presses and values, the picker sheet or dialog and its
+  default button, the Go to Folder field only inside the picker, posted keys).
 - **`BrowserExtensionSettingsRow.swift`** (~105 lines) — Settings › Tools & capabilities › Acting on your screen › "Browser
   extension": status badge, description, `BrowserExtensionBrowserList`, and once set up Show folder and Remove.
 - **`BrowserExtensionBridge.swift`** (~830 lines) — the app end of the extension's native messaging: `NativeMessageFraming` (pure:

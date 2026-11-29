@@ -114,7 +114,8 @@ this browser" bar and could itself click and type; the DevTools protocol on the 
 debugging needs a separate data folder); and AppleScript's "execute JavaScript" needs a hidden per-browser "Allow JavaScript from Apple
 Events" toggle and reaches every tab. Native messaging needs only a host manifest per browser naming elfhub's script, with
 `allowed_origins` holding only elfhub's extension ID (pinned by the manifest's "key"), and the script is two lines that relay to the
-socket, so nothing listens on the network. Setup writes files the user loads unpacked; elfhub never installs into or launches a browser.
+socket, so nothing listens on the network. Setup writes files the user loads unpacked; Install only opens the browser on its extensions
+page, and "Set up for me" loads the folder the way the user would (next paragraph).
 The private-website rule lives in elfhub, not the extension: elfhub checks the ping's address before asking and the returned page's
 after. The extension can't tell elfhub from another program of the same user: the bridge checks who connects to elfhub, but
 nothing checks who answers on the socket, and any process of the user's can bind that path while elfhub isn't running (or replace
@@ -123,3 +124,15 @@ A signed helper wouldn't close this, since the manifest and script it would be n
 accepted because such a process already runs as the user and can read their files, cookies and browser profile directly; the
 extension adds a narrower view of the same data. To keep it from reading in the background, the extension answers pageMap and
 scrollIntoView only while its browser window is focused ("browser window not in front" otherwise).
+
+**Extension setup ("Set up for me")**: the one screen action that doesn't pass `ScreenActionCoordinator`. That gate judges a model's
+steps against the user's words; here there is no model and no turn — the user's press on "Set up for me" is the request, and the steps
+are fixed by elfhub's code (`BrowserExtensionAutomaticSetup`): open the browser's extensions page, turn Developer mode on only when it's
+off, press Load unpacked, Go to Folder (⌘⇧G) with the extension folder's path, Return, the picker's default button. Chrome lets no app add
+an extension silently (off-store installs are blocked on macOS without device management; `--load-extension` is gone from branded Chrome),
+so doing the user's own clicks is the only shorter path. Its reach is kept narrow: page elements are searched only inside the extensions
+page's web area, by DOM id (`devMode`, `loadUnpacked`) and then the English title; the picker's button only as its `AXDefaultButton`;
+presses are `AXPress` (the pointer never moves) and the only keys are ⌘⇧G, ⌘A, the path and Return. Before every press or key the browser
+must be frontmost and on its extensions page, the screen unlocked, and Stop not pressed; every wait has a limit and the run 30 s; anything
+unexpected ends it and the manual steps show. Each run is one action-log entry ("the user pressed Set up for me"). Only browsers that use
+Chromium's own extensions page offer it (Chrome and its channels, Chromium, Brave, Vivaldi).
