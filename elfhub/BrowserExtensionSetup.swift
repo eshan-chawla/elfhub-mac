@@ -31,12 +31,13 @@ struct BrowserExtensionSetup {
     static let reloadNotice = "Reload the extension in your browser to update it."
 
     /// The two steps shown after Install, until that browser connects.
-    /// Install has opened the browser's extensions page and shown the folder
-    /// in Finder.
+    /// Install has opened the browser's extensions page and copied the
+    /// extension folder's path, so the folder picker's Go to Folder (⌘⇧G)
+    /// takes it with a paste — no hunting through the hidden Library folder.
     static func loadingStepTexts(for knownBrowser: ChromiumBrowserList.KnownBrowser) -> [String] {
         [
             "In \(knownBrowser.applicationName), turn on Developer mode at the top right of \(knownBrowser.extensionsPageAddress).",
-            "Drag the BrowserExtension folder from Finder onto that page, or choose Load unpacked and pick it.",
+            "Click Load unpacked, press ⌘⇧G, paste with ⌘V (the folder's path is copied), press Return, then Select.",
         ]
     }
 

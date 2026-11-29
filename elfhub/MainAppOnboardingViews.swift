@@ -640,7 +640,7 @@ struct OnboardingPane: View {
             VStack(alignment: .leading, spacing: 10) {
                 LayerFieldLabel(text: "Browsers on this Mac")
                 BrowserExtensionBrowserList(rowState: $browserExtensionRowState, browserExtensionSetup: browserExtensionSetup)
-                Text("Chrome only lets you add an extension yourself: Install opens the browser on its extensions page and shows the folder to drag in. You can do this later in Settings › Tools & capabilities.")
+                Text("Chrome only lets you add an extension yourself: Install opens the browser on its extensions page and copies the folder's path for you to paste. You can do this later in Settings › Tools & capabilities.")
                     .font(DS.Typography.small)
                     .foregroundColor(DS.Colors.textTertiary)
                     .fixedSize(horizontal: false, vertical: true)

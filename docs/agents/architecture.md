@@ -629,10 +629,10 @@
     "Connected" (a bridge connection from that bundle identifier, `BrowserExtensionBrowserStatus`) and Manage (opens its extensions
     page again), or Install. Chrome lets no app add an extension by itself (off-store installs are blocked on macOS without
     device management, and `--load-extension` is gone from branded Chrome), so Install goes as far as allowed: it writes
-    everything below (that browser's host manifest even when it has never run, `setUp(chosenBrowser:)`), shows the folder in
-    Finder and opens the browser on its own extensions page (`KnownBrowser.extensionsPageAddress`: chrome://, edge://, brave://,
-    vivaldi://, opera://extensions), then shows that browser's two steps (`loadingStepTexts(for:)`: Developer mode; drag the
-    folder onto the page or Load unpacked) until it connects. Writing puts, under ~/Library/Application Support, the extension's embedded files to
+    everything below (that browser's host manifest even when it has never run, `setUp(chosenBrowser:)`), copies the extension
+    folder's path to the clipboard (only on that press) and opens the browser on its own extensions page (`KnownBrowser.extensionsPageAddress`: chrome://, edge://, brave://,
+    vivaldi://, opera://extensions), then shows that browser's two steps (`loadingStepTexts(for:)`: Developer mode; Load unpacked,
+    ⌘⇧G, paste, Return, Select) with "Copy path again" until it connects. Writing puts, under ~/Library/Application Support, the extension's embedded files to
     `elfhub/BrowserExtension` (written over when they differ, so a reload picks up a new version), the host script
     `elfhub/BrowserBridge/elfhub-browser-bridge` (`#!/bin/sh` + `exec /usr/bin/nc -U "<socket>"`, the path double-quoted, 0755)
     and `com.elfhub.browser_bridge.json` (JSONSerialization; name, "elfhub", the script's path, stdio, `allowed_origins` only

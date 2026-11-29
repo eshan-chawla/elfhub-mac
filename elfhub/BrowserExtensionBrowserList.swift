@@ -8,11 +8,12 @@
 //  "Browser extension".
 //
 //  Install writes the files (BrowserExtensionSetup, with that browser's host
-//  manifest even if it has never run), shows the extension folder in Finder
-//  and opens the browser on its own extensions page; the two steps left to
-//  the user (Developer mode, then drag the folder in) show until that
-//  browser connects. Chrome lets no app add an extension by itself, so this
-//  is as direct as it gets. Manage, on a connected browser, opens its
+//  manifest even if it has never run), copies the extension folder's path to
+//  the clipboard and opens the browser on its own extensions page; the two
+//  steps left to the user (Developer mode, then Load unpacked and paste the
+//  path into Go to Folder) show, with "Copy path again", until that browser
+//  connects. Chrome lets no app add an extension by itself, so this is as
+//  direct as it gets. Manage, on a connected browser, opens its
 //  extensions page again (to reload or remove the extension).
 //
 //  The installed browsers are looked up when the list appears and whenever
@@ -129,7 +130,7 @@ struct BrowserExtensionBrowserList: View {
             } else {
                 Button("Install") { install(in: browserStatus.knownBrowser) }
                     .dsSecondaryButtonStyle(size: .small)
-                    .help("Opens \(browserStatus.knownBrowser.applicationName) on its extensions page and shows the extension's folder")
+                    .help("Opens \(browserStatus.knownBrowser.applicationName) on its extensions page and copies the extension folder's path")
             }
         }
     }
@@ -161,6 +162,10 @@ struct BrowserExtensionBrowserList: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
+            // The clipboard may have been used for something else since Install.
+            Button("Copy path again") { copyExtensionFolderPath() }
+                .dsGhostButtonStyle(size: .small)
+                .help(browserExtensionSetup.extensionFolder.path)
         }
         .padding(.top, 2)
     }
@@ -195,13 +200,19 @@ struct BrowserExtensionBrowserList: View {
         hasLookedForBrowsers = true
     }
 
-    /// Writes the files (this browser's host manifest included), shows the
-    /// folder in Finder, then brings the browser up on its extensions page,
-    /// in front of Finder, ready for the folder to be dragged in.
+    /// Writes the files (this browser's host manifest included), copies the
+    /// folder's path for Load unpacked's Go to Folder, then brings the
+    /// browser up on its extensions page. The clipboard is written only on
+    /// this press, and the steps say it was.
     private func install(in knownBrowser: ChromiumBrowserList.KnownBrowser) {
         guard rowState.setUp(using: browserExtensionSetup, chosenBrowser: knownBrowser) else { return }
-        NSWorkspace.shared.activateFileViewerSelecting([browserExtensionSetup.extensionFolder])
+        copyExtensionFolderPath()
         openExtensionsPage(in: knownBrowser)
+    }
+
+    private func copyExtensionFolderPath() {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(browserExtensionSetup.extensionFolder.path, forType: .string)
     }
 
     private func openExtensionsPage(in knownBrowser: ChromiumBrowserList.KnownBrowser) {

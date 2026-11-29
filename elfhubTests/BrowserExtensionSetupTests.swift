@@ -495,7 +495,7 @@ struct BrowserExtensionSetupStatusTests {
         let microsoftEdge = try #require(ChromiumBrowserList.knownBrowsers.first { $0.bundleIdentifier == "com.microsoft.edgemac" })
         #expect(BrowserExtensionSetup.loadingStepTexts(for: microsoftEdge) == [
             "In Microsoft Edge, turn on Developer mode at the top right of edge://extensions.",
-            "Drag the BrowserExtension folder from Finder onto that page, or choose Load unpacked and pick it.",
+            "Click Load unpacked, press ⌘⇧G, paste with ⌘V (the folder's path is copied), press Return, then Select.",
         ])
     }
 
