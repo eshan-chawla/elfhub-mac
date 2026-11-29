@@ -189,4 +189,14 @@ struct ChatTitleTests {
         #expect(ChatListSearch.conversations(conversations, matching: "missing import").map(\.id) == [buildConversation.id])
         #expect(ChatListSearch.conversations(conversations, matching: "queen import").isEmpty)
     }
+
+    @Test func theSidebarListsRecentsAllChatsOrNoneWhenFolded() {
+        let conversations = (0..<8).map { _ in ChatConversation() }
+        let recentIdentifiers = ChatConversationSidebarList.listedConversations(conversations, isExpanded: true, isShowingAllChats: false).map(\.id)
+        #expect(recentIdentifiers == conversations.prefix(ChatConversationSidebarList.recentChatCount).map(\.id))
+        let allIdentifiers = ChatConversationSidebarList.listedConversations(conversations, isExpanded: true, isShowingAllChats: true).map(\.id)
+        #expect(allIdentifiers == conversations.map(\.id))
+        #expect(ChatConversationSidebarList.listedConversations(conversations, isExpanded: false, isShowingAllChats: true).isEmpty,
+                "a folded Chats section lists nothing, so the main Elf's row stands for the open chat")
+    }
 }

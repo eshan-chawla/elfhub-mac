@@ -1231,13 +1231,17 @@ struct TextChatView: View {
 /// - Recents (the default, every launch): the newest few chats, one line
 ///   each, and "All chats" when there are more — so the sidebar stays calm.
 /// - All chats: every chat with a search field, grouped Today / Yesterday /
-///   Previous 7 days / Earlier, and "Show less" to go back.
-/// Right-click a chat to rename or delete it (delete asks first).
+///   Previous 7 days / Earlier, and a Close button (or Esc) to go back.
+/// The "Chats" header folds the whole list away, like the Elfs section;
+/// folding is remembered. Right-click a chat to rename or delete it
+/// (delete asks first).
 struct ChatConversationSidebarList: View {
     @ObservedObject var viewModel: TextChatViewModel
     @ObservedObject var chatConversationStore: ChatConversationStore
     /// Called after a chat is opened or started, so the window shows it.
     var onShowChat: () -> Void
+    /// False when the "Chats" header is folded: only the header shows.
+    @Binding var isExpanded: Bool
     /// Whether the chat is the page showing; the open chat is only marked
     /// selected then, so an Elf's page or Settings has one selection.
     var isChatShowing: Bool
@@ -1256,12 +1260,15 @@ struct ChatConversationSidebarList: View {
     @State private var conversationBeingRenamedIdentifier: UUID?
     /// The chat waiting for "Delete chat?" to be answered.
     @State private var conversationPendingDeletion: ChatConversation?
+    @State private var isSectionHeaderHovered = false
+    @State private var isCloseAllChatsButtonHovered = false
 
     /// How many chats Recents shows.
     static let recentChatCount = 5
 
     init(
         viewModel: TextChatViewModel,
+        isExpanded: Binding<Bool>,
         isChatShowing: Bool = true,
         isShowingAllChats: Bool,
         focusesSearchField: Bool = false,
@@ -1271,6 +1278,7 @@ struct ChatConversationSidebarList: View {
     ) {
         self.viewModel = viewModel
         self.chatConversationStore = viewModel.chatConversationStore
+        self._isExpanded = isExpanded
         self.isChatShowing = isChatShowing
         self.isShowingAllChats = isShowingAllChats
         self.focusesSearchField = focusesSearchField
@@ -1284,28 +1292,116 @@ struct ChatConversationSidebarList: View {
         Array(mainConversations.prefix(recentChatCount))
     }
 
-    var body: some View {
-        let mainConversations = viewModel.mainConversations
-        VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Text(isShowingAllChats ? "All chats" : "Recents")
-                    .dsLabelStyle()
-                    .foregroundColor(DS.Colors.sidebarTextMuted)
-                Spacer()
-                if isShowingAllChats {
-                    SidebarTextButton(title: "Show less", action: {
-                        searchQuery = ""
-                        onShowFewerChats()
-                    })
-                }
-            }
-            .padding(.horizontal, 20)
-            .padding(.bottom, 4)
+    /// The chats that have a row in the sidebar right now: none while the
+    /// section is folded, the newest few in Recents, every chat in All chats.
+    static func listedConversations(
+        _ mainConversations: [ChatConversation],
+        isExpanded: Bool,
+        isShowingAllChats: Bool
+    ) -> [ChatConversation] {
+        guard isExpanded else { return [] }
+        return isShowingAllChats ? mainConversations : recentConversations(mainConversations)
+    }
 
+    /// Back to Recents, with the search emptied.
+    private func closeAllChats() {
+        searchQuery = ""
+        onShowFewerChats()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            sectionHeader
+                .padding(.horizontal, 20)
+                .padding(.bottom, 4)
+
+            if isExpanded {
+                chatList
+            }
+        }
+        .confirmationDialog(
+            "Delete this chat?",
+            isPresented: Binding(
+                get: { conversationPendingDeletion != nil },
+                set: { isPresented in if !isPresented { conversationPendingDeletion = nil } }
+            ),
+            titleVisibility: .visible,
+            presenting: conversationPendingDeletion
+        ) { conversationToDelete in
+            Button("Delete chat", role: .destructive) {
+                viewModel.deleteConversation(withIdentifier: conversationToDelete.id)
+                conversationPendingDeletion = nil
+            }
+        } message: { conversationToDelete in
+            Text("“\(conversationToDelete.title)” and its saved screenshots are removed from this Mac. It can't be undone.")
+        }
+    }
+
+    /// "› Chats" folds the list away (and leaves All chats, so it opens on
+    /// Recents again); while All chats is open, a Close button sits beside it.
+    private var sectionHeader: some View {
+        HStack(spacing: 6) {
+            Button {
+                withAnimation(DS.Motion.fast) {
+                    if isExpanded && isShowingAllChats {
+                        closeAllChats()
+                    }
+                    isExpanded.toggle()
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "chevron.right")
+                        .font(DS.Typography.interface(size: 9, weight: .semibold))
+                        .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                        .frame(width: 10)
+                    Text(isExpanded && isShowingAllChats ? "All chats" : "Chats")
+                        .dsLabelStyle()
+                    Spacer()
+                }
+                .foregroundColor(isSectionHeaderHovered ? DS.Colors.sidebarText : DS.Colors.sidebarTextMuted)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .onHover { isSectionHeaderHovered = $0 }
+            .pointerCursor()
+            .help(isExpanded ? "Hide your chats" : "Show your chats")
+
+            if isExpanded && isShowingAllChats {
+                Button(action: closeAllChats) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "xmark")
+                            .font(DS.Typography.interface(size: 9, weight: .bold))
+                        Text("Close")
+                            .font(DS.Typography.interface(size: 11, weight: .medium))
+                    }
+                    .foregroundColor(isCloseAllChatsButtonHovered ? DS.Colors.sidebarText : DS.Colors.sidebarTextMuted)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(
+                        Capsule().fill(DS.Colors.sidebarHover.opacity(isCloseAllChatsButtonHovered ? 1 : 0.6))
+                    )
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .onHover { isCloseAllChatsButtonHovered = $0 }
+                .pointerCursor()
+                .help("Back to recent chats (Esc)")
+            }
+        }
+    }
+
+    /// Recents, or every chat with the search field above it.
+    private var chatList: some View {
+        let mainConversations = viewModel.mainConversations
+        return VStack(alignment: .leading, spacing: 0) {
             if isShowingAllChats {
-                ChatListSearchField(searchQuery: $searchQuery, focusesOnAppear: focusesSearchField)
-                    .padding(.horizontal, 10)
-                    .padding(.bottom, 4)
+                ChatListSearchField(
+                    searchQuery: $searchQuery,
+                    focusesOnAppear: focusesSearchField,
+                    onEscapeWithEmptyQuery: closeAllChats
+                )
+                .padding(.horizontal, 10)
+                .padding(.bottom, 4)
             }
 
             ScrollView {
@@ -1355,22 +1451,6 @@ struct ChatConversationSidebarList: View {
                 .padding(.bottom, 10)
             }
         }
-        .confirmationDialog(
-            "Delete this chat?",
-            isPresented: Binding(
-                get: { conversationPendingDeletion != nil },
-                set: { isPresented in if !isPresented { conversationPendingDeletion = nil } }
-            ),
-            titleVisibility: .visible,
-            presenting: conversationPendingDeletion
-        ) { conversationToDelete in
-            Button("Delete chat", role: .destructive) {
-                viewModel.deleteConversation(withIdentifier: conversationToDelete.id)
-                conversationPendingDeletion = nil
-            }
-        } message: { conversationToDelete in
-            Text("“\(conversationToDelete.title)” and its saved screenshots are removed from this Mac. It can't be undone.")
-        }
     }
 
     private func conversationRow(_ conversation: ChatConversation) -> some View {
@@ -1395,7 +1475,7 @@ struct ChatConversationSidebarList: View {
     }
 }
 
-/// A small text-only button in the sidebar ("All chats", "Show less"):
+/// A small text-only button in the sidebar ("All chats (N)"):
 /// muted, ink on hover.
 private struct SidebarTextButton: View {
     let title: String
@@ -1416,10 +1496,12 @@ private struct SidebarTextButton: View {
     }
 }
 
-/// The search field above the full chat list. Esc clears it.
+/// The search field above the full chat list. Esc clears it; Esc on an
+/// empty field closes the full list.
 private struct ChatListSearchField: View {
     @Binding var searchQuery: String
     var focusesOnAppear: Bool = false
+    var onEscapeWithEmptyQuery: () -> Void = {}
 
     @FocusState private var isFocused: Bool
 
@@ -1433,7 +1515,13 @@ private struct ChatListSearchField: View {
                 .font(DS.Typography.interface(size: 12))
                 .foregroundColor(DS.Colors.sidebarText)
                 .focused($isFocused)
-                .onExitCommand { searchQuery = "" }
+                .onExitCommand {
+                    if searchQuery.isEmpty {
+                        onEscapeWithEmptyQuery()
+                    } else {
+                        searchQuery = ""
+                    }
+                }
                 .onAppear { if focusesOnAppear { isFocused = true } }
             if !searchQuery.isEmpty {
                 Button(action: { searchQuery = "" }) {

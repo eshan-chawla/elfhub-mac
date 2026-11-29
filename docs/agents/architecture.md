@@ -9,9 +9,11 @@
   right-click; badge = handed-out tasks still going; the row is selected on its chat (while the chat history is folded up) and on its
   overview — then an "Elfs" header with their count that folds them away (`elfsSidebarSectionIsExpanded`, open by default and remembered)
   and each side Elf as a plain row opening its page, whose Chat and Work are the page's tabs; right-click Open chat / Open work / Settings…;
-  a "+" menu for a new Elf, an import or the Researcher / Writer starters); the main Elf's chats (`ChatConversationSidebarList`: "Recents" —
-  the newest five, one line each, the time in the tooltip — and "All chats (N)", which opens every chat searchable and grouped by day with
-  "Show less"; a "Search chats" row under New chat opens the same full list with its field focused; never remembered, so every launch starts
+  a "+" menu for a new Elf, an import or the Researcher / Writer starters); the main Elf's chats (`ChatConversationSidebarList`: a "Chats"
+  header that folds the list away like the Elfs one (`chatsSidebarSectionIsExpanded`, open by default and remembered; folded, the main Elf's
+  row stands for the open chat); "Recents" — the newest five, one line each, the time in the tooltip — and "All chats (N)", which opens every
+  chat searchable and grouped by day with a Close button beside the header (Esc in the empty search field, folding, or New chat also go
+  back); a "Search chats" row under New chat opens the same full list with its field focused; never remembered, so every launch starts
   with the short sidebar); a Tutorial row while it runs; at the bottom Support, then Settings last (`SidebarFooterButtons`; no Quit — the
   Dock and ⌘Q quit; Support opens `SupportSheet`: first the elfhub Discord (`https://discord.gg/ZGVzhv4ggS`, marked Recommended — the
   preferred way in for quick questions and basic support), then on GitHub a bug report, a feature request or a question
