@@ -48,10 +48,11 @@
   `OnboardingNaturalVoice`, Kokoro 82M with its box ticked and a short voice list; when the user moves on with it ticked,
   `CompanionManager.startNaturalVoiceDownload` downloads it in the background and switches the voice to it once ready unless the user
   changed the voice meanwhile; `NaturalVoiceDownloadStatusRow` follows it on the later steps and in the tutorial) → 5 Shortcut and
-  permissions → 6 Your data (`OnboardingDataOnThisMacCard`: save chats (on), save screenshots (off), action log (on), the same settings as
+  permissions → 6 Browser (optional: `BrowserExtensionBrowserList`, one Install per Chromium browser on this Mac — see Browser pages
+  › Setup; Continue works either way) → 7 Your data (`OnboardingDataOnThisMacCard`: save chats (on), save screenshots (off), action log (on), the same settings as
   Settings › Privacy & permissions — and a "Start the tutorial" checkbox checked by default) →
   `CompanionManager.completeOnboarding(startTutorial:)`. Settings › General › "Redo onboarding…" (`CompanionManager.redoOnboarding`, after a
-  confirmation, for testing) shows all six steps again from the welcome, as a new user sees them; nothing is reset, so each step opens
+  confirmation, for testing) shows all seven steps again from the welcome, as a new user sees them; nothing is reset, so each step opens
   filled in with the current Elf, models, voices, shortcut and data choices, and Finish marks onboarding done again (the overlay is
   unmounted meanwhile). The step is remembered (`OnboardingPane.resumeStepDefaultsKey`, cleared at Finish), so Screen Recording's "Quit &
   reopen" (`WindowPositionManager.quitAndReopenApp`) picks up where setup was. Each step has a brand step marker (`OnboardingStepMarker`), a
@@ -622,26 +623,33 @@
     right where its host sits.
     Requests carry a uuid id and are matched to their responses; a closed connection fails its pending requests at once. Sockets
     are read and written on one serial queue; state lives on the main actor (`connections`, `connectedBrowserNames` for Settings).
-  - Setup (`BrowserExtensionSetup`, Settings › Tools & capabilities › Acting on your screen › "Browser extension",
-    `BrowserExtensionSettingsRow`): Set up writes, under ~/Library/Application Support, the extension's embedded files to
+  - Setup (`BrowserExtensionSetup`; onboarding step 6 and Settings › Tools & capabilities › Acting on your screen › "Browser
+    extension", `BrowserExtensionSettingsRow`, both showing `BrowserExtensionBrowserList`): the installed Chromium browsers (Launch
+    Services, looked up when the list appears and when elfhub comes back to the front; never in the unit-test host), each with
+    "Connected" (a bridge connection from that bundle identifier, `BrowserExtensionBrowserStatus`) and Manage (opens its extensions
+    page again), or Install. Chrome lets no app add an extension by itself (off-store installs are blocked on macOS without
+    device management, and `--load-extension` is gone from branded Chrome), so Install goes as far as allowed: it writes
+    everything below (that browser's host manifest even when it has never run, `setUp(chosenBrowser:)`), shows the folder in
+    Finder and opens the browser on its own extensions page (`KnownBrowser.extensionsPageAddress`: chrome://, edge://, brave://,
+    vivaldi://, opera://extensions), then shows that browser's two steps (`loadingStepTexts(for:)`: Developer mode; drag the
+    folder onto the page or Load unpacked) until it connects. Writing puts, under ~/Library/Application Support, the extension's embedded files to
     `elfhub/BrowserExtension` (written over when they differ, so a reload picks up a new version), the host script
     `elfhub/BrowserBridge/elfhub-browser-bridge` (`#!/bin/sh` + `exec /usr/bin/nc -U "<socket>"`, the path double-quoted, 0755)
     and `com.elfhub.browser_bridge.json` (JSONSerialization; name, "elfhub", the script's path, stdio, `allowed_origins` only
     `chrome-extension://<elfhub's id>/`) into the NativeMessagingHosts folder of each browser whose profile folder exists
     (`ChromiumBrowserList.knownBrowsers`' `applicationSupportProfileFolder`: Google/Chrome, Chrome Beta and Canary, Chromium,
     Microsoft Edge and Edge Beta, Dev and Canary, BraveSoftware/Brave-Browser, Arc/User Data, Vivaldi, com.operasoftware.Opera; only
-    the leaf is made), then shows the extension folder in Finder with the two steps (Developer mode; Load unpacked, picking elfhub's
-    extension folder, which Show folder opens). A file already holding the same bytes isn't written again (the script's 0755 is set
+    the leaf is made). A file already holding the same bytes isn't written again (the script's 0755 is set
     anyway). "Set up" means the script plus at least one
     manifest pointing at it. The row's status: "Connected in …" (the bridge's browsers), "Set up — load it in your browser" or "Not
     set up"; Show folder writes everything again (a browser installed since gets its manifest) and Remove deletes only the manifests,
     the script and the extension folder (going on past a failure, then throwing the first). Opening Settings writes the files again
-    when already set up (a refresh that works clears an earlier failure), tries to start the bridge when it isn't listening, and in
-    place of the steps says "Another elfhub is using the browser extension." (`socketInUseByAnotherApp`) or that elfhub couldn't open
+    when already set up (a refresh that works clears an earlier failure); showing the list tries to start the bridge when it isn't
+    listening, and in place of the steps says "Another elfhub is using the browser extension." (`socketInUseByAnotherApp`) or that elfhub couldn't open
     the extension's connection (`BrowserExtensionSetupStatus.bridgeProblemText`); the row's state and actions are
     `BrowserExtensionSettingsRowState` (tested). A connected extension whose
     hello version isn't the embedded manifest's (1.2.0: answers only while its window is focused) gets "Reload the extension
-    in your browser to update it." Nothing is downloaded and no browser is launched.
+    in your browser to update it." Nothing is downloaded; a browser is opened only by Install or Manage.
 - **Screenshot Geometry**: `ScreenshotGeometry` sizes every capture to the active model's image limits (`ModelVisionProfile`, derived from
   `ProviderConfiguration`) — never larger, since oversized images are silently resized by providers and coordinates drift.
 - **Event Bus**: `CompanionEventBus` carries turn/speech/guidance/action events from `CompanionManager` and `ScreenActionCoordinator` to

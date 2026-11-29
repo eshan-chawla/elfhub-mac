@@ -2,9 +2,9 @@
 //  BrowserExtensionSetup.swift
 //  elfhub
 //
-//  Settings › Tools & capabilities › "Browser extension" › Set up. Writes what
-//  a Chromium browser needs to let elfhub's extension reach elfhub, all under
-//  the user's ~/Library/Application Support:
+//  Onboarding's Browser step and Settings › Tools & capabilities › "Browser
+//  extension" › Install. Writes what a Chromium browser needs to let elfhub's
+//  extension reach elfhub, all under the user's ~/Library/Application Support:
 //    - the extension's files (elfhub/BrowserExtension), which the user loads
 //      unpacked; written over on every set up when they differ, so a reload
 //      picks up a new version;
@@ -12,8 +12,11 @@
 //      that execs /usr/bin/nc on the bridge's socket (BrowserExtensionBridge);
 //    - one host manifest per installed browser, naming that script and
 //      allowing only elfhub's extension ID to start it.
-//  Nothing here makes a network request or launches a browser. The home
-//  folder and socket path are injected so tests use a throwaway folder.
+//  Nothing here makes a network request or launches a browser (opening the
+//  browser's extensions page is BrowserExtensionBrowserList's, on Install).
+//  Chrome lets no app add an extension by itself, so the user still turns on
+//  Developer mode and loads the folder. The home folder and socket path are
+//  injected so tests use a throwaway folder.
 //
 
 import Foundation
@@ -27,11 +30,24 @@ struct BrowserExtensionSetup {
     /// when it's reloaded).
     static let reloadNotice = "Reload the extension in your browser to update it."
 
-    /// The two steps the Settings row shows until the extension connects.
-    static let loadingStepTexts = [
-        "Open chrome://extensions (or edge://extensions, brave://extensions) and turn on Developer mode.",
-        "Choose Load unpacked and pick elfhub's extension folder (Show folder opens it).",
-    ]
+    /// The two steps shown after Install, until that browser connects.
+    /// Install has opened the browser's extensions page and shown the folder
+    /// in Finder.
+    static func loadingStepTexts(for knownBrowser: ChromiumBrowserList.KnownBrowser) -> [String] {
+        [
+            "In \(knownBrowser.applicationName), turn on Developer mode at the top right of \(knownBrowser.extensionsPageAddress).",
+            "Drag the BrowserExtension folder from Finder onto that page, or choose Load unpacked and pick it.",
+        ]
+    }
+
+    /// The known browsers that are installed on this Mac, in the list's
+    /// order. `isApplicationInstalled` answers for a bundle identifier
+    /// (Launch Services in the app, a fake in tests).
+    static func installedBrowsers(isApplicationInstalled: (String) -> Bool) -> [ChromiumBrowserList.KnownBrowser] {
+        ChromiumBrowserList.knownBrowsers.filter { knownBrowser in
+            isApplicationInstalled(knownBrowser.bundleIdentifier)
+        }
+    }
 
     let homeFolderURL: URL
     let socketPath: String
@@ -147,9 +163,12 @@ struct BrowserExtensionSetup {
 
     /// Writes the host manifest for every installed browser (its profile
     /// folder exists; only the NativeMessagingHosts leaf is created) and
-    /// returns those browsers, in the list's order.
+    /// returns those browsers, in the list's order. `chosenBrowser` (the one
+    /// the user pressed Install for) gets its manifest even when it has never
+    /// run and so has no profile folder yet: Install is about to open it, and
+    /// the extension it loads must find the host.
     @discardableResult
-    func writeNativeHostManifests() throws -> [ChromiumBrowserList.KnownBrowser] {
+    func writeNativeHostManifests(chosenBrowser: ChromiumBrowserList.KnownBrowser? = nil) throws -> [ChromiumBrowserList.KnownBrowser] {
         let manifestData = try nativeHostManifestData
         var browsersSetUp: [ChromiumBrowserList.KnownBrowser] = []
         for knownBrowser in ChromiumBrowserList.knownBrowsers {
@@ -158,9 +177,11 @@ struct BrowserExtensionSetup {
                 atPath: applicationSupportProfileFolderURL(for: knownBrowser).path,
                 isDirectory: &isDirectory
             )
-            guard profileFolderExists && isDirectory.boolValue else { continue }
-            // The profile folder exists, so this makes only the leaf (and
-            // leaves one that's already there as it is).
+            let isChosenBrowser = knownBrowser == chosenBrowser
+            guard (profileFolderExists && isDirectory.boolValue) || isChosenBrowser else { continue }
+            // For a browser that has run this makes only the leaf (and leaves
+            // one that's already there as it is); for the chosen browser that
+            // hasn't, its profile folder too.
             try FileManager.default.createDirectory(at: nativeMessagingHostsFolder(for: knownBrowser), withIntermediateDirectories: true)
             try writeFileIfChanged(manifestData, to: nativeHostManifestURL(for: knownBrowser))
             browsersSetUp.append(knownBrowser)
@@ -168,13 +189,14 @@ struct BrowserExtensionSetup {
         return browsersSetUp
     }
 
-    /// Writes the extension's files, the host script and the manifests.
-    /// Returns the browsers the host was set up for.
+    /// Writes the extension's files, the host script and the manifests
+    /// (`chosenBrowser`'s even before it has run). Returns the browsers the
+    /// host was set up for.
     @discardableResult
-    func setUp() throws -> [ChromiumBrowserList.KnownBrowser] {
+    func setUp(chosenBrowser: ChromiumBrowserList.KnownBrowser? = nil) throws -> [ChromiumBrowserList.KnownBrowser] {
         try writeExtensionFiles()
         try writeNativeHostScript()
-        return try writeNativeHostManifests()
+        return try writeNativeHostManifests(chosenBrowser: chosenBrowser)
     }
 
     /// When already set up, writes everything again: a newer elfhub's
@@ -243,6 +265,30 @@ struct BrowserExtensionSetup {
     }
 }
 
+/// One installed browser in the Install list, and whether elfhub's extension
+/// is connected from it right now.
+nonisolated struct BrowserExtensionBrowserStatus: Equatable, Identifiable {
+    let knownBrowser: ChromiumBrowserList.KnownBrowser
+    let isConnected: Bool
+
+    var id: String { knownBrowser.bundleIdentifier }
+
+    /// One status per installed browser, in the list's order; a browser is
+    /// connected when a bridge connection came from it (matched by bundle
+    /// identifier, not the name the browser reports).
+    static func statuses(
+        installedBrowsers: [ChromiumBrowserList.KnownBrowser],
+        connectedBrowserBundleIdentifiers: [String]
+    ) -> [BrowserExtensionBrowserStatus] {
+        installedBrowsers.map { installedBrowser in
+            BrowserExtensionBrowserStatus(
+                knownBrowser: installedBrowser,
+                isConnected: connectedBrowserBundleIdentifiers.contains(installedBrowser.bundleIdentifier)
+            )
+        }
+    }
+}
+
 /// What the Settings row says about the extension.
 nonisolated enum BrowserExtensionSetupStatus: Equatable {
     case connected(browserNames: [String])
@@ -292,23 +338,31 @@ nonisolated enum BrowserExtensionSetupStatus: Equatable {
     }
 }
 
-/// The Settings row's own state and what its buttons do, apart from the view
-/// so it can be tested with a throwaway home folder.
+/// The Install list's state (onboarding's Browser step and the Settings
+/// row) and what its buttons do, apart from the views so it can be tested
+/// with a throwaway home folder.
 struct BrowserExtensionSettingsRowState {
     var isSetUp = false
-    /// Set by Set up when no Chromium browser has a profile folder yet.
+    /// Set by Show folder when no Chromium browser has a profile folder yet.
     var foundNoBrowserToSetUp = false
     var setupFailureText: String?
+    /// The browser Install was last pressed for: its loading steps show
+    /// until it connects.
+    var browserWaitingToLoad: ChromiumBrowserList.KnownBrowser?
 
-    /// Set up (or Show folder): writes everything; returns whether it worked,
-    /// so the view shows the folder only then.
-    mutating func setUp(using browserExtensionSetup: BrowserExtensionSetup) -> Bool {
+    /// Install (with the browser) or Show folder (without): writes
+    /// everything; returns whether it worked, so the view opens the browser
+    /// and shows the folder only then.
+    mutating func setUp(using browserExtensionSetup: BrowserExtensionSetup, chosenBrowser: ChromiumBrowserList.KnownBrowser? = nil) -> Bool {
         var didSetUp = false
         do {
-            let browsersSetUp = try browserExtensionSetup.setUp()
+            let browsersSetUp = try browserExtensionSetup.setUp(chosenBrowser: chosenBrowser)
             foundNoBrowserToSetUp = browsersSetUp.isEmpty
             setupFailureText = nil
             didSetUp = true
+            if let chosenBrowser {
+                browserWaitingToLoad = chosenBrowser
+            }
         } catch {
             setupFailureText = "Couldn't set up the extension: \(error.localizedDescription)"
         }
@@ -324,6 +378,7 @@ struct BrowserExtensionSettingsRowState {
             setupFailureText = "Couldn't remove the extension's files: \(error.localizedDescription)"
         }
         foundNoBrowserToSetUp = false
+        browserWaitingToLoad = nil
         isSetUp = browserExtensionSetup.isSetUp
     }
 

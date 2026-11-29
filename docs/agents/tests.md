@@ -260,9 +260,12 @@ One entry per test file, with what it covers.
   path and 0755, escaping, manifests only for installed browsers (Chrome + Brave, not Edge) with the exact fields, isSetUp through
   set up and remove, a manifest pointing elsewhere or not JSON, remove leaving siblings, files with the same bytes left alone (same
   file number) with the script's mode fixed, remove going on past a failure (a read-only folder) and throwing, refresh only when
-  set up; `BrowserExtensionSettingsRowStateTests`: a failed refresh says so and a working one clears it, set up and remove;
-  `BrowserExtensionSetupStatusTests`: the three statuses' words, when a connected extension needs reloading, the two steps'
-  words, and the bridge problem line for another elfhub, another start error, listening and not started)
+  set up; `BrowserExtensionInstallTests`: Install for a browser that never ran still writes its manifest (and no other's), Install
+  remembers the browser through Show folder until Remove; `BrowserExtensionSettingsRowStateTests`: a failed refresh says so and a
+  working one clears it, set up and remove; `BrowserExtensionSetupStatusTests`: the three statuses' words, when a connected
+  extension needs reloading, the two steps' words naming the browser and its page, every browser's extensions page, only installed
+  browsers listed in order, connected by bundle identifier, onboarding's Browser step between permissions and your data, and the
+  bridge problem line for another elfhub, another start error, listening and not started)
 - `ExtensionBrowserPageSourceTests` (suites `ExtensionPageGeometryTests`: 100 % and 150 % zoom, non-zero origin;
   `ExtensionPageAddressMatchingTests`: fragment and host case ignored, another path / query / scheme or none differs, a long
   address compared as far as the extension sends it;

@@ -19,11 +19,14 @@
 //       natural voice (Kokoro), downloaded in the background when the user
 //       moves on with its box ticked (OnboardingNaturalVoice).
 //    5. Shortcut and permissions.
-//    6. Your data on this Mac (saving chats, screenshots, the action log)
+//    6. Browser — elfhub's extension, installed into each Chromium browser
+//       on this Mac with one Install per browser (BrowserExtensionBrowserList,
+//       also in Settings); optional, Continue works either way.
+//    7. Your data on this Mac (saving chats, screenshots, the action log)
 //       and the "Start tutorial" checkbox (checked by default).
 //  If permissions are revoked later, only the checklist returns. Settings ›
 //  General › "Redo onboarding…" (CompanionManager.redoOnboarding) shows all
-//  six steps again, each filled in from the current settings.
+//  seven steps again, each filled in from the current settings.
 //
 
 import AppKit
@@ -32,7 +35,7 @@ import SwiftUI
 // MARK: - Onboarding Pane
 
 /// Pre-ready detail pane.
-/// - Fresh install: the six steps above, then Finish.
+/// - Fresh install: the seven steps above, then Finish.
 /// - Permissions revoked after onboarding: the permission checklist only.
 struct OnboardingPane: View {
     @ObservedObject var companionManager: CompanionManager
@@ -45,6 +48,7 @@ struct OnboardingPane: View {
         case model
         case voice
         case shortcutAndPermissions
+        case browser
         case yourData
 
         /// The marker's label; the welcome has no marker.
@@ -55,6 +59,7 @@ struct OnboardingPane: View {
             case .model: return "Model"
             case .voice: return "Voice"
             case .shortcutAndPermissions: return "Shortcut and permissions"
+            case .browser: return "Browser"
             case .yourData: return "Your data"
             }
         }
@@ -81,6 +86,10 @@ struct OnboardingPane: View {
     @State private var chosenNaturalVoiceIdentifier = OnboardingNaturalVoice.defaultVoiceIdentifier
     @State private var isShowingHearingChoices = false
     @State private var isShowingOtherVoices = false
+
+    // Step 6.
+    @State private var browserExtensionRowState = BrowserExtensionSettingsRowState()
+    private let browserExtensionSetup = BrowserExtensionSetup()
 
     /// "Start tutorial" — checked by default, never forced.
     @State private var shouldStartTutorial = true
@@ -123,6 +132,8 @@ struct OnboardingPane: View {
                         voiceStep
                     case .shortcutAndPermissions:
                         shortcutAndPermissionsStep
+                    case .browser:
+                        browserStep
                     case .yourData:
                         yourDataStep
                     }
@@ -617,7 +628,35 @@ struct OnboardingPane: View {
         }
     }
 
-    // MARK: Step 6 — your data
+    // MARK: Step 6 — browser
+
+    private var browserStep: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            OnboardingStepHeading(
+                title: "Work in your browser",
+                explanation: "Add elfhub's extension to your browsers so your Elf reads web pages straight from the page — faster and more complete than reading the screen. It only reads; every click still asks you first."
+            )
+
+            VStack(alignment: .leading, spacing: 10) {
+                LayerFieldLabel(text: "Browsers on this Mac")
+                BrowserExtensionBrowserList(rowState: $browserExtensionRowState, browserExtensionSetup: browserExtensionSetup)
+                Text("Chrome only lets you add an extension yourself: Install opens the browser on its extensions page and shows the folder to drag in. You can do this later in Settings › Tools & capabilities.")
+                    .font(DS.Typography.small)
+                    .foregroundColor(DS.Colors.textTertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .mainAppCard()
+
+            stepFooter(
+                primaryTitle: "Continue",
+                isPrimaryEnabled: true,
+                hintWhenDisabled: nil,
+                primaryAction: goForward
+            )
+        }
+    }
+
+    // MARK: Step 7 — your data
 
     private var yourDataStep: some View {
         VStack(alignment: .leading, spacing: 20) {
@@ -655,7 +694,7 @@ struct OnboardingPane: View {
             stepFooter(
                 primaryTitle: shouldStartTutorial ? "Finish and start tutorial" : "Finish setup",
                 isPrimaryEnabled: companionManager.hasPermissionsRequiredForActiveModes,
-                hintWhenDisabled: "Grant the permissions in the previous step to finish.",
+                hintWhenDisabled: "Grant the permissions in the shortcut and permissions step to finish.",
                 primaryAction: {
                     addChosenStarterElfs()
                     UserDefaults.standard.removeObject(forKey: Self.resumeStepDefaultsKey)

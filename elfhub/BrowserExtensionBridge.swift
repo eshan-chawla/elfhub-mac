@@ -101,57 +101,72 @@ nonisolated enum ChromiumBrowserList {
         /// parent of its NativeMessagingHosts folder). It exists only once the
         /// browser has run, so Setup treats it as "installed".
         let applicationSupportProfileFolder: String
+        /// The browser's own extensions page, opened by Install so the user
+        /// can turn on Developer mode and load elfhub's extension there.
+        let extensionsPageAddress: String
     }
 
     /// The browsers Setup knows where to install the native messaging host for.
     static let knownBrowsers: [KnownBrowser] = [
         KnownBrowser(
             bundleIdentifier: "com.google.Chrome", applicationName: "Google Chrome",
-            applicationSupportProfileFolder: "Google/Chrome"
+            applicationSupportProfileFolder: "Google/Chrome",
+            extensionsPageAddress: "chrome://extensions"
         ),
         KnownBrowser(
             bundleIdentifier: "com.google.Chrome.beta", applicationName: "Google Chrome Beta",
-            applicationSupportProfileFolder: "Google/Chrome Beta"
+            applicationSupportProfileFolder: "Google/Chrome Beta",
+            extensionsPageAddress: "chrome://extensions"
         ),
         KnownBrowser(
             bundleIdentifier: "com.google.Chrome.canary", applicationName: "Google Chrome Canary",
-            applicationSupportProfileFolder: "Google/Chrome Canary"
+            applicationSupportProfileFolder: "Google/Chrome Canary",
+            extensionsPageAddress: "chrome://extensions"
         ),
         KnownBrowser(
             bundleIdentifier: "org.chromium.Chromium", applicationName: "Chromium",
-            applicationSupportProfileFolder: "Chromium"
+            applicationSupportProfileFolder: "Chromium",
+            extensionsPageAddress: "chrome://extensions"
         ),
         KnownBrowser(
             bundleIdentifier: "com.microsoft.edgemac", applicationName: "Microsoft Edge",
-            applicationSupportProfileFolder: "Microsoft Edge"
+            applicationSupportProfileFolder: "Microsoft Edge",
+            extensionsPageAddress: "edge://extensions"
         ),
         KnownBrowser(
             bundleIdentifier: "com.microsoft.edgemac.Beta", applicationName: "Microsoft Edge Beta",
-            applicationSupportProfileFolder: "Microsoft Edge Beta"
+            applicationSupportProfileFolder: "Microsoft Edge Beta",
+            extensionsPageAddress: "edge://extensions"
         ),
         KnownBrowser(
             bundleIdentifier: "com.microsoft.edgemac.Dev", applicationName: "Microsoft Edge Dev",
-            applicationSupportProfileFolder: "Microsoft Edge Dev"
+            applicationSupportProfileFolder: "Microsoft Edge Dev",
+            extensionsPageAddress: "edge://extensions"
         ),
         KnownBrowser(
             bundleIdentifier: "com.microsoft.edgemac.Canary", applicationName: "Microsoft Edge Canary",
-            applicationSupportProfileFolder: "Microsoft Edge Canary"
+            applicationSupportProfileFolder: "Microsoft Edge Canary",
+            extensionsPageAddress: "edge://extensions"
         ),
         KnownBrowser(
             bundleIdentifier: "com.brave.Browser", applicationName: "Brave Browser",
-            applicationSupportProfileFolder: "BraveSoftware/Brave-Browser"
+            applicationSupportProfileFolder: "BraveSoftware/Brave-Browser",
+            extensionsPageAddress: "brave://extensions"
         ),
         KnownBrowser(
             bundleIdentifier: "company.thebrowser.Browser", applicationName: "Arc",
-            applicationSupportProfileFolder: "Arc/User Data"
+            applicationSupportProfileFolder: "Arc/User Data",
+            extensionsPageAddress: "chrome://extensions"
         ),
         KnownBrowser(
             bundleIdentifier: "com.vivaldi.Vivaldi", applicationName: "Vivaldi",
-            applicationSupportProfileFolder: "Vivaldi"
+            applicationSupportProfileFolder: "Vivaldi",
+            extensionsPageAddress: "vivaldi://extensions"
         ),
         KnownBrowser(
             bundleIdentifier: "com.operasoftware.Opera", applicationName: "Opera",
-            applicationSupportProfileFolder: "com.operasoftware.Opera"
+            applicationSupportProfileFolder: "com.operasoftware.Opera",
+            extensionsPageAddress: "opera://extensions"
         ),
     ]
 
