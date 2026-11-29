@@ -230,7 +230,7 @@ One entry per test file, with what it covers.
 - `UserScreenInkTests` (stroke recording, ink into screenshot pixels and image, mark description, modifier safety net)
 - `MainAppNavigationTests` (Settings and Back, the Back row naming where it returns, elf pages and falling back to main when an elf is gone)
 - `ChatTitleTests` (when a chat gets a generated title, never over a renamed one, old chats load, the small request, cleaning answers,
-  rename keeps the chat's place, date groups, search)
+  rename keeps the chat's place, date groups, search, which chats the sidebar lists: Recents, All chats, none when folded)
 - `NotepadTests` (notepad tags, blocks, copies, replies as markdown and safe links, lines in step with speech, prompt, chat history)
 - `SpokenConfirmationParserTests` (any no wins, verb restatement, a bare okay or continue is a yes)
 - `ScreenActionApprovalTests` (when a step asks in each mode, allow-everything asks only a background task's first step and is never saved,

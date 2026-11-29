@@ -121,6 +121,8 @@ struct MainAppView: View {
     @State private var isShowingAllChats = false
     /// The full list was opened by "Search chats", so its field takes the keyboard.
     @State private var isSearchingChats = false
+    /// The sidebar's "Chats" header folds the chat list away; remembered.
+    @AppStorage("chatsSidebarSectionIsExpanded") private var isChatsSidebarSectionExpanded = true
     /// Set when the one-time "Name your elf" card is answered in this run
     /// (the answer is also saved, see ElfNamingPrompt).
     @State private var namingCardWasAnswered = false
@@ -148,12 +150,13 @@ struct MainAppView: View {
     }
 
     /// Whether the open chat has its own row in the sidebar right now
-    /// (Recents shows only the newest few).
+    /// (Recents shows only the newest few; a folded list shows none).
     private var isActiveChatListedInSidebar: Bool {
-        let listedConversations = isShowingAllChats
-            ? chatViewModel.mainConversations
-            : ChatConversationSidebarList.recentConversations(chatViewModel.mainConversations)
-        return listedConversations.contains { $0.id == chatViewModel.activeConversation.id }
+        ChatConversationSidebarList.listedConversations(
+            chatViewModel.mainConversations,
+            isExpanded: isChatsSidebarSectionExpanded,
+            isShowingAllChats: isShowingAllChats
+        ).contains { $0.id == chatViewModel.activeConversation.id }
     }
 
     private var selectedElfIdentifier: String? {
@@ -300,6 +303,9 @@ struct MainAppView: View {
     private var mainSidebarContent: some View {
         SidebarRowButton(isSelected: false, action: {
             chatViewModel.startNewConversation()
+            // A new chat is the newest, so Recents is enough to show it.
+            isSearchingChats = false
+            isShowingAllChats = false
             mainAppNavigation.open(.chat)
         }) { _ in
             HStack(spacing: 8) {
@@ -318,6 +324,7 @@ struct MainAppView: View {
         SidebarRowButton(isSelected: false, action: {
             isSearchingChats = true
             isShowingAllChats = true
+            isChatsSidebarSectionExpanded = true
         }) { _ in
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass")
@@ -352,9 +359,10 @@ struct MainAppView: View {
 
         // Recents (the newest few chats), or every chat while "All chats" or
         // "Search chats" is open. It scrolls and takes the space down to the
-        // menu.
+        // menu; folded, it's just its header and the menu stays at the bottom.
         ChatConversationSidebarList(
             viewModel: chatViewModel,
+            isExpanded: $isChatsSidebarSectionExpanded,
             isChatShowing: mainAppNavigation.selectedSection == .chat,
             isShowingAllChats: isShowingAllChats,
             focusesSearchField: isSearchingChats,
@@ -368,7 +376,11 @@ struct MainAppView: View {
             },
             onShowChat: { mainAppNavigation.open(.chat) }
         )
-        .frame(maxHeight: .infinity, alignment: .top)
+        .frame(maxHeight: isChatsSidebarSectionExpanded ? .infinity : nil, alignment: .top)
+
+        if !isChatsSidebarSectionExpanded {
+            Spacer(minLength: 12)
+        }
 
         if guidedTutorialController.isActive {
             sidebarRow(
