@@ -71,6 +71,12 @@ protocol ExtensionsPageControlling: AnyObject {
     func typeText(_ text: String) async -> Bool
 
     func isExtensionConnected(fromBrowser bundleIdentifier: String) -> Bool
+
+    /// What the page showed, for the console when a run falls back: the web
+    /// area's address, how many elements were looked at, and the ones whose
+    /// id or name mentions developer mode or Load unpacked. Only the browser's
+    /// own extensions page is described, never page text.
+    func diagnosticSummary(inBrowser bundleIdentifier: String) -> String
 }
 
 // MARK: - The run
@@ -173,6 +179,8 @@ final class BrowserExtensionAutomaticSetup {
             outcome = .stopped
         } catch Interruption.fellBack(let reason) {
             outcome = .fellBack(reason: reason)
+            print("⚠️ elfhub: Set up for me fell back in \(knownBrowser.applicationName) (\(reason)). "
+                + controller.diagnosticSummary(inBrowser: knownBrowser.bundleIdentifier))
         } catch {
             outcome = .fellBack(reason: "Setup stopped unexpectedly.")
         }
@@ -403,8 +411,40 @@ nonisolated enum ExtensionsPageElementMatching {
         rolesForTitleMatch: ["AXButton"]
     )
 
-    static let maximumDepth = 40
-    static let maximumNodeCount = 3_000
+    static let maximumDepth = 60
+    static let maximumNodeCount = 8_000
+
+    /// A toggle's AXValue as on or off: Chromium gives a number, but a
+    /// boolean or "true"/"1" text is read too; nil when it can't be told.
+    static func toggleState(fromAccessibilityValue accessibilityValue: Any?) -> ExtensionsPageToggleState? {
+        if let numberValue = accessibilityValue as? NSNumber {
+            return numberValue.intValue == 0 ? .off : .on
+        }
+        if let textValue = (accessibilityValue as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+            if ["1", "true", "on"].contains(textValue) { return .on }
+            if ["0", "false", "off"].contains(textValue) { return .off }
+        }
+        return nil
+    }
+
+    /// Developer mode as the page shows it. The toggle's own value comes
+    /// first. When it can't be read (or the toggle isn't found by id or
+    /// title), a Load unpacked button on screen proves it's on: the page shows
+    /// it only in developer mode. A toggle found without a readable value and
+    /// no Load unpacked counts as off, so it gets pressed.
+    static func developerModeState(
+        isToggleFound: Bool,
+        toggleValueState: ExtensionsPageToggleState?,
+        isLoadUnpackedShown: Bool
+    ) -> ExtensionsPageToggleState {
+        if let toggleValueState {
+            return toggleValueState
+        }
+        if isLoadUnpackedShown {
+            return .on
+        }
+        return isToggleFound ? .off : .notFound
+    }
 
     /// The first node (breadth first) whose DOM id is the wanted one; failing
     /// that, the first with the English title and a fitting role.
@@ -511,11 +551,17 @@ final class AccessibilityExtensionsPageController: ExtensionsPageControlling {
     }
 
     func developerModeToggleState(inBrowser bundleIdentifier: String) -> ExtensionsPageToggleState {
-        guard let toggleElement = pageElement(ExtensionsPageElementMatching.developerModeToggle, inBrowser: bundleIdentifier) else {
-            return .notFound
+        let toggleElement = pageElement(ExtensionsPageElementMatching.developerModeToggle, inBrowser: bundleIdentifier)
+        let toggleValueState = toggleElement.flatMap { foundToggle in
+            ExtensionsPageElementMatching.toggleState(fromAccessibilityValue: attribute(kAXValueAttribute, of: foundToggle))
         }
-        guard let toggleValue = attribute(kAXValueAttribute, of: toggleElement) as? NSNumber else { return .notFound }
-        return toggleValue.intValue == 0 ? .off : .on
+        // Load unpacked is looked for only when the toggle can't answer.
+        let isLoadUnpackedShown = toggleValueState == nil && isLoadUnpackedButtonShown(inBrowser: bundleIdentifier)
+        return ExtensionsPageElementMatching.developerModeState(
+            isToggleFound: toggleElement != nil,
+            toggleValueState: toggleValueState,
+            isLoadUnpackedShown: isLoadUnpackedShown
+        )
     }
 
     func pressDeveloperModeToggle(inBrowser bundleIdentifier: String) -> Bool {
@@ -617,14 +663,50 @@ final class AccessibilityExtensionsPageController: ExtensionsPageControlling {
         return CGRect(origin: position, size: size)
     }
 
+    private static let nodeFactAttributeNames = [
+        kAXRoleAttribute, "AXDOMIdentifier", kAXTitleAttribute, kAXDescriptionAttribute,
+    ] as CFArray
+
+    /// Role, DOM id and name in one call per element (four separate calls
+    /// made a search of a long extensions page too slow for its wait).
     private func nodeFacts(of element: AXUIElement) -> ExtensionsPageElementMatching.NodeFacts {
-        let titleText = (attribute(kAXTitleAttribute, of: element) as? String).flatMap { $0.isEmpty ? nil : $0 }
-            ?? (attribute(kAXDescriptionAttribute, of: element) as? String)
+        var attributeValuesReference: CFArray?
+        guard AXUIElementCopyMultipleAttributeValues(element, Self.nodeFactAttributeNames, [], &attributeValuesReference) == .success,
+              let attributeValues = attributeValuesReference as? [Any], attributeValues.count == 4 else {
+            return ExtensionsPageElementMatching.NodeFacts()
+        }
+        // A missing attribute comes back as an AXValue error, which isn't a String.
+        let titleText = (attributeValues[2] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? (attributeValues[3] as? String)
         return ExtensionsPageElementMatching.NodeFacts(
-            role: attribute(kAXRoleAttribute, of: element) as? String,
-            domIdentifier: attribute("AXDOMIdentifier", of: element) as? String,
+            role: attributeValues[0] as? String,
+            domIdentifier: attributeValues[1] as? String,
             title: titleText
         )
+    }
+
+    func diagnosticSummary(inBrowser bundleIdentifier: String) -> String {
+        guard let webArea = pageWebArea(inBrowser: bundleIdentifier) else {
+            return "No web area in the browser's main window."
+        }
+        var visitedElementCount = 0
+        var mentionDescriptions: [String] = []
+        _ = ExtensionsPageElementMatching.firstNode(under: webArea, children: children(of:)) { element in
+            visitedElementCount += 1
+            let elementFacts = nodeFacts(of: element)
+            let searchableText = [elementFacts.domIdentifier, elementFacts.title].compactMap { $0 }.joined(separator: " ").lowercased()
+            if mentionDescriptions.count < 12,
+               searchableText.contains("dev") || searchableText.contains("unpacked") {
+                let valueText = attribute(kAXValueAttribute, of: element).map { String(describing: $0).prefix(20) } ?? "none"
+                let subroleText = attribute(kAXSubroleAttribute, of: element) as? String ?? "none"
+                mentionDescriptions.append(
+                    "[role \(elementFacts.role ?? "none") subrole \(subroleText) id \(elementFacts.domIdentifier ?? "none") "
+                        + "name \(elementFacts.title.map { String($0.prefix(40)) } ?? "none") value \(valueText)]"
+                )
+            }
+            return false
+        }
+        return "Page \(pageAddress(inBrowser: bundleIdentifier) ?? "unknown"); looked at \(visitedElementCount) elements; "
+            + "mentions: \(mentionDescriptions.isEmpty ? "none" : mentionDescriptions.joined(separator: " "))"
     }
 
     /// The web area of the browser's focused window: the extensions page.

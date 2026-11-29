@@ -106,6 +106,8 @@ private final class FakeExtensionsPageController: ExtensionsPageControlling {
     func isExtensionConnected(fromBrowser bundleIdentifier: String) -> Bool {
         connectedBrowserBundleIdentifier == bundleIdentifier
     }
+
+    func diagnosticSummary(inBrowser bundleIdentifier: String) -> String { "fake page" }
 }
 
 @MainActor
@@ -346,6 +348,27 @@ struct ExtensionsPageElementMatchingTests {
             TreeNode("heading", role: "AXStaticText", title: "Load unpacked"),
         ])
         #expect(Self.find(ExtensionsPageElementMatching.loadUnpackedButton, under: textOnlyTree) == nil)
+    }
+
+    @Test func aToggleValueIsReadAsANumberABooleanOrText() {
+        #expect(ExtensionsPageElementMatching.toggleState(fromAccessibilityValue: NSNumber(value: 1)) == .on)
+        #expect(ExtensionsPageElementMatching.toggleState(fromAccessibilityValue: NSNumber(value: 0)) == .off)
+        #expect(ExtensionsPageElementMatching.toggleState(fromAccessibilityValue: true) == .on)
+        #expect(ExtensionsPageElementMatching.toggleState(fromAccessibilityValue: " True ") == .on)
+        #expect(ExtensionsPageElementMatching.toggleState(fromAccessibilityValue: "0") == .off)
+        #expect(ExtensionsPageElementMatching.toggleState(fromAccessibilityValue: "Developer mode") == nil)
+        #expect(ExtensionsPageElementMatching.toggleState(fromAccessibilityValue: nil) == nil)
+    }
+
+    @Test func loadUnpackedOnScreenProvesDeveloperModeWhenTheToggleCannotSay() {
+        // The toggle's own value comes first.
+        #expect(ExtensionsPageElementMatching.developerModeState(isToggleFound: true, toggleValueState: .off, isLoadUnpackedShown: true) == .off)
+        #expect(ExtensionsPageElementMatching.developerModeState(isToggleFound: true, toggleValueState: .on, isLoadUnpackedShown: false) == .on)
+        // No toggle found, or no readable value: Load unpacked decides.
+        #expect(ExtensionsPageElementMatching.developerModeState(isToggleFound: false, toggleValueState: nil, isLoadUnpackedShown: true) == .on)
+        #expect(ExtensionsPageElementMatching.developerModeState(isToggleFound: true, toggleValueState: nil, isLoadUnpackedShown: true) == .on)
+        #expect(ExtensionsPageElementMatching.developerModeState(isToggleFound: true, toggleValueState: nil, isLoadUnpackedShown: false) == .off)
+        #expect(ExtensionsPageElementMatching.developerModeState(isToggleFound: false, toggleValueState: nil, isLoadUnpackedShown: false) == .notFound)
     }
 
     @Test func nothingDeeperThanTheLimitIsLookedAt() {
