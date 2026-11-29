@@ -7,14 +7,14 @@
 // It writes 1x and 2x PNGs into a temporary folder and combines them into
 // scripts/dmg/dmg-background.tiff (one multi-resolution image, so the window
 // looks sharp on Retina screens). The window size and icon positions must
-// match the create-dmg call in scripts/release.sh.
+// match scripts/dmg/dmg-settings.py and scripts/dmg/check-dmg-layout.py.
 
 import AppKit
 
 let windowWidthInPoints: CGFloat = 660
 let windowHeightInPoints: CGFloat = 400
-// Icon centers, measured from the window's top-left like create-dmg's
-// --icon / --app-drop-link positions.
+// Icon centers, measured from the window's top-left like dmg-settings.py's
+// icon_locations.
 let appIconCenterFromTopLeft = CGPoint(x: 160, y: 195)
 let applicationsIconCenterFromTopLeft = CGPoint(x: 500, y: 195)
 let iconSizeInPoints: CGFloat = 100
