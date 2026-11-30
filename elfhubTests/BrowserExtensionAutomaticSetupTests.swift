@@ -80,10 +80,25 @@ private final class FakeExtensionsPageController: ExtensionsPageControlling {
     }
 
     func pressFolderPickerDefaultButton(inBrowser bundleIdentifier: String) -> Bool {
-        isPickerOpen = false
-        connectedBrowserBundleIdentifier = connectingBrowserBundleIdentifier
+        guard isDefaultButtonReachable else { return false }
+        selectFolderAndClosePicker()
         recordAction("pressDefaultButton")
         return true
+    }
+
+    /// False for a panel drawn by macOS's open-panel service, whose button
+    /// Accessibility can't reach from the browser's window.
+    var isDefaultButtonReachable = true
+
+    /// The user pressed Cancel mid-run.
+    func closePickerByHand() {
+        isPickerOpen = false
+        isGoToFieldShown = false
+    }
+
+    private func selectFolderAndClosePicker() {
+        isPickerOpen = false
+        connectedBrowserBundleIdentifier = connectingBrowserBundleIdentifier
     }
 
     func postKeyCombo(_ comboString: String) async -> Bool {
@@ -91,7 +106,13 @@ private final class FakeExtensionsPageController: ExtensionsPageControlling {
             isGoToFieldShown = true
         }
         if comboString == "return" {
-            isGoToFieldShown = false
+            // Return first closes Go to Folder; with it closed, it presses
+            // the picker's default button.
+            if isGoToFieldShown {
+                isGoToFieldShown = false
+            } else if isPickerOpen {
+                selectFolderAndClosePicker()
+            }
         }
         recordAction("key:\(comboString)")
         return true
@@ -248,6 +269,31 @@ struct BrowserExtensionAutomaticSetupTests {
         #expect(fakeController.enteredFolderPath == Self.extensionFolderPath)
     }
 
+    @Test func aPickerWhoseDefaultButtonIsOutOfReachIsConfirmedWithReturn() async throws {
+        let fakeController = FakeExtensionsPageController()
+        fakeController.developerMode = .on
+        fakeController.isDefaultButtonReachable = false
+        let (outcome, _, _) = try await Self.run(fakeController)
+        #expect(outcome == .connected)
+        #expect(fakeController.actions == [
+            "open", "pressLoadUnpacked", "key:cmd+shift+g", "setPath", "key:return", "key:return",
+        ])
+    }
+
+    @Test func theConfirmingReturnIsNotSentOnceThePickerHasClosed() async throws {
+        let fakeController = FakeExtensionsPageController()
+        fakeController.developerMode = .on
+        fakeController.isDefaultButtonReachable = false
+        fakeController.afterAction = { action in
+            if action == "setPath" {
+                fakeController.closePickerByHand()
+            }
+        }
+        let (outcome, _, _) = try await Self.run(fakeController)
+        #expect(outcome == .fellBack(reason: "Stopped: the folder picker closed."))
+        #expect(!fakeController.actions.contains("key:return"))
+    }
+
     @Test func onlyAConnectionFromThatBrowserCounts() async throws {
         let fakeController = FakeExtensionsPageController()
         fakeController.connectingBrowserBundleIdentifier = "com.brave.Browser"
@@ -369,6 +415,23 @@ struct ExtensionsPageElementMatchingTests {
         #expect(ExtensionsPageElementMatching.developerModeState(isToggleFound: true, toggleValueState: nil, isLoadUnpackedShown: true) == .on)
         #expect(ExtensionsPageElementMatching.developerModeState(isToggleFound: true, toggleValueState: nil, isLoadUnpackedShown: false) == .off)
         #expect(ExtensionsPageElementMatching.developerModeState(isToggleFound: false, toggleValueState: nil, isLoadUnpackedShown: false) == .notFound)
+    }
+
+    @Test func thePickerIsAnySheetDialogOrModalWindowOtherThanThePagesOwn() {
+        typealias WindowFacts = ExtensionsPageElementMatching.WindowFacts
+        // As an attached sheet, a dialog window, a modal window (its buttons
+        // drawn by macOS's open-panel service), or a window with a default
+        // button.
+        #expect(ExtensionsPageElementMatching.isFolderPickerWindow(WindowFacts(role: "AXSheet")))
+        #expect(ExtensionsPageElementMatching.isFolderPickerWindow(WindowFacts(role: "AXWindow", subrole: "AXDialog")))
+        #expect(ExtensionsPageElementMatching.isFolderPickerWindow(WindowFacts(role: "AXWindow", subrole: "AXSystemDialog")))
+        #expect(ExtensionsPageElementMatching.isFolderPickerWindow(WindowFacts(role: "AXWindow", subrole: "AXStandardWindow", isModal: true)))
+        #expect(ExtensionsPageElementMatching.isFolderPickerWindow(WindowFacts(role: "AXWindow", hasDefaultButton: true)))
+        // A plain browser window isn't, and the page's own window never is.
+        #expect(!ExtensionsPageElementMatching.isFolderPickerWindow(WindowFacts(role: "AXWindow", subrole: "AXStandardWindow")))
+        #expect(!ExtensionsPageElementMatching.isFolderPickerWindow(
+            WindowFacts(role: "AXWindow", subrole: "AXDialog", isModal: true, hasDefaultButton: true, isPageWindow: true)
+        ))
     }
 
     @Test func nothingDeeperThanTheLimitIsLookedAt() {

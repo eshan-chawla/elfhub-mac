@@ -25,7 +25,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `MainAppNavigation` (Back from Settings returns to the chat, tutorial or elf page; `showMainElfIfElfIsGone`), the sidebar (Elfs section +
   chat list + Tutorial row, or Settings categories) with `SidebarFooterButtons` (Support → `SupportSheet`, then Settings), `MainAppPage`
   (the shared fixed reading column) and the card modifier.
-- **`MainAppOnboardingViews.swift`** (~860 lines) — Seven-step onboarding (welcome → your Elf → model → voice → shortcut and permissions →
+- **`MainAppOnboardingViews.swift`** (~910 lines) — Seven-step onboarding (welcome → your Elf → model → voice → shortcut and permissions →
   browser (the extension's Install list) → your data with the "Start the tutorial" checkbox), `NameYourElfCard`, the revoked-permissions checklist.
 - **`GuidedTutorialPane.swift`** (~140 lines) — The tutorial's page in the main window (steps, progress, the natural voice's download
   status).
@@ -559,11 +559,12 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   with its progress line, Stop and fallback reason, that browser's two load steps and Copy path again until it
   connects (or why the bridge couldn't start, after trying to start it again), the reload, failure and none-found notices. Shown
   in onboarding's Browser step and the Settings row.
-- **`BrowserExtensionAutomaticSetup.swift`** (~695 lines) — "Set up for me": `ExtensionsPageControlling` (the seam),
+- **`BrowserExtensionAutomaticSetup.swift`** (~910 lines) — "Set up for me": `ExtensionsPageControlling` (the seam),
   `BrowserExtensionAutomaticSetup` (the steps, `Step` progress words, `Outcome`, `Limits`, the checks before every press,
   `isExtensionsPageAddress`, the action-log entry), `ExtensionsPageElementMatching` (pure: DOM id then English title, breadth first
-  within 40 levels / 3,000 nodes), `AccessibilityExtensionsPageController` (AX presses and values, the picker sheet or dialog and its
-  default button, the Go to Folder field only inside the picker, posted keys).
+  within 60 levels / 8,000 nodes; `isFolderPickerWindow`), `AccessibilityExtensionsPageController` (AX presses and values, the picker
+  as any sheet, dialog or modal window but the page's and its default button, the Go to Folder field only inside the picker or macOS's
+  open-panel service, posted keys, the console diagnostics on a fallback).
 - **`BrowserExtensionSettingsRow.swift`** (~105 lines) — Settings › Tools & capabilities › Acting on your screen › "Browser
   extension": status badge, description, `BrowserExtensionBrowserList`, and once set up Show folder and Remove.
 - **`BrowserExtensionBridge.swift`** (~830 lines) — the app end of the extension's native messaging: `NativeMessageFraming` (pure:

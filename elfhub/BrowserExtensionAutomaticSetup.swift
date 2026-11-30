@@ -22,7 +22,9 @@
 //      on its extensions page, with the screen unlocked and no Stop pressed;
 //    - page elements are found by their DOM id (AXDOMIdentifier: devMode,
 //      loadUnpacked), which no language changes, then by the English title;
-//      the picker's button by role (its AXDefaultButton), never by name;
+//      the picker by role (a sheet, dialog or modal window other than the
+//      page's), its button as its AXDefaultButton, never by name — or Return
+//      when macOS's open-panel service, which draws the panel, hides it;
 //    - presses are AXPress (the pointer never moves); the only keys are
 //      ⌘⇧G, ⌘A, the path and Return, posted while the browser is in front;
 //    - every wait has a limit and the whole run 30 seconds.
@@ -73,9 +75,10 @@ protocol ExtensionsPageControlling: AnyObject {
     func isExtensionConnected(fromBrowser bundleIdentifier: String) -> Bool
 
     /// What the page showed, for the console when a run falls back: the web
-    /// area's address, how many elements were looked at, and the ones whose
-    /// id or name mentions developer mode or Load unpacked. Only the browser's
-    /// own extensions page is described, never page text.
+    /// area's address, how many elements were looked at, the ones whose id or
+    /// name mentions developer mode or Load unpacked, and the browser's
+    /// windows and the focused element by role. Only the browser's own
+    /// extensions page is described, never page text or window titles.
     func diagnosticSummary(inBrowser bundleIdentifier: String) -> String
 }
 
@@ -265,8 +268,14 @@ final class BrowserExtensionAutomaticSetup {
 
         onStep(.confirmingFolder)
         try checkStillInFolderPicker(knownBrowser)
-        guard controller.pressFolderPickerDefaultButton(inBrowser: bundleIdentifier) else {
-            throw Interruption.fellBack("Couldn't select the folder.")
+        if !controller.pressFolderPickerDefaultButton(inBrowser: bundleIdentifier) {
+            // macOS draws the open panel in its own service process, so its
+            // default button may not be reachable from the browser's window;
+            // Return presses it there.
+            try checkStillInFolderPicker(knownBrowser)
+            guard await controller.postKeyCombo("return") else {
+                throw Interruption.fellBack("Couldn't select the folder.")
+            }
         }
         try await waitUntil(limitInSeconds: limits.folderPickerToClose, otherwise: "The folder picker didn't close.") {
             !self.controller.isFolderPickerOpen(inBrowser: bundleIdentifier)
@@ -413,6 +422,33 @@ nonisolated enum ExtensionsPageElementMatching {
 
     static let maximumDepth = 60
     static let maximumNodeCount = 8_000
+
+    /// The facts a browser window (or a window's sheet) is told apart by.
+    struct WindowFacts: Equatable {
+        var role: String?
+        var subrole: String?
+        var isModal = false
+        var hasDefaultButton = false
+        /// The window showing the extensions page itself.
+        var isPageWindow = false
+    }
+
+    /// Whether a browser window is the folder picker Load unpacked opened.
+    /// macOS draws the open panel's contents in its own service process, so
+    /// the panel's window in the browser may show Accessibility neither its
+    /// buttons nor a nesting under the page's window: any sheet, dialog or
+    /// modal window other than the page's own counts, and so does a window
+    /// with a default button.
+    static func isFolderPickerWindow(_ windowFacts: WindowFacts) -> Bool {
+        guard !windowFacts.isPageWindow else { return false }
+        if windowFacts.role == "AXSheet" {
+            return true
+        }
+        if let subrole = windowFacts.subrole, ["AXDialog", "AXSystemDialog"].contains(subrole) {
+            return true
+        }
+        return windowFacts.isModal || windowFacts.hasDefaultButton
+    }
 
     /// A toggle's AXValue as on or off: Chromium gives a number, but a
     /// boolean or "true"/"1" text is read too; nil when it can't be told.
@@ -685,6 +721,36 @@ final class AccessibilityExtensionsPageController: ExtensionsPageControlling {
     }
 
     func diagnosticSummary(inBrowser bundleIdentifier: String) -> String {
+        pageDiagnostic(inBrowser: bundleIdentifier) + " " + windowsDiagnostic(inBrowser: bundleIdentifier)
+    }
+
+    /// The browser's windows as the picker search sees them, and where the
+    /// keyboard focus is — roles only, never window titles (they're page
+    /// titles).
+    private func windowsDiagnostic(inBrowser bundleIdentifier: String) -> String {
+        guard let applicationElement = applicationElement(forBrowser: bundleIdentifier) else {
+            return "Windows: browser not reachable."
+        }
+        let pageWindow = pageWindow(of: applicationElement)
+        let windowDescriptions = folderPickerCandidates(of: applicationElement).prefix(10).map { candidateWindow in
+            let candidateFacts = windowFacts(of: candidateWindow, pageWindow: pageWindow)
+            return "[role \(candidateFacts.role ?? "none") subrole \(candidateFacts.subrole ?? "none") "
+                + "modal \(candidateFacts.isModal) default button \(candidateFacts.hasDefaultButton) "
+                + "page window \(candidateFacts.isPageWindow)]"
+        }
+        var focusDescription = "none"
+        if let focusedElement = elementAttribute(kAXFocusedUIElementAttribute, of: systemWideElement()) {
+            let focusedProcessIdentifier = processIdentifier(of: focusedElement)
+            let owningProcessDescription = focusedProcessIdentifier == processIdentifier(of: applicationElement)
+                ? "browser"
+                : (Self.isOpenPanelServiceProcess(focusedProcessIdentifier) ? "open-panel service" : "another app")
+            focusDescription = "role \(attribute(kAXRoleAttribute, of: focusedElement) as? String ?? "none") "
+                + "subrole \(attribute(kAXSubroleAttribute, of: focusedElement) as? String ?? "none") in \(owningProcessDescription)"
+        }
+        return "Windows: \(windowDescriptions.isEmpty ? "none" : windowDescriptions.joined(separator: " ")); focus: \(focusDescription)"
+    }
+
+    private func pageDiagnostic(inBrowser bundleIdentifier: String) -> String {
         guard let webArea = pageWebArea(inBrowser: bundleIdentifier) else {
             return "No web area in the browser's main window."
         }
@@ -709,13 +775,17 @@ final class AccessibilityExtensionsPageController: ExtensionsPageControlling {
             + "mentions: \(mentionDescriptions.isEmpty ? "none" : mentionDescriptions.joined(separator: " "))"
     }
 
-    /// The web area of the browser's focused window: the extensions page.
+    /// The browser window showing the page: its main window (the picker is a
+    /// panel, which never becomes main), else its focused window.
+    private func pageWindow(of applicationElement: AXUIElement) -> AXUIElement? {
+        elementAttribute(kAXMainWindowAttribute, of: applicationElement)
+            ?? elementAttribute(kAXFocusedWindowAttribute, of: applicationElement)
+    }
+
+    /// The web area of the browser's page window: the extensions page.
     private func pageWebArea(inBrowser bundleIdentifier: String) -> AXUIElement? {
         guard let applicationElement = applicationElement(forBrowser: bundleIdentifier),
-              let focusedWindow = elementAttribute(kAXFocusedWindowAttribute, of: applicationElement) else { return nil }
-        // With the picker open as its own dialog window, the page is in the
-        // main window.
-        let pageWindow = elementAttribute(kAXMainWindowAttribute, of: applicationElement) ?? focusedWindow
+              let pageWindow = pageWindow(of: applicationElement) else { return nil }
         return ExtensionsPageElementMatching.firstNode(under: pageWindow, children: children(of:)) { element in
             attribute(kAXRoleAttribute, of: element) as? String == "AXWebArea"
         }
@@ -731,46 +801,110 @@ final class AccessibilityExtensionsPageController: ExtensionsPageControlling {
         return ExtensionsPageElementMatching.find(wantedElement, under: webArea, children: children(of:), facts: nodeFacts(of:))
     }
 
-    /// The open panel Load unpacked showed: a sheet on the browser window, or
-    /// a dialog window of the browser's, with a default button.
+    /// The open panel Load unpacked showed: a sheet, dialog or modal window of
+    /// the browser's other than the page's own (`isFolderPickerWindow`).
     private func folderPicker(inBrowser bundleIdentifier: String) -> AXUIElement? {
         guard let applicationElement = applicationElement(forBrowser: bundleIdentifier) else { return nil }
-        let browserWindows = (attribute(kAXWindowsAttribute, of: applicationElement) as? [AXUIElement]) ?? []
-        for browserWindow in browserWindows {
-            if attribute(kAXSubroleAttribute, of: browserWindow) as? String == "AXDialog",
-               elementAttribute(kAXDefaultButtonAttribute, of: browserWindow) != nil {
-                return browserWindow
-            }
-            for windowChild in children(of: browserWindow)
-            where attribute(kAXRoleAttribute, of: windowChild) as? String == "AXSheet" {
-                return windowChild
-            }
+        let pageWindow = pageWindow(of: applicationElement)
+        return folderPickerCandidates(of: applicationElement).first { candidateWindow in
+            ExtensionsPageElementMatching.isFolderPickerWindow(windowFacts(of: candidateWindow, pageWindow: pageWindow))
         }
-        return nil
     }
 
-    /// The focused text field, when it sits inside the folder picker (the
-    /// Go to Folder sheet over the open panel) — never the address bar.
+    /// Where the picker can show up: the browser's focused window, each of
+    /// its windows, and the sheets attached to them.
+    private func folderPickerCandidates(of applicationElement: AXUIElement) -> [AXUIElement] {
+        var candidateWindows: [AXUIElement] = []
+        if let focusedWindow = elementAttribute(kAXFocusedWindowAttribute, of: applicationElement) {
+            candidateWindows.append(focusedWindow)
+        }
+        for browserWindow in (attribute(kAXWindowsAttribute, of: applicationElement) as? [AXUIElement]) ?? [] {
+            candidateWindows.append(browserWindow)
+            candidateWindows += children(of: browserWindow).filter { windowChild in
+                attribute(kAXRoleAttribute, of: windowChild) as? String == "AXSheet"
+            }
+        }
+        return candidateWindows
+    }
+
+    private func windowFacts(of windowElement: AXUIElement, pageWindow: AXUIElement?) -> ExtensionsPageElementMatching.WindowFacts {
+        ExtensionsPageElementMatching.WindowFacts(
+            role: attribute(kAXRoleAttribute, of: windowElement) as? String,
+            subrole: attribute(kAXSubroleAttribute, of: windowElement) as? String,
+            isModal: (attribute(kAXModalAttribute, of: windowElement) as? Bool) ?? false,
+            hasDefaultButton: elementAttribute(kAXDefaultButtonAttribute, of: windowElement) != nil,
+            isPageWindow: pageWindow.map { CFEqual($0, windowElement) } ?? false
+        )
+    }
+
+    /// The focused text field, when it is the picker's Go to Folder field —
+    /// never the address bar or a page field. The system-wide focus is asked
+    /// first: it reaches into the open-panel service where macOS draws the
+    /// panel, which the browser's own focus may stop short of.
     private func goToFolderField(inBrowser bundleIdentifier: String) -> AXUIElement? {
         guard let applicationElement = applicationElement(forBrowser: bundleIdentifier),
-              folderPicker(inBrowser: bundleIdentifier) != nil,
-              let focusedElement = elementAttribute(kAXFocusedUIElementAttribute, of: applicationElement),
-              let focusedRole = attribute(kAXRoleAttribute, of: focusedElement) as? String,
+              let folderPicker = folderPicker(inBrowser: bundleIdentifier) else { return nil }
+        let focusedElementCandidates = [
+            elementAttribute(kAXFocusedUIElementAttribute, of: systemWideElement()),
+            elementAttribute(kAXFocusedUIElementAttribute, of: applicationElement),
+        ].compactMap { $0 }
+        return focusedElementCandidates.first { focusedElement in
+            isGoToFolderField(
+                focusedElement,
+                folderPicker: folderPicker,
+                browserProcessIdentifier: processIdentifier(of: applicationElement)
+            )
+        }
+    }
+
+    private func isGoToFolderField(_ focusedElement: AXUIElement, folderPicker: AXUIElement, browserProcessIdentifier: pid_t) -> Bool {
+        guard let focusedRole = attribute(kAXRoleAttribute, of: focusedElement) as? String,
               ["AXTextField", "AXComboBox"].contains(focusedRole),
               // The open panel's own search field isn't Go to Folder.
-              attribute(kAXSubroleAttribute, of: focusedElement) as? String != "AXSearchField" else { return nil }
+              attribute(kAXSubroleAttribute, of: focusedElement) as? String != "AXSearchField" else { return false }
+        // Only the browser's own field or one in the open-panel service.
+        let focusedProcessIdentifier = processIdentifier(of: focusedElement)
+        let isInOpenPanelService = focusedProcessIdentifier != browserProcessIdentifier
+            && Self.isOpenPanelServiceProcess(focusedProcessIdentifier)
+        guard focusedProcessIdentifier == browserProcessIdentifier || isInOpenPanelService else { return false }
+
         var ancestorElement = elementAttribute(kAXParentAttribute, of: focusedElement)
         var levelsClimbed = 0
-        while let currentAncestor = ancestorElement, levelsClimbed < 12 {
+        while let currentAncestor = ancestorElement, levelsClimbed < 20 {
+            if CFEqual(currentAncestor, folderPicker) { return true }
             let ancestorRole = attribute(kAXRoleAttribute, of: currentAncestor) as? String
-            if ancestorRole == "AXWebArea" { return nil }
+            if ancestorRole == "AXWebArea" { return false }
             if ancestorRole == "AXSheet" || ancestorRole == "AXPopover"
                 || attribute(kAXSubroleAttribute, of: currentAncestor) as? String == "AXDialog" {
-                return focusedElement
+                return true
             }
             ancestorElement = elementAttribute(kAXParentAttribute, of: currentAncestor)
             levelsClimbed += 1
         }
-        return nil
+        // Everything the open-panel service shows is the panel, and the
+        // picker is open (checked above).
+        return isInOpenPanelService
+    }
+
+    private func systemWideElement() -> AXUIElement {
+        let systemWideElement = AXUIElementCreateSystemWide()
+        AXUIElementSetMessagingTimeout(systemWideElement, Self.messagingTimeoutInSeconds)
+        return systemWideElement
+    }
+
+    private func processIdentifier(of element: AXUIElement) -> pid_t {
+        var elementProcessIdentifier: pid_t = 0
+        AXUIElementGetPid(element, &elementProcessIdentifier)
+        return elementProcessIdentifier
+    }
+
+    /// macOS's open and save panel service (AppKit's
+    /// com.apple.appkit.xpc.openAndSavePanelService), which draws the
+    /// panel's contents for the browser.
+    private static func isOpenPanelServiceProcess(_ processIdentifier: pid_t) -> Bool {
+        guard processIdentifier > 0 else { return false }
+        var executablePathBuffer = [CChar](repeating: 0, count: 4 * Int(MAXPATHLEN))
+        guard proc_pidpath(processIdentifier, &executablePathBuffer, UInt32(executablePathBuffer.count)) > 0 else { return false }
+        return String(cString: executablePathBuffer).contains("com.apple.appkit.xpc.openAndSavePanelService")
     }
 }

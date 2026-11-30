@@ -131,7 +131,9 @@ are fixed by elfhub's code (`BrowserExtensionAutomaticSetup`): open the browser'
 off, press Load unpacked, Go to Folder (⌘⇧G) with the extension folder's path, Return, the picker's default button. Chrome lets no app add
 an extension silently (off-store installs are blocked on macOS without device management; `--load-extension` is gone from branded Chrome),
 so doing the user's own clicks is the only shorter path. Its reach is kept narrow: page elements are searched only inside the extensions
-page's web area, by DOM id (`devMode`, `loadUnpacked`) and then the English title; the picker's button only as its `AXDefaultButton`;
+page's web area, by DOM id (`devMode`, `loadUnpacked`) and then the English title; the picker only by role (a sheet, dialog or modal
+window of the browser's other than the page's own: macOS draws the open panel in its own service process, so its window may show neither
+buttons nor a nesting) and its button only as its `AXDefaultButton`, or Return when the service hides it;
 presses are `AXPress` (the pointer never moves) and the only keys are ⌘⇧G, ⌘A, the path and Return. Before every press or key the browser
 must be frontmost and on its extensions page, the screen unlocked, and Stop not pressed; every wait has a limit and the run 30 s; anything
 unexpected ends it and the manual steps show. Each run is one action-log entry ("the user pressed Set up for me"). Only browsers that use

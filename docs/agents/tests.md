@@ -268,9 +268,11 @@ One entry per test file, with what it covers.
   bridge problem line for another elfhub, another start error, listening and not started)
 - `BrowserExtensionAutomaticSetupTests` (a fake browser: Developer mode already on is never pressed, off is pressed once, never turning
   on falls back before Load unpacked; another page is never touched; another app in front, leaving the page or a locked screen stops
-  before the next key or press; no picker or no Go to Folder falls back naming the step; a refused field value is typed; only a
+  before the next key or press; no picker or no Go to Folder falls back naming the step; a refused field value is typed; a default
+  button out of reach is pressed with Return, never once the picker closed; only a
   connection from that browser counts; Stop; the 30 s cap; the action-log entry; extensions-page addresses; which browsers offer it;
-  `ExtensionsPageElementMatchingTests`: DOM id over an earlier English title, title only with a fitting role, the depth limit)
+  `ExtensionsPageElementMatchingTests`: DOM id over an earlier English title, title only with a fitting role, toggle values, Load unpacked
+  proving Developer mode, which windows count as the picker, the depth limit)
 - `ExtensionBrowserPageSourceTests` (suites `ExtensionPageGeometryTests`: 100 % and 150 % zoom, non-zero origin;
   `ExtensionPageAddressMatchingTests`: fragment and host case ignored, another path / query / scheme or none differs, a long
   address compared as far as the extension sends it;
