@@ -47,6 +47,12 @@ private final class FakeKitScreen: KitScreenControlling {
         return true
     }
 
+    func openApplication(_ bundleIdentifier: String) async -> Bool {
+        actions.append("open app \(bundleIdentifier)")
+        frontmostBundleIdentifier = bundleIdentifier
+        return true
+    }
+
     func pageAddress(inApplication bundleIdentifier: String) -> String? { currentPageAddress }
 
     func findElement(_ locator: KitElementLocator, inApplication bundleIdentifier: String) -> KitFoundElement? {
@@ -300,5 +306,21 @@ struct KitScreenActionExecutorTests {
         let executor = KitScreenActionExecutor(controller: FakeKitScreen())
         _ = await executor.perform(try Self.request(["progress", "Opening Load unpacked…"]), in: session)
         #expect(progressLines == ["Opening Load unpacked…"])
+    }
+
+    @Test func openAppBringsTheAppToTheFrontUnlessItsPrivate() async throws {
+        let fakeScreen = FakeKitScreen()
+        let response = try await Self.perform(["open-app", "--app", "com.apple.iWork.Numbers"], on: fakeScreen)
+        #expect(response.ok)
+        #expect(fakeScreen.actions == ["open app com.apple.iWork.Numbers"])
+        #expect(fakeScreen.frontmostBundleIdentifier == "com.apple.iWork.Numbers")
+
+        let privateScreen = FakeKitScreen()
+        privateScreen.blockedBundleIdentifiers = ["com.apple.MobileSMS"]
+        let refused = try await Self.perform(["open-app", "--app", "com.apple.MobileSMS"], on: privateScreen)
+        #expect(!refused.ok)
+        #expect(privateScreen.actions.isEmpty)
+        #expect(throws: KitActArguments.UsageError.self) { try Self.request(["open-app"]) }
+        #expect(throws: KitActArguments.UsageError.self) { try Self.request(["open-app", "--app", "a.b", "extra"]) }
     }
 }

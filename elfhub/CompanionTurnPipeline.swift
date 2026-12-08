@@ -528,8 +528,8 @@ final class CompanionTurnPipeline {
                 + (elfTurnSetup.role == .mainForeground ? mainElfManagerToolsProvider() : [])
                 + (elfToolContextForTurn.map(outsideToolsProvider) ?? [])
                 + (offersLookAtScreen ? screenLook.map { [LookAtScreenTool(screenLook: $0)] } ?? [] : [])
-                + (screenWork.map { [HandToScreenAgentTool(screenWork: $0)] } ?? [])
-                + (kitsForTurn.map { [$0.makeTool(screenWork)] } ?? [])
+                + (screenWork.map { [HandToScreenAgentTool(screenWork: $0, commandSaver: kitsForTurn?.commandSaver)] } ?? [])
+                + (kitsForTurn.map { $0.makeTools(screenWork) } ?? [])
         )
         var screenCaptures = capturedScreenCaptures
 
@@ -617,6 +617,7 @@ final class CompanionTurnPipeline {
         }
         elfPromptContext.looksAtScreenOnRequest = offersLookAtScreen
         elfPromptContext.kits = kitsForTurn?.kits ?? []
+        elfPromptContext.offersKitTools = kitsForTurn != nil
         let systemPrompt = CompanionPromptBuilder.systemPrompt(
             coordinateConvention: coordinateConvention,
             guidanceEncoding: usesNativeGuidanceTools ? .nativeTools : .textTags,

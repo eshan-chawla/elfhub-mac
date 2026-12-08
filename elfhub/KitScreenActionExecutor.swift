@@ -55,6 +55,8 @@ protocol KitScreenControlling: AnyObject {
     func isPrivateWebsite(host: String) -> Bool
 
     func openAddress(_ address: String, inApplication bundleIdentifier: String) async -> Bool
+    /// Opens the app (or brings it to the front when it's running).
+    func openApplication(_ bundleIdentifier: String) async -> Bool
     /// The address of the page in the app's main window, for browsers.
     func pageAddress(inApplication bundleIdentifier: String) -> String?
     func findElement(_ locator: KitElementLocator, inApplication bundleIdentifier: String) -> KitFoundElement?
@@ -107,6 +109,8 @@ final class KitScreenActionExecutor {
             return .success
         case .openURL:
             return await openAddress(request, in: session)
+        case .openApp:
+            return await openApplication(request, in: session)
         case .wait:
             return await waitForElement(request, in: session)
         case .state:
@@ -137,6 +141,31 @@ final class KitScreenActionExecutor {
         }
         session.recordActed(inApplication: applicationBundleIdentifier)
         return .success
+    }
+
+    /// Opens the app and waits (up to the step's timeout) until it's in
+    /// front, so the steps after it pass the "app in front" line.
+    private func openApplication(_ request: KitActRequest, in session: KitActSession) async -> KitActResponse {
+        guard let applicationBundleIdentifier = request.applicationBundleIdentifier else {
+            return .failure("open-app needs --app.")
+        }
+        if let refusal = refusalBeforeReading(in: applicationBundleIdentifier) { return .failure(refusal) }
+        guard await controller.openApplication(applicationBundleIdentifier) else {
+            return .failure("couldn't open \(applicationBundleIdentifier).")
+        }
+        let waitLimitInSeconds = waitLimit(request, defaultInSeconds: KitActRequest.defaultWaitInSeconds, in: session)
+        let cameToTheFront = await waitUntil(limitInSeconds: waitLimitInSeconds, in: session) {
+            self.controller.frontmostApplicationBundleIdentifier() == applicationBundleIdentifier
+        }
+        switch cameToTheFront {
+        case .conditionMet:
+            session.recordActed(inApplication: applicationBundleIdentifier)
+            return .success
+        case let .interrupted(reason):
+            return .failure(reason)
+        case .timedOut:
+            return .failure("\(applicationBundleIdentifier) didn't come to the front within \(Self.secondsText(waitLimitInSeconds)).")
+        }
     }
 
     private func waitForElement(_ request: KitActRequest, in session: KitActSession) async -> KitActResponse {
@@ -405,6 +434,18 @@ final class AccessibilityKitScreenController: KitScreenControlling {
         openConfiguration.activates = true
         do {
             _ = try await NSWorkspace.shared.open([addressURL], withApplicationAt: applicationURL, configuration: openConfiguration)
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    func openApplication(_ bundleIdentifier: String) async -> Bool {
+        guard let applicationURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleIdentifier) else { return false }
+        let openConfiguration = NSWorkspace.OpenConfiguration()
+        openConfiguration.activates = true
+        do {
+            _ = try await NSWorkspace.shared.openApplication(at: applicationURL, configuration: openConfiguration)
             return true
         } catch {
             return false

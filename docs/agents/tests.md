@@ -288,6 +288,12 @@ One entry per test file, with what it covers.
   its first use with one chat note — and refused without an auditor, by the runner too —, a changed file needing a new check, a
   failed check never run or re-reviewed, chains in order with `{input}` values and stopping at the first failure, never a chain in a
   chain, an unreadable `runs:` line refusing the chain, turned-off kits hidden)
+- `KitRecordingTests` (screen steps as kit steps, scrolls dropped and double clicks unrepeatable; a recording written as a screen
+  command — typed values as inputs and never in the script, an input in an address, open-app and page checks between apps; nothing or
+  an unrepeatable step not written; addresses lose queries; save_as read; which kit — the Elf's for its site or app, never a built-in,
+  a new one by site or app; saving into a new Elf-made kit, a failed check restoring the kit exactly or removing a new one, earlier
+  versions kept out of the check, built-in kits never changed; a finished hand-over's steps saved, an unfinished one's not; a repair
+  rewriting an Elf-made command and never a built-in; save_command kept only when its first run works; the kits section's how-to)
 - `KitAuditAndPackageTests` (suites `KitAuditTests`: what blocks a kit and what only goes to the review, comments and Markdown not
   scanned, the verdict read from the review's JSON and never from an unclear answer, the review's file boundaries, a blocking finding
   failing without the model, nothing saved without a verdict, links and non-text files failing, a built-in kit trusted only as shipped,

@@ -27,12 +27,14 @@
 
 import Foundation
 
-/// The kits for one turn: listed in the prompt, and the tool that runs
-/// them (made with the turn's screen work, when it has any).
+/// The kits for one turn: listed in the prompt, the tools that run and
+/// save them (made with the turn's screen work, when it has any), and the
+/// saver hand_to_screen_agent's save_as uses.
 @MainActor
 struct KitsForTurn {
     let kits: [Kit]
-    let makeTool: (_ screenWork: ScreenWorkForTurn?) -> ElfTool
+    let commandSaver: KitCommandSaver?
+    let makeTools: (_ screenWork: ScreenWorkForTurn?) -> [ElfTool]
 }
 
 @MainActor
@@ -61,6 +63,9 @@ struct KitTool: ElfTool {
     /// Checks a kit before its first use (nil: kits that need a check
     /// can't be used).
     let auditor: KitAuditor?
+    /// Rewrites a failed command of an Elf-made kit from the screen
+    /// agent's steps when it did the job by hand (nil: no repairs).
+    var commandSaver: KitCommandSaver? = nil
     let isActionModeEnabled: () -> Bool
     let hasAccessibilityPermission: () -> Bool
     let screenWork: ScreenWorkForTurn?
@@ -169,8 +174,17 @@ struct KitTool: ElfTool {
             case .stopped:
                 return CommandRun(outcome: .stopped, toolOutcome: .failure("\(commandReference) was stopped."))
             case .failed:
-                if screenWork != nil, command.kind.actsOnScreen {
-                    return try await handOverToScreenAgent(command, of: kit, reference: commandReference, inputs: inputs, whyHandedOver: result.summary, context: context)
+                if let screenWork, command.kind.actsOnScreen {
+                    var handedOverRun = try await handOverToScreenAgent(command, of: kit, reference: commandReference, inputs: inputs, whyHandedOver: result.summary, context: context)
+                    // Done by hand: the steps that worked become the
+                    // command's next version (Elf-made kits only).
+                    if handedOverRun.outcome == .done,
+                       let commandSaver,
+                       let repair = await commandSaver.repair(command, of: kit, inputsThisTime: inputs, recording: screenWork.lastFinishedSubtaskRecording) {
+                        handedOverRun.toolOutcome.resultText += "\n\n" + repair.resultSentence
+                        if let chatNote = repair.chatNote { handedOverRun.toolOutcome.chatNotes.append(chatNote) }
+                    }
+                    return handedOverRun
                 }
                 return Self.failedRun("\(commandReference) didn't work: \(result.summary)")
             }
@@ -317,15 +331,20 @@ struct KitTool: ElfTool {
     static func parsedArguments(_ argumentsJSON: String) -> (command: String, inputs: [String: String]) {
         let parsedObject = (try? JSONSerialization.jsonObject(with: Data(argumentsJSON.utf8))) as? [String: Any] ?? [:]
         let command = parsedObject["command"] as? String ?? ""
-        var inputs: [String: String] = [:]
-        for (inputName, inputValue) in parsedObject["inputs"] as? [String: Any] ?? [:] {
-            if let stringValue = inputValue as? String {
-                inputs[inputName] = stringValue
-            } else if let numberValue = inputValue as? NSNumber {
-                inputs[inputName] = numberValue.stringValue
+        return (command, stringValues(of: parsedObject["inputs"]))
+    }
+
+    /// A JSON object's text and number values, by name.
+    static func stringValues(of jsonValue: Any?) -> [String: String] {
+        var stringValues: [String: String] = [:]
+        for (valueName, value) in jsonValue as? [String: Any] ?? [:] {
+            if let stringValue = value as? String {
+                stringValues[valueName] = stringValue
+            } else if let numberValue = value as? NSNumber {
+                stringValues[valueName] = numberValue.stringValue
             }
         }
-        return (command, inputs)
+        return stringValues
     }
 
     static func screenAgentSubtask(for command: KitCommand, of kit: Kit, inputs: [String: String], whyHandedOver: String?) -> ScreenAgentSubtask {
@@ -376,11 +395,16 @@ extension ElfPromptContext {
     nonisolated static let kitsIndexCharacterBudget = 4_000
 
     /// Each kit on a line with its commands, within its budget.
+    /// How Elfs make kits, said whenever the kit tools are offered.
+    nonisolated static let kitMakingHint = "make commands as you work: when you hand the screen agent a job that's likely to come back (the same steps, maybe with other values), add save_as, and once it's done it's saved as a kit command; for a job done with shell commands, use save_command. the next time, call the command instead of doing the steps again."
+
     nonisolated var kitsSection: String? {
         let kitsWithCommands = kits.filter { !$0.commands.isEmpty }
-        guard !kitsWithCommands.isEmpty else { return nil }
+        guard !kitsWithCommands.isEmpty || offersKitTools else { return nil }
         var sectionLines = [
-            "your kits — packaged commands shared by every Elf. each runs on its own and reports back in a line: call kit with \"kit/command\" and its inputs (an input marked ? may be left out). prefer a kit's command to doing those steps yourself:",
+            kitsWithCommands.isEmpty
+                ? "your kits — packaged commands shared by every Elf. there are none yet."
+                : "your kits — packaged commands shared by every Elf. each runs on its own and reports back in a line: call kit with \"kit/command\" and its inputs (an input marked ? may be left out). prefer a kit's command to doing those steps yourself:",
         ]
         var remainingIndexCharacterBudget = Self.kitsIndexCharacterBudget
         for (kitIndex, kit) in kitsWithCommands.enumerated() {
@@ -396,6 +420,7 @@ extension ElfPromptContext {
             sectionLines.append(indexLine)
             remainingIndexCharacterBudget -= indexLine.count
         }
+        if offersKitTools { sectionLines.append(Self.kitMakingHint) }
         return sectionLines.joined(separator: "\n")
     }
 }

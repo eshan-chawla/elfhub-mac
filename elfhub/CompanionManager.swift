@@ -155,20 +155,37 @@ final class CompanionManager: ObservableObject {
     /// The kits and the `kit` tool for a turn or a background run: every
     /// kit the user hasn't turned off.
     func kitsForTurn() -> KitsForTurn {
-        KitsForTurn(
+        let commandSaver = kitCommandSaver
+        return KitsForTurn(
             kits: kitLibrary.readKitsInUse(),
-            makeTool: { [weak self, kitLibrary] screenWork in
-                KitTool(
-                    library: kitLibrary,
-                    runner: self?.kitCommandRunner ?? KitCommandRunner(library: kitLibrary, sessionRegistry: nil),
-                    auditor: self?.kitAuditor,
-                    isActionModeEnabled: { [weak self] in self?.screenActionCoordinator.isActionModeEnabled ?? false },
-                    hasAccessibilityPermission: { [weak self] in self?.hasAccessibilityPermission ?? false },
-                    screenWork: screenWork
-                )
+            commandSaver: commandSaver,
+            makeTools: { [weak self, kitLibrary] screenWork in
+                let runner = self?.kitCommandRunner ?? KitCommandRunner(library: kitLibrary, sessionRegistry: nil)
+                return [
+                    KitTool(
+                        library: kitLibrary,
+                        runner: runner,
+                        auditor: self?.kitAuditor,
+                        commandSaver: commandSaver,
+                        isActionModeEnabled: { [weak self] in self?.screenActionCoordinator.isActionModeEnabled ?? false },
+                        hasAccessibilityPermission: { [weak self] in self?.hasAccessibilityPermission ?? false },
+                        screenWork: screenWork
+                    ),
+                    SaveCommandTool(saver: commandSaver, runner: runner),
+                ]
             }
         )
     }
+
+    /// Saves the commands Elfs make into their own kits (KitCommandSaver),
+    /// staging backups in a throwaway folder in the unit-test host.
+    lazy var kitCommandSaver = KitCommandSaver(
+        library: kitLibrary,
+        auditor: kitAuditor,
+        stagingDirectory: CompanionManager.isRunningUnitTests
+            ? kitLibrary.directory.deletingLastPathComponent().appendingPathComponent("Imports", isDirectory: true)
+            : ElfImporter.defaultImportsDirectory
+    )
 
     // MARK: Importing .kit files
 

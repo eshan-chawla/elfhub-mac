@@ -140,7 +140,13 @@ decided before a kit's first run instead of per step. A built-in kit is trusted 
 then a review by the user's own model asking whether the code and briefs do what the descriptions say — saved with a fingerprint of
 every file, so editing any file means a new check. The check is enforced where scripts start (`KitCommandRunner`), not only in the
 tool. A .kit never carries its check or run counts, and an import is always marked third-party whatever its KIT.md claims; a
-signed official source that skips the review comes with the registry (planned). Clicks on web content are real pointer clicks at the
+signed official source that skips the review comes with the registry (planned). Elfs improve their kits as they work: the screen
+agent's steps are recorded as a kit would find them (DOM id, else role and name) and turned into a command's script by a fixed
+conversion, not a model, so what gets saved is exactly what was done; typed values become inputs and are never written. A command is
+saved only into a kit Elfs made, and only if the whole kit then passes its check — otherwise the kit is restored from a backup — so an
+Elf can never change elfhub's own or an imported kit, nor slip unchecked code in. A recorded command that later fails is handed to
+the screen agent, and when that works its steps become the next version (the old one kept). Nothing in the main conversation is
+rewritten: the hand-over's result simply says it was saved. Clicks on web content are real pointer clicks at the
 element's centre after checking nothing covers it: `AXPress` on Chromium web content can report success without running the page's
 handlers, which is why the first "Set up for me" (an AXPress script) turned nothing on. Chrome lets no app add an extension silently
 (off-store installs are blocked on macOS without device management; `--load-extension` is gone from branded Chrome), so the built-in

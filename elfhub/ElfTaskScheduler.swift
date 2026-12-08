@@ -439,6 +439,7 @@ final class ElfTaskScheduler: ObservableObject {
         // the user let use it.
         let kitsForTurn = screenAccess == nil ? nil : kitsForTurnProvider()
         elfPromptContext.kits = kitsForTurn?.kits ?? []
+        elfPromptContext.offersKitTools = kitsForTurn != nil
 
         let systemPrompt = (elfPromptContext.promptSections + [Self.workerInstructions]).joined(separator: "\n\n")
         // With the screen, the worker hands screen work to the screen agent
@@ -446,8 +447,8 @@ final class ElfTaskScheduler: ObservableObject {
         let workerToolRegistry = Self.workerToolRegistry(
             session: workerSession,
             outsideTools: outsideToolsForElf(workingElf)
-                + (screenAccess.map { [HandToScreenAgentTool(screenWork: $0.screenWork)] } ?? [])
-                + (kitsForTurn.map { [$0.makeTool(screenAccess?.screenWork)] } ?? []),
+                + (screenAccess.map { [HandToScreenAgentTool(screenWork: $0.screenWork, commandSaver: kitsForTurn?.commandSaver)] } ?? [])
+                + (kitsForTurn.map { $0.makeTools(screenAccess?.screenWork) } ?? []),
             mayRequestScreen: screenAccess == nil
         )
         let turnEffectLedger = ElfTurnEffectLedger()

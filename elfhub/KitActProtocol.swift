@@ -9,6 +9,7 @@
 //  framing. Pure, so the argument parsing is unit-tested.
 //
 //    open-url  --app <bundle id> <address>
+//    open-app  --app <bundle id>                    opens or brings it to the front
 //    wait      --app <bundle id> <element> [--gone] [--timeout <seconds>]
 //    state     --app <bundle id> <element>          prints on or off
 //    click     --app <bundle id> <element>
@@ -27,6 +28,7 @@ import Foundation
 
 nonisolated enum KitActStep: String, Codable, CaseIterable, Sendable {
     case openURL = "open-url"
+    case openApp = "open-app"
     case wait
     case state
     case click
@@ -102,6 +104,7 @@ nonisolated enum KitActArguments {
     static let usage = """
     usage: elfhub act <step> …
       open-url --app <bundle id> <address>
+      open-app --app <bundle id>
       wait     --app <bundle id> <element> [--gone] [--timeout <seconds>]
       state    --app <bundle id> <element>
       click    --app <bundle id> <element>
@@ -160,6 +163,9 @@ nonisolated enum KitActArguments {
         case .progress:
             guard !positionalArguments.isEmpty else { throw UsageError(message: "progress needs its text") }
             request.text = positionalArguments.joined(separator: " ")
+        case .openApp:
+            guard request.applicationBundleIdentifier != nil else { throw UsageError(message: "open-app needs --app") }
+            guard positionalArguments.isEmpty else { throw UsageError(message: "open-app takes only --app") }
         case .openURL, .keys, .type:
             guard request.applicationBundleIdentifier != nil else { throw UsageError(message: "\(stepName) needs --app") }
             guard positionalArguments.count == 1 else { throw UsageError(message: "\(stepName) takes one value (quote it)") }

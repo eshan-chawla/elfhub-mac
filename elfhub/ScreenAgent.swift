@@ -265,6 +265,9 @@ struct ScreenAgentRunResult {
     /// The report's steps with the role, app and site each hit, for the audit record.
     var performedStepRecordLines: [String]
     var performedStepApplicationBundleIdentifiers: [String?]
+    /// The steps as a kit command could repeat them (typed text included,
+    /// in memory only), for hand_to_screen_agent's save_as and repairs.
+    var recordedKitSteps: [KitRecordedStep] = []
     var stepLeftWaitingForApproval: String?
     var didTryToAct: Bool
     /// Why the sub-task ended as the user's step when the Mac slept, the
@@ -366,6 +369,7 @@ enum ScreenAgentRunner {
                 report: report,
                 performedStepRecordLines: computerUseSession.performedStepRecordLines,
                 performedStepApplicationBundleIdentifiers: computerUseSession.performedStepApplicationBundleIdentifiers,
+                recordedKitSteps: computerUseSession.recordedKitSteps,
                 stepLeftWaitingForApproval: computerUseSession.stepLeftWaitingForApproval,
                 didTryToAct: computerUseSession.didTryToAct,
                 screenUnavailabilityThatEndedTheRun: computerUseSession.screenUnavailabilityThatEndedTheRun

@@ -110,6 +110,17 @@ final class ScreenWorkForTurn {
     private(set) var lastReport: ScreenAgentReport?
     /// Every sub-task's report, in order.
     private(set) var reports: [ScreenAgentReport] = []
+    /// The latest sub-task's steps as a kit command could repeat them —
+    /// set only when that sub-task reported itself done, else nil — for
+    /// saving it as a command (save_as) or repairing one. Memory only.
+    private(set) var lastFinishedSubtaskRecording: FinishedSubtaskRecording?
+
+    struct FinishedSubtaskRecording {
+        let subtask: ScreenAgentSubtask
+        let recordedKitSteps: [KitRecordedStep]
+        /// The steps as the action log words them (typed text as a length).
+        let stepRecordLines: [String]
+    }
     /// The Mac sleeping, the screen locking or the user switching away that
     /// ended a sub-task, so the Elf's history says why it stopped.
     private(set) var screenUnavailabilityThatStoppedTheWork: ComputerUseScreenUnavailability?
@@ -203,6 +214,7 @@ final class ScreenWorkForTurn {
 
     /// Runs one sub-task, or says why it can't. Throws only on cancellation.
     func handOver(_ subtask: ScreenAgentSubtask, toolContext: ElfToolContext) async throws -> ElfToolOutcome {
+        lastFinishedSubtaskRecording = nil
         // Refusals come before anything is prepared or counted, so a
         // refused hand-over costs nothing.
         if isClosedForThisTurn {
@@ -302,6 +314,13 @@ final class ScreenWorkForTurn {
         }
         lastReport = report
         reports.append(report)
+        if report.ending == .reported, report.status == .done {
+            lastFinishedSubtaskRecording = FinishedSubtaskRecording(
+                subtask: subtask,
+                recordedKitSteps: runResult.recordedKitSteps,
+                stepRecordLines: runResult.performedStepRecordLines
+            )
+        }
         toolContext.influencedBy.insert(.screen)
         // The user's step leaves the Elf one more round to tell them what's
         // theirs to do; only the user stopping it ends the Elf's turn — and
@@ -461,12 +480,16 @@ struct HandToScreenAgentTool: ElfTool {
                 "task": ["type": "string", "description": "what to do, concretely"],
                 "context": ["type": "string", "description": "what you already know that helps: what the user wants, where things are, values to type"],
                 "done_when": ["type": "string", "description": "how it will know the sub-task is finished"],
+                "save_as": KitSaveRequest.saveAsSchema,
             ],
             "required": ["task"],
         ]
     )
 
     let screenWork: ScreenWorkForTurn
+    /// Saves the steps as a kit command when the Elf asks (save_as); nil
+    /// where kits aren't offered.
+    var commandSaver: KitCommandSaver? = nil
     let group = ElfToolGroup.screen
     let resultFeedsBackToModel = true
     var definition: LanguageModelToolDefinition { Self.toolDefinition }
@@ -477,7 +500,22 @@ struct HandToScreenAgentTool: ElfTool {
         guard let subtask = ScreenAgentSubtask(argumentsJSON: argumentsJSON) else {
             return .failure(Self.missingTaskReason)
         }
-        return try await screenWork.handOver(subtask, toolContext: context)
+        var handoverOutcome = try await screenWork.handOver(subtask, toolContext: context)
+        // save_as: the steps that did it become a kit command, once the
+        // agent reported it done and the kit passes its check.
+        let parsedArguments = (try? JSONSerialization.jsonObject(with: Data(argumentsJSON.utf8))) as? [String: Any]
+        guard let saveAsObject = parsedArguments?["save_as"] as? [String: Any],
+              let saveRequest = KitSaveRequest(saveAsObject: saveAsObject),
+              !handoverOutcome.endsTheRun else { return handoverOutcome }
+        guard let commandSaver else {
+            handoverOutcome.resultText += "\n\nNot saved as a kit command: kits aren't available here."
+            return handoverOutcome
+        }
+        let saving = await commandSaver.saveScreenSteps(screenWork.lastFinishedSubtaskRecording, as: saveRequest)
+        try Task.checkCancellation()
+        handoverOutcome.resultText += "\n\n" + saving.resultSentence
+        if let chatNote = saving.chatNote { handoverOutcome.chatNotes.append(chatNote) }
+        return handoverOutcome
     }
 }
 

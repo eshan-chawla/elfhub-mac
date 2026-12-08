@@ -140,6 +140,9 @@ nonisolated struct ElfPromptContext: Equatable, Sendable {
     /// The kits shared by every Elf, listed when the turn offers the `kit`
     /// tool (KitTool.swift's kitsSection).
     var kits: [Kit] = []
+    /// Whether the turn offers the kit tools (kit, save_command, save_as):
+    /// the section then says how kits are made, even before there are any.
+    var offersKitTools = false
 
     /// Skill bodies beyond this are listed by title only.
     static let inlineSkillsCharacterBudget = 6_000

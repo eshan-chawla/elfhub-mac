@@ -213,6 +213,11 @@ nonisolated struct KitLibrary: Equatable, Sendable {
             let relativePath = String(itemPath.dropFirst(kitFolderPath.count + 1))
             if relativePath == Self.statsFileName || relativePath == KitAuditRecord.fileName
                 || itemURL.lastPathComponent == ".DS_Store" { continue }
+            // Earlier versions of repaired commands are kept, not run.
+            if relativePath == Self.versionsFolderName || relativePath.hasPrefix(Self.versionsFolderName + "/") {
+                folderEnumerator.skipDescendants()
+                continue
+            }
             let resourceValues = try? itemURL.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .isDirectoryKey])
             if resourceValues?.isSymbolicLink == true {
                 let linkDestination = (try? FileManager.default.destinationOfSymbolicLink(atPath: itemURL.path)) ?? ""
@@ -274,6 +279,74 @@ nonisolated struct KitLibrary: Equatable, Sendable {
     func writeAuditRecord(_ auditRecord: KitAuditRecord, forKitSlug kitSlug: String) throws {
         let auditURL = try resolvedURLInsideLibrary("\(kitSlug)/\(KitAuditRecord.fileName)")
         try Self.statsEncoder.encode(auditRecord).write(to: auditURL, options: .atomic)
+    }
+
+    // MARK: Commands Elfs save
+
+    /// Where a repaired command's earlier versions go:
+    /// .versions/<command>/<date>/.
+    static let versionsFolderName = ".versions"
+
+    /// Writes the kit's KIT.md and one command (its COMMAND.md, and run.sh
+    /// when it has a script; an old run.sh is removed when it hasn't).
+    func writeCommand(_ command: KitCommand, script: String?, kitMarkdown: String, inKitSlug kitSlug: String) throws {
+        guard KitCommandReference.isSlug(kitSlug), KitCommandReference.isSlug(command.slug) else {
+            throw KitLibraryError.pathOutsideLibrary("\(kitSlug)/\(command.slug)")
+        }
+        let fileManager = FileManager.default
+        try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+        let kitFolderURL = try resolvedURLInsideLibrary(kitSlug)
+        try fileManager.createDirectory(at: kitFolderURL, withIntermediateDirectories: true)
+        try kitMarkdown.write(to: kitFolderURL.appendingPathComponent(Kit.fileName), atomically: true, encoding: .utf8)
+        let commandFolderURL = try resolvedURLInsideLibrary("\(kitSlug)/\(Kit.commandsFolderName)/\(command.slug)")
+        try fileManager.createDirectory(at: commandFolderURL, withIntermediateDirectories: true)
+        try command.markdown.write(to: commandFolderURL.appendingPathComponent(KitCommand.fileName), atomically: true, encoding: .utf8)
+        let scriptURL = commandFolderURL.appendingPathComponent(KitCommand.scriptFileName)
+        if let script {
+            try script.write(to: scriptURL, atomically: true, encoding: .utf8)
+        } else if fileManager.fileExists(atPath: scriptURL.path) {
+            try fileManager.removeItem(at: scriptURL)
+        }
+    }
+
+    /// A copy of the kit's folder in `stagingDirectory`, to put back if a
+    /// change doesn't pass; nil when there's no such kit yet.
+    func backUpKit(slug kitSlug: String, into stagingDirectory: URL) throws -> URL? {
+        let kitFolderURL = try resolvedURLInsideLibrary(kitSlug)
+        guard FileManager.default.fileExists(atPath: kitFolderURL.path) else { return nil }
+        try FileManager.default.createDirectory(at: stagingDirectory, withIntermediateDirectories: true)
+        let backupURL = stagingDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.copyItem(at: kitFolderURL, to: backupURL)
+        return backupURL
+    }
+
+    /// Puts the kit back as it was: its folder replaced by the backup, or
+    /// removed when there was none (it was new).
+    func restoreKit(slug kitSlug: String, fromBackup backupURL: URL?) throws {
+        let kitFolderURL = try resolvedURLInsideLibrary(kitSlug)
+        if FileManager.default.fileExists(atPath: kitFolderURL.path) {
+            try FileManager.default.removeItem(at: kitFolderURL)
+        }
+        if let backupURL {
+            try FileManager.default.moveItem(at: backupURL, to: kitFolderURL)
+        }
+    }
+
+    /// Keeps the command as it was in the backup under
+    /// .versions/<command>/<date>/ (nothing when it wasn't there).
+    func keepEarlierVersion(ofCommandSlug commandSlug: String, inKitSlug kitSlug: String, fromBackup backupURL: URL, date: Date) throws {
+        let earlierCommandURL = backupURL
+            .appendingPathComponent(Kit.commandsFolderName, isDirectory: true)
+            .appendingPathComponent(commandSlug, isDirectory: true)
+        guard FileManager.default.fileExists(atPath: earlierCommandURL.path) else { return }
+        let versionName = date.formatted(.iso8601.year().month().day().time(includingFractionalSeconds: false))
+            .replacingOccurrences(of: ":", with: "-")
+        let versionURL = try resolvedURLInsideLibrary("\(kitSlug)/\(Self.versionsFolderName)/\(commandSlug)/\(versionName)")
+        try FileManager.default.createDirectory(at: versionURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if FileManager.default.fileExists(atPath: versionURL.path) {
+            try FileManager.default.removeItem(at: versionURL)
+        }
+        try FileManager.default.copyItem(at: earlierCommandURL, to: versionURL)
     }
 
     // MARK: Turning kits off

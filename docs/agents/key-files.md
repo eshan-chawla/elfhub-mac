@@ -565,14 +565,22 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   with optional ones and their `ELFHUB_INPUT_` names, outputs, done_when, timeout ≤ 300 s, body, a chain's `runs:` as `KitChainStep`s
   and any unreadable lines; `signatureForIndex`), `KitCommandReference` ("kit/command", slugs only), `KitCommandRunStats`; read and
   written with the skill frontmatter.
-- **`KitLibrary.swift`** (~415 lines) — the Kits folder beside Elfs/ and the only code touching it: `readKits`, `readKitsInUse`, `readKit`,
+- **`KitLibrary.swift`** (~490 lines) — the Kits folder beside Elfs/ and the only code touching it: `readKits`, `readKitsInUse`, `readKit`,
   `command(_:)`, `commandFolderURL`, `resolvedURLInsideLibrary`, `installBuiltInKits` (never over a kit that isn't built-in), run counts in
   .stats.json, `contents` (`KitContents`: text files, problems, fingerprint), `trust` (`KitTrust`), the check in .audit.json, turning
-  kits off, `moveKitToTrash` (not built-ins), `filesForExport`, `uniqueSlug`, `installImportedKit` (through a staging folder); `BuiltInKit`.
+  kits off, `moveKitToTrash` (not built-ins), `filesForExport`, `uniqueSlug`, `installImportedKit` (through a staging folder),
+  `writeCommand`, `backUpKit` / `restoreKit`, `keepEarlierVersion` (.versions/); `BuiltInKit`.
 - **`KitAudit.swift`** (~310 lines) — a kit's check: `KitAuditVerdict`, `KitAuditFinding`, `KitAuditRecord` (.audit.json), `KitTrust`,
   `KitStaticChecks` (blocking and worth-a-look patterns over non-Markdown files), `KitModelReview` (the review's instruction, request
   with unforgeable file boundaries, verdict from its JSON), `KitModelReviewer`, `KitAuditor` (static checks, then the model; one check per
   kit at a time; `KitAuditOutcome`).
+- **`KitRecording.swift`** (~500 lines) — Elfs' own commands from screen work: `KitRecordedTarget`, `KitRecordedStep` (from a performed
+  action and its receipt), `KitSaveInput` / `KitSaveRequest` (hand_to_screen_agent's `save_as`, a repair's request, the schema),
+  `KitCommandDraft`, `KitCommandWriter` (steps → screen command and run.sh, typed values as inputs, addresses without queries),
+  `KitShell` (quoting), `KitCommandPlacement` (which kit).
+- **`KitCommandSaver.swift`** (~290 lines) — `KitCommandSaver` (save into an Elf-made kit with backup, check, optional trial run and
+  rollback; `saveScreenSteps` for save_as; `repair`, keeping the earlier version), `KitSaveOutcome`, and `SaveCommandTool`
+  (`save_command`).
 - **`KitPackage.swift`** (~255 lines) — the .kit file: `KitPackageManifest` (`com.elfhub.kit` version 1), `KitPackage` (layout, limits,
   `packageData`, `readAndValidate` / `validate` on `ElfImportValidator.validatedFiles`, the .elf reasons said about a .kit),
   `KitImportProblem`, `KitImportPreview` and `KitImporter` (preview under a free slug, marked third-party; install).
@@ -582,10 +590,11 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`BuiltInKits.swift`** (~110 lines) — kits shipped as text: the Chrome kit and its `load-extension` screen command (KIT.md,
   COMMAND.md, run.sh: open chrome://extensions, Developer mode by DOM id only when off, Load unpacked, the open panel, Go to Folder,
   the path, Return twice, wait for the extension's connection).
-- **`KitTool.swift`** (~400 lines) — `KitsForTurn` (the kits and the tool maker per turn), `KitTool` (`kit`: run "kit/command" with
+- **`KitTool.swift`** (~425 lines) — `KitsForTurn` (the kits and the tool maker per turn), `KitTool` (`kit`: run "kit/command" with
   inputs, or list a kit; turned-off kits hidden; a check before an unchecked kit's first use; action mode and Accessibility for screen
   kinds; scripts, agent briefs and page commands through the screen agent, chains in order; failed screen scripts handed to the screen
-  agent; `screenAgentSubtask`), and `ElfPromptContext.kitsSection` (the prompt's index, 4,000 characters).
+  agent, and an Elf-made command it then did by hand repaired; `screenAgentSubtask`), `KitsForTurn` (kits, tools, saver), and
+  `ElfPromptContext.kitsSection` (the prompt's index, 4,000 characters, and how to make commands).
 - **`KitCommandRunner.swift`** (~455 lines) — runs a command: `KitCommandRunner` (inputs checked, the kit's trust checked, a session for
   screen steps, `/bin/sh run.sh` with a plain environment, timeout / Stop, result line or reason, stats, one action-log entry per run,
   `recordRunWithoutScript` for agent and chain runs, `KitRunStarter`), `KitScriptLaunching` / `ProcessKitScriptLauncher` (the child
