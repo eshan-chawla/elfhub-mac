@@ -21,7 +21,9 @@
 //  timeout bounds the whole run; Stop and cancellation end the wait.
 //
 //  KitCommandRunner calls this for page commands, after the kit's check,
-//  so the trust rules are the same as for scripts.
+//  so the trust rules are the same as for scripts. inspect_page uses the
+//  same browser and tab steps to read a page's outline ("pageOutline",
+//  read only, any site but a private one) for an Elf writing page code.
 //
 
 import AppKit
@@ -54,7 +56,8 @@ protocol KitPageCodeChannel: AnyObject {
     /// The tab of the browser's focused window (nil: no connection answers
     /// for a focused window).
     func focusedTab(of browser: KitPageBrowser) async -> KitPageTab?
-    func runPageCode(fields: [String: Any], on connectionIdentifier: UUID, timeoutSeconds: Double) async throws -> [String: Any]
+    /// One request to the extension ("runPageCode", "pageOutline").
+    func send(_ requestType: String, fields: [String: Any], on connectionIdentifier: UUID, timeoutSeconds: Double) async throws -> [String: Any]
     func isPrivacyBlockedApplication(_ bundleIdentifier: String) -> Bool
     func isPrivateWebsite(host: String) -> Bool
     func pause(seconds: Double) async
@@ -135,6 +138,13 @@ private extension CharacterSet {
 
 // MARK: - The runner
 
+/// What reading a page's outline came to.
+nonisolated enum KitPageInspection: Equatable, Sendable {
+    case outline(host: String, address: String, title: String, text: String, wasCut: Bool)
+    case failed(String)
+    case stopped
+}
+
 @MainActor
 final class KitPageCodeRunner {
     private let channel: KitPageCodeChannel
@@ -144,6 +154,9 @@ final class KitPageCodeRunner {
     static let pollIntervalInSeconds = 0.25
     /// Room for the extension's own answer after the code's time is up.
     static let answerMarginInSeconds = 3.0
+    /// How long an inspection may take, opening its page included.
+    static let inspectionTimeoutInSeconds = 30.0
+    static let outlineAnswerTimeoutInSeconds = 10.0
 
     init(channel: KitPageCodeChannel, currentDate: @escaping () -> Date = Date.init) {
         self.channel = channel
@@ -178,50 +191,16 @@ final class KitPageCodeRunner {
             pageToOpen = resolvedPageURL
         }
 
-        guard let browser = KitPageCodeRules.chosenBrowser(
-            connectedBrowsers: channel.connectedBrowsers(),
-            frontmostProcessIdentifier: channel.frontmostProcessIdentifier,
-            defaultBrowserBundleIdentifier: channel.defaultBrowserBundleIdentifier()
-        ) else {
-            return Self.failed("page code runs through elfhub's browser extension, and it isn't connected in any browser (Settings › Browser extension).")
-        }
-        if channel.isPrivacyBlockedApplication(browser.bundleIdentifier) {
-            return Self.failed("\(browser.name) is on the private apps list: that's the user's step.")
-        }
-        if stopSignal.isStopRequested { return Self.stopped }
-        if channel.frontmostProcessIdentifier != browser.processIdentifier {
-            guard await channel.bringToFront(browser) else {
-                return Self.failed("\(browser.name) didn't come to the front.")
-            }
-        }
-
+        let browser: KitPageBrowser
         let tab: KitPageTab
-        if let pageToOpen {
-            guard await channel.open(pageToOpen, in: browser) else {
-                return Self.failed("couldn't open \(pageToOpen.absoluteString) in \(browser.name).")
-            }
-            let wantedHost = pageToOpen.host?.lowercased() ?? ""
-            let openingDeadline = min(deadline, currentDate().addingTimeInterval(Self.pageOpeningWaitInSeconds))
-            var reachedTab: KitPageTab?
-            while reachedTab == nil {
-                if stopSignal.isStopRequested { return Self.stopped }
-                if let focusedTab = await channel.focusedTab(of: browser),
-                   BrowserPageMapBuilder.pageHost(fromWebAreaAddress: focusedTab.address).map(KitCommandPlacement.withoutWWW) == KitCommandPlacement.withoutWWW(wantedHost) {
-                    reachedTab = focusedTab
-                    break
-                }
-                guard currentDate() < openingDeadline else {
-                    return Self.failed("\(pageToOpen.absoluteString) didn't open in \(browser.name)'s window in front.")
-                }
-                await channel.pause(seconds: Self.pollIntervalInSeconds)
-            }
-            guard let reachedTab else { return Self.stopped }
-            tab = reachedTab
-        } else {
-            guard let focusedTab = await channel.focusedTab(of: browser) else {
-                return Self.failed("elfhub's extension doesn't answer for \(browser.name)'s window in front (a private window, or another profile without the extension).")
-            }
-            tab = focusedTab
+        switch await preparedTab(opening: pageToOpen, deadline: deadline, stopSignal: stopSignal) {
+        case let .ready(readyBrowser, readyTab):
+            browser = readyBrowser
+            tab = readyTab
+        case let .failed(reason):
+            return Self.failed(reason)
+        case .stopped:
+            return Self.stopped
         }
 
         guard let tabHost = BrowserPageMapBuilder.pageHost(fromWebAreaAddress: tab.address) else {
@@ -248,22 +227,15 @@ final class KitPageCodeRunner {
             "expectedHost": tabHost,
             "timeoutMilliseconds": Int(secondsLeft * 1000),
         ]
-        let channel = self.channel
-        let requestTask = Task { @MainActor in
-            try await channel.runPageCode(
-                fields: requestFields,
-                on: tab.connectionIdentifier,
-                timeoutSeconds: secondsLeft + Self.answerMarginInSeconds
-            )
-        }
-        stopSignal.onStop { requestTask.cancel() }
         let answer: [String: Any]
         do {
-            answer = try await withTaskCancellationHandler {
-                try await requestTask.value
-            } onCancel: {
-                requestTask.cancel()
-            }
+            answer = try await sendStoppably(
+                "runPageCode",
+                fields: requestFields,
+                on: tab.connectionIdentifier,
+                timeoutSeconds: secondsLeft + Self.answerMarginInSeconds,
+                stopSignal: stopSignal
+            )
         } catch {
             if stopSignal.isStopRequested || error is CancellationError { return Self.stopped }
             return Self.failed(Self.failureReason(for: error, commandReference: commandReference, command: command, browserName: browser.name))
@@ -277,6 +249,136 @@ final class KitPageCodeRunner {
             summary: String(resultText.prefix(KitCommandResult.maximumSummaryCharacters)),
             standardOutput: resultText
         )
+    }
+
+    /// A page's structure as an outline (the extension's "pageOutline",
+    /// read only), for an Elf writing page code: the page at `pageToOpen`
+    /// (opened first), else the tab in front; `withinSelector` narrows it
+    /// to one part. Never a private website or app.
+    func inspectPage(opening pageToOpen: URL?, within withinSelector: String?, stopSignal: KitRunStopSignal) async -> KitPageInspection {
+        if let pageHost = pageToOpen?.host?.lowercased(), channel.isPrivateWebsite(host: pageHost) {
+            return .failed(KitScreenActionExecutor.privateWebsiteRefusal)
+        }
+        let deadline = currentDate().addingTimeInterval(Self.inspectionTimeoutInSeconds)
+        let browser: KitPageBrowser
+        let tab: KitPageTab
+        switch await preparedTab(opening: pageToOpen, deadline: deadline, stopSignal: stopSignal) {
+        case let .ready(readyBrowser, readyTab):
+            browser = readyBrowser
+            tab = readyTab
+        case let .failed(reason):
+            return .failed(reason)
+        case .stopped:
+            return .stopped
+        }
+        guard let tabHost = BrowserPageMapBuilder.pageHost(fromWebAreaAddress: tab.address) else {
+            return .failed("the tab in front in \(browser.name) isn't a web page.")
+        }
+        if channel.isPrivateWebsite(host: tabHost) {
+            return .failed(KitScreenActionExecutor.privateWebsiteRefusal)
+        }
+        let answer: [String: Any]
+        do {
+            answer = try await sendStoppably(
+                "pageOutline",
+                fields: ["expectedHost": tabHost, "within": withinSelector ?? ""],
+                on: tab.connectionIdentifier,
+                timeoutSeconds: Self.outlineAnswerTimeoutInSeconds,
+                stopSignal: stopSignal
+            )
+        } catch {
+            if stopSignal.isStopRequested || error is CancellationError { return .stopped }
+            if case let .extensionReported(extensionWords)? = error as? BrowserExtensionBridgeError, !extensionWords.isEmpty {
+                return .failed(extensionWords)
+            }
+            return .failed("elfhub's extension in \(browser.name) didn't send the page's outline.")
+        }
+        // The tab may have moved on since it was checked.
+        let returnedAddress = answer["url"] as? String ?? tab.address
+        guard let returnedHost = BrowserPageMapBuilder.pageHost(fromWebAreaAddress: returnedAddress),
+              !channel.isPrivateWebsite(host: returnedHost) else {
+            return .failed(KitScreenActionExecutor.privateWebsiteRefusal)
+        }
+        return .outline(
+            host: returnedHost,
+            address: returnedAddress,
+            title: answer["title"] as? String ?? "",
+            text: answer["outline"] as? String ?? "",
+            wasCut: answer["truncated"] as? Bool == true
+        )
+    }
+
+    // MARK: The browser and its tab
+
+    private enum TabPreparation {
+        case ready(KitPageBrowser, KitPageTab)
+        case failed(String)
+        case stopped
+    }
+
+    /// The browser chosen, brought to the front, the page opened when
+    /// given (and its tab on that page's host), and the focused window's
+    /// tab as the extension sees it.
+    private func preparedTab(opening pageToOpen: URL?, deadline: Date, stopSignal: KitRunStopSignal) async -> TabPreparation {
+        guard let browser = KitPageCodeRules.chosenBrowser(
+            connectedBrowsers: channel.connectedBrowsers(),
+            frontmostProcessIdentifier: channel.frontmostProcessIdentifier,
+            defaultBrowserBundleIdentifier: channel.defaultBrowserBundleIdentifier()
+        ) else {
+            return .failed("pages are reached through elfhub's browser extension, and it isn't connected in any browser (Settings › Browser extension).")
+        }
+        if channel.isPrivacyBlockedApplication(browser.bundleIdentifier) {
+            return .failed("\(browser.name) is on the private apps list: that's the user's step.")
+        }
+        if stopSignal.isStopRequested { return .stopped }
+        if channel.frontmostProcessIdentifier != browser.processIdentifier {
+            guard await channel.bringToFront(browser) else {
+                return .failed("\(browser.name) didn't come to the front.")
+            }
+        }
+
+        guard let pageToOpen else {
+            guard let focusedTab = await channel.focusedTab(of: browser) else {
+                return .failed("elfhub's extension doesn't answer for \(browser.name)'s window in front (a private window, or another profile without the extension).")
+            }
+            return .ready(browser, focusedTab)
+        }
+        guard await channel.open(pageToOpen, in: browser) else {
+            return .failed("couldn't open \(pageToOpen.absoluteString) in \(browser.name).")
+        }
+        let wantedHost = KitCommandPlacement.withoutWWW(pageToOpen.host ?? "")
+        let openingDeadline = min(deadline, currentDate().addingTimeInterval(Self.pageOpeningWaitInSeconds))
+        while true {
+            if stopSignal.isStopRequested { return .stopped }
+            if let focusedTab = await channel.focusedTab(of: browser),
+               BrowserPageMapBuilder.pageHost(fromWebAreaAddress: focusedTab.address).map(KitCommandPlacement.withoutWWW) == wantedHost {
+                return .ready(browser, focusedTab)
+            }
+            guard currentDate() < openingDeadline else {
+                return .failed("\(pageToOpen.absoluteString) didn't open in \(browser.name)'s window in front.")
+            }
+            await channel.pause(seconds: Self.pollIntervalInSeconds)
+        }
+    }
+
+    /// Sends a request that Stop and cancellation end at once.
+    private func sendStoppably(
+        _ requestType: String,
+        fields: [String: Any],
+        on connectionIdentifier: UUID,
+        timeoutSeconds: Double,
+        stopSignal: KitRunStopSignal
+    ) async throws -> [String: Any] {
+        let channel = self.channel
+        let requestTask = Task { @MainActor in
+            try await channel.send(requestType, fields: fields, on: connectionIdentifier, timeoutSeconds: timeoutSeconds)
+        }
+        stopSignal.onStop { requestTask.cancel() }
+        return try await withTaskCancellationHandler {
+            try await requestTask.value
+        } onCancel: {
+            requestTask.cancel()
+        }
     }
 
     static func failureReason(for error: Error, commandReference: KitCommandReference, command: KitCommand, browserName: String) -> String {
@@ -385,8 +487,8 @@ final class LiveKitPageCodeChannel: KitPageCodeChannel {
         return focusedTabs.count == 1 ? focusedTabs[0] : nil
     }
 
-    func runPageCode(fields: [String: Any], on connectionIdentifier: UUID, timeoutSeconds: Double) async throws -> [String: Any] {
-        try await bridge.request("runPageCode", fields: fields, on: connectionIdentifier, timeoutSeconds: timeoutSeconds)
+    func send(_ requestType: String, fields: [String: Any], on connectionIdentifier: UUID, timeoutSeconds: Double) async throws -> [String: Any] {
+        try await bridge.request(requestType, fields: fields, on: connectionIdentifier, timeoutSeconds: timeoutSeconds)
     }
 
     func isPrivacyBlockedApplication(_ bundleIdentifier: String) -> Bool {

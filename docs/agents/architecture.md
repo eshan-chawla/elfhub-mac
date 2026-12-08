@@ -333,8 +333,10 @@
   exchange API (`beginExchange` → `showStreamingReply` → `completeExchange` / `failExchange` / `saveInterruptedExchange`). A reply's screen
   work is saved as it runs (`recordScreenAgentProgress`: each step into `screenSteps`, still written for older builds and the bubble's text
   — in memory only when the chat is open, since the record's change right after writes both — and the whole record into `screenAgentRun`
-  through `recordScreenAgentRun`, saved to disk each time, so Esc or quitting keeps it); completing, failing or interrupting the exchange
-  closes any sub-task still open (stopped by the user, else interrupted). The record follows "Save chats" — besides step lines with typed
+  through `recordScreenAgentRun`, saved to disk each time, so Esc or quitting keeps it); what it did with kits arrives the same way
+  (`ScreenAgentProgress.kitActivityChanged` → `StoredChatMessage.kitActivities`, one `SavedKitActivity` per command run, save or page
+  inspected, replaced in place as it changes and saved each time; a `KitActivityCard` each under the reply); completing, failing or
+  interrupting the exchange closes any sub-task still open (stopped by the user, else interrupted) and any kit activity still running. The record follows "Save chats" — besides step lines with typed
   text only as its length, it keeps the Elf's own wording of each sub-task (task, context, done-when), which can hold values it planned to
   type —, is decoded with `try?` so a damaged or newer one never makes a chat unreadable, is never sent to a model (memory, titles and the
   history budget read only the text) and is left out of `.elf` exports. In chat the `ScreenAgentRunCard` replaces the flat step list when a
@@ -653,7 +655,7 @@
     listening, and in place of the steps says "Another elfhub is using the browser extension." (`socketInUseByAnotherApp`) or that elfhub couldn't open
     the extension's connection (`BrowserExtensionSetupStatus.bridgeProblemText`); the row's state and actions are
     `BrowserExtensionSettingsRowState` (tested). A connected extension whose
-    hello version isn't the embedded manifest's (1.3.0: runs kits' page commands) gets "Reload the extension
+    hello version isn't the embedded manifest's (1.4.0: runs kits' page commands, outlines pages) gets "Reload the extension
     in your browser to update it." Nothing is downloaded; a browser is opened only by Install or Manage.
 - **Kits** (`Kit.swift`, `KitLibrary.swift`, `KitTool.swift`, `KitCommandRunner.swift`, `KitAudit.swift`, `KitPackage.swift`,
   `KitsSettingsView.swift`, `KitActServer.swift`, `KitActCommandLine.swift`, `KitScreenActionExecutor.swift`, `BuiltInKits.swift`):
@@ -732,7 +734,21 @@
     or page command goes to the screen agent too, with why it stopped (a page command then gets a "Done by hand" note, never a rewrite).
     Page commands need action mode, not Accessibility. Agent and chain runs are counted and logged like scripts
     (`KitCommandRunner.recordRunWithoutScript`). Kits the user turned off don't exist for Elfs (`KitLibrary.readKitsInUse`). Refused on
-    the last round, like a hand-over.
+    the last round, like a hand-over. Each run, save (save_command, save_as) and inspection reports a `SavedKitActivity` through the
+    turn's `reportKitActivity` (`KitActivityReport`: running, its progress lines and check notes, then done / failed / stopped with the
+    start of its result or reason; "Done by the screen agent" when handed over), shown under the reply (`KitActivityCard`); background
+    tasks pass none. A page command's whole result, and the whole output of a command that declares `outputs`, comes back to the Elf
+    (`KitTool.resultForModel`, at most 20,000 characters); others report their last line. save_command returns its first run's result
+    too, so a page command written for a question answers it at once (`kitMakingHint` says to do this for information on a website the
+    user may ask for again).
+  - **inspect_page** (`KitInspectPageTool.swift`, group `.kits`, needs action mode): a page's structure for writing page code — the
+    `address` opened first (else the tab in front), through `KitPageCodeRunner.inspectPage` (the same browser and tab steps as page
+    code; never a private website or app, checked before and on the address the outline comes back from), then the extension's
+    read-only "pageOutline" (`page_map.js` `readPageOutline`: one line per element, `tag#id.class` (3 classes of at most 40
+    characters), role / aria-label / data-testid / name / type / placeholder / title / alt, a link's path, its own text up to 80
+    characters, "password field" but never a value; plain one-child wrappers folded; a run of siblings alike shown 3 times and "(N more
+    …)"; hidden elements and scripts left out; at most 1,500 lines or 40,000 characters; `within` a CSS selector for one part).
+    Page code also gets `elfhub.findAll(selector)` and `elfhub.text(element)`.
   - **Running** (`KitCommandRunner`): `/bin/sh run.sh` in the command's folder with a plain PATH, `ELFHUB_INPUT_<NAME>` per input, and
     for screen steps `ELFHUB_ACT` (the wrapper), `ELFHUB_RUN_TOKEN` and `ELFHUB_ACT_SOCKET`; the timeout, Stop (`KitRunStopSignal`) or
     the task being cancelled ends it and everything it started (each process it started, found by parent first, and its process
@@ -748,7 +764,7 @@
     ping; exactly one connection must answer for a focused window) must be on one of the kit's sites (host or a subdomain, "www."
     aside), not private, and the ping's `userScriptsAllowed` true (else the reason names chrome/allow-user-scripts). Then
     "runPageCode" (`BrowserExtensionBridge.request(_:fields:on:timeoutSeconds:)`) with the code, inputs, that host and the time left;
-    the extension (1.3.0, `userScripts` permission) checks the window is focused and the tab still on that host, runs the code with
+    the extension (1.3.0 and later, `userScripts` permission) checks the window is focused and the tab still on that host, runs the code with
     `userScripts.execute` in the world `elfhub-kit-commands` (policy `script-src 'self'; object-src 'none'; connect-src 'none'`),
     wrapped in an async function given `elfhub` (`inputs`, `find`, `waitFor(selector, ms)`, `sleep`, `timeLeft`, all within the
     command's time), and returns `{resultJSON}` (at most 64,000 characters; dropped when it holds a password or one-time-code field's

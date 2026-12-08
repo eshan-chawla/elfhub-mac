@@ -168,6 +168,10 @@ function scrollElementIntoViewInPage(elementId) {
   return globalThis.elfhubScrollElementIntoView(elementId);
 }
 
+function readPageOutlineInPage(withinSelector) {
+  return globalThis.elfhubReadPageOutline(withinSelector);
+}
+
 // Runs inside the page (the extension's isolated world, not the command's): what password and
 // one-time-code fields hold now, so a command's result can be checked for it.
 function readPasswordFieldValuesInPage(minimumLength) {
@@ -237,6 +241,18 @@ function wrappedPageCode(code, inputs, timeoutMilliseconds) {
       setTimeout(resolve, milliseconds);
     }),
     find: (selector) => findDeep(document, selector),
+    findAll: (selector) => {
+      const matches = [];
+      const collect = (rootNode) => {
+        matches.push(...rootNode.querySelectorAll(selector));
+        for (const element of rootNode.querySelectorAll("*")) {
+          if (element.shadowRoot) collect(element.shadowRoot);
+        }
+      };
+      collect(document);
+      return matches;
+    },
+    text: (element) => (element ? (element.innerText || element.textContent || "") : "").replace(/\s+/g, " ").trim(),
     waitFor: async (selector, timeoutMilliseconds) => {
       const waitDeadline = Math.min(deadline, Date.now() + (timeoutMilliseconds || 10000));
       while (true) {
@@ -332,12 +348,27 @@ async function answerRequest(request) {
   }
   // A page is read, scrolled or run in only while its browser window is the one the user is in, so nothing
   // can reach pages in the background while the user works in another app or a window this extension can't see.
-  const needsWindowInFront = request.type === "pageMap" || request.type === "scrollIntoView" || request.type === "runPageCode";
+  const needsWindowInFront = request.type === "pageMap" || request.type === "scrollIntoView" || request.type === "runPageCode"
+    || request.type === "pageOutline";
   if (needsWindowInFront && !(await isBrowserWindowFocused())) {
     throw new Error("browser window not in front");
   }
   if (request.type === "runPageCode") {
     return await runPageCode(request);
+  }
+  // Read only, like pageMap: the structure an Elf needs to write a kit's page code.
+  if (request.type === "pageOutline") {
+    const activeTab = await activeTabOfLastFocusedWindow();
+    if (activeTab && isReadableWebAddress(activeTab.url) && typeof request.expectedHost === "string"
+      && new URL(activeTab.url).hostname.toLowerCase() !== request.expectedHost.toLowerCase()) {
+      throw new Error("the tab in front is on another site now");
+    }
+    const withinSelector = typeof request.within === "string" ? request.within.slice(0, 500) : "";
+    const outlineResult = await runInActiveTab(readPageOutlineInPage, [withinSelector]);
+    if (outlineResult.notFound) {
+      throw new Error("nothing on the page matches " + withinSelector);
+    }
+    return outlineResult;
   }
   if (request.type === "pageMap") {
     return await runInActiveTab(readPageMapInPage, []);

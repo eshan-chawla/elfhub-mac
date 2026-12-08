@@ -19,11 +19,15 @@ Page commands: the one way a page is changed through the extension is a kit's pa
 `runPageCode` request after checking it (the kit passed elfhub's check, the page is on one of the kit's sites and not on
 elfhub's private list, action mode is on). The extension runs it once, in the active tab of the focused window, only if that tab
 is still on the site elfhub named, through `chrome.userScripts.execute` in a world of its own (`elfhub-kit-commands`: the page's
-scripts can't see it; no eval). The code gets `elfhub.inputs`, `elfhub.find`, `elfhub.waitFor`, `elfhub.sleep` and
-`elfhub.timeLeft`, and returns its result, which goes back to elfhub as JSON (at most 64,000 characters). A result that holds
+scripts can't see it; no eval). The code gets `elfhub.inputs`, `elfhub.find`, `elfhub.findAll`, `elfhub.text`,
+`elfhub.waitFor`, `elfhub.sleep` and `elfhub.timeLeft`, and returns its result, which goes back to elfhub as JSON (at most 64,000 characters). A result that holds
 what a password or one-time-code field holds is dropped. This needs the `userScripts` permission and, from Chrome 138, the
 extension's "Allow User Scripts" switch on its details page (before 138, Developer mode); the chrome kit's
 `allow-user-scripts` command turns it on.
+
+Page outline: to write that code, elfhub can ask for a page's structure (`pageOutline`, read only, like the page map): one line
+per element with its tag, id and classes, role, labels, link path and its own text (never a field's value), siblings alike shown
+three times with how many more, at most 1,500 lines or 40,000 characters.
 
 Limits in this version: the main frame only (same-origin iframes are a later addition); open shadow roots are included.
 

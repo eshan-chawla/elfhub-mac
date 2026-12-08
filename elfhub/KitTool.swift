@@ -26,17 +26,25 @@
 //  hints and "done when" as the hand-over.
 //  Kits the user turned off in Settings › Kits don't exist for the Elf.
 //
+//  Each run shows under the reply as it happens (a KitActivityCard: the
+//  command, its progress lines, its result or why it didn't work). A page
+//  command's result, and the output of a command that declares outputs,
+//  comes back to the Elf whole (up to 20,000 characters), so a command
+//  that reads data answers like a tool; other commands report their last
+//  line.
+//
 
 import Foundation
 
 /// The kits for one turn: listed in the prompt, the tools that run and
-/// save them (made with the turn's screen work, when it has any), and the
-/// saver hand_to_screen_agent's save_as uses.
+/// save them (made with the turn's screen work, when it has any, and
+/// where to report what they do for the reply's cards), and the saver
+/// hand_to_screen_agent's save_as uses.
 @MainActor
 struct KitsForTurn {
     let kits: [Kit]
     let commandSaver: KitCommandSaver?
-    let makeTools: (_ screenWork: ScreenWorkForTurn?) -> [ElfTool]
+    let makeTools: (_ screenWork: ScreenWorkForTurn?, _ reportKitActivity: ((SavedKitActivity) -> Void)?) -> [ElfTool]
 }
 
 @MainActor
@@ -71,6 +79,11 @@ struct KitTool: ElfTool {
     let isActionModeEnabled: () -> Bool
     let hasAccessibilityPermission: () -> Bool
     let screenWork: ScreenWorkForTurn?
+    /// Where each run's record goes, for the reply's card (nil: nowhere).
+    var reportKitActivity: ((SavedKitActivity) -> Void)? = nil
+
+    /// The most of a command's result the Elf gets back.
+    static let maximumResultCharactersForModel = 20_000
 
     let group = ElfToolGroup.kits
     let resultFeedsBackToModel = true
@@ -83,6 +96,7 @@ struct KitTool: ElfTool {
     private struct CommandRun {
         var outcome: KitCommandOutcome
         var toolOutcome: ElfToolOutcome
+        var wasHandedToScreenAgent = false
     }
 
     func run(argumentsJSON: String, context: ElfToolContext) async throws -> ElfToolOutcome {
@@ -112,13 +126,31 @@ struct KitTool: ElfTool {
             return .failure("\(commandReference) needs \(missingInputNames.joined(separator: ", ")) in inputs.")
         }
 
+        let activityReport = KitActivityReport(
+            SavedKitActivity(purpose: .run, title: commandReference.description, kindName: command.kind.displayName),
+            send: reportKitActivity
+        )
         var checkNotes: [String] = []
-        if let refusal = await refusalUntilChecked(kit, checkNotes: &checkNotes) {
+        let refusal = await refusalUntilChecked(kit, checkNotes: &checkNotes)
+        checkNotes.forEach(activityReport.addProgressLine)
+        if let refusal {
+            activityReport.finish(.failed, result: refusal.resultText)
             return refusal
         }
         try Task.checkCancellation()
-        var commandRun = try await perform(command, of: kit, reference: commandReference, inputs: arguments.inputs, isInsideChain: false, context: context)
+        var commandRun = try await perform(command, of: kit, reference: commandReference, inputs: arguments.inputs, isInsideChain: false, activityReport: activityReport, context: context)
+        // The card already says it ran; its other notes (a repair) go on it.
+        commandRun.toolOutcome.chatNotes
+            .filter { $0 != "ran \(commandReference)" }
+            .forEach(activityReport.addProgressLine)
         commandRun.toolOutcome.chatNotes = checkNotes + commandRun.toolOutcome.chatNotes
+        let endingStatus: SavedKitActivity.Status
+        switch commandRun.outcome {
+        case .done: endingStatus = .done
+        case .failed: endingStatus = .failed
+        case .stopped: endingStatus = .stopped
+        }
+        activityReport.finish(endingStatus, result: commandRun.toolOutcome.resultText)
         return commandRun.toolOutcome
     }
 
@@ -130,6 +162,7 @@ struct KitTool: ElfTool {
         reference commandReference: KitCommandReference,
         inputs: [String: String],
         isInsideChain: Bool,
+        activityReport: KitActivityReport,
         context: ElfToolContext
     ) async throws -> CommandRun {
         if command.kind.actsOnScreen {
@@ -147,20 +180,27 @@ struct KitTool: ElfTool {
             guard !isInsideChain else {
                 return Self.failedRun("\(commandReference) is a chain, and a chain can't run another chain.")
             }
-            return try await performChain(command, reference: commandReference, inputs: inputs, context: context)
+            return try await performChain(command, reference: commandReference, inputs: inputs, activityReport: activityReport, context: context)
 
         case .agent:
             // An agent command is a brief for the screen agent.
-            let commandRun = try await handOverToScreenAgent(command, of: kit, reference: commandReference, inputs: inputs, whyHandedOver: nil, context: context)
+            activityReport.markHandedToScreenAgent()
+            var commandRun = try await handOverToScreenAgent(command, of: kit, reference: commandReference, inputs: inputs, whyHandedOver: nil, context: context)
             runner.recordRunWithoutScript(
                 of: commandReference,
                 result: KitCommandResult(outcome: commandRun.outcome, summary: String(commandRun.toolOutcome.resultText.prefix(KitCommandResult.maximumSummaryCharacters))),
                 startedBy: runStarter
             )
+            commandRun.wasHandedToScreenAgent = true
             return commandRun
 
         case .terminal, .screen, .page:
-            let result = await runner.run(commandReference, inputs: inputs, startedBy: runStarter)
+            let result = await runner.run(
+                commandReference,
+                inputs: inputs,
+                startedBy: runStarter,
+                onProgress: { progressLine in activityReport.addProgressLine(progressLine) }
+            )
             try Task.checkCancellation()
             if command.kind.actsOnScreen {
                 context.turnEffectLedger.didActOnScreen = true
@@ -168,7 +208,7 @@ struct KitTool: ElfTool {
             switch result.outcome {
             case .done:
                 return CommandRun(outcome: .done, toolOutcome: ElfToolOutcome(
-                    resultText: "\(commandReference) done: \(result.summary)",
+                    resultText: "\(commandReference) done: \(Self.resultForModel(of: command, result: result))",
                     chatNotes: ["ran \(commandReference)"],
                     invalidatesEarlierGuidance: command.kind.actsOnScreen
                 ))
@@ -176,6 +216,8 @@ struct KitTool: ElfTool {
                 return CommandRun(outcome: .stopped, toolOutcome: .failure("\(commandReference) was stopped."))
             case .failed:
                 if let screenWork, command.kind.actsOnScreen {
+                    activityReport.addProgressLine("didn't work: \(result.summary)")
+                    activityReport.markHandedToScreenAgent()
                     var handedOverRun = try await handOverToScreenAgent(command, of: kit, reference: commandReference, inputs: inputs, whyHandedOver: result.summary, context: context)
                     // Done by hand: the steps that worked become the
                     // command's next version (Elf-made kits only).
@@ -191,6 +233,7 @@ struct KitTool: ElfTool {
                         handedOverRun.toolOutcome.resultText += "\n\n" + repair.resultSentence
                         if let chatNote = repair.chatNote { handedOverRun.toolOutcome.chatNotes.append(chatNote) }
                     }
+                    handedOverRun.wasHandedToScreenAgent = true
                     return handedOverRun
                 }
                 return Self.failedRun("\(commandReference) didn't work: \(result.summary)")
@@ -205,6 +248,7 @@ struct KitTool: ElfTool {
         _ chainCommand: KitCommand,
         reference chainReference: KitCommandReference,
         inputs chainInputs: [String: String],
+        activityReport: KitActivityReport,
         context: ElfToolContext
     ) async throws -> CommandRun {
         guard chainCommand.unreadableChainLines.isEmpty, !chainCommand.chainSteps.isEmpty else {
@@ -248,7 +292,8 @@ struct KitTool: ElfTool {
             guard missingInputNames.isEmpty else {
                 return endChain(failingAt: stepIndex, stepReference.description, reason: "it needs \(missingInputNames.joined(separator: ", ")).", outcome: .failed)
             }
-            let stepRun = try await perform(stepCommand, of: stepKit, reference: stepReference, inputs: stepInputs, isInsideChain: true, context: context)
+            activityReport.addProgressLine("\(stepIndex + 1). \(stepReference)")
+            let stepRun = try await perform(stepCommand, of: stepKit, reference: stepReference, inputs: stepInputs, isInsideChain: true, activityReport: activityReport, context: context)
             chatNotes += stepRun.toolOutcome.chatNotes
             anyStepActedOnScreen = anyStepActedOnScreen || stepRun.toolOutcome.invalidatesEarlierGuidance
             guard stepRun.outcome == .done else {
@@ -335,6 +380,17 @@ struct KitTool: ElfTool {
 
     // MARK: Pure helpers
 
+    /// What the Elf reads of a finished run: the whole result of a page
+    /// command or of one that declares outputs (cut at 20,000 characters),
+    /// else its last line.
+    static func resultForModel(of command: KitCommand, result: KitCommandResult) -> String {
+        let fullOutput = result.standardOutput.trimmingCharacters(in: .whitespacesAndNewlines)
+        let returnsData = command.kind == .page || !command.outputs.isEmpty
+        guard returnsData, !fullOutput.isEmpty, fullOutput != result.summary else { return result.summary }
+        guard fullOutput.count > maximumResultCharactersForModel else { return fullOutput }
+        return String(fullOutput.prefix(maximumResultCharactersForModel)) + "\n… (cut at \(maximumResultCharactersForModel) characters)"
+    }
+
     static func parsedArguments(_ argumentsJSON: String) -> (command: String, inputs: [String: String]) {
         let parsedObject = (try? JSONSerialization.jsonObject(with: Data(argumentsJSON.utf8))) as? [String: Any] ?? [:]
         let command = parsedObject["command"] as? String ?? ""
@@ -403,7 +459,7 @@ extension ElfPromptContext {
 
     /// Each kit on a line with its commands, within its budget.
     /// How Elfs make kits, said whenever the kit tools are offered.
-    nonisolated static let kitMakingHint = "make commands as you work: when you hand the screen agent a job that's likely to come back (the same steps, maybe with other values), add save_as, and once it's done it's saved as a kit command; for a job done with shell commands, or on one website from inside its page (JavaScript), use save_command. the next time, call the command instead of doing the steps again."
+    nonisolated static let kitMakingHint = "make commands as you work, so the next time is one call: when you hand the screen agent a job that's likely to come back (the same steps, maybe with other values), add save_as, and once it's done it's saved as a kit command; for a job done with shell commands, use save_command. when the user asks for information from a website they use (pending invitations, an order's status, a dashboard's numbers) and may ask again, write a page command that fetches it: inspect_page with the page's address to see how it's built, then save_command with kind page, page set to that address and code that returns the data (a list or object); its first run's result comes back to you, so use it to answer now. the next time, call the command instead of doing the steps again."
 
     nonisolated var kitsSection: String? {
         let kitsWithCommands = kits.filter { !$0.commands.isEmpty }

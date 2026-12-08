@@ -270,7 +270,7 @@ struct SaveCommandTool: ElfTool {
 
     static let toolDefinition = LanguageModelToolDefinition(
         name: toolName,
-        description: "Save code as a command in a kit, so you and every other Elf can run it later with kit. elfhub checks it and runs it once with test_inputs; it's kept only if both work, and the result says why not. kind terminal (the default): a shell script (sh; osascript works inside it) for a job done with commands; inputs reach it as $ELFHUB_INPUT_<NAME> (\"file-name\" → $ELFHUB_INPUT_FILE_NAME) and its last line of output is its result. kind page: the body of an async JavaScript function run inside a web page on one site (the browser's tab in front, through elfhub's extension), for a job on a website; it reads elfhub.inputs[\"name\"], can use elfhub.find(selector), await elfhub.waitFor(selector, ms), await elfhub.sleep(ms), and returns its result (text or JSON); it can't make network requests or eval. Give page (the address opened first; {input-name} stands for an input) or site (the host it runs on, for the page already open). For steps on the screen, use hand_to_screen_agent's save_as instead.",
+        description: "Save code as a command in a kit, so you and every other Elf can run it later with kit. elfhub checks it and runs it once with test_inputs; it's kept only if both work, and the result says why not. kind terminal (the default): a shell script (sh; osascript works inside it) for a job done with commands; inputs reach it as $ELFHUB_INPUT_<NAME> (\"file-name\" → $ELFHUB_INPUT_FILE_NAME) and its last line of output is its result. kind page: the body of an async JavaScript function run inside a web page on one site (the browser's tab, through elfhub's extension), for a job on a website — reading data off it or pressing its buttons; it reads elfhub.inputs[\"name\"], can use elfhub.find(selector), elfhub.findAll(selector), elfhub.text(element), await elfhub.waitFor(selector, ms), await elfhub.sleep(ms), and returns its result: text, or a list or object (sent back as JSON) — that's how it reads data; it can't make network requests or eval. Look at the page with inspect_page first to pick selectors. Give page (the address opened first; {input-name} stands for an input) or site (the host it runs on, for the page already open), and outputs when it returns data. The first run's result comes back to you. For steps on the screen, use hand_to_screen_agent's save_as instead.",
         inputSchema: [
             "type": "object",
             "properties": [
@@ -289,6 +289,7 @@ struct SaveCommandTool: ElfTool {
                 "script": ["type": "string", "description": "the run.sh (run with /bin/sh in the command's folder), or for a page command the JavaScript function body"],
                 "page": ["type": "string", "description": "page kind: the address it opens first, like https://www.example.com/search?q={query}"],
                 "site": ["type": "string", "description": "page kind without page: the site it runs on, like www.example.com"],
+                "outputs": ["type": "string", "description": "what it returns, when it returns data (\"the pending invitations: name, headline, profile link\")"],
                 "test_inputs": ["type": "object", "description": "the inputs for its first run", "additionalProperties": ["type": "string"]],
             ],
             "required": ["kit", "command", "description", "script"],
@@ -297,6 +298,8 @@ struct SaveCommandTool: ElfTool {
 
     let saver: KitCommandSaver
     let runner: KitCommandRunner
+    /// Where the save's record goes, for the reply's card (nil: nowhere).
+    var reportKitActivity: ((SavedKitActivity) -> Void)? = nil
 
     let group = ElfToolGroup.kits
     let resultFeedsBackToModel = true
@@ -349,6 +352,7 @@ struct SaveCommandTool: ElfTool {
             body: "Written by an Elf."
         )
         command.pageAddress = pageAddress
+        command.outputs = KitCommandWriter.oneLine((parsedObject["outputs"] as? String) ?? "")
         let draft = KitCommandDraft(
             command: command,
             script: script.hasSuffix("\n") ? script : script + "\n",
@@ -356,17 +360,40 @@ struct SaveCommandTool: ElfTool {
             websiteHosts: websiteHosts
         )
         let elfName = context.elf.configuration.identity.name
+        let activityReport = KitActivityReport(
+            SavedKitActivity(purpose: .save, title: "“\(command.name)” in \(kitName)", kindName: commandKind.displayName),
+            send: reportKitActivity
+        )
+        /// The first run's result, kept for the Elf's answer.
+        final class TrialRunRecord {
+            var result: KitCommandResult?
+        }
+        let trialRunRecord = TrialRunRecord()
         let saveOutcome = await saver.save(draft, request: saveRequest, trialRun: { commandReference in
-            await runner.run(commandReference, inputs: testInputs, startedBy: .elf(name: elfName))
+            activityReport.addProgressLine("checked; first run of \(commandReference)")
+            let trialResult = await runner.run(
+                commandReference,
+                inputs: testInputs,
+                startedBy: .elf(name: elfName),
+                onProgress: { progressLine in activityReport.addProgressLine(progressLine) }
+            )
+            trialRunRecord.result = trialResult
+            return trialResult
         })
         try Task.checkCancellation()
         switch saveOutcome {
         case let .saved(commandReference, savedKitName, _, replacedEarlierVersion):
+            var resultText = "saved as \(commandReference)\(replacedEarlierVersion ? " (replacing its earlier version)" : "") — it passed the check and its first run worked. Run it with kit."
+            if let trialResult = trialRunRecord.result {
+                resultText += " Its first run returned:\n" + KitTool.resultForModel(of: draft.command, result: trialResult)
+            }
+            activityReport.finish(.done, result: trialRunRecord.result?.summary ?? "saved as \(commandReference)")
             return ElfToolOutcome(
-                resultText: "saved as \(commandReference)\(replacedEarlierVersion ? " (replacing its earlier version)" : "") — it passed the check and its first run worked. Run it with kit.",
+                resultText: resultText,
                 chatNotes: ["added “\(command.name)” to the \(savedKitName) kit"]
             )
         case let .notSaved(reason):
+            activityReport.finish(.failed, result: reason)
             return .failure("not saved: \(reason)")
         }
     }

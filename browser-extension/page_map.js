@@ -394,6 +394,137 @@
     };
   }
 
+  // The page's structure as an outline, for an Elf writing a kit's page code: one line per element with
+  // what a CSS selector would use (tag#id.class), its role, labels and link, and its own text (never a
+  // field's value). A wrapper with nothing of its own and one child is shown as that child; a run of
+  // siblings alike is shown three times with how many more. Read only.
+  const OUTLINE_MAXIMUM_LINES = 1500;
+  const OUTLINE_MAXIMUM_CHARACTERS = 40000;
+  const OUTLINE_TEXT_LENGTH = 80;
+  const OUTLINE_MAXIMUM_DEPTH = 40;
+  const OUTLINE_REPEATS_SHOWN = 3;
+  const OUTLINE_SKIPPED_TAGS = new Set([
+    "script", "style", "noscript", "template", "svg", "link", "meta", "iframe", "canvas", "br", "hr", "head",
+  ]);
+  const OUTLINE_ATTRIBUTES = [
+    "role", "aria-label", "data-testid", "data-test-id", "data-control-name", "name", "type", "placeholder", "title", "alt",
+  ];
+
+  function outlineSelector(element) {
+    let selector = element.tagName.toLowerCase();
+    if (element.id && element.id.length <= 60) selector += "#" + CSS.escape(element.id);
+    const classNames = Array.from(element.classList).filter((className) => className.length <= 40).slice(0, 3);
+    for (const className of classNames) selector += "." + CSS.escape(className);
+    return selector;
+  }
+
+  function outlineAttributes(element) {
+    const parts = [];
+    for (const attributeName of OUTLINE_ATTRIBUTES) {
+      const attributeValue = collapseWhitespace(element.getAttribute(attributeName));
+      if (attributeValue) parts.push(attributeName + "=" + JSON.stringify(attributeValue.slice(0, OUTLINE_TEXT_LENGTH)));
+    }
+    const address = element.tagName.toLowerCase() === "a" ? absoluteWebAddress(element) : undefined;
+    if (address) {
+      const linkedAddress = new URL(address);
+      const shownAddress = linkedAddress.origin === location.origin ? linkedAddress.pathname : linkedAddress.origin + linkedAddress.pathname;
+      parts.push("href=" + JSON.stringify(shownAddress.slice(0, OUTLINE_TEXT_LENGTH)));
+    }
+    if (isPasswordLike(element)) parts.push("password field");
+    return parts.length > 0 ? " [" + parts.join(" ") + "]" : "";
+  }
+
+  function ownText(element) {
+    if (isMaskedByStyle(element)) return "";
+    let text = "";
+    for (const childNode of element.childNodes) {
+      if (childNode.nodeType === Node.TEXT_NODE) text += childNode.textContent + " ";
+    }
+    return shortened(text, OUTLINE_TEXT_LENGTH);
+  }
+
+  function childElementsForOutline(element) {
+    const children = element.shadowRoot ? Array.from(element.shadowRoot.children) : [];
+    children.push(...element.children);
+    return children.filter((child) => !OUTLINE_SKIPPED_TAGS.has(child.tagName.toLowerCase())
+      && getComputedStyle(child).display !== "none");
+  }
+
+  function outlineOf(rootElement) {
+    const lines = [];
+    let characterCount = 0;
+    let truncated = false;
+    const addLine = (line) => {
+      if (lines.length >= OUTLINE_MAXIMUM_LINES || characterCount + line.length > OUTLINE_MAXIMUM_CHARACTERS) {
+        truncated = true;
+        return;
+      }
+      lines.push(line);
+      characterCount += line.length + 1;
+    };
+    const visit = (element, depth) => {
+      if (truncated) return;
+      const children = childElementsForOutline(element);
+      const text = ownText(element);
+      const attributes = outlineAttributes(element);
+      const isPlainWrapper = depth > 0 && children.length === 1 && !text && !attributes && !element.id
+        && element.classList.length === 0 && !element.shadowRoot;
+      if (isPlainWrapper) {
+        visit(children[0], depth);
+        return;
+      }
+      addLine("  ".repeat(depth) + outlineSelector(element) + attributes + (text ? " " + JSON.stringify(text) : ""));
+      if (depth >= OUTLINE_MAXIMUM_DEPTH) return;
+      let childIndex = 0;
+      while (childIndex < children.length && !truncated) {
+        const signature = outlineSelector(children[childIndex]);
+        let runEndIndex = childIndex;
+        while (runEndIndex + 1 < children.length && outlineSelector(children[runEndIndex + 1]) === signature) runEndIndex += 1;
+        const runLength = runEndIndex - childIndex + 1;
+        const shownCount = Math.min(runLength, OUTLINE_REPEATS_SHOWN);
+        for (let shownIndex = 0; shownIndex < shownCount; shownIndex += 1) visit(children[childIndex + shownIndex], depth + 1);
+        if (runLength > shownCount) addLine("  ".repeat(depth + 1) + "(" + (runLength - shownCount) + " more " + signature + ")");
+        childIndex = runEndIndex + 1;
+      }
+    };
+    visit(rootElement, 0);
+    return { lines, truncated };
+  }
+
+  function firstElementMatching(rootNode, selector) {
+    const directMatch = rootNode.querySelector(selector);
+    if (directMatch) return directMatch;
+    for (const element of rootNode.querySelectorAll("*")) {
+      if (element.shadowRoot) {
+        const matchInShadow = firstElementMatching(element.shadowRoot, selector);
+        if (matchInShadow) return matchInShadow;
+      }
+    }
+    return null;
+  }
+
+  function readPageOutline(withinSelector) {
+    let rootElement = document.body;
+    if (withinSelector) {
+      try {
+        rootElement = firstElementMatching(document, withinSelector);
+      } catch (error) {
+        return { notFound: true };
+      }
+    }
+    if (!rootElement) {
+      return { notFound: true };
+    }
+    const outline = outlineOf(rootElement);
+    return {
+      url: location.href.slice(0, MAXIMUM_ADDRESS_LENGTH),
+      title: document.title.slice(0, MAXIMUM_NAME_LENGTH),
+      outline: outline.lines.join("\n"),
+      truncated: outline.truncated,
+    };
+  }
+
   globalThis.elfhubReadPageMap = readPageMap;
   globalThis.elfhubScrollElementIntoView = scrollElementIntoView;
+  globalThis.elfhubReadPageOutline = readPageOutline;
 })();

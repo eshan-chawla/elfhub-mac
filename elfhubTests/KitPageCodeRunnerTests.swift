@@ -42,6 +42,14 @@ private final class FakeKitPageCodeChannel: KitPageCodeChannel {
     private(set) var openedAddresses: [URL] = []
     private(set) var broughtToFront: [String] = []
     private(set) var sentFields: [[String: Any]] = []
+    private(set) var sentOutlineFields: [[String: Any]] = []
+    private(set) var sentRequestTypes: [String] = []
+    var outlineAnswer: Result<[String: Any], Error> = .success([
+        "url": "https://www.linkedin.com/mynetwork/invitation-manager/",
+        "title": "Invitations",
+        "outline": "body\n  ul.invitation-list\n    li.invitation-card \"Ada Lovelace\"",
+        "truncated": false,
+    ])
     private(set) var sentTimeoutSeconds: [Double] = []
     let connectionIdentifier = UUID()
 
@@ -69,7 +77,12 @@ private final class FakeKitPageCodeChannel: KitPageCodeChannel {
         return KitPageTab(connectionIdentifier: connectionIdentifier, address: tabAddress, userScriptsAllowed: userScriptsAllowed)
     }
 
-    func runPageCode(fields: [String: Any], on connectionIdentifier: UUID, timeoutSeconds: Double) async throws -> [String: Any] {
+    func send(_ requestType: String, fields: [String: Any], on connectionIdentifier: UUID, timeoutSeconds: Double) async throws -> [String: Any] {
+        sentRequestTypes.append(requestType)
+        if requestType == "pageOutline" {
+            sentOutlineFields.append(fields)
+            return try outlineAnswer.get()
+        }
         sentFields.append(fields)
         sentTimeoutSeconds.append(timeoutSeconds)
         if waitsUntilCancelled {
@@ -168,6 +181,7 @@ struct KitPageCodeRunnerTests {
         #expect(result == KitCommandResult(outcome: .done, summary: "Sent 3 invitations.", standardOutput: "Sent 3 invitations."))
         let sentFields = try #require(channel.sentFields.first)
         #expect(sentFields["code"] as? String == "return 'hi';")
+        #expect(channel.sentRequestTypes == ["runPageCode"])
         #expect(sentFields["inputs"] as? [String: String] == ["query": "Ada"])
         #expect(sentFields["expectedHost"] as? String == "www.linkedin.com")
         #expect(sentFields["timeoutMilliseconds"] as? Int == 30_000)
@@ -275,6 +289,60 @@ struct KitPageCodeRunnerTests {
         while channel.sentFields.isEmpty { await Task.yield() }
         stopSignal.stop()
         #expect(await runTask.value.outcome == .stopped)
+    }
+
+    // MARK: Inspecting a page
+
+    @Test func inspectingOpensThePageAndReturnsItsOutline() async throws {
+        let clock = PageTestClock()
+        let channel = FakeKitPageCodeChannel(clock: clock)
+        channel.tabAddress = "https://news.example.com/"
+        let runner = KitPageCodeRunner(channel: channel, currentDate: { clock.now })
+        let inspection = await runner.inspectPage(
+            opening: URL(string: "https://www.linkedin.com/mynetwork/invitation-manager/"),
+            within: "ul.invitation-list",
+            stopSignal: KitRunStopSignal()
+        )
+        guard case let .outline(host, _, title, text, wasCut) = inspection else {
+            Issue.record("expected an outline, got \(inspection)")
+            return
+        }
+        #expect(host == "www.linkedin.com")
+        #expect(title == "Invitations")
+        #expect(text.contains("li.invitation-card"))
+        #expect(!wasCut)
+        #expect(channel.openedAddresses.count == 1)
+        #expect(channel.sentOutlineFields.first?["within"] as? String == "ul.invitation-list")
+        #expect(channel.sentOutlineFields.first?["expectedHost"] as? String == "www.linkedin.com")
+        // Reading a page never runs code in it.
+        #expect(channel.sentFields.isEmpty)
+    }
+
+    @Test func aPrivateWebsiteIsNeverInspectedNorAnOutlineFromOneKept() async {
+        let clock = PageTestClock()
+        let privateChannel = FakeKitPageCodeChannel(clock: clock)
+        privateChannel.privateHosts = ["bank.example.com"]
+        let runner = KitPageCodeRunner(channel: privateChannel, currentDate: { clock.now })
+        #expect(await runner.inspectPage(opening: URL(string: "https://bank.example.com/"), within: nil, stopSignal: KitRunStopSignal())
+            == .failed(KitScreenActionExecutor.privateWebsiteRefusal))
+        #expect(privateChannel.openedAddresses.isEmpty)
+
+        // The tab moved to a private site while the outline was read.
+        let movedChannel = FakeKitPageCodeChannel(clock: clock)
+        movedChannel.privateHosts = ["bank.example.com"]
+        movedChannel.outlineAnswer = .success(["url": "https://bank.example.com/accounts", "outline": "body"])
+        let movedRunner = KitPageCodeRunner(channel: movedChannel, currentDate: { clock.now })
+        #expect(await movedRunner.inspectPage(opening: nil, within: nil, stopSignal: KitRunStopSignal())
+            == .failed(KitScreenActionExecutor.privateWebsiteRefusal))
+    }
+
+    @Test func whatTheExtensionCouldntFindIsTheInspectionsReason() async {
+        let clock = PageTestClock()
+        let channel = FakeKitPageCodeChannel(clock: clock)
+        channel.outlineAnswer = .failure(BrowserExtensionBridgeError.extensionReported("nothing on the page matches .missing"))
+        let runner = KitPageCodeRunner(channel: channel, currentDate: { clock.now })
+        #expect(await runner.inspectPage(opening: nil, within: ".missing", stopSignal: KitRunStopSignal())
+            == .failed("nothing on the page matches .missing"))
     }
 
     // MARK: Through the command runner

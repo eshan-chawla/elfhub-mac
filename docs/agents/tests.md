@@ -225,8 +225,8 @@ One entry per test file, with what it covers.
 - `DesktopFirstTests` (chat storage, catalog, Ollama parsing, shortcut, tutorial)
 - `CursorScreenCaptureTests` (cursor-screen selection, prefetch reuse from the key-up display id)
 - `ChatHistoryTests` (a typed question after a quiet half hour starts a new chat unless reopened on purpose, the notice and the way back,
-  who answered, composer elf picker, file changes under replies, voice turns, quiet-period split, screenshot storage, saved marks, exchange
-  lookup)
+  who answered, composer elf picker, file changes under replies, kit activities under replies (updated in place, closed when the reply
+  ends, older and damaged lists), voice turns, quiet-period split, screenshot storage, saved marks, exchange lookup)
 - `UserScreenInkTests` (stroke recording, ink into screenshot pixels and image, mark description, modifier safety net)
 - `MainAppNavigationTests` (Settings and Back, the Back row naming where it returns, elf pages and falling back to main when an elf is gone)
 - `ChatTitleTests` (when a chat gets a generated title, never over a renamed one, old chats load, the small request, cleaning answers,
@@ -289,14 +289,16 @@ One entry per test file, with what it covers.
   screen commands, a failure without the screen agent, a command's job as a screen-agent hand-over; an unchecked kit checked before
   its first use with one chat note — and refused without an auditor, by the runner too —, a changed file needing a new check, a
   failed check never run or re-reviewed, chains in order with `{input}` values and stopping at the first failure, never a chain in a
-  chain, an unreadable `runs:` line refusing the chain, turned-off kits hidden)
+  chain, an unreadable `runs:` line refusing the chain, turned-off kits hidden; a run reported for the reply's card while running and
+  when done; a page command's or declared output's whole result for the Elf, cut at 20,000 characters)
 - `KitPageCodeRunnerTests` (a fake channel: kit sites with subdomains but not lookalikes, `page:` inputs URL-encoded and only web
   addresses, which browser, the result's text; code sent with its inputs, host and time to the tab in front on a kit site; nothing
   sent for another site, a private site or app, no sites, no browser, a window the extension can't see, or user scripts off (naming
   chrome/allow-user-scripts); a browser behind brought forward and the page opened first; a page off the kit's sites never opened; a
   redirect off the site timing out; the extension's reasons passed on; Stop; through `KitCommandRunner` with the kit's check (an
   unchecked kit's code never sent) and run counts; run.js on disk; page rules of the check; `save_command`'s page or site; the chrome
-  kit's allow-user-scripts by DOM id)
+  kit's allow-user-scripts by DOM id; inspecting: the page opened and its outline returned without running code, never a private
+  website before or after, the extension's reason passed on)
 - `KitRecordingTests` (screen steps as kit steps — double, right and held-key clicks, hovers, drags onto an element or by an offset,
   a window spot for an unnamed control —, scrolls dropped; each pointer step written as an `elfhub act` line that parses; an imported
   kit improved with its KIT.md untouched and the change noted; a hand-written command keeping its script and its latest three

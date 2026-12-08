@@ -522,14 +522,19 @@ final class CompanionTurnPipeline {
         // Kits are run through a tool, so only an Elf whose model calls
         // tools gets them.
         let kitsForTurn = usesNativeGuidanceTools && elfToolContextForTurn != nil ? kitsForTurnProvider() : nil
+        // What kits do shows under the reply as it happens, like the
+        // screen agent's work.
+        let reportKitActivity: (SavedKitActivity) -> Void = { kitActivity in
+            onScreenAgentProgress(.kitActivityChanged(kitActivity))
+        }
         // The main elf also manages its elfs (tasks) and searches chats.
         let elfToolRegistry = ElfToolRegistry(
             tools: ElfFileTools.allTools
                 + (elfTurnSetup.role == .mainForeground ? mainElfManagerToolsProvider() : [])
                 + (elfToolContextForTurn.map(outsideToolsProvider) ?? [])
                 + (offersLookAtScreen ? screenLook.map { [LookAtScreenTool(screenLook: $0)] } ?? [] : [])
-                + (screenWork.map { [HandToScreenAgentTool(screenWork: $0, commandSaver: kitsForTurn?.commandSaver)] } ?? [])
-                + (kitsForTurn.map { $0.makeTools(screenWork) } ?? [])
+                + (screenWork.map { [HandToScreenAgentTool(screenWork: $0, commandSaver: kitsForTurn?.commandSaver, reportKitActivity: reportKitActivity)] } ?? [])
+                + (kitsForTurn.map { $0.makeTools(screenWork, reportKitActivity) } ?? [])
         )
         var screenCaptures = capturedScreenCaptures
 

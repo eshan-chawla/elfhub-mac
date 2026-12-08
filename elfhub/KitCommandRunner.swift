@@ -284,7 +284,8 @@ final class KitCommandRunner {
     private let scriptLauncher: KitScriptLaunching
     /// Runs page commands' code through the browser extension (nil: page
     /// commands can't run, as in the unit-test host unless a test gives one).
-    private let pageCodeRunner: KitPageCodeRunner?
+    /// inspect_page reaches pages through it too.
+    let pageCodeRunner: KitPageCodeRunner?
     private let recordAuditEntry: @MainActor (ComputerUseAuditEntry) -> Void
     private let currentDate: () -> Date
 

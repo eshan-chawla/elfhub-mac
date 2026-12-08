@@ -490,6 +490,8 @@ struct HandToScreenAgentTool: ElfTool {
     /// Saves the steps as a kit command when the Elf asks (save_as); nil
     /// where kits aren't offered.
     var commandSaver: KitCommandSaver? = nil
+    /// Where save_as's record goes, for the reply's card (nil: nowhere).
+    var reportKitActivity: ((SavedKitActivity) -> Void)? = nil
     let group = ElfToolGroup.screen
     let resultFeedsBackToModel = true
     var definition: LanguageModelToolDefinition { Self.toolDefinition }
@@ -511,8 +513,14 @@ struct HandToScreenAgentTool: ElfTool {
             handoverOutcome.resultText += "\n\nNot saved as a kit command: kits aren't available here."
             return handoverOutcome
         }
+        let activityReport = KitActivityReport(
+            SavedKitActivity(purpose: .save, title: "“\(saveRequest.commandName)”", kindName: KitCommandKind.screen.displayName),
+            send: reportKitActivity
+        )
         let saving = await commandSaver.saveScreenSteps(screenWork.lastFinishedSubtaskRecording, as: saveRequest)
         try Task.checkCancellation()
+        // A chat note comes only with a saved command.
+        activityReport.finish(saving.chatNote == nil ? .failed : .done, result: saving.chatNote ?? saving.resultSentence)
         handoverOutcome.resultText += "\n\n" + saving.resultSentence
         if let chatNote = saving.chatNote { handoverOutcome.chatNotes.append(chatNote) }
         return handoverOutcome
@@ -530,6 +538,10 @@ enum ScreenAgentProgress: Equatable {
     /// The whole record, after a sub-task started, after each step, and
     /// when a sub-task ended (or was stopped).
     case runChanged(SavedScreenAgentRun)
+    /// One kit activity's whole record (a command run, saved or a page
+    /// inspected), each time it changes. It rides the same channel since
+    /// it's kept with the same reply.
+    case kitActivityChanged(SavedKitActivity)
 }
 
 /// One request's screen work, kept with the reply (or the background task)

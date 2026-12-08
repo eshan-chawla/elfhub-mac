@@ -245,7 +245,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   spot note in model coordinates).
 - **`SavedScreenGuidance.swift`** (~160 lines) — A reply's pointer and marks (`SavedScreenGuidance`) and the user's own drawing
   (`SavedUserInk`) saved as display-local vector data — never a second image — and rebuilt for the overlay's views.
-- **`TextChatView.swift`** (~1875 lines) — `TextChatViewModel` (active conversation, exchange recording for typed and voice turns,
+- **`TextChatView.swift`** (~2010 lines) — `TextChatViewModel` (active conversation, exchange recording for typed and voice turns,
   open/new/delete via `ChatConversationStore`), the chat UI (recent-chats menu in the compact window, model-setup banner in the main
   window), `ChatConversationSidebarList` (the main window's sidebar), spoken-question markers and collapsible saved-screenshot rows with the
   in-app viewer sheet.
@@ -538,9 +538,9 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   (the latest map's node only, the browser still in front, the front window's web area host and frame, the element still inside that
   web area, its role and name read as read_page reads them, a hit test at its centre — itself, inside it or its 2 nearest parents —,
   `AXScrollToVisible`, off the main thread).
-- **`BrowserExtensionFiles.swift`** (~850 lines) — `BrowserExtensionFiles`: `extensionIdentifier` (derived from the manifest's "key") and
+- **`BrowserExtensionFiles.swift`** (~1010 lines) — `BrowserExtensionFiles`: `extensionIdentifier` (derived from the manifest's "key") and
   the exact text of each file of the browser extension (`manifest.json`, `page_map.js`, `service_worker.js`) for Setup to write to disk.
-- **`browser-extension/`** (outside the app target; ~800 lines of plain JS) — the Manifest V3 Chromium extension (1.3.0): `service_worker.js`
+- **`browser-extension/`** (outside the app target; ~800 lines of plain JS) — the Manifest V3 Chromium extension (1.4.0): `service_worker.js`
   (native messaging to `com.elfhub.browser_bridge`, ping / pageMap / scrollIntoView / runPageCode, 5 s per request but page code's
   own time, pageMap, scrollIntoView and runPageCode only while its window is focused; `userScriptsAllowed` in hello and ping;
   runPageCode: `chrome.userScripts.execute` in the world `elfhub-kit-commands` on the tab still on the host elfhub named, the code
@@ -580,7 +580,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   action and its receipt), `KitSaveInput` / `KitSaveRequest` (hand_to_screen_agent's `save_as`, a repair's request, the schema),
   `KitCommandDraft`, `KitCommandWriter` (steps → screen command and run.sh, typed values as inputs, addresses without queries),
   `KitShell` (quoting), `KitCommandPlacement` (which kit).
-- **`KitCommandSaver.swift`** (~400 lines) — `KitCommandSaver` (save into any kit but a built-in one with backup, check, optional trial run and
+- **`KitCommandSaver.swift`** (~425 lines) — `KitCommandSaver` (save into any kit but a built-in one with backup, check, optional trial run and
   rollback; `saveScreenSteps` for save_as; `repair`, keeping the earlier version; a page command only noted), `KitSaveOutcome`, and
   `SaveCommandTool` (`save_command`: terminal scripts and page code, `pageCommandSite`).
 - **`KitPackage.swift`** (~255 lines) — the .kit file: `KitPackageManifest` (`com.elfhub.kit` version 1), `KitPackage` (layout, limits,
@@ -593,7 +593,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   COMMAND.md, run.sh: open chrome://extensions, Developer mode by DOM id only when off, Load unpacked, the open panel, Go to Folder,
   the path, Return twice, wait for the extension's connection, then try Allow User Scripts) and `allow-user-scripts` (the extension's
   details page, its `allow-user-scripts` row by DOM id, then `check browser-extension-user-scripts`).
-- **`KitTool.swift`** (~425 lines) — `KitsForTurn` (the kits and the tool maker per turn), `KitTool` (`kit`: run "kit/command" with
+- **`KitTool.swift`** (~490 lines) — `KitsForTurn` (the kits and the tool maker per turn), `KitTool` (`kit`: run "kit/command" with
   inputs, or list a kit; turned-off kits hidden; a check before an unchecked kit's first use; action mode for screen-acting kinds and
   Accessibility for screen and agent; scripts and page code through the runner, agent briefs through the screen agent, chains in
   order; failed screen and page commands handed to the screen agent, and an Elf-made command it then did by hand repaired; `screenAgentSubtask`), `KitsForTurn` (kits, tools, saver), and
@@ -602,10 +602,15 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `KitPageCodeRunner`, a session for screen steps, `/bin/sh run.sh` with a plain environment, timeout / Stop, result line or reason, stats, one action-log entry per run,
   `recordRunWithoutScript` for agent and chain runs, `KitRunStarter`), `KitScriptLaunching` / `ProcessKitScriptLauncher` (the child
   process and its whole process group ended on Stop or timeout, output taken only as it arrives and capped at 64 KB), `KitCommandResult`.
-- **`KitPageCodeRunner.swift`** (~405 lines) — page commands' code in a web page: `KitPageBrowser`, `KitPageTab`, `KitPageCodeChannel`
+- **`KitActivity.swift`** (~270 lines) — what Elfs did with kits during a reply: `SavedKitActivity` (run / save / inspect, status,
+  progress lines, result preview, handed to the screen agent; decoded field by field), `KitActivityReport` (keeps one and sends each
+  change), `KitActivityWording`, `KitActivityCard` (one line with a status badge, opened to its steps and result).
+- **`KitInspectPageTool.swift`** (~120 lines) — `InspectPageTool` (`inspect_page`: a page's outline for writing page code; action mode).
+- **`KitPageCodeRunner.swift`** (~505 lines) — page commands' code in a web page: `KitPageBrowser`, `KitPageTab`, `KitPageCodeChannel`
   (the seam), `KitPageCodeRules` (pure: kit sites with subdomains and www., the `page:` address with URL-encoded inputs, which browser,
   the result's text, the extension's details address), `KitPageCodeRunner` (sites and private checks, the browser brought forward, the
-  page opened and waited for, user scripts allowed, "runPageCode" within the time left, Stop), `LiveKitPageCodeChannel` (NSWorkspace
+  page opened and waited for, user scripts allowed, "runPageCode" within the time left, Stop; `inspectPage` and `KitPageInspection`
+  for the read-only "pageOutline"), `LiveKitPageCodeChannel` (NSWorkspace
   and `BrowserExtensionBridge`).
 - **`KitActProtocol.swift`** (~310 lines) — `elfhub act`'s steps (`KitActStep`, `KitElementLocator`, `KitNamedElement`, `KitActCheck`),
   `KitActRequest` / `KitActResponse` (JSON), and `KitActArguments` (pure argument parsing with usage errors).

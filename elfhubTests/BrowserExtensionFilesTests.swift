@@ -82,8 +82,10 @@ struct BrowserExtensionFilesTests {
         #expect(serviceWorker.contains("worldId: PAGE_CODE_WORLD_ID"))
         #expect(!serviceWorker.contains("chrome.userScripts.register"))
         #expect(!serviceWorker.contains("world: \"MAIN\""))
-        // Run only while the browser window is the one in front, like reading a page.
-        #expect(serviceWorker.contains("request.type === \"runPageCode\";\n  if (needsWindowInFront && !(await isBrowserWindowFocused()))"))
+        // Run (and outlined) only while the browser window is the one in front, like reading a page.
+        #expect(serviceWorker.contains("request.type === \"runPageCode\"\n    || request.type === \"pageOutline\";\n  if (needsWindowInFront && !(await isBrowserWindowFocused()))"))
+        // The outline is read through page_map.js, which never reads a field's value into it.
+        #expect(BrowserExtensionFiles.files["page_map.js"]?.contains("globalThis.elfhubReadPageOutline = readPageOutline;") == true)
         // A result holding a password field's text never leaves the page.
         #expect(serviceWorker.contains("its result held what's in a password field"))
     }

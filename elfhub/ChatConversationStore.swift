@@ -63,6 +63,10 @@ struct StoredChatMessage: Codable, Identifiable, Equatable {
     /// went, saved as the work ran. Shown in chat, never sent to a model,
     /// never exported.
     var screenAgentRun: SavedScreenAgentRun?
+    /// On a reply: what it did with kits (commands run or saved, pages
+    /// inspected), saved as each happened. Shown in chat, never sent to a
+    /// model, never exported.
+    var kitActivities: [SavedKitActivity]
 
     enum Kind: String, Codable {
         /// A question or its reply.
@@ -91,6 +95,7 @@ struct StoredChatMessage: Codable, Identifiable, Equatable {
         screenSteps: [String] = [],
         wasStoppedByUser: Bool = false,
         screenAgentRun: SavedScreenAgentRun? = nil,
+        kitActivities: [SavedKitActivity] = [],
         kind: Kind = .exchange,
         taskIdentifier: UUID? = nil
     ) {
@@ -109,12 +114,13 @@ struct StoredChatMessage: Codable, Identifiable, Equatable {
         self.screenSteps = screenSteps
         self.wasStoppedByUser = wasStoppedByUser
         self.screenAgentRun = screenAgentRun
+        self.kitActivities = kitActivities
         self.kind = kind
         self.taskIdentifier = taskIdentifier
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, role, text, createdAt, isError, inputSource, screenshotFileName, screenGuidance, userInk, notepad, fileChanges, speakingElfIdentifier, screenSteps, wasStoppedByUser, screenAgentRun, kind, taskIdentifier
+        case id, role, text, createdAt, isError, inputSource, screenshotFileName, screenGuidance, userInk, notepad, fileChanges, speakingElfIdentifier, screenSteps, wasStoppedByUser, screenAgentRun, kitActivities, kind, taskIdentifier
     }
 
     init(from decoder: Decoder) throws {
@@ -138,6 +144,8 @@ struct StoredChatMessage: Codable, Identifiable, Equatable {
         wasStoppedByUser = try container.decodeIfPresent(Bool.self, forKey: .wasStoppedByUser) ?? false
         // A damaged or unreadable record is dropped, never the chat.
         screenAgentRun = (try? container.decodeIfPresent(SavedScreenAgentRun.self, forKey: .screenAgentRun)) ?? nil
+        // Replies saved before kit activities were kept; an unreadable list is dropped, never the chat.
+        kitActivities = (try? container.decodeIfPresent([SavedKitActivity].self, forKey: .kitActivities)) ?? []
         kind = (try? container.decodeIfPresent(Kind.self, forKey: .kind)) ?? .exchange
         taskIdentifier = try container.decodeIfPresent(UUID.self, forKey: .taskIdentifier)
     }
@@ -374,6 +382,26 @@ struct ChatConversation: Codable, Identifiable, Equatable {
         guard let assistantMessageIndex = messages.firstIndex(where: { $0.id == assistantMessageIdentifier }),
               messages[assistantMessageIndex].screenAgentRun?.hasOpenSubtask == true else { return }
         messages[assistantMessageIndex].screenAgentRun?.closeOpenSubtasks(as: ending, at: finishedAt)
+    }
+
+    /// One kit activity's newest record, in place of its earlier copy.
+    mutating func recordKitActivity(_ kitActivity: SavedKitActivity, assistantMessageIdentifier: UUID) {
+        guard let assistantMessageIndex = messages.firstIndex(where: { $0.id == assistantMessageIdentifier }) else { return }
+        if let activityIndex = messages[assistantMessageIndex].kitActivities.firstIndex(where: { $0.id == kitActivity.id }) {
+            messages[assistantMessageIndex].kitActivities[activityIndex] = kitActivity
+        } else {
+            messages[assistantMessageIndex].kitActivities.append(kitActivity)
+        }
+    }
+
+    /// The reply ended with a kit activity still running: it ends too.
+    mutating func closeRunningKitActivities(assistantMessageIdentifier: UUID, wasStoppedByUser: Bool, at finishedAt: Date) {
+        guard let assistantMessageIndex = messages.firstIndex(where: { $0.id == assistantMessageIdentifier }) else { return }
+        for activityIndex in messages[assistantMessageIndex].kitActivities.indices
+        where messages[assistantMessageIndex].kitActivities[activityIndex].status == .running {
+            messages[assistantMessageIndex].kitActivities[activityIndex].status = wasStoppedByUser ? .stopped : .interrupted
+            messages[assistantMessageIndex].kitActivities[activityIndex].finishedAt = finishedAt
+        }
     }
 
     mutating func markStoppedByUser(assistantMessageIdentifier: UUID) {

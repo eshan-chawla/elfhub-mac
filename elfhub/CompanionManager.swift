@@ -161,19 +161,26 @@ final class CompanionManager: ObservableObject {
         return KitsForTurn(
             kits: kitLibrary.readKitsInUse(),
             commandSaver: commandSaver,
-            makeTools: { [weak self, kitLibrary] screenWork in
+            makeTools: { [weak self, kitLibrary] screenWork, reportKitActivity in
                 let runner = self?.kitCommandRunner ?? KitCommandRunner(library: kitLibrary, sessionRegistry: nil)
+                let isActionModeEnabled: () -> Bool = { [weak self] in self?.screenActionCoordinator.isActionModeEnabled ?? false }
                 return [
                     KitTool(
                         library: kitLibrary,
                         runner: runner,
                         auditor: self?.kitAuditor,
                         commandSaver: commandSaver,
-                        isActionModeEnabled: { [weak self] in self?.screenActionCoordinator.isActionModeEnabled ?? false },
+                        isActionModeEnabled: isActionModeEnabled,
                         hasAccessibilityPermission: { [weak self] in self?.hasAccessibilityPermission ?? false },
-                        screenWork: screenWork
+                        screenWork: screenWork,
+                        reportKitActivity: reportKitActivity
                     ),
-                    SaveCommandTool(saver: commandSaver, runner: runner),
+                    SaveCommandTool(saver: commandSaver, runner: runner, reportKitActivity: reportKitActivity),
+                    InspectPageTool(
+                        pageCodeRunner: runner.pageCodeRunner,
+                        isActionModeEnabled: isActionModeEnabled,
+                        reportKitActivity: reportKitActivity
+                    ),
                 ]
             }
         )

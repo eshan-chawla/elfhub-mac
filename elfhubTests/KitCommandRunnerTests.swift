@@ -293,6 +293,46 @@ struct KitCommandRunnerTests {
         #expect(!outcome.invalidatesEarlierGuidance)
     }
 
+    @Test func aKitRunShowsUnderTheReplyWhileItRunsAndWhenItEnds() async throws {
+        let fixture = Self.makeFixture()
+        defer { fixture.cleanUp() }
+        let (toolContext, cleanUpContext) = try Self.makeToolContext()
+        defer { cleanUpContext() }
+        _ = try Self.addCommand("greet", inputs: "name: who", script: "echo \"hi $ELFHUB_INPUT_NAME\"\n", to: fixture.library)
+        var reportedActivities: [SavedKitActivity] = []
+        var tool = Self.kitTool(fixture)
+        tool.reportKitActivity = { reportedActivities.append($0) }
+
+        _ = try await tool.run(argumentsJSON: #"{"command":"tools/greet","inputs":{"name":"Ada"}}"#, context: toolContext)
+        let firstReport = try #require(reportedActivities.first)
+        let lastReport = try #require(reportedActivities.last)
+        #expect(firstReport.status == .running)
+        #expect(firstReport.title == "tools/greet")
+        #expect(lastReport.id == firstReport.id)
+        #expect(lastReport.status == .done)
+        #expect(lastReport.resultPreview == "tools/greet done: hi Ada")
+        #expect(lastReport.finishedAt != nil)
+        #expect(KitActivityWording.headerText(for: lastReport).hasPrefix("Ran tools/greet · Terminal"))
+    }
+
+    @Test func aCommandThatDeclaresOutputsGivesTheElfAllOfItsOutput() async throws {
+        let listingCommand = KitCommand(
+            slug: "list", name: "list", description: "", kind: .terminal, inputs: [],
+            outputs: "the files", doneWhen: "", timeoutInSeconds: 10, body: ""
+        )
+        var plainCommand = listingCommand
+        plainCommand.outputs = ""
+        let result = KitCommandResult(outcome: .done, summary: "c.txt", standardOutput: "a.txt\nb.txt\nc.txt\n")
+        #expect(KitTool.resultForModel(of: listingCommand, result: result) == "a.txt\nb.txt\nc.txt")
+        #expect(KitTool.resultForModel(of: plainCommand, result: result) == "c.txt")
+        var pageCommand = plainCommand
+        pageCommand.kind = .page
+        let longResult = KitCommandResult(outcome: .done, summary: "x", standardOutput: String(repeating: "x", count: 25_000))
+        let cutResult = KitTool.resultForModel(of: pageCommand, result: longResult)
+        #expect(cutResult.hasPrefix(String(repeating: "x", count: KitTool.maximumResultCharactersForModel)))
+        #expect(cutResult.hasSuffix("(cut at 20000 characters)"))
+    }
+
     @Test func theKitToolListsAKitAndExplainsWhatsMissing() async throws {
         let fixture = Self.makeFixture()
         defer { fixture.cleanUp() }

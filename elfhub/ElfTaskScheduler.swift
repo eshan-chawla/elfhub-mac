@@ -448,7 +448,8 @@ final class ElfTaskScheduler: ObservableObject {
             session: workerSession,
             outsideTools: outsideToolsForElf(workingElf)
                 + (screenAccess.map { [HandToScreenAgentTool(screenWork: $0.screenWork, commandSaver: kitsForTurn?.commandSaver)] } ?? [])
-                + (kitsForTurn.map { $0.makeTools(screenAccess?.screenWork) } ?? []),
+                // A background task keeps no reply to show kit runs under.
+                + (kitsForTurn.map { $0.makeTools(screenAccess?.screenWork, nil) } ?? []),
             mayRequestScreen: screenAccess == nil
         )
         let turnEffectLedger = ElfTurnEffectLedger()
