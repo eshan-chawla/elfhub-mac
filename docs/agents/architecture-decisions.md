@@ -106,8 +106,9 @@ unit-testable `ScreenActionParsing`; how much consent each action needs is decid
 `click_element` (click element N of the latest read_page list) resolves to an ordinary click at the element's centre, performed through
 the same step path as the model's own clicks, so consent, snapping, the audit record and the trace are unchanged — it adds no way to act.
 
-**Browser extension**: it only reads pages and scrolls an element into view; it never clicks, types or makes network requests, elfhub
-never asks it for a private website, and it talks only to elfhub's bridge (native messaging over a local socket). Why this shape: an
+**Browser extension**: on its own it only reads pages and scrolls an element into view; it never clicks, types or makes network requests
+itself, elfhub never asks it for a private website, and it talks only to elfhub's bridge (native messaging over a local socket). The one
+exception is a kit's page command ("Page commands" below). Why this shape: an
 extension that only reads keeps every click on the one path that has consent (`click_element` → an ordinary click through
 `ScreenActionCoordinator`), so there is no second action path. It doesn't use `chrome.debugger`, which would show Chrome's "is debugging
 this browser" bar and could itself click and type; the DevTools protocol on the user's own profile is refused since Chrome 136 (remote
@@ -124,6 +125,23 @@ A signed helper wouldn't close this, since the manifest and script it would be n
 accepted because such a process already runs as the user and can read their files, cookies and browser profile directly; the
 extension adds a narrower view of the same data. To keep it from reading in the background, the extension answers pageMap and
 scrollIntoView only while its browser window is focused ("browser window not in front" otherwise).
+
+**Page commands (kit code inside a web page)**: a kit's page command is JavaScript (`run.js`) that does a job on one site from inside
+the page — reading a list, pressing the site's own buttons — which is faster and steadier than screen steps for sites the user works in
+every day. It runs through the extension with `chrome.userScripts.execute`, the API Chrome made for running code an extension didn't
+ship: `chrome.scripting` with a function string would need eval, which an MV3 extension may not use, and `chrome.debugger` shows
+Chrome's debugging bar. The code runs in a user-script world of its own (`elfhub-kit-commands`), so the page's scripts can't see or
+change it and it can't see page_map.js; the world's policy forbids eval (and asks for no requests where Chrome applies it — not relied
+on). What keeps it in bounds is elfhub's, as for screen commands: the kit's check (page rules block fetch / XMLHttpRequest / WebSocket /
+sendBeacon, eval and `new Function`, dynamic import, `document.cookie` and decoding; password fields, stored data, navigation, `src` /
+`action` writes and form submits are worth a look; the review fails page code that takes the page's data anywhere but its result or
+does what its description doesn't say), the site rule (only the kit's `sites`, never a private website; the extension re-checks that
+the tab is still on the host elfhub chose), action mode, and the browser brought to the front so the user sees it run. The extension
+compares the result with what password and one-time-code fields hold (before and after, from its own isolated world) and drops a
+result that contains one. Chrome 138 and later need the extension's "Allow User Scripts" switch (before 138, Developer mode, which
+loading unpacked turns on); the chrome kit's `allow-user-scripts` command turns it on, and `load-extension` tries it at the end. A page
+command is never rewritten from the screen agent's steps (those are screen steps, not page code); when it fails, the screen agent does
+the job and what worked is noted with it.
 
 **Kits (packaged commands, outside the consent gate)**: a kit is a folder of commands for one domain (`Kit.swift`), shared by every
 Elf; an Elf finds them in its prompt and calls one with the `kit` tool, and the command runs outside the conversation and reports in a

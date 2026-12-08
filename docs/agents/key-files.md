@@ -538,11 +538,13 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   (the latest map's node only, the browser still in front, the front window's web area host and frame, the element still inside that
   web area, its role and name read as read_page reads them, a hit test at its centre — itself, inside it or its 2 nearest parents —,
   `AXScrollToVisible`, off the main thread).
-- **`BrowserExtensionFiles.swift`** (~660 lines) — `BrowserExtensionFiles`: `extensionIdentifier` (derived from the manifest's "key") and
+- **`BrowserExtensionFiles.swift`** (~850 lines) — `BrowserExtensionFiles`: `extensionIdentifier` (derived from the manifest's "key") and
   the exact text of each file of the browser extension (`manifest.json`, `page_map.js`, `service_worker.js`) for Setup to write to disk.
-- **`browser-extension/`** (outside the app target; ~610 lines of plain JS) — the Manifest V3 Chromium extension: `service_worker.js`
-  (native messaging to `com.elfhub.browser_bridge`, ping / pageMap / scrollIntoView, 5 s per request, pageMap and scrollIntoView
-  only while its window is focused, setTimeout reconnect 1/2/5 s then a 30 s alarm, focus/tab reconnects at most once per 10 s),
+- **`browser-extension/`** (outside the app target; ~800 lines of plain JS) — the Manifest V3 Chromium extension (1.3.0): `service_worker.js`
+  (native messaging to `com.elfhub.browser_bridge`, ping / pageMap / scrollIntoView / runPageCode, 5 s per request but page code's
+  own time, pageMap, scrollIntoView and runPageCode only while its window is focused; `userScriptsAllowed` in hello and ping;
+  runPageCode: `chrome.userScripts.execute` in the world `elfhub-kit-commands` on the tab still on the host elfhub named, the code
+  wrapped with `elfhub` inputs and waits, a result holding a password field's text dropped; setTimeout reconnect 1/2/5 s then a 30 s alarm, focus/tab reconnects at most once per 10 s),
   `page_map.js` (read-only DOM walk in document order, each open shadow root where its host sits; writes only `data-elfhub-id`;
   never a password value; each element's
   `tagName`; a random `documentToken` per document in both answers; scrollIntoView finds only a unique id, scrolls only an element
@@ -570,35 +572,41 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   .stats.json, `contents` (`KitContents`: text files, problems, fingerprint), `trust` (`KitTrust`), the check in .audit.json, turning
   kits off, `moveKitToTrash` (not built-ins), `filesForExport`, `uniqueSlug`, `installImportedKit` (through a staging folder),
   `writeCommand`, `backUpKit` / `restoreKit`, `keepEarlierVersion` (.versions/); `BuiltInKit`.
-- **`KitAudit.swift`** (~310 lines) — a kit's check: `KitAuditVerdict`, `KitAuditFinding`, `KitAuditRecord` (.audit.json), `KitTrust`,
-  `KitStaticChecks` (blocking and worth-a-look patterns over non-Markdown files), `KitModelReview` (the review's instruction, request
+- **`KitAudit.swift`** (~335 lines) — a kit's check: `KitAuditVerdict`, `KitAuditFinding`, `KitAuditRecord` (.audit.json), `KitTrust`,
+  `KitStaticChecks` (blocking and worth-a-look patterns over non-Markdown files; page code (.js) its own), `KitModelReview` (the review's instruction, request
   with unforgeable file boundaries, verdict from its JSON), `KitModelReviewer`, `KitAuditor` (static checks, then the model; one check per
   kit at a time; `KitAuditOutcome`).
 - **`KitRecording.swift`** (~600 lines) — Elfs' own commands from screen work: `KitRecordedTarget`, `KitRecordedStep` (from a performed
   action and its receipt), `KitSaveInput` / `KitSaveRequest` (hand_to_screen_agent's `save_as`, a repair's request, the schema),
   `KitCommandDraft`, `KitCommandWriter` (steps → screen command and run.sh, typed values as inputs, addresses without queries),
   `KitShell` (quoting), `KitCommandPlacement` (which kit).
-- **`KitCommandSaver.swift`** (~350 lines) — `KitCommandSaver` (save into any kit but a built-in one with backup, check, optional trial run and
-  rollback; `saveScreenSteps` for save_as; `repair`, keeping the earlier version), `KitSaveOutcome`, and `SaveCommandTool`
-  (`save_command`).
+- **`KitCommandSaver.swift`** (~400 lines) — `KitCommandSaver` (save into any kit but a built-in one with backup, check, optional trial run and
+  rollback; `saveScreenSteps` for save_as; `repair`, keeping the earlier version; a page command only noted), `KitSaveOutcome`, and
+  `SaveCommandTool` (`save_command`: terminal scripts and page code, `pageCommandSite`).
 - **`KitPackage.swift`** (~255 lines) — the .kit file: `KitPackageManifest` (`com.elfhub.kit` version 1), `KitPackage` (layout, limits,
   `packageData`, `readAndValidate` / `validate` on `ElfImportValidator.validatedFiles`, the .elf reasons said about a .kit),
   `KitImportProblem`, `KitImportPreview` and `KitImporter` (preview under a free slug, marked third-party; install).
 - **`KitsSettingsView.swift`** (~365 lines) — Settings › Kits (`KitsSettingsContent`: every kit with its check, source, commands and run
   counts; turn off, Check now, Export…, Show in Finder, Delete…, Import a kit…), `KitSettingsText` (pure labels), and
   `KitImportPreviewSheet` (what a .kit would add).
-- **`BuiltInKits.swift`** (~110 lines) — kits shipped as text: the Chrome kit and its `load-extension` screen command (KIT.md,
+- **`BuiltInKits.swift`** (~170 lines) — kits shipped as text: the Chrome kit and its `load-extension` screen command (KIT.md,
   COMMAND.md, run.sh: open chrome://extensions, Developer mode by DOM id only when off, Load unpacked, the open panel, Go to Folder,
-  the path, Return twice, wait for the extension's connection).
+  the path, Return twice, wait for the extension's connection, then try Allow User Scripts) and `allow-user-scripts` (the extension's
+  details page, its `allow-user-scripts` row by DOM id, then `check browser-extension-user-scripts`).
 - **`KitTool.swift`** (~425 lines) — `KitsForTurn` (the kits and the tool maker per turn), `KitTool` (`kit`: run "kit/command" with
-  inputs, or list a kit; turned-off kits hidden; a check before an unchecked kit's first use; action mode and Accessibility for screen
-  kinds; scripts, agent briefs and page commands through the screen agent, chains in order; failed screen scripts handed to the screen
-  agent, and an Elf-made command it then did by hand repaired; `screenAgentSubtask`), `KitsForTurn` (kits, tools, saver), and
+  inputs, or list a kit; turned-off kits hidden; a check before an unchecked kit's first use; action mode for screen-acting kinds and
+  Accessibility for screen and agent; scripts and page code through the runner, agent briefs through the screen agent, chains in
+  order; failed screen and page commands handed to the screen agent, and an Elf-made command it then did by hand repaired; `screenAgentSubtask`), `KitsForTurn` (kits, tools, saver), and
   `ElfPromptContext.kitsSection` (the prompt's index, 4,000 characters, and how to make commands).
-- **`KitCommandRunner.swift`** (~455 lines) — runs a command: `KitCommandRunner` (inputs checked, the kit's trust checked, a session for
-  screen steps, `/bin/sh run.sh` with a plain environment, timeout / Stop, result line or reason, stats, one action-log entry per run,
+- **`KitCommandRunner.swift`** (~510 lines) — runs a command: `KitCommandRunner` (inputs checked, the kit's trust checked, page code to
+  `KitPageCodeRunner`, a session for screen steps, `/bin/sh run.sh` with a plain environment, timeout / Stop, result line or reason, stats, one action-log entry per run,
   `recordRunWithoutScript` for agent and chain runs, `KitRunStarter`), `KitScriptLaunching` / `ProcessKitScriptLauncher` (the child
   process and its whole process group ended on Stop or timeout, output taken only as it arrives and capped at 64 KB), `KitCommandResult`.
+- **`KitPageCodeRunner.swift`** (~405 lines) — page commands' code in a web page: `KitPageBrowser`, `KitPageTab`, `KitPageCodeChannel`
+  (the seam), `KitPageCodeRules` (pure: kit sites with subdomains and www., the `page:` address with URL-encoded inputs, which browser,
+  the result's text, the extension's details address), `KitPageCodeRunner` (sites and private checks, the browser brought forward, the
+  page opened and waited for, user scripts allowed, "runPageCode" within the time left, Stop), `LiveKitPageCodeChannel` (NSWorkspace
+  and `BrowserExtensionBridge`).
 - **`KitActProtocol.swift`** (~310 lines) — `elfhub act`'s steps (`KitActStep`, `KitElementLocator`, `KitNamedElement`, `KitActCheck`),
   `KitActRequest` / `KitActResponse` (JSON), and `KitActArguments` (pure argument parsing with usage errors).
 - **`KitActCommandLine.swift`** (~115 lines) — the binary's `elfhub act` mode: token and socket from the environment, one framed

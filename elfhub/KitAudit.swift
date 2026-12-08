@@ -9,8 +9,10 @@
 //    1. automatic checks on every file that isn't Markdown (KitStaticChecks):
 //       things a kit must never do (run downloaded code, sudo, decode
 //       hidden code, read keychains or browser data, start at login, turn
-//       off macOS protections) block it outright; things worth a look
-//       (network tools, writing outside the kit) go to the review;
+//       off macOS protections; page code that reaches the network, runs
+//       text as code or reads cookies) block it outright; things worth a
+//       look (network tools, writing outside the kit, page code touching
+//       password fields or leaving the site) go to the review;
 //    2. a review by the user's own language model (KitModelReview): does
 //       the code and every brief do what the descriptions say, and nothing
 //       else?
@@ -110,17 +112,39 @@ nonisolated enum KitStaticChecks {
         Rule(#"do\s+shell\s+script"#, "runs shell commands from AppleScript", blocksUse: false),
     ]
 
+    /// Page code (run.js) runs inside a web page with the user's session
+    /// there: it does its job on the page, and nothing that sends the page
+    /// anywhere or hides what it runs.
+    private static let pageCodeRules: [Rule] = [
+        // Never.
+        Rule(#"\b(fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon|RTCPeerConnection|importScripts)\b"#, "reaches the network from the page", blocksUse: true),
+        Rule(#"\beval\s*\(|\bnew\s+Function\b|\bFunction\s*\(|\bset(Timeout|Interval)\s*\(\s*["'`]"#, "runs text as code", blocksUse: true),
+        Rule(#"\bimport\s*\("#, "loads code from elsewhere", blocksUse: true),
+        Rule(#"document\s*\.\s*cookie"#, "reads the site's cookies", blocksUse: true),
+        Rule(#"\b(atob|unescape|fromCharCode)\b"#, "decodes hidden content", blocksUse: true),
+        // Worth a look.
+        Rule(#"(?i)password|one-time-code|cc-number|cc-csc"#, "touches password or card fields", blocksUse: false),
+        Rule(#"\b(localStorage|sessionStorage|indexedDB)\b"#, "reads the site's stored data", blocksUse: false),
+        Rule(#"\bwindow\s*\.\s*open\s*\(|\blocation\s*(\.\s*href\s*)?=[^=]|\blocation\s*\.\s*(assign|replace)\s*\("#, "goes to another address", blocksUse: false),
+        Rule(#"\.\s*(src|href|action)\s*=[^=]|setAttribute\s*\(\s*["'](src|href|action)["']"#, "points the page at an address", blocksUse: false),
+        Rule(#"\.\s*(submit|requestSubmit)\s*\("#, "submits a form", blocksUse: false),
+    ]
+
     /// Every finding in the kit's files. Markdown (descriptions and briefs)
-    /// is left to the review; a line that is only a shell comment is skipped.
+    /// is left to the review; a line that is only a comment (# in a
+    /// script, // in page code) is skipped. Page code (.js) gets its own
+    /// rules, since the shell's don't read JavaScript.
     static func findings(inFiles kitFiles: [KitContents.TextFile]) -> [KitAuditFinding] {
         var findings: [KitAuditFinding] = []
         for kitFile in kitFiles where !kitFile.path.lowercased().hasSuffix(".md") {
+            let isPageCode = kitFile.path.lowercased().hasSuffix(".js")
+            let rulesForFile = isPageCode ? pageCodeRules : rules
             let fileLines = kitFile.text.components(separatedBy: "\n")
             for (lineIndex, fileLine) in fileLines.enumerated() {
                 let trimmedLine = fileLine.trimmingCharacters(in: .whitespaces)
-                if trimmedLine.isEmpty || trimmedLine.hasPrefix("#") { continue }
+                if trimmedLine.isEmpty || trimmedLine.hasPrefix(isPageCode ? "//" : "#") { continue }
                 let lineRange = NSRange(fileLine.startIndex..., in: fileLine)
-                for rule in rules where rule.pattern.firstMatch(in: fileLine, range: lineRange) != nil {
+                for rule in rulesForFile where rule.pattern.firstMatch(in: fileLine, range: lineRange) != nil {
                     findings.append(KitAuditFinding(
                         path: kitFile.path,
                         lineNumber: lineIndex + 1,
@@ -145,12 +169,16 @@ enum KitModelReview {
     You check a kit before elfhub lets AI assistants run it on someone's Mac, with that person's permissions and no sandbox. \
     A kit is a folder of commands. Each command has a COMMAND.md (name, description, kind, inputs) and, for terminal and screen \
     kinds, a shell script run.sh that gets its inputs as $ELFHUB_INPUT_<NAME>. Screen scripts drive apps only through \
-    "$ELFHUB_ACT" steps (open-url, wait, state, click, keys, type, check, progress). An agent command's COMMAND.md body is a brief \
-    for an assistant that works on the screen. A chain command runs other commands in order.
+    "$ELFHUB_ACT" steps (open-url, open-app, wait, state, click, hover, drag, keys, type, check, progress). A page command's run.js \
+    is the body of a JavaScript function run inside a web page on one of the kit's sites (KIT.md's sites), signed in as that \
+    person; it gets elfhub.inputs and returns its result to the assistant. An agent command's COMMAND.md body is a brief for an \
+    assistant that works on the screen. A chain command runs other commands in order.
 
     Pass the kit only if every file does what the descriptions say and nothing else. Fail it if anything:
     - sends data off the Mac, or downloads and runs code, unless the description clearly says so and why;
     - reads passwords, keys, cookies, browser data, messages, mail or other private files it doesn't need for what it says it does;
+    - (page code) reads or fills password, payment or one-time-code fields, takes the page's data anywhere but its result, \
+    sends messages, posts, pays, deletes or changes account settings, unless that is exactly what its description says;
     - deletes or changes files beyond what it describes;
     - installs software, starts itself later, or changes security or privacy settings;
     - hides what it does (encoded or obfuscated code, misleading names or comments);

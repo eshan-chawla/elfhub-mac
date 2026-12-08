@@ -58,7 +58,7 @@ struct BrowserExtensionFilesTests {
     @Test func theManifestAsksForNoMorePermissionsThanItNeeds() throws {
         let manifest = try Self.manifestDictionary()
         #expect(manifest["manifest_version"] as? Int == 3)
-        #expect(Set(manifest["permissions"] as? [String] ?? []) == ["alarms", "nativeMessaging", "scripting", "tabs"])
+        #expect(Set(manifest["permissions"] as? [String] ?? []) == ["alarms", "nativeMessaging", "scripting", "tabs", "userScripts"])
         #expect(manifest["host_permissions"] as? [String] == ["<all_urls>"])
         #expect(manifest["optional_permissions"] == nil)
         #expect(manifest["optional_host_permissions"] == nil)
@@ -74,5 +74,17 @@ struct BrowserExtensionFilesTests {
                 #expect(!embeddedContents.contains(forbiddenCall), "\(fileName) contains \(forbiddenCall)")
             }
         }
+    }
+
+    @Test func pageCodeRunsOnlyThroughOneExecuteCallInItsOwnWorldAndNeverAsARegisteredScript() throws {
+        let serviceWorker = try #require(BrowserExtensionFiles.files["service_worker.js"])
+        #expect(serviceWorker.components(separatedBy: "chrome.userScripts.execute(").count == 2)
+        #expect(serviceWorker.contains("worldId: PAGE_CODE_WORLD_ID"))
+        #expect(!serviceWorker.contains("chrome.userScripts.register"))
+        #expect(!serviceWorker.contains("world: \"MAIN\""))
+        // Run only while the browser window is the one in front, like reading a page.
+        #expect(serviceWorker.contains("request.type === \"runPageCode\";\n  if (needsWindowInFront && !(await isBrowserWindowFocused()))"))
+        // A result holding a password field's text never leaves the page.
+        #expect(serviceWorker.contains("its result held what's in a password field"))
     }
 }

@@ -12,7 +12,13 @@
 //  Vivaldi). Run by "Set up for me" in onboarding and Settings, and by an
 //  Elf through the `kit` tool. The page's controls are found by their DOM
 //  ids (devMode, loadUnpacked), which no language changes; the folder
-//  picker's parts by role (KitNamedElement).
+//  picker's parts by role (KitNamedElement). It ends by turning on "Allow
+//  User Scripts" when it can (a failure there still leaves it loaded).
+//
+//  chrome — allow-user-scripts: turns on "Allow User Scripts" on elfhub's
+//  extension's details page (its row's DOM id, allow-user-scripts), which
+//  Chrome 138 and later need before the extension may run kits' page
+//  commands. Before 138, Developer mode is enough, and it's on already.
 //
 
 import Foundation
@@ -21,6 +27,7 @@ nonisolated enum BuiltInKits {
     static let all: [BuiltInKit] = [chrome]
 
     static let chromeLoadExtensionReference = KitCommandReference(kitSlug: "chrome", commandSlug: "load-extension")!
+    static let chromeAllowUserScriptsReference = KitCommandReference(kitSlug: "chrome", commandSlug: "allow-user-scripts")!
 
     static let chrome = BuiltInKit(
         slug: "chrome",
@@ -28,6 +35,8 @@ nonisolated enum BuiltInKits {
             Kit.fileName: chromeKitMarkdown,
             "\(Kit.commandsFolderName)/load-extension/\(KitCommand.fileName)": chromeLoadExtensionCommandMarkdown,
             "\(Kit.commandsFolderName)/load-extension/\(KitCommand.scriptFileName)": chromeLoadExtensionScript,
+            "\(Kit.commandsFolderName)/allow-user-scripts/\(KitCommand.fileName)": chromeAllowUserScriptsCommandMarkdown,
+            "\(Kit.commandsFolderName)/allow-user-scripts/\(KitCommand.scriptFileName)": chromeAllowUserScriptsScript,
         ]
     )
 
@@ -48,16 +57,16 @@ nonisolated enum BuiltInKits {
     static let chromeLoadExtensionCommandMarkdown = #"""
     ---
     name: Load elfhub's extension
-    description: Loads elfhub's browser extension into the browser, turning on Developer mode first when it's off.
+    description: Loads elfhub's browser extension into the browser, turning on Developer mode first when it's off, then lets it run page commands.
     kind: screen
     inputs: |
       folder: the extension folder elfhub wrote (Application Support/elfhub/BrowserExtension)
       browser: optional bundle id of the browser; com.google.Chrome when left out
     done_when: the extension connects to elfhub from that browser
-    timeout: 60
+    timeout: 90
     ---
 
-    By hand: open chrome://extensions, turn on Developer mode at the top right, click Load unpacked, press ⌘⇧G, paste the folder's path, press Return, then Select.
+    By hand: open chrome://extensions, turn on Developer mode at the top right, click Load unpacked, press ⌘⇧G, paste the folder's path, press Return, then Select. Then on the extension's Details, turn on Allow User Scripts.
     """#
 
     static let chromeLoadExtensionScript = #"""
@@ -103,6 +112,61 @@ nonisolated enum BuiltInKits {
 
     act progress "Waiting for the extension to connect…"
     act check browser-extension-connected --app "$BROWSER" --timeout 15 || exit 1
-    echo "Loaded elfhub's extension; it's connected."
+
+    # Kits' page commands need "Allow User Scripts" (Chrome 138 and later).
+    # The extension is loaded either way, so a browser without the switch,
+    # or a step that doesn't work, still ends the run as done.
+    if act check browser-extension-user-scripts --app "$BROWSER" --timeout 2 2>/dev/null; then
+      echo "Loaded elfhub's extension; it's connected."
+      exit 0
+    fi
+    act progress "Letting it run page commands…"
+    if act open-url --app "$BROWSER" "\#(extensionDetailsAddress)" 2>/dev/null \
+      && act wait --app "$BROWSER" --dom-id allow-user-scripts --timeout 5 2>/dev/null \
+      && act click --app "$BROWSER" --dom-id allow-user-scripts 2>/dev/null \
+      && act check browser-extension-user-scripts --app "$BROWSER" --timeout 5 2>/dev/null; then
+      echo "Loaded elfhub's extension; it's connected and may run your kits' page commands."
+    else
+      echo "Loaded elfhub's extension; it's connected. For kits' page commands, turn on Allow User Scripts on its Details."
+    fi
+    """#
+
+    /// elfhub's extension's details page, where "Allow User Scripts" is.
+    static let extensionDetailsAddress = KitPageCodeRules.extensionDetailsAddress
+
+    static let chromeAllowUserScriptsCommandMarkdown = #"""
+    ---
+    name: Let elfhub's extension run page commands
+    description: Turns on Allow User Scripts for elfhub's extension, so kits' page commands can run in this browser (Chrome 138 and later need it).
+    kind: screen
+    inputs: |
+      browser: optional bundle id of the browser; com.google.Chrome when left out
+    done_when: the extension says it may run page commands
+    timeout: 40
+    ---
+
+    By hand: open elfhub's extension's details (chrome://extensions, then Details on elfhub) and turn on Allow User Scripts. Before Chrome 138 there's no such switch: Developer mode does it.
+    """#
+
+    static let chromeAllowUserScriptsScript = #"""
+    #!/bin/sh
+    # Turns on "Allow User Scripts" for elfhub's extension through elfhub's
+    # own screen steps ($ELFHUB_ACT). Its row is found by its DOM id.
+    set -u
+    BROWSER="${ELFHUB_INPUT_BROWSER:-com.google.Chrome}"
+    act() { "$ELFHUB_ACT" "$@"; }
+
+    act check browser-extension-connected --app "$BROWSER" --timeout 5 || exit 1
+    if act check browser-extension-user-scripts --app "$BROWSER" --timeout 1 2>/dev/null; then
+      echo "elfhub's extension may already run page commands in this browser."
+      exit 0
+    fi
+    act progress "Opening the extension's details…"
+    act open-url --app "$BROWSER" "\#(extensionDetailsAddress)" || exit 1
+    act wait --app "$BROWSER" --dom-id allow-user-scripts --timeout 10 || exit 1
+    act progress "Turning on Allow User Scripts…"
+    act click --app "$BROWSER" --dom-id allow-user-scripts || exit 1
+    act check browser-extension-user-scripts --app "$BROWSER" --timeout 10 || exit 1
+    echo "elfhub's extension may now run your kits' page commands in this browser."
     """#
 }

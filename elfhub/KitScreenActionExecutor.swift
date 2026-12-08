@@ -75,6 +75,9 @@ protocol KitScreenControlling: AnyObject {
     func typeText(_ text: String) async -> Bool
 
     func isBrowserExtensionConnected(fromApplication bundleIdentifier: String) -> Bool
+    /// Whether the extension in that browser may run page commands ("Allow
+    /// User Scripts"), as it answers a ping now.
+    func areBrowserExtensionUserScriptsAllowed(fromApplication bundleIdentifier: String) async -> Bool
     func pause(seconds: Double) async
 }
 
@@ -384,6 +387,16 @@ final class KitScreenActionExecutor {
             case let .interrupted(reason): return .failure(reason)
             case .timedOut: return .failure("elfhub's extension didn't connect from \(applicationBundleIdentifier) within \(Self.secondsText(waitLimitInSeconds)).")
             }
+        case .browserExtensionUserScripts:
+            let waitLimitInSeconds = waitLimit(request, defaultInSeconds: KitActRequest.defaultWaitInSeconds, in: session)
+            let allowedOutcome = await waitUntil(limitInSeconds: waitLimitInSeconds, in: session) {
+                await self.controller.areBrowserExtensionUserScriptsAllowed(fromApplication: applicationBundleIdentifier)
+            }
+            switch allowedOutcome {
+            case .conditionMet: return .success
+            case let .interrupted(reason): return .failure(reason)
+            case .timedOut: return .failure("elfhub's extension in \(applicationBundleIdentifier) may not run page commands (Allow User Scripts is off, or it isn't connected).")
+            }
         }
     }
 
@@ -437,12 +450,12 @@ final class KitScreenActionExecutor {
 
     /// Checks `condition` every poll interval until it holds; Stop, the
     /// run's time or a locked screen ends it early.
-    private func waitUntil(limitInSeconds: Double, in session: KitActSession, condition: () -> Bool) async -> WaitOutcome {
+    private func waitUntil(limitInSeconds: Double, in session: KitActSession, condition: () async -> Bool) async -> WaitOutcome {
         var secondsWaited = 0.0
         while true {
             if let stoppedReason = session.reasonItCantGoOn() { return .interrupted(stoppedReason) }
             if controller.isScreenUnavailable() { return .interrupted("the screen is locked or asleep.") }
-            if condition() { return .conditionMet }
+            if await condition() { return .conditionMet }
             guard secondsWaited < limitInSeconds else { return .timedOut }
             await controller.pause(seconds: pollIntervalInSeconds)
             secondsWaited += pollIntervalInSeconds
@@ -672,6 +685,20 @@ final class AccessibilityKitScreenController: KitScreenControlling {
 
     func isBrowserExtensionConnected(fromApplication bundleIdentifier: String) -> Bool {
         browserExtensionBridge.connections.contains { $0.browserBundleIdentifier == bundleIdentifier }
+    }
+
+    func areBrowserExtensionUserScriptsAllowed(fromApplication bundleIdentifier: String) async -> Bool {
+        for connection in browserExtensionBridge.connections where connection.browserBundleIdentifier == bundleIdentifier {
+            if let pingResponse = try? await browserExtensionBridge.request(
+                "ping",
+                elementIdentifier: nil,
+                on: connection.connectionIdentifier,
+                timeoutSeconds: 2
+            ), pingResponse["userScriptsAllowed"] as? Bool == true {
+                return true
+            }
+        }
+        return false
     }
 
     func pause(seconds: Double) async {

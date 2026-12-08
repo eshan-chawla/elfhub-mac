@@ -293,9 +293,10 @@ nonisolated struct KitLibrary: Equatable, Sendable {
     /// .versions/<command>/<date>/.
     static let versionsFolderName = ".versions"
 
-    /// Writes one command (its COMMAND.md, and run.sh when it has a script;
-    /// an old run.sh is removed when it hasn't) and, when given, the kit's
-    /// KIT.md — left as it is otherwise, so an imported kit keeps its own.
+    /// Writes one command (its COMMAND.md, and its code file — run.sh, or
+    /// run.js for a page command — when it has code; a code file it doesn't
+    /// use any more is removed) and, when given, the kit's KIT.md — left as
+    /// it is otherwise, so an imported kit keeps its own.
     func writeCommand(_ command: KitCommand, script: String?, kitMarkdown: String?, inKitSlug kitSlug: String) throws {
         guard KitCommandReference.isSlug(kitSlug), KitCommandReference.isSlug(command.slug) else {
             throw KitLibraryError.pathOutsideLibrary("\(kitSlug)/\(command.slug)")
@@ -310,18 +311,23 @@ nonisolated struct KitLibrary: Equatable, Sendable {
         let commandFolderURL = try resolvedURLInsideLibrary("\(kitSlug)/\(Kit.commandsFolderName)/\(command.slug)")
         try fileManager.createDirectory(at: commandFolderURL, withIntermediateDirectories: true)
         try command.markdown.write(to: commandFolderURL.appendingPathComponent(KitCommand.fileName), atomically: true, encoding: .utf8)
-        let scriptURL = commandFolderURL.appendingPathComponent(KitCommand.scriptFileName)
-        if let script {
-            try script.write(to: scriptURL, atomically: true, encoding: .utf8)
-        } else if fileManager.fileExists(atPath: scriptURL.path) {
-            try fileManager.removeItem(at: scriptURL)
+        let codeFileName = script == nil ? nil : (command.kind.codeFileName ?? KitCommand.scriptFileName)
+        for possibleCodeFileName in [KitCommand.scriptFileName, KitCommand.pageScriptFileName] {
+            let codeFileURL = commandFolderURL.appendingPathComponent(possibleCodeFileName)
+            if possibleCodeFileName == codeFileName, let script {
+                try script.write(to: codeFileURL, atomically: true, encoding: .utf8)
+            } else if fileManager.fileExists(atPath: codeFileURL.path) {
+                try fileManager.removeItem(at: codeFileURL)
+            }
         }
     }
 
-    /// A command's run.sh as it is now, or nil.
+    /// A command's code (run.sh, or run.js for a page command) as it is
+    /// now, or nil.
     func readScript(of commandReference: KitCommandReference) -> String? {
         guard let commandFolderURL = try? commandFolderURL(for: commandReference) else { return nil }
-        return try? String(contentsOf: commandFolderURL.appendingPathComponent(KitCommand.scriptFileName), encoding: .utf8)
+        let codeFileName = command(commandReference)?.1.kind.codeFileName ?? KitCommand.scriptFileName
+        return try? String(contentsOf: commandFolderURL.appendingPathComponent(codeFileName), encoding: .utf8)
     }
 
     // MARK: What Elfs changed

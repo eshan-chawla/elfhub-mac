@@ -20,6 +20,8 @@
 //    check     frontmost --app <bundle id>
 //    check     page-address --app <bundle id> --prefix <address> [--timeout <seconds>]
 //    check     browser-extension-connected --app <bundle id> [--timeout <seconds>]
+//    check     browser-extension-user-scripts --app <bundle id> [--timeout <seconds>]
+//                                                 the extension may run page commands
 //    progress  <text>                               shown while the command runs
 //
 //  <element> is --dom-id <id>, or --role <AXRole> and/or --title <name>,
@@ -57,6 +59,7 @@ nonisolated enum KitActCheck: String, Codable, Sendable {
     case frontmost
     case pageAddress = "page-address"
     case browserExtensionConnected = "browser-extension-connected"
+    case browserExtensionUserScripts = "browser-extension-user-scripts"
 }
 
 /// Which element a step means: by DOM id (no language changes it), else
@@ -173,7 +176,7 @@ nonisolated enum KitActArguments {
       drag     --app <bundle id> <element> (--to-dom-id <id> | --to-role <AXRole> --to-title <name> | --to-window-point <x,y> | --by <dx,dy>)
       keys     --app <bundle id> <combo>
       type     --app <bundle id> <text>
-      check    frontmost | page-address --prefix <address> | browser-extension-connected  --app <bundle id> [--timeout <seconds>]
+      check    frontmost | page-address --prefix <address> | browser-extension-connected | browser-extension-user-scripts  --app <bundle id> [--timeout <seconds>]
       progress <text>
     <element>: --dom-id <id> | --role <AXRole> --title <name> | --window-point <x,y> [--role <AXRole>] | --open-panel | --go-to-folder-field
     """
@@ -296,7 +299,7 @@ nonisolated enum KitActArguments {
         case .check:
             guard request.applicationBundleIdentifier != nil else { throw UsageError(message: "check needs --app") }
             guard positionalArguments.count == 1, let check = KitActCheck(rawValue: positionalArguments[0]) else {
-                throw UsageError(message: "check takes one of: frontmost, page-address, browser-extension-connected")
+                throw UsageError(message: "check takes one of: frontmost, page-address, browser-extension-connected, browser-extension-user-scripts")
             }
             if check == .pageAddress, request.addressPrefix == nil {
                 throw UsageError(message: "check page-address needs --prefix")

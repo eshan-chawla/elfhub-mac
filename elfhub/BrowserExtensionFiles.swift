@@ -21,11 +21,11 @@ enum BrowserExtensionFiles {
 {
   "manifest_version": 3,
   "name": "elfhub",
-  "description": "Lets elfhub read the page in front for screen work. It never clicks, types or sends anything.",
-  "version": "1.2.0",
+  "description": "Lets elfhub read the page in front for screen work, and run your kits' page commands on their sites.",
+  "version": "1.3.0",
   "minimum_chrome_version": "116",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA10Oj4qiSCokMdaY/6DJ/gCGVUBHXlU/vsiiaNxyZcz/hItw0r3QS90zuRpVyyMtqP0ZPkCehbe2WeSnUAyoV6L/YXDmN22QmZdhwFeIvvrdhzf35qE5fDrPdwqrUPyGJGA6fO16TsORgoyUHTcWlJAr58rHd1sF1p61b2R4MRPrQulfKTY5bMCbl6gg0Ktsi6jwSYiCu1Ak+62bgVJ9WS6HguIKJBafZ6cF4cghG3LawAfYeLGT3dcLKalHgPkXuKS3lJ7dQZmp+DFtEypq0WSiSsXetbuqQqJ02q1U5EWdq8/9gzogx6rcHJB9zdPohr+m07R9mVHd87Fv32Jd2EQIDAQAB",
-  "permissions": ["alarms", "nativeMessaging", "scripting", "tabs"],
+  "permissions": ["alarms", "nativeMessaging", "scripting", "tabs", "userScripts"],
   "host_permissions": ["<all_urls>"],
   "background": {
     "service_worker": "service_worker.js"
@@ -438,7 +438,10 @@ enum BrowserExtensionFiles {
         "service_worker.js": #"""
 // elfhub browser extension: service worker.
 // Talks only to elfhub's native messaging host. It reads the page in front and scrolls an element
-// into view; it never clicks, types, submits, navigates or makes network requests.
+// into view; on its own it never clicks, types, submits, navigates or makes network requests.
+// The one thing that changes a page is a kit's page command: code elfhub checked and sends with
+// "runPageCode", run once in the tab in front (on the site elfhub names) through chrome.userScripts,
+// in a world of its own. Its result never carries what a password field holds.
 
 const NATIVE_HOST_NAME = "com.elfhub.browser_bridge";
 const REQUEST_TIMEOUT_MILLISECONDS = 5000;
@@ -453,6 +456,18 @@ const CONNECTION_PROVEN_AFTER_MILLISECONDS = 10000;
 // Focus and tab changes come in bursts; while elfhub isn't there each would start the host again, so they
 // reconnect at most once per this interval (the retries and the alarm are not limited by it).
 const BROWSER_EVENT_RECONNECT_INTERVAL_MILLISECONDS = 10000;
+
+// A kit's page command (runPageCode). Its own world keeps it apart from the page's scripts and from
+// page_map.js; its policy allows no eval and (where Chrome applies it) no requests.
+const PAGE_CODE_WORLD_ID = "elfhub-kit-commands";
+const PAGE_CODE_WORLD_POLICY = "script-src 'self'; object-src 'none'; connect-src 'none'";
+const PAGE_CODE_MAXIMUM_CHARACTERS = 200000;
+const PAGE_CODE_MAXIMUM_RESULT_CHARACTERS = 64000;
+const PAGE_CODE_MAXIMUM_MILLISECONDS = 300000;
+// Room for the injection itself, on top of the command's own time.
+const PAGE_CODE_INJECTION_MARGIN_MILLISECONDS = 2000;
+// Shorter text in a password field is never looked for in a result (it would match ordinary words).
+const PASSWORD_VALUE_MINIMUM_LENGTH = 4;
 
 let nativePort = null;
 let reconnectAttemptCount = 0;
@@ -525,6 +540,17 @@ async function isBrowserWindowFocused() {
   }
 }
 
+// Whether the browser lets this extension run user scripts: "Allow User Scripts" on its details page
+// (Chrome 138 and later), or Developer mode before that. chrome.userScripts is missing, or throws, when not.
+function areUserScriptsAllowed() {
+  try {
+    chrome.userScripts.getScripts().catch(() => {});
+    return typeof chrome.userScripts.execute === "function";
+  } catch (error) {
+    return false;
+  }
+}
+
 async function sendHello(port) {
   const browserWindowFocused = await isBrowserWindowFocused();
   try {
@@ -532,6 +558,7 @@ async function sendHello(port) {
       type: "hello",
       extensionVersion: chrome.runtime.getManifest().version,
       browserWindowFocused,
+      userScriptsAllowed: areUserScriptsAllowed(),
     });
   } catch (error) {
     // The port closed meanwhile; onDisconnect schedules the reconnect.
@@ -579,18 +606,176 @@ function scrollElementIntoViewInPage(elementId) {
   return globalThis.elfhubScrollElementIntoView(elementId);
 }
 
+// Runs inside the page (the extension's isolated world, not the command's): what password and
+// one-time-code fields hold now, so a command's result can be checked for it.
+function readPasswordFieldValuesInPage(minimumLength) {
+  const secretAutocompletePattern = /cc-|one-time-code|current-password|new-password/i;
+  const values = [];
+  const visit = (rootNode) => {
+    for (const element of rootNode.querySelectorAll("*")) {
+      if (element.shadowRoot) visit(element.shadowRoot);
+      if (values.length >= 50) return;
+      const tagName = element.tagName.toLowerCase();
+      if (tagName !== "input" && tagName !== "textarea") continue;
+      const isPassword = (tagName === "input" && (element.getAttribute("type") || "").toLowerCase() === "password")
+        || secretAutocompletePattern.test(element.getAttribute("autocomplete") || "");
+      if (isPassword && typeof element.value === "string" && element.value.length >= minimumLength) {
+        values.push(element.value);
+      }
+    }
+  };
+  visit(document);
+  return values;
+}
+
+async function passwordFieldValues(target) {
+  try {
+    const injectionResults = await chrome.scripting.executeScript({
+      target,
+      func: readPasswordFieldValuesInPage,
+      args: [PASSWORD_VALUE_MINIMUM_LENGTH],
+    });
+    return injectionResults && injectionResults[0] && Array.isArray(injectionResults[0].result) ? injectionResults[0].result : [];
+  } catch (error) {
+    return [];
+  }
+}
+
+function pageCodeMilliseconds(request) {
+  const requestedMilliseconds = Number(request.timeoutMilliseconds);
+  if (!Number.isFinite(requestedMilliseconds) || requestedMilliseconds <= 0) {
+    return 60000;
+  }
+  return Math.min(requestedMilliseconds, PAGE_CODE_MAXIMUM_MILLISECONDS);
+}
+
+// The command's code inside a function that hands it `elfhub` (its inputs and a few waits that keep
+// to its time) and returns its result as JSON text, or why it failed.
+function wrappedPageCode(code, inputs, timeoutMilliseconds) {
+  return `(async () => {
+  const stringify = JSON.stringify;
+  const deadline = Date.now() + ${timeoutMilliseconds};
+  const outOfTime = () => new Error("out of time");
+  const findDeep = (rootNode, selector) => {
+    const direct = rootNode.querySelector(selector);
+    if (direct) return direct;
+    for (const element of rootNode.querySelectorAll("*")) {
+      if (element.shadowRoot) {
+        const insideShadow = findDeep(element.shadowRoot, selector);
+        if (insideShadow) return insideShadow;
+      }
+    }
+    return null;
+  };
+  const elfhub = Object.freeze({
+    inputs: Object.freeze(${JSON.stringify(inputs)}),
+    timeLeft: () => Math.max(0, deadline - Date.now()),
+    sleep: (milliseconds) => new Promise((resolve, reject) => {
+      if (Date.now() + milliseconds > deadline) { reject(outOfTime()); return; }
+      setTimeout(resolve, milliseconds);
+    }),
+    find: (selector) => findDeep(document, selector),
+    waitFor: async (selector, timeoutMilliseconds) => {
+      const waitDeadline = Math.min(deadline, Date.now() + (timeoutMilliseconds || 10000));
+      while (true) {
+        const element = findDeep(document, selector);
+        if (element) return element;
+        if (Date.now() >= waitDeadline) throw new Error(selector + " didn't appear");
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+    },
+  });
+  try {
+    const value = await (async (elfhub) => {
+${code}
+    })(elfhub);
+    return { ok: true, json: stringify(value === undefined ? null : value) };
+  } catch (error) {
+    return { ok: false, error: String((error && error.message) || error).slice(0, 300) };
+  }
+})()`;
+}
+
+async function runPageCode(request) {
+  if (typeof request.code !== "string" || request.code.length === 0 || request.code.length > PAGE_CODE_MAXIMUM_CHARACTERS) {
+    throw new Error("no page code, or more than this extension runs");
+  }
+  if (typeof request.expectedHost !== "string" || request.expectedHost.length === 0) {
+    throw new Error("no site given");
+  }
+  const inputs = {};
+  for (const [inputName, inputValue] of Object.entries(request.inputs || {})) {
+    if (typeof inputValue === "string") inputs[inputName] = inputValue;
+  }
+  if (!areUserScriptsAllowed()) {
+    throw new Error("user scripts are off");
+  }
+  const activeTab = await activeTabOfLastFocusedWindow();
+  if (!activeTab || activeTab.id === undefined || !isReadableWebAddress(activeTab.url)) {
+    throw new Error("the tab in front isn't a web page");
+  }
+  // elfhub chose the site from the tab it saw; the tab must still be on it.
+  if (new URL(activeTab.url).hostname.toLowerCase() !== request.expectedHost.toLowerCase()) {
+    throw new Error("the tab in front is on another site now");
+  }
+  const target = { tabId: activeTab.id, allFrames: false };
+  const passwordValuesBefore = await passwordFieldValues(target);
+  await chrome.userScripts.configureWorld({
+    worldId: PAGE_CODE_WORLD_ID,
+    csp: PAGE_CODE_WORLD_POLICY,
+    messaging: false,
+  });
+  const injectionResults = await chrome.userScripts.execute({
+    target,
+    worldId: PAGE_CODE_WORLD_ID,
+    js: [{ code: wrappedPageCode(request.code, inputs, pageCodeMilliseconds(request)) }],
+  });
+  const injectionResult = injectionResults && injectionResults[0];
+  if (!injectionResult) {
+    throw new Error("the page returned nothing");
+  }
+  if (injectionResult.error) {
+    throw new Error("the page code failed: " + String(injectionResult.error));
+  }
+  const codeOutcome = injectionResult.result;
+  if (!codeOutcome || typeof codeOutcome !== "object") {
+    throw new Error("the page code returned nothing (it may have a syntax error)");
+  }
+  if (codeOutcome.ok !== true) {
+    throw new Error("the page code failed: " + String(codeOutcome.error || "no reason given"));
+  }
+  const resultJSON = typeof codeOutcome.json === "string" ? codeOutcome.json : "null";
+  if (resultJSON.length > PAGE_CODE_MAXIMUM_RESULT_CHARACTERS) {
+    throw new Error("its result is longer than " + PAGE_CODE_MAXIMUM_RESULT_CHARACTERS + " characters");
+  }
+  // The code may have filled a password field in; what any of them held before or holds now never leaves.
+  const passwordValuesAfter = await passwordFieldValues(target);
+  for (const passwordValue of passwordValuesBefore.concat(passwordValuesAfter)) {
+    if (resultJSON.includes(passwordValue) || resultJSON.includes(JSON.stringify(passwordValue).slice(1, -1))) {
+      throw new Error("its result held what's in a password field, so it was dropped");
+    }
+  }
+  const tabAfterRun = await chrome.tabs.get(activeTab.id).catch(() => null);
+  return { resultJSON, url: tabAfterRun && tabAfterRun.url ? tabAfterRun.url : activeTab.url };
+}
+
 async function answerRequest(request) {
   if (request.type === "ping") {
     const activeTab = await activeTabOfLastFocusedWindow();
     return {
       browserWindowFocused: await isBrowserWindowFocused(),
       url: activeTab && activeTab.url ? activeTab.url : "",
+      userScriptsAllowed: areUserScriptsAllowed(),
     };
   }
-  // A page is read or scrolled only while its browser window is the one the user is in, so nothing can
-  // read pages in the background while the user works in another app or a window this extension can't see.
-  if ((request.type === "pageMap" || request.type === "scrollIntoView") && !(await isBrowserWindowFocused())) {
+  // A page is read, scrolled or run in only while its browser window is the one the user is in, so nothing
+  // can reach pages in the background while the user works in another app or a window this extension can't see.
+  const needsWindowInFront = request.type === "pageMap" || request.type === "scrollIntoView" || request.type === "runPageCode";
+  if (needsWindowInFront && !(await isBrowserWindowFocused())) {
     throw new Error("browser window not in front");
+  }
+  if (request.type === "runPageCode") {
+    return await runPageCode(request);
   }
   if (request.type === "pageMap") {
     return await runInActiveTab(readPageMapInPage, []);
@@ -616,9 +801,13 @@ async function handleRequest(port, request) {
     if (!request || typeof request !== "object") {
       throw new Error("bad request");
     }
+    // Page code gets the command's own time; everything else is quick.
+    const requestTimeoutMilliseconds = request.type === "runPageCode"
+      ? pageCodeMilliseconds(request) + PAGE_CODE_INJECTION_MARGIN_MILLISECONDS
+      : REQUEST_TIMEOUT_MILLISECONDS;
     let timeoutIdentifier;
     const timeoutPromise = new Promise((_, reject) => {
-      timeoutIdentifier = setTimeout(() => reject(new Error("timed out")), REQUEST_TIMEOUT_MILLISECONDS);
+      timeoutIdentifier = setTimeout(() => reject(new Error("timed out")), requestTimeoutMilliseconds);
     });
     try {
       const payload = await Promise.race([answerRequest(request), timeoutPromise]);

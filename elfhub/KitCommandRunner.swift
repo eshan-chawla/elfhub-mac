@@ -2,7 +2,8 @@
 //  KitCommandRunner.swift
 //  elfhub
 //
-//  Runs one kit command: its run.sh, as `/bin/sh run.sh` in the command's
+//  Runs one kit command: a page command's run.js inside a web page
+//  (KitPageCodeRunner), or its run.sh, as `/bin/sh run.sh` in the command's
 //  folder (an exported kit loses the file's execute bit), with
 //    ELFHUB_ACT          the `elfhub act` wrapper, for screen steps
 //    ELFHUB_RUN_TOKEN    the run's token, so those steps are accepted
@@ -281,6 +282,9 @@ final class KitCommandRunner {
     private let library: KitLibrary
     private let sessionRegistry: KitActSessionRegistering?
     private let scriptLauncher: KitScriptLaunching
+    /// Runs page commands' code through the browser extension (nil: page
+    /// commands can't run, as in the unit-test host unless a test gives one).
+    private let pageCodeRunner: KitPageCodeRunner?
     private let recordAuditEntry: @MainActor (ComputerUseAuditEntry) -> Void
     private let currentDate: () -> Date
 
@@ -291,12 +295,14 @@ final class KitCommandRunner {
         library: KitLibrary,
         sessionRegistry: KitActSessionRegistering?,
         scriptLauncher: KitScriptLaunching = ProcessKitScriptLauncher(),
+        pageCodeRunner: KitPageCodeRunner? = nil,
         recordAuditEntry: @escaping @MainActor (ComputerUseAuditEntry) -> Void = { ComputerUseAuditLog.shared.record($0) },
         currentDate: @escaping () -> Date = Date.init
     ) {
         self.library = library
         self.sessionRegistry = sessionRegistry
         self.scriptLauncher = scriptLauncher
+        self.pageCodeRunner = pageCodeRunner
         self.recordAuditEntry = recordAuditEntry
         self.currentDate = currentDate
     }
@@ -320,10 +326,10 @@ final class KitCommandRunner {
         stopSignal: KitRunStopSignal,
         onProgress: @escaping (String) -> Void
     ) async -> KitCommandResult {
-        guard let (_, command) = library.command(commandReference) else {
+        guard let (kit, command) = library.command(commandReference) else {
             return Self.failed("there's no command \(commandReference).")
         }
-        guard command.kind.runsScript else {
+        guard command.kind.runsScript || command.kind == .page else {
             return Self.failed("\(commandReference) has no script to run (its kind is \(command.kind.rawValue)).")
         }
         // The one place a script starts, so no path around the check.
@@ -333,6 +339,26 @@ final class KitCommandRunner {
         let missingInputNames = Self.missingInputNames(of: command, given: inputs)
         guard missingInputNames.isEmpty else {
             return Self.failed("\(commandReference) needs \(missingInputNames.joined(separator: ", ")).")
+        }
+        if command.kind == .page {
+            guard let pageCode = library.readScript(of: commandReference),
+                  !pageCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                return Self.failed("\(commandReference) has no \(KitCommand.pageScriptFileName).")
+            }
+            guard let pageCodeRunner else {
+                return Self.failed("page commands can't run here.")
+            }
+            if stopSignal.isStopRequested {
+                return KitCommandResult(outcome: .stopped, summary: "stopped.")
+            }
+            return await pageCodeRunner.run(
+                code: pageCode,
+                of: command,
+                in: kit,
+                reference: commandReference,
+                inputs: inputs,
+                stopSignal: stopSignal
+            )
         }
         guard let commandFolderURL = try? library.commandFolderURL(for: commandReference) else {
             return Self.failed("there's no command \(commandReference).")

@@ -21,8 +21,8 @@
 //
 //  BrowserExtensionBridge keeps the open connections (one per browser, or
 //  per profile of one browser), each with its browser and the extension's
-//  hello, and sends requests ("ping", "pageMap", "scrollIntoView") matched
-//  to their responses by id. Sockets are read and written on one serial
+//  hello, and sends requests ("ping", "pageMap", "scrollIntoView", and a
+//  kit's "runPageCode") matched to their responses by id. Sockets are read and written on one serial
 //  queue (BrowserExtensionSocketServer); everything else happens on the main
 //  actor. It is started at launch (never in the unit-test host) and stopped
 //  at quit; Settings tries again when it shows the row and it isn't
@@ -445,14 +445,29 @@ final class BrowserExtensionBridge: ObservableObject {
         on connectionIdentifier: UUID,
         timeoutSeconds: Double = 5
     ) async throws -> [String: Any] {
+        try await request(
+            type,
+            fields: elementIdentifier.map { ["elementId": $0] } ?? [:],
+            on: connectionIdentifier,
+            timeoutSeconds: timeoutSeconds
+        )
+    }
+
+    /// Sends {"id", "type", ...fields} (JSON values: a kit's page code and
+    /// its inputs for "runPageCode") and waits as above.
+    func request(
+        _ type: String,
+        fields: [String: Any],
+        on connectionIdentifier: UUID,
+        timeoutSeconds: Double
+    ) async throws -> [String: Any] {
         guard let socketServer, isConnectionOpen(connectionIdentifier) else {
             throw BrowserExtensionBridgeError.notConnected
         }
         let requestIdentifier = UUID().uuidString
-        var requestObject: [String: Any] = ["id": requestIdentifier, "type": type]
-        if let elementIdentifier {
-            requestObject["elementId"] = elementIdentifier
-        }
+        var requestObject = fields
+        requestObject["id"] = requestIdentifier
+        requestObject["type"] = type
         let framedRequest = NativeMessageFraming.frame(try JSONSerialization.data(withJSONObject: requestObject))
 
         let receivedMessage = try await withTaskCancellationHandler {

@@ -245,8 +245,9 @@ One entry per test file, with what it covers.
 - `LanguageModelFallbackTests` (next-turn routing, the hour rule, switch decision, notices, screenshot fit)
 - `LanguageModelReliabilityTests` (retry policy, cache breakpoints, effort gating, image labels, stop reasons, stream errors)
 - `BrowserExtensionFilesTests` (browser-extension/ files equal their embedded copies with none missing or extra, the extension ID is
-  what Chrome derives from the manifest key, only the alarms / nativeMessaging / scripting / tabs permissions, no click or network
-  calls in the JS)
+  what Chrome derives from the manifest key, only the alarms / nativeMessaging / scripting / tabs / userScripts permissions, no click
+  or network calls in the JS; page code only through one `userScripts.execute` in its own world, while the window is focused, and
+  a result holding a password field's text dropped)
 - `BrowserExtensionBridgeTests` (suites `NativeMessageFramingTests`: round trip, split chunks, two in one chunk, over 8 MB refused;
   `BrowserExtensionBridgePeerRulesTests`: nc + Chromium parent + same uid accepted, another executable, a non-browser or Safari parent,
   another uid refused; `ChromiumBrowserListTests`; `BrowserExtensionBridgeSocketTests` over a real socket in a short /tmp path with a fake
@@ -279,7 +280,7 @@ One entry per test file, with what it covers.
   ones scrolled and checked again; native controls pressed; every hard line — another app in front, locked screen, no Accessibility,
   private app, private website — stops a click before anything; never typing into a password field or under Secure Input; a private
   website never opened; Stop and the run's time; unknown keys; waits ending on appearing, being gone or the limit, and cut short by
-  Stop; toggles read; the extension's connection waited for; progress lines; open-app bringing an app forward unless it's private;
+  Stop; toggles read; the extension's connection waited for, and whether it may run page code; progress lines; open-app bringing an app forward unless it's private;
   double, right and held-key clicks always the pointer, even on native controls; hover and drag; a window spot for an unnamed control)
 - `KitCommandRunnerTests` (real `/bin/sh` scripts in a temp Kits folder: inputs in the environment and the last line as the result,
   a plain environment with the run's token and only the command's inputs, a failure's reason from the failing step first, the timeout,
@@ -289,6 +290,13 @@ One entry per test file, with what it covers.
   its first use with one chat note — and refused without an auditor, by the runner too —, a changed file needing a new check, a
   failed check never run or re-reviewed, chains in order with `{input}` values and stopping at the first failure, never a chain in a
   chain, an unreadable `runs:` line refusing the chain, turned-off kits hidden)
+- `KitPageCodeRunnerTests` (a fake channel: kit sites with subdomains but not lookalikes, `page:` inputs URL-encoded and only web
+  addresses, which browser, the result's text; code sent with its inputs, host and time to the tab in front on a kit site; nothing
+  sent for another site, a private site or app, no sites, no browser, a window the extension can't see, or user scripts off (naming
+  chrome/allow-user-scripts); a browser behind brought forward and the page opened first; a page off the kit's sites never opened; a
+  redirect off the site timing out; the extension's reasons passed on; Stop; through `KitCommandRunner` with the kit's check (an
+  unchecked kit's code never sent) and run counts; run.js on disk; page rules of the check; `save_command`'s page or site; the chrome
+  kit's allow-user-scripts by DOM id)
 - `KitRecordingTests` (screen steps as kit steps — double, right and held-key clicks, hovers, drags onto an element or by an offset,
   a window spot for an unnamed control —, scrolls dropped; each pointer step written as an `elfhub act` line that parses; an imported
   kit improved with its KIT.md untouched and the change noted; a hand-written command keeping its script and its latest three

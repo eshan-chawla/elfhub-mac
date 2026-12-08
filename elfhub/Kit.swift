@@ -15,7 +15,8 @@
 //    <kit>/commands/<command>/COMMAND.md   name, description, kind, inputs,
 //                                          outputs, done_when, timeout, runs;
 //                                          body = hints (an agent kind's brief)
-//    <kit>/commands/<command>/run.sh       the code, for kinds that run code
+//    <kit>/commands/<command>/run.sh       the code of terminal and screen kinds
+//    <kit>/commands/<command>/run.js       the code of a page kind
 //    <kit>/.stats.json                     run counts (KitCommandRunStats)
 //    <kit>/.audit.json                     its check (KitAuditRecord)
 //  Both .md files use the skill frontmatter (SkillFrontmatterParser), so
@@ -24,10 +25,11 @@
 //  Five kinds: terminal (shell, osascript), page (JavaScript in a website
 //  through the extension), screen (code driving app controls through
 //  `elfhub act`), agent (a short-lived screen-agent run with a saved brief)
-//  and chain (other commands in order, its `runs:` list). This version runs
-//  all but page commands, which the `kit` tool hands to the screen agent.
-//  A kit that isn't elfhub's own runs only once it has passed its check
-//  (KitAudit).
+//  and chain (other commands in order, its `runs:` list). A page command
+//  runs its run.js in the browser's tab through elfhub's extension
+//  (KitPageCodeRunner), on one of its kit's sites, after opening its
+//  `page:` address when it has one. A kit that isn't elfhub's own runs only
+//  once it has passed its check (KitAudit).
 //
 
 import Foundation
@@ -39,16 +41,25 @@ nonisolated enum KitCommandKind: String, Codable, CaseIterable, Sendable {
     case agent
     case chain
 
-    /// Kinds whose run.sh KitCommandRunner runs.
+    /// Kinds whose run.sh KitCommandRunner runs with /bin/sh.
     var runsScript: Bool {
         self == .terminal || self == .screen
     }
 
-    /// Kinds this version runs as themselves: scripts, an agent's brief
-    /// (the screen agent), a chain (its commands in turn). A page command
-    /// goes to the screen agent until the extension can run it.
-    var runsInThisVersion: Bool {
-        self != .page
+    /// The file holding the command's code: run.sh for a shell script,
+    /// run.js for page code; nil for kinds without code.
+    var codeFileName: String? {
+        switch self {
+        case .terminal, .screen: return KitCommand.scriptFileName
+        case .page: return KitCommand.pageScriptFileName
+        case .agent, .chain: return nil
+        }
+    }
+
+    /// Kinds that drive apps through Accessibility (screen steps, the
+    /// screen agent). Page code runs through the extension instead.
+    var needsAccessibility: Bool {
+        self == .screen || self == .agent
     }
 
     var displayName: String {
@@ -180,6 +191,7 @@ nonisolated struct KitChainStep: Equatable, Sendable {
 nonisolated struct KitCommand: Equatable, Sendable {
     static let fileName = "COMMAND.md"
     static let scriptFileName = "run.sh"
+    static let pageScriptFileName = "run.js"
     static let defaultTimeoutInSeconds = 60
     static let maximumTimeoutInSeconds = 300
 
@@ -193,13 +205,16 @@ nonisolated struct KitCommand: Equatable, Sendable {
     var timeoutInSeconds: Int
     /// Hints for whoever runs it by hand, or an agent kind's brief.
     var body: String
+    /// A page command's address, opened first (`page:`): `{name}` stands
+    /// for an input. Empty: it runs on the page already in front.
+    var pageAddress: String = ""
     /// A chain's commands, in order (its `runs:` list).
     var chainSteps: [KitChainStep] = []
     /// `runs:` lines that don't read as a step: a chain with any never runs
     /// (it would skip a step it was written to take).
     var unreadableChainLines: [String] = []
 
-    static let frontmatterKeys: Set<String> = ["name", "description", "kind", "inputs", "outputs", "done_when", "timeout", "runs"]
+    static let frontmatterKeys: Set<String> = ["name", "description", "kind", "inputs", "outputs", "done_when", "timeout", "runs", "page"]
 
     /// Reads a COMMAND.md; nil when its kind is missing or unknown (a
     /// command that can't say how it runs is never run).
@@ -224,6 +239,7 @@ nonisolated struct KitCommand: Equatable, Sendable {
             doneWhen: frontmatterValues["done_when"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "",
             timeoutInSeconds: min(max(declaredTimeout ?? defaultTimeoutInSeconds, 1), maximumTimeoutInSeconds),
             body: parsedFile.body,
+            pageAddress: frontmatterValues["page"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "",
             chainSteps: runsLines.compactMap(KitChainStep.init(line:)),
             unreadableChainLines: runsLines.filter { KitChainStep(line: $0) == nil }
         )
@@ -256,6 +272,7 @@ nonisolated struct KitCommand: Equatable, Sendable {
         }
         if !outputs.isEmpty { markdownLines.append("outputs: " + ElfSkill.frontmatterBlockOrScalar(outputs)) }
         if !doneWhen.isEmpty { markdownLines.append("done_when: " + ElfSkill.frontmatterBlockOrScalar(doneWhen)) }
+        if !pageAddress.isEmpty { markdownLines.append("page: " + ElfSkill.frontmatterScalar(pageAddress)) }
         let runsLines = chainSteps.map(\.line) + unreadableChainLines
         if !runsLines.isEmpty {
             // Always a block, so a single step stays a list.

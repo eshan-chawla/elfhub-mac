@@ -9,7 +9,8 @@
 //    • a repair: a command of an Elf-made kit failed, the screen agent did
 //      the job by hand, and its steps become the command's new version
 //      (the old one kept under .versions/);
-//    • save_command: a shell script the Elf wrote (terminal kind).
+//    • save_command: a shell script (terminal kind) or page code (page kind,
+//      run.js) the Elf wrote.
 //  Each is saved only if the whole kit then passes its check (KitAuditor)
 //  and, for save_command, its first run works; otherwise the kit is put
 //  back exactly as it was (a backup copy in Imports/). Elfs improve any kit
@@ -183,11 +184,12 @@ final class KitCommandSaver {
         }
     }
 
-    /// A failed screen command the screen agent then did by hand. One
-    /// elfhub recorded is rewritten from the steps that worked (the earlier
-    /// version kept); one someone wrote by hand keeps its script, and gets
-    /// what worked noted with it (the latest few), which the screen agent
-    /// reads when the command next goes to it. Never a built-in kit's.
+    /// A failed screen or page command the screen agent then did by hand.
+    /// A screen command elfhub recorded is rewritten from the steps that
+    /// worked (the earlier version kept); one someone wrote by hand, and
+    /// any page command, keeps its code and gets what worked noted with it
+    /// (the latest few), which the screen agent reads when the command
+    /// next goes to it. Never a built-in kit's.
     func repair(
         _ command: KitCommand,
         of kit: Kit,
@@ -195,10 +197,10 @@ final class KitCommandSaver {
         failureReason: String,
         recording: ScreenWorkForTurn.FinishedSubtaskRecording?
     ) async -> (resultSentence: String, chatNote: String?)? {
-        guard kit.source != .builtIn, command.kind == .screen, let recording,
+        guard kit.source != .builtIn, command.kind == .screen || command.kind == .page, let recording,
               let commandReference = KitCommandReference(kitSlug: kit.slug, commandSlug: command.slug) else { return nil }
         let currentScript = library.readScript(of: commandReference) ?? ""
-        guard currentScript.contains(KitCommandWriter.recordedScriptMarker) else {
+        guard command.kind == .screen, currentScript.contains(KitCommandWriter.recordedScriptMarker) else {
             return await noteWhatWorkedByHand(command, of: kit, script: currentScript, failureReason: failureReason, recording: recording)
         }
         guard case var .success(draft) = KitCommandWriter.screenCommand(
@@ -258,9 +260,9 @@ final class KitCommandSaver {
 
 // MARK: - save_command
 
-/// Saves a shell script the Elf wrote as a terminal command in one of the
-/// Elfs' kits — kept only when it passes elfhub's check and its first run
-/// (with `test_inputs`) works.
+/// Saves a shell script the Elf wrote as a terminal command, or JavaScript
+/// as a page command, in one of the Elfs' kits — kept only when it passes
+/// elfhub's check and its first run (with `test_inputs`) works.
 @MainActor
 struct SaveCommandTool: ElfTool {
     static let toolName = "save_command"
@@ -268,7 +270,7 @@ struct SaveCommandTool: ElfTool {
 
     static let toolDefinition = LanguageModelToolDefinition(
         name: toolName,
-        description: "Save a shell script (sh; osascript works inside it) as a terminal command in a kit, so you and every other Elf can run it later with kit. Use it for a job done with commands that's likely to come back. elfhub checks it and runs it once with test_inputs; it's kept only if both work, and the result says why not. Inputs reach the script as $ELFHUB_INPUT_<NAME> (\"file-name\" → $ELFHUB_INPUT_FILE_NAME); its last line of output is its result. For steps on the screen, use hand_to_screen_agent's save_as instead.",
+        description: "Save code as a command in a kit, so you and every other Elf can run it later with kit. elfhub checks it and runs it once with test_inputs; it's kept only if both work, and the result says why not. kind terminal (the default): a shell script (sh; osascript works inside it) for a job done with commands; inputs reach it as $ELFHUB_INPUT_<NAME> (\"file-name\" → $ELFHUB_INPUT_FILE_NAME) and its last line of output is its result. kind page: the body of an async JavaScript function run inside a web page on one site (the browser's tab in front, through elfhub's extension), for a job on a website; it reads elfhub.inputs[\"name\"], can use elfhub.find(selector), await elfhub.waitFor(selector, ms), await elfhub.sleep(ms), and returns its result (text or JSON); it can't make network requests or eval. Give page (the address opened first; {input-name} stands for an input) or site (the host it runs on, for the page already open). For steps on the screen, use hand_to_screen_agent's save_as instead.",
         inputSchema: [
             "type": "object",
             "properties": [
@@ -283,7 +285,10 @@ struct SaveCommandTool: ElfTool {
                         "required": ["name"],
                     ],
                 ],
-                "script": ["type": "string", "description": "the run.sh, run with /bin/sh in the command's folder"],
+                "kind": ["type": "string", "enum": ["terminal", "page"], "description": "terminal (a shell script, the default) or page (JavaScript in a web page)"],
+                "script": ["type": "string", "description": "the run.sh (run with /bin/sh in the command's folder), or for a page command the JavaScript function body"],
+                "page": ["type": "string", "description": "page kind: the address it opens first, like https://www.example.com/search?q={query}"],
+                "site": ["type": "string", "description": "page kind without page: the site it runs on, like www.example.com"],
                 "test_inputs": ["type": "object", "description": "the inputs for its first run", "additionalProperties": ["type": "string"]],
             ],
             "required": ["kit", "command", "description", "script"],
@@ -314,22 +319,41 @@ struct SaveCommandTool: ElfTool {
         }
         saveRequest.kitName = kitName
         let testInputs = KitTool.stringValues(of: parsedObject["test_inputs"])
-        let command = KitCommand(
+        let kindText = (parsedObject["kind"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+        let commandKind: KitCommandKind
+        switch kindText {
+        case "", "terminal": commandKind = .terminal
+        case "page": commandKind = .page
+        default: return .failure("kind is terminal or page.")
+        }
+        var pageAddress = ""
+        var websiteHosts: [String] = []
+        if commandKind == .page {
+            switch Self.pageCommandSite(page: parsedObject["page"] as? String, site: parsedObject["site"] as? String) {
+            case let .success(pageCommandSite):
+                pageAddress = pageCommandSite.pageAddress
+                websiteHosts = [pageCommandSite.host]
+            case let .failure(siteProblem):
+                return .failure(siteProblem.reason)
+            }
+        }
+        var command = KitCommand(
             slug: ElfSkill.slug(forName: saveRequest.commandName, fallback: "command"),
             name: KitCommandWriter.oneLine(saveRequest.commandName),
             description: KitCommandWriter.oneLine(saveRequest.description),
-            kind: .terminal,
+            kind: commandKind,
             inputs: saveRequest.inputs.map { KitCommandInput(name: $0.name, description: $0.description) },
             outputs: "",
             doneWhen: "",
             timeoutInSeconds: KitCommand.defaultTimeoutInSeconds,
             body: "Written by an Elf."
         )
+        command.pageAddress = pageAddress
         let draft = KitCommandDraft(
             command: command,
             script: script.hasSuffix("\n") ? script : script + "\n",
             applicationBundleIdentifiers: [],
-            websiteHosts: []
+            websiteHosts: websiteHosts
         )
         let elfName = context.elf.configuration.identity.name
         let saveOutcome = await saver.save(draft, request: saveRequest, trialRun: { commandReference in
@@ -345,5 +369,31 @@ struct SaveCommandTool: ElfTool {
         case let .notSaved(reason):
             return .failure("not saved: \(reason)")
         }
+    }
+
+    struct PageCommandSiteProblem: Error, Equatable {
+        let reason: String
+    }
+
+    /// A page command's address (when given) and the host it runs on: the
+    /// address's host, else `site` (a bare host, or an address's host).
+    static func pageCommandSite(page: String?, site: String?) -> Result<(pageAddress: String, host: String), PageCommandSiteProblem> {
+        let trimmedPage = page?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !trimmedPage.isEmpty {
+            // Inputs aren't known yet, so each {name} is tried as plain text.
+            let probeAddress = trimmedPage.replacingOccurrences(of: #"\{[a-z0-9-]+\}"#, with: "x", options: .regularExpression)
+            guard let probeURL = KitPageCodeRules.resolvedPageAddress(probeAddress, inputs: [:]),
+                  let pageHost = probeURL.host?.lowercased(), !trimmedPage.lowercased().hasPrefix("http://{"),
+                  !trimmedPage.lowercased().hasPrefix("https://{") else {
+                return .failure(PageCommandSiteProblem(reason: "page must be an http or https address on one site (inputs only after the site, as {name})."))
+            }
+            return .success((trimmedPage, pageHost))
+        }
+        let trimmedSite = site?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+        let siteHost = URL(string: trimmedSite.contains("://") ? trimmedSite : "https://" + trimmedSite)?.host ?? ""
+        guard !siteHost.isEmpty, siteHost.contains("."), !siteHost.contains("{") else {
+            return .failure(PageCommandSiteProblem(reason: "a page command needs page (the address it opens) or site (the host it runs on)."))
+        }
+        return .success(("", siteHost))
     }
 }

@@ -111,11 +111,11 @@ struct BrowserExtensionSetupTests {
         }
     }
 
-    @Test func theEmbeddedExtensionIsVersionOnePointTwoSoLoadedOnePointOneCopiesAreToldToReload() {
-        // 1.2.0 answers pageMap and scrollIntoView only while its window is focused.
-        #expect(BrowserExtensionSetup.embeddedExtensionVersion == "1.2.0")
+    @Test func theEmbeddedExtensionIsVersionOnePointThreeSoLoadedOnePointTwoCopiesAreToldToReload() {
+        // 1.3.0 runs kits' page commands (runPageCode, the userScripts permission).
+        #expect(BrowserExtensionSetup.embeddedExtensionVersion == "1.3.0")
         #expect(BrowserExtensionSetup.connectedExtensionNeedsReload(
-            connectedExtensionVersions: ["1.1.0"],
+            connectedExtensionVersions: ["1.2.0"],
             embeddedExtensionVersion: BrowserExtensionSetup.embeddedExtensionVersion
         ))
     }

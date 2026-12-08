@@ -12,11 +12,22 @@ could already read your files and browser profile). It lists the interactive ele
 position), the headings and the visible text. Password and one-time-code fields never carry their value. The only change it makes
 to a page is a `data-elfhub-id` attribute on elements; the page's own scripts can see those attributes.
 
-What it never does: click, type, submit, navigate, or make network requests. It talks only to elfhub's native messaging host
-(`com.elfhub.browser_bridge`). Every click still goes through elfhub's consent checks.
+What it never does on its own: click, type, submit, navigate, or make network requests. It talks only to elfhub's native
+messaging host (`com.elfhub.browser_bridge`). Every click elfhub makes still goes through elfhub's consent checks.
+
+Page commands: the one way a page is changed through the extension is a kit's page command (`run.js`), which elfhub sends with a
+`runPageCode` request after checking it (the kit passed elfhub's check, the page is on one of the kit's sites and not on
+elfhub's private list, action mode is on). The extension runs it once, in the active tab of the focused window, only if that tab
+is still on the site elfhub named, through `chrome.userScripts.execute` in a world of its own (`elfhub-kit-commands`: the page's
+scripts can't see it; no eval). The code gets `elfhub.inputs`, `elfhub.find`, `elfhub.waitFor`, `elfhub.sleep` and
+`elfhub.timeLeft`, and returns its result, which goes back to elfhub as JSON (at most 64,000 characters). A result that holds
+what a password or one-time-code field holds is dropped. This needs the `userScripts` permission and, from Chrome 138, the
+extension's "Allow User Scripts" switch on its details page (before 138, Developer mode); the chrome kit's
+`allow-user-scripts` command turns it on.
 
 Limits in this version: the main frame only (same-origin iframes are a later addition); open shadow roots are included.
 
 Reconnecting: the extension reconnects to elfhub with quick retries (1, 2 and 5 seconds) and then every 30 seconds through a
 repeating alarm (the "alarms" permission), which also wakes a suspended service worker. It reconnects when the browser window
-focus or the active tab changes too (at most once every 10 seconds for those). This is why the extension asks for the permissions nativeMessaging, scripting, tabs and alarms.
+focus or the active tab changes too (at most once every 10 seconds for those). This is why the extension asks for the permissions nativeMessaging, scripting, tabs and alarms (and userScripts, for page
+commands).

@@ -123,11 +123,13 @@ final class CompanionManager: ObservableObject {
             .appendingPathComponent("Kits", isDirectory: true)
     }
 
-    /// Runs kit commands; screen steps go through KitActServer (never
-    /// started in the unit-test host, so no command acts there).
+    /// Runs kit commands; screen steps go through KitActServer and page
+    /// code through the browser extension (neither in the unit-test host,
+    /// so no command acts there).
     lazy var kitCommandRunner = KitCommandRunner(
         library: kitLibrary,
-        sessionRegistry: CompanionManager.isRunningUnitTests ? nil : KitActServer.shared
+        sessionRegistry: CompanionManager.isRunningUnitTests ? nil : KitActServer.shared,
+        pageCodeRunner: CompanionManager.isRunningUnitTests ? nil : KitPageCodeRunner(channel: LiveKitPageCodeChannel(bridge: .shared))
     )
 
     /// Checks kits that aren't elfhub's own with the user's own language

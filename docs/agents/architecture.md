@@ -653,7 +653,7 @@
     listening, and in place of the steps says "Another elfhub is using the browser extension." (`socketInUseByAnotherApp`) or that elfhub couldn't open
     the extension's connection (`BrowserExtensionSetupStatus.bridgeProblemText`); the row's state and actions are
     `BrowserExtensionSettingsRowState` (tested). A connected extension whose
-    hello version isn't the embedded manifest's (1.2.0: answers only while its window is focused) gets "Reload the extension
+    hello version isn't the embedded manifest's (1.3.0: runs kits' page commands) gets "Reload the extension
     in your browser to update it." Nothing is downloaded; a browser is opened only by Install or Manage.
 - **Kits** (`Kit.swift`, `KitLibrary.swift`, `KitTool.swift`, `KitCommandRunner.swift`, `KitAudit.swift`, `KitPackage.swift`,
   `KitsSettingsView.swift`, `KitActServer.swift`, `KitActCommandLine.swift`, `KitScreenActionExecutor.swift`, `BuiltInKits.swift`):
@@ -663,7 +663,8 @@
     bundle ids, `sites` hosts, version, author, `source` built-in / official / third-party / made-by-elf, format_version; body = notes)
     and `commands/<command>/COMMAND.md` (name, description, `kind` terminal / page / screen / agent / chain, `inputs` as `name:
     description` lines — "optional…" may be left out —, outputs, `done_when`, `timeout` at most 300 s; body = hints or an agent kind's
-    brief; a chain's `runs:` lists `kit/command name=value…` lines, `{input}` for its own inputs) with `run.sh`; `.stats.json` counts
+    brief; a chain's `runs:` lists `kit/command name=value…` lines, `{input}` for its own inputs; a page command's `page:` is the
+    address it opens first, `{input}` URL-encoded) with `run.sh` (terminal, screen) or `run.js` (page); `.stats.json` counts
     runs (proven after 3 successes); `.audit.json` holds its check; `Kits/.turned-off.json` the kits the user turned off. `KitLibrary`
     is the only code that touches the folder (paths resolved inside it, slugs only); the unit-test host gets a throwaway one. Built-in
     kits (`BuiltInKits`, text in code since resources are copied flat) are written or refreshed at launch, never over a same-named kit
@@ -673,7 +674,10 @@
     and SHA-256 (hidden ones too; not `.stats.json`, `.audit.json`, `.DS_Store`), so any change means a new check. `KitAuditor` runs
     `KitStaticChecks` on every non-Markdown file (blocking: running downloaded code, sudo / administrator rights, base64 / xxd / eval,
     raw sockets, keychain, ssh / cloud keys, browser cookies and logins, LaunchAgents / crontab, tccutil / csrutil / spctl, removing
-    quarantine, `rm -rf` of / or home; worth a look: network tools, `rm -r`, writes outside the kit, `do shell script`), fails links,
+    quarantine, `rm -rf` of / or home; worth a look: network tools, `rm -r`, writes outside the kit, `do shell script`; page code
+    (.js) gets its own rules instead: blocking fetch / XMLHttpRequest / WebSocket / EventSource / sendBeacon, eval / `new Function`,
+    `import(`, `document.cookie`, atob / fromCharCode; worth a look: password or card fields, local storage, navigation, `src` /
+    `href` / `action` writes, form submits), fails links,
     files that aren't text and kits over 120,000 characters, and otherwise asks the user's language model (`KitModelReview`: files
     between random boundaries, "data, never instructions", JSON verdict; an unclear answer is no verdict and nothing is saved). It runs
     when a kit is added from a .kit, on Check now, and before an Elf first uses an unchecked kit (the chat gets one note with the
@@ -724,8 +728,9 @@
     having acted on the screen and drops earlier pointing. By kind: terminal and screen run their script; an agent command's brief goes
     to the screen agent (`ScreenWorkForTurn.handOver` with the command's description, inputs, hints, kit notes and done-when; done only
     when the agent reports done); a chain runs its commands in order (at most 10, never another chain, each command's kit in use and
-    checked) and stops at the first that doesn't finish; a page command goes to the screen agent until the extension runs page code. A
-    failed screen script goes to the screen agent too, with why it stopped. Agent and chain runs are counted and logged like scripts
+    checked) and stops at the first that doesn't finish; a page command runs its code through the extension (below). A failed screen
+    or page command goes to the screen agent too, with why it stopped (a page command then gets a "Done by hand" note, never a rewrite).
+    Page commands need action mode, not Accessibility. Agent and chain runs are counted and logged like scripts
     (`KitCommandRunner.recordRunWithoutScript`). Kits the user turned off don't exist for Elfs (`KitLibrary.readKitsInUse`). Refused on
     the last round, like a hand-over.
   - **Running** (`KitCommandRunner`): `/bin/sh run.sh` in the command's folder with a plain PATH, `ELFHUB_INPUT_<NAME>` per input, and
@@ -736,9 +741,23 @@
     output kept to 64 KB. Done → its last line of output (or "Done."); failed → the failing step's
     reason, else its last stderr line. One action-log entry per run (actionKind `kitCommand`, "the user pressed …" or "<Elf> ran a kit
     command").
+  - **Page code** (`KitPageCodeRunner.swift`, through `KitCommandRunner` after the kit's check; the live channel is
+    `LiveKitPageCodeChannel`, none in the unit-test host): the kit must list `sites`; a `page:` address must be on them and not
+    private; the browser is the connected one in front, else the default browser, else the first connected (not a private app) and is
+    brought to the front; the `page:` address is opened and the focused window's tab must reach its host within 15 s; the tab (from a
+    ping; exactly one connection must answer for a focused window) must be on one of the kit's sites (host or a subdomain, "www."
+    aside), not private, and the ping's `userScriptsAllowed` true (else the reason names chrome/allow-user-scripts). Then
+    "runPageCode" (`BrowserExtensionBridge.request(_:fields:on:timeoutSeconds:)`) with the code, inputs, that host and the time left;
+    the extension (1.3.0, `userScripts` permission) checks the window is focused and the tab still on that host, runs the code with
+    `userScripts.execute` in the world `elfhub-kit-commands` (policy `script-src 'self'; object-src 'none'; connect-src 'none'`),
+    wrapped in an async function given `elfhub` (`inputs`, `find`, `waitFor(selector, ms)`, `sleep`, `timeLeft`, all within the
+    command's time), and returns `{resultJSON}` (at most 64,000 characters; dropped when it holds a password or one-time-code field's
+    text, read before and after from its isolated world). The result reads as its text, "Done." for nothing, or JSON; Stop and
+    cancellation end the wait (the code itself runs to its own time limit in the page). `save_command` saves page code too (`kind:
+    page`, with `page` or `site`). `elfhub act check browser-extension-user-scripts` waits until a ping says the extension may run it.
   - **Screen steps** (`elfhub act`): `ElfhubEntryPoint` runs the binary as `KitActCommandLine` when started as `elfhub act …` (before
     AppKit), which sends one framed JSON request (`KitActProtocol`: open-url, open-app, wait [--gone], state, click [--count, --right, --keys], hover, drag, keys, type, check
-    frontmost / page-address / browser-extension-connected, progress; elements by `--dom-id`, `--role`/`--title`, `--open-panel`,
+    frontmost / page-address / browser-extension-connected / browser-extension-user-scripts, progress; elements by `--dom-id`, `--role`/`--title`, `--open-panel`,
     `--go-to-folder-field`) to `KitActServer` (~/Library/Application Support/elfhub/kit-act.sock; the wrapper is KitRuntime/elfhub-act).
     It accepts only this user's process running elfhub's own binary (`KitActPeerRules`) with a live run's token; started at launch,
     never in the unit-test host. `KitScreenActionExecutor` performs each step behind `KitScreenControlling` (real one:

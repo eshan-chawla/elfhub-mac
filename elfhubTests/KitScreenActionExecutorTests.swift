@@ -27,6 +27,7 @@ private final class FakeKitScreen: KitScreenControlling {
     var elementsByDomIdentifier: [String: KitFoundElement] = [:]
     var shownNamedElements: Set<KitNamedElement> = []
     var connectedBundleIdentifiers: Set<String> = []
+    var userScriptsAllowedBundleIdentifiers: Set<String> = []
     var pressesNatively = true
     var elementsByWindowPoint: [String: KitFoundElement] = [:]
     /// Runs before each lookup, to change the screen while a step waits.
@@ -106,6 +107,10 @@ private final class FakeKitScreen: KitScreenControlling {
 
     func isBrowserExtensionConnected(fromApplication bundleIdentifier: String) -> Bool {
         connectedBundleIdentifiers.contains(bundleIdentifier)
+    }
+
+    func areBrowserExtensionUserScriptsAllowed(fromApplication bundleIdentifier: String) async -> Bool {
+        userScriptsAllowedBundleIdentifiers.contains(bundleIdentifier)
     }
 
     func pause(seconds: Double) async { secondsPaused += seconds }
@@ -310,6 +315,18 @@ struct KitScreenActionExecutorTests {
         fakeScreen.connectedBundleIdentifiers = [Self.chrome]
         #expect(await executor.perform(request, in: session).ok)
         #expect(session.performedStepCount == 2)
+    }
+
+    @Test func whetherTheExtensionMayRunPageCodeIsWaitedFor() async throws {
+        let fakeScreen = FakeKitScreen()
+        let session = Self.session()
+        let executor = KitScreenActionExecutor(controller: fakeScreen)
+        let request = try Self.request(["check", "browser-extension-user-scripts", "--app", Self.chrome, "--timeout", "1"])
+        let notAllowed = await executor.perform(request, in: session)
+        #expect(!notAllowed.ok)
+        #expect(notAllowed.error?.contains("Allow User Scripts") == true)
+        fakeScreen.userScriptsAllowedBundleIdentifiers = [Self.chrome]
+        #expect(await executor.perform(request, in: session).ok)
     }
 
     @Test func progressReachesTheRun() async throws {

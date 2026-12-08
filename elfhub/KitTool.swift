@@ -13,15 +13,17 @@
 //  acts on the screen still needs action mode and Accessibility, and every
 //  step keeps the hard lines (KitScreenActionExecutor). A kit that isn't
 //  elfhub's own is checked before its first use (KitAuditor), and the chat
-//  says how that went; one that didn't pass never runs.
+//  says how that went; one that didn't pass never runs. A page command
+//  changes web pages, so it needs action mode too (not Accessibility: it
+//  runs through the browser extension).
 //
-//  By kind: terminal and screen commands run their script
-//  (KitCommandRunner); an agent command's brief goes to the screen agent;
-//  a chain runs its commands in order and stops at the first that doesn't
-//  finish (never another chain); a page command goes to the screen agent
-//  until the extension can run page code. When a screen script fails, the
-//  job goes to the screen agent when the turn has screen work, with the
-//  command's description, inputs, hints and "done when" as the hand-over.
+//  By kind: terminal, screen and page commands run their code
+//  (KitCommandRunner; page code through KitPageCodeRunner); an agent
+//  command's brief goes to the screen agent; a chain runs its commands in
+//  order and stops at the first that doesn't finish (never another chain).
+//  When a screen or page command fails, the job goes to the screen agent
+//  when the turn has screen work, with the command's description, inputs,
+//  hints and "done when" as the hand-over.
 //  Kits the user turned off in Settings › Kits don't exist for the Elf.
 //
 
@@ -134,7 +136,7 @@ struct KitTool: ElfTool {
             guard isActionModeEnabled() else {
                 return Self.failedRun("\(commandReference) acts on the screen and action mode is off: tell the user, who can turn it on.")
             }
-            guard hasAccessibilityPermission() else {
+            guard !command.kind.needsAccessibility || hasAccessibilityPermission() else {
                 return Self.failedRun("\(commandReference) acts on the screen and elfhub doesn't have Accessibility: tell the user.")
             }
         }
@@ -147,9 +149,8 @@ struct KitTool: ElfTool {
             }
             return try await performChain(command, reference: commandReference, inputs: inputs, context: context)
 
-        case .agent, .page:
-            // An agent command is a brief for the screen agent; a page
-            // command goes to it until the extension can run page code.
+        case .agent:
+            // An agent command is a brief for the screen agent.
             let commandRun = try await handOverToScreenAgent(command, of: kit, reference: commandReference, inputs: inputs, whyHandedOver: nil, context: context)
             runner.recordRunWithoutScript(
                 of: commandReference,
@@ -158,7 +159,7 @@ struct KitTool: ElfTool {
             )
             return commandRun
 
-        case .terminal, .screen:
+        case .terminal, .screen, .page:
             let result = await runner.run(commandReference, inputs: inputs, startedBy: runStarter)
             try Task.checkCancellation()
             if command.kind.actsOnScreen {
@@ -402,7 +403,7 @@ extension ElfPromptContext {
 
     /// Each kit on a line with its commands, within its budget.
     /// How Elfs make kits, said whenever the kit tools are offered.
-    nonisolated static let kitMakingHint = "make commands as you work: when you hand the screen agent a job that's likely to come back (the same steps, maybe with other values), add save_as, and once it's done it's saved as a kit command; for a job done with shell commands, use save_command. the next time, call the command instead of doing the steps again."
+    nonisolated static let kitMakingHint = "make commands as you work: when you hand the screen agent a job that's likely to come back (the same steps, maybe with other values), add save_as, and once it's done it's saved as a kit command; for a job done with shell commands, or on one website from inside its page (JavaScript), use save_command. the next time, call the command instead of doing the steps again."
 
     nonisolated var kitsSection: String? {
         let kitsWithCommands = kits.filter { !$0.commands.isEmpty }
