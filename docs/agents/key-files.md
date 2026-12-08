@@ -580,9 +580,11 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   action and its receipt), `KitSaveInput` / `KitSaveRequest` (hand_to_screen_agent's `save_as`, a repair's request, the schema),
   `KitCommandDraft`, `KitCommandWriter` (steps → screen command and run.sh, typed values as inputs, addresses without queries),
   `KitShell` (quoting), `KitCommandPlacement` (which kit).
-- **`KitCommandSaver.swift`** (~425 lines) — `KitCommandSaver` (save into any kit but a built-in one with backup, check, optional trial run and
+- **`KitCommandSaver.swift`** (~530 lines) — `KitCommandSaver` (save into any kit but a built-in one with backup, check, optional trial run and
   rollback; `saveScreenSteps` for save_as; `repair`, keeping the earlier version; a page command only noted), `KitSaveOutcome`, and
-  `SaveCommandTool` (`save_command`: terminal scripts and page code, `pageCommandSite`).
+  `SaveCommandTool` (`save_command`: terminal scripts and page code, `pageCommandSite`), `KitLearningSettings` ("Learn kit commands as
+  Elfs work", on by default) and `SaveScreenStepsTool` (`save_screen_steps`: the turn's finished sub-tasks saved after the fact as one
+  command).
 - **`KitPackage.swift`** (~255 lines) — the .kit file: `KitPackageManifest` (`com.elfhub.kit` version 1), `KitPackage` (layout, limits,
   `packageData`, `readAndValidate` / `validate` on `ElfImportValidator.validatedFiles`, the .elf reasons said about a .kit),
   `KitImportProblem`, `KitImportPreview` and `KitImporter` (preview under a free slug, marked third-party; install).

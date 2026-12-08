@@ -720,6 +720,15 @@
     "repaired “X” in the Y kit" / "noted in the Y kit how “X” was done by hand". The prompt's kits
     section says how to make commands whenever the kit tools are offered (`ElfPromptContext.offersKitTools`, `kitMakingHint`);
     `save_command` is refused on the last round like `kit`.
+    **Learning** (`KitLearningSettings`, "Learn kit commands as Elfs work" at the top of Settings › Kits, on unless turned off,
+    read once per turn into `KitsForTurn.learnsCommandsAutomatically`): on, the prompt tells Elfs to save any job that could come
+    back without being asked (`kitMakingHint`), a hand-over that finished (2 steps or more) without save_as ends its result with a
+    reminder to save it (`HandToScreenAgentTool.learningReminder`), and failed recorded commands are repaired; off, the prompt says to
+    save only when the user asks (`kitMakingOnRequestHint`), no reminder, no repairs. `save_screen_steps` (`SaveScreenStepsTool`,
+    offered with the hand-over when kits are) saves steps after the fact: the finished sub-tasks of the turn it names
+    (`ScreenWorkForTurn.finishedSubtaskRecordings`, numbered from 1; the latest when none is named), joined in order as one screen
+    command (the last one's done-when), through the same `saveScreenSteps`. A clicked element whose name is an input's value this time
+    (a file picked, a person chosen) is found by that input next time (`--title "$ELFHUB_INPUT_…"`, `KitShell.locatorArguments`).
   - **Settings › Kits** (`KitsSettingsView.swift`): each kit with its source, check (badge and reason), version, author, and each
     command's kind and runs; a switch to turn it off (Elfs stop seeing it), Check now, Export…, Show in Finder, Delete… (to the Trash;
     not built-in kits); Import a kit… at the top. `CompanionManager.kitLibraryRevision` makes it read the folder again.

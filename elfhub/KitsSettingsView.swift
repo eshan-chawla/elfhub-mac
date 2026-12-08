@@ -79,7 +79,21 @@ struct KitsSettingsContent: View {
 
     private var kitLibrary: KitLibrary { companionManager.kitLibrary }
 
+    @AppStorage(KitLearningSettings.learnsCommandsAutomaticallyKey) private var learnsCommandsAutomatically = true
+
     var body: some View {
+        SettingsSection(
+            title: "Learning",
+            caption: "How your Elfs get faster at jobs you ask for again."
+        ) {
+            SettingsToggleRow(
+                iconName: "sparkles",
+                title: "Learn kit commands as Elfs work",
+                detail: "On: when an Elf finishes a job that could come back (uploading a file, reading a page), it saves it as a kit command without being asked, and fixes commands it recorded when they stop working. Each one is checked before it's kept. Off: Elfs save commands only when you ask.",
+                isOn: $learnsCommandsAutomatically
+            )
+        }
+
         SettingsSection(
             title: "Your kits",
             caption: "Shared by every Elf. Elfs run a kit's commands without asking each time; ones that act on your screen need action mode on, and none ever types a password.",

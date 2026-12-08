@@ -158,9 +158,11 @@ final class CompanionManager: ObservableObject {
     /// kit the user hasn't turned off.
     func kitsForTurn() -> KitsForTurn {
         let commandSaver = kitCommandSaver
+        let learnsCommandsAutomatically = KitLearningSettings.learnsCommandsAutomatically()
         return KitsForTurn(
             kits: kitLibrary.readKitsInUse(),
             commandSaver: commandSaver,
+            learnsCommandsAutomatically: learnsCommandsAutomatically,
             makeTools: { [weak self, kitLibrary] screenWork, reportKitActivity in
                 let runner = self?.kitCommandRunner ?? KitCommandRunner(library: kitLibrary, sessionRegistry: nil)
                 let isActionModeEnabled: () -> Bool = { [weak self] in self?.screenActionCoordinator.isActionModeEnabled ?? false }
@@ -170,6 +172,7 @@ final class CompanionManager: ObservableObject {
                         runner: runner,
                         auditor: self?.kitAuditor,
                         commandSaver: commandSaver,
+                        learnsCommandsAutomatically: learnsCommandsAutomatically,
                         isActionModeEnabled: isActionModeEnabled,
                         hasAccessibilityPermission: { [weak self] in self?.hasAccessibilityPermission ?? false },
                         screenWork: screenWork,

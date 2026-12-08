@@ -217,6 +217,96 @@ struct KitRecordingTests {
         #expect(draft.websiteHosts == ["drive.google.com"])
     }
 
+    @Test func aClickedNameThatIsAnInputsValueIsFoundByThatInputNextTime() throws {
+        let draft = try KitCommandWriter.screenCommand(
+            from: [
+                .click(Self.pageTarget(role: "AXButton", name: "New", host: "drive.google.com")),
+                .click(KitRecordedTarget(applicationBundleIdentifier: Self.chrome, role: "AXRow", name: "Untitled 2.mov")),
+            ],
+            saveRequest: KitSaveRequest(
+                kitName: "Google Drive", commandName: "upload to drive", description: "",
+                inputs: [KitSaveInput(name: "file", description: "the file's name in the picker", valueThisTime: "untitled 2.MOV")]
+            ),
+            doneWhen: "",
+            stepRecordLines: [],
+            recordedOn: Date()
+        ).get()
+        let script = try #require(draft.script)
+        #expect(script.contains("--role 'AXRow' --title \"$ELFHUB_INPUT_FILE\""))
+        #expect(!script.contains("Untitled 2"))
+        #expect(script.contains("--title 'New'"))
+        for actLine in script.components(separatedBy: "\n") where actLine.hasPrefix("\"$ELFHUB_ACT\" ") {
+            let actArguments = try Self.shellWords(String(actLine.dropFirst("\"$ELFHUB_ACT\" ".count)))
+            #expect(throws: Never.self) { try KitActArguments.request(from: actArguments, token: "t") }
+        }
+    }
+
+    // MARK: Learning
+
+    private static func finishedRecording(number: Int, task: String, stepCount: Int) -> ScreenWorkForTurn.FinishedSubtaskRecording {
+        ScreenWorkForTurn.FinishedSubtaskRecording(
+            subtaskNumber: number,
+            subtask: ScreenAgentSubtask(task: task, doneWhen: "\(task) is done"),
+            recordedKitSteps: (0..<stepCount).map { stepIndex in .click(Self.pageTarget(domIdentifier: "\(task)-\(stepIndex)", host: "drive.google.com")) },
+            stepRecordLines: (0..<stepCount).map { "\(task) step \($0 + 1)" }
+        )
+    }
+
+    @Test func learningIsOnUnlessTheUserTurnedItOff() throws {
+        let suiteName = "kit-learning-\(UUID().uuidString)"
+        let userDefaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { userDefaults.removePersistentDomain(forName: suiteName) }
+        #expect(KitLearningSettings.learnsCommandsAutomatically(userDefaults: userDefaults))
+        userDefaults.set(false, forKey: KitLearningSettings.learnsCommandsAutomaticallyKey)
+        #expect(!KitLearningSettings.learnsCommandsAutomatically(userDefaults: userDefaults))
+    }
+
+    @Test func aFinishedJobThatWasntSavedRemindsTheElfOnlyWhileLearningIsOn() throws {
+        let uploadRecording = Self.finishedRecording(number: 2, task: "upload", stepCount: 5)
+        let reminder = try #require(HandToScreenAgentTool.learningReminder(learnsCommandsAutomatically: true, finishedRecording: uploadRecording))
+        #expect(reminder.contains("save_screen_steps (subtasks [2]"))
+        #expect(reminder.contains("without being asked"))
+        #expect(HandToScreenAgentTool.learningReminder(learnsCommandsAutomatically: false, finishedRecording: uploadRecording) == nil)
+        #expect(HandToScreenAgentTool.learningReminder(learnsCommandsAutomatically: true, finishedRecording: nil) == nil)
+        let oneClick = Self.finishedRecording(number: 1, task: "close", stepCount: 1)
+        #expect(HandToScreenAgentTool.learningReminder(learnsCommandsAutomatically: true, finishedRecording: oneClick) == nil)
+    }
+
+    @Test func savingAfterTheFactJoinsTheNamedSubtasksInOrder() throws {
+        let finishedRecordings = [
+            Self.finishedRecording(number: 1, task: "upload", stepCount: 3),
+            Self.finishedRecording(number: 3, task: "share", stepCount: 2),
+        ]
+        let latestOnly = try SaveScreenStepsTool.chosenRecordings(requestedNumbers: [], finishedRecordings: finishedRecordings).get()
+        #expect(latestOnly.map(\.subtaskNumber) == [3])
+        let bothInOrder = try SaveScreenStepsTool.chosenRecordings(requestedNumbers: [1, 3], finishedRecordings: finishedRecordings).get()
+        let combinedRecording = try #require(SaveScreenStepsTool.combined(bothInOrder))
+        #expect(combinedRecording.recordedKitSteps.count == 5)
+        #expect(combinedRecording.stepRecordLines.first == "upload step 1")
+        #expect(combinedRecording.stepRecordLines.last == "share step 2")
+        #expect(combinedRecording.subtask.doneWhen == "share is done")
+
+        guard case let .failure(unfinishedProblem) = SaveScreenStepsTool.chosenRecordings(requestedNumbers: [1, 2], finishedRecordings: finishedRecordings) else {
+            Issue.record("an unfinished sub-task should refuse")
+            return
+        }
+        #expect(unfinishedProblem.reason == "sub-task 2 didn't finish in this turn (finished: 1, 3).")
+        guard case .failure = SaveScreenStepsTool.chosenRecordings(requestedNumbers: [], finishedRecordings: []) else {
+            Issue.record("nothing finished should refuse")
+            return
+        }
+    }
+
+    @Test func thePromptSaysToLearnWithoutBeingAskedOnlyWhileLearningIsOn() throws {
+        var context = ElfPromptContext.starter
+        context.offersKitTools = true
+        context.learnsKitCommandsAutomatically = true
+        #expect(try #require(context.kitsSection).contains("without being asked"))
+        #expect(try #require(context.kitsSection).contains("save_screen_steps"))
+        context.learnsKitCommandsAutomatically = false
+        #expect(try #require(context.kitsSection).contains("only when the user asks"))
+    }
+
     @Test func aRecordingThatCantBeRepeatedIsntWritten() {
         let unrepeatable = KitCommandWriter.screenCommand(
             from: [.click(Self.pageTarget(domIdentifier: "a")), .unrepeatable("a drag with keys held")],
@@ -578,7 +668,7 @@ struct KitRecordingTests {
         context.offersKitTools = true
         let kitsSection = context.kitsSection ?? ""
         #expect(kitsSection.hasPrefix("your kits — packaged commands shared by every Elf. there are none yet."))
-        #expect(kitsSection.contains("add save_as"))
+        #expect(kitsSection.contains("with save_as"))
         #expect(kitsSection.contains("save_command"))
     }
 }

@@ -114,8 +114,14 @@ final class ScreenWorkForTurn {
     /// set only when that sub-task reported itself done, else nil — for
     /// saving it as a command (save_as) or repairing one. Memory only.
     private(set) var lastFinishedSubtaskRecording: FinishedSubtaskRecording?
+    /// Every sub-task of this turn that reported itself done, in order, so
+    /// save_screen_steps can save a job after the fact (several sub-tasks
+    /// as one command). Memory only.
+    private(set) var finishedSubtaskRecordings: [FinishedSubtaskRecording] = []
 
     struct FinishedSubtaskRecording {
+        /// Its place among the turn's sub-tasks, from 1.
+        var subtaskNumber = 0
         let subtask: ScreenAgentSubtask
         let recordedKitSteps: [KitRecordedStep]
         /// The steps as the action log words them (typed text as a length).
@@ -315,11 +321,14 @@ final class ScreenWorkForTurn {
         lastReport = report
         reports.append(report)
         if report.ending == .reported, report.status == .done {
-            lastFinishedSubtaskRecording = FinishedSubtaskRecording(
+            let finishedRecording = FinishedSubtaskRecording(
+                subtaskNumber: reports.count,
                 subtask: subtask,
                 recordedKitSteps: runResult.recordedKitSteps,
                 stepRecordLines: runResult.performedStepRecordLines
             )
+            lastFinishedSubtaskRecording = finishedRecording
+            finishedSubtaskRecordings.append(finishedRecording)
         }
         toolContext.influencedBy.insert(.screen)
         // The user's step leaves the Elf one more round to tell them what's
@@ -492,6 +501,9 @@ struct HandToScreenAgentTool: ElfTool {
     var commandSaver: KitCommandSaver? = nil
     /// Where save_as's record goes, for the reply's card (nil: nowhere).
     var reportKitActivity: ((SavedKitActivity) -> Void)? = nil
+    /// "Learn kit commands as Elfs work" (on by default): a finished job
+    /// that wasn't saved ends with a reminder to save it.
+    var learnsCommandsAutomatically = false
     let group = ElfToolGroup.screen
     let resultFeedsBackToModel = true
     var definition: LanguageModelToolDefinition { Self.toolDefinition }
@@ -508,7 +520,15 @@ struct HandToScreenAgentTool: ElfTool {
         let parsedArguments = (try? JSONSerialization.jsonObject(with: Data(argumentsJSON.utf8))) as? [String: Any]
         guard let saveAsObject = parsedArguments?["save_as"] as? [String: Any],
               let saveRequest = KitSaveRequest(saveAsObject: saveAsObject),
-              !handoverOutcome.endsTheRun else { return handoverOutcome }
+              !handoverOutcome.endsTheRun else {
+            if let learningReminder = Self.learningReminder(
+                learnsCommandsAutomatically: learnsCommandsAutomatically && commandSaver != nil && !handoverOutcome.endsTheRun,
+                finishedRecording: screenWork.lastFinishedSubtaskRecording
+            ) {
+                handoverOutcome.resultText += "\n\n" + learningReminder
+            }
+            return handoverOutcome
+        }
         guard let commandSaver else {
             handoverOutcome.resultText += "\n\nNot saved as a kit command: kits aren't available here."
             return handoverOutcome
@@ -524,6 +544,19 @@ struct HandToScreenAgentTool: ElfTool {
         handoverOutcome.resultText += "\n\n" + saving.resultSentence
         if let chatNote = saving.chatNote { handoverOutcome.chatNotes.append(chatNote) }
         return handoverOutcome
+    }
+}
+
+extension HandToScreenAgentTool {
+    /// The fewest steps a finished job takes to be worth saving.
+    static let minimumStepsWorthSaving = 2
+
+    /// With learning on, what the Elf reads after a job the screen agent
+    /// finished that wasn't saved: save it now, unless it's a one-off.
+    static func learningReminder(learnsCommandsAutomatically: Bool, finishedRecording: ScreenWorkForTurn.FinishedSubtaskRecording?) -> String? {
+        guard learnsCommandsAutomatically, let finishedRecording,
+              finishedRecording.recordedKitSteps.count >= minimumStepsWorthSaving else { return nil }
+        return "Learning is on, so you save jobs without being asked: if this one could come back (other values are fine — another file, person or text), save it now with \(SaveScreenStepsTool.toolName) (subtasks [\(finishedRecording.subtaskNumber)], with the numbers of earlier sub-tasks of the same job before it), a short name, a description and its inputs. Skip it only for a one-off fragment."
     }
 }
 

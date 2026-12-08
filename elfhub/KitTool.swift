@@ -44,6 +44,8 @@ import Foundation
 struct KitsForTurn {
     let kits: [Kit]
     let commandSaver: KitCommandSaver?
+    /// "Learn kit commands as Elfs work", as it was when the turn began.
+    var learnsCommandsAutomatically = true
     let makeTools: (_ screenWork: ScreenWorkForTurn?, _ reportKitActivity: ((SavedKitActivity) -> Void)?) -> [ElfTool]
 }
 
@@ -76,6 +78,9 @@ struct KitTool: ElfTool {
     /// Rewrites a failed command of an Elf-made kit from the screen
     /// agent's steps when it did the job by hand (nil: no repairs).
     var commandSaver: KitCommandSaver? = nil
+    /// Learning on: a recorded command that failed is repaired from what
+    /// the screen agent then did. Off: it's only handed over.
+    var learnsCommandsAutomatically = true
     let isActionModeEnabled: () -> Bool
     let hasAccessibilityPermission: () -> Bool
     let screenWork: ScreenWorkForTurn?
@@ -222,6 +227,7 @@ struct KitTool: ElfTool {
                     // Done by hand: the steps that worked become the
                     // command's next version (Elf-made kits only).
                     if handedOverRun.outcome == .done,
+                       learnsCommandsAutomatically,
                        let commandSaver,
                        let repair = await commandSaver.repair(
                            command,
@@ -459,7 +465,10 @@ extension ElfPromptContext {
 
     /// Each kit on a line with its commands, within its budget.
     /// How Elfs make kits, said whenever the kit tools are offered.
-    nonisolated static let kitMakingHint = "make commands as you work, so the next time is one call: when you hand the screen agent a job that's likely to come back (the same steps, maybe with other values), add save_as, and once it's done it's saved as a kit command; for a job done with shell commands, use save_command. when the user asks for information from a website they use (pending invitations, an order's status, a dashboard's numbers) and may ask again, write a page command that fetches it: inspect_page with the page's address to see how it's built, then save_command with kind page, page set to that address and code that returns the data (a list or object); its first run's result comes back to you, so use it to answer now. the next time, call the command instead of doing the steps again."
+    nonisolated static let kitMakingHint = "you learn as you work, without being asked (the user turned learning on, so never tell them they have to ask): whenever you do a job that could come back (the same steps, maybe with other values — another file, person or text), save it as a kit command in that same turn, so the next time is one call. hand it to the screen agent with save_as, or once it's done call save_screen_steps with the sub-tasks that did it (several become one command); use save_command for a job done with shell commands. when the user asks for information from a website they use (pending invitations, an order's status, a dashboard's numbers), write a page command that fetches it: inspect_page with the page's address to see how it's built, then save_command with kind page, page set to that address and code that returns the data (a list or object); its first run's result comes back to you, so use it to answer now. skip one-off fragments. the next time, call the command instead of doing the steps again."
+
+    /// With learning off: commands only when the user asks.
+    nonisolated static let kitMakingOnRequestHint = "save kit commands only when the user asks you to (learning is off in Settings › Kits): hand_to_screen_agent's save_as or save_screen_steps for the screen agent's steps, save_command for shell or page code (inspect_page shows a page's structure). call an existing command instead of doing its steps again."
 
     nonisolated var kitsSection: String? {
         let kitsWithCommands = kits.filter { !$0.commands.isEmpty }
@@ -483,7 +492,7 @@ extension ElfPromptContext {
             sectionLines.append(indexLine)
             remainingIndexCharacterBudget -= indexLine.count
         }
-        if offersKitTools { sectionLines.append(Self.kitMakingHint) }
+        if offersKitTools { sectionLines.append(learnsKitCommandsAutomatically ? Self.kitMakingHint : Self.kitMakingOnRequestHint) }
         return sectionLines.joined(separator: "\n")
     }
 }

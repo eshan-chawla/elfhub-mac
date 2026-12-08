@@ -143,6 +143,9 @@ nonisolated struct ElfPromptContext: Equatable, Sendable {
     /// Whether the turn offers the kit tools (kit, save_command, save_as):
     /// the section then says how kits are made, even before there are any.
     var offersKitTools = false
+    /// "Learn kit commands as Elfs work" (on by default): which way the
+    /// kits section tells the Elf to save commands.
+    var learnsKitCommandsAutomatically = true
 
     /// Skill bodies beyond this are listed by title only.
     static let inlineSkillsCharacterBudget = 6_000

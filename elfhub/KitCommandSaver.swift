@@ -10,7 +10,12 @@
 //      the job by hand, and its steps become the command's new version
 //      (the old one kept under .versions/);
 //    • save_command: a shell script (terminal kind) or page code (page kind,
-//      run.js) the Elf wrote.
+//      run.js) the Elf wrote;
+//    • save_screen_steps: steps the screen agent already did this turn, one
+//      or more finished sub-tasks as one command, saved after the fact.
+//  With "Learn kit commands as Elfs work" on (KitLearningSettings, the
+//  default), Elfs save reusable jobs without being asked, and a finished
+//  hand-over that wasn't saved reminds the Elf to.
 //  Each is saved only if the whole kit then passes its check (KitAuditor)
 //  and, for save_command, its first run works; otherwise the kit is put
 //  back exactly as it was (a backup copy in Imports/). Elfs improve any kit
@@ -422,5 +427,131 @@ struct SaveCommandTool: ElfTool {
             return .failure(PageCommandSiteProblem(reason: "a page command needs page (the address it opens) or site (the host it runs on)."))
         }
         return .success(("", siteHost))
+    }
+}
+
+// MARK: - Learning
+
+/// "Learn kit commands as Elfs work" (Settings › Kits), on unless the user
+/// turned it off. On: Elfs save jobs that could come back as kit commands
+/// without being asked, and repair the ones they recorded. Off: they save
+/// only when the user asks, and don't repair.
+nonisolated enum KitLearningSettings {
+    static let learnsCommandsAutomaticallyKey = "learnsKitCommandsAutomatically"
+
+    static func learnsCommandsAutomatically(userDefaults: UserDefaults = .standard) -> Bool {
+        userDefaults.object(forKey: learnsCommandsAutomaticallyKey) as? Bool ?? true
+    }
+}
+
+// MARK: - save_screen_steps
+
+/// Saves what the screen agent already did this turn as a screen command:
+/// the finished sub-tasks the Elf names, in order, as one command. For a
+/// job the Elf didn't mark with save_as, or one done in several hand-overs.
+@MainActor
+struct SaveScreenStepsTool: ElfTool {
+    static let toolName = "save_screen_steps"
+
+    static let toolDefinition = LanguageModelToolDefinition(
+        name: toolName,
+        description: "Save what the screen agent did in this turn as a kit command, so next time it's one kit call that elfhub replays without the screen agent. subtasks: the numbers of the sub-tasks that did the job, in the order they ran (each must have reported done; the latest finished one when left out) — several become one command. Name it for the job (\"upload to drive and share\"), not this time's values, and list as inputs the values that change, each with its value this time (typed text, an address, or the exact name of something clicked, like a file or a person). Kept only if it passes elfhub's check.",
+        inputSchema: [
+            "type": "object",
+            "properties": [
+                "subtasks": ["type": "array", "items": ["type": "integer"], "description": "sub-task numbers in this turn, in order"],
+                "command": ["type": "string", "description": "the command's name, a few words"],
+                "description": ["type": "string", "description": "what it does, in a sentence"],
+                "kit": ["type": "string", "description": "the kit it belongs in (\"Google Drive\"); left out, the kit for the site or app it worked in"],
+                "inputs": [
+                    "type": "array",
+                    "items": [
+                        "type": "object",
+                        "properties": [
+                            "name": ["type": "string"],
+                            "description": ["type": "string"],
+                            "value": ["type": "string", "description": "its value this time"],
+                        ],
+                        "required": ["name"],
+                    ],
+                ],
+            ],
+            "required": ["command", "description"],
+        ]
+    )
+
+    let screenWork: ScreenWorkForTurn
+    let commandSaver: KitCommandSaver
+    /// Where the save's record goes, for the reply's card (nil: nowhere).
+    var reportKitActivity: ((SavedKitActivity) -> Void)? = nil
+
+    let group = ElfToolGroup.kits
+    let resultFeedsBackToModel = true
+    var definition: LanguageModelToolDefinition { Self.toolDefinition }
+
+    func isAvailable(for role: ElfPromptRole, configuration: ElfConfiguration) -> Bool { true }
+
+    func run(argumentsJSON: String, context: ElfToolContext) async throws -> ElfToolOutcome {
+        let parsedObject = (try? JSONSerialization.jsonObject(with: Data(argumentsJSON.utf8))) as? [String: Any] ?? [:]
+        guard let saveRequest = KitSaveRequest(saveAsObject: parsedObject) else {
+            return .failure("say the command's name in command.")
+        }
+        let requestedNumbers = (parsedObject["subtasks"] as? [Any] ?? []).compactMap { ($0 as? NSNumber)?.intValue }
+        let chosenRecordings: [ScreenWorkForTurn.FinishedSubtaskRecording]
+        switch Self.chosenRecordings(requestedNumbers: requestedNumbers, finishedRecordings: screenWork.finishedSubtaskRecordings) {
+        case let .success(recordings): chosenRecordings = recordings
+        case let .failure(choiceProblem): return .failure(choiceProblem.reason)
+        }
+        let activityReport = KitActivityReport(
+            SavedKitActivity(purpose: .save, title: "“\(saveRequest.commandName)”", kindName: KitCommandKind.screen.displayName),
+            send: reportKitActivity
+        )
+        activityReport.addProgressLine("from sub-task" + (chosenRecordings.count == 1 ? " " : "s ") + chosenRecordings.map { String($0.subtaskNumber) }.joined(separator: ", "))
+        let saving = await commandSaver.saveScreenSteps(Self.combined(chosenRecordings), as: saveRequest)
+        try Task.checkCancellation()
+        // A chat note comes only with a saved command.
+        guard let chatNote = saving.chatNote else {
+            activityReport.finish(.failed, result: saving.resultSentence)
+            return .failure(saving.resultSentence)
+        }
+        activityReport.finish(.done, result: chatNote)
+        return ElfToolOutcome(resultText: saving.resultSentence, chatNotes: [chatNote])
+    }
+
+    struct RecordingChoiceProblem: Error, Equatable {
+        let reason: String
+    }
+
+    /// The finished sub-tasks by number, in the order given (the latest
+    /// when none is given); a number that isn't a finished one is refused.
+    static func chosenRecordings(
+        requestedNumbers: [Int],
+        finishedRecordings: [ScreenWorkForTurn.FinishedSubtaskRecording]
+    ) -> Result<[ScreenWorkForTurn.FinishedSubtaskRecording], RecordingChoiceProblem> {
+        guard let latestRecording = finishedRecordings.last else {
+            return .failure(RecordingChoiceProblem(reason: "no sub-task finished in this turn, so there are no steps to save. Hand the job over (with save_as) first."))
+        }
+        guard !requestedNumbers.isEmpty else { return .success([latestRecording]) }
+        var chosenRecordings: [ScreenWorkForTurn.FinishedSubtaskRecording] = []
+        for requestedNumber in requestedNumbers {
+            guard let matchingRecording = finishedRecordings.first(where: { $0.subtaskNumber == requestedNumber }) else {
+                let finishedNumbers = finishedRecordings.map { String($0.subtaskNumber) }.joined(separator: ", ")
+                return .failure(RecordingChoiceProblem(reason: "sub-task \(requestedNumber) didn't finish in this turn (finished: \(finishedNumbers))."))
+            }
+            chosenRecordings.append(matchingRecording)
+        }
+        return .success(chosenRecordings)
+    }
+
+    /// Several finished sub-tasks as one: their steps in order, the last
+    /// one's "done when".
+    static func combined(_ recordings: [ScreenWorkForTurn.FinishedSubtaskRecording]) -> ScreenWorkForTurn.FinishedSubtaskRecording? {
+        guard let lastRecording = recordings.last else { return nil }
+        return ScreenWorkForTurn.FinishedSubtaskRecording(
+            subtaskNumber: lastRecording.subtaskNumber,
+            subtask: lastRecording.subtask,
+            recordedKitSteps: recordings.flatMap(\.recordedKitSteps),
+            stepRecordLines: recordings.flatMap(\.stepRecordLines)
+        )
     }
 }

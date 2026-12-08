@@ -440,6 +440,7 @@ final class ElfTaskScheduler: ObservableObject {
         let kitsForTurn = screenAccess == nil ? nil : kitsForTurnProvider()
         elfPromptContext.kits = kitsForTurn?.kits ?? []
         elfPromptContext.offersKitTools = kitsForTurn != nil
+        elfPromptContext.learnsKitCommandsAutomatically = kitsForTurn?.learnsCommandsAutomatically ?? true
 
         let systemPrompt = (elfPromptContext.promptSections + [Self.workerInstructions]).joined(separator: "\n\n")
         // With the screen, the worker hands screen work to the screen agent
@@ -447,7 +448,12 @@ final class ElfTaskScheduler: ObservableObject {
         let workerToolRegistry = Self.workerToolRegistry(
             session: workerSession,
             outsideTools: outsideToolsForElf(workingElf)
-                + (screenAccess.map { [HandToScreenAgentTool(screenWork: $0.screenWork, commandSaver: kitsForTurn?.commandSaver)] } ?? [])
+                + (screenAccess.map { [HandToScreenAgentTool(
+                    screenWork: $0.screenWork,
+                    commandSaver: kitsForTurn?.commandSaver,
+                    learnsCommandsAutomatically: kitsForTurn?.learnsCommandsAutomatically ?? false
+                )] } ?? [])
+                + CompanionTurnPipeline.saveScreenStepsTools(screenWork: screenAccess?.screenWork, commandSaver: kitsForTurn?.commandSaver, reportKitActivity: nil)
                 // A background task keeps no reply to show kit runs under.
                 + (kitsForTurn.map { $0.makeTools(screenAccess?.screenWork, nil) } ?? []),
             mayRequestScreen: screenAccess == nil

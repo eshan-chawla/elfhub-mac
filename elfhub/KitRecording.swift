@@ -250,7 +250,7 @@ nonisolated struct KitSaveRequest: Equatable, Sendable {
             "kit": ["type": "string", "description": "the kit it belongs in (\"LinkedIn\"); left out, it's the kit for the site or app it worked in"],
             "inputs": [
                 "type": "array",
-                "description": "the values that change from one time to the next, each with the value it has this time (as typed or in an address)",
+                "description": "the values that change from one time to the next, each with the value it has this time: as typed, in an address, or the exact name of something clicked (a file picked, a person chosen), which is then found by this input next time",
                 "items": [
                     "type": "object",
                     "properties": [
@@ -376,7 +376,7 @@ nonisolated enum KitCommandWriter {
             case let .click(target, clickStyle):
                 guard let applicationBundleIdentifier = target.applicationBundleIdentifier, let locator = target.locator else { continue }
                 bringToFront(applicationBundleIdentifier, host: target.webPageHost?.lowercased())
-                let locatorArguments = KitShell.locatorArguments(locator)
+                let locatorArguments = KitShell.locatorArguments(locator, inputs: saveRequest.inputs)
                 let appArgument = KitShell.singleQuoted(applicationBundleIdentifier)
                 let styleArguments = clickStyle.isSingle ? "" : " " + clickStyle.argumentsText
                 scriptLines.append("\"$ELFHUB_ACT\" wait --app \(appArgument) \(locatorArguments) --timeout \(elementWaitSeconds)")
@@ -386,7 +386,7 @@ nonisolated enum KitCommandWriter {
             case let .hover(target):
                 guard let applicationBundleIdentifier = target.applicationBundleIdentifier, let locator = target.locator else { continue }
                 bringToFront(applicationBundleIdentifier, host: target.webPageHost?.lowercased())
-                let locatorArguments = KitShell.locatorArguments(locator)
+                let locatorArguments = KitShell.locatorArguments(locator, inputs: saveRequest.inputs)
                 let appArgument = KitShell.singleQuoted(applicationBundleIdentifier)
                 scriptLines.append("\"$ELFHUB_ACT\" wait --app \(appArgument) \(locatorArguments) --timeout \(elementWaitSeconds)")
                 scriptLines.append("\"$ELFHUB_ACT\" hover --app \(appArgument) \(locatorArguments)")
@@ -395,9 +395,9 @@ nonisolated enum KitCommandWriter {
             case let .drag(startTarget, dropTarget, dragOffset):
                 guard let applicationBundleIdentifier = startTarget.applicationBundleIdentifier, let locator = startTarget.locator else { continue }
                 bringToFront(applicationBundleIdentifier, host: startTarget.webPageHost?.lowercased())
-                let locatorArguments = KitShell.locatorArguments(locator)
+                let locatorArguments = KitShell.locatorArguments(locator, inputs: saveRequest.inputs)
                 let appArgument = KitShell.singleQuoted(applicationBundleIdentifier)
-                let letGoArguments = dropTarget?.locator.map { KitShell.locatorArguments($0, optionPrefix: "--to-") }
+                let letGoArguments = dropTarget?.locator.map { KitShell.locatorArguments($0, optionPrefix: "--to-", inputs: saveRequest.inputs) }
                     ?? "--by \(Int(dragOffset.width.rounded())),\(Int(dragOffset.height.rounded()))"
                 scriptLines.append("\"$ELFHUB_ACT\" wait --app \(appArgument) \(locatorArguments) --timeout \(elementWaitSeconds)")
                 scriptLines.append("\"$ELFHUB_ACT\" drag --app \(appArgument) \(locatorArguments) \(letGoArguments)")
@@ -527,7 +527,10 @@ nonisolated enum KitShell {
     /// "--dom-id 'x'", "--role 'AXButton' --title 'Send'" or
     /// "--window-point 120,48 --role 'AXButton'"; `optionPrefix` "--to-"
     /// for where a drag lets go.
-    static func locatorArguments(_ locator: KitElementLocator, optionPrefix: String = "--") -> String {
+    /// A recorded element's `elfhub act` locator. A name that is one of the
+    /// inputs' values this time (the file picked, the person messaged) is
+    /// found by that input next time, never by this time's value.
+    static func locatorArguments(_ locator: KitElementLocator, optionPrefix: String = "--", inputs: [KitSaveInput] = []) -> String {
         if let domIdentifier = locator.domIdentifier {
             return optionPrefix + "dom-id " + singleQuoted(domIdentifier)
         }
@@ -536,7 +539,15 @@ nonisolated enum KitShell {
             locatorParts.append(optionPrefix + "window-point \(Int(windowPoint.x)),\(Int(windowPoint.y))")
         }
         if let role = locator.role { locatorParts.append(optionPrefix + "role " + singleQuoted(role)) }
-        if let title = locator.title { locatorParts.append(optionPrefix + "title " + singleQuoted(KitCommandWriter.oneLine(title))) }
+        if let title = locator.title {
+            let comparedTitle = KitCommandWriter.oneLine(title).lowercased()
+            if let matchingInput = inputs.first(where: { !$0.valueThisTime.isEmpty && KitCommandWriter.oneLine($0.valueThisTime).lowercased() == comparedTitle }) {
+                let inputVariable = KitCommandInput(name: matchingInput.name, description: "").environmentVariableName
+                locatorParts.append(optionPrefix + "title \"$\(inputVariable)\"")
+            } else {
+                locatorParts.append(optionPrefix + "title " + singleQuoted(KitCommandWriter.oneLine(title)))
+            }
+        }
         return locatorParts.joined(separator: " ")
     }
 }

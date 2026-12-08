@@ -533,7 +533,13 @@ final class CompanionTurnPipeline {
                 + (elfTurnSetup.role == .mainForeground ? mainElfManagerToolsProvider() : [])
                 + (elfToolContextForTurn.map(outsideToolsProvider) ?? [])
                 + (offersLookAtScreen ? screenLook.map { [LookAtScreenTool(screenLook: $0)] } ?? [] : [])
-                + (screenWork.map { [HandToScreenAgentTool(screenWork: $0, commandSaver: kitsForTurn?.commandSaver, reportKitActivity: reportKitActivity)] } ?? [])
+                + (screenWork.map { [HandToScreenAgentTool(
+                    screenWork: $0,
+                    commandSaver: kitsForTurn?.commandSaver,
+                    reportKitActivity: reportKitActivity,
+                    learnsCommandsAutomatically: kitsForTurn?.learnsCommandsAutomatically ?? false
+                )] } ?? [])
+                + Self.saveScreenStepsTools(screenWork: screenWork, commandSaver: kitsForTurn?.commandSaver, reportKitActivity: reportKitActivity)
                 + (kitsForTurn.map { $0.makeTools(screenWork, reportKitActivity) } ?? [])
         )
         var screenCaptures = capturedScreenCaptures
@@ -623,6 +629,7 @@ final class CompanionTurnPipeline {
         elfPromptContext.looksAtScreenOnRequest = offersLookAtScreen
         elfPromptContext.kits = kitsForTurn?.kits ?? []
         elfPromptContext.offersKitTools = kitsForTurn != nil
+        elfPromptContext.learnsKitCommandsAutomatically = kitsForTurn?.learnsCommandsAutomatically ?? true
         let systemPrompt = CompanionPromptBuilder.systemPrompt(
             coordinateConvention: coordinateConvention,
             guidanceEncoding: usesNativeGuidanceTools ? .nativeTools : .textTags,
@@ -1154,6 +1161,17 @@ final class CompanionTurnPipeline {
     /// its model sees images and calls tools, and it has its tools (a
     /// foreground turn of the main or a side Elf; background workers never
     /// come through here).
+    /// save_screen_steps, for a turn that can hand work to the screen agent
+    /// and save kit commands.
+    static func saveScreenStepsTools(
+        screenWork: ScreenWorkForTurn?,
+        commandSaver: KitCommandSaver?,
+        reportKitActivity: ((SavedKitActivity) -> Void)?
+    ) -> [ElfTool] {
+        guard let screenWork, let commandSaver else { return [] }
+        return [SaveScreenStepsTool(screenWork: screenWork, commandSaver: commandSaver, reportKitActivity: reportKitActivity)]
+    }
+
     nonisolated static func offersLookAtScreen(
         modelSupportsVision: Bool,
         modelSupportsToolCalling: Bool,
