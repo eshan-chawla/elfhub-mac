@@ -266,13 +266,25 @@ One entry per test file, with what it covers.
   extension needs reloading, the two steps' words naming the browser and its page, every browser's extensions page, only installed
   browsers listed in order, connected by bundle identifier, onboarding's Browser step between permissions and your data, and the
   bridge problem line for another elfhub, another start error, listening and not started)
-- `BrowserExtensionAutomaticSetupTests` (a fake browser: Developer mode already on is never pressed, off is pressed once, never turning
-  on falls back before Load unpacked; another page is never touched; another app in front, leaving the page or a locked screen stops
-  before the next key or press; no picker or no Go to Folder falls back naming the step; a refused field value is typed; a default
-  button out of reach is pressed with Return, never once the picker closed; only a
-  connection from that browser counts; Stop; the 30 s cap; the action-log entry; extensions-page addresses; which browsers offer it;
-  `ExtensionsPageElementMatchingTests`: DOM id over an earlier English title, title only with a fitting role, toggle values, Load unpacked
-  proving Developer mode, which windows count as the picker, the depth limit)
+- `KitTests` (KIT.md and COMMAND.md read and written back, unknown kinds never read, optional inputs, the 300 s timeout cap, an unsaid
+  source is third-party, references are slugs and never paths; the library in a temp folder: kits with commands, what's skipped, paths
+  never leaving it through "..", "/", "~" or a symlink, built-in kits written and put back but never over a kit that isn't built-in,
+  run counts and proven after 3; the Chrome kit's command by DOM ids and Return; the kits' index right after the skills, empty kits
+  left out, its budget)
+- `KitActTests` (suites `KitActArgumentTests`: every step's arguments, the 30 s wait cap, wrong arguments refused, JSON round trip, no
+  token → nothing sent; `KitActPeerRuleTests`: only elfhub's own binary as this user, the wrapper's quoting;
+  `AccessibilityElementMatchingTests`: DOM id only by id, role and title ignoring case and edge spaces, toggle values, which windows
+  count as the open panel, the depth limit)
+- `KitScreenActionExecutorTests` (a fake screen: page elements clicked with the real pointer at their centre, never AXPress; covered
+  ones scrolled and checked again; native controls pressed; every hard line — another app in front, locked screen, no Accessibility,
+  private app, private website — stops a click before anything; never typing into a password field or under Secure Input; a private
+  website never opened; Stop and the run's time; unknown keys; waits ending on appearing, being gone or the limit, and cut short by
+  Stop; toggles read; the extension's connection waited for; progress lines)
+- `KitCommandRunnerTests` (real `/bin/sh` scripts in a temp Kits folder: inputs in the environment and the last line as the result,
+  a plain environment with the run's token and only the command's inputs, a failure's reason from the failing step first, the timeout,
+  Stop, missing inputs / unrun kinds / unknown commands start nothing, screen commands need the step service, the action-log entry
+  and run counts; the `kit` tool: a run reported in a line, listing a kit, missing inputs, unknown kits and commands, action mode for
+  screen commands, a failure without the screen agent, a command's job as a screen-agent hand-over)
 - `ExtensionBrowserPageSourceTests` (suites `ExtensionPageGeometryTests`: 100 % and 150 % zoom, non-zero origin;
   `ExtensionPageAddressMatchingTests`: fragment and host case ignored, another path / query / scheme or none differs, a long
   address compared as far as the extension sends it;

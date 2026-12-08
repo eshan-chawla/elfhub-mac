@@ -100,7 +100,7 @@ nonisolated struct ElfSkill: Identifiable, Equatable, Sendable {
 
     /// A value with line breaks as a `|` block (indented lines keep the
     /// breaks); anything else on one line.
-    private static func frontmatterBlockOrScalar(_ value: String) -> String {
+    static func frontmatterBlockOrScalar(_ value: String) -> String {
         let normalizedValue = value
             .replacingOccurrences(of: "\r\n", with: "\n")
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -114,7 +114,7 @@ nonisolated struct ElfSkill: Identifiable, Equatable, Sendable {
     /// A frontmatter value on one line, double-quoted when YAML would
     /// otherwise read it differently (a colon, a #, edge spaces, a leading
     /// YAML symbol, or nothing at all).
-    private static func frontmatterScalar(_ value: String) -> String {
+    static func frontmatterScalar(_ value: String) -> String {
         let singleLineValue = value
             .replacingOccurrences(of: "\r\n", with: " ")
             .replacingOccurrences(of: "\n", with: " ")
@@ -147,7 +147,9 @@ nonisolated enum SkillFrontmatterParser {
 
     static let recognizedKeys: Set<String> = ["name", "description"]
 
-    static func parse(_ skillMarkdown: String) -> ParsedSkillFile {
+    /// `keysToRead` are the keys returned as values; kits read more keys
+    /// than skills do (KIT.md, COMMAND.md).
+    static func parse(_ skillMarkdown: String, keysToRead: Set<String> = recognizedKeys) -> ParsedSkillFile {
         let normalizedMarkdown = skillMarkdown
             .replacingOccurrences(of: "\r\n", with: "\n")
             .replacingOccurrences(of: "\r", with: "\n")
@@ -199,7 +201,7 @@ nonisolated enum SkillFrontmatterParser {
             }
             let key = topLevelLine[..<colonIndex].trimmingCharacters(in: .whitespaces)
             let valueOnKeyLine = topLevelLine[topLevelLine.index(after: colonIndex)...].trimmingCharacters(in: .whitespaces)
-            if recognizedKeys.contains(key) {
+            if keysToRead.contains(key) {
                 frontmatterValues[key] = scalarValue(valueOnKeyLine: valueOnKeyLine, continuationLines: continuationLines)
             } else {
                 unrecognizedFrontmatterLines.append(topLevelLine)

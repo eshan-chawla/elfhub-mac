@@ -28,6 +28,8 @@ nonisolated enum ElfToolGroup: String, Codable, CaseIterable, Sendable {
     /// Screen work: an Elf handing a sub-task to the screen agent, and the
     /// screen agent reporting back.
     case screen
+    /// Running a command from a kit (KitTool).
+    case kits
 }
 
 @MainActor

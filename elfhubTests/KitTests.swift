@@ -1,0 +1,225 @@
+//
+//  KitTests.swift
+//  elfhubTests
+//
+//  Kits: KIT.md and COMMAND.md as read and written, command references,
+//  the Kits folder (KitLibrary: reading, path safety, built-in installs,
+//  run counts — always a throwaway folder), the built-in Chrome kit, and
+//  the kits' index in the prompt.
+//
+
+import Foundation
+import Testing
+@testable import elfhub
+
+struct KitTests {
+
+    private static func makeTemporaryLibrary() -> (library: KitLibrary, cleanUp: () -> Void) {
+        let rootURL = FileManager.default.temporaryDirectory.appendingPathComponent("kits-\(UUID().uuidString)", isDirectory: true)
+        let library = KitLibrary(directory: rootURL.appendingPathComponent("Kits", isDirectory: true))
+        return (library, { try? FileManager.default.removeItem(at: rootURL) })
+    }
+
+    private static func write(_ text: String, to relativePath: String, in library: KitLibrary) throws {
+        let fileURL = library.directory.appendingPathComponent(relativePath)
+        try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try text.write(to: fileURL, atomically: true, encoding: .utf8)
+    }
+
+    private static let sampleCommandMarkdown = """
+    ---
+    name: Post an update
+    description: Posts a short update.
+    kind: page
+    inputs: |
+      text: what to post
+      visibility: optional who sees it
+    done_when: the post shows on the profile
+    timeout: 9000
+    ---
+
+    Use the composer at the top of the feed.
+    """
+
+    // MARK: Files
+
+    @Test func aCommandReadsItsKindInputsAndLimits() throws {
+        let command = try #require(KitCommand.parse(slug: "post-update", commandMarkdown: Self.sampleCommandMarkdown))
+        #expect(command.name == "Post an update")
+        #expect(command.kind == .page)
+        #expect(command.inputs == [
+            KitCommandInput(name: "text", description: "what to post"),
+            KitCommandInput(name: "visibility", description: "optional who sees it"),
+        ])
+        #expect(command.inputs[1].isOptional)
+        #expect(!command.inputs[0].isOptional)
+        #expect(command.doneWhen == "the post shows on the profile")
+        // A timeout is held to five minutes, whatever the file says.
+        #expect(command.timeoutInSeconds == KitCommand.maximumTimeoutInSeconds)
+        #expect(command.body == "Use the composer at the top of the feed.")
+        #expect(command.signatureForIndex == "post-update(text, visibility?)")
+        #expect(command.inputs[0].environmentVariableName == "ELFHUB_INPUT_TEXT")
+    }
+
+    @Test func aCommandWithoutAKnownKindIsNeverRead() {
+        #expect(KitCommand.parse(slug: "x", commandMarkdown: "---\nname: X\n---\nbody") == nil)
+        #expect(KitCommand.parse(slug: "x", commandMarkdown: "---\nname: X\nkind: teleport\n---\nbody") == nil)
+    }
+
+    @Test func aCommandAndAKitSurviveWritingAndReadingBack() throws {
+        let command = try #require(KitCommand.parse(slug: "post-update", commandMarkdown: Self.sampleCommandMarkdown))
+        #expect(KitCommand.parse(slug: "post-update", commandMarkdown: command.markdown) == command)
+
+        let kit = Kit(
+            slug: "linkedin", name: "LinkedIn", description: "Posting: and messaging on LinkedIn.",
+            applicationBundleIdentifiers: ["com.google.Chrome"], websiteHosts: ["linkedin.com", "www.linkedin.com"],
+            version: "2", author: "an Elf", source: .madeByElf, formatVersion: 1, notes: "Signed in as the user.",
+            commands: [command]
+        )
+        #expect(Kit.parse(slug: "linkedin", kitMarkdown: kit.markdown, commands: [command]) == kit)
+    }
+
+    @Test func aKitThatDoesntSayWhereItCameFromIsTreatedAsThirdParty() {
+        let kit = Kit.parse(slug: "mystery", kitMarkdown: "---\nname: Mystery\n---\n", commands: [])
+        #expect(kit.source == .thirdParty)
+    }
+
+    @Test func aCommandReferenceIsTwoSlugsAndNeverAPath() {
+        #expect(KitCommandReference("chrome/load-extension")?.description == "chrome/load-extension")
+        #expect(KitCommandReference("chrome") == nil)
+        #expect(KitCommandReference("../load-extension") == nil)
+        #expect(KitCommandReference("chrome/../../x") == nil)
+        #expect(KitCommandReference("Chrome/Load") == nil)
+        #expect(KitCommandReference("chrome/-x") == nil)
+    }
+
+    // MARK: The folder
+
+    @Test func theLibraryReadsKitsWithTheirCommandsAndSkipsWhatItCantRead() throws {
+        let (library, cleanUp) = Self.makeTemporaryLibrary()
+        defer { cleanUp() }
+        try Self.write("---\nname: LinkedIn\ndescription: Posting.\nsource: made-by-elf\n---\n", to: "linkedin/KIT.md", in: library)
+        try Self.write(Self.sampleCommandMarkdown, to: "linkedin/commands/post-update/COMMAND.md", in: library)
+        try Self.write("---\nname: Broken\n---\n", to: "linkedin/commands/broken/COMMAND.md", in: library)
+        try Self.write("no kit file here", to: "not-a-kit/notes.txt", in: library)
+        try Self.write("---\nname: Hidden\n---\n", to: ".hidden/KIT.md", in: library)
+
+        let kits = library.readKits()
+        #expect(kits.map(\.slug) == ["linkedin"])
+        #expect(kits.first?.commands.map(\.slug) == ["post-update"])
+        let reference = try #require(KitCommandReference("linkedin/post-update"))
+        #expect(library.command(reference)?.command.kind == .page)
+        #expect(library.command(try #require(KitCommandReference("linkedin/broken"))) == nil)
+    }
+
+    @Test func pathsNeverLeaveTheKitsFolder() throws {
+        let (library, cleanUp) = Self.makeTemporaryLibrary()
+        defer { cleanUp() }
+        try FileManager.default.createDirectory(at: library.directory, withIntermediateDirectories: true)
+        #expect(throws: KitLibraryError.self) { try library.resolvedURLInsideLibrary("/etc/passwd") }
+        #expect(throws: KitLibraryError.self) { try library.resolvedURLInsideLibrary("../Elfs/main/soul.md") }
+        #expect(throws: KitLibraryError.self) { try library.resolvedURLInsideLibrary("~/Desktop") }
+        // A symlink pointing out of the folder is outside too.
+        try FileManager.default.createSymbolicLink(
+            at: library.directory.appendingPathComponent("escape"),
+            withDestinationURL: FileManager.default.temporaryDirectory
+        )
+        #expect(throws: KitLibraryError.self) { try library.resolvedURLInsideLibrary("escape/file.txt") }
+        #expect(try library.resolvedURLInsideLibrary("chrome/KIT.md").lastPathComponent == "KIT.md")
+    }
+
+    @Test func builtInKitsAreWrittenAndRefreshedButNeverOverAKitThatIsntBuiltIn() throws {
+        let (library, cleanUp) = Self.makeTemporaryLibrary()
+        defer { cleanUp() }
+        try library.installBuiltInKits(BuiltInKits.all)
+        let chromeKit = try #require(library.readKit(slug: "chrome"))
+        #expect(chromeKit.source == .builtIn)
+
+        // A changed built-in file is put back.
+        try Self.write("echo changed", to: "chrome/commands/load-extension/run.sh", in: library)
+        try library.installBuiltInKits(BuiltInKits.all)
+        let scriptURL = library.directory.appendingPathComponent("chrome/commands/load-extension/run.sh")
+        #expect(try String(contentsOf: scriptURL, encoding: .utf8) == BuiltInKits.chromeLoadExtensionScript)
+
+        // The user's own kit with the same name stays as it is.
+        let (otherLibrary, otherCleanUp) = Self.makeTemporaryLibrary()
+        defer { otherCleanUp() }
+        let usersKitMarkdown = "---\nname: My Chrome\nsource: made-by-elf\n---\n"
+        try Self.write(usersKitMarkdown, to: "chrome/KIT.md", in: otherLibrary)
+        try otherLibrary.installBuiltInKits(BuiltInKits.all)
+        #expect(try String(contentsOf: otherLibrary.directory.appendingPathComponent("chrome/KIT.md"), encoding: .utf8) == usersKitMarkdown)
+        #expect(!FileManager.default.fileExists(atPath: otherLibrary.directory.appendingPathComponent("chrome/commands").path))
+    }
+
+    @Test func runsAreCountedAndACommandIsProvenAfterThreeSuccesses() throws {
+        let (library, cleanUp) = Self.makeTemporaryLibrary()
+        defer { cleanUp() }
+        try library.installBuiltInKits(BuiltInKits.all)
+        let reference = BuiltInKits.chromeLoadExtensionReference
+        library.recordRun(of: reference, succeeded: false)
+        for _ in 0..<3 { library.recordRun(of: reference, succeeded: true) }
+        let stats = try #require(library.runStats(forKitSlug: "chrome")["load-extension"])
+        #expect(stats.successfulRuns == 3)
+        #expect(stats.failedRuns == 1)
+        #expect(stats.isProven)
+    }
+
+    // MARK: The built-in Chrome kit
+
+    @Test func theChromeKitsLoadExtensionCommandIsAScreenCommandByDomIds() throws {
+        let command = try #require(KitCommand.parse(slug: "load-extension", commandMarkdown: BuiltInKits.chromeLoadExtensionCommandMarkdown))
+        #expect(command.kind == .screen)
+        #expect(command.inputs.map(\.name) == ["folder", "browser"])
+        #expect(command.inputs.map(\.isOptional) == [false, true])
+        let kit = Kit.parse(slug: "chrome", kitMarkdown: BuiltInKits.chromeKitMarkdown, commands: [command])
+        #expect(kit.applicationBundleIdentifiers.contains("com.brave.Browser"))
+        #expect(kit.source == .builtIn)
+        // The page's controls by DOM id, never by English title; the picker
+        // confirmed with Return, never by its button's name.
+        let script = BuiltInKits.chromeLoadExtensionScript
+        #expect(script.contains("--dom-id devMode"))
+        #expect(script.contains("--dom-id loadUnpacked"))
+        #expect(!script.contains("--title"))
+        #expect(script.contains("check browser-extension-connected"))
+    }
+
+    // MARK: The prompt
+
+    @Test func theKitsIndexListsEachKitWithItsCommandsAfterTheSkills() throws {
+        let command = try #require(KitCommand.parse(slug: "load-extension", commandMarkdown: BuiltInKits.chromeLoadExtensionCommandMarkdown))
+        var context = ElfPromptContext.starter
+        context.skills = [ElfSkill(slug: "deploy", name: "deploy", description: "ship it", body: "")]
+        context.kits = [Kit.parse(slug: "chrome", kitMarkdown: BuiltInKits.chromeKitMarkdown, commands: [command])]
+        let kitsSection = try #require(context.kitsSection)
+        #expect(kitsSection.contains("- chrome (Set up Chromium browsers"))
+        #expect(kitsSection.contains("load-extension(folder, browser?)"))
+
+        let sections = context.promptSections
+        let skillsIndex = try #require(sections.firstIndex { $0.hasPrefix("skills you've learned") })
+        let kitsIndex = try #require(sections.firstIndex { $0.hasPrefix("your kits") })
+        #expect(kitsIndex == skillsIndex + 1)
+        // The app's own rules stay last.
+        #expect(sections.last == ElfPromptContext.screenContentSafetyRule)
+    }
+
+    @Test func kitsWithoutCommandsAreLeftOutAndTheIndexKeepsToItsBudget() {
+        var context = ElfPromptContext.starter
+        context.kits = [Kit.parse(slug: "empty", kitMarkdown: "---\nname: Empty\n---\n", commands: [])]
+        #expect(context.kitsSection == nil)
+
+        let longCommand = KitCommand(
+            slug: "do-it", name: "Do it", description: "", kind: .terminal, inputs: [], outputs: "", doneWhen: "",
+            timeoutInSeconds: 60, body: ""
+        )
+        context.kits = (0..<200).map { kitNumber in
+            Kit(
+                slug: "kit-\(kitNumber)", name: "Kit \(kitNumber)", description: String(repeating: "x", count: 60),
+                applicationBundleIdentifiers: [], websiteHosts: [], version: "", author: "", source: .madeByElf,
+                formatVersion: 1, notes: "", commands: [longCommand]
+            )
+        }
+        let kitsSection = context.kitsSection ?? ""
+        #expect(kitsSection.contains("more kits — call kit with a kit's name"))
+        #expect(kitsSection.count < ElfPromptContext.kitsIndexCharacterBudget + 600)
+    }
+}

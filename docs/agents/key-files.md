@@ -4,7 +4,7 @@
 
 One entry per source file: **file** (approximate line count) — purpose. The unit tests are listed in [tests.md](tests.md).
 
-- **`elfhubApp.swift`** (~210 lines) — App entry point; `application(_:open:)` hands double-clicked `.elf` files (type `com.elfhub.elf`,
+- **`elfhubApp.swift`** (~210 lines) — The app, started by `ElfhubEntryPoint`; `application(_:open:)` hands double-clicked `.elf` files (type `com.elfhub.elf`,
   declared in Info.plist) to `CompanionManager.requestElfImport`. `MainWindowPresenter` owns the AppKit main window hosting `MainAppView`
   (shown at launch and on Dock clicks; closing hides it); the only SwiftUI scene is an empty `Settings`, which carries the app menu's
   Settings… (⌘,, `OpenSettingsMenuItem`: opens the main window on Settings › Models, or just the window during onboarding) and Check for
@@ -554,17 +554,42 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `connectedExtensionNeedsReload`, `loadingStepTexts(for:)`; `BrowserExtensionBrowserStatus` (one installed browser and whether
   it's connected); `BrowserExtensionSetupStatus` (what the Settings row says, and `bridgeProblemText` when the bridge couldn't
   start); `BrowserExtensionSettingsRowState` (the Install list's state and button actions, `browserWaitingToLoad`).
-- **`BrowserExtensionBrowserList.swift`** (~330 lines) — the installed Chromium browsers with their icons, "Connected" + Manage or
+- **`BrowserExtensionBrowserList.swift`** (~350 lines) — the installed Chromium browsers with their icons, "Connected" + Manage or
   Install (writes the files, copies the folder's path, opens the browser on its extensions page) or, where supported, "Set up for me"
-  with its progress line, Stop and fallback reason, that browser's two load steps and Copy path again until it
+  (runs the built-in `chrome/load-extension` kit command through `KitCommandRunner`) with its progress line, Stop and fallback reason, that browser's two load steps and Copy path again until it
   connects (or why the bridge couldn't start, after trying to start it again), the reload, failure and none-found notices. Shown
   in onboarding's Browser step and the Settings row.
-- **`BrowserExtensionAutomaticSetup.swift`** (~910 lines) — "Set up for me": `ExtensionsPageControlling` (the seam),
-  `BrowserExtensionAutomaticSetup` (the steps, `Step` progress words, `Outcome`, `Limits`, the checks before every press,
-  `isExtensionsPageAddress`, the action-log entry), `ExtensionsPageElementMatching` (pure: DOM id then English title, breadth first
-  within 60 levels / 8,000 nodes; `isFolderPickerWindow`), `AccessibilityExtensionsPageController` (AX presses and values, the picker
-  as any sheet, dialog or modal window but the page's and its default button, the Go to Folder field only inside the picker or macOS's
-  open-panel service, posted keys, the console diagnostics on a fallback).
+- **`Kit.swift`** (~285 lines) — kits' file format: `Kit` (KIT.md: name, description, `apps`, `sites`, version, author, `KitSource`,
+  format_version, notes, commands), `KitCommand` (COMMAND.md: `KitCommandKind` terminal / page / screen / agent / chain, `KitCommandInput`
+  with optional ones and their `ELFHUB_INPUT_` names, outputs, done_when, timeout ≤ 300 s, body; `signatureForIndex`),
+  `KitCommandReference` ("kit/command", slugs only), `KitCommandRunStats`; read and written with the skill frontmatter.
+- **`KitLibrary.swift`** (~185 lines) — the Kits folder beside Elfs/ and the only code touching it: `readKits`, `readKit`, `command(_:)`,
+  `commandFolderURL`, `resolvedURLInsideLibrary`, `installBuiltInKits` (never over a kit that isn't built-in), run counts in
+  .stats.json; `BuiltInKit`.
+- **`BuiltInKits.swift`** (~110 lines) — kits shipped as text: the Chrome kit and its `load-extension` screen command (KIT.md,
+  COMMAND.md, run.sh: open chrome://extensions, Developer mode by DOM id only when off, Load unpacked, the open panel, Go to Folder,
+  the path, Return twice, wait for the extension's connection).
+- **`KitTool.swift`** (~235 lines) — `KitsForTurn` (the kits and the tool maker per turn), `KitTool` (`kit`: run "kit/command" with
+  inputs, or list a kit; action mode and Accessibility for screen kinds; failures and unrun kinds handed to the screen agent;
+  `screenAgentSubtask`), and `ElfPromptContext.kitsSection` (the prompt's index, 4,000 characters).
+- **`KitCommandRunner.swift`** (~365 lines) — runs a command: `KitCommandRunner` (inputs checked, a session for screen steps,
+  `/bin/sh run.sh` with a plain environment, timeout / Stop, result line or reason, stats, one action-log entry per run, `KitRunStarter`),
+  `KitScriptLaunching` / `ProcessKitScriptLauncher` (the child process, output capped at 64 KB), `KitCommandResult`.
+- **`KitActProtocol.swift`** (~185 lines) — `elfhub act`'s steps (`KitActStep`, `KitElementLocator`, `KitNamedElement`, `KitActCheck`),
+  `KitActRequest` / `KitActResponse` (JSON), and `KitActArguments` (pure argument parsing with usage errors).
+- **`KitActCommandLine.swift`** (~115 lines) — the binary's `elfhub act` mode: token and socket from the environment, one framed
+  request and answer over the socket, exit codes 0–3.
+- **`KitActServer.swift`** (~320 lines) — the app's end: `KitRunStopSignal`, `KitActSession` (a run's token, deadline, Stop, progress,
+  failure, pointer to put back), `KitActSessionRegistering`, `KitActPeerRules` (only elfhub's own binary as this user; the wrapper
+  script's text), `KitActServer` (the socket via `BrowserExtensionSocketServer`, the KitRuntime/elfhub-act wrapper, sessions, steps to
+  the executor).
+- **`KitScreenActionExecutor.swift`** (~680 lines) — performs each step with the hard lines checked first: `KitScreenControlling` (the
+  seam), `KitFoundElement`, `KitScreenActionExecutor` (open, wait, state, click — real pointer clicks on web content after scrolling
+  and an on-top check, AXPress on native controls —, keys, type, checks, progress), `AccessibilityKitScreenController` (the real one:
+  elements by DOM id or role/title, the open panel and Go to Folder field, the extension's connection).
+- **`AccessibilityElementMatching.swift`** (~125 lines) — pure: `KitToggleState`, node and window facts, `find` (DOM id, else role and
+  title, breadth first within 60 levels / 8,000 nodes), `isFolderPickerWindow`, `toggleState(fromAccessibilityValue:)`.
+- **`ElfhubEntryPoint.swift`** (~30 lines) — `@main`: `elfhub act …` runs `KitActCommandLine` and exits; otherwise `elfhubApp.main()`.
 - **`BrowserExtensionSettingsRow.swift`** (~105 lines) — Settings › Tools & capabilities › Acting on your screen › "Browser
   extension": status badge, description, `BrowserExtensionBrowserList`, and once set up Show folder and Remove.
 - **`BrowserExtensionBridge.swift`** (~830 lines) — the app end of the extension's native messaging: `NativeMessageFraming` (pure:

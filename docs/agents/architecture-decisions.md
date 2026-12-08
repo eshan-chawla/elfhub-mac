@@ -115,7 +115,7 @@ debugging needs a separate data folder); and AppleScript's "execute JavaScript" 
 Events" toggle and reaches every tab. Native messaging needs only a host manifest per browser naming elfhub's script, with
 `allowed_origins` holding only elfhub's extension ID (pinned by the manifest's "key"), and the script is two lines that relay to the
 socket, so nothing listens on the network. Setup writes files the user loads unpacked; Install only opens the browser on its extensions
-page, and "Set up for me" loads the folder the way the user would (next paragraph).
+page, and "Set up for me" loads the folder the way the user would (the Chrome kit; "Kits" below).
 The private-website rule lives in elfhub, not the extension: elfhub checks the ping's address before asking and the returned page's
 after. The extension can't tell elfhub from another program of the same user: the bridge checks who connects to elfhub, but
 nothing checks who answers on the socket, and any process of the user's can bind that path while elfhub isn't running (or replace
@@ -125,16 +125,20 @@ accepted because such a process already runs as the user and can read their file
 extension adds a narrower view of the same data. To keep it from reading in the background, the extension answers pageMap and
 scrollIntoView only while its browser window is focused ("browser window not in front" otherwise).
 
-**Extension setup ("Set up for me")**: the one screen action that doesn't pass `ScreenActionCoordinator`. That gate judges a model's
-steps against the user's words; here there is no model and no turn — the user's press on "Set up for me" is the request, and the steps
-are fixed by elfhub's code (`BrowserExtensionAutomaticSetup`): open the browser's extensions page, turn Developer mode on only when it's
-off, press Load unpacked, Go to Folder (⌘⇧G) with the extension folder's path, Return, the picker's default button. Chrome lets no app add
-an extension silently (off-store installs are blocked on macOS without device management; `--load-extension` is gone from branded Chrome),
-so doing the user's own clicks is the only shorter path. Its reach is kept narrow: page elements are searched only inside the extensions
-page's web area, by DOM id (`devMode`, `loadUnpacked`) and then the English title; the picker only by role (a sheet, dialog or modal
-window of the browser's other than the page's own: macOS draws the open panel in its own service process, so its window may show neither
-buttons nor a nesting) and its button only as its `AXDefaultButton`, or Return when the service hides it;
-presses are `AXPress` (the pointer never moves) and the only keys are ⌘⇧G, ⌘A, the path and Return. Before every press or key the browser
-must be frontmost and on its extensions page, the screen unlocked, and Stop not pressed; every wait has a limit and the run 30 s; anything
-unexpected ends it and the manual steps show. Each run is one action-log entry ("the user pressed Set up for me"). Only browsers that use
-Chromium's own extensions page offer it (Chrome and its channels, Chromium, Brave, Vivaldi).
+**Kits (packaged commands, outside the consent gate)**: a kit is a folder of commands for one domain (`Kit.swift`), shared by every
+Elf; an Elf finds them in its prompt and calls one with the `kit` tool, and the command runs outside the conversation and reports in a
+line, so the main context stays small (skills are what an Elf knows, kits what it can just do). Commands run without a per-run prompt:
+the consent gate judges a model's single steps against the user's words, while a kit command is a fixed, packaged job an Elf picks as
+part of the request it is working on — or, for a built-in command, the user's own button ("Set up for me"). What can't be waived stays,
+checked by elfhub before every step of a screen command (`KitScreenActionExecutor`): the app in front, the screen unlocked, Stop and
+the run's time, no private app or website, never typing into a password field or under Secure Event Input; an Elf runs commands that
+act on the screen only with action mode on. Screen code drives apps only through `elfhub act` — the app's own binary in a command line
+mode (`ElfhubEntryPoint`), so no helper has to be built and signed, and the socket (`KitActServer`) can accept exactly that binary, run
+by this user, carrying the token of a run that is going now. No sandbox: kits are trusted like any code the user installs, and kits
+from elsewhere and commands Elfs write will be audited before use (planned). Clicks on web content are real pointer clicks at the
+element's centre after checking nothing covers it: `AXPress` on Chromium web content can report success without running the page's
+handlers, which is why the first "Set up for me" (an AXPress script) turned nothing on. Chrome lets no app add an extension silently
+(off-store installs are blocked on macOS without device management; `--load-extension` is gone from branded Chrome), so the built-in
+Chrome kit's `load-extension` does the user's own clicks: the page's controls by DOM id (`devMode`, `loadUnpacked`), which no language
+changes; the open panel by role (a sheet, dialog or modal window of the browser's other than the page's own — macOS draws the panel in
+its own service process, so its window may show neither buttons nor a nesting); Go to Folder (⌘⇧G), the path, Return, Return.

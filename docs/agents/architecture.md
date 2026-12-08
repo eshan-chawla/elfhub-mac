@@ -634,10 +634,10 @@
     vivaldi://, opera://extensions), then shows that browser's two steps (`loadingStepTexts(for:)`: Developer mode; Load unpacked,
     ⌘⇧G, paste, Return, Select) with "Copy path again" until it connects. Browsers using Chromium's own extensions page
     (`KnownBrowser.supportsAutomaticSetup`: Chrome and its channels, Chromium, Brave, Vivaldi) also get "Set up for me"
-    (`BrowserExtensionAutomaticSetup`, needs Accessibility): the same preparation, then elfhub opens the page, turns Developer mode on
-    if off, presses Load unpacked, enters the path in Go to Folder and presses the picker's default button, showing the step with Stop,
-    and waits up to 15 s for the connection; elfhub comes back to the front when it connects, and otherwise the manual steps show with
-    the reason. See architecture-decisions.md, "Extension setup". Writing puts, under ~/Library/Application Support, the extension's embedded files to
+    (needs Accessibility): the same preparation, then the built-in Chrome kit's `chrome/load-extension` command (see Kits) opens the
+    page, turns Developer mode on if off, clicks Load unpacked, enters the path in Go to Folder and confirms with Return, showing the
+    command's progress lines with Stop, and waits up to 15 s for the connection; elfhub comes back to the front when it connects, and
+    otherwise the manual steps show with the reason. See architecture-decisions.md, "Kits". Writing puts, under ~/Library/Application Support, the extension's embedded files to
     `elfhub/BrowserExtension` (written over when they differ, so a reload picks up a new version), the host script
     `elfhub/BrowserBridge/elfhub-browser-bridge` (`#!/bin/sh` + `exec /usr/bin/nc -U "<socket>"`, the path double-quoted, 0755)
     and `com.elfhub.browser_bridge.json` (JSONSerialization; name, "elfhub", the script's path, stdio, `allowed_origins` only
@@ -655,6 +655,40 @@
     `BrowserExtensionSettingsRowState` (tested). A connected extension whose
     hello version isn't the embedded manifest's (1.2.0: answers only while its window is focused) gets "Reload the extension
     in your browser to update it." Nothing is downloaded; a browser is opened only by Install or Manage.
+- **Kits** (`Kit.swift`, `KitLibrary.swift`, `KitTool.swift`, `KitCommandRunner.swift`, `KitActServer.swift`, `KitActCommandLine.swift`,
+  `KitScreenActionExecutor.swift`, `BuiltInKits.swift`): packaged commands for one domain each (a browser, LinkedIn, GitHub, Premiere
+  Pro…), shared by every Elf; see architecture-decisions.md, "Kits".
+  - **On disk**: ~/Library/Application Support/elfhub/Kits/<kit>/ — `KIT.md` (skill-style frontmatter: name, description, `apps`
+    bundle ids, `sites` hosts, version, author, `source` built-in / official / third-party / made-by-elf, format_version; body = notes)
+    and `commands/<command>/COMMAND.md` (name, description, `kind` terminal / page / screen / agent / chain, `inputs` as `name:
+    description` lines — "optional…" may be left out —, outputs, `done_when`, `timeout` at most 300 s; body = hints or an agent kind's
+    brief) with `run.sh`; `.stats.json` counts runs (proven after 3 successes). `KitLibrary` is the only code that touches the folder
+    (paths resolved inside it, slugs only); the unit-test host gets a throwaway one. Built-in kits (`BuiltInKits`, text in code since
+    resources are copied flat) are written or refreshed at launch, never over a same-named kit that isn't built-in.
+  - **The `kit` tool** (`KitTool`, group `.kits`): offered to Elfs whose model calls tools (and to background runs the user let use the
+    screen), with the kits listed in the prompt after the skills (`ElfPromptContext.kitsSection`, 4,000-character index:
+    `kit (description): command(input, optional?)`). `kit(command: "kit/command", inputs)` runs it and returns "kit/command done: <its
+    last line>"; a kit's name alone lists its commands. Screen-acting kinds need action mode and Accessibility; a run marks the turn as
+    having acted on the screen and drops earlier pointing. A failed screen command, and the kinds this version doesn't run itself
+    (agent, chain, page), go to the screen agent when the turn has screen work (`ScreenWorkForTurn.handOver` with the command's
+    description, inputs, hints, kit notes, why it stopped and done-when). Refused on the last round, like a hand-over.
+  - **Running** (`KitCommandRunner`): `/bin/sh run.sh` in the command's folder with a plain PATH, `ELFHUB_INPUT_<NAME>` per input, and
+    for screen steps `ELFHUB_ACT` (the wrapper), `ELFHUB_RUN_TOKEN` and `ELFHUB_ACT_SOCKET`; the timeout, Stop (`KitRunStopSignal`) or
+    the task being cancelled ends it; output kept to 64 KB. Done → its last line of output (or "Done."); failed → the failing step's
+    reason, else its last stderr line. One action-log entry per run (actionKind `kitCommand`, "the user pressed …" or "<Elf> ran a kit
+    command").
+  - **Screen steps** (`elfhub act`): `ElfhubEntryPoint` runs the binary as `KitActCommandLine` when started as `elfhub act …` (before
+    AppKit), which sends one framed JSON request (`KitActProtocol`: open-url, wait [--gone], state, click, keys, type, check
+    frontmost / page-address / browser-extension-connected, progress; elements by `--dom-id`, `--role`/`--title`, `--open-panel`,
+    `--go-to-folder-field`) to `KitActServer` (~/Library/Application Support/elfhub/kit-act.sock; the wrapper is KitRuntime/elfhub-act).
+    It accepts only this user's process running elfhub's own binary (`KitActPeerRules`) with a live run's token; started at launch,
+    never in the unit-test host. `KitScreenActionExecutor` performs each step behind `KitScreenControlling` (real one:
+    `AccessibilityKitScreenController`; elements found by DOM id, else role and title, page first then window —
+    `AccessibilityElementMatching`): before each, not stopped and within time, Accessibility, screen unlocked, app not private, and for
+    clicks / keys / text the app in front and its page not a private website; text never into a password field or under Secure Event
+    Input. Web content gets a real pointer click at the element's centre (scrolled into view and checked on top first,
+    `AccessibilityBrowserPageSource.isOnTop`), native controls AXPress; waits poll every 0.1 s (5 s by default, at most 30 s); the
+    pointer goes back when the run ends.
 - **Screenshot Geometry**: `ScreenshotGeometry` sizes every capture to the active model's image limits (`ModelVisionProfile`, derived from
   `ProviderConfiguration`) — never larger, since oversized images are silently resized by providers and coordinates drift.
 - **Event Bus**: `CompanionEventBus` carries turn/speech/guidance/action events from `CompanionManager` and `ScreenActionCoordinator` to

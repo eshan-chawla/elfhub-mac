@@ -112,6 +112,40 @@ final class CompanionManager: ObservableObject {
             .appendingPathComponent(ElfsFolderMigration.currentFolderName, isDirectory: true)
     }
 
+    /// The kits every Elf shares (KitLibrary): the real Kits folder, or a
+    /// throwaway one in the unit-test host.
+    let kitLibrary = KitLibrary(directory: CompanionManager.kitsDirectoryForThisProcess)
+
+    private static var kitsDirectoryForThisProcess: URL {
+        guard isRunningUnitTests else { return KitLibrary.defaultKitsDirectory }
+        return FileManager.default.temporaryDirectory
+            .appendingPathComponent("elfhub-test-host-kits-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("Kits", isDirectory: true)
+    }
+
+    /// Runs kit commands; screen steps go through KitActServer (never
+    /// started in the unit-test host, so no command acts there).
+    lazy var kitCommandRunner = KitCommandRunner(
+        library: kitLibrary,
+        sessionRegistry: CompanionManager.isRunningUnitTests ? nil : KitActServer.shared
+    )
+
+    /// The kits and the `kit` tool for a turn or a background run.
+    func kitsForTurn() -> KitsForTurn {
+        KitsForTurn(
+            kits: kitLibrary.readKits(),
+            makeTool: { [weak self, kitLibrary] screenWork in
+                KitTool(
+                    library: kitLibrary,
+                    runner: self?.kitCommandRunner ?? KitCommandRunner(library: kitLibrary, sessionRegistry: nil),
+                    isActionModeEnabled: { [weak self] in self?.screenActionCoordinator.isActionModeEnabled ?? false },
+                    hasAccessibilityPermission: { [weak self] in self?.hasAccessibilityPermission ?? false },
+                    screenWork: screenWork
+                )
+            }
+        )
+    }
+
     /// Downloads and manages models that run on this Mac (Ollama, Apple speech).
     let onDeviceModelAssistant = OnDeviceModelAssistant()
 
@@ -162,7 +196,8 @@ final class CompanionManager: ObservableObject {
         screenAccessForWorker: { [weak self] workingElf, elfTask, _, screenWorkDeadline in
             guard let self else { return .unavailable(reason: "elfhub is closing.") }
             return await self.screenAccessForBackgroundTask(workingElf: workingElf, elfTask: elfTask, screenWorkDeadline: screenWorkDeadline)
-        }
+        },
+        kitsForTurnProvider: { [weak self] in self?.kitsForTurn() }
     )
 
     /// Fetches web pages for elfs (one shared ephemeral session).
@@ -243,7 +278,8 @@ final class CompanionManager: ObservableObject {
         mainElfStatusProvider: { [weak self] in self?.mainElfStatusUpdate() },
         onMainElfStatusDelivered: { [weak self] reportedTaskIdentifiers in
             self?.elfTaskScheduler.markReported(taskIdentifiers: reportedTaskIdentifiers)
-        }
+        },
+        kitsForTurnProvider: { [weak self] in self?.kitsForTurn() }
     )
 
     // MARK: Importing .elf files
@@ -1189,6 +1225,18 @@ final class CompanionManager: ObservableObject {
             } catch {
                 print("⚠️ elfhub: the browser extension bridge couldn't start: \(error)")
             }
+            // The built-in kits, written (or refreshed) into the Kits folder,
+            // and the socket their screen steps reach elfhub through.
+            do {
+                try kitLibrary.installBuiltInKits(BuiltInKits.all)
+            } catch {
+                print("⚠️ elfhub: the built-in kits couldn't be installed: \(error)")
+            }
+            do {
+                try KitActServer.shared.start()
+            } catch {
+                print("⚠️ elfhub: the kit step service couldn't start: \(error)")
+            }
         }
         // .elf files opened before elfhub finished starting.
         isReadyForElfImports = true
@@ -1457,6 +1505,7 @@ final class CompanionManager: ObservableObject {
         escapeStopMonitor.stop()
         screenActionCoordinator.stopRunningActions(spokenReason: nil)
         BrowserExtensionBridge.shared.stop()
+        KitActServer.shared.stop()
 
         currentResponseTask?.cancel()
         currentResponseTask = nil

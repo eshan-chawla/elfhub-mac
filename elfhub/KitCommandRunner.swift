@@ -1,0 +1,366 @@
+//
+//  KitCommandRunner.swift
+//  elfhub
+//
+//  Runs one kit command: its run.sh, as `/bin/sh run.sh` in the command's
+//  folder (an exported kit loses the file's execute bit), with
+//    ELFHUB_ACT          the `elfhub act` wrapper, for screen steps
+//    ELFHUB_RUN_TOKEN    the run's token, so those steps are accepted
+//    ELFHUB_ACT_SOCKET   where to send them
+//    ELFHUB_INPUT_<NAME> each input ("folder" → ELFHUB_INPUT_FOLDER)
+//  and a plain PATH. The command's timeout (COMMAND.md, at most 5 minutes)
+//  ends it, and so do Stop and the task being cancelled. Output is kept up
+//  to 64 KB. A run that worked reports its last line of output (or
+//  "Done."); one that didn't reports why: the step that failed
+//  (KitActSession.lastStepFailure), else its last line of errors.
+//
+//  Every run is one action-log entry, and is counted in the kit's
+//  .stats.json. Whether a run may start at all (action mode, who asked) is
+//  decided by the caller: the `kit` tool for an Elf, or the user's own
+//  button for a built-in command ("Set up for me").
+//
+
+import Foundation
+
+nonisolated enum KitCommandOutcome: String, Equatable, Sendable {
+    case done
+    case failed
+    case stopped
+}
+
+nonisolated struct KitCommandResult: Equatable, Sendable {
+    var outcome: KitCommandOutcome
+    /// One or two lines for whoever asked: the command's last line of
+    /// output, or why it didn't work. At most 600 characters.
+    var summary: String
+    var standardOutput: String = ""
+
+    static let maximumSummaryCharacters = 600
+}
+
+/// Who started a run, for the action log.
+nonisolated enum KitRunStarter: Equatable, Sendable {
+    /// The user's own press on a button that runs a built-in command.
+    case userPress(buttonTitle: String)
+    /// An Elf, through the `kit` tool.
+    case elf(name: String)
+
+    var consentDecisionText: String {
+        switch self {
+        case let .userPress(buttonTitle): return "the user pressed \(buttonTitle)"
+        case let .elf(name): return "\(name) ran a kit command"
+        }
+    }
+}
+
+// MARK: - Starting the script
+
+nonisolated struct KitScriptExit: Equatable, Sendable {
+    var exitStatus: Int32
+    var standardOutput: String
+    var standardError: String
+    var didTimeOut = false
+    var wasStopped = false
+}
+
+@MainActor
+protocol KitScriptLaunching {
+    func run(
+        scriptURL: URL,
+        workingDirectoryURL: URL,
+        environment: [String: String],
+        timeoutInSeconds: Int,
+        stopSignal: KitRunStopSignal
+    ) async -> KitScriptExit
+}
+
+/// Runs the script with /bin/sh as a child process.
+@MainActor
+final class ProcessKitScriptLauncher: KitScriptLaunching {
+    static let maximumCapturedBytes = 64 * 1024
+
+    /// Nonisolated so it can be a default argument.
+    nonisolated init() {}
+
+    func run(
+        scriptURL: URL,
+        workingDirectoryURL: URL,
+        environment: [String: String],
+        timeoutInSeconds: Int,
+        stopSignal: KitRunStopSignal
+    ) async -> KitScriptExit {
+        let scriptProcess = Process()
+        scriptProcess.executableURL = URL(fileURLWithPath: "/bin/sh")
+        scriptProcess.arguments = [scriptURL.path]
+        scriptProcess.currentDirectoryURL = workingDirectoryURL
+        scriptProcess.environment = environment
+        scriptProcess.standardInput = FileHandle.nullDevice
+        let standardOutputCollector = CappedOutputCollector(maximumBytes: Self.maximumCapturedBytes)
+        let standardErrorCollector = CappedOutputCollector(maximumBytes: Self.maximumCapturedBytes)
+        let standardOutputPipe = Pipe()
+        let standardErrorPipe = Pipe()
+        scriptProcess.standardOutput = standardOutputPipe
+        scriptProcess.standardError = standardErrorPipe
+        standardOutputPipe.fileHandleForReading.readabilityHandler = { readHandle in
+            standardOutputCollector.append(readHandle.availableData)
+        }
+        standardErrorPipe.fileHandleForReading.readabilityHandler = { readHandle in
+            standardErrorCollector.append(readHandle.availableData)
+        }
+
+        let runFlags = ScriptRunFlags()
+        let exitStatus: Int32 = await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Int32, Never>) in
+                scriptProcess.terminationHandler = { finishedProcess in
+                    continuation.resume(returning: finishedProcess.terminationStatus)
+                }
+                do {
+                    try scriptProcess.run()
+                } catch {
+                    scriptProcess.terminationHandler = nil
+                    standardErrorCollector.append(Data("couldn't start the command: \(error.localizedDescription)".utf8))
+                    continuation.resume(returning: -1)
+                    return
+                }
+                stopSignal.onStop {
+                    runFlags.wasStopped = true
+                    if scriptProcess.isRunning { scriptProcess.terminate() }
+                }
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: UInt64(timeoutInSeconds) * 1_000_000_000)
+                    if scriptProcess.isRunning {
+                        runFlags.didTimeOut = true
+                        scriptProcess.terminate()
+                    }
+                }
+            }
+        } onCancel: {
+            Task { @MainActor in stopSignal.stop() }
+        }
+        standardOutputPipe.fileHandleForReading.readabilityHandler = nil
+        standardErrorPipe.fileHandleForReading.readabilityHandler = nil
+        standardOutputCollector.append(standardOutputPipe.fileHandleForReading.readDataToEndOfFile())
+        standardErrorCollector.append(standardErrorPipe.fileHandleForReading.readDataToEndOfFile())
+        return KitScriptExit(
+            exitStatus: exitStatus,
+            standardOutput: standardOutputCollector.text,
+            standardError: standardErrorCollector.text,
+            didTimeOut: runFlags.didTimeOut,
+            wasStopped: runFlags.wasStopped
+        )
+    }
+
+    /// What ended the script, set from the stop and timeout handlers.
+    @MainActor
+    private final class ScriptRunFlags {
+        var didTimeOut = false
+        var wasStopped = false
+    }
+}
+
+/// Bytes from a pipe, kept up to a cap; appended to from the pipe's queue.
+nonisolated final class CappedOutputCollector: @unchecked Sendable {
+    private let maximumBytes: Int
+    private var collectedData = Data()
+    private let lock = NSLock()
+
+    init(maximumBytes: Int) {
+        self.maximumBytes = maximumBytes
+    }
+
+    func append(_ data: Data) {
+        lock.lock()
+        defer { lock.unlock() }
+        let bytesLeft = maximumBytes - collectedData.count
+        guard bytesLeft > 0, !data.isEmpty else { return }
+        collectedData.append(data.prefix(bytesLeft))
+    }
+
+    var text: String {
+        lock.lock()
+        defer { lock.unlock() }
+        return String(decoding: collectedData, as: UTF8.self)
+    }
+}
+
+// MARK: - The runner
+
+@MainActor
+final class KitCommandRunner {
+    private let library: KitLibrary
+    private let sessionRegistry: KitActSessionRegistering?
+    private let scriptLauncher: KitScriptLaunching
+    private let recordAuditEntry: @MainActor (ComputerUseAuditEntry) -> Void
+    private let currentDate: () -> Date
+
+    /// The PATH a script gets: the system's own tools only.
+    static let scriptSearchPath = "/usr/bin:/bin:/usr/sbin:/sbin"
+
+    init(
+        library: KitLibrary,
+        sessionRegistry: KitActSessionRegistering?,
+        scriptLauncher: KitScriptLaunching = ProcessKitScriptLauncher(),
+        recordAuditEntry: @escaping @MainActor (ComputerUseAuditEntry) -> Void = { ComputerUseAuditLog.shared.record($0) },
+        currentDate: @escaping () -> Date = Date.init
+    ) {
+        self.library = library
+        self.sessionRegistry = sessionRegistry
+        self.scriptLauncher = scriptLauncher
+        self.recordAuditEntry = recordAuditEntry
+        self.currentDate = currentDate
+    }
+
+    func run(
+        _ commandReference: KitCommandReference,
+        inputs: [String: String],
+        startedBy runStarter: KitRunStarter,
+        stopSignal: KitRunStopSignal = KitRunStopSignal(),
+        onProgress: @escaping (String) -> Void = { _ in }
+    ) async -> KitCommandResult {
+        let result = await runCommand(commandReference, inputs: inputs, stopSignal: stopSignal, onProgress: onProgress)
+        library.recordRun(of: commandReference, succeeded: result.outcome == .done, at: currentDate())
+        recordAuditEntry(Self.auditEntry(for: commandReference, result: result, startedBy: runStarter, date: currentDate()))
+        return result
+    }
+
+    private func runCommand(
+        _ commandReference: KitCommandReference,
+        inputs: [String: String],
+        stopSignal: KitRunStopSignal,
+        onProgress: @escaping (String) -> Void
+    ) async -> KitCommandResult {
+        guard let (_, command) = library.command(commandReference) else {
+            return Self.failed("there's no command \(commandReference).")
+        }
+        guard command.kind.runsScriptInThisVersion else {
+            return Self.failed("this version of elfhub can't run \(command.kind.rawValue) commands yet.")
+        }
+        let missingInputNames = Self.missingInputNames(of: command, given: inputs)
+        guard missingInputNames.isEmpty else {
+            return Self.failed("\(commandReference) needs \(missingInputNames.joined(separator: ", ")).")
+        }
+        guard let commandFolderURL = try? library.commandFolderURL(for: commandReference) else {
+            return Self.failed("there's no command \(commandReference).")
+        }
+        let scriptURL = commandFolderURL.appendingPathComponent(KitCommand.scriptFileName)
+        guard FileManager.default.fileExists(atPath: scriptURL.path) else {
+            return Self.failed("\(commandReference) has no \(KitCommand.scriptFileName).")
+        }
+        if stopSignal.isStopRequested {
+            return KitCommandResult(outcome: .stopped, summary: "stopped.")
+        }
+
+        let deadline = currentDate().addingTimeInterval(TimeInterval(command.timeoutInSeconds))
+        let sessionTicket = sessionRegistry?.beginSession(
+            for: commandReference,
+            deadline: deadline,
+            stopSignal: stopSignal,
+            onProgress: onProgress
+        )
+        if command.kind == .screen, sessionTicket == nil {
+            return Self.failed("elfhub's screen steps aren't available right now.")
+        }
+
+        let scriptExit = await scriptLauncher.run(
+            scriptURL: scriptURL,
+            workingDirectoryURL: commandFolderURL,
+            environment: Self.environment(for: command, inputs: inputs, sessionTicket: sessionTicket),
+            timeoutInSeconds: command.timeoutInSeconds,
+            stopSignal: stopSignal
+        )
+        let endedSession = sessionTicket.flatMap { sessionRegistry?.endSession(token: $0.token) }
+
+        if scriptExit.wasStopped || stopSignal.isStopRequested {
+            return KitCommandResult(outcome: .stopped, summary: "stopped.", standardOutput: scriptExit.standardOutput)
+        }
+        if scriptExit.didTimeOut {
+            return Self.failed("\(commandReference) took longer than \(command.timeoutInSeconds) s.", standardOutput: scriptExit.standardOutput)
+        }
+        guard scriptExit.exitStatus == 0 else {
+            let failureReason = endedSession?.lastStepFailure
+                ?? Self.lastLine(of: scriptExit.standardError).map(Self.withoutActPrefix)
+                ?? "it ended with status \(scriptExit.exitStatus)."
+            return Self.failed(failureReason, standardOutput: scriptExit.standardOutput)
+        }
+        let doneSummary = Self.lastLine(of: scriptExit.standardOutput) ?? "Done."
+        return KitCommandResult(
+            outcome: .done,
+            summary: String(doneSummary.prefix(KitCommandResult.maximumSummaryCharacters)),
+            standardOutput: scriptExit.standardOutput
+        )
+    }
+
+    // MARK: Pure helpers
+
+    static func missingInputNames(of command: KitCommand, given inputs: [String: String]) -> [String] {
+        command.inputs
+            .filter { !$0.isOptional }
+            .filter { (inputs[$0.name]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "").isEmpty }
+            .map(\.name)
+    }
+
+    static func environment(for command: KitCommand, inputs: [String: String], sessionTicket: KitActSessionTicket?) -> [String: String] {
+        var environment: [String: String] = [
+            "PATH": scriptSearchPath,
+            "HOME": NSHomeDirectory(),
+            "LANG": "en_US.UTF-8",
+            "TMPDIR": NSTemporaryDirectory(),
+        ]
+        if let sessionTicket {
+            environment["ELFHUB_ACT"] = sessionTicket.actCommandPath
+            environment[KitActCommandLine.tokenEnvironmentVariable] = sessionTicket.token
+            environment[KitActCommandLine.socketEnvironmentVariable] = sessionTicket.socketPath
+        }
+        for commandInput in command.inputs {
+            if let inputValue = inputs[commandInput.name] {
+                environment[commandInput.environmentVariableName] = inputValue
+            }
+        }
+        return environment
+    }
+
+    static func lastLine(of text: String) -> String? {
+        text.components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .last { !$0.isEmpty }
+    }
+
+    private static func withoutActPrefix(_ line: String) -> String {
+        line.hasPrefix("elfhub act: ") ? String(line.dropFirst("elfhub act: ".count)) : line
+    }
+
+    private static func failed(_ reason: String, standardOutput: String = "") -> KitCommandResult {
+        KitCommandResult(
+            outcome: .failed,
+            summary: String(reason.prefix(KitCommandResult.maximumSummaryCharacters)),
+            standardOutput: standardOutput
+        )
+    }
+
+    static func auditEntry(
+        for commandReference: KitCommandReference,
+        result: KitCommandResult,
+        startedBy runStarter: KitRunStarter,
+        date: Date
+    ) -> ComputerUseAuditEntry {
+        let auditOutcome: ComputerUseAuditOutcome
+        switch result.outcome {
+        case .done: auditOutcome = .performed
+        case .failed: auditOutcome = .notPerformed
+        case .stopped: auditOutcome = .stoppedByUser
+        }
+        return ComputerUseAuditEntry(
+            date: date,
+            actionKind: "kitCommand",
+            actionSummary: "ran the kit command \(commandReference)",
+            targetRole: nil,
+            targetTitle: nil,
+            targetApplicationBundleIdentifier: nil,
+            webPageHost: nil,
+            frontmostApplicationBundleIdentifier: nil,
+            consentDecision: runStarter.consentDecisionText,
+            approvalProvenance: nil,
+            outcome: auditOutcome
+        )
+    }
+}

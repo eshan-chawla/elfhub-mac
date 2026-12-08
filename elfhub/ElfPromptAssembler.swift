@@ -6,7 +6,7 @@
 //  the main elf (the user's manager of elfs), a side elf the user called
 //  by name, or an elf working on a task in the background. The order is
 //  fixed — who it is, its soul, the user's settings for it, its notes about
-//  the user, its skills, an index of its own notes, (main only) its fellow
+//  the user, its skills, its kits, an index of its own notes, (main only) its fellow
 //  elfs, the writing rules, and last the screen-text safety rule — so
 //  nothing the user or the elf can edit comes after the app's own rules.
 //  Pure, so every prompt it produces is unit-tested.
@@ -46,6 +46,7 @@ nonisolated enum ElfPromptAssembler {
         if let preferencesSection = context.preferencesSection { elfSections.append(preferencesSection) }
         if let profileSection = context.profileSection { elfSections.append(profileSection) }
         if let skillsSection = context.skillsSection { elfSections.append(skillsSection) }
+        if let kitsSection = context.kitsSection { elfSections.append(kitsSection) }
         if let ownNotesSection = ownNotesSection(ownNotePaths: ownNotePaths, preloadedNotes: context.preloadedNotes) {
             elfSections.append(ownNotesSection)
         }
@@ -136,6 +137,9 @@ nonisolated struct ElfPromptContext: Equatable, Sendable {
     /// The Elf sees the screen only when it calls look_at_screen (a model
     /// that sees images and calls tools, answering in the foreground).
     var looksAtScreenOnRequest = false
+    /// The kits shared by every Elf, listed when the turn offers the `kit`
+    /// tool (KitTool.swift's kitsSection).
+    var kits: [Kit] = []
 
     /// Skill bodies beyond this are listed by title only.
     static let inlineSkillsCharacterBudget = 6_000

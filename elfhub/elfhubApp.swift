@@ -15,7 +15,7 @@ import AppKit
 import ServiceManagement
 import SwiftUI
 
-@main
+/// Started by ElfhubEntryPoint (which first checks for `elfhub act`).
 struct elfhubApp: App {
     @NSApplicationDelegateAdaptor(CompanionAppDelegate.self) var appDelegate
 

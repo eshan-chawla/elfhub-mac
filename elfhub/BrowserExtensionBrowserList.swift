@@ -14,10 +14,10 @@
 //  path into Go to Folder) show, with "Copy path again", until that browser
 //  connects. Chrome lets no app add an extension by itself, so this is as
 //  direct as it gets by hand. Browsers that use Chromium's own extensions
-//  page also get "Set up for me" (BrowserExtensionAutomaticSetup): the same
-//  preparation, then elfhub does those steps itself through Accessibility,
-//  with a progress line and Stop; when anything is off it stops and the
-//  manual steps show with the reason. Manage, on a connected browser, opens
+//  page also get "Set up for me": the same preparation, then the built-in
+//  Chrome kit's load-extension command (BuiltInKits) does those steps with
+//  elfhub's own screen steps, with its progress line and Stop; when
+//  anything is off it stops and the manual steps show with the reason. Manage, on a connected browser, opens
 //  its extensions page again (to reload or remove the extension).
 //
 //  The installed browsers are looked up when the list appears and whenever
@@ -41,11 +41,11 @@ struct BrowserExtensionBrowserList: View {
     /// Set when the browser couldn't be opened on its extensions page.
     @State private var couldNotOpenPageText: String?
 
-    // "Set up for me": the run in progress, its browser and step, and why
-    // the last one fell back to the manual steps.
-    @State private var automaticSetupRun: BrowserExtensionAutomaticSetup?
+    // "Set up for me": the run in progress (its Stop), its browser and
+    // latest progress line, and why the last one fell back to the manual steps.
+    @State private var automaticSetupStopSignal: KitRunStopSignal?
     @State private var automaticSetupBrowser: ChromiumBrowserList.KnownBrowser?
-    @State private var automaticSetupStep: BrowserExtensionAutomaticSetup.Step?
+    @State private var automaticSetupProgressText: String?
     @State private var automaticSetupFallbackText: String?
     @State private var hasAccessibilityPermission = true
 
@@ -110,8 +110,8 @@ struct BrowserExtensionBrowserList: View {
             // help, so the list says why instead of the steps.
             if let bridgeProblemText {
                 noticeText(bridgeProblemText)
-            } else if let automaticSetupBrowser, let automaticSetupStep {
-                automaticSetupProgress(browser: automaticSetupBrowser, step: automaticSetupStep)
+            } else if let automaticSetupBrowser, let automaticSetupProgressText {
+                automaticSetupProgress(browser: automaticSetupBrowser, progressText: automaticSetupProgressText)
             } else if let browserStillLoading {
                 if let automaticSetupFallbackText {
                     noticeText("\(automaticSetupFallbackText) Finish by hand:")
@@ -133,7 +133,7 @@ struct BrowserExtensionBrowserList: View {
         .onDisappear {
             // Leaving the page (onboarding's next step, another Settings
             // section) stops a run rather than leaving it unseen.
-            automaticSetupRun?.stop()
+            automaticSetupStopSignal?.stop()
         }
     }
 
@@ -155,31 +155,31 @@ struct BrowserExtensionBrowserList: View {
             } else if browserStatus.knownBrowser.supportsAutomaticSetup {
                 Button("Install by hand") { install(in: browserStatus.knownBrowser) }
                     .dsGhostButtonStyle(size: .small)
-                    .disabled(automaticSetupRun != nil)
+                    .disabled(automaticSetupStopSignal != nil)
                     .help("Opens \(browserStatus.knownBrowser.applicationName) on its extensions page and copies the extension folder's path")
                 Button("Set up for me") { startAutomaticSetup(in: browserStatus.knownBrowser) }
                     .dsSecondaryButtonStyle(size: .small)
-                    .disabled(automaticSetupRun != nil || !hasAccessibilityPermission)
+                    .disabled(automaticSetupStopSignal != nil || !hasAccessibilityPermission)
                     .help("elfhub opens \(browserStatus.knownBrowser.applicationName), turns on Developer mode and loads the extension for you. Takes a few seconds; don't type meanwhile.")
             } else {
                 Button("Install") { install(in: browserStatus.knownBrowser) }
                     .dsSecondaryButtonStyle(size: .small)
-                    .disabled(automaticSetupRun != nil)
+                    .disabled(automaticSetupStopSignal != nil)
                     .help("Opens \(browserStatus.knownBrowser.applicationName) on its extensions page and copies the extension folder's path")
             }
         }
     }
 
-    private func automaticSetupProgress(browser knownBrowser: ChromiumBrowserList.KnownBrowser, step: BrowserExtensionAutomaticSetup.Step) -> some View {
+    private func automaticSetupProgress(browser knownBrowser: ChromiumBrowserList.KnownBrowser, progressText: String) -> some View {
         HStack(spacing: 8) {
             ProgressView()
                 .controlSize(.small)
-            Text("Setting up in \(knownBrowser.applicationName): \(step.progressText)")
+            Text("Setting up in \(knownBrowser.applicationName): \(progressText)")
                 .font(SettingsRowMetrics.detailFont(usesSettingsListStyle: usesSettingsListStyle))
                 .foregroundColor(DS.Colors.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
-            Button("Stop") { automaticSetupRun?.stop() }
+            Button("Stop") { automaticSetupStopSignal?.stop() }
                 .dsGhostButtonStyle(size: .small)
         }
         .padding(.top, 2)
@@ -263,37 +263,57 @@ struct BrowserExtensionBrowserList: View {
     }
 
     /// Prepares as Install does (files, this browser's manifest, the path
-    /// copied so the manual steps are ready), then lets elfhub do the
-    /// browser's steps. Brings elfhub back when the extension connects, so
-    /// "Connected" is seen; otherwise the manual steps show with the reason.
+    /// copied so the manual steps are ready), then runs the Chrome kit's
+    /// load-extension command: the user's press is what starts it, so it
+    /// needs no model and no action mode. Brings elfhub back when the
+    /// extension connects, so "Connected" is seen; otherwise the manual
+    /// steps show with the reason.
     private func startAutomaticSetup(in knownBrowser: ChromiumBrowserList.KnownBrowser) {
-        guard automaticSetupRun == nil else { return }
+        guard automaticSetupStopSignal == nil else { return }
         guard rowState.setUp(using: browserExtensionSetup, chosenBrowser: knownBrowser) else { return }
         copyExtensionFolderPath()
         couldNotOpenPageText = nil
         automaticSetupFallbackText = nil
 
-        let automaticSetup = BrowserExtensionAutomaticSetup(controller: AccessibilityExtensionsPageController())
-        automaticSetupRun = automaticSetup
+        let companionManager = CompanionManager.shared
+        // Normally written at launch; written again here in case that failed.
+        try? companionManager.kitLibrary.installBuiltInKits(BuiltInKits.all)
+        let stopSignal = KitRunStopSignal()
+        automaticSetupStopSignal = stopSignal
         automaticSetupBrowser = knownBrowser
-        automaticSetupStep = .openingExtensionsPage
-        let extensionFolderPath = browserExtensionSetup.extensionFolder.path
+        automaticSetupProgressText = "Starting…"
+        let commandInputs = [
+            "folder": browserExtensionSetup.extensionFolder.path,
+            "browser": knownBrowser.bundleIdentifier,
+        ]
         Task { @MainActor in
-            let outcome = await automaticSetup.run(for: knownBrowser, extensionFolderPath: extensionFolderPath) { step in
-                automaticSetupStep = step
+            let result = await companionManager.kitCommandRunner.run(
+                BuiltInKits.chromeLoadExtensionReference,
+                inputs: commandInputs,
+                startedBy: .userPress(buttonTitle: "Set up for me"),
+                stopSignal: stopSignal
+            ) { progressText in
+                automaticSetupProgressText = progressText
             }
-            automaticSetupRun = nil
+            automaticSetupStopSignal = nil
             automaticSetupBrowser = nil
-            automaticSetupStep = nil
-            switch outcome {
-            case .connected:
+            automaticSetupProgressText = nil
+            switch result.outcome {
+            case .done:
                 NSApp.activate(ignoringOtherApps: true)
             case .stopped:
                 automaticSetupFallbackText = "Stopped."
-            case let .fellBack(reason):
-                automaticSetupFallbackText = reason
+            case .failed:
+                automaticSetupFallbackText = Self.sentenceStartingWithCapital(result.summary)
             }
         }
+    }
+
+    /// A command's reason ("the element with id devMode didn't appear…")
+    /// as a sentence for the list.
+    static func sentenceStartingWithCapital(_ text: String) -> String {
+        guard let firstCharacter = text.first else { return text }
+        return firstCharacter.uppercased() + text.dropFirst()
     }
 
     private func copyExtensionFolderPath() {
