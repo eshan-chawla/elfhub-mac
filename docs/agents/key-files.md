@@ -56,11 +56,12 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `ElfAvatarColorPicker`, `NaturalVoiceDownloadStatusRow`.
 - **`ElfNamingPrompt.swift`** (~40 lines) — When to offer the one-time "Name your elf" card (`ElfNamingPrompt`) and the voice preview
   sentence in the elf's name (`ElfVoicePreview`).
-- **`MainAppSettingsViews.swift`** (~935 lines) — `SettingsCategory` (six pages, in order: General — startup, sounds, error reports, usage
+- **`MainAppSettingsViews.swift`** (~980 lines) — `SettingsCategory` (seven pages, in order: General — startup, sounds, error reports, usage
   and cost, updates, then Tutorial and setup last (Replay the tutorial, Redo onboarding…); Accounts (`AccountsSettingsContent`); Models;
   Tools & capabilities — acting on your screen (Take actions, every "Before acting" mode explained, `explainsEveryMode`, steps per task, the
   model for screen work (`ScreenAgentModelSettingsRow`), spoken stop, "Record screen agent runs" (`RunTraceRecordingSettingsRow`), the
-  browser extension (`BrowserExtensionSettingsRow`), the pending consent card), web search and the Elfs' reach; Controls —
+  browser extension (`BrowserExtensionSettingsRow`), the pending consent card), web search and the Elfs' reach; Kits
+  (`KitsSettingsContent`, KitsSettingsView.swift); Controls —
   input mode, keys, live captions, task reports; Privacy & permissions — macOS permissions, chats (incl. "Name chats automatically") and
   memory, screenshots (personal numbers, private websites, blocked apps), action log, run traces (`RunTraceStorageSettingsSection`:
   Replays… (`ComputerUseRunTraceListSheet`), space used, Show in Finder, Delete all traces…); delete buttons are red-labelled and set
@@ -456,7 +457,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ElfArchive.swift`** (~350 lines) — The zip writer and reader behind `.elf` files (Apple's Compression framework, raw DEFLATE, own
   CRC-32): store or deflate per file (never past 100:1, so an export always imports); the central directory is read and its layout checked
   before anything is extracted; size and CRC checked; zip64 and encryption not supported.
-- **`ElfPackage.swift`** (~240 lines) — `ElfPackageManifest` (format `com.elfhub.elf` version 2: the elf, every entry with size and SHA-256,
+- **`ElfPackage.swift`** (~290 lines) — `ElfPackageManifest` (format `com.elfhub.elf` version 2: the elf, every entry with size and SHA-256,
   totals) and `ElfImportValidator` (refuses damaged / encrypted / zip64 entries, >5,000 entries, >100 MB, >10 MB a file, >100:1 compression,
   unsafe or non-UTF-8 paths (control characters, a part starting or ending with a space), depth >12, names outside the layout (under `elf/`
   only elf.json, soul.md, user.md, skills/, files/), duplicates as the disk compares them (case-folded, one accent form), links, overlapping
@@ -559,22 +560,36 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   (runs the built-in `chrome/load-extension` kit command through `KitCommandRunner`) with its progress line, Stop and fallback reason, that browser's two load steps and Copy path again until it
   connects (or why the bridge couldn't start, after trying to start it again), the reload, failure and none-found notices. Shown
   in onboarding's Browser step and the Settings row.
-- **`Kit.swift`** (~285 lines) — kits' file format: `Kit` (KIT.md: name, description, `apps`, `sites`, version, author, `KitSource`,
+- **`Kit.swift`** (~370 lines) — kits' file format: `Kit` (KIT.md: name, description, `apps`, `sites`, version, author, `KitSource`,
   format_version, notes, commands), `KitCommand` (COMMAND.md: `KitCommandKind` terminal / page / screen / agent / chain, `KitCommandInput`
-  with optional ones and their `ELFHUB_INPUT_` names, outputs, done_when, timeout ≤ 300 s, body; `signatureForIndex`),
-  `KitCommandReference` ("kit/command", slugs only), `KitCommandRunStats`; read and written with the skill frontmatter.
-- **`KitLibrary.swift`** (~185 lines) — the Kits folder beside Elfs/ and the only code touching it: `readKits`, `readKit`, `command(_:)`,
-  `commandFolderURL`, `resolvedURLInsideLibrary`, `installBuiltInKits` (never over a kit that isn't built-in), run counts in
-  .stats.json; `BuiltInKit`.
+  with optional ones and their `ELFHUB_INPUT_` names, outputs, done_when, timeout ≤ 300 s, body, a chain's `runs:` as `KitChainStep`s
+  and any unreadable lines; `signatureForIndex`), `KitCommandReference` ("kit/command", slugs only), `KitCommandRunStats`; read and
+  written with the skill frontmatter.
+- **`KitLibrary.swift`** (~415 lines) — the Kits folder beside Elfs/ and the only code touching it: `readKits`, `readKitsInUse`, `readKit`,
+  `command(_:)`, `commandFolderURL`, `resolvedURLInsideLibrary`, `installBuiltInKits` (never over a kit that isn't built-in), run counts in
+  .stats.json, `contents` (`KitContents`: text files, problems, fingerprint), `trust` (`KitTrust`), the check in .audit.json, turning
+  kits off, `moveKitToTrash` (not built-ins), `filesForExport`, `uniqueSlug`, `installImportedKit` (through a staging folder); `BuiltInKit`.
+- **`KitAudit.swift`** (~310 lines) — a kit's check: `KitAuditVerdict`, `KitAuditFinding`, `KitAuditRecord` (.audit.json), `KitTrust`,
+  `KitStaticChecks` (blocking and worth-a-look patterns over non-Markdown files), `KitModelReview` (the review's instruction, request
+  with unforgeable file boundaries, verdict from its JSON), `KitModelReviewer`, `KitAuditor` (static checks, then the model; one check per
+  kit at a time; `KitAuditOutcome`).
+- **`KitPackage.swift`** (~255 lines) — the .kit file: `KitPackageManifest` (`com.elfhub.kit` version 1), `KitPackage` (layout, limits,
+  `packageData`, `readAndValidate` / `validate` on `ElfImportValidator.validatedFiles`, the .elf reasons said about a .kit),
+  `KitImportProblem`, `KitImportPreview` and `KitImporter` (preview under a free slug, marked third-party; install).
+- **`KitsSettingsView.swift`** (~365 lines) — Settings › Kits (`KitsSettingsContent`: every kit with its check, source, commands and run
+  counts; turn off, Check now, Export…, Show in Finder, Delete…, Import a kit…), `KitSettingsText` (pure labels), and
+  `KitImportPreviewSheet` (what a .kit would add).
 - **`BuiltInKits.swift`** (~110 lines) — kits shipped as text: the Chrome kit and its `load-extension` screen command (KIT.md,
   COMMAND.md, run.sh: open chrome://extensions, Developer mode by DOM id only when off, Load unpacked, the open panel, Go to Folder,
   the path, Return twice, wait for the extension's connection).
-- **`KitTool.swift`** (~235 lines) — `KitsForTurn` (the kits and the tool maker per turn), `KitTool` (`kit`: run "kit/command" with
-  inputs, or list a kit; action mode and Accessibility for screen kinds; failures and unrun kinds handed to the screen agent;
-  `screenAgentSubtask`), and `ElfPromptContext.kitsSection` (the prompt's index, 4,000 characters).
-- **`KitCommandRunner.swift`** (~365 lines) — runs a command: `KitCommandRunner` (inputs checked, a session for screen steps,
-  `/bin/sh run.sh` with a plain environment, timeout / Stop, result line or reason, stats, one action-log entry per run, `KitRunStarter`),
-  `KitScriptLaunching` / `ProcessKitScriptLauncher` (the child process, output capped at 64 KB), `KitCommandResult`.
+- **`KitTool.swift`** (~400 lines) — `KitsForTurn` (the kits and the tool maker per turn), `KitTool` (`kit`: run "kit/command" with
+  inputs, or list a kit; turned-off kits hidden; a check before an unchecked kit's first use; action mode and Accessibility for screen
+  kinds; scripts, agent briefs and page commands through the screen agent, chains in order; failed screen scripts handed to the screen
+  agent; `screenAgentSubtask`), and `ElfPromptContext.kitsSection` (the prompt's index, 4,000 characters).
+- **`KitCommandRunner.swift`** (~455 lines) — runs a command: `KitCommandRunner` (inputs checked, the kit's trust checked, a session for
+  screen steps, `/bin/sh run.sh` with a plain environment, timeout / Stop, result line or reason, stats, one action-log entry per run,
+  `recordRunWithoutScript` for agent and chain runs, `KitRunStarter`), `KitScriptLaunching` / `ProcessKitScriptLauncher` (the child
+  process and its whole process group ended on Stop or timeout, output taken only as it arrives and capped at 64 KB), `KitCommandResult`.
 - **`KitActProtocol.swift`** (~185 lines) — `elfhub act`'s steps (`KitActStep`, `KitElementLocator`, `KitNamedElement`, `KitActCheck`),
   `KitActRequest` / `KitActResponse` (JSON), and `KitActArguments` (pure argument parsing with usage errors).
 - **`KitActCommandLine.swift`** (~115 lines) — the binary's `elfhub act` mode: token and socket from the environment, one framed

@@ -134,8 +134,13 @@ checked by elfhub before every step of a screen command (`KitScreenActionExecuto
 the run's time, no private app or website, never typing into a password field or under Secure Event Input; an Elf runs commands that
 act on the screen only with action mode on. Screen code drives apps only through `elfhub act` — the app's own binary in a command line
 mode (`ElfhubEntryPoint`), so no helper has to be built and signed, and the socket (`KitActServer`) can accept exactly that binary, run
-by this user, carrying the token of a run that is going now. No sandbox: kits are trusted like any code the user installs, and kits
-from elsewhere and commands Elfs write will be audited before use (planned). Clicks on web content are real pointer clicks at the
+by this user, carrying the token of a run that is going now. No sandbox: kits are trusted like any code the user installs, so trust is
+decided before a kit's first run instead of per step. A built-in kit is trusted while its files match what shipped; any other kit
+(imported, or later written by an Elf) runs only after a check of its current files passes — automatic checks for what no kit may do,
+then a review by the user's own model asking whether the code and briefs do what the descriptions say — saved with a fingerprint of
+every file, so editing any file means a new check. The check is enforced where scripts start (`KitCommandRunner`), not only in the
+tool. A .kit never carries its check or run counts, and an import is always marked third-party whatever its KIT.md claims; a
+signed official source that skips the review comes with the registry (planned). Clicks on web content are real pointer clicks at the
 element's centre after checking nothing covers it: `AXPress` on Chromium web content can report success without running the page's
 handlers, which is why the first "Set up for me" (an AXPress script) turned nothing on. Chrome lets no app add an extension silently
 (off-store installs are blocked on macOS without device management; `--load-extension` is gone from branded Chrome), so the built-in

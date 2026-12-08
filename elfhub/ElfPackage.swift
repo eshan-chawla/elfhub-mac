@@ -18,7 +18,8 @@
 //  characters, aren't UTF-8 or go deeper than 12 folders, names outside the
 //  layout, duplicates that differ only in case, links, a missing or damaged
 //  manifest, a newer format, and any entry whose checksum doesn't match.
-//  macOS's __MACOSX/ and .DS_Store are ignored.
+//  macOS's __MACOSX/ and .DS_Store are ignored. A .kit gets the same checks
+//  (`validatedFiles`) with its own layout and limits (KitPackage).
 //
 
 import CryptoKit
@@ -102,6 +103,61 @@ nonisolated enum ElfImportValidator {
     static let maximumPathDepth = 12
 
     static func validate(packageData: Data) throws -> ElfValidatedPackage {
+        var packageManifest: ElfPackageManifest?
+        let validatedFiles = try validatedFiles(
+            packageData: packageData,
+            limits: .elf,
+            isInTheLayout: isInTheLayout,
+            checkBeforeReadingEntries: { keptEntries in
+                // Exports from the early test builds had no manifest and kept
+                // elf.json at the top (or in one folder), not under elf/.
+                let hasManifest = keptEntries.contains { $0.path == ElfPackageManifest.fileName }
+                if !hasManifest, keptEntries.contains(where: { $0.path == "elf.json" || ($0.path.hasSuffix("/elf.json") && !$0.path.hasPrefix("elf/")) }) {
+                    throw ElfImportRejection.madeByAnEarlyTestBuild
+                }
+            },
+            manifestEntries: { manifestData in
+                guard let decodedManifest = try? JSONDecoder().decode(ElfPackageManifest.self, from: manifestData),
+                      decodedManifest.format == ElfPackageManifest.formatIdentifier else {
+                    throw ElfImportRejection.missingOrDamagedManifest
+                }
+                guard decodedManifest.formatVersion <= ElfPackageManifest.currentFormatVersion else {
+                    throw ElfImportRejection.madeByANewerElfhub
+                }
+                packageManifest = decodedManifest
+                return decodedManifest.entries
+            }
+        )
+        guard let packageManifest else { throw ElfImportRejection.missingOrDamagedManifest }
+        return ElfValidatedPackage(manifest: packageManifest, files: validatedFiles)
+    }
+
+    /// The most a package may hold.
+    struct PackageLimits: Sendable {
+        var maximumEntryCount: Int
+        var maximumTotalBytes: Int
+        var maximumFileBytes: Int
+
+        static let elf = PackageLimits(
+            maximumEntryCount: ElfImportValidator.maximumEntryCount,
+            maximumTotalBytes: ElfImportValidator.maximumTotalBytes,
+            maximumFileBytes: ElfImportValidator.maximumFileBytes
+        )
+    }
+
+    /// The checks every elfhub package gets (a .elf, a .kit), before and
+    /// while its files are read: the zip's directory and layout, the
+    /// limits, safe and expected paths, no duplicates, and each file
+    /// matching the size and SHA-256 its manifest gives. `manifestEntries`
+    /// reads the manifest (throwing when it's damaged, of another format or
+    /// newer) and returns its entries.
+    static func validatedFiles(
+        packageData: Data,
+        limits: PackageLimits,
+        isInTheLayout: (String) -> Bool,
+        checkBeforeReadingEntries: ([ElfArchiveEntry]) throws -> Void = { _ in },
+        manifestEntries: (Data) throws -> [ElfPackageEntry]
+    ) throws -> [(path: String, data: Data)] {
         let archiveEntries: [ElfArchiveEntry]
         do {
             archiveEntries = try ElfArchive.entries(in: packageData)
@@ -109,7 +165,7 @@ nonisolated enum ElfImportValidator {
             throw ElfImportRejection.notAnElfFile
         }
         let keptEntries = archiveEntries.filter { !isIgnoredJunk($0.path) && !$0.isDirectory }
-        guard keptEntries.count <= maximumEntryCount else { throw ElfImportRejection.tooManyEntries }
+        guard keptEntries.count <= limits.maximumEntryCount else { throw ElfImportRejection.tooManyEntries }
         // Entries that overlap, lie about their size or disagree with their
         // local headers are refused before any of them is read.
         do {
@@ -118,12 +174,7 @@ nonisolated enum ElfImportValidator {
             if case let .damagedEntry(path) = archiveError { throw ElfImportRejection.unsupportedEntry(path) }
             throw ElfImportRejection.notAnElfFile
         }
-        // Exports from the early test builds had no manifest and kept
-        // elf.json at the top (or in one folder), not under elf/.
-        let hasManifest = keptEntries.contains { $0.path == ElfPackageManifest.fileName }
-        if !hasManifest, keptEntries.contains(where: { $0.path == "elf.json" || ($0.path.hasSuffix("/elf.json") && !$0.path.hasPrefix("elf/")) }) {
-            throw ElfImportRejection.madeByAnEarlyTestBuild
-        }
+        try checkBeforeReadingEntries(keptEntries)
 
         var totalBytes = 0
         var foldedPathsSeen: Set<String> = []
@@ -144,29 +195,25 @@ nonisolated enum ElfImportValidator {
             let foldedPath = foldedForDiskComparison(archiveEntry.path)
             guard !foldedPathsSeen.contains(foldedPath) else { throw ElfImportRejection.duplicateEntry(archiveEntry.path) }
             foldedPathsSeen.insert(foldedPath)
-            guard archiveEntry.uncompressedSize <= maximumFileBytes else { throw ElfImportRejection.tooLarge }
+            guard archiveEntry.uncompressedSize <= limits.maximumFileBytes else { throw ElfImportRejection.tooLarge }
             if archiveEntry.uncompressedSize > 0 {
                 let compressionRatio = archiveEntry.uncompressedSize / max(1, archiveEntry.compressedSize)
                 guard compressionRatio <= maximumCompressionRatio else { throw ElfImportRejection.tooLarge }
             }
             totalBytes += archiveEntry.uncompressedSize
-            guard totalBytes <= maximumTotalBytes else { throw ElfImportRejection.tooLarge }
+            guard totalBytes <= limits.maximumTotalBytes else { throw ElfImportRejection.tooLarge }
         }
 
         guard let manifestEntry = keptEntries.first(where: { $0.path == ElfPackageManifest.fileName }) else {
             throw ElfImportRejection.missingOrDamagedManifest
         }
-        guard let manifestData = try? ElfArchive.extract(manifestEntry, from: packageData),
-              let packageManifest = try? JSONDecoder().decode(ElfPackageManifest.self, from: manifestData),
-              packageManifest.format == ElfPackageManifest.formatIdentifier else {
+        guard let manifestData = try? ElfArchive.extract(manifestEntry, from: packageData) else {
             throw ElfImportRejection.missingOrDamagedManifest
         }
-        guard packageManifest.formatVersion <= ElfPackageManifest.currentFormatVersion else {
-            throw ElfImportRejection.madeByANewerElfhub
-        }
+        let packageManifestEntries = try manifestEntries(manifestData)
 
         var manifestEntriesByPath: [String: ElfPackageEntry] = [:]
-        for manifestPackageEntry in packageManifest.entries {
+        for manifestPackageEntry in packageManifestEntries {
             manifestEntriesByPath[manifestPackageEntry.path] = manifestPackageEntry
         }
         var validatedFiles: [(path: String, data: Data)] = []
@@ -188,7 +235,7 @@ nonisolated enum ElfImportValidator {
         if let missingPath = manifestEntriesByPath.keys.sorted().first {
             throw ElfImportRejection.checksumMismatch(missingPath)
         }
-        return ElfValidatedPackage(manifest: packageManifest, files: validatedFiles)
+        return validatedFiles
     }
 
     static func sha256Hex(_ data: Data) -> String {

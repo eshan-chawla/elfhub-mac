@@ -6,16 +6,47 @@
 //  Elfs folder — ElfManager treats every folder inside Elfs/ as an Elf) and
 //  the only code that touches it, as ElfHome is for an Elf's folder: it
 //  lists kits and their commands, resolves paths only inside the folder,
-//  installs the built-in kits (BuiltInKits) and keeps run counts. A file
-//  that doesn't parse is skipped, never written over, and nothing stores an
-//  absolute path into the folder. The unit-test host uses a throwaway one.
+//  installs the built-in kits (BuiltInKits) and keeps run counts. It also
+//  reads a kit's files for its check and fingerprint and says whether its
+//  commands may run (`trust`), keeps the checks and the kits the user
+//  turned off, deletes kits to the Trash, and reads and adds .kit files'
+//  contents (KitPackage). A file that doesn't parse is skipped, never
+//  written over, and nothing stores an absolute path into the folder. The
+//  unit-test host uses a throwaway one.
 //
 
 import Foundation
 
-nonisolated enum KitLibraryError: Error, Equatable {
+nonisolated enum KitLibraryError: LocalizedError, Equatable {
     case pathOutsideLibrary(String)
     case noSuchCommand(String)
+    case noSuchKit(String)
+    case kitAlreadyExists(String)
+    case cannotDeleteBuiltInKit(String)
+
+    var errorDescription: String? {
+        switch self {
+        case let .pathOutsideLibrary(path): return "\(path) isn't a place inside the Kits folder."
+        case let .noSuchCommand(reference): return "There's no command \(reference)."
+        case let .noSuchKit(kitSlug): return "There's no kit \(kitSlug)."
+        case let .kitAlreadyExists(kitSlug): return "A kit called \(kitSlug) is already here."
+        case let .cannotDeleteBuiltInKit(kitSlug): return "\(kitSlug) comes with elfhub: it can be turned off, not deleted."
+        }
+    }
+}
+
+/// A kit's files as its check reads them (KitLibrary.contents).
+nonisolated struct KitContents: Sendable {
+    struct TextFile: Equatable, Sendable {
+        let path: String
+        let text: String
+    }
+
+    var textFiles: [TextFile]
+    /// Files that can't be checked: links, files that aren't text.
+    var problems: [KitAuditFinding]
+    /// SHA-256 over every file's path and SHA-256 (and every link).
+    var fingerprint: String
 }
 
 nonisolated struct KitLibrary: Equatable, Sendable {
@@ -155,6 +186,209 @@ nonisolated struct KitLibrary: Equatable, Sendable {
         statsByCommandSlug[commandReference.commandSlug] = commandStats
         guard let statsData = try? Self.statsEncoder.encode(statsByCommandSlug) else { return }
         try? statsData.write(to: statsURL, options: .atomic)
+    }
+
+    // MARK: Contents and trust
+
+    /// Every file in the kit's folder that its commands could use (hidden
+    /// ones too; not .stats.json, .audit.json or Finder's .DS_Store), as
+    /// text for its check, and their fingerprint. A link, or a file that
+    /// isn't text, is a problem that fails the check.
+    func contents(ofKitSlug kitSlug: String) throws -> KitContents {
+        guard KitCommandReference.isSlug(kitSlug) else { throw KitLibraryError.pathOutsideLibrary(kitSlug) }
+        let kitFolderURL = try resolvedURLInsideLibrary(kitSlug)
+        guard Self.isDirectory(kitFolderURL) else { throw KitLibraryError.noSuchKit(kitSlug) }
+        guard let folderEnumerator = FileManager.default.enumerator(
+            at: kitFolderURL,
+            includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey, .isDirectoryKey],
+            options: []
+        ) else { throw KitLibraryError.noSuchKit(kitSlug) }
+        let kitFolderPath = kitFolderURL.standardizedFileURL.path
+        var fingerprintLines: [String] = []
+        var textFiles: [KitContents.TextFile] = []
+        var problems: [KitAuditFinding] = []
+        for case let itemURL as URL in folderEnumerator {
+            let itemPath = itemURL.standardizedFileURL.path
+            guard itemPath.hasPrefix(kitFolderPath + "/") else { continue }
+            let relativePath = String(itemPath.dropFirst(kitFolderPath.count + 1))
+            if relativePath == Self.statsFileName || relativePath == KitAuditRecord.fileName
+                || itemURL.lastPathComponent == ".DS_Store" { continue }
+            let resourceValues = try? itemURL.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .isDirectoryKey])
+            if resourceValues?.isSymbolicLink == true {
+                let linkDestination = (try? FileManager.default.destinationOfSymbolicLink(atPath: itemURL.path)) ?? ""
+                fingerprintLines.append("link\t\(relativePath)\t\(linkDestination)")
+                problems.append(KitAuditFinding(path: relativePath, lineNumber: 0, problem: "is a link, which kits can't have", blocksUse: true))
+                continue
+            }
+            if resourceValues?.isDirectory == true { continue }
+            guard resourceValues?.isRegularFile == true, let fileData = try? Data(contentsOf: itemURL) else {
+                fingerprintLines.append("other\t\(relativePath)")
+                problems.append(KitAuditFinding(path: relativePath, lineNumber: 0, problem: "can't be read", blocksUse: true))
+                continue
+            }
+            fingerprintLines.append("file\t\(relativePath)\t\(ElfImportValidator.sha256Hex(fileData))")
+            if let fileText = String(data: fileData, encoding: .utf8) {
+                textFiles.append(KitContents.TextFile(path: relativePath, text: fileText))
+            } else {
+                problems.append(KitAuditFinding(path: relativePath, lineNumber: 0, problem: "isn't text, so it can't be checked", blocksUse: true))
+            }
+        }
+        return KitContents(
+            textFiles: textFiles.sorted { $0.path < $1.path },
+            problems: problems,
+            fingerprint: Self.fingerprint(ofLines: fingerprintLines)
+        )
+    }
+
+    /// The fingerprint a built-in kit has when its files are as shipped.
+    static func fingerprint(ofBuiltInKit builtInKit: BuiltInKit) -> String {
+        fingerprint(ofLines: builtInKit.files.map { relativePath, fileText in
+            "file\t\(relativePath)\t\(ElfImportValidator.sha256Hex(Data(fileText.utf8)))"
+        })
+    }
+
+    private static func fingerprint(ofLines fingerprintLines: [String]) -> String {
+        ElfImportValidator.sha256Hex(Data(fingerprintLines.sorted().joined(separator: "\n").utf8))
+    }
+
+    /// Whether the kit's commands may run: a built-in kit exactly as
+    /// shipped, or one whose saved check passed for its current files.
+    func trust(forKitSlug kitSlug: String, builtInKits: [BuiltInKit] = BuiltInKits.all) -> KitTrust {
+        guard let kitContents = try? contents(ofKitSlug: kitSlug) else { return .needsCheck }
+        if let builtInKit = builtInKits.first(where: { $0.slug == kitSlug }),
+           kitContents.problems.isEmpty,
+           kitContents.fingerprint == Self.fingerprint(ofBuiltInKit: builtInKit) {
+            return .elfhubsOwn
+        }
+        guard let auditRecord = readAuditRecord(forKitSlug: kitSlug),
+              auditRecord.fingerprint == kitContents.fingerprint else { return .needsCheck }
+        return auditRecord.verdict == .passed ? .passedCheck(auditRecord) : .failedCheck(auditRecord)
+    }
+
+    func readAuditRecord(forKitSlug kitSlug: String) -> KitAuditRecord? {
+        guard let auditURL = try? resolvedURLInsideLibrary("\(kitSlug)/\(KitAuditRecord.fileName)"),
+              let auditData = try? Data(contentsOf: auditURL) else { return nil }
+        return try? Self.statsDecoder.decode(KitAuditRecord.self, from: auditData)
+    }
+
+    func writeAuditRecord(_ auditRecord: KitAuditRecord, forKitSlug kitSlug: String) throws {
+        let auditURL = try resolvedURLInsideLibrary("\(kitSlug)/\(KitAuditRecord.fileName)")
+        try Self.statsEncoder.encode(auditRecord).write(to: auditURL, options: .atomic)
+    }
+
+    // MARK: Turning kits off
+
+    static let turnedOffFileName = ".turned-off.json"
+
+    /// Kits the user turned off in Settings › Kits: Elfs don't see them.
+    func turnedOffKitSlugs() -> Set<String> {
+        guard let turnedOffData = try? Data(contentsOf: directory.appendingPathComponent(Self.turnedOffFileName)),
+              let turnedOffSlugs = try? JSONDecoder().decode([String].self, from: turnedOffData) else { return [] }
+        return Set(turnedOffSlugs)
+    }
+
+    func setKit(_ kitSlug: String, turnedOn: Bool) throws {
+        var turnedOffSlugs = turnedOffKitSlugs()
+        if turnedOn {
+            turnedOffSlugs.remove(kitSlug)
+        } else {
+            turnedOffSlugs.insert(kitSlug)
+        }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try JSONEncoder().encode(turnedOffSlugs.sorted())
+            .write(to: directory.appendingPathComponent(Self.turnedOffFileName), options: .atomic)
+    }
+
+    /// The kits Elfs see: every kit the user hasn't turned off.
+    func readKitsInUse() -> [Kit] {
+        let turnedOffSlugs = turnedOffKitSlugs()
+        return readKits().filter { !turnedOffSlugs.contains($0.slug) }
+    }
+
+    // MARK: Deleting
+
+    /// Moves a kit's folder to the Trash (so a mistake can be undone in
+    /// Finder). Built-in kits can only be turned off: they come back at
+    /// launch.
+    func moveKitToTrash(slug kitSlug: String, builtInKits: [BuiltInKit] = BuiltInKits.all) throws {
+        guard KitCommandReference.isSlug(kitSlug), !builtInKits.contains(where: { $0.slug == kitSlug }) else {
+            throw KitLibraryError.cannotDeleteBuiltInKit(kitSlug)
+        }
+        let kitFolderURL = try resolvedURLInsideLibrary(kitSlug)
+        try FileManager.default.trashItem(at: kitFolderURL, resultingItemURL: nil)
+        try? setKit(kitSlug, turnedOn: true)
+    }
+
+    // MARK: Sharing
+
+    /// The kit's files for a .kit: every visible, plain file (no hidden
+    /// ones, so never its run counts or check), as "kit/…" paths.
+    func filesForExport(kitSlug: String) throws -> [ElfArchiveFileToWrite] {
+        let kitFolderURL = try resolvedURLInsideLibrary(kitSlug)
+        guard FileManager.default.fileExists(atPath: kitFolderURL.appendingPathComponent(Kit.fileName).path),
+              let folderEnumerator = FileManager.default.enumerator(
+                  at: kitFolderURL,
+                  includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey],
+                  options: [.skipsHiddenFiles]
+              ) else { throw KitLibraryError.noSuchKit(kitSlug) }
+        let kitFolderPath = kitFolderURL.standardizedFileURL.path
+        var exportedFiles: [ElfArchiveFileToWrite] = []
+        for case let fileURL as URL in folderEnumerator {
+            let resourceValues = try? fileURL.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+            guard resourceValues?.isSymbolicLink != true, resourceValues?.isRegularFile == true else { continue }
+            let filePath = fileURL.standardizedFileURL.path
+            guard filePath.hasPrefix(kitFolderPath + "/") else { continue }
+            let relativePath = String(filePath.dropFirst(kitFolderPath.count + 1))
+            exportedFiles.append(ElfArchiveFileToWrite(path: KitPackage.kitFolderPrefix + relativePath, data: try Data(contentsOf: fileURL)))
+        }
+        return exportedFiles.sorted { $0.path < $1.path }
+    }
+
+    /// A slug no kit here has and no built-in kit uses: "linkedin",
+    /// else "linkedin-2", "linkedin-3"…
+    func uniqueSlug(startingFrom proposedSlug: String, builtInKits: [BuiltInKit] = BuiltInKits.all) -> String {
+        let baseSlug = KitCommandReference.isSlug(proposedSlug) ? String(proposedSlug.prefix(60)) : "kit"
+        let takenSlugs = Set(((try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []).map { $0.lowercased() })
+            .union(builtInKits.map(\.slug))
+        if !takenSlugs.contains(baseSlug) { return baseSlug }
+        for suffixNumber in 2...999 where !takenSlugs.contains("\(baseSlug)-\(suffixNumber)") {
+            return "\(baseSlug)-\(suffixNumber)"
+        }
+        return "kit-\(UUID().uuidString.prefix(8).lowercased())"
+    }
+
+    /// Adds an imported kit: its files are written into a staging folder
+    /// first (each path checked to stay inside it), its KIT.md replaced by
+    /// `kitMarkdown`, and the folder moved into the Kits folder as
+    /// `kitSlug` (which must be free).
+    func installImportedKit(
+        files kitFiles: [(path: String, data: Data)],
+        kitMarkdown: String,
+        asSlug kitSlug: String,
+        stagingDirectory: URL
+    ) throws {
+        guard KitCommandReference.isSlug(kitSlug) else { throw KitLibraryError.pathOutsideLibrary(kitSlug) }
+        let fileManager = FileManager.default
+        let stagedKitURL = stagingDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try fileManager.createDirectory(at: stagedKitURL, withIntermediateDirectories: true)
+        var hasMovedIntoLibrary = false
+        defer { if !hasMovedIntoLibrary { try? fileManager.removeItem(at: stagedKitURL) } }
+
+        let stagingLibrary = KitLibrary(directory: stagedKitURL)
+        for kitFile in kitFiles where kitFile.path != Kit.fileName {
+            let destinationURL = try stagingLibrary.resolvedURLInsideLibrary(kitFile.path)
+            try fileManager.createDirectory(at: destinationURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            // Written fresh: plain files, never executable (run.sh runs
+            // through /bin/sh).
+            try kitFile.data.write(to: destinationURL, options: .atomic)
+        }
+        try kitMarkdown.write(to: stagedKitURL.appendingPathComponent(Kit.fileName), atomically: true, encoding: .utf8)
+
+        try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+        let kitFolderURL = try resolvedURLInsideLibrary(kitSlug)
+        guard !fileManager.fileExists(atPath: kitFolderURL.path) else { throw KitLibraryError.kitAlreadyExists(kitSlug) }
+        try fileManager.moveItem(at: stagedKitURL, to: kitFolderURL)
+        hasMovedIntoLibrary = true
     }
 
     private static let statsEncoder: JSONEncoder = {

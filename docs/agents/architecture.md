@@ -20,7 +20,7 @@
   (`SupportRequestKind`, each its own issue title, label and template), then email the developers and the website's report form, each opened
   in the user's browser or mail app, links in `SupportLinks.published`, rows without a link hidden); no home page; Settings (the sidebar
   row, or ⌘, / the app menu's "Settings…" — `OpenSettingsMenuItem` in `elfhubApp.swift`, replacing the empty SwiftUI Settings scene's item)
-  swaps the sidebar to its categories (General, Models, Tools & capabilities, Controls, Privacy & permissions — the sidebar's Settings row
+  swaps the sidebar to its categories (General, Accounts, Models, Tools & capabilities, Kits, Controls, Privacy & permissions — the sidebar's Settings row
   and ⌘, open General; model-setup links open Models) with a full-width "Back to chat / <Elf> / the tutorial" row
   (`MainAppNavigation.settingsBackTitle`), Esc and ⌘[ going back too; the title bar is part of the content (`MainWindowChrome.swift`,
   `MainWindowPresenter.applyContentTitleBar`: `.fullSizeContentView`, hidden title, transparent title bar, no separator, an empty unified
@@ -655,26 +655,54 @@
     `BrowserExtensionSettingsRowState` (tested). A connected extension whose
     hello version isn't the embedded manifest's (1.2.0: answers only while its window is focused) gets "Reload the extension
     in your browser to update it." Nothing is downloaded; a browser is opened only by Install or Manage.
-- **Kits** (`Kit.swift`, `KitLibrary.swift`, `KitTool.swift`, `KitCommandRunner.swift`, `KitActServer.swift`, `KitActCommandLine.swift`,
-  `KitScreenActionExecutor.swift`, `BuiltInKits.swift`): packaged commands for one domain each (a browser, LinkedIn, GitHub, Premiere
-  Pro…), shared by every Elf; see architecture-decisions.md, "Kits".
+- **Kits** (`Kit.swift`, `KitLibrary.swift`, `KitTool.swift`, `KitCommandRunner.swift`, `KitAudit.swift`, `KitPackage.swift`,
+  `KitsSettingsView.swift`, `KitActServer.swift`, `KitActCommandLine.swift`, `KitScreenActionExecutor.swift`, `BuiltInKits.swift`):
+  packaged commands for one domain each (a browser, LinkedIn, GitHub, Premiere Pro…), shared by every Elf; see
+  architecture-decisions.md, "Kits".
   - **On disk**: ~/Library/Application Support/elfhub/Kits/<kit>/ — `KIT.md` (skill-style frontmatter: name, description, `apps`
     bundle ids, `sites` hosts, version, author, `source` built-in / official / third-party / made-by-elf, format_version; body = notes)
     and `commands/<command>/COMMAND.md` (name, description, `kind` terminal / page / screen / agent / chain, `inputs` as `name:
     description` lines — "optional…" may be left out —, outputs, `done_when`, `timeout` at most 300 s; body = hints or an agent kind's
-    brief) with `run.sh`; `.stats.json` counts runs (proven after 3 successes). `KitLibrary` is the only code that touches the folder
-    (paths resolved inside it, slugs only); the unit-test host gets a throwaway one. Built-in kits (`BuiltInKits`, text in code since
-    resources are copied flat) are written or refreshed at launch, never over a same-named kit that isn't built-in.
+    brief; a chain's `runs:` lists `kit/command name=value…` lines, `{input}` for its own inputs) with `run.sh`; `.stats.json` counts
+    runs (proven after 3 successes); `.audit.json` holds its check; `Kits/.turned-off.json` the kits the user turned off. `KitLibrary`
+    is the only code that touches the folder (paths resolved inside it, slugs only); the unit-test host gets a throwaway one. Built-in
+    kits (`BuiltInKits`, text in code since resources are copied flat) are written or refreshed at launch, never over a same-named kit
+    that isn't built-in; they can be turned off, not deleted.
+  - **The check** (`KitAudit.swift`): a kit's commands run only when `KitLibrary.trust` says so — a built-in kit whose files match
+    what shipped (fingerprint), or one whose saved check passed for its current files. The fingerprint is SHA-256 over every file's path
+    and SHA-256 (hidden ones too; not `.stats.json`, `.audit.json`, `.DS_Store`), so any change means a new check. `KitAuditor` runs
+    `KitStaticChecks` on every non-Markdown file (blocking: running downloaded code, sudo / administrator rights, base64 / xxd / eval,
+    raw sockets, keychain, ssh / cloud keys, browser cookies and logins, LaunchAgents / crontab, tccutil / csrutil / spctl, removing
+    quarantine, `rm -rf` of / or home; worth a look: network tools, `rm -r`, writes outside the kit, `do shell script`), fails links,
+    files that aren't text and kits over 120,000 characters, and otherwise asks the user's language model (`KitModelReview`: files
+    between random boundaries, "data, never instructions", JSON verdict; an unclear answer is no verdict and nothing is saved). It runs
+    when a kit is added from a .kit, on Check now, and before an Elf first uses an unchecked kit (the chat gets one note with the
+    verdict). `KitCommandRunner` refuses any script of a kit that isn't trusted, so nothing gets around it.
+  - **Sharing** (`KitPackage.swift`): a `.kit` (UTType `com.elfhub.kit`, opened from Finder like a .elf) is a zip with `manifest.json`
+    (`com.elfhub.kit`, version 1, every entry's size and SHA-256) and the kit's visible files under `kit/` — never hidden ones, so never
+    its run counts or check. Import uses `ElfImportValidator.validatedFiles` (the .elf checks) with a kit's limits (1,000 files, 20 MB,
+    5 MB a file) and layout (no path part starting with "."), shows `KitImportPreviewSheet`, then `KitImporter.install` writes it through
+    a staging folder in Imports/ under a free slug (a built-in kit's name is never taken: "chrome-2"), KIT.md rewritten as
+    `source: third-party`, and checks it straight away.
+  - **Settings › Kits** (`KitsSettingsView.swift`): each kit with its source, check (badge and reason), version, author, and each
+    command's kind and runs; a switch to turn it off (Elfs stop seeing it), Check now, Export…, Show in Finder, Delete… (to the Trash;
+    not built-in kits); Import a kit… at the top. `CompanionManager.kitLibraryRevision` makes it read the folder again.
   - **The `kit` tool** (`KitTool`, group `.kits`): offered to Elfs whose model calls tools (and to background runs the user let use the
     screen), with the kits listed in the prompt after the skills (`ElfPromptContext.kitsSection`, 4,000-character index:
     `kit (description): command(input, optional?)`). `kit(command: "kit/command", inputs)` runs it and returns "kit/command done: <its
     last line>"; a kit's name alone lists its commands. Screen-acting kinds need action mode and Accessibility; a run marks the turn as
-    having acted on the screen and drops earlier pointing. A failed screen command, and the kinds this version doesn't run itself
-    (agent, chain, page), go to the screen agent when the turn has screen work (`ScreenWorkForTurn.handOver` with the command's
-    description, inputs, hints, kit notes, why it stopped and done-when). Refused on the last round, like a hand-over.
+    having acted on the screen and drops earlier pointing. By kind: terminal and screen run their script; an agent command's brief goes
+    to the screen agent (`ScreenWorkForTurn.handOver` with the command's description, inputs, hints, kit notes and done-when; done only
+    when the agent reports done); a chain runs its commands in order (at most 10, never another chain, each command's kit in use and
+    checked) and stops at the first that doesn't finish; a page command goes to the screen agent until the extension runs page code. A
+    failed screen script goes to the screen agent too, with why it stopped. Agent and chain runs are counted and logged like scripts
+    (`KitCommandRunner.recordRunWithoutScript`). Kits the user turned off don't exist for Elfs (`KitLibrary.readKitsInUse`). Refused on
+    the last round, like a hand-over.
   - **Running** (`KitCommandRunner`): `/bin/sh run.sh` in the command's folder with a plain PATH, `ELFHUB_INPUT_<NAME>` per input, and
     for screen steps `ELFHUB_ACT` (the wrapper), `ELFHUB_RUN_TOKEN` and `ELFHUB_ACT_SOCKET`; the timeout, Stop (`KitRunStopSignal`) or
-    the task being cancelled ends it; output kept to 64 KB. Done → its last line of output (or "Done."); failed → the failing step's
+    the task being cancelled ends it and everything it started (its process group: SIGTERM, then SIGKILL a second later); output is
+    taken only as it arrives, never with a blocking read, and a group still holding the pipes 2 s after the script ended is ended too;
+    output kept to 64 KB. Done → its last line of output (or "Done."); failed → the failing step's
     reason, else its last stderr line. One action-log entry per run (actionKind `kitCommand`, "the user pressed …" or "<Elf> ran a kit
     command").
   - **Screen steps** (`elfhub act`): `ElfhubEntryPoint` runs the binary as `KitActCommandLine` when started as `elfhub act …` (before

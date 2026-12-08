@@ -13,19 +13,21 @@
 //    <kit>/KIT.md                          name, description, apps, sites,
 //                                          version, author, source; body = notes
 //    <kit>/commands/<command>/COMMAND.md   name, description, kind, inputs,
-//                                          outputs, done_when, timeout; body =
-//                                          hints (an agent kind's brief)
+//                                          outputs, done_when, timeout, runs;
+//                                          body = hints (an agent kind's brief)
 //    <kit>/commands/<command>/run.sh       the code, for kinds that run code
 //    <kit>/.stats.json                     run counts (KitCommandRunStats)
+//    <kit>/.audit.json                     its check (KitAuditRecord)
 //  Both .md files use the skill frontmatter (SkillFrontmatterParser), so
 //  they read like a SKILL.md.
 //
 //  Five kinds: terminal (shell, osascript), page (JavaScript in a website
 //  through the extension), screen (code driving app controls through
 //  `elfhub act`), agent (a short-lived screen-agent run with a saved brief)
-//  and chain (other commands in order). This version runs screen and
-//  terminal commands; the others are recognised and handed to the screen
-//  agent by the `kit` tool.
+//  and chain (other commands in order, its `runs:` list). This version runs
+//  all but page commands, which the `kit` tool hands to the screen agent.
+//  A kit that isn't elfhub's own runs only once it has passed its check
+//  (KitAudit).
 //
 
 import Foundation
@@ -37,9 +39,26 @@ nonisolated enum KitCommandKind: String, Codable, CaseIterable, Sendable {
     case agent
     case chain
 
-    /// Kinds whose run.sh elfhub runs now (`KitCommandRunner`).
-    var runsScriptInThisVersion: Bool {
+    /// Kinds whose run.sh KitCommandRunner runs.
+    var runsScript: Bool {
         self == .terminal || self == .screen
+    }
+
+    /// Kinds this version runs as themselves: scripts, an agent's brief
+    /// (the screen agent), a chain (its commands in turn). A page command
+    /// goes to the screen agent until the extension can run it.
+    var runsInThisVersion: Bool {
+        self != .page
+    }
+
+    var displayName: String {
+        switch self {
+        case .terminal: return "Terminal"
+        case .page: return "Web page"
+        case .screen: return "Screen"
+        case .agent: return "Agent"
+        case .chain: return "Chain"
+        }
     }
 
     /// Kinds that act on the user's screen: they need action mode when an
@@ -109,6 +128,55 @@ nonisolated struct KitCommandReference: Equatable, Hashable, Sendable, CustomStr
     }
 }
 
+/// One command a chain runs, as a line of its `runs:` list:
+///   chrome/load-extension folder={folder} browser=Brave
+/// Values are written without spaces; `{name}` stands for one of the
+/// chain's own inputs (which may hold spaces). A step also gets every input
+/// of the chain whose name matches one of its own.
+nonisolated struct KitChainStep: Equatable, Sendable {
+    var commandReference: KitCommandReference
+    var inputValues: [String: String]
+
+    /// The most commands one chain runs.
+    static let maximumStepCount = 10
+
+    /// One `runs:` line; nil when it doesn't start with "kit/command" or a
+    /// value isn't `name=value`.
+    init?(line runsLine: String) {
+        let lineParts = runsLine.split(whereSeparator: \.isWhitespace).map(String.init)
+        guard let referenceText = lineParts.first, let commandReference = KitCommandReference(referenceText) else { return nil }
+        var inputValues: [String: String] = [:]
+        for valuePart in lineParts.dropFirst() {
+            let nameAndValue = valuePart.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
+            guard nameAndValue.count == 2, KitCommandReference.isSlug(String(nameAndValue[0])) else { return nil }
+            inputValues[String(nameAndValue[0])] = String(nameAndValue[1])
+        }
+        self.commandReference = commandReference
+        self.inputValues = inputValues
+    }
+
+    var line: String {
+        ([commandReference.description] + inputValues.keys.sorted().map { "\($0)=\(inputValues[$0] ?? "")" }).joined(separator: " ")
+    }
+
+    /// This step's inputs, given the chain's: its own values (with `{name}`
+    /// filled in), and the chain's inputs it shares a name with.
+    func resolvedInputs(chainInputs: [String: String], stepInputNames: [String]) -> [String: String] {
+        var resolvedInputs: [String: String] = [:]
+        for stepInputName in stepInputNames {
+            if let chainValue = chainInputs[stepInputName] { resolvedInputs[stepInputName] = chainValue }
+        }
+        for (inputName, valueTemplate) in inputValues {
+            var resolvedValue = valueTemplate
+            for (chainInputName, chainValue) in chainInputs {
+                resolvedValue = resolvedValue.replacingOccurrences(of: "{\(chainInputName)}", with: chainValue)
+            }
+            resolvedInputs[inputName] = resolvedValue
+        }
+        return resolvedInputs
+    }
+}
+
 nonisolated struct KitCommand: Equatable, Sendable {
     static let fileName = "COMMAND.md"
     static let scriptFileName = "run.sh"
@@ -125,8 +193,13 @@ nonisolated struct KitCommand: Equatable, Sendable {
     var timeoutInSeconds: Int
     /// Hints for whoever runs it by hand, or an agent kind's brief.
     var body: String
+    /// A chain's commands, in order (its `runs:` list).
+    var chainSteps: [KitChainStep] = []
+    /// `runs:` lines that don't read as a step: a chain with any never runs
+    /// (it would skip a step it was written to take).
+    var unreadableChainLines: [String] = []
 
-    static let frontmatterKeys: Set<String> = ["name", "description", "kind", "inputs", "outputs", "done_when", "timeout"]
+    static let frontmatterKeys: Set<String> = ["name", "description", "kind", "inputs", "outputs", "done_when", "timeout", "runs"]
 
     /// Reads a COMMAND.md; nil when its kind is missing or unknown (a
     /// command that can't say how it runs is never run).
@@ -137,6 +210,10 @@ nonisolated struct KitCommand: Equatable, Sendable {
               let kind = KitCommandKind(rawValue: kindText) else { return nil }
         let frontmatterName = frontmatterValues["name"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let declaredTimeout = frontmatterValues["timeout"].flatMap { Int($0.trimmingCharacters(in: .whitespaces)) }
+        let runsLines = (frontmatterValues["runs"] ?? "")
+            .components(separatedBy: "\n")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
         return KitCommand(
             slug: slug,
             name: frontmatterName.isEmpty ? slug.replacingOccurrences(of: "-", with: " ") : frontmatterName,
@@ -146,7 +223,9 @@ nonisolated struct KitCommand: Equatable, Sendable {
             outputs: frontmatterValues["outputs"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "",
             doneWhen: frontmatterValues["done_when"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "",
             timeoutInSeconds: min(max(declaredTimeout ?? defaultTimeoutInSeconds, 1), maximumTimeoutInSeconds),
-            body: parsedFile.body
+            body: parsedFile.body,
+            chainSteps: runsLines.compactMap(KitChainStep.init(line:)),
+            unreadableChainLines: runsLines.filter { KitChainStep(line: $0) == nil }
         )
     }
 
@@ -177,6 +256,12 @@ nonisolated struct KitCommand: Equatable, Sendable {
         }
         if !outputs.isEmpty { markdownLines.append("outputs: " + ElfSkill.frontmatterBlockOrScalar(outputs)) }
         if !doneWhen.isEmpty { markdownLines.append("done_when: " + ElfSkill.frontmatterBlockOrScalar(doneWhen)) }
+        let runsLines = chainSteps.map(\.line) + unreadableChainLines
+        if !runsLines.isEmpty {
+            // Always a block, so a single step stays a list.
+            markdownLines.append("runs: |")
+            markdownLines += runsLines.map { "  " + $0 }
+        }
         markdownLines.append("timeout: \(timeoutInSeconds)")
         markdownLines.append("---")
         markdownLines.append("")

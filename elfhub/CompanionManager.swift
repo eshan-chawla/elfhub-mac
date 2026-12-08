@@ -130,20 +130,121 @@ final class CompanionManager: ObservableObject {
         sessionRegistry: CompanionManager.isRunningUnitTests ? nil : KitActServer.shared
     )
 
-    /// The kits and the `kit` tool for a turn or a background run.
+    /// Checks kits that aren't elfhub's own with the user's own language
+    /// model (never in the unit-test host, which makes no requests).
+    lazy var kitAuditor = KitAuditor(
+        library: kitLibrary,
+        modelReviewer: { [weak self] in
+            guard let self, !CompanionManager.isRunningUnitTests,
+                  let reviewConfiguration = self.providerConfigurationStore.configurationForNextTurn(),
+                  let reviewProvider = try? self.providerConfigurationStore.makeProvider(for: reviewConfiguration) else { return nil }
+            return KitModelReviewer(modelName: reviewConfiguration.model) { reviewRequest in
+                try await reviewProvider.streamResponse(reviewRequest, onStreamEvent: { _ in }).text
+            }
+        }
+    )
+
+    /// Bumped whenever kits are added, removed, turned off or checked, so
+    /// Settings › Kits reads the folder again.
+    @Published private(set) var kitLibraryRevision = 0
+
+    func noteKitLibraryChanged() {
+        kitLibraryRevision += 1
+    }
+
+    /// The kits and the `kit` tool for a turn or a background run: every
+    /// kit the user hasn't turned off.
     func kitsForTurn() -> KitsForTurn {
         KitsForTurn(
-            kits: kitLibrary.readKits(),
+            kits: kitLibrary.readKitsInUse(),
             makeTool: { [weak self, kitLibrary] screenWork in
                 KitTool(
                     library: kitLibrary,
                     runner: self?.kitCommandRunner ?? KitCommandRunner(library: kitLibrary, sessionRegistry: nil),
+                    auditor: self?.kitAuditor,
                     isActionModeEnabled: { [weak self] in self?.screenActionCoordinator.isActionModeEnabled ?? false },
                     hasAccessibilityPermission: { [weak self] in self?.hasAccessibilityPermission ?? false },
                     screenWork: screenWork
                 )
             }
         )
+    }
+
+    // MARK: Importing .kit files
+
+    /// A .kit waiting for the user to look at what it would add.
+    struct PendingKitImport: Identifiable {
+        let id = UUID()
+        let preview: KitImportPreview
+    }
+
+    @Published var pendingKitImport: PendingKitImport?
+    /// Why the last .kit couldn't be read or added, for an alert.
+    @Published var kitImportErrorMessage: String?
+    private var queuedKitImportURLs: [URL] = []
+    private var isPreparingKitImport = false
+
+    /// Queues a .kit; each is read and checked off the main thread (writing
+    /// nothing) and what it would add shown in the main window, one at a time.
+    func requestKitImport(from packageURL: URL) {
+        queuedKitImportURLs.append(packageURL)
+        showNextKitImportIfReady()
+    }
+
+    private func showNextKitImportIfReady() {
+        guard isReadyForElfImports, pendingKitImport == nil, kitImportErrorMessage == nil, !isPreparingKitImport,
+              !queuedKitImportURLs.isEmpty else { return }
+        let packageURL = queuedKitImportURLs.removeFirst()
+        isPreparingKitImport = true
+        MainWindowPresenter.showMainWindow()
+        Task { @MainActor [weak self] in
+            let validationResult = await Task.detached(priority: .userInitiated) { () -> Result<KitValidatedPackage, Error> in
+                Result { try KitPackage.readAndValidate(packageURL: packageURL) }
+            }.value
+            guard let self else { return }
+            self.isPreparingKitImport = false
+            do {
+                self.pendingKitImport = PendingKitImport(preview: try KitImporter.preview(
+                    validatedPackage: try validationResult.get(),
+                    library: self.kitLibrary
+                ))
+            } catch {
+                self.kitImportErrorMessage = "\(packageURL.lastPathComponent): \(error.localizedDescription)"
+            }
+        }
+    }
+
+    func cancelPendingKitImport() {
+        pendingKitImport = nil
+        showNextKitImportIfReady()
+    }
+
+    func dismissKitImportError() {
+        kitImportErrorMessage = nil
+        showNextKitImportIfReady()
+    }
+
+    /// Adds the previewed kit, opens Settings › Kits, and checks it right
+    /// away (the user just chose to add it), so it's ready before an Elf
+    /// first reaches for it.
+    func installPendingKitImport() {
+        guard let pendingKitImport else { return }
+        self.pendingKitImport = nil
+        do {
+            let installedKitSlug = try KitImporter.install(pendingKitImport.preview, library: kitLibrary)
+            noteKitLibraryChanged()
+            if hasCompletedOnboarding {
+                requestedMainAppSection = .settings(.kits)
+            }
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                _ = await self.kitAuditor.check(kitSlug: installedKitSlug)
+                self.noteKitLibraryChanged()
+            }
+        } catch {
+            kitImportErrorMessage = "Couldn't add it: \(error.localizedDescription)"
+        }
+        showNextKitImportIfReady()
     }
 
     /// Downloads and manages models that run on this Mac (Ollama, Apple speech).
@@ -1241,6 +1342,7 @@ final class CompanionManager: ObservableObject {
         // .elf files opened before elfhub finished starting.
         isReadyForElfImports = true
         showNextElfImportIfReady()
+        showNextKitImportIfReady()
         notepadPanelManager.startListening(to: companionEventBus)
         errorReportPresenter.currentSetupDescription = { [weak self] in
             guard let self else { return (nil, nil) }

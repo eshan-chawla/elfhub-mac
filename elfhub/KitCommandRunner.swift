@@ -15,9 +15,11 @@
 //  (KitActSession.lastStepFailure), else its last line of errors.
 //
 //  Every run is one action-log entry, and is counted in the kit's
-//  .stats.json. Whether a run may start at all (action mode, who asked) is
-//  decided by the caller: the `kit` tool for an Elf, or the user's own
-//  button for a built-in command ("Set up for me").
+//  .stats.json. A script runs only when its kit is elfhub's own as shipped
+//  or passed its check for its current files (KitLibrary.trust) — checked
+//  here, where every script starts. Whether a run may start at all (action
+//  mode, who asked) is decided by the caller: the `kit` tool for an Elf, or
+//  the user's own button for a built-in command ("Set up for me").
 //
 
 import Foundation
@@ -101,11 +103,20 @@ final class ProcessKitScriptLauncher: KitScriptLaunching {
         let standardErrorPipe = Pipe()
         scriptProcess.standardOutput = standardOutputPipe
         scriptProcess.standardError = standardErrorPipe
-        standardOutputPipe.fileHandleForReading.readabilityHandler = { readHandle in
-            standardOutputCollector.append(readHandle.availableData)
-        }
-        standardErrorPipe.fileHandleForReading.readabilityHandler = { readHandle in
-            standardErrorCollector.append(readHandle.availableData)
+        // Output is only ever taken as it arrives, never with a blocking
+        // read: a command the script left running could hold a pipe open
+        // for as long as it likes, and the run must not wait on it.
+        for (outputPipe, outputCollector) in [(standardOutputPipe, standardOutputCollector), (standardErrorPipe, standardErrorCollector)] {
+            outputPipe.fileHandleForReading.readabilityHandler = { readHandle in
+                let availableData = readHandle.availableData
+                if availableData.isEmpty {
+                    // The end of the pipe: every process writing to it is gone.
+                    readHandle.readabilityHandler = nil
+                    outputCollector.markEndOfFile()
+                } else {
+                    outputCollector.append(availableData)
+                }
+            }
         }
 
         let runFlags = ScriptRunFlags()
@@ -118,29 +129,37 @@ final class ProcessKitScriptLauncher: KitScriptLaunching {
                     try scriptProcess.run()
                 } catch {
                     scriptProcess.terminationHandler = nil
+                    runFlags.couldNotStart = true
                     standardErrorCollector.append(Data("couldn't start the command: \(error.localizedDescription)".utf8))
                     continuation.resume(returning: -1)
                     return
                 }
                 stopSignal.onStop {
                     runFlags.wasStopped = true
-                    if scriptProcess.isRunning { scriptProcess.terminate() }
+                    if scriptProcess.isRunning { Self.endProcessGroup(of: scriptProcess) }
                 }
                 Task { @MainActor in
                     try? await Task.sleep(nanoseconds: UInt64(timeoutInSeconds) * 1_000_000_000)
                     if scriptProcess.isRunning {
                         runFlags.didTimeOut = true
-                        scriptProcess.terminate()
+                        Self.endProcessGroup(of: scriptProcess)
                     }
                 }
             }
         } onCancel: {
             Task { @MainActor in stopSignal.stop() }
         }
+
+        // What's still in the pipes arrives through the handlers. When
+        // something the script started still holds them open after a short
+        // while, its whole group is ended too: a command runs and reports
+        // back, it leaves nothing behind.
+        if !runFlags.couldNotStart, !(await Self.waitForEndOfOutput(standardOutputCollector, standardErrorCollector)) {
+            Self.endProcessGroup(of: scriptProcess)
+            _ = await Self.waitForEndOfOutput(standardOutputCollector, standardErrorCollector)
+        }
         standardOutputPipe.fileHandleForReading.readabilityHandler = nil
         standardErrorPipe.fileHandleForReading.readabilityHandler = nil
-        standardOutputCollector.append(standardOutputPipe.fileHandleForReading.readDataToEndOfFile())
-        standardErrorCollector.append(standardErrorPipe.fileHandleForReading.readDataToEndOfFile())
         return KitScriptExit(
             exitStatus: exitStatus,
             standardOutput: standardOutputCollector.text,
@@ -150,11 +169,39 @@ final class ProcessKitScriptLauncher: KitScriptLaunching {
         )
     }
 
+    /// Ends the script and everything it started: Process starts it as the
+    /// leader of its own process group, so the group's id is its pid.
+    /// Whatever ignores the polite signal is killed a second later.
+    private static func endProcessGroup(of scriptProcess: Process) {
+        let processGroupIdentifier = scriptProcess.processIdentifier
+        guard processGroupIdentifier > 0 else { return }
+        kill(-processGroupIdentifier, SIGTERM)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+            kill(-processGroupIdentifier, SIGKILL)
+        }
+    }
+
+    /// Waits (without blocking) until both pipes reached their end, for
+    /// at most `maximumSeconds`; false when one is still open.
+    private static func waitForEndOfOutput(
+        _ standardOutputCollector: CappedOutputCollector,
+        _ standardErrorCollector: CappedOutputCollector,
+        maximumSeconds: Double = 2
+    ) async -> Bool {
+        let waitDeadline = Date().addingTimeInterval(maximumSeconds)
+        while !(standardOutputCollector.isAtEndOfFile && standardErrorCollector.isAtEndOfFile) {
+            guard Date() < waitDeadline else { return false }
+            try? await Task.sleep(nanoseconds: 20_000_000)
+        }
+        return true
+    }
+
     /// What ended the script, set from the stop and timeout handlers.
     @MainActor
     private final class ScriptRunFlags {
         var didTimeOut = false
         var wasStopped = false
+        var couldNotStart = false
     }
 }
 
@@ -162,10 +209,23 @@ final class ProcessKitScriptLauncher: KitScriptLaunching {
 nonisolated final class CappedOutputCollector: @unchecked Sendable {
     private let maximumBytes: Int
     private var collectedData = Data()
+    private var hasReachedEndOfFile = false
     private let lock = NSLock()
 
     init(maximumBytes: Int) {
         self.maximumBytes = maximumBytes
+    }
+
+    func markEndOfFile() {
+        lock.lock()
+        defer { lock.unlock() }
+        hasReachedEndOfFile = true
+    }
+
+    var isAtEndOfFile: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return hasReachedEndOfFile
     }
 
     func append(_ data: Data) {
@@ -232,8 +292,12 @@ final class KitCommandRunner {
         guard let (_, command) = library.command(commandReference) else {
             return Self.failed("there's no command \(commandReference).")
         }
-        guard command.kind.runsScriptInThisVersion else {
-            return Self.failed("this version of elfhub can't run \(command.kind.rawValue) commands yet.")
+        guard command.kind.runsScript else {
+            return Self.failed("\(commandReference) has no script to run (its kind is \(command.kind.rawValue)).")
+        }
+        // The one place a script starts, so no path around the check.
+        if let reasonItCantRun = Self.reasonItCantRun(trust: library.trust(forKitSlug: commandReference.kitSlug), kitSlug: commandReference.kitSlug) {
+            return Self.failed(reasonItCantRun)
         }
         let missingInputNames = Self.missingInputNames(of: command, given: inputs)
         guard missingInputNames.isEmpty else {
@@ -290,7 +354,31 @@ final class KitCommandRunner {
         )
     }
 
+    /// Counts and logs a run that wasn't a script (an agent's brief done by
+    /// the screen agent, a chain), as a script's run is.
+    func recordRunWithoutScript(
+        of commandReference: KitCommandReference,
+        result: KitCommandResult,
+        startedBy runStarter: KitRunStarter
+    ) {
+        library.recordRun(of: commandReference, succeeded: result.outcome == .done, at: currentDate())
+        recordAuditEntry(Self.auditEntry(for: commandReference, result: result, startedBy: runStarter, date: currentDate()))
+    }
+
     // MARK: Pure helpers
+
+    /// Why a kit's commands can't run (never checked, or didn't pass), or
+    /// nil when they can.
+    static func reasonItCantRun(trust: KitTrust, kitSlug: String) -> String? {
+        switch trust {
+        case .elfhubsOwn, .passedCheck:
+            return nil
+        case .needsCheck:
+            return "the \(kitSlug) kit hasn't been checked since it was added or changed, so its commands can't run yet."
+        case let .failedCheck(auditRecord):
+            return "the \(kitSlug) kit didn't pass its check (\(auditRecord.reason)), so its commands can't run."
+        }
+    }
 
     static func missingInputNames(of command: KitCommand, given inputs: [String: String]) -> [String] {
         command.inputs

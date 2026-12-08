@@ -25,6 +25,9 @@ enum SettingsCategory: String, CaseIterable, Identifiable, Hashable {
     /// What Elfs can do beyond the model: act on your screen (computer use),
     /// search the web, and what they reach.
     case tools
+    /// Packaged commands every Elf can run (Kits): which ones are here,
+    /// whether each passed its check, turning them off, sharing them.
+    case kits
     /// How you talk to elfhub (input mode, push-to-talk keys, Esc) and how
     /// replies and background work report back.
     case controls
@@ -39,6 +42,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable, Hashable {
         case .accounts: return "Accounts"
         case .models: return "Models"
         case .tools: return "Tools & capabilities"
+        case .kits: return "Kits"
         case .controls: return "Controls"
         case .privacy: return "Privacy & permissions"
         }
@@ -50,6 +54,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable, Hashable {
         case .accounts: return "key"
         case .models: return "cpu"
         case .tools: return "wrench.and.screwdriver"
+        case .kits: return "shippingbox"
         case .controls: return "slider.horizontal.3"
         case .privacy: return "lock.shield"
         }
@@ -65,6 +70,8 @@ enum SettingsCategory: String, CaseIterable, Identifiable, Hashable {
             return "Speech-to-text, the language model and the voice. Requests go straight from this app to the services you pick — or stay on this Mac with local models. Keys are saved once, under Accounts."
         case .tools:
             return "What your Elfs can do beyond the model: act on your screen, search the web, and use the web and your folders. Whatever you pick, the pages they open are fetched by this Mac."
+        case .kits:
+            return "Packaged commands every Elf can run on its own, like loading the extension into Chrome. A kit that doesn't come with elfhub is checked before its first use."
         case .controls:
             return "How you talk to elfhub and how to stop it, and how replies and background work report back."
         case .privacy:
@@ -92,6 +99,8 @@ struct SettingsCategoryPage: View {
                 ModelsSettingsContent(companionManager: companionManager)
             case .tools:
                 ToolsAndCapabilitiesSettingsContent(companionManager: companionManager)
+            case .kits:
+                KitsSettingsContent(companionManager: companionManager)
             case .controls:
                 ControlsSettingsContent(companionManager: companionManager)
             case .privacy:

@@ -284,7 +284,15 @@ One entry per test file, with what it covers.
   a plain environment with the run's token and only the command's inputs, a failure's reason from the failing step first, the timeout,
   Stop, missing inputs / unrun kinds / unknown commands start nothing, screen commands need the step service, the action-log entry
   and run counts; the `kit` tool: a run reported in a line, listing a kit, missing inputs, unknown kits and commands, action mode for
-  screen commands, a failure without the screen agent, a command's job as a screen-agent hand-over)
+  screen commands, a failure without the screen agent, a command's job as a screen-agent hand-over; an unchecked kit checked before
+  its first use with one chat note — and refused without an auditor, by the runner too —, a changed file needing a new check, a
+  failed check never run or re-reviewed, chains in order with `{input}` values and stopping at the first failure, never a chain in a
+  chain, an unreadable `runs:` line refusing the chain, turned-off kits hidden)
+- `KitAuditAndPackageTests` (suites `KitAuditTests`: what blocks a kit and what only goes to the review, comments and Markdown not
+  scanned, the verdict read from the review's JSON and never from an unclear answer, the review's file boundaries, a blocking finding
+  failing without the model, nothing saved without a verdict, links and non-text files failing, a built-in kit trusted only as shipped,
+  built-ins turned off but never deleted; `KitPackageTests`: a .kit without run counts or check, an import renamed, marked third-party
+  and needing a check, built-in names never taken, a forged check / files outside kit/ / climbing paths refused, a .elf isn't a .kit)
 - `ExtensionBrowserPageSourceTests` (suites `ExtensionPageGeometryTests`: 100 % and 150 % zoom, non-zero origin;
   `ExtensionPageAddressMatchingTests`: fragment and host case ignored, another path / query / scheme or none differs, a long
   address compared as far as the extension sends it;

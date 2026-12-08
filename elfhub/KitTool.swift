@@ -11,11 +11,18 @@
 //  Kit commands run without asking each time: an Elf choosing a command
 //  from its kits is part of the request it is working on. A command that
 //  acts on the screen still needs action mode and Accessibility, and every
-//  step keeps the hard lines (KitScreenActionExecutor). When a command
-//  fails, or is of a kind this version doesn't run itself (agent, chain,
-//  page), the job goes to the screen agent when the turn has screen work,
-//  with the command's description, inputs, hints and "done when" as the
-//  hand-over.
+//  step keeps the hard lines (KitScreenActionExecutor). A kit that isn't
+//  elfhub's own is checked before its first use (KitAuditor), and the chat
+//  says how that went; one that didn't pass never runs.
+//
+//  By kind: terminal and screen commands run their script
+//  (KitCommandRunner); an agent command's brief goes to the screen agent;
+//  a chain runs its commands in order and stops at the first that doesn't
+//  finish (never another chain); a page command goes to the screen agent
+//  until the extension can run page code. When a screen script fails, the
+//  job goes to the screen agent when the turn has screen work, with the
+//  command's description, inputs, hints and "done when" as the hand-over.
+//  Kits the user turned off in Settings › Kits don't exist for the Elf.
 //
 
 import Foundation
@@ -51,6 +58,9 @@ struct KitTool: ElfTool {
 
     let library: KitLibrary
     let runner: KitCommandRunner
+    /// Checks a kit before its first use (nil: kits that need a check
+    /// can't be used).
+    let auditor: KitAuditor?
     let isActionModeEnabled: () -> Bool
     let hasAccessibilityPermission: () -> Bool
     let screenWork: ScreenWorkForTurn?
@@ -61,70 +71,222 @@ struct KitTool: ElfTool {
 
     func isAvailable(for role: ElfPromptRole, configuration: ElfConfiguration) -> Bool { true }
 
+    /// One command's run inside this call: whether it finished, and what
+    /// the Elf reads.
+    private struct CommandRun {
+        var outcome: KitCommandOutcome
+        var toolOutcome: ElfToolOutcome
+    }
+
     func run(argumentsJSON: String, context: ElfToolContext) async throws -> ElfToolOutcome {
         let arguments = Self.parsedArguments(argumentsJSON)
         let commandText = arguments.command.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !commandText.isEmpty else {
             return .failure("say which command in command, like \"chrome/load-extension\".")
         }
+        let turnedOffKitSlugs = library.turnedOffKitSlugs()
 
         // Just a kit's name: list what it can do.
         if !commandText.contains("/") {
-            guard let kit = library.readKit(slug: commandText.lowercased()) else {
-                return .failure(Self.noSuchKitReason(commandText, kits: library.readKits()))
+            let kitSlug = commandText.lowercased()
+            guard !turnedOffKitSlugs.contains(kitSlug), let kit = library.readKit(slug: kitSlug) else {
+                return .failure(Self.noSuchKitReason(commandText, kits: library.readKitsInUse()))
             }
             return ElfToolOutcome(resultText: Self.commandListing(of: kit))
         }
 
         guard let commandReference = KitCommandReference(commandText.lowercased()),
+              !turnedOffKitSlugs.contains(commandReference.kitSlug),
               let (kit, command) = library.command(commandReference) else {
-            return .failure("there's no command \(commandText). " + Self.availableCommandsSentence(kits: library.readKits()))
+            return .failure("there's no command \(commandText). " + Self.availableCommandsSentence(kits: library.readKitsInUse()))
         }
         let missingInputNames = KitCommandRunner.missingInputNames(of: command, given: arguments.inputs)
         guard missingInputNames.isEmpty else {
             return .failure("\(commandReference) needs \(missingInputNames.joined(separator: ", ")) in inputs.")
         }
+
+        var checkNotes: [String] = []
+        if let refusal = await refusalUntilChecked(kit, checkNotes: &checkNotes) {
+            return refusal
+        }
+        try Task.checkCancellation()
+        var commandRun = try await perform(command, of: kit, reference: commandReference, inputs: arguments.inputs, isInsideChain: false, context: context)
+        commandRun.toolOutcome.chatNotes = checkNotes + commandRun.toolOutcome.chatNotes
+        return commandRun.toolOutcome
+    }
+
+    /// Runs one command as its kind runs. A chain calls this for each of
+    /// its commands (`isInsideChain`, so a chain never runs another).
+    private func perform(
+        _ command: KitCommand,
+        of kit: Kit,
+        reference commandReference: KitCommandReference,
+        inputs: [String: String],
+        isInsideChain: Bool,
+        context: ElfToolContext
+    ) async throws -> CommandRun {
         if command.kind.actsOnScreen {
             guard isActionModeEnabled() else {
-                return .failure("\(commandReference) acts on the screen and action mode is off: tell the user, who can turn it on.")
+                return Self.failedRun("\(commandReference) acts on the screen and action mode is off: tell the user, who can turn it on.")
             }
             guard hasAccessibilityPermission() else {
-                return .failure("\(commandReference) acts on the screen and elfhub doesn't have Accessibility: tell the user.")
+                return Self.failedRun("\(commandReference) acts on the screen and elfhub doesn't have Accessibility: tell the user.")
             }
         }
+        let runStarter = KitRunStarter.elf(name: context.elf.configuration.identity.name)
 
-        try Task.checkCancellation()
-        guard command.kind.runsScriptInThisVersion else {
-            return try await handOverToScreenAgent(command, of: kit, reference: commandReference, inputs: arguments.inputs, whyHandedOver: nil, context: context)
-        }
+        switch command.kind {
+        case .chain:
+            guard !isInsideChain else {
+                return Self.failedRun("\(commandReference) is a chain, and a chain can't run another chain.")
+            }
+            return try await performChain(command, reference: commandReference, inputs: inputs, context: context)
 
-        let result = await runner.run(
-            commandReference,
-            inputs: arguments.inputs,
-            startedBy: .elf(name: context.elf.configuration.identity.name)
-        )
-        try Task.checkCancellation()
-        if command.kind.actsOnScreen {
-            context.turnEffectLedger.didActOnScreen = true
-        }
-        switch result.outcome {
-        case .done:
-            return ElfToolOutcome(
-                resultText: "\(commandReference) done: \(result.summary)",
-                chatNotes: ["ran \(commandReference)"],
-                invalidatesEarlierGuidance: command.kind.actsOnScreen
+        case .agent, .page:
+            // An agent command is a brief for the screen agent; a page
+            // command goes to it until the extension can run page code.
+            let commandRun = try await handOverToScreenAgent(command, of: kit, reference: commandReference, inputs: inputs, whyHandedOver: nil, context: context)
+            runner.recordRunWithoutScript(
+                of: commandReference,
+                result: KitCommandResult(outcome: commandRun.outcome, summary: String(commandRun.toolOutcome.resultText.prefix(KitCommandResult.maximumSummaryCharacters))),
+                startedBy: runStarter
             )
-        case .stopped:
-            return .failure("\(commandReference) was stopped.")
-        case .failed:
-            if screenWork != nil, command.kind.actsOnScreen {
-                return try await handOverToScreenAgent(command, of: kit, reference: commandReference, inputs: arguments.inputs, whyHandedOver: result.summary, context: context)
+            return commandRun
+
+        case .terminal, .screen:
+            let result = await runner.run(commandReference, inputs: inputs, startedBy: runStarter)
+            try Task.checkCancellation()
+            if command.kind.actsOnScreen {
+                context.turnEffectLedger.didActOnScreen = true
             }
-            return .failure("\(commandReference) didn't work: \(result.summary)")
+            switch result.outcome {
+            case .done:
+                return CommandRun(outcome: .done, toolOutcome: ElfToolOutcome(
+                    resultText: "\(commandReference) done: \(result.summary)",
+                    chatNotes: ["ran \(commandReference)"],
+                    invalidatesEarlierGuidance: command.kind.actsOnScreen
+                ))
+            case .stopped:
+                return CommandRun(outcome: .stopped, toolOutcome: .failure("\(commandReference) was stopped."))
+            case .failed:
+                if screenWork != nil, command.kind.actsOnScreen {
+                    return try await handOverToScreenAgent(command, of: kit, reference: commandReference, inputs: inputs, whyHandedOver: result.summary, context: context)
+                }
+                return Self.failedRun("\(commandReference) didn't work: \(result.summary)")
+            }
         }
     }
 
+    /// A chain's commands in order, stopping at the first that doesn't
+    /// finish. Each command's kit must be in use and checked, like the
+    /// chain's own.
+    private func performChain(
+        _ chainCommand: KitCommand,
+        reference chainReference: KitCommandReference,
+        inputs chainInputs: [String: String],
+        context: ElfToolContext
+    ) async throws -> CommandRun {
+        guard chainCommand.unreadableChainLines.isEmpty, !chainCommand.chainSteps.isEmpty else {
+            let unreadableLine = chainCommand.unreadableChainLines.first.map { ": \"\($0)\" isn't \"kit/command name=value…\"" } ?? ""
+            return Self.failedRun("\(chainReference) can't run: its runs list isn't readable\(unreadableLine).")
+        }
+        guard chainCommand.chainSteps.count <= KitChainStep.maximumStepCount else {
+            return Self.failedRun("\(chainReference) has more than \(KitChainStep.maximumStepCount) commands, more than a chain may run.")
+        }
+        let runStarter = KitRunStarter.elf(name: context.elf.configuration.identity.name)
+        let turnedOffKitSlugs = library.turnedOffKitSlugs()
+        var chatNotes: [String] = []
+        var stepLines: [String] = []
+        var anyStepActedOnScreen = false
+
+        func endChain(failingAt stepIndex: Int, _ stepReference: String, reason: String, outcome: KitCommandOutcome) -> CommandRun {
+            let failureText = "\(chainReference) stopped at command \(stepIndex + 1) of \(chainCommand.chainSteps.count) (\(stepReference)): \(reason)"
+            runner.recordRunWithoutScript(
+                of: chainReference,
+                result: KitCommandResult(outcome: outcome, summary: String(failureText.prefix(KitCommandResult.maximumSummaryCharacters))),
+                startedBy: runStarter
+            )
+            var toolOutcome = ElfToolOutcome.failure((stepLines + [failureText]).joined(separator: "\n"))
+            toolOutcome.chatNotes = chatNotes
+            toolOutcome.invalidatesEarlierGuidance = anyStepActedOnScreen
+            return CommandRun(outcome: outcome, toolOutcome: toolOutcome)
+        }
+
+        for (stepIndex, chainStep) in chainCommand.chainSteps.enumerated() {
+            try Task.checkCancellation()
+            let stepReference = chainStep.commandReference
+            guard !turnedOffKitSlugs.contains(stepReference.kitSlug), let (stepKit, stepCommand) = library.command(stepReference) else {
+                return endChain(failingAt: stepIndex, stepReference.description, reason: "there's no such command here.", outcome: .failed)
+            }
+            if stepReference.kitSlug != chainReference.kitSlug,
+               let refusal = await refusalUntilChecked(stepKit, checkNotes: &chatNotes) {
+                return endChain(failingAt: stepIndex, stepReference.description, reason: refusal.resultText, outcome: .failed)
+            }
+            let stepInputs = chainStep.resolvedInputs(chainInputs: chainInputs, stepInputNames: stepCommand.inputs.map(\.name))
+            let missingInputNames = KitCommandRunner.missingInputNames(of: stepCommand, given: stepInputs)
+            guard missingInputNames.isEmpty else {
+                return endChain(failingAt: stepIndex, stepReference.description, reason: "it needs \(missingInputNames.joined(separator: ", ")).", outcome: .failed)
+            }
+            let stepRun = try await perform(stepCommand, of: stepKit, reference: stepReference, inputs: stepInputs, isInsideChain: true, context: context)
+            chatNotes += stepRun.toolOutcome.chatNotes
+            anyStepActedOnScreen = anyStepActedOnScreen || stepRun.toolOutcome.invalidatesEarlierGuidance
+            guard stepRun.outcome == .done else {
+                return endChain(failingAt: stepIndex, stepReference.description, reason: stepRun.toolOutcome.resultText, outcome: stepRun.outcome)
+            }
+            stepLines.append("\(stepIndex + 1). " + (KitCommandRunner.lastLine(of: stepRun.toolOutcome.resultText) ?? "\(stepReference) done."))
+        }
+
+        let doneSummary = "\(chainReference) done (\(chainCommand.chainSteps.count) commands):\n" + stepLines.joined(separator: "\n")
+        runner.recordRunWithoutScript(
+            of: chainReference,
+            result: KitCommandResult(outcome: .done, summary: String(doneSummary.prefix(KitCommandResult.maximumSummaryCharacters))),
+            startedBy: runStarter
+        )
+        return CommandRun(outcome: .done, toolOutcome: ElfToolOutcome(
+            resultText: doneSummary,
+            chatNotes: chatNotes,
+            invalidatesEarlierGuidance: anyStepActedOnScreen
+        ))
+    }
+
+    /// Nil when the kit's commands may run; otherwise why not, as the
+    /// tool's result. A kit that has never been checked (or changed since)
+    /// is checked now, once, and the chat says how it went — the one time
+    /// the user hears about it.
+    private func refusalUntilChecked(_ kit: Kit, checkNotes: inout [String]) async -> ElfToolOutcome? {
+        switch library.trust(forKitSlug: kit.slug) {
+        case .elfhubsOwn, .passedCheck:
+            return nil
+        case let .failedCheck(auditRecord):
+            return .failure(Self.failedCheckReason(kitName: kit.name, auditRecord: auditRecord))
+        case .needsCheck:
+            guard let auditor else {
+                return .failure("the \(kit.name) kit needs a check before its first use, and it can't be checked right now.")
+            }
+            switch await auditor.check(kitSlug: kit.slug) {
+            case let .recorded(auditRecord) where auditRecord.verdict == .passed:
+                checkNotes.append("checked the \(kit.name) kit before its first use: it passed")
+                return nil
+            case let .recorded(auditRecord):
+                var refusal = ElfToolOutcome.failure(Self.failedCheckReason(kitName: kit.name, auditRecord: auditRecord))
+                refusal.chatNotes = checkNotes + ["checked the \(kit.name) kit before its first use: it didn't pass — \(auditRecord.reason)"]
+                return refusal
+            case let .couldNotCheck(reason):
+                return .failure("the \(kit.name) kit needs a check before its first use, and it couldn't be checked: \(reason)")
+            }
+        }
+    }
+
+    static func failedCheckReason(kitName: String, auditRecord: KitAuditRecord) -> String {
+        "the \(kitName) kit didn't pass its check (\(auditRecord.reason)), so its commands can't run. The user can see why in Settings › Kits."
+    }
+
+    private static func failedRun(_ reason: String) -> CommandRun {
+        CommandRun(outcome: .failed, toolOutcome: .failure(reason))
+    }
+
     /// The command's job, as a hand-over the screen agent can do by hand.
+    /// It finished only when the agent reported it done.
     private func handOverToScreenAgent(
         _ command: KitCommand,
         of kit: Kit,
@@ -132,18 +294,22 @@ struct KitTool: ElfTool {
         inputs: [String: String],
         whyHandedOver: String?,
         context: ElfToolContext
-    ) async throws -> ElfToolOutcome {
+    ) async throws -> CommandRun {
         guard let screenWork else {
-            return .failure("\(commandReference) needs the screen agent, which isn't available now (action mode is off or no model can act).")
+            return Self.failedRun("\(commandReference) needs the screen agent, which isn't available now (action mode is off or no model can act).")
         }
+        let reportCountBefore = screenWork.reports.count
         var handoverOutcome = try await screenWork.handOver(
             Self.screenAgentSubtask(for: command, of: kit, inputs: inputs, whyHandedOver: whyHandedOver),
             toolContext: context
         )
+        let newReport = screenWork.reports.count > reportCountBefore ? screenWork.reports.last : nil
+        let didFinish = !handoverOutcome.isFailure && newReport?.ending == .reported && newReport?.status == .done
         let lead = whyHandedOver.map { "\(commandReference) didn't work (\($0)), so the screen agent did it by hand: " }
             ?? "\(commandReference) was done by the screen agent: "
         handoverOutcome.resultText = lead + handoverOutcome.resultText
-        return handoverOutcome
+        let stoppedByUser = newReport?.ending == .stoppedByUser
+        return CommandRun(outcome: didFinish ? .done : (stoppedByUser ? .stopped : .failed), toolOutcome: handoverOutcome)
     }
 
     // MARK: Pure helpers
