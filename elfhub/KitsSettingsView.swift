@@ -40,6 +40,15 @@ enum KitSettingsText {
         }
     }
 
+    /// "Improved by your Elfs: added “send message”, and 2 more changes."
+    static func elfChangesText(_ elfChanges: [KitElfChange]) -> String? {
+        guard let latestChange = elfChanges.last else { return nil }
+        let earlierChangeCount = elfChanges.count - 1
+        let latestText = "\(latestChange.summary) (\(latestChange.date.formatted(date: .abbreviated, time: .omitted)))"
+        guard earlierChangeCount > 0 else { return "Improved by your Elfs: \(latestText)." }
+        return "Improved by your Elfs: \(latestText), and \(earlierChangeCount) earlier change\(earlierChangeCount == 1 ? "" : "s")."
+    }
+
     static func runCountText(_ runStats: KitCommandRunStats?) -> String {
         guard let runStats, runStats.successfulRuns + runStats.failedRuns > 0 else { return "never run" }
         let runCount = runStats.successfulRuns + runStats.failedRuns
@@ -54,6 +63,7 @@ private struct KitSettingsEntry: Identifiable {
     let kit: Kit
     let trust: KitTrust
     let runStatsByCommandSlug: [String: KitCommandRunStats]
+    let elfChanges: [KitElfChange]
     let isTurnedOn: Bool
     let isBuiltIn: Bool
 
@@ -132,6 +142,7 @@ struct KitsSettingsContent: View {
                 kit: kit,
                 trust: kitLibrary.trust(forKitSlug: kit.slug),
                 runStatsByCommandSlug: kitLibrary.runStats(forKitSlug: kit.slug),
+                elfChanges: kitLibrary.elfChanges(forKitSlug: kit.slug),
                 isTurnedOn: !turnedOffKitSlugs.contains(kit.slug),
                 isBuiltIn: builtInKitSlugs.contains(kit.slug)
             )
@@ -261,6 +272,12 @@ private struct KitSettingsRow: View {
             if !kit.description.isEmpty {
                 Text(kit.description)
                     .font(DS.Typography.interface(size: 12))
+                    .foregroundColor(DS.Colors.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let elfChangesText = KitSettingsText.elfChangesText(kitEntry.elfChanges) {
+                Text(elfChangesText)
+                    .font(DS.Typography.interface(size: 11))
                     .foregroundColor(DS.Colors.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }

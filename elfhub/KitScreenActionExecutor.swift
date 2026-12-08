@@ -65,6 +65,10 @@ protocol KitScreenControlling: AnyObject {
 
     func pointerLocation() -> CGPoint?
     func clickWithPointer(at point: CGPoint) async
+    /// A double, triple or right click, or one with keys held.
+    func clickWithPointer(at point: CGPoint, style: KitClickStyle) async
+    func movePointer(to point: CGPoint) async
+    func dragWithPointer(from startPoint: CGPoint, to endPoint: CGPoint) async
     /// AXPress on a native control; false when it couldn't (nothing done).
     func pressWithAccessibility(_ element: KitFoundElement) -> Bool
     func postKeyCombo(_ comboString: String) async -> Bool
@@ -117,6 +121,10 @@ final class KitScreenActionExecutor {
             return readToggleState(request)
         case .click:
             return await click(request, in: session)
+        case .hover:
+            return await hover(request, in: session)
+        case .drag:
+            return await drag(request, in: session)
         case .keys:
             return await pressKeys(request, in: session)
         case .type:
@@ -209,35 +217,112 @@ final class KitScreenActionExecutor {
             return .failure("click needs --app and an element.")
         }
         if let refusal = await refusalBeforeActing(in: applicationBundleIdentifier) { return .failure(refusal) }
-        guard var foundElement = controller.findElement(locator, inApplication: applicationBundleIdentifier),
-              foundElement.isVisible || foundElement.isInsideWebContent else {
+        let clickStyle = request.clickStyle ?? .single
+        guard let firstFoundElement = controller.findElement(locator, inApplication: applicationBundleIdentifier),
+              firstFoundElement.isVisible || firstFoundElement.isInsideWebContent else {
             return .failure("couldn't find \(Self.description(of: locator)).")
         }
-
-        if foundElement.isInsideWebContent {
-            // A page element scrolled out of view, or under a sticky header,
-            // is brought into view once and checked again.
-            if !foundElement.isOnTopAtItsCentre || !foundElement.isVisible {
-                await controller.scrollIntoView(foundElement)
-                await controller.pause(seconds: Self.scrollSettleSeconds)
-                guard let elementAfterScrolling = controller.findElement(locator, inApplication: applicationBundleIdentifier),
-                      elementAfterScrolling.isVisible, elementAfterScrolling.isOnTopAtItsCentre else {
-                    return .failure("\(Self.description(of: locator)) is covered or off screen.")
-                }
-                foundElement = elementAfterScrolling
-            }
-            if let refusal = await refusalBeforeActing(in: applicationBundleIdentifier) { return .failure(refusal) }
-            session.rememberPointerBeforeFirstClick(controller.pointerLocation())
-            await controller.clickWithPointer(at: CGPoint(x: foundElement.frame.midX, y: foundElement.frame.midY))
-        } else if !controller.pressWithAccessibility(foundElement) {
-            guard foundElement.isOnTopAtItsCentre else {
-                return .failure("\(Self.description(of: locator)) is covered.")
-            }
-            session.rememberPointerBeforeFirstClick(controller.pointerLocation())
-            await controller.clickWithPointer(at: CGPoint(x: foundElement.frame.midX, y: foundElement.frame.midY))
+        // Only a plain click on a native control may be AXPress; anything
+        // else (and anything on a page) is the real pointer.
+        if clickStyle.isSingle, !firstFoundElement.isInsideWebContent, controller.pressWithAccessibility(firstFoundElement) {
+            session.recordActed(inApplication: applicationBundleIdentifier)
+            return .success
+        }
+        let foundElement: KitFoundElement
+        switch await elementReadyForThePointer(locator, inApplication: applicationBundleIdentifier, alreadyFound: firstFoundElement) {
+        case let .success(readyElement): foundElement = readyElement
+        case let .failure(notReady): return .failure(notReady.reason)
+        }
+        if let refusal = await refusalBeforeActing(in: applicationBundleIdentifier) { return .failure(refusal) }
+        session.rememberPointerBeforeFirstClick(controller.pointerLocation())
+        let clickPoint = CGPoint(x: foundElement.frame.midX, y: foundElement.frame.midY)
+        if clickStyle.isSingle {
+            await controller.clickWithPointer(at: clickPoint)
+        } else {
+            await controller.clickWithPointer(at: clickPoint, style: clickStyle)
         }
         session.recordActed(inApplication: applicationBundleIdentifier)
         return .success
+    }
+
+    private func hover(_ request: KitActRequest, in session: KitActSession) async -> KitActResponse {
+        guard let applicationBundleIdentifier = request.applicationBundleIdentifier, let locator = request.locator else {
+            return .failure("hover needs --app and an element.")
+        }
+        if let refusal = await refusalBeforeActing(in: applicationBundleIdentifier) { return .failure(refusal) }
+        let foundElement: KitFoundElement
+        switch await elementReadyForThePointer(locator, inApplication: applicationBundleIdentifier) {
+        case let .success(readyElement): foundElement = readyElement
+        case let .failure(notReady): return .failure(notReady.reason)
+        }
+        if let refusal = await refusalBeforeActing(in: applicationBundleIdentifier) { return .failure(refusal) }
+        session.rememberPointerBeforeFirstClick(controller.pointerLocation())
+        await controller.movePointer(to: CGPoint(x: foundElement.frame.midX, y: foundElement.frame.midY))
+        session.recordActed(inApplication: applicationBundleIdentifier)
+        return .success
+    }
+
+    /// Drags from an element to another (`dropLocator`), or by an offset
+    /// from where it started (a slider, a window edge).
+    private func drag(_ request: KitActRequest, in session: KitActSession) async -> KitActResponse {
+        guard let applicationBundleIdentifier = request.applicationBundleIdentifier, let locator = request.locator else {
+            return .failure("drag needs --app and an element.")
+        }
+        if let refusal = await refusalBeforeActing(in: applicationBundleIdentifier) { return .failure(refusal) }
+        let startElement: KitFoundElement
+        switch await elementReadyForThePointer(locator, inApplication: applicationBundleIdentifier) {
+        case let .success(readyElement): startElement = readyElement
+        case let .failure(notReady): return .failure(notReady.reason)
+        }
+        let startPoint = CGPoint(x: startElement.frame.midX, y: startElement.frame.midY)
+        let endPoint: CGPoint
+        if let dropLocator = request.dropLocator {
+            guard let dropElement = controller.findElement(dropLocator, inApplication: applicationBundleIdentifier),
+                  dropElement.isVisible else {
+                return .failure("couldn't find \(Self.description(of: dropLocator)) to drop onto.")
+            }
+            endPoint = CGPoint(x: dropElement.frame.midX, y: dropElement.frame.midY)
+        } else if let dragOffsetX = request.dragOffsetX, let dragOffsetY = request.dragOffsetY {
+            endPoint = CGPoint(x: startPoint.x + dragOffsetX, y: startPoint.y + dragOffsetY)
+        } else {
+            return .failure("drag needs where to let go.")
+        }
+        if let refusal = await refusalBeforeActing(in: applicationBundleIdentifier) { return .failure(refusal) }
+        session.rememberPointerBeforeFirstClick(controller.pointerLocation())
+        await controller.dragWithPointer(from: startPoint, to: endPoint)
+        session.recordActed(inApplication: applicationBundleIdentifier)
+        return .success
+    }
+
+    private struct ElementNotReady: Error {
+        let reason: String
+    }
+
+    /// The element, found, in view and on top at its centre, for a pointer
+    /// action. A page element scrolled out of view, or under a sticky
+    /// header, is brought into view once and checked again.
+    private func elementReadyForThePointer(
+        _ locator: KitElementLocator,
+        inApplication applicationBundleIdentifier: String,
+        alreadyFound alreadyFoundElement: KitFoundElement? = nil
+    ) async -> Result<KitFoundElement, ElementNotReady> {
+        guard let foundElement = alreadyFoundElement ?? controller.findElement(locator, inApplication: applicationBundleIdentifier),
+              foundElement.isVisible || foundElement.isInsideWebContent else {
+            return .failure(ElementNotReady(reason: "couldn't find \(Self.description(of: locator))."))
+        }
+        if foundElement.isVisible && foundElement.isOnTopAtItsCentre {
+            return .success(foundElement)
+        }
+        guard foundElement.isInsideWebContent else {
+            return .failure(ElementNotReady(reason: "\(Self.description(of: locator)) is covered."))
+        }
+        await controller.scrollIntoView(foundElement)
+        await controller.pause(seconds: Self.scrollSettleSeconds)
+        guard let elementAfterScrolling = controller.findElement(locator, inApplication: applicationBundleIdentifier),
+              elementAfterScrolling.isVisible, elementAfterScrolling.isOnTopAtItsCentre else {
+            return .failure(ElementNotReady(reason: "\(Self.description(of: locator)) is covered or off screen."))
+        }
+        return .success(elementAfterScrolling)
     }
 
     private func pressKeys(_ request: KitActRequest, in session: KitActSession) async -> KitActResponse {
@@ -378,6 +463,10 @@ final class KitScreenActionExecutor {
         if let domIdentifier = locator.domIdentifier {
             return "the element with id \(domIdentifier)"
         }
+        if let windowPoint = locator.windowPoint {
+            let roleText = locator.role.map { $0.hasPrefix("AX") ? String($0.dropFirst(2)).lowercased() : $0 } ?? "element"
+            return "the \(roleText) at \(Int(windowPoint.x)),\(Int(windowPoint.y)) in its window"
+        }
         let roleText = locator.role.map { $0.hasPrefix("AX") ? String($0.dropFirst(2)).lowercased() : $0 } ?? "element"
         return locator.title.map { "the \(roleText) \"\($0)\"" } ?? "the \(roleText)"
     }
@@ -466,6 +555,9 @@ final class AccessibilityKitScreenController: KitScreenControlling {
     func findElement(_ locator: KitElementLocator, inApplication bundleIdentifier: String) -> KitFoundElement? {
         guard locator.namedElement == nil,
               let applicationElement = applicationElement(for: bundleIdentifier) else { return nil }
+        if let windowPoint = locator.windowPoint {
+            return elementAtWindowPoint(windowPoint, expectedRole: locator.role, applicationElement: applicationElement)
+        }
         if let webArea = pageWebArea(of: applicationElement),
            let pageElement = AccessibilityElementMatching.find(locator, under: webArea, children: children(of:), facts: nodeFacts(of:)) {
             return foundElement(pageElement, isInsideWebContent: true, applicationElement: applicationElement)
@@ -475,6 +567,30 @@ final class AccessibilityKitScreenController: KitScreenControlling {
             return nil
         }
         return foundElement(windowControl, isInsideWebContent: false, applicationElement: applicationElement)
+    }
+
+    /// What's at a spot in the app's window (points from its top-left):
+    /// only inside the window, only the app's own element, and only of
+    /// `expectedRole` when one is given. Always clicked with the pointer
+    /// (it's reported as web content, so it's never pressed), and never
+    /// scrolled (it's where it is).
+    private func elementAtWindowPoint(_ windowPoint: CGPoint, expectedRole: String?, applicationElement: AXUIElement) -> KitFoundElement? {
+        guard let windowElement = pageWindow(of: applicationElement), let windowFrame = frame(of: windowElement) else { return nil }
+        let screenPoint = CGPoint(x: windowFrame.minX + windowPoint.x, y: windowFrame.minY + windowPoint.y)
+        guard windowFrame.contains(screenPoint) else { return nil }
+        var hitElement: AXUIElement?
+        guard AXUIElementCopyElementAtPosition(applicationElement, Float(screenPoint.x), Float(screenPoint.y), &hitElement) == .success,
+              let hitElement else { return nil }
+        let hitRole = attribute(kAXRoleAttribute, of: hitElement) as? String
+        if let expectedRole, hitRole != expectedRole { return nil }
+        return KitFoundElement(
+            frame: CGRect(x: screenPoint.x - 1, y: screenPoint.y - 1, width: 2.5, height: 2.5),
+            role: hitRole,
+            isInsideWebContent: true,
+            isOnTopAtItsCentre: true,
+            toggleState: nil,
+            handle: hitElement
+        )
     }
 
     private func foundElement(_ element: AXUIElement, isInsideWebContent: Bool, applicationElement: AXUIElement) -> KitFoundElement {
@@ -509,6 +625,34 @@ final class AccessibilityKitScreenController: KitScreenControlling {
 
     func clickWithPointer(at point: CGPoint) async {
         await ScreenActionSynthesizer.performSingleClick(at: point)
+    }
+
+    func clickWithPointer(at point: CGPoint, style: KitClickStyle) async {
+        let pointerAction: () async -> Bool = {
+            if style.usesRightButton {
+                await ScreenActionSynthesizer.performRightClick(at: point)
+            } else if style.clickCount == 3 {
+                await ScreenActionSynthesizer.performTripleClick(at: point)
+            } else if style.clickCount == 2 {
+                await ScreenActionSynthesizer.performDoubleClick(at: point)
+            } else {
+                await ScreenActionSynthesizer.performSingleClick(at: point)
+            }
+            return true
+        }
+        if style.heldModifierKeys.isEmpty {
+            _ = await pointerAction()
+        } else {
+            _ = await ScreenActionSynthesizer.performWithModifierKeysHeld(style.heldModifierKeys, pointerAction: pointerAction)
+        }
+    }
+
+    func movePointer(to point: CGPoint) async {
+        ScreenActionSynthesizer.movePointer(to: point)
+    }
+
+    func dragWithPointer(from startPoint: CGPoint, to endPoint: CGPoint) async {
+        await ScreenActionSynthesizer.performDrag(from: startPoint, to: endPoint)
     }
 
     func pressWithAccessibility(_ element: KitFoundElement) -> Bool {

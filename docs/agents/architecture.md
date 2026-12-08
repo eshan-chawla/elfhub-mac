@@ -686,23 +686,32 @@
     `source: third-party`, and checks it straight away.
   - **Elfs making commands** (`KitRecording.swift`, `KitCommandSaver.swift`): every step the screen agent performs is also kept as a
     `KitRecordedStep` (in `ComputerUseSession.recordedKitSteps`, from the receipt's `kitTarget`: app, DOM id — now read into
-    `AccessibilityElementFacts.domIdentifier` —, role and `nameForKitMatching`, host; typed text held only in memory). Scrolls and
-    pointer moves become nothing (a kit click scrolls into view itself); double, right and triple clicks, drags and clicks with keys
-    held can't be repeated. `ScreenWorkForTurn.lastFinishedSubtaskRecording` keeps the latest sub-task's steps only when it reported
-    done. Three ways in: `hand_to_screen_agent`'s optional `save_as` (command, description, kit, inputs with this time's values);
-    a repair — a failed screen command of an Elf-made kit the screen agent then did by hand is rewritten from those steps, its earlier
-    version kept under `.versions/<command>/<date>/` (left out of the fingerprint, the check and exports); and `save_command`
-    (`SaveCommandTool`: a terminal script the Elf wrote, kept only when its first run with `test_inputs` works).
-    `KitCommandWriter` turns steps into a screen command with no model: `set -e`, `open-url` / `open-app` (new `elfhub act` step: opens
-    or brings an app forward and waits until it's in front), `wait` + `click` by DOM id else role and title, `keys`, `type
-    "$ELFHUB_INPUT_…"`; a step in another app brings it forward first, a page step on a site the command didn't open checks
+    `AccessibilityElementFacts.domIdentifier` —, role and `nameForKitMatching`, host, and its centre's spot in its window from
+    `windowFrameInCoreGraphicsGlobalCoordinates`; a drag's drop target and offset; typed text held only in memory). Clicks keep their
+    count, button and held keys (`KitClickStyle`); a pointer move onto something findable is a hover; a drag goes onto an element, or
+    by its offset when it lands where it started (a slider). Scrolls become nothing (a kit's pointer step scrolls into view itself), so
+    does a pointer move onto nothing findable; only a drag with keys held, or a click on something with no id, name or window spot,
+    can't be repeated. `ScreenWorkForTurn.lastFinishedSubtaskRecording` keeps the latest sub-task's steps only when it reported done.
+    Three ways in: `hand_to_screen_agent`'s optional `save_as` (command, description, kit, inputs with this time's values); a repair
+    of a failed screen command the screen agent then did by hand — one elfhub recorded (its script carries
+    `KitCommandWriter.recordedScriptMarker`) is rewritten from those steps, its earlier version kept under
+    `.versions/<command>/<date>/` (left out of the fingerprint, the check and exports); one written by hand keeps its script (its
+    logic would be lost) and gets a "## Done by hand" note in its hints with what worked (the latest 3), which the screen agent reads
+    next time; and `save_command` (`SaveCommandTool`: a terminal script the Elf wrote, kept only when its first run with
+    `test_inputs` works).
+    `KitCommandWriter` turns steps into a screen command with no model: `set -e`, `open-url` / `open-app` (opens or brings an app
+    forward and waits until it's in front), `wait` + `click` (with `--count`, `--right`, `--keys`) / `hover` / `drag` (`--to-…` or
+    `--by dx,dy`) by DOM id, else role and title, else `--window-point x,y` with the role, `keys`, `type "$ELFHUB_INPUT_…"`; a step in another app brings it forward first, a page step on a site the command didn't open checks
     `page-address` first; a typed value equal to an input's becomes that input, any other becomes a new input (`text-1`, "what to type
     into “Subject”"), so typed text is never written; an address keeps an input's value as the input, else loses its query and
-    fragment; the action log's step lines become its hints. `KitCommandPlacement` picks the kit: the one the Elf named if Elf-made
-    (else a new one by that name), an Elf-made kit with the same site, then the same app (a browser's pages count as sites), else a new
-    kit named after the site ("Linkedin") or app — never a built-in, official or imported kit. `KitCommandSaver` backs the kit up
-    (Imports/), writes the command, checks the whole kit and runs a save_command's trial; anything that doesn't pass puts the kit back
-    exactly as it was (a new kit is removed). The chat gets "added “X” to the Y kit" / "repaired “X” in the Y kit". The prompt's kits
+    fragment; the action log's step lines become its hints. `KitCommandPlacement` picks the kit: the one the Elf named (else a new one
+    by that name), a kit with the same site, then the same app (a browser's pages count as sites) — imported kits as much as the Elfs'
+    own —, else a new kit named after the site ("Linkedin") or app; never one of elfhub's built-in kits (kept as shipped, refreshed at
+    launch). `KitCommandSaver` backs the kit up (Imports/), writes the command (an existing kit's KIT.md only when the command adds a
+    site or app, so an imported kit keeps its own), checks the whole kit and runs a save_command's trial; anything that doesn't pass
+    puts the kit back exactly as it was (a new kit is removed). Each change is noted in the kit's `.elf-changes.json` (outside the
+    fingerprint, never exported; Settings › Kits shows "Improved by your Elfs: …"). The chat gets "added “X” to the Y kit" /
+    "repaired “X” in the Y kit" / "noted in the Y kit how “X” was done by hand". The prompt's kits
     section says how to make commands whenever the kit tools are offered (`ElfPromptContext.offersKitTools`, `kitMakingHint`);
     `save_command` is refused on the last round like `kit`.
   - **Settings › Kits** (`KitsSettingsView.swift`): each kit with its source, check (badge and reason), version, author, and each
@@ -721,13 +730,14 @@
     the last round, like a hand-over.
   - **Running** (`KitCommandRunner`): `/bin/sh run.sh` in the command's folder with a plain PATH, `ELFHUB_INPUT_<NAME>` per input, and
     for screen steps `ELFHUB_ACT` (the wrapper), `ELFHUB_RUN_TOKEN` and `ELFHUB_ACT_SOCKET`; the timeout, Stop (`KitRunStopSignal`) or
-    the task being cancelled ends it and everything it started (its process group: SIGTERM, then SIGKILL a second later); output is
+    the task being cancelled ends it and everything it started (each process it started, found by parent first, and its process
+    group: SIGTERM, then SIGKILL to the group a second later); output is
     taken only as it arrives, never with a blocking read, and a group still holding the pipes 2 s after the script ended is ended too;
     output kept to 64 KB. Done → its last line of output (or "Done."); failed → the failing step's
     reason, else its last stderr line. One action-log entry per run (actionKind `kitCommand`, "the user pressed …" or "<Elf> ran a kit
     command").
   - **Screen steps** (`elfhub act`): `ElfhubEntryPoint` runs the binary as `KitActCommandLine` when started as `elfhub act …` (before
-    AppKit), which sends one framed JSON request (`KitActProtocol`: open-url, open-app, wait [--gone], state, click, keys, type, check
+    AppKit), which sends one framed JSON request (`KitActProtocol`: open-url, open-app, wait [--gone], state, click [--count, --right, --keys], hover, drag, keys, type, check
     frontmost / page-address / browser-extension-connected, progress; elements by `--dom-id`, `--role`/`--title`, `--open-panel`,
     `--go-to-folder-field`) to `KitActServer` (~/Library/Application Support/elfhub/kit-act.sock; the wrapper is KitRuntime/elfhub-act).
     It accepts only this user's process running elfhub's own binary (`KitActPeerRules`) with a live run's token; started at launch,

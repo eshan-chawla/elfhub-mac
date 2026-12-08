@@ -279,21 +279,25 @@ One entry per test file, with what it covers.
   ones scrolled and checked again; native controls pressed; every hard line — another app in front, locked screen, no Accessibility,
   private app, private website — stops a click before anything; never typing into a password field or under Secure Input; a private
   website never opened; Stop and the run's time; unknown keys; waits ending on appearing, being gone or the limit, and cut short by
-  Stop; toggles read; the extension's connection waited for; progress lines)
+  Stop; toggles read; the extension's connection waited for; progress lines; open-app bringing an app forward unless it's private;
+  double, right and held-key clicks always the pointer, even on native controls; hover and drag; a window spot for an unnamed control)
 - `KitCommandRunnerTests` (real `/bin/sh` scripts in a temp Kits folder: inputs in the environment and the last line as the result,
   a plain environment with the run's token and only the command's inputs, a failure's reason from the failing step first, the timeout,
-  Stop, missing inputs / unrun kinds / unknown commands start nothing, screen commands need the step service, the action-log entry
+  Stop (nothing it started left running; every process a script started found), missing inputs / unrun kinds / unknown commands start nothing, screen commands need the step service, the action-log entry
   and run counts; the `kit` tool: a run reported in a line, listing a kit, missing inputs, unknown kits and commands, action mode for
   screen commands, a failure without the screen agent, a command's job as a screen-agent hand-over; an unchecked kit checked before
   its first use with one chat note — and refused without an auditor, by the runner too —, a changed file needing a new check, a
   failed check never run or re-reviewed, chains in order with `{input}` values and stopping at the first failure, never a chain in a
   chain, an unreadable `runs:` line refusing the chain, turned-off kits hidden)
-- `KitRecordingTests` (screen steps as kit steps, scrolls dropped and double clicks unrepeatable; a recording written as a screen
+- `KitRecordingTests` (screen steps as kit steps — double, right and held-key clicks, hovers, drags onto an element or by an offset,
+  a window spot for an unnamed control —, scrolls dropped; each pointer step written as an `elfhub act` line that parses; an imported
+  kit improved with its KIT.md untouched and the change noted; a hand-written command keeping its script and its latest three
+  runs by hand as notes the screen agent reads; a recording written as a screen
   command — typed values as inputs and never in the script, an input in an address, open-app and page checks between apps; nothing or
   an unrepeatable step not written; addresses lose queries; save_as read; which kit — the Elf's for its site or app, never a built-in,
   a new one by site or app; saving into a new Elf-made kit, a failed check restoring the kit exactly or removing a new one, earlier
   versions kept out of the check, built-in kits never changed; a finished hand-over's steps saved, an unfinished one's not; a repair
-  rewriting an Elf-made command and never a built-in; save_command kept only when its first run works; the kits section's how-to)
+  rewriting a recorded command and never a built-in; save_command kept only when its first run works; the kits section's how-to)
 - `KitAuditAndPackageTests` (suites `KitAuditTests`: what blocks a kit and what only goes to the review, comments and Markdown not
   scanned, the verdict read from the review's JSON and never from an unclear answer, the review's file boundaries, a blocking finding
   failing without the model, nothing saved without a verdict, links and non-text files failing, a built-in kit trusted only as shipped,

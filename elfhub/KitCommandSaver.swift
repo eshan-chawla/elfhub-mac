@@ -12,9 +12,13 @@
 //    • save_command: a shell script the Elf wrote (terminal kind).
 //  Each is saved only if the whole kit then passes its check (KitAuditor)
 //  and, for save_command, its first run works; otherwise the kit is put
-//  back exactly as it was (a backup copy in Imports/). Built-in, official
-//  and imported kits are never changed: an Elf's command goes to an
-//  Elf-made kit (KitCommandPlacement).
+//  back exactly as it was (a backup copy in Imports/). Elfs improve any kit
+//  but elfhub's built-in ones (which elfhub keeps as shipped and refreshes
+//  at launch): their own, and imported ones too — an imported kit keeps
+//  its own KIT.md unless the command adds a site or app to it. A command
+//  someone wrote by hand isn't rewritten from one run's steps (its logic
+//  would be lost); what worked by hand is noted with it instead, for the
+//  screen agent next time. Each change is noted for Settings › Kits.
 //
 
 import Foundation
@@ -57,6 +61,7 @@ final class KitCommandSaver {
         _ draft: KitCommandDraft,
         request saveRequest: KitSaveRequest,
         intoKitSlug fixedKitSlug: String? = nil,
+        changeSummary: String? = nil,
         trialRun: ((KitCommandReference) async -> KitCommandResult)? = nil
     ) async -> KitSaveOutcome {
         let placement = fixedKitSlug.map { KitCommandPlacement(kitSlug: $0) } ?? KitCommandPlacement.choose(
@@ -69,8 +74,8 @@ final class KitCommandSaver {
         var kit: Kit
         let isNewKit: Bool
         if let existingKit = library.readKit(slug: placement.kitSlug) {
-            guard existingKit.source == .madeByElf else {
-                return .notSaved(reason: "the \(existingKit.name) kit isn't one your Elfs made, so they don't change it.")
+            guard existingKit.source != .builtIn else {
+                return .notSaved(reason: "the \(existingKit.name) kit comes with elfhub, which keeps it as shipped, so Elfs don't change it.")
             }
             kit = existingKit
             isNewKit = false
@@ -91,12 +96,16 @@ final class KitCommandSaver {
             )
             isNewKit = true
         }
+        let kitBeforeThisCommand = kit
         for applicationBundleIdentifier in draft.applicationBundleIdentifiers where !kit.applicationBundleIdentifiers.contains(applicationBundleIdentifier) {
             kit.applicationBundleIdentifiers.append(applicationBundleIdentifier)
         }
         for websiteHost in draft.websiteHosts where !kit.websiteHosts.contains(websiteHost) {
             kit.websiteHosts.append(websiteHost)
         }
+        // KIT.md is written only for a new kit or one that now covers a new
+        // site or app, so an imported kit's own description stays as it is.
+        let kitMarkdownToWrite = isNewKit || kit != kitBeforeThisCommand ? kit.markdown : nil
         guard let commandReference = KitCommandReference(kitSlug: kit.slug, commandSlug: draft.command.slug) else {
             return .notSaved(reason: "\(draft.command.slug) isn't a name a command can have.")
         }
@@ -105,7 +114,7 @@ final class KitCommandSaver {
         let backupURL: URL?
         do {
             backupURL = try library.backUpKit(slug: kit.slug, into: stagingDirectory)
-            try library.writeCommand(draft.command, script: draft.script, kitMarkdown: kit.markdown, inKitSlug: kit.slug)
+            try library.writeCommand(draft.command, script: draft.script, kitMarkdown: kitMarkdownToWrite, inKitSlug: kit.slug)
         } catch {
             return .notSaved(reason: "it couldn't be written: \(error.localizedDescription)")
         }
@@ -135,6 +144,11 @@ final class KitCommandSaver {
             }
             try? FileManager.default.removeItem(at: backupURL)
         }
+        library.recordElfChange(
+            changeSummary ?? (replacesEarlierVersion ? "replaced “\(draft.command.name)”" : "added “\(draft.command.name)”"),
+            forKitSlug: kit.slug,
+            at: currentDate()
+        )
         return .saved(reference: commandReference, kitName: kit.name, isNewKit: isNewKit, replacedEarlierVersion: replacesEarlierVersion)
     }
 
@@ -169,15 +183,24 @@ final class KitCommandSaver {
         }
     }
 
-    /// A failed command of an Elf-made kit, done by hand by the screen
-    /// agent: its steps become the command's new version.
+    /// A failed screen command the screen agent then did by hand. One
+    /// elfhub recorded is rewritten from the steps that worked (the earlier
+    /// version kept); one someone wrote by hand keeps its script, and gets
+    /// what worked noted with it (the latest few), which the screen agent
+    /// reads when the command next goes to it. Never a built-in kit's.
     func repair(
         _ command: KitCommand,
         of kit: Kit,
         inputsThisTime: [String: String],
+        failureReason: String,
         recording: ScreenWorkForTurn.FinishedSubtaskRecording?
     ) async -> (resultSentence: String, chatNote: String?)? {
-        guard kit.source == .madeByElf, command.kind == .screen, let recording else { return nil }
+        guard kit.source != .builtIn, command.kind == .screen, let recording,
+              let commandReference = KitCommandReference(kitSlug: kit.slug, commandSlug: command.slug) else { return nil }
+        let currentScript = library.readScript(of: commandReference) ?? ""
+        guard currentScript.contains(KitCommandWriter.recordedScriptMarker) else {
+            return await noteWhatWorkedByHand(command, of: kit, script: currentScript, failureReason: failureReason, recording: recording)
+        }
         guard case var .success(draft) = KitCommandWriter.screenCommand(
             from: recording.recordedKitSteps,
             saveRequest: KitSaveRequest(repairing: command, inputsThisTime: inputsThisTime),
@@ -187,11 +210,48 @@ final class KitCommandSaver {
         ) else { return nil }
         draft.command.name = command.name
         draft.command.description = command.description
-        switch await save(draft, request: KitSaveRequest(repairing: command, inputsThisTime: inputsThisTime), intoKitSlug: kit.slug) {
+        switch await save(
+            draft,
+            request: KitSaveRequest(repairing: command, inputsThisTime: inputsThisTime),
+            intoKitSlug: kit.slug,
+            changeSummary: "repaired “\(command.name)” from steps that worked"
+        ) {
         case let .saved(commandReference, kitName, _, _):
             return ("\(commandReference) was rewritten from these steps (its earlier version is kept).", "repaired “\(command.name)” in the \(kitName) kit")
         case let .notSaved(reason):
             return ("\(kit.slug)/\(command.slug) wasn't rewritten: \(reason)", nil)
+        }
+    }
+
+    private func noteWhatWorkedByHand(
+        _ command: KitCommand,
+        of kit: Kit,
+        script: String,
+        failureReason: String,
+        recording: ScreenWorkForTurn.FinishedSubtaskRecording
+    ) async -> (resultSentence: String, chatNote: String?)? {
+        guard !recording.stepRecordLines.isEmpty else { return nil }
+        var notedCommand = command
+        notedCommand.body = KitCommandWriter.bodyWithHandRunNote(
+            command.body,
+            failureReason: failureReason,
+            stepRecordLines: recording.stepRecordLines,
+            date: currentDate()
+        )
+        let draft = KitCommandDraft(command: notedCommand, script: script.isEmpty ? nil : script, applicationBundleIdentifiers: [], websiteHosts: [])
+        switch await save(
+            draft,
+            request: KitSaveRequest(repairing: command, inputsThisTime: [:]),
+            intoKitSlug: kit.slug,
+            changeSummary: "noted how “\(command.name)” was done by hand"
+        ) {
+        case let .saved(commandReference, kitName, _, _):
+            return (
+                "\(commandReference) is written by hand, so its script was kept; what worked by hand is now noted with it for next time.",
+                "noted in the \(kitName) kit how “\(command.name)” was done by hand"
+            )
+        case let .notSaved(reason):
+            return ("what worked by hand wasn't noted with \(kit.slug)/\(command.slug): \(reason)", nil)
         }
     }
 }

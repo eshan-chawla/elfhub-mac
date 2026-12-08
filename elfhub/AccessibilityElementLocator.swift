@@ -53,6 +53,9 @@ struct AccessibilityElementFacts: Equatable, Sendable {
     /// description — not the placeholder, as `title` may be), so a
     /// recorded step matches what KitScreenActionExecutor looks for.
     var nameForKitMatching: String? = nil
+    /// The frame of the window it's in: a control with no id or name is
+    /// found again by its spot in that window.
+    var windowFrameInCoreGraphicsGlobalCoordinates: CGRect? = nil
 }
 
 // MARK: - Locator
@@ -154,8 +157,17 @@ enum AccessibilityElementLocator {
             webPageHost: webPageHost,
             isInsideWebContent: enclosingWebArea != nil,
             domIdentifier: enclosingWebArea == nil ? nil : stringAttribute("AXDOMIdentifier", of: element).flatMap { $0.isEmpty ? nil : $0 },
-            nameForKitMatching: titleAttribute.flatMap { $0.isEmpty ? nil : $0 } ?? descriptionAttribute.flatMap { $0.isEmpty ? nil : $0 }
+            nameForKitMatching: titleAttribute.flatMap { $0.isEmpty ? nil : $0 } ?? descriptionAttribute.flatMap { $0.isEmpty ? nil : $0 },
+            windowFrameInCoreGraphicsGlobalCoordinates: windowFrame(of: element)
         )
+    }
+
+    /// The frame of the window an element is in (its AXWindow), or nil.
+    nonisolated private static func windowFrame(of element: AXUIElement) -> CGRect? {
+        var windowValue: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, kAXWindowAttribute as CFString, &windowValue) == .success,
+              let windowValue, CFGetTypeID(windowValue) == AXUIElementGetTypeID() else { return nil }
+        return frameAttribute(of: windowValue as! AXUIElement)
     }
 
     // MARK: - Web content

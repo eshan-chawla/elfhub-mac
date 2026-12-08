@@ -11,12 +11,17 @@
 //  values become the command's inputs ($ELFHUB_INPUT_<NAME>). Typed text
 //  lives only in memory until then and is never written: a value that
 //  isn't one of the inputs becomes an input of its own.
-//  KitCommandPlacement picks the kit: the one the Elf named, else an
-//  Elf-made kit for the same site or app, else a new kit named after it —
-//  so LinkedIn work lands in a LinkedIn kit and Blender work in a Blender
-//  kit. Saving (with its check) is KitCommandSaver's.
+//  Every pointer step the screen agent takes has an `elfhub act` step
+//  (clicks with their count, button and held keys, hover, drag), and a
+//  control with no id or name is found by its spot in its window.
+//  KitCommandPlacement picks the kit: the one the Elf named, else a kit
+//  for the same site or app (imported ones included), else a new kit named
+//  after it — so LinkedIn work lands in a LinkedIn kit and Blender work in
+//  a Blender kit; never one of elfhub's built-in kits. Saving (with its
+//  check) is KitCommandSaver's.
 //
 
+import CoreGraphics
 import Foundation
 
 // MARK: - What a step hit
@@ -29,19 +34,24 @@ nonisolated struct KitRecordedTarget: Equatable, Sendable {
     /// Its title, else its description (what KitScreenActionExecutor matches).
     var name: String?
     var webPageHost: String?
+    /// Its centre, in points from the top-left of its window: how a
+    /// control with no id or name is found again.
+    var pointInWindow: CGPoint?
 
     init(
         applicationBundleIdentifier: String?,
         domIdentifier: String? = nil,
         role: String? = nil,
         name: String? = nil,
-        webPageHost: String? = nil
+        webPageHost: String? = nil,
+        pointInWindow: CGPoint? = nil
     ) {
         self.applicationBundleIdentifier = applicationBundleIdentifier
         self.domIdentifier = domIdentifier
         self.role = role
         self.name = name
         self.webPageHost = webPageHost
+        self.pointInWindow = pointInWindow
     }
 
     @MainActor
@@ -51,18 +61,28 @@ nonisolated struct KitRecordedTarget: Equatable, Sendable {
             domIdentifier: elementFacts?.domIdentifier,
             role: elementFacts?.role,
             name: elementFacts?.nameForKitMatching?.trimmingCharacters(in: .whitespacesAndNewlines),
-            webPageHost: elementFacts?.webPageHost
+            webPageHost: elementFacts?.webPageHost,
+            pointInWindow: {
+                guard let elementFrame = elementFacts?.frameInCoreGraphicsGlobalCoordinates,
+                      let windowFrame = elementFacts?.windowFrameInCoreGraphicsGlobalCoordinates,
+                      windowFrame.contains(CGPoint(x: elementFrame.midX, y: elementFrame.midY)) else { return nil }
+                return CGPoint(x: (elementFrame.midX - windowFrame.minX).rounded(), y: (elementFrame.midY - windowFrame.minY).rounded())
+            }()
         )
     }
 
-    /// By DOM id when it has one, else by role and name; nil when neither
-    /// would find it again.
+    /// By DOM id when it has one, else by role and name, else (the last
+    /// resort, for a control with neither) by its spot in its window,
+    /// checked against its role; nil when none would find it again.
     var locator: KitElementLocator? {
         if let domIdentifier, !domIdentifier.isEmpty {
             return KitElementLocator(domIdentifier: domIdentifier)
         }
         if let role, !role.isEmpty, let name, !name.isEmpty {
             return KitElementLocator(role: role, title: name)
+        }
+        if let pointInWindow {
+            return KitElementLocator(role: role.flatMap { $0.isEmpty ? nil : $0 }, windowPoint: pointInWindow)
         }
         return nil
     }
@@ -75,16 +95,20 @@ nonisolated struct KitRecordedTarget: Equatable, Sendable {
 nonisolated enum KitRecordedStep: Equatable, Sendable {
     case openWebsite(url: URL, browserBundleIdentifier: String)
     case openApplication(bundleIdentifier: String)
-    case click(KitRecordedTarget)
+    case click(KitRecordedTarget, style: KitClickStyle = .single)
+    /// The pointer moved onto it (a menu that opens on hover).
+    case hover(KitRecordedTarget)
+    /// From one element onto another, or by an offset (a slider).
+    case drag(from: KitRecordedTarget, onto: KitRecordedTarget?, offset: CGSize)
     case keys(combo: String, applicationBundleIdentifier: String)
     case type(text: String, applicationBundleIdentifier: String, fieldName: String?)
     /// A step a kit command can't repeat ("a double click"): the recording
     /// can't be saved.
     case unrepeatable(String)
 
-    /// The steps one performed screen action becomes. Scrolling and moving
-    /// the pointer become nothing: a kit's click scrolls its element into
-    /// view itself.
+    /// The steps one performed screen action becomes. Scrolling becomes
+    /// nothing (a kit's pointer step scrolls its element into view itself),
+    /// and so does moving the pointer where nothing can be found again.
     @MainActor
     static func steps(
         for action: CompanionScreenAction,
@@ -93,14 +117,46 @@ nonisolated enum KitRecordedStep: Equatable, Sendable {
     ) -> [KitRecordedStep] {
         let target = receipt.kitTarget ?? KitRecordedTarget(applicationBundleIdentifier: receipt.applicationBundleIdentifier)
         let applicationBundleIdentifier = target.applicationBundleIdentifier ?? receipt.applicationBundleIdentifier
-        switch action {
-        case .scroll, .moveMouse:
-            return []
-        case .click:
+        func clicks(_ clickStyle: KitClickStyle) -> [KitRecordedStep] {
             guard applicationBundleIdentifier != nil, target.locator != nil else {
-                return [.unrepeatable("a click on something with no id or name")]
+                return [.unrepeatable("a click on something elfhub couldn't find again (no id, name or place in a window)")]
             }
-            return Array(repeating: .click(target), count: max(1, repeatCount))
+            return Array(repeating: .click(target, style: clickStyle), count: max(1, repeatCount))
+        }
+        switch action {
+        case .scroll:
+            return []
+        case .moveMouse:
+            guard applicationBundleIdentifier != nil, target.locator != nil else { return [] }
+            return [.hover(target)]
+        case .click:
+            return clicks(.single)
+        case .doubleClick:
+            return clicks(KitClickStyle(clickCount: 2))
+        case .tripleClick:
+            return clicks(KitClickStyle(clickCount: 3))
+        case .rightClick:
+            return clicks(KitClickStyle(usesRightButton: true))
+        case let .withModifierKeys(heldKeys, innerAction):
+            switch innerAction {
+            case .click: return clicks(KitClickStyle(heldModifierKeys: heldKeys))
+            case .doubleClick: return clicks(KitClickStyle(clickCount: 2, heldModifierKeys: heldKeys))
+            case .tripleClick: return clicks(KitClickStyle(clickCount: 3, heldModifierKeys: heldKeys))
+            case .rightClick: return clicks(KitClickStyle(usesRightButton: true, heldModifierKeys: heldKeys))
+            case .scroll: return []
+            default: return [.unrepeatable("a drag with keys held")]
+            }
+        case .drag:
+            guard applicationBundleIdentifier != nil, target.locator != nil, let dragOffset = receipt.kitDragOffset else {
+                return [.unrepeatable("a drag from something elfhub couldn't find again")]
+            }
+            // Onto an element it can find again, unless that's what it
+            // started on (a slider's thumb): then by how far it moved.
+            let dropTarget = receipt.kitDropTarget.flatMap { dropTarget in
+                dropTarget.locator != nil && dropTarget.locator != target.locator
+                    && dropTarget.applicationBundleIdentifier == applicationBundleIdentifier ? dropTarget : nil
+            }
+            return [.drag(from: target, onto: dropTarget, offset: dragOffset)]
         case let .type(text):
             guard let applicationBundleIdentifier else { return [.unrepeatable("typing in an app elfhub couldn't tell")] }
             return Array(repeating: .type(text: text, applicationBundleIdentifier: applicationBundleIdentifier, fieldName: target.name), count: max(1, repeatCount))
@@ -113,16 +169,6 @@ nonisolated enum KitRecordedStep: Equatable, Sendable {
         case .openApplication:
             guard let applicationBundleIdentifier else { return [.unrepeatable("opening an app elfhub couldn't tell")] }
             return [.openApplication(bundleIdentifier: applicationBundleIdentifier)]
-        case .doubleClick:
-            return [.unrepeatable("a double click")]
-        case .rightClick:
-            return [.unrepeatable("a right click")]
-        case .tripleClick:
-            return [.unrepeatable("a triple click")]
-        case .drag:
-            return [.unrepeatable("a drag")]
-        case .withModifierKeys:
-            return [.unrepeatable("a click with keys held")]
         }
     }
 }
@@ -248,6 +294,12 @@ nonisolated enum KitCommandWriterProblem: Error, Equatable, Sendable {
 
 nonisolated enum KitCommandWriter {
     static let elementWaitSeconds = 15
+    /// In every script elfhub writes from a recording: only such a script
+    /// is rewritten by a repair (a hand-written one's logic would be lost).
+    static let recordedScriptMarker = "written by elfhub from the screen agent's steps"
+    static let handRunNotesHeading = "## Done by hand"
+    static let handRunNoteStart = "When the script stopped"
+    static let maximumHandRunNotes = 3
     static let maximumAddressCharacters = 500
 
     /// The screen command for these steps. `stepRecordLines` (the run's
@@ -283,7 +335,7 @@ nonisolated enum KitCommandWriter {
         let commandSlug = ElfSkill.slug(forName: saveRequest.commandName, fallback: "command")
         var scriptLines = [
             "#!/bin/sh",
-            "# \(oneLine(saveRequest.commandName)): written by elfhub from the screen agent's steps",
+            "# \(oneLine(saveRequest.commandName)): \(recordedScriptMarker)",
             "# (\(recordingDate.formatted(.iso8601.year().month().day()))). Every step goes through \"$ELFHUB_ACT\", which checks it first.",
             "set -e",
             "\"$ELFHUB_ACT\" progress \(KitShell.doubleQuoted(oneLine(saveRequest.commandName)) + "…")",
@@ -321,14 +373,35 @@ nonisolated enum KitCommandWriter {
                 currentWebsiteHost = nil
                 note(application: bundleIdentifier, host: nil)
 
-            case let .click(target):
+            case let .click(target, clickStyle):
+                guard let applicationBundleIdentifier = target.applicationBundleIdentifier, let locator = target.locator else { continue }
+                bringToFront(applicationBundleIdentifier, host: target.webPageHost?.lowercased())
+                let locatorArguments = KitShell.locatorArguments(locator)
+                let appArgument = KitShell.singleQuoted(applicationBundleIdentifier)
+                let styleArguments = clickStyle.isSingle ? "" : " " + clickStyle.argumentsText
+                scriptLines.append("\"$ELFHUB_ACT\" wait --app \(appArgument) \(locatorArguments) --timeout \(elementWaitSeconds)")
+                scriptLines.append("\"$ELFHUB_ACT\" click --app \(appArgument) \(locatorArguments)\(styleArguments)")
+                note(application: applicationBundleIdentifier, host: target.webPageHost)
+
+            case let .hover(target):
                 guard let applicationBundleIdentifier = target.applicationBundleIdentifier, let locator = target.locator else { continue }
                 bringToFront(applicationBundleIdentifier, host: target.webPageHost?.lowercased())
                 let locatorArguments = KitShell.locatorArguments(locator)
                 let appArgument = KitShell.singleQuoted(applicationBundleIdentifier)
                 scriptLines.append("\"$ELFHUB_ACT\" wait --app \(appArgument) \(locatorArguments) --timeout \(elementWaitSeconds)")
-                scriptLines.append("\"$ELFHUB_ACT\" click --app \(appArgument) \(locatorArguments)")
+                scriptLines.append("\"$ELFHUB_ACT\" hover --app \(appArgument) \(locatorArguments)")
                 note(application: applicationBundleIdentifier, host: target.webPageHost)
+
+            case let .drag(startTarget, dropTarget, dragOffset):
+                guard let applicationBundleIdentifier = startTarget.applicationBundleIdentifier, let locator = startTarget.locator else { continue }
+                bringToFront(applicationBundleIdentifier, host: startTarget.webPageHost?.lowercased())
+                let locatorArguments = KitShell.locatorArguments(locator)
+                let appArgument = KitShell.singleQuoted(applicationBundleIdentifier)
+                let letGoArguments = dropTarget?.locator.map { KitShell.locatorArguments($0, optionPrefix: "--to-") }
+                    ?? "--by \(Int(dragOffset.width.rounded())),\(Int(dragOffset.height.rounded()))"
+                scriptLines.append("\"$ELFHUB_ACT\" wait --app \(appArgument) \(locatorArguments) --timeout \(elementWaitSeconds)")
+                scriptLines.append("\"$ELFHUB_ACT\" drag --app \(appArgument) \(locatorArguments) \(letGoArguments)")
+                note(application: applicationBundleIdentifier, host: startTarget.webPageHost)
 
             case let .keys(combo, applicationBundleIdentifier):
                 bringToFront(applicationBundleIdentifier, host: nil)
@@ -403,6 +476,25 @@ nonisolated enum KitCommandWriter {
         return "\"" + quotedAddress + "\""
     }
 
+    /// The command's hints with a note of what worked by hand added under
+    /// "## Done by hand", keeping the latest few notes.
+    static func bodyWithHandRunNote(_ body: String, failureReason: String, stepRecordLines: [String], date: Date) -> String {
+        let bodyParts = body.components(separatedBy: "\n" + handRunNotesHeading + "\n")
+        let bodyWithoutNotes = (body.hasPrefix(handRunNotesHeading + "\n") ? "" : bodyParts[0]).trimmingCharacters(in: .whitespacesAndNewlines)
+        let notesText = body.hasPrefix(handRunNotesHeading + "\n")
+            ? String(body.dropFirst(handRunNotesHeading.count + 1))
+            : (bodyParts.count > 1 ? bodyParts[1] : "")
+        let earlierNotes = notesText
+            .components(separatedBy: handRunNoteStart)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .map { handRunNoteStart + " " + $0 }
+        let newNote = "\(handRunNoteStart) (\(oneLine(failureReason))) on \(date.formatted(date: .abbreviated, time: .omitted)), the screen agent did it with:\n"
+            + stepRecordLines.map { "- " + oneLine($0) }.joined(separator: "\n")
+        let keptNotes = Array((earlierNotes + [newNote]).suffix(maximumHandRunNotes))
+        return (bodyWithoutNotes.isEmpty ? "" : bodyWithoutNotes + "\n\n") + handRunNotesHeading + "\n" + keptNotes.joined(separator: "\n\n")
+    }
+
     static func oneLine(_ text: String) -> String {
         text.components(separatedBy: .newlines)
             .map { $0.trimmingCharacters(in: .whitespaces) }
@@ -432,13 +524,19 @@ nonisolated enum KitShell {
         "\"" + escapedForDoubleQuotes(text) + "\""
     }
 
-    static func locatorArguments(_ locator: KitElementLocator) -> String {
+    /// "--dom-id 'x'", "--role 'AXButton' --title 'Send'" or
+    /// "--window-point 120,48 --role 'AXButton'"; `optionPrefix` "--to-"
+    /// for where a drag lets go.
+    static func locatorArguments(_ locator: KitElementLocator, optionPrefix: String = "--") -> String {
         if let domIdentifier = locator.domIdentifier {
-            return "--dom-id " + singleQuoted(domIdentifier)
+            return optionPrefix + "dom-id " + singleQuoted(domIdentifier)
         }
         var locatorParts: [String] = []
-        if let role = locator.role { locatorParts.append("--role " + singleQuoted(role)) }
-        if let title = locator.title { locatorParts.append("--title " + singleQuoted(KitCommandWriter.oneLine(title))) }
+        if let windowPoint = locator.windowPoint {
+            locatorParts.append(optionPrefix + "window-point \(Int(windowPoint.x)),\(Int(windowPoint.y))")
+        }
+        if let role = locator.role { locatorParts.append(optionPrefix + "role " + singleQuoted(role)) }
+        if let title = locator.title { locatorParts.append(optionPrefix + "title " + singleQuoted(KitCommandWriter.oneLine(title))) }
         return locatorParts.joined(separator: " ")
     }
 }
@@ -451,10 +549,10 @@ nonisolated struct KitCommandPlacement: Equatable, Sendable {
     /// Nil when the kit is already here.
     var newKitName: String?
 
-    /// The kit the Elf named, when that's an Elf-made kit (or none by that
-    /// name yet); else an Elf-made kit for the same site, then the same
-    /// app; else a new kit named after the site or app. Never a built-in,
-    /// official or imported kit: Elfs add only to their own.
+    /// The kit the Elf named (or a new one by that name); else a kit for
+    /// the same site, then the same app — an imported one as much as the
+    /// Elfs' own; else a new kit named after the site or app. Never one of
+    /// elfhub's built-in kits.
     static func choose(
         saveRequest: KitSaveRequest,
         draft: KitCommandDraft,
@@ -462,19 +560,21 @@ nonisolated struct KitCommandPlacement: Equatable, Sendable {
         library: KitLibrary,
         applicationName: (String) -> String
     ) -> KitCommandPlacement {
-        let elfMadeKits = kitsInUse.filter { $0.source == .madeByElf }
+        // Every kit but elfhub's built-in ones: Elfs improve imported kits
+        // as well as their own.
+        let improvableKits = kitsInUse.filter { $0.source != .builtIn }
         if let requestedKitName = saveRequest.kitName {
             let requestedSlug = ElfSkill.slug(forName: requestedKitName, fallback: "kit")
-            if elfMadeKits.contains(where: { $0.slug == requestedSlug }) {
+            if improvableKits.contains(where: { $0.slug == requestedSlug }) {
                 return KitCommandPlacement(kitSlug: requestedSlug)
             }
             return KitCommandPlacement(kitSlug: library.uniqueSlug(startingFrom: requestedSlug), newKitName: requestedKitName)
         }
         let draftHosts = Set(draft.websiteHosts.map(Self.withoutWWW))
-        if let siteKit = elfMadeKits.first(where: { kit in kit.websiteHosts.contains { draftHosts.contains(Self.withoutWWW($0)) } }) {
+        if let siteKit = improvableKits.first(where: { kit in kit.websiteHosts.contains { draftHosts.contains(Self.withoutWWW($0)) } }) {
             return KitCommandPlacement(kitSlug: siteKit.slug)
         }
-        if let appKit = elfMadeKits.first(where: { kit in kit.applicationBundleIdentifiers.contains { draft.applicationBundleIdentifiers.contains($0) } }) {
+        if let appKit = improvableKits.first(where: { kit in kit.applicationBundleIdentifiers.contains { draft.applicationBundleIdentifiers.contains($0) } }) {
             return KitCommandPlacement(kitSlug: appKit.slug)
         }
         let newKitName = draft.websiteHosts.first.map(Self.siteName)

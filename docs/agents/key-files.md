@@ -565,7 +565,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   with optional ones and their `ELFHUB_INPUT_` names, outputs, done_when, timeout ≤ 300 s, body, a chain's `runs:` as `KitChainStep`s
   and any unreadable lines; `signatureForIndex`), `KitCommandReference` ("kit/command", slugs only), `KitCommandRunStats`; read and
   written with the skill frontmatter.
-- **`KitLibrary.swift`** (~490 lines) — the Kits folder beside Elfs/ and the only code touching it: `readKits`, `readKitsInUse`, `readKit`,
+- **`KitLibrary.swift`** (~525 lines) — the Kits folder beside Elfs/ and the only code touching it: `readKits`, `readKitsInUse`, `readKit`,
   `command(_:)`, `commandFolderURL`, `resolvedURLInsideLibrary`, `installBuiltInKits` (never over a kit that isn't built-in), run counts in
   .stats.json, `contents` (`KitContents`: text files, problems, fingerprint), `trust` (`KitTrust`), the check in .audit.json, turning
   kits off, `moveKitToTrash` (not built-ins), `filesForExport`, `uniqueSlug`, `installImportedKit` (through a staging folder),
@@ -574,11 +574,11 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `KitStaticChecks` (blocking and worth-a-look patterns over non-Markdown files), `KitModelReview` (the review's instruction, request
   with unforgeable file boundaries, verdict from its JSON), `KitModelReviewer`, `KitAuditor` (static checks, then the model; one check per
   kit at a time; `KitAuditOutcome`).
-- **`KitRecording.swift`** (~500 lines) — Elfs' own commands from screen work: `KitRecordedTarget`, `KitRecordedStep` (from a performed
+- **`KitRecording.swift`** (~600 lines) — Elfs' own commands from screen work: `KitRecordedTarget`, `KitRecordedStep` (from a performed
   action and its receipt), `KitSaveInput` / `KitSaveRequest` (hand_to_screen_agent's `save_as`, a repair's request, the schema),
   `KitCommandDraft`, `KitCommandWriter` (steps → screen command and run.sh, typed values as inputs, addresses without queries),
   `KitShell` (quoting), `KitCommandPlacement` (which kit).
-- **`KitCommandSaver.swift`** (~290 lines) — `KitCommandSaver` (save into an Elf-made kit with backup, check, optional trial run and
+- **`KitCommandSaver.swift`** (~350 lines) — `KitCommandSaver` (save into any kit but a built-in one with backup, check, optional trial run and
   rollback; `saveScreenSteps` for save_as; `repair`, keeping the earlier version), `KitSaveOutcome`, and `SaveCommandTool`
   (`save_command`).
 - **`KitPackage.swift`** (~255 lines) — the .kit file: `KitPackageManifest` (`com.elfhub.kit` version 1), `KitPackage` (layout, limits,
@@ -599,7 +599,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   screen steps, `/bin/sh run.sh` with a plain environment, timeout / Stop, result line or reason, stats, one action-log entry per run,
   `recordRunWithoutScript` for agent and chain runs, `KitRunStarter`), `KitScriptLaunching` / `ProcessKitScriptLauncher` (the child
   process and its whole process group ended on Stop or timeout, output taken only as it arrives and capped at 64 KB), `KitCommandResult`.
-- **`KitActProtocol.swift`** (~185 lines) — `elfhub act`'s steps (`KitActStep`, `KitElementLocator`, `KitNamedElement`, `KitActCheck`),
+- **`KitActProtocol.swift`** (~310 lines) — `elfhub act`'s steps (`KitActStep`, `KitElementLocator`, `KitNamedElement`, `KitActCheck`),
   `KitActRequest` / `KitActResponse` (JSON), and `KitActArguments` (pure argument parsing with usage errors).
 - **`KitActCommandLine.swift`** (~115 lines) — the binary's `elfhub act` mode: token and socket from the environment, one framed
   request and answer over the socket, exit codes 0–3.
@@ -607,7 +607,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   failure, pointer to put back), `KitActSessionRegistering`, `KitActPeerRules` (only elfhub's own binary as this user; the wrapper
   script's text), `KitActServer` (the socket via `BrowserExtensionSocketServer`, the KitRuntime/elfhub-act wrapper, sessions, steps to
   the executor).
-- **`KitScreenActionExecutor.swift`** (~680 lines) — performs each step with the hard lines checked first: `KitScreenControlling` (the
+- **`KitScreenActionExecutor.swift`** (~865 lines) — performs each step with the hard lines checked first: `KitScreenControlling` (the
   seam), `KitFoundElement`, `KitScreenActionExecutor` (open, wait, state, click — real pointer clicks on web content after scrolling
   and an on-top check, AXPress on native controls —, keys, type, checks, progress), `AccessibilityKitScreenController` (the real one:
   elements by DOM id or role/title, the open panel and Go to Folder field, the extension's connection).

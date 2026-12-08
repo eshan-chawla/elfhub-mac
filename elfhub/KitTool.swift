@@ -180,7 +180,13 @@ struct KitTool: ElfTool {
                     // command's next version (Elf-made kits only).
                     if handedOverRun.outcome == .done,
                        let commandSaver,
-                       let repair = await commandSaver.repair(command, of: kit, inputsThisTime: inputs, recording: screenWork.lastFinishedSubtaskRecording) {
+                       let repair = await commandSaver.repair(
+                           command,
+                           of: kit,
+                           inputsThisTime: inputs,
+                           failureReason: result.summary,
+                           recording: screenWork.lastFinishedSubtaskRecording
+                       ) {
                         handedOverRun.toolOutcome.resultText += "\n\n" + repair.resultSentence
                         if let chatNote = repair.chatNote { handedOverRun.toolOutcome.chatNotes.append(chatNote) }
                     }

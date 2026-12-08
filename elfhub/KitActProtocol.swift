@@ -12,7 +12,9 @@
 //    open-app  --app <bundle id>                    opens or brings it to the front
 //    wait      --app <bundle id> <element> [--gone] [--timeout <seconds>]
 //    state     --app <bundle id> <element>          prints on or off
-//    click     --app <bundle id> <element>
+//    click     --app <bundle id> <element> [--count 2|3] [--right] [--keys cmd,shift]
+//    hover     --app <bundle id> <element>          moves the pointer onto it
+//    drag      --app <bundle id> <element> (--to-dom-id … | --to-role … --to-title … | --to-window-point x,y | --by dx,dy)
 //    keys      --app <bundle id> <combo>            cmd+shift+g, return
 //    type      --app <bundle id> <text>
 //    check     frontmost --app <bundle id>
@@ -21,9 +23,13 @@
 //    progress  <text>                               shown while the command runs
 //
 //  <element> is --dom-id <id>, or --role <AXRole> and/or --title <name>,
-//  or one of the folder picker's parts: --open-panel, --go-to-folder-field.
+//  or --window-point <x,y> (points from the top-left of the app's window,
+//  for a control with no id or name; with --role, only when that's what's
+//  there), or one of the folder picker's parts: --open-panel,
+//  --go-to-folder-field.
 //
 
+import CoreGraphics
 import Foundation
 
 nonisolated enum KitActStep: String, Codable, CaseIterable, Sendable {
@@ -32,6 +38,8 @@ nonisolated enum KitActStep: String, Codable, CaseIterable, Sendable {
     case wait
     case state
     case click
+    case hover
+    case drag
     case keys
     case type
     case check
@@ -58,9 +66,55 @@ nonisolated struct KitElementLocator: Codable, Equatable, Sendable {
     var role: String?
     var title: String?
     var namedElement: KitNamedElement?
+    /// Points from the top-left of the app's window (main, else focused):
+    /// the last resort for a control with no id or name.
+    var windowPointX: Double?
+    var windowPointY: Double?
+
+    init(
+        domIdentifier: String? = nil,
+        role: String? = nil,
+        title: String? = nil,
+        namedElement: KitNamedElement? = nil,
+        windowPoint: CGPoint? = nil
+    ) {
+        self.domIdentifier = domIdentifier
+        self.role = role
+        self.title = title
+        self.namedElement = namedElement
+        self.windowPointX = windowPoint.map { Double($0.x) }
+        self.windowPointY = windowPoint.map { Double($0.y) }
+    }
+
+    var windowPoint: CGPoint? {
+        guard let windowPointX, let windowPointY else { return nil }
+        return CGPoint(x: windowPointX, y: windowPointY)
+    }
 
     var isEmpty: Bool {
-        domIdentifier == nil && role == nil && title == nil && namedElement == nil
+        domIdentifier == nil && role == nil && title == nil && namedElement == nil && windowPoint == nil
+    }
+}
+
+/// How a click is made: how many times, which button, which keys held.
+nonisolated struct KitClickStyle: Codable, Equatable, Sendable {
+    var clickCount = 1
+    var usesRightButton = false
+    /// cmd, shift, opt, ctrl or fn, held around the click.
+    var heldModifierKeys: [String] = []
+
+    static let single = KitClickStyle()
+    static let modifierKeyNames: Set<String> = ["cmd", "shift", "opt", "ctrl", "fn"]
+
+    var isSingle: Bool { self == .single }
+
+    /// "--count 2 --right --keys cmd,shift", for the scripts elfhub writes.
+    var argumentsText: String {
+        var argumentParts: [String] = []
+        if clickCount > 1 { argumentParts.append("--count \(clickCount)") }
+        if usesRightButton { argumentParts.append("--right") }
+        if !heldModifierKeys.isEmpty { argumentParts.append("--keys " + heldModifierKeys.joined(separator: ",")) }
+        return argumentParts.joined(separator: " ")
     }
 }
 
@@ -75,6 +129,13 @@ nonisolated struct KitActRequest: Codable, Equatable, Sendable {
     var addressPrefix: String?
     var waitsUntilGone = false
     var timeoutInSeconds: Double?
+    /// A click's count, button and held keys (nil: a single left click).
+    var clickStyle: KitClickStyle?
+    /// Where a drag lets go: on this element…
+    var dropLocator: KitElementLocator?
+    /// …or this many points from where it started.
+    var dragOffsetX: Double?
+    var dragOffsetY: Double?
 
     /// The longest a wait or check may take, whatever the script asks.
     static let maximumWaitInSeconds = 30.0
@@ -107,13 +168,25 @@ nonisolated enum KitActArguments {
       open-app --app <bundle id>
       wait     --app <bundle id> <element> [--gone] [--timeout <seconds>]
       state    --app <bundle id> <element>
-      click    --app <bundle id> <element>
+      click    --app <bundle id> <element> [--count 2|3] [--right] [--keys cmd,shift]
+      hover    --app <bundle id> <element>
+      drag     --app <bundle id> <element> (--to-dom-id <id> | --to-role <AXRole> --to-title <name> | --to-window-point <x,y> | --by <dx,dy>)
       keys     --app <bundle id> <combo>
       type     --app <bundle id> <text>
       check    frontmost | page-address --prefix <address> | browser-extension-connected  --app <bundle id> [--timeout <seconds>]
       progress <text>
-    <element>: --dom-id <id> | --role <AXRole> --title <name> | --open-panel | --go-to-folder-field
+    <element>: --dom-id <id> | --role <AXRole> --title <name> | --window-point <x,y> [--role <AXRole>] | --open-panel | --go-to-folder-field
     """
+
+    /// "12,-40" as a point.
+    static func pointValue(_ pointText: String, optionName: String) throws -> CGPoint {
+        let pointParts = pointText.split(separator: ",").map { Double($0.trimmingCharacters(in: .whitespaces)) }
+        guard pointParts.count == 2, let horizontalValue = pointParts[0], let verticalValue = pointParts[1],
+              horizontalValue.isFinite, verticalValue.isFinite else {
+            throw UsageError(message: "\(optionName) takes two numbers, like 120,48")
+        }
+        return CGPoint(x: horizontalValue, y: verticalValue)
+    }
 
     static func request(from arguments: [String], token: String) throws -> KitActRequest {
         guard let stepName = arguments.first else { throw UsageError(message: usage) }
@@ -122,6 +195,8 @@ nonisolated enum KitActArguments {
         }
         var request = KitActRequest(token: token, step: step)
         var locator = KitElementLocator()
+        var dropLocator = KitElementLocator()
+        var clickStyle = KitClickStyle()
         var positionalArguments: [String] = []
 
         var argumentIndex = 1
@@ -137,6 +212,33 @@ nonisolated enum KitActArguments {
             case "--dom-id": locator.domIdentifier = try nextValue(for: argument)
             case "--role": locator.role = try nextValue(for: argument)
             case "--title": locator.title = try nextValue(for: argument)
+            case "--window-point":
+                let windowPoint = try pointValue(try nextValue(for: argument), optionName: argument)
+                locator.windowPointX = Double(windowPoint.x)
+                locator.windowPointY = Double(windowPoint.y)
+            case "--to-dom-id": dropLocator.domIdentifier = try nextValue(for: argument)
+            case "--to-role": dropLocator.role = try nextValue(for: argument)
+            case "--to-title": dropLocator.title = try nextValue(for: argument)
+            case "--to-window-point":
+                let windowPoint = try pointValue(try nextValue(for: argument), optionName: argument)
+                dropLocator.windowPointX = Double(windowPoint.x)
+                dropLocator.windowPointY = Double(windowPoint.y)
+            case "--by":
+                let dragOffset = try pointValue(try nextValue(for: argument), optionName: argument)
+                request.dragOffsetX = Double(dragOffset.x)
+                request.dragOffsetY = Double(dragOffset.y)
+            case "--count":
+                guard let clickCount = Int(try nextValue(for: argument)), (1...3).contains(clickCount) else {
+                    throw UsageError(message: "--count takes 1, 2 or 3")
+                }
+                clickStyle.clickCount = clickCount
+            case "--right": clickStyle.usesRightButton = true
+            case "--keys":
+                let modifierKeyNames = try nextValue(for: argument).lowercased().split(separator: ",").map { String($0).trimmingCharacters(in: .whitespaces) }
+                guard !modifierKeyNames.isEmpty, modifierKeyNames.allSatisfy(KitClickStyle.modifierKeyNames.contains) else {
+                    throw UsageError(message: "--keys takes cmd, shift, opt, ctrl or fn, comma-separated")
+                }
+                clickStyle.heldModifierKeys = modifierKeyNames
             case "--open-panel": locator.namedElement = .openPanel
             case "--go-to-folder-field": locator.namedElement = .goToFolderField
             case "--gone": request.waitsUntilGone = true
@@ -158,6 +260,14 @@ nonisolated enum KitActArguments {
             argumentIndex += 1
         }
         if !locator.isEmpty { request.locator = locator }
+        if !dropLocator.isEmpty { request.dropLocator = dropLocator }
+        if !clickStyle.isSingle {
+            guard step == .click else { throw UsageError(message: "--count, --right and --keys are for click") }
+            request.clickStyle = clickStyle
+        }
+        if step != .drag, request.dropLocator != nil || request.dragOffsetX != nil {
+            throw UsageError(message: "--to-… and --by are for drag")
+        }
 
         switch step {
         case .progress:
@@ -170,11 +280,18 @@ nonisolated enum KitActArguments {
             guard request.applicationBundleIdentifier != nil else { throw UsageError(message: "\(stepName) needs --app") }
             guard positionalArguments.count == 1 else { throw UsageError(message: "\(stepName) takes one value (quote it)") }
             request.text = positionalArguments[0]
-        case .wait, .state, .click:
+        case .wait, .state, .click, .hover, .drag:
             guard request.applicationBundleIdentifier != nil else { throw UsageError(message: "\(stepName) needs --app") }
             guard request.locator != nil else { throw UsageError(message: "\(stepName) needs an element (--dom-id, --role/--title, --open-panel, --go-to-folder-field)") }
             if step != .wait, request.locator?.namedElement != nil {
                 throw UsageError(message: "\(stepName) works on page and app controls, not on the folder picker's parts")
+            }
+            if step == .drag {
+                let hasDropElement = request.dropLocator != nil
+                let hasDragOffset = request.dragOffsetX != nil
+                guard hasDropElement != hasDragOffset else {
+                    throw UsageError(message: "drag needs where to let go: an element (--to-dom-id, --to-role/--to-title, --to-window-point) or --by dx,dy")
+                }
             }
         case .check:
             guard request.applicationBundleIdentifier != nil else { throw UsageError(message: "check needs --app") }

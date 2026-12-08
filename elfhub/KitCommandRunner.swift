@@ -169,16 +169,47 @@ final class ProcessKitScriptLauncher: KitScriptLaunching {
         )
     }
 
-    /// Ends the script and everything it started: Process starts it as the
-    /// leader of its own process group, so the group's id is its pid.
-    /// Whatever ignores the polite signal is killed a second later.
+    /// Ends the script and everything it started. Process starts it as the
+    /// leader of its own process group, so the group gets the signal; and
+    /// since a command can leave the group (or the group may not have been
+    /// made), every process it started is found first, by parent, and
+    /// ended too. Whatever ignores the polite signal in the group is
+    /// killed a second later.
     private static func endProcessGroup(of scriptProcess: Process) {
-        let processGroupIdentifier = scriptProcess.processIdentifier
-        guard processGroupIdentifier > 0 else { return }
-        kill(-processGroupIdentifier, SIGTERM)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
-            kill(-processGroupIdentifier, SIGKILL)
+        let scriptProcessIdentifier = scriptProcess.processIdentifier
+        guard scriptProcessIdentifier > 0 else { return }
+        // Found before anything ends: once the script is gone, what it
+        // started no longer has it as its parent.
+        let startedProcessIdentifiers = descendantProcessIdentifiers(of: scriptProcessIdentifier)
+        kill(-scriptProcessIdentifier, SIGTERM)
+        for startedProcessIdentifier in startedProcessIdentifiers {
+            kill(startedProcessIdentifier, SIGTERM)
         }
+        kill(scriptProcessIdentifier, SIGTERM)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+            kill(-scriptProcessIdentifier, SIGKILL)
+        }
+    }
+
+    /// Every process below `parentProcessIdentifier` (children, their
+    /// children…), at most 256.
+    static func descendantProcessIdentifiers(of parentProcessIdentifier: pid_t) -> [pid_t] {
+        var descendantIdentifiers: [pid_t] = []
+        var parentsToVisit = [parentProcessIdentifier]
+        while let visitedParent = parentsToVisit.popLast(), descendantIdentifiers.count < 256 {
+            let childCount = proc_listchildpids(visitedParent, nil, 0)
+            guard childCount > 0 else { continue }
+            var childIdentifiers = [pid_t](repeating: 0, count: Int(childCount) + 16)
+            let filledCount = childIdentifiers.withUnsafeMutableBytes { childBuffer in
+                proc_listchildpids(visitedParent, childBuffer.baseAddress, Int32(childBuffer.count))
+            }
+            guard filledCount > 0 else { continue }
+            for childIdentifier in childIdentifiers.prefix(Int(filledCount)) where childIdentifier > 0 && !descendantIdentifiers.contains(childIdentifier) {
+                descendantIdentifiers.append(childIdentifier)
+                parentsToVisit.append(childIdentifier)
+            }
+        }
+        return descendantIdentifiers
     }
 
     /// Waits (without blocking) until both pipes reached their end, for

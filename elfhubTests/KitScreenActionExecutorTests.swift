@@ -28,6 +28,7 @@ private final class FakeKitScreen: KitScreenControlling {
     var shownNamedElements: Set<KitNamedElement> = []
     var connectedBundleIdentifiers: Set<String> = []
     var pressesNatively = true
+    var elementsByWindowPoint: [String: KitFoundElement] = [:]
     /// Runs before each lookup, to change the screen while a step waits.
     var beforeEachLookup: (() -> Void)?
 
@@ -57,6 +58,9 @@ private final class FakeKitScreen: KitScreenControlling {
 
     func findElement(_ locator: KitElementLocator, inApplication bundleIdentifier: String) -> KitFoundElement? {
         beforeEachLookup?()
+        if let windowPoint = locator.windowPoint {
+            return elementsByWindowPoint["\(Int(windowPoint.x)),\(Int(windowPoint.y))"]
+        }
         return locator.domIdentifier.flatMap { elementsByDomIdentifier[$0] }
     }
 
@@ -70,6 +74,18 @@ private final class FakeKitScreen: KitScreenControlling {
 
     func clickWithPointer(at point: CGPoint) async {
         actions.append("pointer click at \(Int(point.x)),\(Int(point.y))")
+    }
+
+    func clickWithPointer(at point: CGPoint, style: KitClickStyle) async {
+        actions.append("pointer click at \(Int(point.x)),\(Int(point.y)) \(style.argumentsText)")
+    }
+
+    func movePointer(to point: CGPoint) async {
+        actions.append("pointer to \(Int(point.x)),\(Int(point.y))")
+    }
+
+    func dragWithPointer(from startPoint: CGPoint, to endPoint: CGPoint) async {
+        actions.append("drag \(Int(startPoint.x)),\(Int(startPoint.y)) to \(Int(endPoint.x)),\(Int(endPoint.y))")
     }
 
     func pressWithAccessibility(_ element: KitFoundElement) -> Bool {
@@ -322,5 +338,49 @@ struct KitScreenActionExecutorTests {
         #expect(privateScreen.actions.isEmpty)
         #expect(throws: KitActArguments.UsageError.self) { try Self.request(["open-app"]) }
         #expect(throws: KitActArguments.UsageError.self) { try Self.request(["open-app", "--app", "a.b", "extra"]) }
+    }
+
+    @Test func doubleRightAndHeldKeyClicksAreAlwaysThePointerEvenOnNativeControls() async throws {
+        let fakeScreen = FakeKitScreen()
+        fakeScreen.elementsByDomIdentifier["row"] = FakeKitScreen.webElement()
+        fakeScreen.elementsByDomIdentifier["file"] = KitFoundElement(
+            frame: CGRect(x: 10, y: 10, width: 20, height: 20), role: "AXRow",
+            isInsideWebContent: false, isOnTopAtItsCentre: true, toggleState: nil, handle: nil
+        )
+        #expect(try await Self.perform(["click", "--app", Self.chrome, "--dom-id", "row", "--count", "2"], on: fakeScreen).ok)
+        #expect(try await Self.perform(["click", "--app", Self.chrome, "--dom-id", "file", "--right", "--keys", "cmd,shift"], on: fakeScreen).ok)
+        #expect(fakeScreen.actions == ["pointer click at 120,210 --count 2", "pointer click at 20,20 --right --keys cmd,shift"])
+        #expect(throws: KitActArguments.UsageError.self) { try Self.request(["click", "--app", "a.b", "--dom-id", "x", "--count", "4"]) }
+        #expect(throws: KitActArguments.UsageError.self) { try Self.request(["click", "--app", "a.b", "--dom-id", "x", "--keys", "hyper"]) }
+        #expect(throws: KitActArguments.UsageError.self) { try Self.request(["hover", "--app", "a.b", "--dom-id", "x", "--right"]) }
+    }
+
+    @Test func hoverAndDragUseThePointer() async throws {
+        let fakeScreen = FakeKitScreen()
+        fakeScreen.elementsByDomIdentifier["card"] = FakeKitScreen.webElement()
+        fakeScreen.elementsByDomIdentifier["column"] = FakeKitScreen.webElement(x: 300)
+        #expect(try await Self.perform(["hover", "--app", Self.chrome, "--dom-id", "card"], on: fakeScreen).ok)
+        #expect(try await Self.perform(["drag", "--app", Self.chrome, "--dom-id", "card", "--to-dom-id", "column"], on: fakeScreen).ok)
+        #expect(try await Self.perform(["drag", "--app", Self.chrome, "--dom-id", "card", "--by", "40,-10"], on: fakeScreen).ok)
+        #expect(fakeScreen.actions == ["pointer to 120,210", "drag 120,210 to 320,210", "drag 120,210 to 160,200"])
+        // Where to let go is one thing, not both or neither.
+        #expect(throws: KitActArguments.UsageError.self) { try Self.request(["drag", "--app", "a.b", "--dom-id", "x"]) }
+        #expect(throws: KitActArguments.UsageError.self) { try Self.request(["drag", "--app", "a.b", "--dom-id", "x", "--to-dom-id", "y", "--by", "1,1"]) }
+        #expect(throws: KitActArguments.UsageError.self) { try Self.request(["click", "--app", "a.b", "--dom-id", "x", "--by", "1,1"]) }
+    }
+
+    @Test func aSpotInTheWindowIsTheLastResortForAControlWithNoName() async throws {
+        let request = try Self.request(["click", "--app", "com.apple.iWork.Numbers", "--window-point", "120,48", "--role", "AXButton"])
+        #expect(request.locator == KitElementLocator(role: "AXButton", windowPoint: CGPoint(x: 120, y: 48)))
+        let fakeScreen = FakeKitScreen()
+        fakeScreen.frontmostBundleIdentifier = "com.apple.iWork.Numbers"
+        fakeScreen.elementsByWindowPoint["120,48"] = KitFoundElement(
+            frame: CGRect(x: 419, y: 147, width: 2.5, height: 2.5), role: "AXButton",
+            isInsideWebContent: true, isOnTopAtItsCentre: true, toggleState: nil, handle: nil
+        )
+        let response = await KitScreenActionExecutor(controller: fakeScreen).perform(request, in: Self.session())
+        #expect(response.ok)
+        #expect(fakeScreen.actions == ["pointer click at 420,148"])
+        #expect(KitScreenActionExecutor.description(of: KitElementLocator(role: "AXButton", windowPoint: CGPoint(x: 120, y: 48))) == "the button at 120,48 in its window")
     }
 }

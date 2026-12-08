@@ -35,6 +35,12 @@ nonisolated enum KitLibraryError: LocalizedError, Equatable {
     }
 }
 
+/// One thing Elfs changed in a kit ("added “send message”").
+nonisolated struct KitElfChange: Codable, Equatable, Sendable {
+    var date: Date
+    var summary: String
+}
+
 /// A kit's files as its check reads them (KitLibrary.contents).
 nonisolated struct KitContents: Sendable {
     struct TextFile: Equatable, Sendable {
@@ -212,7 +218,7 @@ nonisolated struct KitLibrary: Equatable, Sendable {
             guard itemPath.hasPrefix(kitFolderPath + "/") else { continue }
             let relativePath = String(itemPath.dropFirst(kitFolderPath.count + 1))
             if relativePath == Self.statsFileName || relativePath == KitAuditRecord.fileName
-                || itemURL.lastPathComponent == ".DS_Store" { continue }
+                || relativePath == Self.elfChangesFileName || itemURL.lastPathComponent == ".DS_Store" { continue }
             // Earlier versions of repaired commands are kept, not run.
             if relativePath == Self.versionsFolderName || relativePath.hasPrefix(Self.versionsFolderName + "/") {
                 folderEnumerator.skipDescendants()
@@ -287,9 +293,10 @@ nonisolated struct KitLibrary: Equatable, Sendable {
     /// .versions/<command>/<date>/.
     static let versionsFolderName = ".versions"
 
-    /// Writes the kit's KIT.md and one command (its COMMAND.md, and run.sh
-    /// when it has a script; an old run.sh is removed when it hasn't).
-    func writeCommand(_ command: KitCommand, script: String?, kitMarkdown: String, inKitSlug kitSlug: String) throws {
+    /// Writes one command (its COMMAND.md, and run.sh when it has a script;
+    /// an old run.sh is removed when it hasn't) and, when given, the kit's
+    /// KIT.md — left as it is otherwise, so an imported kit keeps its own.
+    func writeCommand(_ command: KitCommand, script: String?, kitMarkdown: String?, inKitSlug kitSlug: String) throws {
         guard KitCommandReference.isSlug(kitSlug), KitCommandReference.isSlug(command.slug) else {
             throw KitLibraryError.pathOutsideLibrary("\(kitSlug)/\(command.slug)")
         }
@@ -297,7 +304,9 @@ nonisolated struct KitLibrary: Equatable, Sendable {
         try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
         let kitFolderURL = try resolvedURLInsideLibrary(kitSlug)
         try fileManager.createDirectory(at: kitFolderURL, withIntermediateDirectories: true)
-        try kitMarkdown.write(to: kitFolderURL.appendingPathComponent(Kit.fileName), atomically: true, encoding: .utf8)
+        if let kitMarkdown {
+            try kitMarkdown.write(to: kitFolderURL.appendingPathComponent(Kit.fileName), atomically: true, encoding: .utf8)
+        }
         let commandFolderURL = try resolvedURLInsideLibrary("\(kitSlug)/\(Kit.commandsFolderName)/\(command.slug)")
         try fileManager.createDirectory(at: commandFolderURL, withIntermediateDirectories: true)
         try command.markdown.write(to: commandFolderURL.appendingPathComponent(KitCommand.fileName), atomically: true, encoding: .utf8)
@@ -307,6 +316,33 @@ nonisolated struct KitLibrary: Equatable, Sendable {
         } else if fileManager.fileExists(atPath: scriptURL.path) {
             try fileManager.removeItem(at: scriptURL)
         }
+    }
+
+    /// A command's run.sh as it is now, or nil.
+    func readScript(of commandReference: KitCommandReference) -> String? {
+        guard let commandFolderURL = try? commandFolderURL(for: commandReference) else { return nil }
+        return try? String(contentsOf: commandFolderURL.appendingPathComponent(KitCommand.scriptFileName), encoding: .utf8)
+    }
+
+    // MARK: What Elfs changed
+
+    /// What Elfs added to or changed in a kit, newest last (shown in
+    /// Settings › Kits); outside the fingerprint, and never exported.
+    static let elfChangesFileName = ".elf-changes.json"
+    static let maximumElfChangesKept = 20
+
+    func elfChanges(forKitSlug kitSlug: String) -> [KitElfChange] {
+        guard let changesURL = try? resolvedURLInsideLibrary("\(kitSlug)/\(Self.elfChangesFileName)"),
+              let changesData = try? Data(contentsOf: changesURL) else { return [] }
+        return (try? Self.statsDecoder.decode([KitElfChange].self, from: changesData)) ?? []
+    }
+
+    /// Notes one change; one that can't be written is lost, never an error.
+    func recordElfChange(_ changeSummary: String, forKitSlug kitSlug: String, at changeDate: Date = Date()) {
+        guard let changesURL = try? resolvedURLInsideLibrary("\(kitSlug)/\(Self.elfChangesFileName)") else { return }
+        let changes = Array((elfChanges(forKitSlug: kitSlug) + [KitElfChange(date: changeDate, summary: changeSummary)]).suffix(Self.maximumElfChangesKept))
+        guard let changesData = try? Self.statsEncoder.encode(changes) else { return }
+        try? changesData.write(to: changesURL, options: .atomic)
     }
 
     /// A copy of the kit's folder in `stagingDirectory`, to put back if a

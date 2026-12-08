@@ -142,10 +142,14 @@ every file, so editing any file means a new check. The check is enforced where s
 tool. A .kit never carries its check or run counts, and an import is always marked third-party whatever its KIT.md claims; a
 signed official source that skips the review comes with the registry (planned). Elfs improve their kits as they work: the screen
 agent's steps are recorded as a kit would find them (DOM id, else role and name) and turned into a command's script by a fixed
-conversion, not a model, so what gets saved is exactly what was done; typed values become inputs and are never written. A command is
-saved only into a kit Elfs made, and only if the whole kit then passes its check — otherwise the kit is restored from a backup — so an
-Elf can never change elfhub's own or an imported kit, nor slip unchecked code in. A recorded command that later fails is handed to
-the screen agent, and when that works its steps become the next version (the old one kept). Nothing in the main conversation is
+conversion, not a model, so what gets saved is exactly what was done; typed values become inputs and are never written. Every
+pointer action the screen agent uses has an `elfhub act` step, and a control with no id or name is found by its spot in its window
+(checked against its role), so nearly any run can become a command. Elfs improve imported kits as well as their own — the point is
+better runs whatever a kit's origin — but never elfhub's built-in ones, which elfhub keeps as shipped and refreshes at launch. A command
+is kept only if the whole kit then passes its check — otherwise the kit is restored from a backup — so no unchecked code slips in, and
+an imported kit's own description stays as written. A recorded command that later fails is handed to the screen agent, and when that
+works its steps become the next version (the old one kept); a command someone wrote by hand isn't rewritten from one run's steps,
+which would flatten its logic into one path, but learns what worked by hand as a note the screen agent reads next time. Nothing in the main conversation is
 rewritten: the hand-over's result simply says it was saved. Clicks on web content are real pointer clicks at the
 element's centre after checking nothing covers it: `AXPress` on Chromium web content can report success without running the page's
 handlers, which is why the first "Set up for me" (an AXPress script) turned nothing on. Chrome lets no app add an extension silently

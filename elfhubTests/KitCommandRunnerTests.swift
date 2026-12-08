@@ -103,6 +103,20 @@ struct KitCommandRunnerTests {
         ), forKitSlug: kitSlug)
     }
 
+    /// Whether a process whose command line matches is running (pgrep),
+    /// after giving a just-ended one a moment to go.
+    private static func isProcessRunning(matching commandLine: String) async -> Bool {
+        try? await Task.sleep(nanoseconds: 500_000_000)
+        let pgrepProcess = Process()
+        pgrepProcess.executableURL = URL(fileURLWithPath: "/usr/bin/pgrep")
+        pgrepProcess.arguments = ["-f", commandLine]
+        pgrepProcess.standardOutput = FileHandle.nullDevice
+        pgrepProcess.standardError = FileHandle.nullDevice
+        guard (try? pgrepProcess.run()) != nil else { return false }
+        pgrepProcess.waitUntilExit()
+        return pgrepProcess.terminationStatus == 0
+    }
+
     // MARK: Running
 
     @Test func aCommandGetsItsInputsAndReportsItsLastLine() async throws {
@@ -162,18 +176,37 @@ struct KitCommandRunnerTests {
     @Test func aCommandThatRunsTooLongIsEnded() async throws {
         let fixture = Self.makeFixture()
         defer { fixture.cleanUp() }
-        let reference = try Self.addCommand("slow", timeout: 1, script: "sleep 20\necho never\n", to: fixture.library)
+        let reference = try Self.addCommand("slow", timeout: 1, script: "sleep 61\necho never\n", to: fixture.library)
         let startDate = Date()
         let result = await fixture.runner.run(reference, inputs: [:], startedBy: .elf(name: "Juniper"))
         #expect(result.outcome == .failed)
         #expect(result.summary == "tools/slow took longer than 1 s.")
-        #expect(Date().timeIntervalSince(startDate) < 10)
+        // Well before the sleep would have ended (the limit leaves room for
+        // a busy test run), and nothing the script started is left running.
+        #expect(Date().timeIntervalSince(startDate) < 30)
+        #expect(await !Self.isProcessRunning(matching: "sleep 61"))
+    }
+
+    @Test func everyProcessAScriptStartedIsFound() async throws {
+        let shellProcess = Process()
+        shellProcess.executableURL = URL(fileURLWithPath: "/bin/sh")
+        shellProcess.arguments = ["-c", "sleep 64 & sleep 65; wait"]
+        try shellProcess.run()
+        defer {
+            for startedProcessIdentifier in ProcessKitScriptLauncher.descendantProcessIdentifiers(of: shellProcess.processIdentifier) {
+                kill(startedProcessIdentifier, SIGKILL)
+            }
+            shellProcess.terminate()
+        }
+        try await Task.sleep(nanoseconds: 300_000_000)
+        #expect(ProcessKitScriptLauncher.descendantProcessIdentifiers(of: shellProcess.processIdentifier).count == 2)
+        #expect(ProcessKitScriptLauncher.descendantProcessIdentifiers(of: 0x7FFF_FFF0).isEmpty)
     }
 
     @Test func stopEndsARunningCommand() async throws {
         let fixture = Self.makeFixture()
         defer { fixture.cleanUp() }
-        let reference = try Self.addCommand("waits", timeout: 30, script: "sleep 20\necho never\n", to: fixture.library)
+        let reference = try Self.addCommand("waits", timeout: 90, script: "sleep 62\necho never\n", to: fixture.library)
         let stopSignal = KitRunStopSignal()
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 300_000_000)
@@ -182,7 +215,8 @@ struct KitCommandRunnerTests {
         let startDate = Date()
         let result = await fixture.runner.run(reference, inputs: [:], startedBy: .elf(name: "Juniper"), stopSignal: stopSignal)
         #expect(result.outcome == .stopped)
-        #expect(Date().timeIntervalSince(startDate) < 10)
+        #expect(Date().timeIntervalSince(startDate) < 30)
+        #expect(await !Self.isProcessRunning(matching: "sleep 62"))
         #expect(fixture.auditEntries().first?.outcome == .stoppedByUser)
     }
 
