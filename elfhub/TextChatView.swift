@@ -1367,22 +1367,24 @@ struct ChatConversationSidebarList: View {
             .help(isExpanded ? "Hide your chats" : "Show your chats")
 
             if isExpanded && isShowingAllChats {
+                // Styled like the sidebar's other text buttons ("All chats (N)"):
+                // muted text, ink and the rows' hover highlight on hover.
                 Button(action: closeAllChats) {
-                    HStack(spacing: 4) {
-                        Image(systemName: "xmark")
-                            .font(DS.Typography.interface(size: 9, weight: .bold))
-                        Text("Close")
-                            .font(DS.Typography.interface(size: 11, weight: .medium))
-                    }
-                    .foregroundColor(isCloseAllChatsButtonHovered ? DS.Colors.sidebarText : DS.Colors.sidebarTextMuted)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(
-                        Capsule().fill(DS.Colors.sidebarHover.opacity(isCloseAllChatsButtonHovered ? 1 : 0.6))
-                    )
-                    .contentShape(Capsule())
+                    Text("Close")
+                        .font(DS.Typography.interface(size: 12, weight: .medium))
+                        .foregroundColor(isCloseAllChatsButtonHovered ? DS.Colors.sidebarText : DS.Colors.sidebarTextMuted)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(
+                            RoundedRectangle(cornerRadius: DS.CornerRadius.control, style: .continuous)
+                                .fill(isCloseAllChatsButtonHovered ? DS.Colors.sidebarHover : Color.clear)
+                        )
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                // The hover highlight reaches past the text, so the text
+                // itself lines up with the header's edge.
+                .padding(.trailing, -6)
                 .onHover { isCloseAllChatsButtonHovered = $0 }
                 .pointerCursor()
                 .help("Back to recent chats (Esc)")
