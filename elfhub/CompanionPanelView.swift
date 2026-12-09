@@ -50,6 +50,11 @@ struct CompanionPanelView: View {
             )
                     .padding(.horizontal, 16)
                     .padding(.top, 8)
+
+                // A take that couldn't be typed waits here for Copy.
+                LastDictationRow(focusedFieldDictationController: companionManager.focusedFieldDictationController)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
             }
 
             if !isSetupComplete {
@@ -78,6 +83,15 @@ struct CompanionPanelView: View {
         }
         .frame(width: 320)
         .background(panelBackground)
+    }
+
+    /// "Hold ctrl + option to talk. Hold fn to dictate."
+    private var voiceInstructionsText: String {
+        let talkInstruction = "Hold \(companionManager.pushToTalkShortcutOption.displayText) to talk."
+        guard let dictationShortcutOption = companionManager.focusedFieldDictationController.dictationShortcutOption else {
+            return talkInstruction
+        }
+        return talkInstruction + " Hold \(dictationShortcutOption.displayText) to dictate."
     }
 
     /// Onboarded and holding the permissions the active input modes need.
@@ -122,7 +136,7 @@ struct CompanionPanelView: View {
     private var permissionsCopySection: some View {
         if isSetupComplete {
             Text(companionManager.interactionInputMode.isVoiceInputEnabled
-                 ? "Hold \(companionManager.pushToTalkShortcutOption.displayText) to talk."
+                 ? voiceInstructionsText
                  : "Click Chat below and ask your Elf anything.")
                 .font(DS.Typography.interface(size: 12, weight: .medium))
                 .foregroundColor(DS.Colors.textSecondary)

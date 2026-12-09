@@ -48,11 +48,13 @@
   `OnboardingNaturalVoice`, Kokoro 82M with its box ticked and a short voice list; when the user moves on with it ticked,
   `CompanionManager.startNaturalVoiceDownload` downloads it in the background and switches the voice to it once ready unless the user
   changed the voice meanwhile; `NaturalVoiceDownloadStatusRow` follows it on the later steps and in the tutorial) → 5 Shortcut and
-  permissions → 6 Browser (optional: `BrowserExtensionBrowserList`, one Install per Chromium browser on this Mac — see Browser pages
-  › Setup; Continue works either way) → 7 Your data (`OnboardingDataOnThisMacCard`: save chats (on), save screenshots (off), action log (on), the same settings as
+  permissions → 6 Dictate (`OnboardingDictationControls`: the Dictate key, hold or tap, the fn-key warning, and a `TextEditor` to try it in
+  — elfhub's own text view, so the in-app insert path; "Turn off Dictate" or Continue; a note instead in text-only mode) → 7 Browser
+  (optional: `BrowserExtensionBrowserList`, one Install per Chromium browser on this Mac — see Browser pages
+  › Setup; Continue works either way) → 8 Your data (`OnboardingDataOnThisMacCard`: save chats (on), save screenshots (off), action log (on), the same settings as
   Settings › Privacy & permissions — and a "Start the tutorial" checkbox checked by default) →
   `CompanionManager.completeOnboarding(startTutorial:)`. Settings › General › "Redo onboarding…" (`CompanionManager.redoOnboarding`, after a
-  confirmation, for testing) shows all seven steps again from the welcome, as a new user sees them; nothing is reset, so each step opens
+  confirmation, for testing) shows all eight steps again from the welcome, as a new user sees them; nothing is reset, so each step opens
   filled in with the current Elf, models, voices, shortcut and data choices, and Finish marks onboarding done again (the overlay is
   unmounted meanwhile). The step is remembered (`OnboardingPane.resumeStepDefaultsKey`, cleared at Finish), so Screen Recording's "Quit &
   reopen" (`WindowPositionManager.quitAndReopenApp`) picks up where setup was. Each step has a brand step marker (`OnboardingStepMarker`), a
@@ -383,7 +385,28 @@
   the notepad to the model's history (the window is never in screenshots); chat saves it on the reply (`StoredChatMessage.notepad`, also
   from interrupted replies) and shows it whole as `SavedNotepadCard`.
 - **Voice Input**: Push-to-talk via `AVAudioEngine` + pluggable transcription-provider layer. System-wide keyboard shortcut via listen-only
-  CGEvent tap; the shortcut (`BuddyPushToTalkShortcut.ShortcutOption`) is user-selectable and persisted.
+  CGEvent tap; the shortcut (`BuddyPushToTalkShortcut.ShortcutOption`) is user-selectable and persisted. What's heard so far shows under
+  the pill's waveform (`CompanionEvent.heardTextUpdated`, the newest six words dimmer, `HeardTextDisplay`), whatever the captions setting.
+- **Dictation (the Dictate key)**: a second shortcut on the same tap (`DictationSettings`: fn by default, any held-keys preset, or Off;
+  `GlobalPushToTalkShortcutMonitor` reports `dictationShortcutEventPublisher`; `ShortcutPressArbiter`: whichever shortcut is pressed first
+  wins until both are let go, push-to-talk wins a tie; keys that contain each other conflict, `ShortcutOption.conflicts(with:)`, and each
+  picker disables the other's) that types the user's own words into the field they're in, in any app — no Elf, no screenshot, no chat.
+  `DictationKeyGesture` (pure): hold to talk (a press under 0.3 s is a slip), or tap to start and tap to stop (a quick tap goes
+  hands-free, a long hold still works as hold); another key while it's held (fn + arrow) throws the take away, as does Esc; 10 minutes
+  at most. `FocusedFieldDictationController` (owned by `CompanionManager`): refuses while an Elf acts on the screen; stops the Elf's voice;
+  notes the app in front and its focused field (`DictationTarget`, `AccessibilityElementLocator.focusedTextFieldContext`: role, whether
+  the caret can be set, ≤ 50 characters before it, never from a secure field) and asks Chromium/Electron apps to build their
+  Accessibility tree; records through `BuddyDictationManager.startFocusedFieldDictation` (same speech-to-text as push-to-talk;
+  `currentTakePurpose` keeps it out of the Elf's voice state); shows the pill after 150 ms (`dictating`, in the user's blue, "tap fn to
+  stop" when hands-free, then "transcribing", "cleaning up", "typing", and the result). `FocusedFieldTextInserter` with the pure
+  `DictationInsertionPlanner`: refuses (keeping the words for Copy) under Secure Event Input, in a password field or privacy-blocked app,
+  with the screen locked, or when another app is in front; elfhub's own window gets `NSTextView.insertText` directly; native text fields
+  try the Accessibility insert (value checked to change), then paste if on (`ClipboardPasteInserter`), then typing
+  (`ScreenActionSynthesizer.typeText`, line breaks as spaces, after the modifiers are let go); web areas skip the Accessibility insert;
+  something that isn't a text field is only pasted into (with Paste on). `DictationSpacing` puts a space before the words after a letter
+  or punctuation. One action-log entry per take ("dictate", length only). The menu bar panel's `LastDictationRow` shows the last take
+  (memory only) with Copy; Settings › Controls › "Dictate into any app" (`DictationSettingsRows`) has the key, hold or tap, the fn-key
+  warning (`GlobeKeySystemSetting` reads macOS's "Press 🌐 key to"; elfhub never changes it), cleanup and Paste (both off by default).
 - **Point · Annotate · Act**: An Elf embeds `[POINT:...]` and annotation (`[HIGHLIGHT|CIRCLE|ARROW|UNDERLINE|NOTE:...]`) tags, or calls
   `point_at` / `annotate`. `TagGuidanceDecoder` turns them into `ScreenGuidanceCommand`s; `ScreenGuidanceCoordinateNormalizer` converts the
   model's coordinate convention (pixels / 0–999 / 0–1000) to screenshot pixels; `ScreenGuidancePlacement` maps them to screen points and

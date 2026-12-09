@@ -57,6 +57,18 @@ enum CompanionEvent {
     /// The next line (markdown) of the open notepad, shown as elfhub starts
     /// the sentence about it.
     case notepadLineWritten(String)
+    /// Everything heard so far in this take (push-to-talk or Dictate), shown
+    /// under the pill's waveform as it's heard.
+    case heardTextUpdated(String)
+    /// The Dictate key is recording. `handsFreeStopHint` ("tap fn to stop")
+    /// once a quick tap made it hands-free; sent again when that happens.
+    case dictationListening(handsFreeStopHint: String?)
+    /// The take is over and its words are on their way ("transcribing",
+    /// "cleaning up", "typing").
+    case dictationWorking(label: String)
+    /// The take is done. A message ("typed 42 characters", "that's a
+    /// password field…") stays briefly; nil hides the pill now.
+    case dictationFinished(resultMessage: String?)
 }
 
 @MainActor
@@ -83,6 +95,43 @@ enum CompanionStatusPillPhase: Equatable {
     case thinking
     case acting(summary: String)
     case hint(String)
+    /// The Dictate key is recording, to type into the field the user is in.
+    case dictating(handsFreeStopHint: String?)
+    /// A Dictate take's words are being transcribed, cleaned up or typed.
+    case dictationWorking(String)
+}
+
+/// The heard text under the waveform: the newest words may still change as
+/// more audio arrives, so they're shown dimmer. Pure, so it can be tested.
+enum HeardTextDisplay {
+    static let unsettledWordCount = 6
+    /// Only the end is shown; the pill is one or two lines.
+    static let maximumShownCharacterCount = 160
+
+    struct SplitText: Equatable {
+        let settledText: String
+        let unsettledText: String
+    }
+
+    static func split(_ heardText: String, unsettledWordCount: Int = HeardTextDisplay.unsettledWordCount) -> SplitText {
+        var shownText = heardText.trimmingCharacters(in: .whitespacesAndNewlines)
+            .components(separatedBy: .whitespacesAndNewlines)
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+        if shownText.count > maximumShownCharacterCount {
+            shownText = "…" + shownText.suffix(maximumShownCharacterCount)
+        }
+        let words = shownText.split(separator: " ", omittingEmptySubsequences: true).map(String.init)
+        guard words.count > unsettledWordCount else {
+            return SplitText(settledText: "", unsettledText: shownText)
+        }
+        let settledWords = words.dropLast(unsettledWordCount)
+        let unsettledWords = words.suffix(unsettledWordCount)
+        return SplitText(
+            settledText: settledWords.joined(separator: " ") + " ",
+            unsettledText: unsettledWords.joined(separator: " ")
+        )
+    }
 }
 
 /// State for every overlay window: the pointer, annotations and status pill.
@@ -101,6 +150,9 @@ final class ScreenGuidanceOverlayModel: ObservableObject {
     @Published private(set) var audioPowerLevel: CGFloat = 0
     /// What the caption panel shows; nil hides it. Shown on the pill's screen.
     @Published private(set) var liveCaptionTranscript: LiveCaptionTranscript?
+    /// What's been heard in this take, shown in the pill while listening or
+    /// dictating; empty otherwise.
+    @Published private(set) var heardText: String = ""
 
     /// True while the pointer or any annotation is on screen. Drives whether
     /// Esc is watched for dismissing them.
@@ -131,6 +183,11 @@ final class ScreenGuidanceOverlayModel: ObservableObject {
         min(5 + Double(characterCount) * 0.05, 20)
     }
     private static let hintDisplaySeconds: TimeInterval = 8
+    /// A dictation's result ("typed into Notes") stays this long.
+    private static let dictationResultDisplaySeconds: TimeInterval = 3
+    /// Heard text is shown at most this often, so a fast stream of partial
+    /// transcripts doesn't redraw the pill on every one.
+    static let heardTextMinimumUpdateSeconds: TimeInterval = 0.05
     /// Upper bound for the user's ink when no reply follows (e.g. nothing
     /// was heard); a normal reply hides it with the annotations instead.
     private static let userInkMaximumSecondsWithoutReply: TimeInterval = 20
@@ -145,6 +202,11 @@ final class ScreenGuidanceOverlayModel: ObservableObject {
     /// The side elf holding the screen, named in the pill while it acts.
     private var screenHolderElfName: String?
     private var isListening = false
+    /// A Dictate take is recording or its words are on their way.
+    private var isDictating = false
+    private var heardTextLastShownDate: Date?
+    private var pendingHeardText: String?
+    private var pendingHeardTextTask: Task<Void, Never>?
     private var pointerHideTask: Task<Void, Never>?
     private var annotationsHideTask: Task<Void, Never>?
     private var userInkHideTask: Task<Void, Never>?
@@ -204,11 +266,15 @@ final class ScreenGuidanceOverlayModel: ObservableObject {
 
         case .listeningStarted:
             isListening = true
+            clearHeardText()
             statusPillHideTask?.cancel()
             statusPillPhase = .listening
 
         case .processingStarted:
             isListening = false
+            clearHeardText()
+            // A chat turn sent while dictating doesn't take the pill.
+            guard !isDictating else { return }
             statusPillHideTask?.cancel()
             if statusPillScreenFrame == nil {
                 statusPillScreenFrame = Self.screenFrameContainingMouse()
@@ -325,7 +391,7 @@ final class ScreenGuidanceOverlayModel: ObservableObject {
             activeAnnotations = []
             activeUserInkStrokes = []
             liveCaptionTranscript = nil
-            if !isListening {
+            if !isListening && !isDictating {
                 statusPillPhase = .hidden
             }
 
@@ -352,7 +418,80 @@ final class ScreenGuidanceOverlayModel: ObservableObject {
         case .notepadOpened, .notepadLineWritten:
             // The notepad has its own window (NotepadPanelManager).
             break
+
+        case let .heardTextUpdated(text):
+            guard isListening || isDictating else { return }
+            showHeardTextThrottled(text)
+
+        case let .dictationListening(handsFreeStopHint):
+            if case .dictating = statusPillPhase {
+                // Became hands-free: same take, same heard text.
+            } else {
+                clearHeardText()
+                if !isSpeaking && !isActing {
+                    statusPillScreenFrame = Self.screenFrameContainingMouse()
+                }
+            }
+            isDictating = true
+            statusPillHideTask?.cancel()
+            guard !isActing else { return }
+            statusPillPhase = .dictating(handsFreeStopHint: handsFreeStopHint)
+
+        case let .dictationWorking(label):
+            isDictating = true
+            clearHeardText()
+            statusPillHideTask?.cancel()
+            guard !isActing else { return }
+            statusPillPhase = .dictationWorking(label)
+
+        case let .dictationFinished(resultMessage):
+            isDictating = false
+            clearHeardText()
+            statusPillHideTask?.cancel()
+            guard !isActing, !isListening else { return }
+            guard let resultMessage else {
+                if !isSpeaking { statusPillPhase = .hidden }
+                return
+            }
+            statusPillPhase = .hint(resultMessage)
+            statusPillHideTask = delayedTask(seconds: Self.dictationResultDisplaySeconds) { [weak self] in
+                guard let self, case .hint = self.statusPillPhase else { return }
+                self.statusPillPhase = .hidden
+            }
         }
+    }
+
+    // MARK: Heard text
+
+    private func showHeardTextThrottled(_ text: String) {
+        let now = Date()
+        let secondsSinceLastShown = heardTextLastShownDate.map { now.timeIntervalSince($0) } ?? .infinity
+        if secondsSinceLastShown >= Self.heardTextMinimumUpdateSeconds && pendingHeardTextTask == nil {
+            heardText = text
+            heardTextLastShownDate = now
+            return
+        }
+        // Too soon: show the newest text when the interval is up.
+        pendingHeardText = text
+        guard pendingHeardTextTask == nil else { return }
+        let remainingSeconds = max(0, Self.heardTextMinimumUpdateSeconds - secondsSinceLastShown)
+        pendingHeardTextTask = delayedTask(seconds: remainingSeconds) { [weak self] in
+            guard let self else { return }
+            self.pendingHeardTextTask = nil
+            guard let pendingHeardText = self.pendingHeardText else { return }
+            self.pendingHeardText = nil
+            guard self.isListening || self.isDictating else { return }
+            self.heardText = pendingHeardText
+            self.heardTextLastShownDate = Date()
+        }
+    }
+
+    private func clearHeardText() {
+        pendingHeardTextTask?.cancel()
+        pendingHeardTextTask = nil
+        pendingHeardText = nil
+        heardTextLastShownDate = nil
+        heardText = ""
     }
 
     // MARK: Hide scheduling
@@ -392,10 +531,10 @@ final class ScreenGuidanceOverlayModel: ObservableObject {
     }
 
     private func scheduleStatusPillHideIfIdle() {
-        guard !isSpeaking, !isActing, !isListening else { return }
+        guard !isSpeaking, !isActing, !isListening, !isDictating else { return }
         statusPillHideTask?.cancel()
         statusPillHideTask = delayedTask(seconds: Self.pillLingerAfterTurnSeconds) { [weak self] in
-            guard let self, !self.isSpeaking, !self.isActing, !self.isListening else { return }
+            guard let self, !self.isSpeaking, !self.isActing, !self.isListening, !self.isDictating else { return }
             self.statusPillPhase = .hidden
         }
     }

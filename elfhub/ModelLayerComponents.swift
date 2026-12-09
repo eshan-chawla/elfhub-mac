@@ -1295,10 +1295,17 @@ struct PushToTalkShortcutPicker: View {
                 set: { companionManager.setPushToTalkShortcutOption($0) }
             )) {
                 ForEach(BuddyPushToTalkShortcut.ShortcutOption.allCases) { shortcutOption in
-                    Text(shortcutOption == BuddyPushToTalkShortcut.defaultShortcutOption
+                    // The Dictate key's keys (or keys that contain them, or
+                    // that they contain) can't also be push-to-talk.
+                    let isUsedByDictation = companionManager.focusedFieldDictationController.dictationShortcutOption
+                        .map { shortcutOption.conflicts(with: $0) } ?? false
+                    Text(isUsedByDictation
+                         ? "\(shortcutOption.displayText) (dictate)"
+                         : shortcutOption == BuddyPushToTalkShortcut.defaultShortcutOption
                          ? "\(shortcutOption.displayText) (default)"
                          : shortcutOption.displayText)
                         .tag(shortcutOption)
+                        .disabled(isUsedByDictation)
                 }
             }
             .labelsHidden()

@@ -20,11 +20,15 @@ enum BuddyPushToTalkShortcut {
         case shiftControl
         case controlOptionSpace
         case shiftControlSpace
+        /// fn (the Globe key) on its own: the Dictate key's default.
+        case function
 
         var id: String { rawValue }
 
         var displayText: String {
             switch self {
+            case .function:
+                return "fn"
             case .shiftFunction:
                 return "shift + fn"
             case .controlOption:
@@ -40,6 +44,8 @@ enum BuddyPushToTalkShortcut {
 
         var keyCapsuleLabels: [String] {
             switch self {
+            case .function:
+                return ["fn"]
             case .shiftFunction:
                 return ["shift", "fn"]
             case .controlOption:
@@ -55,6 +61,8 @@ enum BuddyPushToTalkShortcut {
 
         fileprivate var modifierOnlyFlags: NSEvent.ModifierFlags? {
             switch self {
+            case .function:
+                return [.function]
             case .shiftFunction:
                 return [.shift, .function]
             case .controlOption:
@@ -68,7 +76,7 @@ enum BuddyPushToTalkShortcut {
 
         fileprivate var spaceShortcutModifierFlags: NSEvent.ModifierFlags? {
             switch self {
-            case .shiftFunction:
+            case .function, .shiftFunction:
                 return nil
             case .controlOption:
                 return nil
@@ -79,6 +87,26 @@ enum BuddyPushToTalkShortcut {
             case .shiftControlSpace:
                 return [.shift, .control]
             }
+        }
+
+        /// Held keys only, no Space: nothing reaches the app in front. The
+        /// Dictate key must be one of these, or its Space would be typed
+        /// into the very field being dictated into (the tap only listens).
+        var isModifierOnly: Bool { modifierOnlyFlags != nil }
+
+        /// The modifier keys the shortcut needs held.
+        var requiredModifierFlags: NSEvent.ModifierFlags {
+            modifierOnlyFlags ?? spaceShortcutModifierFlags ?? []
+        }
+
+        /// Two shortcuts can't both be set when one's keys include the
+        /// other's: holding the larger set always presses the smaller one
+        /// first, so the larger one could never be reached (fn and
+        /// shift + fn; ctrl + option and ctrl + option + space).
+        func conflicts(with otherShortcutOption: ShortcutOption) -> Bool {
+            let ownModifierFlags = requiredModifierFlags
+            let otherModifierFlags = otherShortcutOption.requiredModifierFlags
+            return ownModifierFlags.isSubset(of: otherModifierFlags) || otherModifierFlags.isSubset(of: ownModifierFlags)
         }
     }
 
@@ -133,7 +161,8 @@ enum BuddyPushToTalkShortcut {
             for: shortcutEventType,
             keyCode: event.keyCode,
             modifierFlags: event.modifierFlags.intersection(.deviceIndependentFlagsMask),
-            wasShortcutPreviouslyPressed: wasShortcutPreviouslyPressed
+            wasShortcutPreviouslyPressed: wasShortcutPreviouslyPressed,
+            shortcutOption: currentShortcutOption
         )
     }
 
@@ -143,6 +172,23 @@ enum BuddyPushToTalkShortcut {
         modifierFlagsRawValue: UInt64,
         wasShortcutPreviouslyPressed: Bool
     ) -> ShortcutTransition {
+        shortcutTransition(
+            for: eventType,
+            keyCode: keyCode,
+            modifierFlagsRawValue: modifierFlagsRawValue,
+            wasShortcutPreviouslyPressed: wasShortcutPreviouslyPressed,
+            shortcutOption: currentShortcutOption
+        )
+    }
+
+    /// The same, for any shortcut (the Dictate key uses its own).
+    static func shortcutTransition(
+        for eventType: CGEventType,
+        keyCode: UInt16,
+        modifierFlagsRawValue: UInt64,
+        wasShortcutPreviouslyPressed: Bool,
+        shortcutOption: ShortcutOption
+    ) -> ShortcutTransition {
         guard let shortcutEventType = shortcutEventType(for: eventType) else { return .none }
 
         return shortcutTransition(
@@ -150,7 +196,8 @@ enum BuddyPushToTalkShortcut {
             keyCode: keyCode,
             modifierFlags: NSEvent.ModifierFlags(rawValue: UInt(modifierFlagsRawValue))
                 .intersection(.deviceIndependentFlagsMask),
-            wasShortcutPreviouslyPressed: wasShortcutPreviouslyPressed
+            wasShortcutPreviouslyPressed: wasShortcutPreviouslyPressed,
+            shortcutOption: shortcutOption
         )
     }
 
@@ -184,9 +231,10 @@ enum BuddyPushToTalkShortcut {
         for shortcutEventType: ShortcutEventType,
         keyCode: UInt16,
         modifierFlags: NSEvent.ModifierFlags,
-        wasShortcutPreviouslyPressed: Bool
+        wasShortcutPreviouslyPressed: Bool,
+        shortcutOption: ShortcutOption
     ) -> ShortcutTransition {
-        if let modifierOnlyFlags = currentShortcutOption.modifierOnlyFlags {
+        if let modifierOnlyFlags = shortcutOption.modifierOnlyFlags {
             guard shortcutEventType == .flagsChanged else { return .none }
 
             let isShortcutCurrentlyPressed = modifierFlags.contains(modifierOnlyFlags)
@@ -202,7 +250,7 @@ enum BuddyPushToTalkShortcut {
             return .none
         }
 
-        guard let pushToTalkModifierFlags = currentShortcutOption.spaceShortcutModifierFlags else {
+        guard let pushToTalkModifierFlags = shortcutOption.spaceShortcutModifierFlags else {
             return .none
         }
 
@@ -233,6 +281,16 @@ enum BuddyDictationPermissionProblem {
 private enum BuddyDictationStartSource {
     case microphoneButton
     case keyboardShortcut
+    /// The Dictate key: the words are typed into the focused field.
+    case dictationShortcut
+}
+
+/// What a take's words are for.
+enum BuddyDictationTakePurpose: Equatable {
+    /// A turn to an Elf (push-to-talk, the microphone button).
+    case elfTurn
+    /// Typed into the field the user is in (the Dictate key).
+    case typeIntoFocusedField
 }
 
 private struct BuddyDictationDraftCallbacks {
@@ -246,6 +304,12 @@ final class BuddyDictationManager: NSObject, ObservableObject {
 
     @Published private(set) var isRecordingFromMicrophoneButton = false
     @Published private(set) var isRecordingFromKeyboardShortcut = false
+    /// Recording for the Dictate key. Kept apart from push-to-talk's flag,
+    /// which drives the Elf's voice state.
+    @Published private(set) var isRecordingForFocusedFieldDictation = false
+    /// The purpose of the take now running, or of the last one; kept after
+    /// it ends so the end of a dictation never reads as an Elf turn's.
+    @Published private(set) var currentTakePurpose: BuddyDictationTakePurpose = .elfTurn
     @Published private(set) var isFinalizingTranscript = false
     @Published private(set) var isPreparingToRecord = false
     @Published private(set) var currentAudioPowerLevel: CGFloat = 0
@@ -254,7 +318,8 @@ final class BuddyDictationManager: NSObject, ObservableObject {
     @Published private(set) var currentPermissionProblem: BuddyDictationPermissionProblem?
 
     var isDictationInProgress: Bool {
-        isPreparingToRecord || isRecordingFromMicrophoneButton || isRecordingFromKeyboardShortcut || isFinalizingTranscript
+        isPreparingToRecord || isRecordingFromMicrophoneButton || isRecordingFromKeyboardShortcut
+            || isRecordingForFocusedFieldDictation || isFinalizingTranscript
     }
 
     var needsInitialPermissionPrompt: Bool {
@@ -273,6 +338,11 @@ final class BuddyDictationManager: NSObject, ObservableObject {
     private var activeTranscriptionSession: (any BuddyStreamingTranscriptionSession)?
     private var activeStartSource: BuddyDictationStartSource?
     private var draftCallbacks: BuddyDictationDraftCallbacks?
+    /// Everything heard so far, as it's heard (for the overlay).
+    private var heardTextUpdateCallback: ((String) -> Void)?
+    /// Called once when a Dictate take ends: with its words, or "" when
+    /// nothing was heard, it was cancelled, or it never started.
+    private var focusedFieldTakeEndedCallback: ((String) -> Void)?
     private var draftTextBeforeCurrentDictation = ""
     private var latestRecognizedText = ""
     private var shouldAutomaticallySubmitFinalDraft = false
@@ -318,7 +388,8 @@ final class BuddyDictationManager: NSObject, ObservableObject {
     func startPushToTalkFromKeyboardShortcut(
         currentDraftText: String,
         updateDraftText: @escaping (String) -> Void,
-        submitDraftText: @escaping (String) -> Void
+        submitDraftText: @escaping (String) -> Void,
+        onHeardTextUpdate: ((String) -> Void)? = nil
     ) async {
         await startPushToTalk(
             startSource: .keyboardShortcut,
@@ -327,12 +398,51 @@ final class BuddyDictationManager: NSObject, ObservableObject {
             submitDraftText: submitDraftText,
             shouldAutomaticallySubmitFinalDraftOnStop: currentDraftText
                 .trimmingCharacters(in: .whitespacesAndNewlines)
-                .isEmpty
+                .isEmpty,
+            onHeardTextUpdate: onHeardTextUpdate
         )
     }
 
     func stopPushToTalkFromKeyboardShortcut() {
         stopPushToTalk(expectedStartSource: .keyboardShortcut)
+    }
+
+    /// A Dictate take: the same recording and speech recognition as
+    /// push-to-talk, but the words go to `onTakeEnded` (called exactly
+    /// once, "" when there are none) instead of a turn to an Elf.
+    func startFocusedFieldDictation(
+        onHeardTextUpdate: @escaping (String) -> Void,
+        onTakeEnded: @escaping (String) -> Void
+    ) async {
+        guard !isDictationInProgress else {
+            onTakeEnded("")
+            return
+        }
+        focusedFieldTakeEndedCallback = onTakeEnded
+        await startPushToTalk(
+            startSource: .dictationShortcut,
+            currentDraftText: "",
+            updateDraftText: { _ in },
+            submitDraftText: { _ in },
+            shouldAutomaticallySubmitFinalDraftOnStop: true,
+            onHeardTextUpdate: onHeardTextUpdate
+        )
+        // Permission refused, the speech service failed to start, or the key
+        // was let go before recording began: the take is over.
+        if activeStartSource != .dictationShortcut {
+            endFocusedFieldTake(withTranscriptText: "")
+        }
+    }
+
+    /// Ends a Dictate take and types what was heard.
+    func stopFocusedFieldDictation() {
+        stopPushToTalk(expectedStartSource: .dictationShortcut)
+    }
+
+    private func endFocusedFieldTake(withTranscriptText transcriptText: String) {
+        guard let focusedFieldTakeEndedCallback else { return }
+        self.focusedFieldTakeEndedCallback = nil
+        focusedFieldTakeEndedCallback(transcriptText)
     }
 
     func cancelCurrentDictation(preserveDraftText: Bool = true) {
@@ -353,6 +463,7 @@ final class BuddyDictationManager: NSObject, ObservableObject {
         activeTranscriptionSession?.cancel()
 
         resetSessionState()
+        endFocusedFieldTake(withTranscriptText: "")
     }
 
     private func startPushToTalk(
@@ -360,9 +471,11 @@ final class BuddyDictationManager: NSObject, ObservableObject {
         currentDraftText: String,
         updateDraftText: @escaping (String) -> Void,
         submitDraftText: @escaping (String) -> Void,
-        shouldAutomaticallySubmitFinalDraftOnStop: Bool
+        shouldAutomaticallySubmitFinalDraftOnStop: Bool,
+        onHeardTextUpdate: ((String) -> Void)? = nil
     ) async {
         guard !isDictationInProgress else { return }
+        currentTakePurpose = startSource == .dictationShortcut ? .typeIntoFocusedField : .elfTurn
 
         print("🎙️ BuddyDictationManager: start requested (\(startSource))")
 
@@ -407,12 +520,14 @@ final class BuddyDictationManager: NSObject, ObservableObject {
             updateDraftText: updateDraftText,
             submitDraftText: submitDraftText
         )
+        heardTextUpdateCallback = onHeardTextUpdate
         activeStartSource = startSource
         shouldAutomaticallySubmitFinalDraft = shouldAutomaticallySubmitFinalDraftOnStop
         hasFinishedCurrentDictationSession = false
         isFinalizingTranscript = false
         isRecordingFromMicrophoneButton = startSource == .microphoneButton
         isRecordingFromKeyboardShortcut = startSource == .keyboardShortcut
+        isRecordingForFocusedFieldDictation = startSource == .dictationShortcut
         currentAudioPowerLevel = 0
 
         guard !Task.isCancelled else {
@@ -457,6 +572,7 @@ final class BuddyDictationManager: NSObject, ObservableObject {
 
         isRecordingFromMicrophoneButton = false
         isRecordingFromKeyboardShortcut = false
+        isRecordingForFocusedFieldDictation = false
         isFinalizingTranscript = true
 
         let finalTranscriptFallbackDelaySeconds = activeTranscriptionSession?.finalTranscriptFallbackDelaySeconds
@@ -494,13 +610,16 @@ final class BuddyDictationManager: NSObject, ObservableObject {
             keyterms: buildTranscriptionKeyterms(),
             onTranscriptUpdate: { [weak self] transcriptText in
                 Task { @MainActor in
-                    self?.latestRecognizedText = transcriptText
+                    guard let self else { return }
+                    self.latestRecognizedText = transcriptText
+                    self.heardTextUpdateCallback?(transcriptText)
                 }
             },
             onFinalTranscriptReady: { [weak self] transcriptText in
                 Task { @MainActor in
                     guard let self else { return }
                     self.latestRecognizedText = transcriptText
+                    self.heardTextUpdateCallback?(transcriptText)
 
                     if self.isFinalizingTranscript {
                         self.finishCurrentDictationSessionIfNeeded(
@@ -561,6 +680,7 @@ final class BuddyDictationManager: NSObject, ObservableObject {
         let finalDraftText = composeDraftText(withTranscribedText: latestRecognizedText)
         let finalTranscriptText = latestRecognizedText.trimmingCharacters(in: .whitespacesAndNewlines)
         let currentDraftCallbacks = draftCallbacks
+        let wasFocusedFieldDictation = activeStartSource == .dictationShortcut
 
         if !shouldSubmitFinalDraft && !finalDraftText.isEmpty {
             currentDraftCallbacks?.updateDraftText(finalDraftText)
@@ -571,6 +691,12 @@ final class BuddyDictationManager: NSObject, ObservableObject {
         activeTranscriptionSession?.cancel()
 
         resetSessionState()
+
+        // A Dictate take's words go to the field, never to an Elf.
+        if wasFocusedFieldDictation {
+            endFocusedFieldTake(withTranscriptText: shouldSubmitFinalDraft ? finalTranscriptText : "")
+            return
+        }
 
         guard shouldSubmitFinalDraft else { return }
         guard !finalTranscriptText.isEmpty else { return }
@@ -609,6 +735,7 @@ final class BuddyDictationManager: NSObject, ObservableObject {
         dictationSessionGeneration += 1
         activeTranscriptionSession = nil
         draftCallbacks = nil
+        heardTextUpdateCallback = nil
         activeStartSource = nil
         draftTextBeforeCurrentDictation = ""
         latestRecognizedText = ""
@@ -617,6 +744,7 @@ final class BuddyDictationManager: NSObject, ObservableObject {
         isPreparingToRecord = false
         isRecordingFromMicrophoneButton = false
         isRecordingFromKeyboardShortcut = false
+        isRecordingForFocusedFieldDictation = false
         isFinalizingTranscript = false
         currentAudioPowerLevel = 0
     }

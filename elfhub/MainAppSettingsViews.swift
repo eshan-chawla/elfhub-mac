@@ -273,6 +273,16 @@ private struct ControlsSettingsContent: View {
             EscapeShortcutInfoRow()
         }
 
+        // Only with voice input: text-only mode removes the key tap.
+        if companionManager.interactionInputMode.isVoiceInputEnabled {
+            SettingsSection(title: "Dictate into any app") {
+                DictationSettingsRows(
+                    companionManager: companionManager,
+                    focusedFieldDictationController: companionManager.focusedFieldDictationController
+                )
+            }
+        }
+
         SettingsSection(title: "Replies and background work") {
             LiveCaptionsSettingsRow()
             SettingsRowDivider()
@@ -496,7 +506,7 @@ struct ComputerUseAuditLogSettingsSection: View {
             SettingsToggleRow(
                 iconName: "list.bullet.rectangle",
                 title: "Keep a log of actions",
-                detail: "Records each click, keypress and scroll elfhub takes or is stopped from taking — the control it landed on, why it asked or didn't, and who approved it. Kept only on this Mac; typed text is never written to it.",
+                detail: "Records each click, keypress, scroll and dictation elfhub takes or is stopped from taking — the control it landed on, why it asked or didn't, and who approved it. Kept only on this Mac; typed and dictated text is never written to it.",
                 isOn: Binding(
                     get: { computerUseAuditLog.isLoggingEnabled },
                     set: { computerUseAuditLog.setLoggingEnabled($0) }

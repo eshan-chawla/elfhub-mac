@@ -392,6 +392,102 @@ enum GlobalCoordinateSpaceConversion {
 /// front, and inserting text sets it in one step instead of character by
 /// character. Web content is skipped on purpose: there these calls can
 /// report success without running the page's own handlers.
+// MARK: - Focused text field (dictation)
+
+/// What dictation needs to know about the field the user is typing in.
+struct FocusedTextFieldContext: Equatable, Sendable {
+    let elementFacts: AccessibilityElementFacts
+    /// True when the caret position can be read and set: a sign the element
+    /// takes text even when its role isn't one of the usual text roles
+    /// (web pages' editable areas).
+    let isSelectedTextRangeSettable: Bool
+    /// Up to the requested number of characters before the caret; nil for a
+    /// password field, or when the app doesn't say.
+    let textBeforeCaret: String?
+}
+
+extension AccessibilityElementLocator {
+    /// Slower apps (Electron, browsers) answer within this; it runs off the
+    /// main thread, at the start and end of a dictation only.
+    nonisolated private static let focusedTextFieldMessagingTimeoutInSeconds: Float = 0.25
+
+    /// The focused element and the text just before its caret, read off the
+    /// main thread. Nil when nothing is focused, or the focus is in elfhub
+    /// itself (never read through Accessibility: it would wait on the main
+    /// thread).
+    static func focusedTextFieldContext(maximumCharactersBeforeCaret: Int) async -> FocusedTextFieldContext? {
+        await Task.detached(priority: .userInitiated) {
+            lookUpFocusedTextFieldContextSynchronously(maximumCharactersBeforeCaret: maximumCharactersBeforeCaret)
+        }.value
+    }
+
+    nonisolated private static func lookUpFocusedTextFieldContextSynchronously(maximumCharactersBeforeCaret: Int) -> FocusedTextFieldContext? {
+        guard AXIsProcessTrusted() else { return nil }
+        let systemWideElement = AXUIElementCreateSystemWide()
+        AXUIElementSetMessagingTimeout(systemWideElement, focusedTextFieldMessagingTimeoutInSeconds)
+
+        var focusedElementValue: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(systemWideElement, kAXFocusedUIElementAttribute as CFString, &focusedElementValue) == .success,
+              let focusedElementValue,
+              CFGetTypeID(focusedElementValue) == AXUIElementGetTypeID() else { return nil }
+        let focusedElement = focusedElementValue as! AXUIElement
+        guard let elementFacts = makeElementFacts(for: focusedElement) else { return nil }
+        AXUIElementSetMessagingTimeout(focusedElement, focusedTextFieldMessagingTimeoutInSeconds)
+
+        var isSelectedTextRangeSettable: DarwinBoolean = false
+        let settableCheckResult = AXUIElementIsAttributeSettable(
+            focusedElement,
+            kAXSelectedTextRangeAttribute as CFString,
+            &isSelectedTextRangeSettable
+        )
+
+        // Never read anything out of a password field.
+        let textBeforeCaret = elementFacts.isSecureTextField
+            ? nil
+            : readTextBeforeCaret(of: focusedElement, maximumCharacterCount: maximumCharactersBeforeCaret)
+
+        return FocusedTextFieldContext(
+            elementFacts: elementFacts,
+            isSelectedTextRangeSettable: settableCheckResult == .success && isSelectedTextRangeSettable.boolValue,
+            textBeforeCaret: textBeforeCaret
+        )
+    }
+
+    /// The text between (caret − maximumCharacterCount) and the caret. Asks
+    /// for just that range when the app supports it, else cuts it from the
+    /// whole value. Accessibility ranges count UTF-16 units.
+    nonisolated private static func readTextBeforeCaret(of element: AXUIElement, maximumCharacterCount: Int) -> String? {
+        var selectedRangeValue: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, &selectedRangeValue) == .success,
+              let selectedRangeValue,
+              CFGetTypeID(selectedRangeValue) == AXValueGetTypeID() else { return nil }
+        var selectedRange = CFRange()
+        guard AXValueGetValue(selectedRangeValue as! AXValue, .cfRange, &selectedRange) else { return nil }
+
+        let caretLocation = selectedRange.location
+        guard caretLocation > 0 else { return "" }
+        let startLocation = max(0, caretLocation - maximumCharacterCount)
+        var requestedRange = CFRange(location: startLocation, length: caretLocation - startLocation)
+
+        if let requestedRangeValue = AXValueCreate(.cfRange, &requestedRange) {
+            var rangeTextValue: CFTypeRef?
+            if AXUIElementCopyParameterizedAttributeValue(
+                element,
+                kAXStringForRangeParameterizedAttribute as CFString,
+                requestedRangeValue,
+                &rangeTextValue
+            ) == .success, let rangeText = rangeTextValue as? String {
+                return rangeText
+            }
+        }
+
+        guard let wholeValue = stringAttribute(kAXValueAttribute, of: element) else { return nil }
+        let wholeValueAsNSString = wholeValue as NSString
+        guard caretLocation <= wholeValueAsNSString.length else { return nil }
+        return wholeValueAsNSString.substring(with: NSRange(location: startLocation, length: caretLocation - startLocation))
+    }
+}
+
 enum AccessibilityElementActions {
 
     /// Controls where AXPress means exactly what a click means.

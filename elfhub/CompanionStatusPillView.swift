@@ -4,9 +4,11 @@
 //
 //  The small status pill at the top-center of the primary-focus screen, just
 //  under the menu bar / notch. It shows what elfhub is doing — listening,
-//  thinking or acting (what the Elf says goes in LiveCaptionPanel, below) — so status
-//  never depends on a cursor following the mouse. Rendered inside the
-//  click-through overlay, so it is purely informational; Esc stops elfhub.
+//  thinking, acting or dictating (what the Elf says goes in LiveCaptionPanel,
+//  below) — so status never depends on a cursor following the mouse. While
+//  listening or dictating it also shows the words heard so far, the newest
+//  dimmer because they may still change. Rendered inside the click-through
+//  overlay, so it is purely informational; Esc stops elfhub.
 //
 
 import SwiftUI
@@ -14,6 +16,8 @@ import SwiftUI
 struct CompanionStatusPillView: View {
     let statusPillPhase: CompanionStatusPillPhase
     let audioPowerLevel: CGFloat
+    /// Words heard so far in this take; shown while listening or dictating.
+    var heardText: String = ""
 
     private let pillMaximumWidth: CGFloat = 520
 
@@ -44,7 +48,11 @@ struct CompanionStatusPillView: View {
         switch statusPillPhase {
         case .listening:
             ListeningWaveformView(audioPowerLevel: audioPowerLevel)
-        case .thinking, .acting:
+        case .dictating:
+            // The user's own words, for their own field: the user's blue,
+            // not the Elf's pen.
+            ListeningWaveformView(audioPowerLevel: audioPowerLevel, barColor: DS.Colors.overlayUserInk)
+        case .thinking, .acting, .dictationWorking:
             ThinkingSpinnerView()
         case .hint:
             Image(systemName: "info.circle")
@@ -59,7 +67,11 @@ struct CompanionStatusPillView: View {
     private var pillText: some View {
         switch statusPillPhase {
         case .listening:
-            pillLabel("listening")
+            labelWithHeardText("listening")
+        case let .dictating(handsFreeStopHint):
+            labelWithHeardText(handsFreeStopHint.map { "dictating · \($0)" } ?? "dictating")
+        case let .dictationWorking(label):
+            pillLabel(label)
         case .thinking:
             pillLabel("thinking")
         case let .acting(summary):
@@ -93,6 +105,26 @@ struct CompanionStatusPillView: View {
             .font(DS.Typography.interface(size: 12, weight: .medium))
             .foregroundColor(.white.opacity(0.92))
     }
+
+    /// The label, and under it the end of what's been heard (two lines at
+    /// most, cut at the start).
+    @ViewBuilder
+    private func labelWithHeardText(_ label: String) -> some View {
+        let splitHeardText = HeardTextDisplay.split(heardText)
+        if splitHeardText.settledText.isEmpty && splitHeardText.unsettledText.isEmpty {
+            pillLabel(label)
+        } else {
+            VStack(alignment: .leading, spacing: 2) {
+                pillLabel(label)
+                (Text(splitHeardText.settledText).foregroundColor(.white.opacity(0.92))
+                    + Text(splitHeardText.unsettledText).foregroundColor(.white.opacity(0.55)))
+                    .font(DS.Typography.interface(size: 12, weight: .regular))
+                    .lineLimit(2)
+                    .truncationMode(.head)
+                    .accessibilityLabel(heardText)
+            }
+        }
+    }
 }
 
 // MARK: - Listening Waveform
@@ -100,6 +132,9 @@ struct CompanionStatusPillView: View {
 /// Small waveform reacting to the live microphone level while push-to-talk is held.
 struct ListeningWaveformView: View {
     let audioPowerLevel: CGFloat
+    /// The listening pulse is the Elf's pen about to be used: orange.
+    /// Dictation, which no Elf takes part in, uses the user's blue.
+    var barColor: Color = DS.Colors.elfPen
 
     private let barCount = 5
     private let listeningBarProfile: [CGFloat] = [0.4, 0.7, 1.0, 0.7, 0.4]
@@ -108,9 +143,8 @@ struct ListeningWaveformView: View {
         TimelineView(.animation(minimumInterval: 1.0 / 36.0)) { timelineContext in
             HStack(alignment: .center, spacing: 2) {
                 ForEach(0..<barCount, id: \.self) { barIndex in
-                    // The listening pulse is the Elf's pen about to be used: orange.
                     RoundedRectangle(cornerRadius: 1.5, style: .continuous)
-                        .fill(DS.Colors.elfPen)
+                        .fill(barColor)
                         .frame(
                             width: 2,
                             height: barHeight(for: barIndex, timelineDate: timelineContext.date)

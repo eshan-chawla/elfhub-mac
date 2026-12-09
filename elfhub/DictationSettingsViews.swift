@@ -1,0 +1,270 @@
+//
+//  DictationSettingsViews.swift
+//  elfhub
+//
+//  The Dictate key's controls, shared by Settings › Controls ("Dictate into
+//  any app") and onboarding's Dictate step: which key, hold or tap, the
+//  warning about macOS's own fn (Globe) key setting, cleanup and the paste
+//  fallback. Also the menu bar panel's "Last dictation" row with Copy.
+//
+
+import AppKit
+import SwiftUI
+
+/// Every Dictate setting, as rows for a SettingsSection.
+struct DictationSettingsRows: View {
+    @ObservedObject var companionManager: CompanionManager
+    @ObservedObject var focusedFieldDictationController: FocusedFieldDictationController
+
+    var body: some View {
+        DictationShortcutPicker(
+            companionManager: companionManager,
+            focusedFieldDictationController: focusedFieldDictationController
+        )
+        if focusedFieldDictationController.dictationShortcutOption != nil {
+            GlobeKeyWarningRow(focusedFieldDictationController: focusedFieldDictationController)
+            SettingsRowDivider()
+            DictationKeyBehaviorPicker(focusedFieldDictationController: focusedFieldDictationController)
+            SettingsRowDivider()
+            SettingsToggleRow(
+                iconName: "wand.and.stars",
+                title: "Clean up with \(companionManager.providerConfigurationStore.activeConfiguration?.displayName ?? "your language model")",
+                detail: "Takes out ums and repeats and fixes punctuation before typing. Sends your words to your language model.",
+                isOn: Binding(
+                    get: { focusedFieldDictationController.isCleanupEnabled },
+                    set: { focusedFieldDictationController.setCleanupEnabled($0) }
+                )
+            )
+            SettingsRowDivider()
+            SettingsToggleRow(
+                iconName: "doc.on.clipboard",
+                title: "Paste when it can't type directly",
+                detail: "For apps that don't take typed text. Briefly uses the clipboard, then puts back what was there.",
+                isOn: Binding(
+                    get: { focusedFieldDictationController.isPasteFallbackEnabled },
+                    set: { focusedFieldDictationController.setPasteFallbackEnabled($0) }
+                )
+            )
+        }
+    }
+}
+
+/// Onboarding's Dictate step: the key, hold or tap, and the fn warning (no
+/// cleanup or paste: those wait in Settings). Observes the controller so the
+/// step follows the key as it's changed.
+struct OnboardingDictationControls: View {
+    @ObservedObject var companionManager: CompanionManager
+    @ObservedObject var focusedFieldDictationController: FocusedFieldDictationController
+
+    var body: some View {
+        DictationShortcutPicker(
+            companionManager: companionManager,
+            focusedFieldDictationController: focusedFieldDictationController
+        )
+        if focusedFieldDictationController.dictationShortcutOption != nil {
+            GlobeKeyWarningRow(focusedFieldDictationController: focusedFieldDictationController)
+            DictationKeyBehaviorPicker(focusedFieldDictationController: focusedFieldDictationController)
+        }
+    }
+}
+
+/// Which key dictates, or Off. Keys push-to-talk uses (or that contain its
+/// keys, or are contained in them) can't be picked.
+struct DictationShortcutPicker: View {
+    @ObservedObject var companionManager: CompanionManager
+    @ObservedObject var focusedFieldDictationController: FocusedFieldDictationController
+
+    @Environment(\.usesSettingsListStyle) private var usesSettingsListStyle
+
+    var body: some View {
+        HStack {
+            HStack(spacing: 8) {
+                SettingsRowIcon(systemName: "text.cursor")
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Dictate")
+                        .font(SettingsRowMetrics.titleFont(usesSettingsListStyle: usesSettingsListStyle))
+                        .foregroundColor(SettingsRowMetrics.titleColor(usesSettingsListStyle: usesSettingsListStyle))
+                    HStack(spacing: 4) {
+                        if let dictationShortcutOption = focusedFieldDictationController.dictationShortcutOption {
+                            ForEach(dictationShortcutOption.keyCapsuleLabels, id: \.self) { keyLabel in
+                                KeyCapsule(keyLabel: keyLabel)
+                            }
+                        }
+                        Text(focusedFieldDictationController.dictationShortcutOption == nil
+                             ? "off"
+                             : "types what you say where you're typing, in any app")
+                            .font(usesSettingsListStyle
+                                  ? SettingsRowMetrics.detailFont(usesSettingsListStyle: true)
+                                  : DS.Typography.interface(size: 10))
+                            .foregroundColor(SettingsRowMetrics.detailColor(usesSettingsListStyle: usesSettingsListStyle))
+                    }
+                }
+            }
+
+            Spacer()
+
+            Picker("", selection: Binding(
+                get: { focusedFieldDictationController.dictationShortcutOption },
+                set: { focusedFieldDictationController.setDictationShortcutOption($0) }
+            )) {
+                ForEach(DictationSettings.selectableShortcutOptions) { shortcutOption in
+                    let isUsedByPushToTalk = shortcutOption.conflicts(with: companionManager.pushToTalkShortcutOption)
+                    Text(Self.menuLabel(for: shortcutOption, isUsedByPushToTalk: isUsedByPushToTalk))
+                        .tag(Optional(shortcutOption))
+                        .disabled(isUsedByPushToTalk)
+                }
+                Divider()
+                Text("Off").tag(BuddyPushToTalkShortcut.ShortcutOption?.none)
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+            .fixedSize()
+            .pointerCursor()
+        }
+        .padding(.vertical, SettingsRowMetrics.verticalPadding(usesSettingsListStyle: usesSettingsListStyle))
+    }
+
+    private static func menuLabel(for shortcutOption: BuddyPushToTalkShortcut.ShortcutOption, isUsedByPushToTalk: Bool) -> String {
+        if isUsedByPushToTalk { return "\(shortcutOption.displayText) (push to talk)" }
+        if shortcutOption == DictationSettings.defaultShortcutOption { return "\(shortcutOption.displayText) (default)" }
+        return shortcutOption.displayText
+    }
+}
+
+/// Hold to talk, or tap to start and tap to stop.
+struct DictationKeyBehaviorPicker: View {
+    @ObservedObject var focusedFieldDictationController: FocusedFieldDictationController
+
+    @Environment(\.usesSettingsListStyle) private var usesSettingsListStyle
+
+    private var detailText: String {
+        switch focusedFieldDictationController.keyBehavior {
+        case .holdToTalk:
+            return "Hold the key while you talk; let go to type it."
+        case .tapToStartAndStop:
+            return "Tap the key, talk as long as you like, tap again to type it. Holding it still works too."
+        }
+    }
+
+    var body: some View {
+        HStack(alignment: .center) {
+            HStack(alignment: .top, spacing: 8) {
+                SettingsRowIcon(systemName: "hand.tap")
+                VStack(alignment: .leading, spacing: usesSettingsListStyle ? 3 : 2) {
+                    Text("Key")
+                        .font(SettingsRowMetrics.titleFont(usesSettingsListStyle: usesSettingsListStyle))
+                        .foregroundColor(SettingsRowMetrics.titleColor(usesSettingsListStyle: usesSettingsListStyle))
+                    Text(detailText)
+                        .font(SettingsRowMetrics.detailFont(usesSettingsListStyle: usesSettingsListStyle))
+                        .foregroundColor(SettingsRowMetrics.detailColor(usesSettingsListStyle: usesSettingsListStyle))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+
+            Spacer(minLength: 16)
+
+            Picker("", selection: Binding(
+                get: { focusedFieldDictationController.keyBehavior },
+                set: { focusedFieldDictationController.setKeyBehavior($0) }
+            )) {
+                ForEach(DictationKeyBehavior.allCases) { keyBehavior in
+                    Text(keyBehavior.displayText).tag(keyBehavior)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+            .fixedSize()
+            .pointerCursor()
+        }
+        .padding(.vertical, SettingsRowMetrics.verticalPadding(usesSettingsListStyle: usesSettingsListStyle))
+    }
+}
+
+/// Shown only when the Dictate key is fn alone and macOS also does
+/// something when fn is pressed: then the emoji picker (or Apple's
+/// dictation) would open after every take. Read again whenever elfhub comes
+/// back to the front, so it goes away once the user changes the setting.
+struct GlobeKeyWarningRow: View {
+    @ObservedObject var focusedFieldDictationController: FocusedFieldDictationController
+
+    @State private var globeKeyAction: GlobeKeySystemSetting.Action? = GlobeKeySystemSetting.currentAction()
+
+    var body: some View {
+        Group {
+            if let warningText = GlobeKeySystemSetting.warning(
+                forDictationShortcutOption: focusedFieldDictationController.dictationShortcutOption,
+                globeKeyAction: globeKeyAction
+            ) {
+                HStack(alignment: .top, spacing: 10) {
+                    Image(systemName: "exclamationmark.triangle")
+                        .font(DS.Typography.interface(size: 12, weight: .semibold))
+                        .foregroundColor(DS.Colors.warning)
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(warningText)
+                            .font(DS.Typography.interface(size: 12))
+                            .foregroundColor(DS.Colors.textPrimary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Button("Open Keyboard Settings") {
+                            NSWorkspace.shared.open(GlobeKeySystemSetting.keyboardSettingsURL)
+                        }
+                        .dsSecondaryButtonStyle(size: .small)
+                        .pointerCursor()
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(12)
+                .background(
+                    RoundedRectangle(cornerRadius: DS.CornerRadius.small, style: .continuous)
+                        .fill(DS.Colors.warningSoft)
+                )
+                .padding(.bottom, 8)
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            globeKeyAction = GlobeKeySystemSetting.currentAction()
+        }
+    }
+}
+
+/// The menu bar panel's "Last dictation": the words of the last take,
+/// kept only in memory, with Copy — where a take that couldn't be typed
+/// waits.
+struct LastDictationRow: View {
+    @ObservedObject var focusedFieldDictationController: FocusedFieldDictationController
+
+    @State private var wasJustCopied = false
+
+    var body: some View {
+        if let lastDictationText = focusedFieldDictationController.lastDictationText {
+            HStack(alignment: .center, spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(focusedFieldDictationController.lastDictationWasNotTyped ? "Last dictation (not typed)" : "Last dictation")
+                        .font(DS.Typography.interface(size: 11, weight: .semibold))
+                        .foregroundColor(DS.Colors.textSecondary)
+                    Text(lastDictationText)
+                        .font(DS.Typography.interface(size: 12))
+                        .foregroundColor(DS.Colors.textPrimary)
+                        .lineLimit(2)
+                        .truncationMode(.tail)
+                }
+                Spacer(minLength: 8)
+                Button(wasJustCopied ? "Copied" : "Copy") {
+                    focusedFieldDictationController.copyLastDictationToClipboard()
+                    wasJustCopied = true
+                    Task { @MainActor in
+                        try? await Task.sleep(nanoseconds: 1_500_000_000)
+                        wasJustCopied = false
+                    }
+                }
+                .dsGhostButtonStyle(size: .small)
+                .pointerCursor()
+                .help("Copy the words of your last dictation")
+            }
+            .padding(10)
+            .background(
+                RoundedRectangle(cornerRadius: DS.CornerRadius.small, style: .continuous)
+                    .fill(DS.Colors.contrastTint.opacity(0.05))
+            )
+        }
+    }
+}

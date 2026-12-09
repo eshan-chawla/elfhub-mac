@@ -1,0 +1,321 @@
+//
+//  FocusedFieldTextInserter.swift
+//  elfhub
+//
+//  Puts a Dictate take's words into the field the user is in. This is the
+//  one place elfhub types into another app outside ScreenActionCoordinator's
+//  consent gate, and it can, because the words are the user's own, typed
+//  where the user is, started only by the user's own key (see the
+//  Dictation rule in AGENTS.md). The hard lines stay:
+//   - never into a password field, under Secure Event Input, into a
+//     privacy-blocked app, or with the screen locked;
+//   - only into the app that was in front when the take began;
+//   - never a Return or Tab key: a dictated line break must never send a
+//     chat message. The only other key is ⌘V, when the user turned Paste on.
+//  Private websites are allowed: nothing on the screen is seen.
+//
+//  The ladder (`DictationInsertionPlanner`, pure and tested):
+//   1. elfhub's own window (onboarding's try-it box, the chat input): the
+//      focused text view, directly — never Accessibility on our own process.
+//   2. Accessibility insert into a native text field, checked to have
+//      changed the value.
+//   3. Paste (if on), checked by the app reading the clipboard.
+//   4. Typing the characters, line breaks as spaces.
+//
+
+import AppKit
+import Carbon
+import Foundation
+
+// MARK: - The plan (pure)
+
+/// Everything the insert ladder decides on, read at the moment of inserting.
+struct DictationInsertionCircumstances: Equatable {
+    var isTargetElfhubItself: Bool
+    /// The app in front now is still the one the take started in.
+    var isTargetApplicationStillFrontmost: Bool
+    var isSecureEventInputEnabled: Bool
+    var isScreenLockedOrAway: Bool
+    var isTargetApplicationPrivacyBlocked: Bool
+    var focusedElementRole: String?
+    var isFocusedElementSecure: Bool
+    var isFocusedElementInsideWebContent: Bool
+    var isSelectedTextRangeSettable: Bool
+    var isPasteFallbackEnabled: Bool
+}
+
+enum DictationInsertionMethod: Equatable {
+    case insertIntoElfhubTextView
+    case accessibilityInsert
+    case paste
+    case typeCharacters
+}
+
+enum DictationInsertionRefusal: Equatable {
+    case nothingToInsert
+    case screenLockedOrAway
+    case targetApplicationNoLongerInFront
+    case secureEventInput
+    case passwordField
+    case privacyBlockedApplication
+    case noTextField
+
+    /// The pill's words; the text then waits in the menu bar panel.
+    var userFacingExplanation: String {
+        switch self {
+        case .nothingToInsert:
+            return "didn't catch any words"
+        case .screenLockedOrAway:
+            return "the screen is locked, so nothing was typed"
+        case .targetApplicationNoLongerInFront:
+            return "you switched apps, so it wasn't typed. copy it from the menu bar"
+        case .secureEventInput:
+            return "secure typing is on, so it wasn't typed. copy it from the menu bar"
+        case .passwordField:
+            return "that's a password field, so it wasn't typed"
+        case .privacyBlockedApplication:
+            return "that app is private, so it wasn't typed. copy it from the menu bar"
+        case .noTextField:
+            return "couldn't find a text field here. copy it from the menu bar, or turn on Paste in Settings"
+        }
+    }
+}
+
+enum DictationInsertionPlan: Equatable {
+    case refuse(DictationInsertionRefusal)
+    case tryInOrder([DictationInsertionMethod])
+}
+
+enum DictationInsertionPlanner {
+    /// Roles that take inserted text in one step.
+    static let accessibilityInsertionRoles = AccessibilityElementActions.textInsertionRoles
+    /// Roles that take typed text (the insertion roles plus search fields).
+    static let typingRoles = accessibilityInsertionRoles.union(["AXSearchField"])
+
+    static func plan(text: String, circumstances: DictationInsertionCircumstances) -> DictationInsertionPlan {
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return .refuse(.nothingToInsert) }
+        guard !circumstances.isScreenLockedOrAway else { return .refuse(.screenLockedOrAway) }
+        guard circumstances.isTargetApplicationStillFrontmost else { return .refuse(.targetApplicationNoLongerInFront) }
+        guard !circumstances.isSecureEventInputEnabled else { return .refuse(.secureEventInput) }
+        if circumstances.isTargetElfhubItself {
+            return .tryInOrder([.insertIntoElfhubTextView])
+        }
+        guard !circumstances.isFocusedElementSecure else { return .refuse(.passwordField) }
+        guard !circumstances.isTargetApplicationPrivacyBlocked else { return .refuse(.privacyBlockedApplication) }
+
+        let focusedElementRole = circumstances.focusedElementRole ?? ""
+        let takesText = typingRoles.contains(focusedElementRole) || circumstances.isSelectedTextRangeSettable
+
+        guard takesText else {
+            // Typing letters into something that isn't a text field can
+            // trigger an app's single-key shortcuts (Gmail's "e" archives);
+            // a paste can't.
+            return circumstances.isPasteFallbackEnabled ? .tryInOrder([.paste]) : .refuse(.noTextField)
+        }
+
+        var methods: [DictationInsertionMethod] = []
+        if accessibilityInsertionRoles.contains(focusedElementRole) && !circumstances.isFocusedElementInsideWebContent {
+            methods.append(.accessibilityInsert)
+        }
+        if circumstances.isPasteFallbackEnabled {
+            methods.append(.paste)
+        }
+        methods.append(.typeCharacters)
+        return .tryInOrder(methods)
+    }
+
+    /// What the typing path types: line breaks and tabs become spaces, so no
+    /// Return or Tab key is ever pressed.
+    static func textForTyping(_ text: String) -> String {
+        var typedText = ""
+        for character in text {
+            if character.isNewline || character == "\t" {
+                if !typedText.hasSuffix(" ") { typedText.append(" ") }
+            } else {
+                typedText.append(character)
+            }
+        }
+        return typedText
+    }
+}
+
+// MARK: - Spacing (pure)
+
+enum DictationSpacing {
+    /// What goes before the dictated words so they don't run into the text
+    /// before the caret: a space after a letter, digit or punctuation;
+    /// nothing at the start, or after a space or line break. When the text
+    /// before the caret isn't known (nil), a space only if elfhub's own last
+    /// dictation into this field ended without one.
+    static func leadingSeparator(
+        textBeforeCaret: String?,
+        lastTextInsertedIntoSameField: String?
+    ) -> String {
+        if let textBeforeCaret {
+            guard let characterBeforeCaret = textBeforeCaret.last else { return "" }
+            if characterBeforeCaret.isWhitespace || characterBeforeCaret.isNewline { return "" }
+            // An opening bracket or quote wants the word right after it.
+            if "([{\"'“‘«".contains(characterBeforeCaret) { return "" }
+            return " "
+        }
+        guard let lastTextInsertedIntoSameField, let lastCharacter = lastTextInsertedIntoSameField.last else { return "" }
+        return lastCharacter.isWhitespace ? "" : " "
+    }
+}
+
+// MARK: - Where a take is typed
+
+/// The app and field a take started in.
+struct DictationTarget: Equatable {
+    let processIdentifier: pid_t
+    let bundleIdentifier: String?
+    let applicationName: String?
+    let isElfhubItself: Bool
+    /// The field when the take began (nil in elfhub, or nothing focused).
+    let focusedTextFieldContext: FocusedTextFieldContext?
+
+    /// The app in front now and its focused field.
+    @MainActor
+    static func captureFrontmost(maximumCharactersBeforeCaret: Int) async -> DictationTarget? {
+        guard let frontmostApplication = NSWorkspace.shared.frontmostApplication else { return nil }
+        let isElfhubItself = frontmostApplication.processIdentifier == ProcessInfo.processInfo.processIdentifier
+        let focusedTextFieldContext = isElfhubItself
+            ? nil
+            : await AccessibilityElementLocator.focusedTextFieldContext(maximumCharactersBeforeCaret: maximumCharactersBeforeCaret)
+        return DictationTarget(
+            processIdentifier: frontmostApplication.processIdentifier,
+            bundleIdentifier: frontmostApplication.bundleIdentifier,
+            applicationName: frontmostApplication.localizedName,
+            isElfhubItself: isElfhubItself,
+            focusedTextFieldContext: focusedTextFieldContext
+        )
+    }
+
+    /// Up to 50 characters before the caret in elfhub's own focused text
+    /// view (no Accessibility needed in our own process).
+    @MainActor
+    static func textBeforeCaretInElfhubTextView(maximumCharacterCount: Int) -> String? {
+        guard let focusedTextView = NSApp.keyWindow?.firstResponder as? NSTextView else { return nil }
+        let caretLocation = focusedTextView.selectedRange().location
+        guard caretLocation != NSNotFound else { return nil }
+        let wholeText = focusedTextView.string as NSString
+        guard caretLocation <= wholeText.length else { return nil }
+        let startLocation = max(0, caretLocation - maximumCharacterCount)
+        return wholeText.substring(with: NSRange(location: startLocation, length: caretLocation - startLocation))
+    }
+}
+
+// MARK: - Inserting
+
+enum DictationInsertionOutcome: Equatable {
+    /// `insertedText` includes the space put before it, if any.
+    case inserted(method: DictationInsertionMethod, insertedText: String)
+    case refused(DictationInsertionRefusal)
+    /// Every method was tried and none worked (or typing was stopped).
+    case failed
+}
+
+@MainActor
+enum FocusedFieldTextInserter {
+    static let maximumCharactersBeforeCaret = 50
+
+    /// Puts `text` into the target's focused field, by the first method of
+    /// the plan that works, with a space before it when it would otherwise
+    /// run into the text before the caret. `shouldContinue` is checked
+    /// between typed characters (Esc, or the user moved to another app).
+    static func insert(
+        _ text: String,
+        into target: DictationTarget,
+        lastTextInsertedIntoSameField: String?,
+        isPasteFallbackEnabled: Bool,
+        shouldContinue: @escaping () -> Bool
+    ) async -> DictationInsertionOutcome {
+        let currentFocusedTextFieldContext = target.isElfhubItself
+            ? nil
+            : await AccessibilityElementLocator.focusedTextFieldContext(maximumCharactersBeforeCaret: maximumCharactersBeforeCaret)
+        let textBeforeCaret = target.isElfhubItself
+            ? DictationTarget.textBeforeCaretInElfhubTextView(maximumCharacterCount: maximumCharactersBeforeCaret)
+            : currentFocusedTextFieldContext?.textBeforeCaret
+        let textWithSpacing = DictationSpacing.leadingSeparator(
+            textBeforeCaret: textBeforeCaret,
+            lastTextInsertedIntoSameField: lastTextInsertedIntoSameField
+        ) + text
+        let frontmostProcessIdentifier = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        let focusedElementFacts = currentFocusedTextFieldContext?.elementFacts
+        let circumstances = DictationInsertionCircumstances(
+            isTargetElfhubItself: target.isElfhubItself,
+            isTargetApplicationStillFrontmost: frontmostProcessIdentifier == target.processIdentifier,
+            isSecureEventInputEnabled: IsSecureEventInputEnabled(),
+            isScreenLockedOrAway: ComputerUseWakeGuards.forThisProcess().currentSessionUnavailability() != nil,
+            isTargetApplicationPrivacyBlocked: target.bundleIdentifier.map {
+                ScreenCapturePrivacyBlocklist.shared.isBlocked(bundleIdentifier: $0)
+            } ?? false,
+            focusedElementRole: focusedElementFacts?.role,
+            isFocusedElementSecure: focusedElementFacts?.isSecureTextField ?? false,
+            isFocusedElementInsideWebContent: focusedElementFacts?.isInsideWebContent ?? false,
+            isSelectedTextRangeSettable: currentFocusedTextFieldContext?.isSelectedTextRangeSettable ?? false,
+            isPasteFallbackEnabled: isPasteFallbackEnabled
+        )
+
+        switch DictationInsertionPlanner.plan(text: text, circumstances: circumstances) {
+        case let .refuse(refusal):
+            return .refused(refusal)
+        case let .tryInOrder(methods):
+            for method in methods {
+                if await perform(method, text: textWithSpacing, target: target, shouldContinue: shouldContinue) {
+                    return .inserted(method: method, insertedText: textWithSpacing)
+                }
+                guard shouldContinue() else { return .failed }
+            }
+            return .failed
+        }
+    }
+
+    private static func perform(
+        _ method: DictationInsertionMethod,
+        text: String,
+        target: DictationTarget,
+        shouldContinue: @escaping () -> Bool
+    ) async -> Bool {
+        switch method {
+        case .insertIntoElfhubTextView:
+            return insertIntoElfhubTextView(text)
+        case .accessibilityInsert:
+            return await AccessibilityElementActions.insertTextIntoFocusedElement(text)
+        case .paste:
+            return await ClipboardPasteInserter.shared.paste(text)
+        case .typeCharacters:
+            await waitForModifierKeysToBeReleased()
+            return await ScreenActionSynthesizer.typeText(
+                DictationInsertionPlanner.textForTyping(text),
+                shouldContinue: {
+                    shouldContinue()
+                        && NSWorkspace.shared.frontmostApplication?.processIdentifier == target.processIdentifier
+                }
+            )
+        }
+    }
+
+    /// elfhub's own focused text view (a SwiftUI text field or editor is
+    /// backed by one). Never a secure field: those turn on Secure Event
+    /// Input, which was refused before this.
+    private static func insertIntoElfhubTextView(_ text: String) -> Bool {
+        guard let focusedTextView = NSApp.keyWindow?.firstResponder as? NSTextView, focusedTextView.isEditable else {
+            return false
+        }
+        focusedTextView.insertText(text, replacementRange: focusedTextView.selectedRange())
+        return true
+    }
+
+    /// The user may still be letting go of the Dictate key's modifiers;
+    /// typed letters with a modifier held could become shortcuts in some
+    /// apps. Waits up to half a second.
+    private static func waitForModifierKeysToBeReleased() async {
+        let modifierMask: CGEventFlags = [.maskCommand, .maskControl, .maskAlternate, .maskShift, .maskSecondaryFn]
+        for _ in 0..<25 {
+            let heldFlags = CGEventSource.flagsState(.combinedSessionState)
+            if heldFlags.intersection(modifierMask).isEmpty { return }
+            try? await Task.sleep(nanoseconds: 20_000_000)
+        }
+    }
+}

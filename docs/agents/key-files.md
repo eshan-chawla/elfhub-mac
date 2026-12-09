@@ -25,8 +25,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `MainAppNavigation` (Back from Settings returns to the chat, tutorial or elf page; `showMainElfIfElfIsGone`), the sidebar (Elfs section +
   chat list + Tutorial row, or Settings categories) with `SidebarFooterButtons` (Support → `SupportSheet`, then Settings), `MainAppPage`
   (the shared fixed reading column) and the card modifier.
-- **`MainAppOnboardingViews.swift`** (~860 lines) — Seven-step onboarding (welcome → your Elf → model → voice → shortcut and permissions →
-  browser (the extension's Install list) → your data with the "Start the tutorial" checkbox), `NameYourElfCard`, the revoked-permissions checklist.
+- **`MainAppOnboardingViews.swift`** (~940 lines) — Eight-step onboarding (welcome → your Elf → model → voice → shortcut and permissions →
+  dictate (the Dictate key and a box to try it in) → browser (the extension's Install list) → your data with the "Start the tutorial" checkbox), `NameYourElfCard`, the revoked-permissions checklist.
 - **`GuidedTutorialPane.swift`** (~140 lines) — The tutorial's page in the main window (steps, progress, the natural voice's download
   status).
 - **`MainElfMemory.swift`** (~300 lines) — The main Elf's memory: `MainElfMemorySettings` (on by default), `MainElfMemoryState` (per Mac),
@@ -73,7 +73,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   (`SettingsToggleRow`, `PermissionRow`, `InputModePicker`, the push-to-talk and Esc rows, `ScreenActionModeControls`, …) drop their icon
   and use list typography only on Settings pages, keeping their compact look in onboarding, the menu bar panel and Elf pages.
 - **`CompanionPanelView.swift`** (~240 lines) — Compact floating-panel content hosted by the menu bar `NSPanel`: wordmark and close (no
-  status label), how to talk, input mode, screen actions, and a footer with Chat (the main window's chat) and Settings (Settings › General)
+  status label), how to talk (and dictate), input mode, screen actions, the last dictation with Copy, and a footer with Chat (the main window's chat) and Settings (Settings › General)
   — no model or voice settings and no Quit (those live in Settings, the Dock and ⌘Q); points to the main window until setup is complete.
 - **`CompanionPanelComponents.swift`** (~370 lines) — Shared rows for panel and main window: `InputModePicker`, `SoundCuesToggleRow`,
   `SettingsToggleRow`, `LaunchAtLoginToggleRow`, permission rows.
@@ -123,17 +123,18 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   Esc.
 - **`SpeechAnalyzerTranscriptionProvider.swift`** (~214 lines) — On-device transcription with SpeechAnalyzer/SpeechTranscriber (macOS 26+),
   incl. model download and format conversion.
-- **`CompanionStatusPillView.swift`** (~260 lines) — Top-center status pill — a small status only (orange listening bars → thinking spinner
-  → acting with an Esc keycap, hints); never the transcript — and `LiveCaptionPanel` under it (night rectangle, sized to its text up to four
+- **`CompanionStatusPillView.swift`** (~280 lines) — Top-center status pill — a small status only (orange listening bars → thinking spinner
+  → acting with an Esc keycap, hints; dictating in the user's blue, then transcribing / cleaning up / typing); the words heard so far under
+  the bars while listening or dictating (newest dimmer), never the Elf's reply — and `LiveCaptionPanel` under it (night rectangle, sized to its text up to four
   lines, newest line at the bottom, older lines fade off the top).
 - **`LiveCaptions.swift`** (~170 lines) — Live captions, pure: `LiveCaptionSettings` ("Show live captions", off by default; unspoken replies
   always show), `SpeechPlaybackProgress`, `SpokenWordTiming` (Apple's spoken ranges or the played audio fraction → characters revealed,
   always on a word boundary), `LiveCaptionTranscript` (finished sentences + the spoken part of the current one, newest 600 characters).
 - **`ScreenAnnotationLayerView.swift`** (~190 lines) — Draws annotations with the Elf's pen (Annotation Orange with a light edge, fading
   in), labels on orange pills, and `ScreenNoteCard` notes.
-- **`CompanionEventBus.swift`** (~390 lines) — `CompanionEvent`, `CompanionEventBus`, and `ScreenGuidanceOverlayModel` (overlay state +
+- **`CompanionEventBus.swift`** (~580 lines) — `CompanionEvent`, `CompanionEventBus`, and `ScreenGuidanceOverlayModel` (overlay state +
   display-timing rules; every hide goes through an injectable `DelayedActionScheduler`, the real clock by default, so tests fire hides by
-  hand).
+  hand); heard text (throttled to 50 ms) and the dictation pill phases; `HeardTextDisplay` (pure: the newest six words apart).
 - **`ScreenGuidanceCommand.swift`** (~163 lines) — Internal guidance vocabulary (`ScreenGuidanceCommand`, `ScreenAnnotation`), coordinate
   normalizer, and placed (screen-point) types.
 - **`GuidanceDecoders.swift`** (~315 lines) — `PointTagParser`, `TagGuidanceDecoder`, `GuidanceToolDefinitions` (an Elf's guidance tools:
@@ -144,8 +145,9 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   conversion.
 - **`ScreenGuidancePlacement.swift`** (~116 lines) — Places pointer/annotations on real screens with Accessibility refinement (element ring,
   highlight snapping).
-- **`AccessibilityElementLocator.swift`** (~540 lines) — AX hit-test/focused-element facts (off main thread, 50 ms timeout; web page host
-  and web-content flag from the enclosing `AXWebArea`), pure `AccessibilitySnapping` rules, `AccessibilityElementActions` (`AXPress` for
+- **`AccessibilityElementLocator.swift`** (~640 lines) — AX hit-test/focused-element facts (off main thread, 50 ms timeout; web page host
+  and web-content flag from the enclosing `AXWebArea`), `focusedTextFieldContext` for dictation (role, whether the caret can be set, ≤ 50
+  characters before it, never from a secure field; 250 ms timeout), pure `AccessibilitySnapping` rules, `AccessibilityElementActions` (`AXPress` for
   native buttons, verified text insertion for long plain text), CG↔AppKit global conversion.
 - **`ConsentPolicy.swift`** (~470 lines) — Pure consent decision per action (proceed / explicit confirmation / user's step): negation- and
   noun-aware authorization, typed newline = Return, sensitive apps and web pages (`isSensitiveWebPage`), Secure Event Input,
@@ -164,20 +166,40 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `captureDisplayAsJPEG`, and a full-resolution zoom of part of it, `captureZoomedRegionAsJPEG`), sized by `ModelVisionProfile`, excluding
   elfhub and privacy-blocklisted windows; pixel→AppKit/CG mapping (and back: `screenshotPixel(fromCoreGraphicsGlobalPoint:
   coreGraphicsDisplayBounds:)`, nil off the display, for click_element); shared `targetCapture(screenNumber:in:)`.
-- **`BuddyDictationManager.swift`** (~815 lines) — Push-to-talk voice pipeline. Handles microphone capture via `AVAudioEngine`,
-  provider-aware permission checks, keyboard/button dictation sessions, transcript finalization, the persisted shortcut choice and shortcut
-  parsing, contextual keyterms, and live audio-level reporting for waveform feedback.
+- **`BuddyDictationManager.swift`** (~950 lines) — Push-to-talk voice pipeline. Handles microphone capture via `AVAudioEngine`,
+  provider-aware permission checks, keyboard/button dictation sessions and Dictate takes (`startFocusedFieldDictation`,
+  `currentTakePurpose`), heard-text updates, transcript finalization, the persisted shortcut choice and shortcut parsing (the fn preset,
+  matching an explicit option, `conflicts(with:)`), contextual keyterms, and live audio-level reporting for waveform feedback.
 - **`BuddyTranscriptionProvider.swift`** (~165 lines) — Transcription protocol, `TranscriptionProviderChoice`,
   `WhisperTranscriptionEndpointPreset`, `WhisperTranscriptionSettings`, and the factory.
 - **`AssemblyAIStreamingTranscriptionProvider.swift`** (~448 lines) — AssemblyAI v3 websocket streaming with the user's own key. Shares one
   URLSession across sessions.
-- **`OpenAIAudioTranscriptionProvider.swift`** (~332 lines) — Upload-based transcription for any OpenAI-compatible `/audio/transcriptions`
-  endpoint (OpenAI, Groq or local Whisper servers); key optional for local.
+- **`OpenAIAudioTranscriptionProvider.swift`** (~400 lines) — Upload-based transcription for any OpenAI-compatible `/audio/transcriptions`
+  endpoint (OpenAI, Groq or local Whisper servers); key optional for local. `OpenAITranscriptionRequestBody` (pure): `gpt-transcribe`
+  gets `languages[]`, `keywords[]` and a context prompt, Whisper-family servers `language` and a keyterm prompt; the wait for the answer
+  grows with the take (`OpenAITranscriptionTiming`).
+- **`TranscriptionVocabulary.swift`** (~130 lines) — `TranscriptionKeytermBudget` (pure): each service's keyterm limits (ElevenLabs
+  realtime 100 terms / 1,000 characters / 50 each, AssemblyAI 100, OpenAI `keywords` 900 with `<>` and line breaks removed, Apple 100),
+  first terms kept, blanks and repeats dropped; the Whisper prompt (≤ 890 characters, most important last).
 - **`AppleSpeechTranscriptionProvider.swift`** (~147 lines) — Local fallback transcription provider backed by Apple's Speech framework.
 - **`BuddyAudioConversionSupport.swift`** (~108 lines) — Audio conversion helpers. Converts live mic buffers to PCM16 mono audio and builds
   WAV payloads for upload-based providers.
-- **`GlobalPushToTalkShortcutMonitor.swift`** (~132 lines) — System-wide push-to-talk monitor. Owns the listen-only `CGEvent` tap and
-  publishes press/release transitions.
+- **`GlobalPushToTalkShortcutMonitor.swift`** (~210 lines) — System-wide push-to-talk monitor. Owns the listen-only `CGEvent` tap and
+  publishes press/release transitions, and the Dictate key's presses, releases and other keys pressed while it's held;
+  `ShortcutPressArbiter` (pure: whichever shortcut is pressed first wins).
+- **`DictationSettings.swift`** (~165 lines) — The Dictate key's settings (fn by default or Off, hold or tap, cleanup and Paste both off),
+  moving off push-to-talk's keys, and `GlobeKeySystemSetting` (reads macOS's "Press 🌐 key to", only to warn).
+- **`DictationKeyGesture.swift`** (~140 lines) — Pure: the Dictate key's presses → start, finish or throw away a take (slips under 0.3 s,
+  hands-free after a tap, another key while held, Esc, the 10-minute cap).
+- **`FocusedFieldDictationController.swift`** (~440 lines) — Runs a Dictate take: refusals, quieting the Elf, noting the target app and
+  field, the pill (after 150 ms), cleanup, inserting, the action-log entry (length only) and the last take for Copy.
+- **`FocusedFieldTextInserter.swift`** (~320 lines) — `DictationInsertionPlanner` (pure: the hard lines and the insert → paste → type
+  order), `DictationSpacing`, `DictationTarget`, and the inserter (elfhub's own text view, Accessibility insert, paste, typing with line
+  breaks as spaces).
+- **`ClipboardPasteInserter.swift`** (~200 lines) — Dictation's paste fallback: a current-host, transient, concealed clipboard promise, ⌘V
+  for the layout's "v", the clipboard put back once the app read it (`ClipboardRestoreTiming`, pure), typing if it's never read.
+- **`DictationSettingsViews.swift`** (~270 lines) — Settings › Controls › "Dictate into any app" rows, onboarding's Dictate controls, the
+  fn-key warning row, and the menu bar panel's `LastDictationRow`.
 - **`ClaudeAPI.swift`** (~630 lines) — Claude Messages client (direct with the user's key), SSE streaming, prompt-cache breakpoints, effort,
   the web search server tool (direct only, `webSearchToolType`) and the computer toolset (`computer_toolset_20260801`, direct and Claude 5
   models only, members it doesn't carry out switched off in `configs`, `toolset_name` kept on calls and echoed on results, no server-side
@@ -672,8 +694,9 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ServiceAccountViews.swift`** (~610 lines) — `AccountKeyPicker` (the key control every editor uses) and Settings › Accounts
   (`AccountsSettingsContent`: the ChatGPT sign-in, each key with what uses it, Add a key grouped Models / Speech and voice / Web search,
   rename / replace / check / remove, balances per key), `AccountAddGroup`, `ServiceAccountRemovalFallback`.
-- **`ElevenLabsScribeTranscriptionProvider.swift`** (~375 lines) — ElevenLabs Scribe realtime speech recognition: `ElevenLabsScribeProtocol`
-  (pure: address and keyterms, audio chunk messages, reading answers) and the streaming session.
+- **`ElevenLabsScribeTranscriptionProvider.swift`** (~440 lines) — ElevenLabs Scribe realtime speech recognition: `ElevenLabsScribeProtocol`
+  (pure: address and keyterms within the budget, audio sent in chunks of at least 100 ms, the committing chunk ending in silence, warnings
+  that don't end the session read as advisory) and the streaming session.
 - **`ProviderAccountBalance.swift`** (~420 lines) — What's left on the user's accounts, for providers whose API reports it with an ordinary
   key: `ProviderAccountBalanceService` (OpenRouter `GET /api/v1/key` — the key's limit or spend; DeepSeek `GET /user/balance`; ElevenLabs
   `GET /v1/user/subscription` — characters left; matched by preset or address), `ProviderAccountBalanceParsing` (pure),

@@ -12,6 +12,17 @@ One entry per test file, with what it covers.
 - `ScreenAnnotationParsingTests`
 - `ConsentPolicyTests`
 - `EscapeStopTests` (when the Esc tap runs)
+- `DictationShortcutTests` (the fn preset, matching an explicit shortcut, which keys conflict, the Dictate key moving off push-to-talk's,
+  held keys only with fn first, whichever shortcut is pressed first winning, the fn-key warning)
+- `DictationKeyGestureTests` (hold to talk, slips, tap to start and stop, a long hold in tap mode, another key while held, Esc, the
+  10-minute cap, a take ended elsewhere)
+- `FocusedFieldTextInserterTests` (the hard lines — password fields, secure input, private apps, a locked screen, another app in front —
+  elfhub's own window, the insert → paste → type order, web areas, non-text targets only pasted into, private websites allowed, no Return
+  or Tab typed, spacing, the paste fallback's restore timing and change count, heard text split, the pill's dictation states)
+- `TranscriptionVocabularyTests` (each service's keyterm budget, the 1,000-character example, blanks and repeats, OpenAI's removed
+  characters, the Whisper prompt's order and limit)
+- `OpenAITranscriptionRequestTests` (the `gpt-transcribe` preset, both request bodies, no language or keyterms, moving retired OpenAI
+  models, the wait for long takes)
 - `AppUpdateTests` (which builds update, feed override, shipped Sparkle settings)
 - `AppBrandingTests` (igloo menu bar template icon)
 - `OnboardingV2Tests` (suggested names pass the rules and route without a pause, Suggest another, the natural voice offer and switch rules)
@@ -61,8 +72,9 @@ One entry per test file, with what it covers.
   Apple's, older saved models, saving a model saves the account and removing it keeps the key)
 - `SharedUserNotesTests` (only the main Elf has user.md, side Elfs read it in their prompt and with read_file but can't write it, tag models
   told the same, only the main Elf's export carries it, imports leave it out)
-- `ElevenLabsScribeTests` (the realtime address and keyterms, the chosen language sent or left to detection, the language setting and
-  Apple's locale for it, audio chunks and the committing one, reading answers, the missing-key message)
+- `ElevenLabsScribeTests` (the realtime address and keyterms within the budget, the chosen language sent or left to detection, the
+  language setting and Apple's locale for it, audio in chunks of at least 100 ms, the committing chunk ending in silence, advisory
+  warnings, reading answers, the missing-key message)
 - `ProviderAccountBalanceTests` (which models have a balance to read, one account per key, each service's request, reading OpenRouter /
   DeepSeek / ElevenLabs answers, errors, never from the test host)
 - `LanguageModelUsageTests` (each provider's counts with cached input apart, OpenRouter's cost, only known servers asked, the bundled price
