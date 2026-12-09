@@ -136,12 +136,26 @@ on). What keeps it in bounds is elfhub's, as for screen commands: the kit's chec
 sendBeacon, eval and `new Function`, dynamic import, `document.cookie` and decoding; password fields, stored data, navigation, `src` /
 `action` writes and form submits are worth a look; the review fails page code that takes the page's data anywhere but its result or
 does what its description doesn't say), the site rule (only the kit's `sites`, never a private website; the extension re-checks that
-the tab is still on the host elfhub chose), action mode, and the browser brought to the front so the user sees it run. The extension
+the tab is still on the host elfhub chose), and action mode. The extension
 compares the result with what password and one-time-code fields hold (before and after, from its own isolated world) and drops a
 result that contains one. Chrome 138 and later need the extension's "Allow User Scripts" switch (before 138, Developer mode, which
 loading unpacked turns on); the chrome kit's `allow-user-scripts` command turns it on, and `load-extension` tries it at the end. A page
 command is never rewritten from the screen agent's steps (those are screen steps, not page code); when it fails, the screen agent does
 the job and what worked is noted with it.
+
+**Page commands in background tabs, not headless Chrome**: a command with a `page:` used to open it through macOS, which brought the
+browser forward (or opened a new window) and left the tab behind. It now asks the extension (1.7.0) to open the page in a tab of its
+own in the background (a collapsed "elfhub" tab group in the window last used) and closes it when the run ends; the user approved this
+for every page command, so code may now run where the user isn't looking, in a tab only elfhub opened, on the kit's sites. Headless
+Chrome on the user's profile was ruled out: Chrome 136 and later refuse remote debugging of the default profile (to stop cookie
+theft), a running Chrome locks the profile, copying the profile copies session cookies (what infostealers do), sites like LinkedIn
+flag headless browsers, and it would be a second way to drive the browser beside the extension. The catch is that Chrome barely draws
+a tab out of sight, so a list that loads as it scrolls may not grow there and can look complete when it isn't. So a run that loaded a
+list in the background (or failed, or left one unfinished) runs once more in front, and what that shows is kept per command in
+.stats.json (outside the check's fingerprint): the front got more → that command opens in front from then on; the same → it stays in
+the background without the second run. A re-save forgets it. The completeness check (whole page loaded first) always runs in front,
+since loading a page by scrolling needs it shown. The extension only closes tabs it opened, never one the user has gone to, and closes
+ones left over (elfhub quit mid-run) after 10 minutes.
 
 **Kits (packaged commands, outside the consent gate)**: a kit is a folder of commands for one domain (`Kit.swift`), shared by every
 Elf; an Elf finds them in its prompt and calls one with the `kit` tool, and the command runs outside the conversation and reports in a

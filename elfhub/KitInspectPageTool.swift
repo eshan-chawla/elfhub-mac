@@ -10,10 +10,11 @@
 //  LinkedIn?" comes up; the command answers it from then on.
 //
 //  It opens the address it's given (in the browser in front, else the
-//  default one) or reads the tab in front, through KitPageCodeRunner's
-//  browser steps: never a private website or app. It brings the browser
-//  forward and may open a page, so it needs action mode, like running a
-//  page command. Shown under the reply as a kit activity.
+//  default one) in a background tab that's closed after — in front with
+//  load_all, which scrolls the page — or reads the tab in front, through
+//  KitPageCodeRunner's browser steps: never a private website or app. It
+//  opens pages in the user's browser, so it needs action mode, like
+//  running a page command. Shown under the reply as a kit activity.
 //
 
 import Foundation
@@ -24,7 +25,7 @@ struct InspectPageTool: ElfTool {
 
     static let toolDefinition = LanguageModelToolDefinition(
         name: toolName,
-        description: "See how a web page in the user's browser is built, to write a page command (save_command kind page) that reads data off it or acts on it: an outline of its elements as CSS selectors (tag#id.class) with roles, labels, link paths and their own text; a run of items alike shows three of them and how many more. Pass address to open that page first (where they're signed in); leave it out for the tab in front. Pass within (a CSS selector) to outline only that part, for a big page, and load_all true to scroll the page to its end and press its Show more buttons first (for a list, so you see everything and how more loads). It starts with facts: how tall the page is, what scrolls, what loads more, and the counts the page shows. It only reads what's there; it needs action mode, since it brings the browser forward.",
+        description: "See how a web page in the user's browser is built, to write a page command (save_command kind page) that reads data off it or acts on it: an outline of its elements as CSS selectors (tag#id.class) with roles, labels, link paths and their own text; a run of items alike shows three of them and how many more. Pass address to open that page first, in a background tab that's closed after (where they're signed in); leave it out for the tab in front. Pass within (a CSS selector) to outline only that part, for a big page, and load_all true to scroll the page to its end and press its Show more buttons first (for a list, so you see everything and how more loads). It starts with facts: how tall the page is, what scrolls, what loads more, and the counts the page shows. It only reads what's there; it needs action mode, since it opens pages in the user's browser.",
         inputSchema: [
             "type": "object",
             "properties": [
@@ -53,7 +54,7 @@ struct InspectPageTool: ElfTool {
         let withinSelector = (parsedObject["within"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let loadsWholePageFirst = parsedObject["load_all"] as? Bool == true
         guard isActionModeEnabled() else {
-            return .failure("inspect_page brings the browser forward, and action mode is off: tell the user, who can turn it on.")
+            return .failure("inspect_page opens pages in the user's browser, and action mode is off: tell the user, who can turn it on.")
         }
         guard let pageCodeRunner else {
             return .failure("pages can't be inspected here.")

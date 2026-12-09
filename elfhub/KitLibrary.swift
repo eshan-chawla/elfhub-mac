@@ -194,6 +194,30 @@ nonisolated struct KitLibrary: Equatable, Sendable {
         try? statsData.write(to: statsURL, options: .atomic)
     }
 
+    /// Where a page command's page opens: in the background until a run
+    /// showed it loads only in front (or confirmed the background works).
+    func pagePlacement(of commandReference: KitCommandReference) -> KitPagePlacement {
+        switch runStats(forKitSlug: commandReference.kitSlug)[commandReference.commandSlug]?.pagePlacementLesson {
+        case .needsFront?: return .front
+        case .worksInBackground?: return .backgroundConfirmed
+        case nil: return .background
+        }
+    }
+
+    /// Keeps (or, with nil, forgets) what a run showed about where the
+    /// command's page opens. Lives in .stats.json, outside the check's
+    /// fingerprint, so it never makes the kit need checking again.
+    func recordPagePlacementLesson(_ pagePlacementLesson: KitPagePlacementLesson?, of commandReference: KitCommandReference) {
+        guard let statsURL = try? resolvedURLInsideLibrary("\(commandReference.kitSlug)/\(Self.statsFileName)") else { return }
+        var statsByCommandSlug = runStats(forKitSlug: commandReference.kitSlug)
+        var commandStats = statsByCommandSlug[commandReference.commandSlug] ?? KitCommandRunStats()
+        guard commandStats.pagePlacementLesson != pagePlacementLesson else { return }
+        commandStats.pagePlacementLesson = pagePlacementLesson
+        statsByCommandSlug[commandReference.commandSlug] = commandStats
+        guard let statsData = try? Self.statsEncoder.encode(statsByCommandSlug) else { return }
+        try? statsData.write(to: statsURL, options: .atomic)
+    }
+
     // MARK: Contents and trust
 
     /// Every file in the kit's folder that its commands could use (hidden
@@ -319,6 +343,10 @@ nonisolated struct KitLibrary: Equatable, Sendable {
             } else if fileManager.fileExists(atPath: codeFileURL.path) {
                 try fileManager.removeItem(at: codeFileURL)
             }
+        }
+        // New code may load its page differently: where it opens is found out again.
+        if let commandReference = KitCommandReference(kitSlug: kitSlug, commandSlug: command.slug) {
+            recordPagePlacementLesson(nil, of: commandReference)
         }
     }
 

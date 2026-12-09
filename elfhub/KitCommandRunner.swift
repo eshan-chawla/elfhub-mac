@@ -46,6 +46,14 @@ nonisolated struct KitCommandResult: Equatable, Sendable {
     var isTheCodesFault = false
     /// How a list it loaded with elfhub.loadAll fell short, when one did.
     var listLoadingProblem: String? = nil
+    /// A page command ran in a tab opened in the background.
+    var ranInBackgroundTab = false
+    /// It loaded a list (or scrolled) while its tab was out of sight,
+    /// where a page that loads as it scrolls may not load more.
+    var loadedWhileHidden = false
+    /// What a run in the front after one in the background showed about
+    /// where the command's page should open from now on.
+    var pagePlacementLesson: KitPagePlacementLesson? = nil
 
     static let maximumSummaryCharacters = 600
 }
@@ -363,15 +371,21 @@ final class KitCommandRunner {
             if stopSignal.isStopRequested {
                 return KitCommandResult(outcome: .stopped, summary: "stopped.")
             }
-            return await pageCodeRunner.run(
+            let pageResult = await pageCodeRunner.run(
                 code: pageCode,
                 of: command,
                 in: kit,
                 reference: commandReference,
                 inputs: inputs,
                 loadsWholePageFirst: loadsWholePageFirst,
-                stopSignal: stopSignal
+                placement: library.pagePlacement(of: commandReference),
+                stopSignal: stopSignal,
+                onProgress: onProgress
             )
+            if let pagePlacementLesson = pageResult.pagePlacementLesson {
+                library.recordPagePlacementLesson(pagePlacementLesson, of: commandReference)
+            }
+            return pageResult
         }
         guard let commandFolderURL = try? library.commandFolderURL(for: commandReference) else {
             return Self.failed("there's no command \(commandReference).")

@@ -538,11 +538,13 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   (the latest map's node only, the browser still in front, the front window's web area host and frame, the element still inside that
   web area, its role and name read as read_page reads them, a hit test at its centre — itself, inside it or its 2 nearest parents —,
   `AXScrollToVisible`, off the main thread).
-- **`BrowserExtensionFiles.swift`** (~1315 lines) — `BrowserExtensionFiles`: `extensionIdentifier` (derived from the manifest's "key") and
+- **`BrowserExtensionFiles.swift`** (~1500 lines) — `BrowserExtensionFiles`: `extensionIdentifier` (derived from the manifest's "key") and
   the exact text of each file of the browser extension (`manifest.json`, `page_map.js`, `service_worker.js`) for Setup to write to disk.
-- **`browser-extension/`** (outside the app target; ~800 lines of plain JS) — the Manifest V3 Chromium extension (1.6.0): `service_worker.js`
+- **`browser-extension/`** (outside the app target; ~1,450 lines of plain JS) — the Manifest V3 Chromium extension (1.7.0): `service_worker.js`
   (native messaging to `com.elfhub.browser_bridge`, ping / pageMap / scrollIntoView / runPageCode, 5 s per request but page code's
-  own time, pageMap, scrollIntoView and runPageCode only while its window is focused; `userScriptsAllowed` in hello and ping;
+  own time, pageMap, scrollIntoView and runPageCode only while its window is focused, except runPageCode / pageOutline in a tab it
+  opened for a kit command; openTab (background in a collapsed "elfhub" group, or in front) and closeTab (only tabs it opened, ids in
+  `chrome.storage.session`, a tab the user went to kept, leftovers closed after 10 minutes); `userScriptsAllowed` in hello and ping;
   runPageCode: `chrome.userScripts.execute` in the world `elfhub-kit-commands` on the tab still on the host elfhub named, the code
   wrapped with `elfhub` inputs and waits, a result holding a password field's text dropped; setTimeout reconnect 1/2/5 s then a 30 s alarm, focus/tab reconnects at most once per 10 s),
   `page_map.js` (read-only DOM walk in document order, each open shadow root where its host sits; writes only `data-elfhub-id`;
@@ -614,11 +616,13 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`KitRepair.swift`** (~185 lines) — background repairs of kit commands: `KitRepairRequest`, `KitRepairQueue` (held until the request
   is answered, one per command), `KitRepairInstruction` (the repair task's instruction with the code), `FixCommandTool` (`fix_command`),
   `KitRepairWording`.
-- **`KitPageCodeRunner.swift`** (~665 lines) — page commands' code in a web page: `KitPageBrowser`, `KitPageTab`, `KitPageCodeChannel`
+- **`KitPageCodeRunner.swift`** (~910 lines) — page commands' code in a web page: `KitPageBrowser`, `KitPageTab`, `KitPageConnection`,
+  `KitPagePlacement` / `KitPagePlacementLesson` (background tab, checked once in front, or front), `KitPageCodeChannel`
   (the seam), `KitPageCodeRules` (pure: kit sites with subdomains and www., the `page:` address with URL-encoded inputs, which browser,
   the result's text, the extension's details address), `KitPageCodeRunner` (sites and private checks, the browser brought forward, the
   page opened and waited for, user scripts allowed, "runPageCode" within the time left, Stop; `inspectPage` and `KitPageInspection`
-  for the read-only "pageOutline"; `loadsWholePageFirst`; extension version checks), `KitCompletenessRules` (item counts, the
+  for the read-only "pageOutline"; `loadsWholePageFirst`; extension version checks; openTab / closeTab for a command's own tab and
+  the run once more in front with its lesson), `KitCompletenessRules` (item counts, the
   incomplete warning, the save's verdict), `LiveKitPageCodeChannel` (NSWorkspace
   and `BrowserExtensionBridge`).
 - **`KitActProtocol.swift`** (~310 lines) — `elfhub act`'s steps (`KitActStep`, `KitElementLocator`, `KitNamedElement`, `KitActCheck`),

@@ -111,12 +111,12 @@ struct BrowserExtensionSetupTests {
         }
     }
 
-    @Test func theEmbeddedExtensionIsVersionOnePointSixSoLoadedOnePointFiveCopiesAreToldToReload() {
+    @Test func theEmbeddedExtensionIsVersionOnePointSevenSoLoadedOnePointSixCopiesAreToldToReload() {
         // 1.3.0 runs kits' page commands; 1.4.0 outlines pages; 1.5.0 loads whole pages; 1.6.0 loads lists, not
-        // endless pages, and reloads itself when asked.
-        #expect(BrowserExtensionSetup.embeddedExtensionVersion == "1.6.0")
+        // endless pages, and reloads itself when asked; 1.7.0 opens a command's page in a background tab and closes it.
+        #expect(BrowserExtensionSetup.embeddedExtensionVersion == "1.7.0")
         #expect(BrowserExtensionSetup.connectedExtensionNeedsReload(
-            connectedExtensionVersions: ["1.5.0"],
+            connectedExtensionVersions: ["1.6.0"],
             embeddedExtensionVersion: BrowserExtensionSetup.embeddedExtensionVersion
         ))
     }

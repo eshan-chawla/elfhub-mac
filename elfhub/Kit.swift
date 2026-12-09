@@ -378,6 +378,10 @@ nonisolated struct KitCommandRunStats: Codable, Equatable, Sendable {
     var successfulRuns = 0
     var failedRuns = 0
     var lastRunDate: Date?
+    /// Where a page command's page opens, as a run in the front after one
+    /// in the background showed (nil: not found out yet). Cleared when the
+    /// command is saved again.
+    var pagePlacementLesson: KitPagePlacementLesson?
 
     /// A command is new until it has worked this many times.
     static let successfulRunsToBeProven = 3

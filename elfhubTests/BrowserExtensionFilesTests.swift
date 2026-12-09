@@ -58,7 +58,7 @@ struct BrowserExtensionFilesTests {
     @Test func theManifestAsksForNoMorePermissionsThanItNeeds() throws {
         let manifest = try Self.manifestDictionary()
         #expect(manifest["manifest_version"] as? Int == 3)
-        #expect(Set(manifest["permissions"] as? [String] ?? []) == ["alarms", "nativeMessaging", "scripting", "tabs", "userScripts"])
+        #expect(Set(manifest["permissions"] as? [String] ?? []) == ["alarms", "nativeMessaging", "scripting", "storage", "tabGroups", "tabs", "userScripts"])
         #expect(manifest["host_permissions"] as? [String] == ["<all_urls>"])
         #expect(manifest["optional_permissions"] == nil)
         #expect(manifest["optional_host_permissions"] == nil)
@@ -92,14 +92,29 @@ struct BrowserExtensionFilesTests {
         #expect(pageMap.contains("!candidate.closest(\"a[href]\")"))
     }
 
+    @Test func kitTabsOpenInTheBackgroundInAGroupAndOnlyTabsItOpenedAreEverClosed() throws {
+        let serviceWorker = try #require(BrowserExtensionFiles.files["service_worker.js"])
+        #expect(serviceWorker.contains("chrome.tabs.create({ url: request.address, active: !opensInBackground, windowId: windowIdentifier })"))
+        #expect(serviceWorker.contains("const opensInBackground = request.inFront !== true;"))
+        #expect(serviceWorker.contains("collapsed: true"))
+        // The only tabs it closes are those it opened, and not one the user has gone to.
+        #expect(serviceWorker.components(separatedBy: "chrome.tabs.remove(").count == 2)
+        #expect(serviceWorker.contains("async function closeOpenedTab(tabIdentifier) {\n  if (!(await isOpenedTab(tabIdentifier))) return { closed: false };"))
+        #expect(serviceWorker.contains("if (openedTab.active) {\n    await chrome.tabs.ungroup(tabIdentifier)"))
+        // A list loaded out of sight is reported, so elfhub can check it in front.
+        #expect(serviceWorker.contains("if (document.visibilityState === \"hidden\") loadedWhileHidden = true;"))
+    }
+
     @Test func pageCodeRunsOnlyThroughOneExecuteCallInItsOwnWorldAndNeverAsARegisteredScript() throws {
         let serviceWorker = try #require(BrowserExtensionFiles.files["service_worker.js"])
         #expect(serviceWorker.components(separatedBy: "chrome.userScripts.execute(").count == 2)
         #expect(serviceWorker.contains("worldId: PAGE_CODE_WORLD_ID"))
         #expect(!serviceWorker.contains("chrome.userScripts.register"))
         #expect(!serviceWorker.contains("world: \"MAIN\""))
-        // Run (and outlined) only while the browser window is the one in front, like reading a page.
-        #expect(serviceWorker.contains("request.type === \"runPageCode\"\n    || request.type === \"pageOutline\";\n  if (needsWindowInFront && !(await isBrowserWindowFocused()))"))
+        // Run (and outlined) only while the browser window is the one in front, like reading a page — except in a tab
+        // the extension itself opened for a kit command, which it names by id and checks against the tabs it opened.
+        #expect(serviceWorker.contains("const isInOwnBackgroundTab = (request.type === \"runPageCode\" || request.type === \"pageOutline\") && request.tabId !== undefined;\n  if (needsWindowInFront && !isInOwnBackgroundTab && !(await isBrowserWindowFocused()))"))
+        #expect(serviceWorker.contains("if (!Number.isInteger(tabIdentifier) || !(await isOpenedTab(tabIdentifier))) {\n    throw new Error(\"that tab wasn't opened by elfhub\");"))
         // The outline is read through page_map.js, which never reads a field's value into it.
         #expect(BrowserExtensionFiles.files["page_map.js"]?.contains("globalThis.elfhubReadPageOutline = readPageOutline;") == true)
         // A result holding a password field's text never leaves the page.

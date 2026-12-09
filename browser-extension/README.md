@@ -17,7 +17,8 @@ messaging host (`com.elfhub.browser_bridge`). Every click elfhub makes still goe
 
 Page commands: the one way a page is changed through the extension is a kit's page command (`run.js`), which elfhub sends with a
 `runPageCode` request after checking it (the kit passed elfhub's check, the page is on one of the kit's sites and not on
-elfhub's private list, action mode is on). The extension runs it once, in the active tab of the focused window, only if that tab
+elfhub's private list, action mode is on). The extension runs it once — in a tab it opened for the command (below), or else in the
+active tab of the focused window — only if that tab
 is still on the site elfhub named, through `chrome.userScripts.execute` in a world of its own (`elfhub-kit-commands`: the page's
 scripts can't see it; no eval). The code gets `elfhub.inputs`, `elfhub.find`, `elfhub.findAll`, `elfhub.text`,
 `elfhub.waitFor`, `elfhub.sleep`, `elfhub.timeLeft`, `elfhub.loadAll(itemSelector, { total, moreButton })` (loads one list, not the
@@ -37,9 +38,18 @@ elfhub's check of a new page command runs it a second time with `loadWholePageFi
 returns more; a run also says whether the page continued below what the code loaded and how each list load ended. `reload` makes
 the extension reload itself (the Reload button in elfhub's Settings).
 
+Tabs of its own: a command with a page of its own asks the extension to open it (`openTab`) in a background tab of the window last
+used, in a collapsed tab group named "elfhub" (a minimized window when there's none), or in front when elfhub asks (a page that loads
+its list only while shown). The extension waits up to 15 seconds for it to load and returns its id; elfhub checks the address, runs
+the command there (`runPageCode` with that `tabId`, which works without the window being in front, for tabs it opened only) and asks
+for it to be closed (`closeTab`). It closes only tabs it opened (remembered in `chrome.storage.session`), never one you've gone to
+(that one leaves the group and stays), and closes ones left over after 10 minutes. Hidden tabs are barely drawn, so a run reports
+when it loaded a list while out of sight (`loadedWhileHidden`), and elfhub runs it once in front to compare. This needs the
+`storage` and `tabGroups` permissions.
+
 Limits in this version: the main frame only (same-origin iframes are a later addition); open shadow roots are included.
 
 Reconnecting: the extension reconnects to elfhub with quick retries (1, 2 and 5 seconds) and then every 30 seconds through a
 repeating alarm (the "alarms" permission), which also wakes a suspended service worker. It reconnects when the browser window
-focus or the active tab changes too (at most once every 10 seconds for those). This is why the extension asks for the permissions nativeMessaging, scripting, tabs and alarms (and userScripts, for page
-commands).
+focus or the active tab changes too (at most once every 10 seconds for those). This is why the extension asks for the permissions nativeMessaging, scripting, tabs and alarms (and userScripts, storage and
+tabGroups, for page commands).
