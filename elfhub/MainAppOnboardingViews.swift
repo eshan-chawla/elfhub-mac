@@ -705,6 +705,12 @@ struct OnboardingPane: View {
                 primaryAction: goForward
             )
         }
+        .onAppear {
+            // So the first try in the box doesn't wait for Apple's model.
+            if companionManager.interactionInputMode.isVoiceInputEnabled {
+                companionManager.prepareAppleSpeechRecognitionModelIfChosen()
+            }
+        }
     }
 
     // MARK: Step 7 — browser

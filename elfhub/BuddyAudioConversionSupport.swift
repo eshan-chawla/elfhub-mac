@@ -67,6 +67,29 @@ final class BuddyPCM16AudioConverter {
 
         return Data(bytes: pcmDataPointer, count: byteCount)
     }
+
+    /// The last few milliseconds the resampler still holds when recording
+    /// stops (it keeps a tail to filter with the next samples). Call once at
+    /// the end of a take, after the last buffer; the converter is then reset
+    /// for the next one.
+    func flushRemainingAudio() -> Data? {
+        guard let audioConverter else { return nil }
+        defer { audioConverter.reset() }
+        guard let outputBuffer = AVAudioPCMBuffer(pcmFormat: targetAudioFormat, frameCapacity: 4_096) else { return nil }
+
+        var conversionError: NSError?
+        let conversionStatus = audioConverter.convert(to: outputBuffer, error: &conversionError) { _, outStatus in
+            outStatus.pointee = .endOfStream
+            return nil
+        }
+        guard conversionStatus != .error,
+              let pcmDataPointer = outputBuffer.audioBufferList.pointee.mBuffers.mData else { return nil }
+
+        let bytesPerFrame = Int(targetAudioFormat.streamDescription.pointee.mBytesPerFrame)
+        let byteCount = Int(outputBuffer.frameLength) * bytesPerFrame
+        guard byteCount > 0 else { return nil }
+        return Data(bytes: pcmDataPointer, count: byteCount)
+    }
 }
 
 /// Pure byte building, so it can also run off the main actor (the on-device

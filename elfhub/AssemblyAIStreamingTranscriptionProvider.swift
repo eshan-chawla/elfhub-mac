@@ -179,6 +179,18 @@ private final class AssemblyAIStreamingTranscriptionSession: NSObject, BuddyStre
             self.scheduleExplicitFinalTranscriptDeadline()
         }
 
+        // The resampler's last few milliseconds go before the endpoint (the
+        // same send queue keeps them in order).
+        if let resamplerTailAudioData = audioPCM16Converter.flushRemainingAudio(), !resamplerTailAudioData.isEmpty {
+            sendQueue.async { [weak self] in
+                guard let self, let webSocketTask = self.webSocketTask else { return }
+                webSocketTask.send(.data(resamplerTailAudioData)) { [weak self] error in
+                    if let error {
+                        self?.failSession(with: error)
+                    }
+                }
+            }
+        }
         sendJSONMessage(["type": "ForceEndpoint"])
     }
 

@@ -19,6 +19,14 @@ protocol BuddyStreamingTranscriptionSession: AnyObject {
     func appendAudioBuffer(_ audioBuffer: AVAudioPCMBuffer)
     func requestFinalTranscript()
     func cancel()
+    /// Text that comes just before what's about to be said (the text before
+    /// the caret when dictating), for services that take it as context.
+    /// Given before the first audio; most services don't use it.
+    func provideTextBeforeSpeech(_ textBeforeSpeech: String)
+}
+
+extension BuddyStreamingTranscriptionSession {
+    func provideTextBeforeSpeech(_ textBeforeSpeech: String) {}
 }
 
 protocol BuddyTranscriptionProvider {

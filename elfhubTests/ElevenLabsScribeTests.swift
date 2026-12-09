@@ -19,7 +19,7 @@ struct ElevenLabsScribeTests {
         let queryItems = URLComponents(url: websocketURL, resolvingAgainstBaseURL: false)?.queryItems ?? []
         #expect(websocketURL.host == "api.elevenlabs.io")
         #expect(websocketURL.path == "/v1/speech-to-text/realtime")
-        #expect(queryItems.first { $0.name == "model_id" }?.value == "scribe_v2_realtime")
+        #expect(queryItems.first { $0.name == "model_id" }?.value == "scribe_v3_live", "v3 Live by default")
         #expect(queryItems.first { $0.name == "audio_format" }?.value == "pcm_16000")
         #expect(queryItems.first { $0.name == "commit_strategy" }?.value == "manual")
         #expect(queryItems.filter { $0.name == "keyterms" }.map(\.value) == ["Juniper", "Clementine"],
@@ -146,5 +146,84 @@ struct ElevenLabsScribeTests {
         #expect(!scribeProvider.isConfigured)
         #expect(scribeProvider.unavailableExplanation?.contains("Settings › Accounts") == true)
         #expect(ElevenLabsScribeTranscriptionProvider(apiKey: "xi-key").isConfigured)
+    }
+
+    // MARK: Phase 1: v3 Live, long takes, previous_text
+
+    @Test func v2RealtimeStaysAChoice() throws {
+        let websocketURL = try ElevenLabsScribeProtocol.websocketURL(keyterms: [], model: .scribeV2Realtime)
+        let queryItems = URLComponents(url: websocketURL, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        #expect(queryItems.first { $0.name == "model_id" }?.value == "scribe_v2_realtime")
+        #expect(ElevenLabsScribeProtocol.defaultModel == .scribeV3Live)
+    }
+
+    @Test func aLongTakeCommitsAtThePauseAfterTwentySeconds() {
+        var commitScheduler = ScribeCommitScheduler()
+        // 19.9 s of speech in 100 ms chunks: no commit yet.
+        var commitsDuringFirstTwentySeconds = 0
+        for _ in 0..<199 {
+            if commitScheduler.shouldCommit(afterChunkOfSeconds: 0.1, isQuiet: false) {
+                commitsDuringFirstTwentySeconds += 1
+            }
+        }
+        #expect(commitsDuringFirstTwentySeconds == 0)
+        // Past 20 s, still talking: keep going.
+        let commitsAfterTwentySeconds = commitScheduler.shouldCommit(afterChunkOfSeconds: 0.1, isQuiet: false)
+        let commitsAfterTwentyPointOneSeconds = commitScheduler.shouldCommit(afterChunkOfSeconds: 0.1, isQuiet: false)
+        #expect(!commitsAfterTwentySeconds && !commitsAfterTwentyPointOneSeconds)
+        // A 0.2 s pause: commit on its second quiet chunk.
+        let commitsAfterFirstQuietChunk = commitScheduler.shouldCommit(afterChunkOfSeconds: 0.1, isQuiet: true)
+        #expect(!commitsAfterFirstQuietChunk)
+        let commitsAfterSecondQuietChunk = commitScheduler.shouldCommit(afterChunkOfSeconds: 0.1, isQuiet: true)
+        #expect(commitsAfterSecondQuietChunk)
+        #expect(commitScheduler.uncommittedSeconds == 0, "the count starts again after a commit")
+    }
+
+    @Test func aTakeWithNoPauseCommitsAtThirtySeconds() {
+        var commitScheduler = ScribeCommitScheduler()
+        var commitCount = 0
+        for _ in 0..<310 {
+            if commitScheduler.shouldCommit(afterChunkOfSeconds: 0.1, isQuiet: false) {
+                commitCount += 1
+            }
+        }
+        #expect(commitCount == 1)
+    }
+
+    @Test func aPauseBeforeTwentySecondsDoesntCommit() {
+        var commitScheduler = ScribeCommitScheduler()
+        var commitCount = 0
+        for _ in 0..<50 {
+            if commitScheduler.shouldCommit(afterChunkOfSeconds: 0.1, isQuiet: true) {
+                commitCount += 1
+            }
+        }
+        #expect(commitCount == 0)
+    }
+
+    @Test func previousTextIsTheShortEndOfWhatCameBefore() throws {
+        #expect(ElevenLabsScribeProtocol.previousText(fromTextBeforeSpeech: nil) == nil)
+        #expect(ElevenLabsScribeProtocol.previousText(fromTextBeforeSpeech: "  \n ") == nil)
+        #expect(ElevenLabsScribeProtocol.previousText(fromTextBeforeSpeech: "Dear Juniper,\n") == "Dear Juniper,")
+        let longText = "I spoke with the team about the quarterly numbers and Clementine agreed"
+        let previousText = try #require(ElevenLabsScribeProtocol.previousText(fromTextBeforeSpeech: longText))
+        #expect(previousText.count <= ElevenLabsScribeProtocol.maximumPreviousTextCharacterCount)
+        #expect(longText.hasSuffix(previousText))
+        #expect(previousText.first?.isLetter == true && longText.contains(" " + previousText), "starts at a whole word")
+    }
+
+    @Test func previousTextRidesOnTheChunkOnlyWhenGiven() throws {
+        let withContext = try #require(
+            JSONSerialization.jsonObject(with: Data(ElevenLabsScribeProtocol.audioChunkMessage(
+                pcm16AudioData: Data(count: 3_200), commit: false, previousText: "Dear Juniper,"
+            ).utf8)) as? [String: Any]
+        )
+        #expect(withContext["previous_text"] as? String == "Dear Juniper,")
+        let withoutContext = try #require(
+            JSONSerialization.jsonObject(with: Data(ElevenLabsScribeProtocol.audioChunkMessage(
+                pcm16AudioData: Data(count: 3_200), commit: false
+            ).utf8)) as? [String: Any]
+        )
+        #expect(withoutContext["previous_text"] == nil)
     }
 }

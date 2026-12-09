@@ -78,6 +78,10 @@ final class FocusedFieldDictationController: ObservableObject {
     /// What elfhub last typed, and where: for spacing the next take.
     private var lastInsertion: (processIdentifier: pid_t, role: String?, insertedText: String)?
 
+    /// Where a take's time goes, in the unified log; separate from the
+    /// Elf turns' timeline so their numbers keep their meaning.
+    private let dictationLatencyTimeline = CompanionTurnLatencyTimeline()
+
     /// The pill waits this long, so fn + arrow and slips never flash it.
     static let pillDelaySeconds: TimeInterval = 0.15
 
@@ -196,10 +200,11 @@ final class FocusedFieldDictationController: ObservableObject {
         hasShownPillForCurrentTake = false
         wasCurrentTakeDiscarded = false
         wasFinishedBeforeRecordingStarted = false
+        dictationLatencyTimeline.startTurn(trigger: .dictateKeyPressed)
         prepareForTake()
 
         // Note the app and field now: that's where the words go.
-        targetCaptureTask = Task { @MainActor in
+        targetCaptureTask = Task { @MainActor [unowned self] in
             if let frontmostApplication = NSWorkspace.shared.frontmostApplication,
                frontmostApplication.processIdentifier != ProcessInfo.processInfo.processIdentifier {
                 let processIdentifier = frontmostApplication.processIdentifier
@@ -212,9 +217,18 @@ final class FocusedFieldDictationController: ObservableObject {
                     )
                 }.value
             }
-            return await DictationTarget.captureFrontmost(
+            let capturedTarget = await DictationTarget.captureFrontmost(
                 maximumCharactersBeforeCaret: FocusedFieldTextInserter.maximumCharactersBeforeCaret
             )
+            // The text before the caret helps speech recognition with names
+            // and capitals (ElevenLabs' previous_text), if it's still in time.
+            let textBeforeCaret = capturedTarget?.isElfhubItself == true
+                ? DictationTarget.textBeforeCaretInElfhubTextView(maximumCharacterCount: FocusedFieldTextInserter.maximumCharactersBeforeCaret)
+                : capturedTarget?.focusedTextFieldContext?.textBeforeCaret
+            if let textBeforeCaret, !textBeforeCaret.isEmpty, self.isTakeActive, self.currentTakeIdentifier == takeIdentifier {
+                self.buddyDictationManager.provideTextBeforeSpeechForCurrentTake(textBeforeCaret)
+            }
+            return capturedTarget
         }
 
         pillDelayTask = Task { @MainActor [weak self] in
@@ -234,7 +248,11 @@ final class FocusedFieldDictationController: ObservableObject {
         pendingStartTask = Task { @MainActor [weak self] in
             guard let self else { return }
             await self.buddyDictationManager.startFocusedFieldDictation(
+                onMicrophoneStarted: { [weak self] in
+                    self?.dictationLatencyTimeline.mark(.microphoneReady)
+                },
                 onHeardTextUpdate: { [weak self] heardText in
+                    self?.dictationLatencyTimeline.mark(.firstHeardText)
                     self?.companionEventBus.emit(.heardTextUpdated(heardText))
                 },
                 onTakeEnded: { [weak self] transcriptText in
@@ -257,9 +275,10 @@ final class FocusedFieldDictationController: ObservableObject {
 
     private func finishRecording() {
         guard isTakeActive, deliveryTask == nil else { return }
-        if buddyDictationManager.isPreparingToRecord || !buddyDictationManager.isRecordingForFocusedFieldDictation {
-            // Still asking for the microphone or connecting to speech
-            // recognition: nothing was recorded.
+        if !buddyDictationManager.hasMicrophoneStartedForCurrentTake {
+            // Still asking for the microphone: nothing was recorded. (Once
+            // it's on, a take let go while speech recognition connects is
+            // still transcribed.)
             wasFinishedBeforeRecordingStarted = true
             stopRecording(discarding: true)
             return
@@ -271,7 +290,9 @@ final class FocusedFieldDictationController: ObservableObject {
     }
 
     private func stopRecording(discarding: Bool) {
-        pendingStartTask?.cancel()
+        if discarding || !buddyDictationManager.hasMicrophoneStartedForCurrentTake {
+            pendingStartTask?.cancel()
+        }
         if discarding {
             if buddyDictationManager.currentTakePurpose == .typeIntoFocusedField {
                 buddyDictationManager.cancelCurrentDictation(preserveDraftText: false)
@@ -295,6 +316,7 @@ final class FocusedFieldDictationController: ObservableObject {
             return
         }
         let trimmedTranscript = transcriptText.trimmingCharacters(in: .whitespacesAndNewlines)
+        dictationLatencyTimeline.mark(.transcriptReady)
         guard !trimmedTranscript.isEmpty else {
             let resultMessage: String?
             if let dictationErrorMessage = buddyDictationManager.lastErrorMessage {
@@ -329,6 +351,7 @@ final class FocusedFieldDictationController: ObservableObject {
             let cleanupResult = await cleanUpTranscript(transcript, target)
             textToInsert = cleanupResult.textToInsert
             cleanupNote = cleanupResult.noteForThePill
+            dictationLatencyTimeline.mark(.cleanupFinished)
         }
         guard !Task.isCancelled, !wasCurrentTakeDiscarded else {
             endTake(resultMessage: nil)
@@ -364,6 +387,7 @@ final class FocusedFieldDictationController: ObservableObject {
 
         switch insertionOutcome {
         case let .inserted(_, insertedText):
+            dictationLatencyTimeline.mark(.textInserted)
             lastInsertion = (target.processIdentifier, focusedRole, insertedText)
             lastDictationWasNotTyped = false
             endTake(resultMessage: cleanupNote ?? (target.isElfhubItself ? nil : "typed into \(target.applicationName ?? "the app")"))

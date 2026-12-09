@@ -941,6 +941,16 @@ final class CompanionManager: ObservableObject {
         }
     }
 
+    /// With Apple's on-device recognition chosen (macOS 26+), its model for
+    /// the user's language is downloaded now rather than on the first press.
+    func prepareAppleSpeechRecognitionModelIfChosen() {
+        // The unit-test host (which renders onboarding) never downloads.
+        guard transcriptionProviderChoice == .appleOnDevice, !Self.isRunningUnitTests else { return }
+        if #available(macOS 26, *) {
+            SpeechAnalyzerTranscriptionProvider.prepareModelInBackground()
+        }
+    }
+
     /// Rebuilds the transcription backend from the current choice and keys.
     /// Call after keys or Whisper settings change too.
     func applyTranscriptionProviderChoice() {
@@ -1170,6 +1180,9 @@ final class CompanionManager: ObservableObject {
         }
         if speechOutputMode == .onDeviceModel {
             OnDeviceVoiceModelLayers.shared.prepareActiveModel(kind: .textToSpeech)
+        }
+        if hasCompletedOnboarding && !Self.isRunningUnitTests {
+            prepareAppleSpeechRecognitionModelIfChosen()
         }
         refreshAllPermissions()
         print("🔑 elfhub start — accessibility: \(hasAccessibilityPermission), screen: \(hasScreenRecordingPermission), mic: \(hasMicrophonePermission), screenContent: \(hasScreenContentPermission), onboarded: \(hasCompletedOnboarding)")
@@ -1839,6 +1852,14 @@ final class CompanionManager: ObservableObject {
             // A screenshot left from an earlier press isn't this request's.
             heldVoiceScreenCapture.drop()
 
+            // The last thing said to the Elf gives speech recognition context
+            // for names (ElevenLabs' previous_text). Only something spoken:
+            // the speech service already heard it, so nothing new leaves.
+            if let lastSpokenUserMessage = textChatViewModel.messages.last(where: { $0.role == .user }),
+               lastSpokenUserMessage.inputSource == .spoken {
+                buddyDictationManager.provideTextBeforeSpeechForCurrentTake(lastSpokenUserMessage.text)
+            }
+
             pendingKeyboardShortcutStartTask?.cancel()
             pendingKeyboardShortcutStartTask = Task {
                 await buddyDictationManager.startPushToTalkFromKeyboardShortcut(
@@ -1857,8 +1878,12 @@ final class CompanionManager: ObservableObject {
             // Cancel the pending start task in case the user released the shortcut
             // before the async startPushToTalk had a chance to begin recording.
             // Without this, a quick press-and-release drops the release event and
-            // leaves the waveform overlay stuck on screen indefinitely.
-            pendingKeyboardShortcutStartTask?.cancel()
+            // leaves the waveform overlay stuck on screen indefinitely. Once the
+            // microphone is on, the start carries on instead: what it caught
+            // while speech recognition connected is still transcribed.
+            if !buddyDictationManager.hasMicrophoneStartedForCurrentTake {
+                pendingKeyboardShortcutStartTask?.cancel()
+            }
             pendingKeyboardShortcutStartTask = nil
             turnLatencyTimeline.startTurn(trigger: .pushToTalkReleased)
             let pushToTalkWasRecording = buddyDictationManager.isDictationInProgress

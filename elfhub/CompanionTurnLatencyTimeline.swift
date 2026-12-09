@@ -4,7 +4,10 @@
 //
 //  Measures where a turn's time goes — release of push-to-talk → transcript
 //  → first reply text → first spoken audio → first screen action — so speed
-//  work can be judged by numbers instead of feel.
+//  work can be judged by numbers instead of feel. A Dictate take has its own
+//  timeline (Dictate key pressed → microphone ready → first heard text →
+//  transcript → cleanup → text typed), so push-to-talk numbers keep their
+//  meaning.
 //
 //  Local only: each milestone is written to the macOS unified log (visible in
 //  Console.app, filter "elfhub") and as a signpost for Instruments. Nothing
@@ -26,11 +29,17 @@ final class CompanionTurnLatencyTimeline {
         case firstReplyText = "first reply text"
         case firstSpeech = "first speech"
         case firstScreenAction = "first screen action"
+        // A Dictate take's milestones.
+        case microphoneReady = "microphone ready"
+        case firstHeardText = "first heard text"
+        case cleanupFinished = "cleanup finished"
+        case textInserted = "text inserted"
     }
 
     enum TurnTrigger: String {
         case pushToTalkReleased = "push-to-talk released"
         case chatMessageSent = "chat message sent"
+        case dictateKeyPressed = "dictate key pressed"
     }
 
     private static let signposter = OSSignposter(

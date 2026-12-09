@@ -387,6 +387,17 @@
 - **Voice Input**: Push-to-talk via `AVAudioEngine` + pluggable transcription-provider layer. System-wide keyboard shortcut via listen-only
   CGEvent tap; the shortcut (`BuddyPushToTalkShortcut.ShortcutOption`) is user-selectable and persisted. What's heard so far shows under
   the pill's waveform (`CompanionEvent.heardTextUpdated`, the newest six words dimmer, `HeardTextDisplay`), whatever the captions setting.
+  **Microphone first**: `BuddyDictationManager.startRecognitionSession` starts the microphone before the speech service connects; what's
+  heard meanwhile waits in `CaptureFirstAudioBuffer` (copies, ≤ 30 s) and goes in first, in order, once the session attaches, so the
+  first word isn't lost. A take let go while connecting is still transcribed once connected (15 s at most); Esc or a slip before the
+  microphone is on throws it away. At key-up each streaming service also gets the resampler's tail (`flushRemainingAudio`). Apple's
+  on-device model is downloaded ahead of time when it's the chosen layer (at launch and on onboarding's Dictate step). Uploads: a take
+  whose loudest 100 ms is near silence isn't sent (`AudioSilenceGate`); `api.openai.com` gets AAC in M4A at 32 kbps, other servers WAV
+  (`TranscriptionAudioUpload`). ElevenLabs Scribe: v3 Live by default (v2 Realtime in the Scribe row's editor); long takes are committed
+  at the first 0.2 s pause after 20 s, or at 30 s (`ScribeCommitScheduler`), and the answer at key-up waits for every commit; the first
+  chunk carries `previous_text` (≤ 50 characters): the text before the caret when dictating, the last spoken message to the Elf for
+  push-to-talk (only text the speech service already heard). Each session may take that context (`provideTextBeforeSpeech`); only
+  Scribe uses it. A Dictate take is timed on its own `CompanionTurnLatencyTimeline`.
 - **Dictation (the Dictate key)**: a second shortcut on the same tap (`DictationSettings`: fn by default, any held-keys preset, or Off;
   `GlobalPushToTalkShortcutMonitor` reports `dictationShortcutEventPublisher`; `ShortcutPressArbiter`: whichever shortcut is pressed first
   wins until both are let go, push-to-talk wins a tie; keys that contain each other conflict, `ShortcutOption.conflicts(with:)`, and each

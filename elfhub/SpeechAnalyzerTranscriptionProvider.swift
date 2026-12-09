@@ -37,6 +37,29 @@ final class SpeechAnalyzerTranscriptionProvider: BuddyTranscriptionProvider {
             ?? Locale(identifier: "en-US")
     }
 
+    /// Downloads Apple's on-device speech model for the user's language
+    /// ahead of the first recording (onboarding's Dictate step, and at
+    /// launch once set up), so the first press doesn't wait for it. Apple's
+    /// own system download, the same one the first recording would start;
+    /// nothing when it's installed.
+    static func prepareModelInBackground() {
+        Task.detached(priority: .utility) {
+            let speechTranscriber = SpeechTranscriber(
+                locale: await transcriptionLocale(),
+                transcriptionOptions: [],
+                reportingOptions: [.volatileResults],
+                attributeOptions: []
+            )
+            do {
+                if let assetInstallationRequest = try await AssetInventory.assetInstallationRequest(supporting: [speechTranscriber]) {
+                    try await assetInstallationRequest.downloadAndInstall()
+                }
+            } catch {
+                print("🎙️ SpeechAnalyzer: couldn't prepare the on-device model ahead of time: \(error)")
+            }
+        }
+    }
+
     func startStreamingSession(
         keyterms: [String],
         onTranscriptUpdate: @escaping (String) -> Void,

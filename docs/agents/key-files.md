@@ -121,8 +121,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   an error ends it; Speech Recognition asked for when the switch is turned on, with the reason shown when it can't work; `SpokenStopCommand`
   (pure: stop / cancel / wait / hold on among the newest words, not negated or a noun; only "stop" while elfhub is talking) → the same as
   Esc.
-- **`SpeechAnalyzerTranscriptionProvider.swift`** (~214 lines) — On-device transcription with SpeechAnalyzer/SpeechTranscriber (macOS 26+),
-  incl. model download and format conversion.
+- **`SpeechAnalyzerTranscriptionProvider.swift`** (~250 lines) — On-device transcription with SpeechAnalyzer/SpeechTranscriber (macOS 26+),
+  incl. model download (also ahead of time, `prepareModelInBackground`, at launch and on onboarding's Dictate step) and format conversion.
 - **`CompanionStatusPillView.swift`** (~280 lines) — Top-center status pill — a small status only (orange listening bars → thinking spinner
   → acting with an Esc keycap, hints; dictating in the user's blue, then transcribing / cleaning up / typing); the words heard so far under
   the bars while listening or dictating (newest dimmer), never the Elf's reply — and `LiveCaptionPanel` under it (night rectangle, sized to its text up to four
@@ -156,8 +156,9 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   verb said back / unrelated (a new request).
 - **`ComputerUseAuditLog.swift`** (~210 lines) — Local JSONL log of every screen action decision and outcome (target, consent decision,
   approval provenance; typed text only as a length), size-capped, toggle/reveal/delete in Settings › Privacy & permissions.
-- **`CompanionTurnLatencyTimeline.swift`** (~70 lines) — `companionLogger` (unified log, private user text) and per-turn latency milestones
-  (transcript, first reply text, first speech, first screen action) as log lines and signposts.
+- **`CompanionTurnLatencyTimeline.swift`** (~80 lines) — `companionLogger` (unified log, private user text) and per-turn latency milestones
+  (transcript, first reply text, first speech, first screen action) as log lines and signposts; a Dictate take has its own instance
+  (key pressed → microphone ready → first heard text → transcript → cleanup → text inserted).
 - **`UserInterruptionMonitor.swift`** (~300 lines) — Esc kill switch + physical-input takeover detection (active tap while acting;
   listen-only Esc while listening, thinking, talking or marks are visible). A stopped tap passes everything through and is removed only once
   events stop arriving (the next step reuses it), so a click's mouse-up still queued in it is never dropped; `CoreGraphicsInterruptionEventTap`
@@ -166,24 +167,31 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `captureDisplayAsJPEG`, and a full-resolution zoom of part of it, `captureZoomedRegionAsJPEG`), sized by `ModelVisionProfile`, excluding
   elfhub and privacy-blocklisted windows; pixel→AppKit/CG mapping (and back: `screenshotPixel(fromCoreGraphicsGlobalPoint:
   coreGraphicsDisplayBounds:)`, nil off the display, for click_element); shared `targetCapture(screenNumber:in:)`.
-- **`BuddyDictationManager.swift`** (~950 lines) — Push-to-talk voice pipeline. Handles microphone capture via `AVAudioEngine`,
-  provider-aware permission checks, keyboard/button dictation sessions and Dictate takes (`startFocusedFieldDictation`,
-  `currentTakePurpose`), heard-text updates, transcript finalization, the persisted shortcut choice and shortcut parsing (the fn preset,
-  matching an explicit option, `conflicts(with:)`), contextual keyterms, and live audio-level reporting for waveform feedback.
-- **`BuddyTranscriptionProvider.swift`** (~165 lines) — Transcription protocol, `TranscriptionProviderChoice`,
+- **`BuddyDictationManager.swift`** (~1050 lines) — Push-to-talk voice pipeline. Handles microphone capture via `AVAudioEngine` (started
+  before the speech service connects; what's heard meanwhile waits in `CaptureFirstAudioBuffer`, and a take let go while connecting is
+  still transcribed), provider-aware permission checks, keyboard/button dictation sessions and Dictate takes (`startFocusedFieldDictation`,
+  `currentTakePurpose`), the text before the speech handed to the session (`provideTextBeforeSpeechForCurrentTake`), heard-text updates,
+  transcript finalization, the persisted shortcut choice and shortcut parsing (the fn preset, matching an explicit option,
+  `conflicts(with:)`), contextual keyterms, and live audio-level reporting for waveform feedback.
+- **`CaptureFirstAudioBuffer.swift`** (~90 lines) — Copies of the microphone's buffers while the speech service connects (locked, at most
+  30 s), handed to the session in order when it attaches; afterwards buffers go straight through.
+- **`BuddyTranscriptionProvider.swift`** (~175 lines) — Transcription protocol (sessions may take `provideTextBeforeSpeech`; most ignore
+  it), `TranscriptionProviderChoice`,
   `WhisperTranscriptionEndpointPreset`, `WhisperTranscriptionSettings`, and the factory.
 - **`AssemblyAIStreamingTranscriptionProvider.swift`** (~448 lines) — AssemblyAI v3 websocket streaming with the user's own key. Shares one
   URLSession across sessions.
-- **`OpenAIAudioTranscriptionProvider.swift`** (~400 lines) — Upload-based transcription for any OpenAI-compatible `/audio/transcriptions`
+- **`OpenAIAudioTranscriptionProvider.swift`** (~415 lines) — Upload-based transcription for any OpenAI-compatible `/audio/transcriptions`
   endpoint (OpenAI, Groq or local Whisper servers); key optional for local. `OpenAITranscriptionRequestBody` (pure): `gpt-transcribe`
   gets `languages[]`, `keywords[]` and a context prompt, Whisper-family servers `language` and a keyterm prompt; the wait for the answer
-  grows with the take (`OpenAITranscriptionTiming`).
+  grows with the take (`OpenAITranscriptionTiming`). A silent take isn't uploaded.
+- **`TranscriptionAudioUpload.swift`** (~125 lines) — `AudioSilenceGate` (pure: loudest 100 ms window below 0.002 RMS is silence) and
+  `TranscriptionAudioUpload` (AAC in M4A at 32 kbps through `AVAudioFile` for `api.openai.com`, WAV for any other server).
 - **`TranscriptionVocabulary.swift`** (~130 lines) — `TranscriptionKeytermBudget` (pure): each service's keyterm limits (ElevenLabs
   realtime 100 terms / 1,000 characters / 50 each, AssemblyAI 100, OpenAI `keywords` 900 with `<>` and line breaks removed, Apple 100),
   first terms kept, blanks and repeats dropped; the Whisper prompt (≤ 890 characters, most important last).
 - **`AppleSpeechTranscriptionProvider.swift`** (~147 lines) — Local fallback transcription provider backed by Apple's Speech framework.
-- **`BuddyAudioConversionSupport.swift`** (~108 lines) — Audio conversion helpers. Converts live mic buffers to PCM16 mono audio and builds
-  WAV payloads for upload-based providers.
+- **`BuddyAudioConversionSupport.swift`** (~135 lines) — Audio conversion helpers. Converts live mic buffers to PCM16 mono audio (and
+  flushes the resampler's tail at the end of a take, `flushRemainingAudio`) and builds WAV payloads for upload-based providers.
 - **`GlobalPushToTalkShortcutMonitor.swift`** (~210 lines) — System-wide push-to-talk monitor. Owns the listen-only `CGEvent` tap and
   publishes press/release transitions, and the Dictate key's presses, releases and other keys pressed while it's held;
   `ShortcutPressArbiter` (pure: whichever shortcut is pressed first wins).
@@ -694,9 +702,11 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ServiceAccountViews.swift`** (~610 lines) — `AccountKeyPicker` (the key control every editor uses) and Settings › Accounts
   (`AccountsSettingsContent`: the ChatGPT sign-in, each key with what uses it, Add a key grouped Models / Speech and voice / Web search,
   rename / replace / check / remove, balances per key), `AccountAddGroup`, `ServiceAccountRemovalFallback`.
-- **`ElevenLabsScribeTranscriptionProvider.swift`** (~440 lines) — ElevenLabs Scribe realtime speech recognition: `ElevenLabsScribeProtocol`
-  (pure: address and keyterms within the budget, audio sent in chunks of at least 100 ms, the committing chunk ending in silence, warnings
-  that don't end the session read as advisory) and the streaming session.
+- **`ElevenLabsScribeTranscriptionProvider.swift`** (~580 lines) — ElevenLabs Scribe realtime speech recognition: `ElevenLabsScribeProtocol`
+  (pure: the model, v3 Live by default or v2 Realtime, chosen in the Scribe row's editor; address and keyterms within the budget, audio
+  sent in chunks of at least 100 ms, the committing chunk ending in silence, `previous_text` (≤ 50 characters) on the first chunk, warnings
+  that don't end the session read as advisory), `ScribeCommitScheduler` (pure: a long take commits at the first 0.2 s pause after 20 s,
+  or at 30 s) and the streaming session, whose answer at key-up waits for every commit sent.
 - **`ProviderAccountBalance.swift`** (~420 lines) — What's left on the user's accounts, for providers whose API reports it with an ordinary
   key: `ProviderAccountBalanceService` (OpenRouter `GET /api/v1/key` — the key's limit or spend; DeepSeek `GET /user/balance`; ElevenLabs
   `GET /v1/user/subscription` — characters left; matched by preset or address), `ProviderAccountBalanceParsing` (pure),

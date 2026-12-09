@@ -130,4 +130,29 @@ struct ComputerUseAuditLogTests {
         latencyTimeline.startTurn(trigger: .chatMessageSent)
         #expect(latencyTimeline.recordedMilestoneOffsets.isEmpty)
     }
+
+    @Test func aDictateTakeIsTimedFromTheKeyToTheTypedText() {
+        var fakeNow = ContinuousClock.now
+        let dictationLatencyTimeline = CompanionTurnLatencyTimeline(currentInstant: { fakeNow })
+
+        dictationLatencyTimeline.startTurn(trigger: .dictateKeyPressed)
+        fakeNow = fakeNow.advanced(by: .milliseconds(40))
+        dictationLatencyTimeline.mark(.microphoneReady)
+        fakeNow = fakeNow.advanced(by: .milliseconds(560))
+        dictationLatencyTimeline.mark(.firstHeardText)
+        fakeNow = fakeNow.advanced(by: .milliseconds(2_000))
+        dictationLatencyTimeline.mark(.transcriptReady)
+        fakeNow = fakeNow.advanced(by: .milliseconds(700))
+        dictationLatencyTimeline.mark(.cleanupFinished)
+        fakeNow = fakeNow.advanced(by: .milliseconds(60))
+        dictationLatencyTimeline.mark(.textInserted)
+
+        let offsetsInMilliseconds = dictationLatencyTimeline.recordedMilestoneOffsets
+            .mapValues(CompanionTurnLatencyTimeline.milliseconds(of:))
+        #expect(offsetsInMilliseconds[.microphoneReady] == 40)
+        #expect(offsetsInMilliseconds[.firstHeardText] == 600)
+        #expect(offsetsInMilliseconds[.transcriptReady] == 2_600)
+        #expect(offsetsInMilliseconds[.cleanupFinished] == 3_300)
+        #expect(offsetsInMilliseconds[.textInserted] == 3_360)
+    }
 }

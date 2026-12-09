@@ -139,6 +139,36 @@ struct SpeechRecognitionLanguagePicker: View {
 
 /// Says once that a saved OpenAI model OpenAI is shutting down was moved to
 /// gpt-transcribe, until the user dismisses it.
+/// Which Scribe model streams the words (v3 Live by default), in the
+/// ElevenLabs Scribe row's editor. Read at each recording's start.
+struct ElevenLabsScribeModelPicker: View {
+    @State private var chosenModel = ElevenLabsScribeProtocol.chosenModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            LayerFieldLabel(text: "Model")
+            Picker("", selection: Binding(
+                get: { chosenModel },
+                set: { newModel in
+                    chosenModel = newModel
+                    ElevenLabsScribeProtocol.chosenModel = newModel
+                }
+            )) {
+                ForEach(ElevenLabsScribeProtocol.Model.allCases) { scribeModel in
+                    Text(scribeModel == ElevenLabsScribeProtocol.defaultModel
+                         ? "\(scribeModel.displayText) (default)"
+                         : scribeModel.displayText)
+                        .tag(scribeModel)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+            .fixedSize()
+            .pointerCursor()
+        }
+    }
+}
+
 struct RetiredTranscriptionModelNote: View {
     @State private var migratedRetiredModelName = WhisperTranscriptionSettings.migratedRetiredModelName
 
@@ -374,6 +404,7 @@ struct SpeechToTextLayerSection: View {
                         companionManager.applyTranscriptionProviderChoice()
                     }
                 )
+                ElevenLabsScribeModelPicker()
             case .openAICompatibleWhisper:
                 whisperEndpointFields
             case .onDeviceModel:

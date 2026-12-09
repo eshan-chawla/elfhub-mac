@@ -92,7 +92,7 @@ enum OpenAITranscriptionModelFamily: Equatable {
 }
 
 /// The recording as it is uploaded.
-struct TranscriptionAudioFile: Equatable {
+nonisolated struct TranscriptionAudioFile: Equatable {
     let fileData: Data
     let filename: String
     let mimeType: String
@@ -250,9 +250,11 @@ private final class OpenAIAudioTranscriptionSession: BuddyStreamingTranscription
     }
 
     func requestFinalTranscript() {
+        let resamplerTailAudioData = audioPCM16Converter.flushRemainingAudio() ?? Data()
         stateQueue.async {
             guard !self.hasRequestedFinalTranscript, !self.isCancelled else { return }
             self.hasRequestedFinalTranscript = true
+            self.bufferedPCM16AudioData.append(resamplerTailAudioData)
 
             let bufferedPCM16AudioData = self.bufferedPCM16AudioData
             self.transcriptionUploadTask = Task { [weak self] in
@@ -283,13 +285,29 @@ private final class OpenAIAudioTranscriptionSession: BuddyStreamingTranscription
             return
         }
 
-        let wavAudioData = BuddyWAVFileBuilder.buildWAVData(
-            fromPCM16MonoAudio: bufferedPCM16AudioData,
-            sampleRate: Self.targetSampleRate
-        )
+        // A silent take is never sent: the model could only make words up.
+        let sampleRate = Self.targetSampleRate
+        let transcriptionsEndpointURL = self.transcriptionsEndpointURL
+        let isSilent = await Task.detached(priority: .userInitiated) {
+            AudioSilenceGate.isSilent(pcm16MonoAudio: bufferedPCM16AudioData, sampleRate: sampleRate)
+        }.value
+        if isSilent {
+            print("[OpenAI Transcription] Nothing above near-silence was heard; not uploading.")
+            deliverFinalTranscript("")
+            return
+        }
+
+        // M4A for OpenAI, WAV for other servers; encoded off the main thread.
+        let uploadAudioFile = await Task.detached(priority: .userInitiated) {
+            TranscriptionAudioUpload.audioFile(
+                fromPCM16MonoAudio: bufferedPCM16AudioData,
+                sampleRate: sampleRate,
+                transcriptionsEndpointURL: transcriptionsEndpointURL
+            )
+        }.value
 
         do {
-            let transcriptText = try await requestTranscription(for: wavAudioData)
+            let transcriptText = try await requestTranscription(for: uploadAudioFile)
             guard !stateQueue.sync(execute: { isCancelled }) else { return }
 
             if !transcriptText.isEmpty {
@@ -299,12 +317,12 @@ private final class OpenAIAudioTranscriptionSession: BuddyStreamingTranscription
             deliverFinalTranscript(transcriptText)
         } catch {
             guard !stateQueue.sync(execute: { isCancelled }) else { return }
-            print("[OpenAI Transcription] ❌ Upload failed (audio size: \(wavAudioData.count) bytes): \(error.localizedDescription)")
+            print("[OpenAI Transcription] ❌ Upload failed (\(uploadAudioFile.filename), \(uploadAudioFile.fileData.count) bytes): \(error.localizedDescription)")
             onError(error)
         }
     }
 
-    private func requestTranscription(for wavAudioData: Data) async throws -> String {
+    private func requestTranscription(for uploadAudioFile: TranscriptionAudioFile) async throws -> String {
         let multipartBoundary = "Boundary-\(UUID().uuidString)"
         var request = URLRequest(url: transcriptionsEndpointURL)
         request.httpMethod = "POST"
@@ -318,7 +336,7 @@ private final class OpenAIAudioTranscriptionSession: BuddyStreamingTranscription
             modelName: modelName,
             languageCode: languageCode,
             priorityOrderedKeyterms: keyterms,
-            audioFile: TranscriptionAudioFile(fileData: wavAudioData, filename: "voice-input.wav", mimeType: "audio/wav")
+            audioFile: uploadAudioFile
         )
 
         let (responseData, response) = try await urlSession.data(for: request)

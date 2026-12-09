@@ -74,7 +74,10 @@ One entry per test file, with what it covers.
   told the same, only the main Elf's export carries it, imports leave it out)
 - `ElevenLabsScribeTests` (the realtime address and keyterms within the budget, the chosen language sent or left to detection, the
   language setting and Apple's locale for it, audio in chunks of at least 100 ms, the committing chunk ending in silence, advisory
-  warnings, reading answers, the missing-key message)
+  warnings, reading answers, the missing-key message; v3 Live by default and v2 as a choice, a long take committed at a pause after 20 s
+  or at 30 s, `previous_text` cut to the end of what came before and sent only when given)
+- `SpeechCaptureTests` (audio heard while connecting goes in first, in order, as copies, at most 30 s; sessions that ignore the text
+  before speech; the resampler's tail at the end of a take; a silent take never uploaded; M4A for OpenAI and WAV for other servers)
 - `ProviderAccountBalanceTests` (which models have a balance to read, one account per key, each service's request, reading OpenRouter /
   DeepSeek / ElevenLabs answers, errors, never from the test host)
 - `LanguageModelUsageTests` (each provider's counts with cached input apart, OpenRouter's cost, only known servers asked, the bundled price
@@ -248,7 +251,7 @@ One entry per test file, with what it covers.
 - `ScreenActionApprovalTests` (when a step asks in each mode, allow-everything asks only a background task's first step and is never saved,
   a minute to answer, where the popup sits)
 - `ScreenActionExecutionTests` (strict/layout-aware key combos, approved-target matching, confirmation verbs, AX channel choice)
-- `ComputerUseAuditLogTests` (round trip, no typed text, off/delete, latency timeline)
+- `ComputerUseAuditLogTests` (round trip, no typed text, off/delete, latency timeline, a Dictate take's own milestones)
 - `ChatGPTPlanSignInTests` (PKCE, authorize URL, callback checks, token bodies, credentials, ID-token validation)
 - `ChatGPTPlanAccountTests` (full sign-in through a simulated browser, consent re-prompt, renewal once for two callers, terminal vs
   temporary refresh errors, sign-out, loopback listener)

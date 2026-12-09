@@ -336,6 +336,21 @@ final class BuddyDictationManager: NSObject, ObservableObject {
     private var transcriptionProvider: any BuddyTranscriptionProvider
     private let audioEngine = AVAudioEngine()
     private var activeTranscriptionSession: (any BuddyStreamingTranscriptionSession)?
+    /// The microphone starts before speech recognition is connected; its
+    /// audio waits here until the session is ready.
+    private let captureFirstAudioBuffer = CaptureFirstAudioBuffer()
+    /// The microphone is recording for this take (it may still be waiting
+    /// for speech recognition to connect).
+    private(set) var hasMicrophoneStartedForCurrentTake = false
+    /// The key was let go while speech recognition was still connecting:
+    /// what the microphone caught is transcribed as soon as it's ready.
+    private var isFinalTranscriptRequestedBeforeSessionStarted = false
+    /// Text that comes before what's about to be said (the text before the
+    /// caret, or the last thing said to the Elf), handed to the session as
+    /// context when it starts — or now, if it already has.
+    private var textBeforeSpeechForCurrentTake: String?
+    /// How long a take let go while connecting waits for the connection.
+    private static let sessionStartWaitAfterReleaseSeconds: TimeInterval = 15
     private var activeStartSource: BuddyDictationStartSource?
     private var draftCallbacks: BuddyDictationDraftCallbacks?
     /// Everything heard so far, as it's heard (for the overlay).
@@ -343,6 +358,8 @@ final class BuddyDictationManager: NSObject, ObservableObject {
     /// Called once when a Dictate take ends: with its words, or "" when
     /// nothing was heard, it was cancelled, or it never started.
     private var focusedFieldTakeEndedCallback: ((String) -> Void)?
+    /// Called once when a Dictate take's microphone is recording (timing).
+    private var focusedFieldMicrophoneStartedCallback: (() -> Void)?
     private var draftTextBeforeCurrentDictation = ""
     private var latestRecognizedText = ""
     private var shouldAutomaticallySubmitFinalDraft = false
@@ -411,6 +428,7 @@ final class BuddyDictationManager: NSObject, ObservableObject {
     /// push-to-talk, but the words go to `onTakeEnded` (called exactly
     /// once, "" when there are none) instead of a turn to an Elf.
     func startFocusedFieldDictation(
+        onMicrophoneStarted: @escaping () -> Void = {},
         onHeardTextUpdate: @escaping (String) -> Void,
         onTakeEnded: @escaping (String) -> Void
     ) async {
@@ -419,6 +437,7 @@ final class BuddyDictationManager: NSObject, ObservableObject {
             return
         }
         focusedFieldTakeEndedCallback = onTakeEnded
+        focusedFieldMicrophoneStartedCallback = onMicrophoneStarted
         await startPushToTalk(
             startSource: .dictationShortcut,
             currentDraftText: "",
@@ -434,12 +453,20 @@ final class BuddyDictationManager: NSObject, ObservableObject {
         }
     }
 
+    /// Context for the take now starting (or just started); only services
+    /// that take it use it, and only before the first audio goes.
+    func provideTextBeforeSpeechForCurrentTake(_ textBeforeSpeech: String) {
+        textBeforeSpeechForCurrentTake = textBeforeSpeech
+        activeTranscriptionSession?.provideTextBeforeSpeech(textBeforeSpeech)
+    }
+
     /// Ends a Dictate take and types what was heard.
     func stopFocusedFieldDictation() {
         stopPushToTalk(expectedStartSource: .dictationShortcut)
     }
 
     private func endFocusedFieldTake(withTranscriptText transcriptText: String) {
+        focusedFieldMicrophoneStartedCallback = nil
         guard let focusedFieldTakeEndedCallback else { return }
         self.focusedFieldTakeEndedCallback = nil
         focusedFieldTakeEndedCallback(transcriptText)
@@ -536,8 +563,20 @@ final class BuddyDictationManager: NSObject, ObservableObject {
             return
         }
 
+        let sessionGenerationAtStart = dictationSessionGeneration
         do {
-            try await startRecognitionSession()
+            guard try await startRecognitionSession() else {
+                print("🎙️ BuddyDictationManager: the take ended while speech recognition was connecting")
+                return
+            }
+            if isFinalTranscriptRequestedBeforeSessionStarted {
+                // Let go while connecting: what the microphone caught is in
+                // the session now, so ask for its transcript.
+                isFinalTranscriptRequestedBeforeSessionStarted = false
+                isPreparingToRecord = false
+                requestFinalTranscriptAndScheduleFallback(fallbackDelaySeconds: nil)
+                return
+            }
             guard !Task.isCancelled else {
                 print("🎙️ BuddyDictationManager: start cancelled (shortcut released during session start)")
                 audioEngine.stop()
@@ -549,6 +588,9 @@ final class BuddyDictationManager: NSObject, ObservableObject {
             isPreparingToRecord = false
             print("🎙️ BuddyDictationManager: recognition session started")
         } catch {
+            // Ended meanwhile (Esc, or the wait after release ran out): not
+            // an error to show.
+            guard dictationSessionGeneration == sessionGenerationAtStart else { return }
             isPreparingToRecord = false
             lastErrorMessage = userFacingErrorMessage(
                 from: error,
@@ -575,13 +617,32 @@ final class BuddyDictationManager: NSObject, ObservableObject {
         isRecordingForFocusedFieldDictation = false
         isFinalizingTranscript = true
 
-        let finalTranscriptFallbackDelaySeconds = activeTranscriptionSession?.finalTranscriptFallbackDelaySeconds
-            ?? Self.defaultFinalTranscriptFallbackDelaySeconds
-
         audioEngine.stop()
         audioEngine.inputNode.removeTap(onBus: 0)
-        activeTranscriptionSession?.requestFinalTranscript()
 
+        guard activeTranscriptionSession != nil else {
+            // Still connecting: the audio waits in captureFirstAudioBuffer,
+            // and the transcript is asked for once the session is ready —
+            // or the take ends empty if it never is.
+            isFinalTranscriptRequestedBeforeSessionStarted = true
+            scheduleFinalizeFallback(afterSeconds: Self.sessionStartWaitAfterReleaseSeconds)
+            return
+        }
+        requestFinalTranscriptAndScheduleFallback(fallbackDelaySeconds: nil)
+    }
+
+    /// Asks the session for its last words, with a deadline after which the
+    /// take ends with what's been heard. Read after the microphone stopped,
+    /// so a session that sizes its wait by the audio sees all of it.
+    private func requestFinalTranscriptAndScheduleFallback(fallbackDelaySeconds: TimeInterval?) {
+        let finalTranscriptFallbackDelaySeconds = fallbackDelaySeconds
+            ?? activeTranscriptionSession?.finalTranscriptFallbackDelaySeconds
+            ?? Self.defaultFinalTranscriptFallbackDelaySeconds
+        activeTranscriptionSession?.requestFinalTranscript()
+        scheduleFinalizeFallback(afterSeconds: finalTranscriptFallbackDelaySeconds)
+    }
+
+    private func scheduleFinalizeFallback(afterSeconds finalTranscriptFallbackDelaySeconds: TimeInterval) {
         finalizeFallbackWorkItem?.cancel()
         let shouldSubmitFinalDraftWhenFallbackTriggers = shouldAutomaticallySubmitFinalDraft
         let sessionGenerationWhenScheduled = dictationSessionGeneration
@@ -600,13 +661,44 @@ final class BuddyDictationManager: NSObject, ObservableObject {
         )
     }
 
-    private func startRecognitionSession() async throws {
+    /// Starts the microphone, then speech recognition: the audio heard while
+    /// it connects waits in `captureFirstAudioBuffer` and goes in first.
+    /// False when the take ended while connecting (the new session is
+    /// thrown away).
+    private func startRecognitionSession() async throws -> Bool {
         activeTranscriptionSession?.cancel()
         activeTranscriptionSession = nil
+        captureFirstAudioBuffer.reset()
+        let sessionGenerationAtStart = dictationSessionGeneration
 
-        print("🎙️ BuddyDictationManager: opening transcription provider \(transcriptionProvider.displayName)")
+        let inputNode = audioEngine.inputNode
+        let inputFormat = inputNode.outputFormat(forBus: 0)
+        let captureFirstAudioBuffer = self.captureFirstAudioBuffer
 
-        let activeTranscriptionSession = try await transcriptionProvider.startStreamingSession(
+        inputNode.removeTap(onBus: 0)
+        inputNode.installTap(onBus: 0, bufferSize: 1024, format: inputFormat) { [weak self] buffer, _ in
+            captureFirstAudioBuffer.append(buffer)
+            self?.updateAudioPowerLevel(from: buffer)
+        }
+
+        audioEngine.prepare()
+        do {
+            try audioEngine.start()
+        } catch {
+            inputNode.removeTap(onBus: 0)
+            throw error
+        }
+        hasMicrophoneStartedForCurrentTake = true
+        if let focusedFieldMicrophoneStartedCallback {
+            self.focusedFieldMicrophoneStartedCallback = nil
+            focusedFieldMicrophoneStartedCallback()
+        }
+
+        print("🎙️ BuddyDictationManager: microphone on, opening transcription provider \(transcriptionProvider.displayName)")
+
+        let startedTranscriptionSession: any BuddyStreamingTranscriptionSession
+        do {
+            startedTranscriptionSession = try await transcriptionProvider.startStreamingSession(
             keyterms: buildTranscriptionKeyterms(),
             onTranscriptUpdate: { [weak self] transcriptText in
                 Task { @MainActor in
@@ -633,22 +725,27 @@ final class BuddyDictationManager: NSObject, ObservableObject {
                     self?.handleRecognitionError(error)
                 }
             }
-        )
-
-        self.activeTranscriptionSession = activeTranscriptionSession
-        print("🎙️ BuddyDictationManager: provider ready, starting audio engine")
-
-        let inputNode = audioEngine.inputNode
-        let inputFormat = inputNode.outputFormat(forBus: 0)
-
-        inputNode.removeTap(onBus: 0)
-        inputNode.installTap(onBus: 0, bufferSize: 1024, format: inputFormat) { [weak self] buffer, _ in
-            self?.activeTranscriptionSession?.appendAudioBuffer(buffer)
-            self?.updateAudioPowerLevel(from: buffer)
+            )
+        } catch {
+            if dictationSessionGeneration == sessionGenerationAtStart {
+                audioEngine.stop()
+                inputNode.removeTap(onBus: 0)
+                captureFirstAudioBuffer.reset()
+            }
+            throw error
         }
 
-        audioEngine.prepare()
-        try audioEngine.start()
+        guard dictationSessionGeneration == sessionGenerationAtStart else {
+            startedTranscriptionSession.cancel()
+            return false
+        }
+        self.activeTranscriptionSession = startedTranscriptionSession
+        if let textBeforeSpeechForCurrentTake {
+            startedTranscriptionSession.provideTextBeforeSpeech(textBeforeSpeechForCurrentTake)
+        }
+        captureFirstAudioBuffer.attach(startedTranscriptionSession)
+        print("🎙️ BuddyDictationManager: provider ready (\(String(format: "%.2f", captureFirstAudioBuffer.bufferedSeconds)) s waited)")
+        return true
     }
 
     private func handleRecognitionError(_ error: Error) {
@@ -734,6 +831,10 @@ final class BuddyDictationManager: NSObject, ObservableObject {
         finalizeFallbackWorkItem = nil
         dictationSessionGeneration += 1
         activeTranscriptionSession = nil
+        captureFirstAudioBuffer.reset()
+        hasMicrophoneStartedForCurrentTake = false
+        isFinalTranscriptRequestedBeforeSessionStarted = false
+        textBeforeSpeechForCurrentTake = nil
         draftCallbacks = nil
         heardTextUpdateCallback = nil
         activeStartSource = nil

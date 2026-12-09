@@ -16,6 +16,14 @@
 //  as `language_code`, so Scribe doesn't guess it. Warnings that don't end
 //  the session (`advisoryMessageTypes`) are logged, not treated as errors.
 //
+//  The model is Scribe v3 Live by default (v2 Realtime stays as a choice in
+//  the Scribe row's editor). Long takes are committed along the way
+//  (`ScribeCommitScheduler`: after 20 s at the first 0.2 s pause, at 30 s
+//  regardless), so the server's own cut near 36 s never splits a word, and
+//  the answer at key-up waits for every commit sent. The first chunk can
+//  carry `previous_text`: up to 50 characters that come before what's said
+//  (the text before the caret when dictating), for names and capitals.
+//
 
 import AVFoundation
 import Foundation
@@ -29,8 +37,56 @@ struct ElevenLabsScribeTranscriptionError: LocalizedError {
 /// Scribe's realtime wire format, pure so it can be tested.
 enum ElevenLabsScribeProtocol {
     static let websocketBaseURLString = "wss://api.elevenlabs.io/v1/speech-to-text/realtime"
-    static let modelIdentifier = "scribe_v2_realtime"
     static let sampleRate = 16_000
+
+    /// The realtime model.
+    enum Model: String, CaseIterable, Identifiable {
+        /// ElevenLabs reports far fewer errors than v2 (44 % lower semantic
+        /// word error rate on FLEURS).
+        case scribeV3Live = "scribe_v3_live"
+        case scribeV2Realtime = "scribe_v2_realtime"
+
+        var id: String { rawValue }
+
+        var displayText: String {
+            switch self {
+            case .scribeV3Live: return "Scribe v3 Live"
+            case .scribeV2Realtime: return "Scribe v2 Realtime"
+            }
+        }
+    }
+
+    static let defaultModel: Model = .scribeV3Live
+    private static let chosenModelKey = "elevenLabsScribeModel"
+
+    /// The user's choice (the Scribe row's editor), read at each recording's start.
+    static var chosenModel: Model {
+        get { UserDefaults.standard.string(forKey: chosenModelKey).flatMap(Model.init(rawValue:)) ?? defaultModel }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: chosenModelKey) }
+    }
+
+    /// `previous_text` is best kept short.
+    static let maximumPreviousTextCharacterCount = 50
+
+    /// The end of the text before what's about to be said, on one line, at
+    /// most 50 characters, starting at a whole word when that loses little;
+    /// nil when there's none.
+    static func previousText(fromTextBeforeSpeech textBeforeSpeech: String?) -> String? {
+        guard let textBeforeSpeech else { return nil }
+        let oneLineText = textBeforeSpeech
+            .components(separatedBy: .newlines)
+            .joined(separator: " ")
+            .trimmingCharacters(in: .whitespaces)
+        guard !oneLineText.isEmpty else { return nil }
+        guard oneLineText.count > maximumPreviousTextCharacterCount else { return oneLineText }
+        let lastCharacters = String(oneLineText.suffix(maximumPreviousTextCharacterCount))
+        // Drop a word cut in half at the start, unless that would drop a lot.
+        if let firstSpaceIndex = lastCharacters.firstIndex(of: " "),
+           lastCharacters.distance(from: lastCharacters.startIndex, to: firstSpaceIndex) < 20 {
+            return String(lastCharacters[lastCharacters.index(after: firstSpaceIndex)...])
+        }
+        return lastCharacters
+    }
     /// Keyterms bias recognition. Over the realtime limits the server closes
     /// the connection, so the list is cut to fit, most important first.
     static let keytermLimits = TranscriptionKeytermBudget.Limits.elevenLabsRealtime
@@ -48,12 +104,12 @@ enum ElevenLabsScribeProtocol {
     }
 
     /// `languageCode` (ISO 639-1) fixes the language; nil lets Scribe detect it.
-    static func websocketURL(keyterms: [String], languageCode: String? = nil) throws -> URL {
+    static func websocketURL(keyterms: [String], languageCode: String? = nil, model: Model = defaultModel) throws -> URL {
         guard var websocketURLComponents = URLComponents(string: websocketBaseURLString) else {
             throw ElevenLabsScribeTranscriptionError(message: "The ElevenLabs Scribe address is invalid.")
         }
         var queryItems = [
-            URLQueryItem(name: "model_id", value: modelIdentifier),
+            URLQueryItem(name: "model_id", value: model.rawValue),
             URLQueryItem(name: "audio_format", value: "pcm_\(sampleRate)"),
             URLQueryItem(name: "commit_strategy", value: "manual"),
         ]
@@ -71,13 +127,17 @@ enum ElevenLabsScribeProtocol {
     }
 
     /// One `input_audio_chunk` message; `commit` ends the segment.
-    static func audioChunkMessage(pcm16AudioData: Data, commit: Bool) -> String {
-        let payload: [String: Any] = [
+    /// `previousText` goes only on the first chunk of a session.
+    static func audioChunkMessage(pcm16AudioData: Data, commit: Bool, previousText: String? = nil) -> String {
+        var payload: [String: Any] = [
             "message_type": "input_audio_chunk",
             "audio_base_64": pcm16AudioData.base64EncodedString(),
             "commit": commit,
             "sample_rate": sampleRate,
         ]
+        if let previousText, !previousText.isEmpty {
+            payload["previous_text"] = previousText
+        }
         guard let jsonData = try? JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys]),
               let jsonString = String(data: jsonData, encoding: .utf8) else { return "{}" }
         return jsonString
@@ -147,6 +207,34 @@ enum ElevenLabsScribeProtocol {
     }
 }
 
+/// When to commit during a long take. Pure, so it can be tested: fed each
+/// chunk's length and whether it was quiet.
+struct ScribeCommitScheduler: Equatable {
+    /// After this much uncommitted audio, commit at the first pause.
+    static let commitAtPauseAfterSeconds: Double = 20
+    /// After this much, commit whatever is happening (the server cuts by
+    /// itself near 36 s).
+    static let commitRegardlessAfterSeconds: Double = 30
+    static let pauseSeconds: Double = 0.2
+    /// A chunk quieter than this (root mean square, 0…1) counts as pause.
+    static let pauseRootMeanSquare: Float = 0.01
+
+    private(set) var uncommittedSeconds: Double = 0
+    private(set) var trailingPauseSeconds: Double = 0
+
+    /// Adds one chunk; true when this chunk should carry a commit.
+    mutating func shouldCommit(afterChunkOfSeconds chunkSeconds: Double, isQuiet: Bool) -> Bool {
+        uncommittedSeconds += chunkSeconds
+        trailingPauseSeconds = isQuiet ? trailingPauseSeconds + chunkSeconds : 0
+        let isLongEnoughAtPause = uncommittedSeconds >= Self.commitAtPauseAfterSeconds
+            && trailingPauseSeconds >= Self.pauseSeconds - 0.001
+        guard isLongEnoughAtPause || uncommittedSeconds >= Self.commitRegardlessAfterSeconds else { return false }
+        uncommittedSeconds = 0
+        trailingPauseSeconds = 0
+        return true
+    }
+}
+
 final class ElevenLabsScribeTranscriptionProvider: BuddyTranscriptionProvider {
     /// The ElevenLabs key (nil when no ElevenLabs account is saved).
     private let apiKey: String?
@@ -184,6 +272,7 @@ final class ElevenLabsScribeTranscriptionProvider: BuddyTranscriptionProvider {
             urlSession: sharedWebSocketURLSession,
             keyterms: keyterms,
             languageCode: SpeechRecognitionLanguageSettings.chosenLanguageCode,
+            model: ElevenLabsScribeProtocol.chosenModel,
             onTranscriptUpdate: onTranscriptUpdate,
             onFinalTranscriptReady: onFinalTranscriptReady,
             onError: onError
@@ -204,6 +293,7 @@ private final class ElevenLabsScribeTranscriptionSession: NSObject, BuddyStreami
     private let keyterms: [String]
     /// The language the user picked, or nil to let Scribe detect it.
     private let languageCode: String?
+    private let model: ElevenLabsScribeProtocol.Model
     private let onTranscriptUpdate: (String) -> Void
     private let onFinalTranscriptReady: (String) -> Void
     private let onError: (Error) -> Void
@@ -217,6 +307,14 @@ private final class ElevenLabsScribeTranscriptionSession: NSObject, BuddyStreami
     /// Audio not sent yet, until it makes a whole chunk. Only touched on
     /// `sendQueue`, which also keeps the chunks in order.
     private var pendingPCM16AudioData = Data()
+    /// `sendQueue` only: whether a chunk went yet (previous_text rides on
+    /// the first), the context for it, and when to commit a long take.
+    private var hasSentFirstChunk = false
+    private var previousTextForFirstChunk: String?
+    private var commitScheduler = ScribeCommitScheduler()
+    /// `stateQueue` only: commits sent whose answer hasn't come; the answer
+    /// at key-up waits for all of them.
+    private var unansweredCommitCount = 0
     private var readyContinuation: CheckedContinuation<Void, Error>?
     private var hasResolvedReadyContinuation = false
     private var hasDeliveredFinalTranscript = false
@@ -230,6 +328,7 @@ private final class ElevenLabsScribeTranscriptionSession: NSObject, BuddyStreami
         urlSession: URLSession,
         keyterms: [String],
         languageCode: String?,
+        model: ElevenLabsScribeProtocol.Model,
         onTranscriptUpdate: @escaping (String) -> Void,
         onFinalTranscriptReady: @escaping (String) -> Void,
         onError: @escaping (Error) -> Void
@@ -238,13 +337,14 @@ private final class ElevenLabsScribeTranscriptionSession: NSObject, BuddyStreami
         self.urlSession = urlSession
         self.keyterms = keyterms
         self.languageCode = languageCode
+        self.model = model
         self.onTranscriptUpdate = onTranscriptUpdate
         self.onFinalTranscriptReady = onFinalTranscriptReady
         self.onError = onError
     }
 
     func open() async throws {
-        var websocketRequest = URLRequest(url: try ElevenLabsScribeProtocol.websocketURL(keyterms: keyterms, languageCode: languageCode))
+        var websocketRequest = URLRequest(url: try ElevenLabsScribeProtocol.websocketURL(keyterms: keyterms, languageCode: languageCode, model: model))
         websocketRequest.setValue(apiKey, forHTTPHeaderField: "xi-api-key")
 
         let webSocketTask = urlSession.webSocketTask(with: websocketRequest)
@@ -269,27 +369,67 @@ private final class ElevenLabsScribeTranscriptionSession: NSObject, BuddyStreami
             guard let self else { return }
             self.pendingPCM16AudioData.append(audioPCM16Data)
             guard self.pendingPCM16AudioData.count >= ElevenLabsScribeProtocol.minimumAudioChunkByteCount else { return }
-            let chunkAudioData = self.pendingPCM16AudioData
+            var chunkAudioData = self.pendingPCM16AudioData
             self.pendingPCM16AudioData = Data()
-            self.sendTextOnSendQueue(ElevenLabsScribeProtocol.audioChunkMessage(pcm16AudioData: chunkAudioData, commit: false))
+
+            // A long take commits at a pause (with a little silence, like
+            // the last commit), so no segment runs into the server's cut.
+            let chunkSeconds = Double(chunkAudioData.count) / Double(ElevenLabsScribeProtocol.sampleRate * 2)
+            let isQuietChunk = AudioSilenceGate.peakRootMeanSquare(
+                ofPCM16MonoAudio: chunkAudioData,
+                sampleRate: ElevenLabsScribeProtocol.sampleRate
+            ) < ScribeCommitScheduler.pauseRootMeanSquare
+            let shouldCommit = self.commitScheduler.shouldCommit(afterChunkOfSeconds: chunkSeconds, isQuiet: isQuietChunk)
+            if shouldCommit {
+                chunkAudioData = ElevenLabsScribeProtocol.finalCommitAudio(pendingPCM16AudioData: chunkAudioData)
+                self.stateQueue.async { self.unansweredCommitCount += 1 }
+            }
+            self.sendTextOnSendQueue(ElevenLabsScribeProtocol.audioChunkMessage(
+                pcm16AudioData: chunkAudioData,
+                commit: shouldCommit,
+                previousText: self.takePreviousTextForFirstChunk()
+            ))
         }
     }
 
-    func requestFinalTranscript() {
-        stateQueue.async {
-            guard !self.hasDeliveredFinalTranscript else { return }
-            self.isAwaitingExplicitFinalTranscript = true
-            self.scheduleExplicitFinalTranscriptDeadline()
+    /// Text that comes before what's about to be said (the text before the
+    /// caret when dictating). Used only if no audio has gone yet.
+    func provideTextBeforeSpeech(_ textBeforeSpeech: String) {
+        sendQueue.async { [weak self] in
+            guard let self, !self.hasSentFirstChunk else { return }
+            self.previousTextForFirstChunk = ElevenLabsScribeProtocol.previousText(fromTextBeforeSpeech: textBeforeSpeech)
         }
-        // The last audio and a little silence, in a chunk that commits:
-        // Scribe finalizes what it has heard.
+    }
+
+    /// The first chunk's previous_text, once; call only on `sendQueue`.
+    private func takePreviousTextForFirstChunk() -> String? {
+        guard !hasSentFirstChunk else { return nil }
+        hasSentFirstChunk = true
+        return previousTextForFirstChunk
+    }
+
+    func requestFinalTranscript() {
+        // The last audio (with the resampler's tail) and a little silence,
+        // in a chunk that commits: Scribe finalizes what it has heard. The
+        // answer waits for this commit and any earlier one still unanswered.
+        let resamplerTailAudioData = audioPCM16Converter.flushRemainingAudio() ?? Data()
         sendQueue.async { [weak self] in
             guard let self else { return }
             let finalCommitAudioData = ElevenLabsScribeProtocol.finalCommitAudio(
-                pendingPCM16AudioData: self.pendingPCM16AudioData
+                pendingPCM16AudioData: self.pendingPCM16AudioData + resamplerTailAudioData
             )
             self.pendingPCM16AudioData = Data()
-            self.sendTextOnSendQueue(ElevenLabsScribeProtocol.audioChunkMessage(pcm16AudioData: finalCommitAudioData, commit: true))
+            self.stateQueue.async {
+                guard !self.hasDeliveredFinalTranscript else { return }
+                self.unansweredCommitCount += 1
+                self.isAwaitingExplicitFinalTranscript = true
+                self.scheduleExplicitFinalTranscriptDeadline()
+            }
+            self.sendTextOnSendQueue(ElevenLabsScribeProtocol.audioChunkMessage(
+                pcm16AudioData: finalCommitAudioData,
+                commit: true,
+                previousText: self.takePreviousTextForFirstChunk()
+            ))
         }
     }
 
@@ -342,19 +482,22 @@ private final class ElevenLabsScribeTranscriptionSession: NSObject, BuddyStreami
                     self.committedTranscriptSegments.append(trimmedCommittedText)
                 }
                 self.partialTranscriptText = ""
+                self.unansweredCommitCount = max(0, self.unansweredCommitCount - 1)
                 let fullTranscriptText = self.composeFullTranscript()
                 if !fullTranscriptText.isEmpty {
                     self.onTranscriptUpdate(fullTranscriptText)
                 }
-                if self.isAwaitingExplicitFinalTranscript {
+                if self.isAwaitingExplicitFinalTranscript && self.unansweredCommitCount == 0 {
                     self.deliverFinalTranscriptIfNeeded(fullTranscriptText)
                 }
             }
         case .advisory(let messageType):
             print("[ElevenLabs Scribe] ⚠️ \(messageType); carrying on")
             guard ElevenLabsScribeProtocol.advisoryMessageTypesThatEndTheWaitForTheFinalTranscript.contains(messageType) else { return }
+            // A commit answered with a warning instead of text.
             stateQueue.async {
-                guard self.isAwaitingExplicitFinalTranscript else { return }
+                self.unansweredCommitCount = max(0, self.unansweredCommitCount - 1)
+                guard self.isAwaitingExplicitFinalTranscript, self.unansweredCommitCount == 0 else { return }
                 self.deliverFinalTranscriptIfNeeded(self.composeFullTranscript())
             }
         case .failure(let message):

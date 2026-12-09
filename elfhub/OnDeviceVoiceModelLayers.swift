@@ -171,9 +171,11 @@ final class OnDeviceModelTranscriptionSession: BuddyStreamingTranscriptionSessio
     }
 
     func requestFinalTranscript() {
+        let resamplerTailAudioData = audioPCM16Converter.flushRemainingAudio() ?? Data()
         stateQueue.async {
             guard !self.hasRequestedFinalTranscript, !self.isCancelled else { return }
             self.hasRequestedFinalTranscript = true
+            self.bufferedPCM16AudioData.append(resamplerTailAudioData)
             let bufferedPCM16AudioData = self.bufferedPCM16AudioData
             self.transcriptionTask = Task { [weak self] in
                 await self?.transcribeBufferedAudio(bufferedPCM16AudioData)
