@@ -146,7 +146,8 @@ final class ElfTaskScheduler: ObservableObject {
         conversationExcerpt: [ElfTaskConversationTurn] = [],
         originConversationIdentifier: UUID? = nil,
         wasAssignedByMainElf: Bool = false,
-        kitRepairCommand: String? = nil
+        kitRepairCommand: String? = nil,
+        title: String? = nil
     ) throws -> ElfTask {
         guard elfManager.elf(withIdentifier: elfIdentifier) != nil else { throw ElfManagerError.unknownElf(elfIdentifier) }
         let newTask = ElfTask(
@@ -156,7 +157,8 @@ final class ElfTaskScheduler: ObservableObject {
             conversationExcerpt: conversationExcerpt,
             originConversationIdentifier: originConversationIdentifier,
             wasAssignedByMainElf: wasAssignedByMainElf,
-            kitRepairCommand: kitRepairCommand
+            kitRepairCommand: kitRepairCommand,
+            title: title
         )
         store(newTask)
         startTasksThatHaveRoom()
@@ -464,7 +466,9 @@ final class ElfTaskScheduler: ObservableObject {
                 + CompanionTurnPipeline.saveScreenStepsTools(screenWork: screenAccess?.screenWork, commandSaver: kitsForTurn?.commandSaver, reportKitActivity: nil)
                 // A background task keeps no reply to show kit runs under.
                 + (kitsForTurn.map { $0.makeTools(screenAccess?.screenWork, nil) } ?? []),
-            mayRequestScreen: screenAccess == nil
+            // A repair reaches pages through its kit tools, which bring the
+            // browser forward themselves: it never asks for the screen.
+            mayRequestScreen: screenAccess == nil && runningTask.kitRepairCommand == nil
         )
         let turnEffectLedger = ElfTurnEffectLedger()
         let toolContext = ElfToolContext(

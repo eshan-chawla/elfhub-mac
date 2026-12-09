@@ -128,9 +128,29 @@ nonisolated enum KitPageCodeRules {
         siteHosts.prefix(3).joined(separator: ", ") + (siteHosts.count > 3 ? "…" : "")
     }
 
-    /// The extension that loads a whole page first and outlines pages with
-    /// their facts (what scrolls, what loads more, the counts shown).
-    static let minimumExtensionVersionForWholePages = "1.5.0"
+    /// The extension that loads lists and pages without scrolling an
+    /// endless page for ever, and outlines pages with their lists.
+    static let minimumExtensionVersionForWholePages = "1.6.0"
+
+    /// Whether code uses the list and page loaders, which an older
+    /// extension runs the old way (scrolling to the page's end).
+    static func usesLoaders(_ code: String) -> Bool {
+        code.contains("elfhub.loadAll") || code.contains("elfhub.scrollToEnd")
+    }
+
+    /// How the list loads a run reported fell short, in a sentence; nil
+    /// when every one finished.
+    static func listLoadingProblem(fromListOutcomes listOutcomes: [[String: Any]]) -> String? {
+        let unfinishedLoads = listOutcomes.filter { $0["complete"] as? Bool != true }
+        guard !unfinishedLoads.isEmpty else { return nil }
+        let loadDescriptions = unfinishedLoads.map { listOutcome -> String in
+            let loadedCount = (listOutcome["count"] as? NSNumber)?.intValue ?? 0
+            let reason = listOutcome["reason"] as? String ?? "it stopped"
+            let shownCount = (listOutcome["shownCount"] as? NSNumber)?.intValue
+            return "\(loadedCount) loaded\(shownCount.map { " of the \($0) the page shows" } ?? "") (\(reason))"
+        }
+        return "elfhub.loadAll stopped before its list was all there: " + loadDescriptions.joined(separator: "; ")
+    }
 
     /// Whether "1.4.0" is at least "1.5.0", part by part; an unknown
     /// version is taken as too old.
@@ -147,7 +167,7 @@ nonisolated enum KitPageCodeRules {
     }
 
     static func outdatedExtensionReason(browserName: String, version: String?) -> String {
-        "elfhub's extension in \(browserName) is an older version (\(version ?? "unknown")): reload it in the browser (Settings › Browser extension shows how), then try again."
+        "elfhub's extension in \(browserName) is an older version (\(version ?? "unknown")): reload it — run chrome/reload-extension, or the user can press Reload in Settings › Browser extension — then try again."
     }
 }
 
@@ -216,7 +236,7 @@ nonisolated enum KitCompletenessRules {
 
 private extension CharacterSet {
     /// What may stay as it is inside a query value or a path segment.
-    static let urlQueryValueAllowed: CharacterSet = {
+    nonisolated static let urlQueryValueAllowed: CharacterSet = {
         var allowedCharacters = CharacterSet.urlQueryAllowed
         allowedCharacters.remove(charactersIn: "&=+?#/")
         return allowedCharacters
@@ -305,7 +325,8 @@ final class KitPageCodeRunner {
         guard tab.userScriptsAllowed else {
             return Self.failed("\(browser.name) doesn't let elfhub's extension run page code yet: \"Allow User Scripts\" is off on its details page (\(KitPageCodeRules.extensionDetailsAddress)). The chrome/allow-user-scripts command turns it on.")
         }
-        if loadsWholePageFirst, !KitPageCodeRules.isExtensionVersion(tab.extensionVersion, atLeast: KitPageCodeRules.minimumExtensionVersionForWholePages) {
+        if loadsWholePageFirst || KitPageCodeRules.usesLoaders(code),
+           !KitPageCodeRules.isExtensionVersion(tab.extensionVersion, atLeast: KitPageCodeRules.minimumExtensionVersionForWholePages) {
             return Self.failed(KitPageCodeRules.outdatedExtensionReason(browserName: browser.name, version: tab.extensionVersion))
         }
         if stopSignal.isStopRequested { return Self.stopped }
@@ -332,21 +353,26 @@ final class KitPageCodeRunner {
             )
         } catch {
             if stopSignal.isStopRequested || error is CancellationError { return Self.stopped }
-            return Self.failed(Self.failureReason(for: error, commandReference: commandReference, command: command, browserName: browser.name, extensionVersion: tab.extensionVersion))
+            var failedResult = Self.failed(Self.failureReason(for: error, commandReference: commandReference, command: command, browserName: browser.name, extensionVersion: tab.extensionVersion))
+            failedResult.isTheCodesFault = Self.isTheCodesFault(error)
+            return failedResult
         }
         if stopSignal.isStopRequested { return Self.stopped }
 
         let resultJSON = answer["resultJSON"] as? String ?? "null"
         let resultText = KitPageCodeRules.resultText(fromResultJSON: resultJSON)
+        let listLoadingProblem = KitPageCodeRules.listLoadingProblem(fromListOutcomes: answer["lists"] as? [[String: Any]] ?? [])
         return KitCommandResult(
             outcome: .done,
             summary: String(resultText.prefix(KitCommandResult.maximumSummaryCharacters)),
             standardOutput: resultText,
-            mayBeIncomplete: KitCompletenessRules.mayBeIncomplete(
+            mayBeIncomplete: listLoadingProblem != nil || KitCompletenessRules.mayBeIncomplete(
                 resultText: resultText,
                 pageContinuedBelow: answer["continuesBelow"] as? Bool == true,
                 codeLoadedMore: answer["loadedMore"] as? Bool == true
-            )
+            ),
+            isTheCodesFault: listLoadingProblem != nil,
+            listLoadingProblem: listLoadingProblem
         )
     }
 
@@ -510,6 +536,23 @@ final class KitPageCodeRunner {
         }
     }
 
+    /// Errors that come from the command's own code (it threw, returned
+    /// nothing or too much, ran out of time), not from reaching the page.
+    static func isTheCodesFault(_ error: Error) -> Bool {
+        switch error as? BrowserExtensionBridgeError {
+        case let .extensionReported(extensionWords):
+            return extensionWords.hasPrefix("the page code failed")
+                || extensionWords.hasPrefix("the page code returned nothing")
+                || extensionWords.hasPrefix("its result is longer than")
+                || extensionWords == "timed out"
+                || extensionWords.hasSuffix("out of time")
+        case .timedOut:
+            return true
+        default:
+            return false
+        }
+    }
+
     private static let stopped = KitCommandResult(outcome: .stopped, summary: "stopped.")
 
     private static func failed(_ reason: String) -> KitCommandResult {
@@ -552,9 +595,16 @@ final class LiveKitPageCodeChannel: KitPageCodeChannel {
         return Bundle(url: browserURL)?.bundleIdentifier
     }
 
+    /// Through Launch Services, as `elfhub act open-app` does: an app that
+    /// isn't in front itself (elfhub while the user works elsewhere) can't
+    /// make another one active with NSRunningApplication.activate on
+    /// recent macOS, which is why a run once failed with "didn't come to
+    /// the front".
     func bringToFront(_ browser: KitPageBrowser) async -> Bool {
-        guard let runningBrowser = NSRunningApplication(processIdentifier: browser.processIdentifier) else { return false }
-        runningBrowser.activate()
+        guard let browserURL = NSRunningApplication(processIdentifier: browser.processIdentifier)?.bundleURL else { return false }
+        let openConfiguration = NSWorkspace.OpenConfiguration()
+        openConfiguration.activates = true
+        _ = try? await NSWorkspace.shared.openApplication(at: browserURL, configuration: openConfiguration)
         var secondsWaited = 0.0
         while secondsWaited < Self.bringToFrontWaitInSeconds {
             if frontmostProcessIdentifier == browser.processIdentifier { return true }

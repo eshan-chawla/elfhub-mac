@@ -40,6 +40,12 @@ nonisolated struct KitCommandResult: Equatable, Sendable {
     /// A page command's list came from a page that went on below what its
     /// code loaded (KitCompletenessRules.mayBeIncomplete).
     var mayBeIncomplete = false
+    /// It failed because of its own code (it threw, ran out of time, a
+    /// list never finished loading) — not the browser, the extension or
+    /// the page in front — so rewriting it could help.
+    var isTheCodesFault = false
+    /// How a list it loaded with elfhub.loadAll fell short, when one did.
+    var listLoadingProblem: String? = nil
 
     static let maximumSummaryCharacters = 600
 }

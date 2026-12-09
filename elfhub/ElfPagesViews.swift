@@ -600,7 +600,7 @@ private struct ElfRosterStatusRow: View {
                     Text(elf.configuration.identity.name)
                         .font(DS.Typography.bodyMedium)
                         .foregroundColor(DS.Colors.textPrimary)
-                    Text(currentTask?.instruction ?? (elf.configuration.identity.description.isEmpty ? "Nothing to do right now." : elf.configuration.identity.description))
+                    Text(currentTask?.displayTitle ?? (elf.configuration.identity.description.isEmpty ? "Nothing to do right now." : elf.configuration.identity.description))
                         .font(DS.Typography.small)
                         .foregroundColor(DS.Colors.textTertiary)
                         .lineLimit(1)

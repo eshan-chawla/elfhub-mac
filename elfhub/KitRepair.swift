@@ -68,6 +68,12 @@ nonisolated enum KitRepairInstruction {
     /// The most of a command's code put in the instruction.
     static let maximumCodeCharacters = 12_000
 
+    /// What the user reads for the repair task: never its instruction,
+    /// which holds the code.
+    static func title(command: KitCommand, kit: Kit) -> String {
+        "fix the \(kit.name) kit's “\(command.name)”"
+    }
+
     static func text(for repairRequest: KitRepairRequest, command: KitCommand, kit: Kit, currentCode: String?) -> String {
         let codeFileName = command.kind.codeFileName ?? KitCommand.scriptFileName
         var instructionLines = [
@@ -77,7 +83,7 @@ nonisolated enum KitRepairInstruction {
             let shownCode = currentCode.count > maximumCodeCharacters
                 ? String(currentCode.prefix(maximumCodeCharacters)) + "\n… (cut)"
                 : currentCode
-            instructionLines.append("Its \(codeFileName) now:\n<<<\n\(shownCode)\n>>>")
+            instructionLines.append("Its \(codeFileName) now (for you, not for the user):\n<<<\n\(shownCode)\n>>>")
         }
         let inputNames = command.inputs.map(\.name)
         let inputsText = inputNames.isEmpty ? "no inputs" : "inputs \(inputNames.joined(separator: ", "))"
@@ -88,9 +94,9 @@ nonisolated enum KitRepairInstruction {
             let inspectTarget = command.pageAddress.isEmpty ? "the kit's site" : command.pageAddress
             instructionLines += [
                 "Do this:",
-                "1. inspect_page with address \(inspectTarget) and load_all true, to see the whole page: what scrolls, what loads more, the counts it shows, and how one item is built.",
-                "2. Rewrite the code so it does the whole job: for a list, const { items, complete } = await elfhub.loadAll(\"<one item's selector>\"), then read each item; return the data (a list or object, with the count), and say so when it isn't complete.",
-                "3. Save it with save_command: kit \"\(kit.name)\", command \"\(command.name)\", kind page, \(whereItRuns), \(inputsText), the same description, and outputs. elfhub keeps it only if it passes the check and its two runs (as the page loads, and with the whole page loaded) work and agree; if not, fix what the result says and save again.",
+                "1. inspect_page with address \(inspectTarget) (no load_all at first) to find the element that holds what the command reads: its lists (with the label and count the page shows above each), what scrolls, what loads more. Use within with that element's selector to see one item whole.",
+                "2. Rewrite the code to read only that element, and to load it only as far as it goes: await elfhub.waitFor(\"<one item's selector>\"), then const { items, complete, shownCount } = await elfhub.loadAll(\"<one item's selector>\", { total }) — it brings the list's last item into view and presses the list's own Show more until nothing more comes; pass total when the page shows the list's count. Never scroll the page to its end or loop scrolling yourself: pages like this keep loading other things below the list for ever. Pick an item selector that matches that list's items and nothing else. Return the data (with the count) and say when it isn't complete.",
+                "3. Save it with save_command: kit \"\(kit.name)\", command \"\(command.name)\", kind page, \(whereItRuns), \(inputsText), the same description, and outputs. elfhub keeps it only if it passes the check and its two runs (as the page loads, and with the page loaded first) work, agree and finish their lists; if not, fix what the result says and save again.",
             ]
         } else {
             instructionLines += [
@@ -99,7 +105,7 @@ nonisolated enum KitRepairInstruction {
                 "2. Save the fixed script with save_command: kit \"\(kit.name)\", command \"\(command.name)\", kind terminal, \(inputsText), the same description, and outputs. elfhub keeps it only if it passes the check and its first run works.",
             ]
         }
-        instructionLines.append("4. Finish with one or two sentences for the user: that the \(kit.name) kit's “\(command.name)” was updated, what was wrong, and what it returns now (with the count, for a list). If you couldn't fix it, say why. Only say it was updated if save_command said it was saved.")
+        instructionLines.append("4. Finish with one or two plain sentences for the user: that the \(kit.name) kit's “\(command.name)” was updated, what was wrong, and what it returns now (with the count, for a list). Never include the code or selectors: the user can see the code in Settings › Kits. If you couldn't fix it, say why. Only say it was updated if save_command said it was saved.")
         return instructionLines.joined(separator: "\n")
     }
 }

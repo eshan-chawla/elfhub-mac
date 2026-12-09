@@ -48,6 +48,9 @@ struct BrowserExtensionBrowserList: View {
     @State private var automaticSetupProgressText: String?
     @State private var automaticSetupFallbackText: String?
     @State private var hasAccessibilityPermission = true
+    // Reload: running, and how the last one went.
+    @State private var isReloadingExtension = false
+    @State private var reloadStatusText: String?
 
     @Environment(\.usesSettingsListStyle) private var usesSettingsListStyle
 
@@ -68,7 +71,7 @@ struct BrowserExtensionBrowserList: View {
     private var connectedExtensionNeedsReload: Bool {
         BrowserExtensionSetup.connectedExtensionNeedsReload(
             connectedExtensionVersions: browserExtensionBridge.connections.map(\.extensionVersion),
-            embeddedExtensionVersion: BrowserExtensionSetup.embeddedExtensionVersion
+            embeddedExtensionVersion: BrowserExtensionSetup.embeddedExtensionVersion ?? ""
         )
     }
 
@@ -84,7 +87,14 @@ struct BrowserExtensionBrowserList: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if connectedExtensionNeedsReload {
-                noticeText(BrowserExtensionSetup.reloadNotice)
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    noticeText(BrowserExtensionSetup.reloadNotice)
+                    Spacer(minLength: 8)
+                    reloadExtensionButton
+                }
+            }
+            if let reloadStatusText {
+                detailText(reloadStatusText)
             }
             if let setupFailureText = rowState.setupFailureText {
                 noticeText(setupFailureText)
@@ -149,6 +159,7 @@ struct BrowserExtensionBrowserList: View {
             if browserStatus.isConnected {
                 // Green only for "connected": color is kept for meaning.
                 DSStatusBadge(text: "Connected", tone: .success)
+                reloadExtensionButton
                 Button("Manage") { openExtensionsPage(in: browserStatus.knownBrowser) }
                     .dsGhostButtonStyle(size: .small)
                     .help("Open \(browserStatus.knownBrowser.extensionsPageAddress) to reload or remove the extension")
@@ -306,6 +317,41 @@ struct BrowserExtensionBrowserList: View {
             case .failed:
                 automaticSetupFallbackText = Self.sentenceStartingWithCapital(result.summary)
             }
+        }
+    }
+
+    /// Reloads elfhub's extension where it's connected, after writing its
+    /// files again (BrowserExtensionReloader).
+    private var reloadExtensionButton: some View {
+        Button(isReloadingExtension ? "Reloading…" : "Reload") { reloadExtension() }
+            .dsGhostButtonStyle(size: .small)
+            .disabled(isReloadingExtension || automaticSetupStopSignal != nil)
+            .help("Reload elfhub's extension in your browser, so the version elfhub ships takes effect")
+            .pointerCursor()
+    }
+
+    private func reloadExtension() {
+        guard !isReloadingExtension else { return }
+        isReloadingExtension = true
+        reloadStatusText = nil
+        let companionManager = CompanionManager.shared
+        try? browserExtensionSetup.writeExtensionFiles()
+        try? companionManager.kitLibrary.installBuiltInKits(BuiltInKits.all)
+        let reloader = BrowserExtensionReloader(
+            bridge: browserExtensionBridge,
+            runKitCommand: { commandReference, commandInputs in
+                await companionManager.kitCommandRunner.run(
+                    commandReference,
+                    inputs: commandInputs,
+                    startedBy: .userPress(buttonTitle: "Reload")
+                )
+            },
+            embeddedExtensionVersion: BrowserExtensionSetup.embeddedExtensionVersion ?? ""
+        )
+        Task { @MainActor in
+            reloadStatusText = await reloader.reloadEverywhere()
+            isReloadingExtension = false
+            NSApp.activate(ignoringOtherApps: true)
         }
     }
 

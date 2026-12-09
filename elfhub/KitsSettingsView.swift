@@ -70,8 +70,18 @@ private struct KitSettingsEntry: Identifiable {
     var id: String { kit.slug }
 }
 
+/// A command's code (or, for a kind without code, its COMMAND.md), shown
+/// read only when the user asks for it: Elfs never paste it into a chat.
+private struct KitCommandCodeViewing: Identifiable {
+    let id = UUID()
+    let title: String
+    let fileName: String
+    let text: String
+}
+
 struct KitsSettingsContent: View {
     @ObservedObject var companionManager: CompanionManager
+    @State private var viewedCommandCode: KitCommandCodeViewing?
     @State private var kitEntries: [KitSettingsEntry] = []
     @State private var checkingKitSlugs: Set<String> = []
     @State private var statusMessage: String?
@@ -117,7 +127,8 @@ struct KitsSettingsContent: View {
                     onCheckNow: { checkNow(kitEntry.kit) },
                     onExport: { export(kitEntry.kit) },
                     onShowInFinder: { showInFinder(kitEntry.kit) },
-                    onDelete: { kitPendingDeletion = kitEntry.kit }
+                    onDelete: { kitPendingDeletion = kitEntry.kit },
+                    onViewCode: { command in viewCode(of: command, in: kitEntry.kit) }
                 )
             }
         }
@@ -134,6 +145,9 @@ struct KitsSettingsContent: View {
             .frame(height: 0)
             .onAppear { reloadKits() }
             .onChange(of: companionManager.kitLibraryRevision) { _, _ in reloadKits() }
+            .sheet(item: $viewedCommandCode) { codeViewing in
+                KitCommandCodeSheet(codeViewing: codeViewing)
+            }
             .confirmationDialog(
                 "Delete \(kitPendingDeletion?.name ?? "this kit")?",
                 isPresented: Binding(get: { kitPendingDeletion != nil }, set: { if !$0 { kitPendingDeletion = nil } }),
@@ -146,6 +160,16 @@ struct KitsSettingsContent: View {
             } message: {
                 Text("Its folder goes to the Trash, so you can still get it back from there. Elfs stop seeing it straight away.")
             }
+    }
+
+    private func viewCode(of command: KitCommand, in kit: Kit) {
+        guard let commandReference = KitCommandReference(kitSlug: kit.slug, commandSlug: command.slug) else { return }
+        let code = command.kind.codeFileName == nil ? nil : kitLibrary.readScript(of: commandReference)
+        viewedCommandCode = KitCommandCodeViewing(
+            title: "\(kit.name) › \(command.name)",
+            fileName: code == nil ? KitCommand.fileName : (command.kind.codeFileName ?? KitCommand.scriptFileName),
+            text: code ?? command.markdown
+        )
     }
 
     private func reloadKits() {
@@ -243,6 +267,7 @@ private struct KitSettingsRow: View {
     let onExport: () -> Void
     let onShowInFinder: () -> Void
     let onDelete: () -> Void
+    let onViewCode: (KitCommand) -> Void
 
     var body: some View {
         let kit = kitEntry.kit
@@ -310,6 +335,11 @@ private struct KitSettingsRow: View {
                         Text("\(command.kind.displayName) · \(KitSettingsText.runCountText(kitEntry.runStatsByCommandSlug[command.slug]))")
                             .font(DS.Typography.interface(size: 11))
                             .foregroundColor(DS.Colors.textTertiary)
+                        Button(command.kind.codeFileName == nil ? "View" : "View code") { onViewCode(command) }
+                            .buttonStyle(.link)
+                            .font(DS.Typography.interface(size: 11))
+                            .help("See \(command.name) as it is now")
+                            .pointerCursor()
                     }
                     .help(command.description)
                 }
@@ -392,5 +422,49 @@ struct KitImportPreviewSheet: View {
                 .foregroundColor(DS.Colors.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
+    }
+}
+
+/// A command's code, read only and selectable, with Done.
+private struct KitCommandCodeSheet: View {
+    let codeViewing: KitCommandCodeViewing
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(codeViewing.title)
+                    .font(DS.Typography.interface(size: 14, weight: .semibold))
+                    .foregroundColor(DS.Colors.textPrimary)
+                Text(codeViewing.fileName)
+                    .font(DS.Typography.mono(size: 11))
+                    .foregroundColor(DS.Colors.textTertiary)
+            }
+            ScrollView([.vertical, .horizontal]) {
+                Text(verbatim: codeViewing.text)
+                    .font(DS.Typography.mono(size: 12))
+                    .foregroundColor(DS.Colors.textPrimary)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
+                    .padding(12)
+            }
+            .background(
+                RoundedRectangle(cornerRadius: DS.CornerRadius.medium, style: .continuous)
+                    .fill(DS.Colors.contrastTint.opacity(0.04))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: DS.CornerRadius.medium, style: .continuous)
+                    .stroke(DS.Colors.borderSubtle, lineWidth: 1)
+            )
+            HStack {
+                Spacer()
+                Button("Done") { dismiss() }
+                    .buttonStyle(DSButtonStyle(kind: .primary, size: .small))
+                    .keyboardShortcut(.defaultAction)
+                    .pointerCursor()
+            }
+        }
+        .padding(20)
+        .frame(minWidth: 560, idealWidth: 640, minHeight: 420, idealHeight: 520)
     }
 }

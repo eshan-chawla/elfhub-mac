@@ -225,7 +225,7 @@ One entry per test file, with what it covers.
 - `DesktopFirstTests` (chat storage, catalog, Ollama parsing, shortcut, tutorial)
 - `CursorScreenCaptureTests` (cursor-screen selection, prefetch reuse from the key-up display id)
 - `ChatHistoryTests` (a typed question after a quiet half hour starts a new chat unless reopened on purpose, the notice and the way back,
-  who answered, composer elf picker, file changes under replies, kit activities under replies (updated in place, closed when the reply
+  who answered, composer elf picker, a task reported by its title never its code, file changes under replies, kit activities under replies (updated in place, closed when the reply
   ends, older and damaged lists), voice turns, quiet-period split, screenshot storage, saved marks, exchange lookup)
 - `UserScreenInkTests` (stroke recording, ink into screenshot pixels and image, mark description, modifier safety net)
 - `MainAppNavigationTests` (Settings and Back, the Back row naming where it returns, elf pages and falling back to main when an elf is gone)
@@ -301,7 +301,8 @@ One entry per test file, with what it covers.
   website before or after, the extension's reason passed on; whole lists: item counts, the incomplete warning, the whole-page run's
   field and time, an older extension told to reload, a save refused when the whole page returns more; repairs: held until the request
   is answered and never twice, the instruction with the code, fix_command queuing and counting the wrong answer, an incomplete list
-  repaired only while learning is on)
+  repaired only while learning is on; only the code's own failures repaired; an unfinished list load making the run incomplete and
+  the save refused; loaders needing 1.6.0; the chrome kit's reload-extension)
 - `KitRecordingTests` (learning on by default and the switch read; the save reminder only while learning is on and for 2 steps or
   more; save_screen_steps' sub-tasks by number, in order, joined, refused when unfinished; the prompt's wording per setting; a
   clicked name that is an input's value found by that input; screen steps as kit steps — double, right and held-key clicks, hovers, drags onto an element or by an offset,

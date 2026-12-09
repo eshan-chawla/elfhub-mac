@@ -20,6 +20,12 @@
 //  Chrome 138 and later need before the extension may run kits' page
 //  commands. Before 138, Developer mode is enough, and it's on already.
 //
+//  chrome — reload-extension: presses Chrome's own Reload button on the
+//  extensions page (DOM id dev-reload-button, shown only on extensions
+//  loaded unpacked, as elfhub's is), for an extension too old to reload
+//  itself when Settings' Reload button asks. With more than one unpacked
+//  extension, the first one's button is the one found.
+//
 
 import Foundation
 
@@ -28,6 +34,7 @@ nonisolated enum BuiltInKits {
 
     static let chromeLoadExtensionReference = KitCommandReference(kitSlug: "chrome", commandSlug: "load-extension")!
     static let chromeAllowUserScriptsReference = KitCommandReference(kitSlug: "chrome", commandSlug: "allow-user-scripts")!
+    static let chromeReloadExtensionReference = KitCommandReference(kitSlug: "chrome", commandSlug: "reload-extension")!
 
     static let chrome = BuiltInKit(
         slug: "chrome",
@@ -37,6 +44,8 @@ nonisolated enum BuiltInKits {
             "\(Kit.commandsFolderName)/load-extension/\(KitCommand.scriptFileName)": chromeLoadExtensionScript,
             "\(Kit.commandsFolderName)/allow-user-scripts/\(KitCommand.fileName)": chromeAllowUserScriptsCommandMarkdown,
             "\(Kit.commandsFolderName)/allow-user-scripts/\(KitCommand.scriptFileName)": chromeAllowUserScriptsScript,
+            "\(Kit.commandsFolderName)/reload-extension/\(KitCommand.fileName)": chromeReloadExtensionCommandMarkdown,
+            "\(Kit.commandsFolderName)/reload-extension/\(KitCommand.scriptFileName)": chromeReloadExtensionScript,
         ]
     )
 
@@ -146,6 +155,39 @@ nonisolated enum BuiltInKits {
     ---
 
     By hand: open elfhub's extension's details (chrome://extensions, then Details on elfhub) and turn on Allow User Scripts. Before Chrome 138 there's no such switch: Developer mode does it.
+    """#
+
+    static let chromeReloadExtensionCommandMarkdown = #"""
+    ---
+    name: Reload elfhub's extension
+    description: Reloads elfhub's extension from the browser's extensions page, so a new version elfhub wrote takes effect.
+    kind: screen
+    inputs: |
+      browser: optional bundle id of the browser; com.google.Chrome when left out
+    done_when: the extension connects to elfhub again
+    timeout: 40
+    ---
+
+    By hand: open chrome://extensions and press the round arrow (Reload) on elfhub's extension.
+    """#
+
+    static let chromeReloadExtensionScript = #"""
+    #!/bin/sh
+    # Presses Chrome's Reload button on elfhub's extension through elfhub's
+    # own screen steps ($ELFHUB_ACT). Chrome shows it only on extensions
+    # loaded unpacked, with Developer mode on.
+    set -u
+    BROWSER="${ELFHUB_INPUT_BROWSER:-com.google.Chrome}"
+    act() { "$ELFHUB_ACT" "$@"; }
+
+    act progress "Opening the extensions page…"
+    act open-url --app "$BROWSER" "chrome://extensions" || exit 1
+    act wait --app "$BROWSER" --dom-id devMode --timeout 10 || exit 1
+    act wait --app "$BROWSER" --dom-id dev-reload-button --timeout 5 || exit 1
+    act progress "Reloading elfhub's extension…"
+    act click --app "$BROWSER" --dom-id dev-reload-button || exit 1
+    act check browser-extension-connected --app "$BROWSER" --timeout 15 || exit 1
+    echo "Reloaded elfhub's extension."
     """#
 
     static let chromeAllowUserScriptsScript = #"""

@@ -757,25 +757,44 @@
     characters), role / aria-label / data-testid / name / type / placeholder / title / alt, a link's path, its own text up to 80
     characters, "password field" but never a value; plain one-child wrappers folded; a run of siblings alike shown 3 times and "(N more
     …)"; hidden elements and scripts left out; at most 1,500 lines or 40,000 characters; `within` a CSS selector for one part).
-    Page code also gets `elfhub.findAll(selector)`, `elfhub.text(element)`, and (1.5.0) `elfhub.loadAll(itemSelector, {moreButton,
-    container, maxItems})` / `elfhub.scrollToEnd()`: scroll the list (in its own scroll area when it has one) and press its "Show more"
-    until nothing new comes for 1.5 s, returning `{items, complete}`. The outline starts with facts (screens tall, what scrolls, buttons
-    that load more, counts the page shows like "Received 32"); `load_all` loads the whole page first (`page_map.js` `loadWholePage`:
-    the page and every scroll area to the end, "show / load / view more" buttons pressed, never links, until quiet for 1.5 s, at most
-    15 s). An extension older than 1.5.0 gets "reload it" (`KitPageCodeRules.isExtensionVersion`), and so does "unknown request type".
-  - **Whole lists** (`KitCompletenessRules`): a run reports whether the page went on below what the code loaded and whether it
-    loaded more; a list result (an array, an object's count or longest array, text's leading number or 3+ parts) from such a page is
+    Page code also gets `elfhub.findAll(selector)`, `elfhub.text(element)`, and (1.6.0) `elfhub.loadAll(itemSelector, {total,
+    moreButton, container, maxItems})`: it loads one list, not the page — its last item into view (what loads more on a page that loads
+    as it scrolls) and the list's own "Show more" (within the list's container, the deepest element holding every item, or its parent)
+    — until nothing more comes after 3 nudges and 1.5 s, the `total` given is reached, or time runs out; it never scrolls the page to its
+    end (an endless page, like LinkedIn's suggestions under the invitations, would load for ever). It returns `{items, complete, reason,
+    shownCount}` (the count the page shows in a selected tab or heading just before the list; reported, never used to stop), and every
+    load is reported back as `lists`. `elfhub.scrollToEnd()` goes down the page a screen at a time, at most 12. The outline starts with
+    facts (screens tall, what scrolls, buttons that load more, counts the page shows, and its lists: runs of 3+ siblings alike with the
+    label before them); `load_all` loads the page first (`page_map.js` `loadWholePage`: a screen at a time, at most 12 screens or 15 s,
+    "show / load / view more" buttons pressed, never links; still growing at the end → an "endless" fact). Code that calls the loaders,
+    a whole-page run and an outline need 1.6.0; an older extension (or "unknown request type") gets "reload it: run
+    chrome/reload-extension or press Reload in Settings" (`KitPageCodeRules.isExtensionVersion`).
+  - **Whole lists** (`KitCompletenessRules`): a run reports whether the page went on below what the code loaded, whether it
+    loaded more, and how each `loadAll` ended; one that didn't finish (`KitPageCodeRules.listLoadingProblem`: "31 loaded of the 32 the
+    page shows (out of time…)") makes the run incomplete and the code at fault, and a save is refused with it. A list result (an array, an object's count or longest array, text's leading number or 3+ parts) from such a page is
     `KitCommandResult.mayBeIncomplete`, and the `kit` tool adds a warning. Saving a page command (`SaveCommandTool`) runs it a second
     time with `loadWholePageFirst` (the extension loads the whole page before the code) and refuses it when that returns more
     (`completenessChecked`: "9 as the page first loads, 32 after scrolling to its end … use elfhub.loadAll").
-  - **Repairs in the background** (`KitRepair.swift`): with learning on, a page command that failed or may be incomplete, and any
+  - **Repairs in the background** (`KitRepair.swift`): with learning on, a page command whose own code failed
+    (`KitCommandResult.isTheCodesFault`: it threw, returned nothing or too much, timed out, or a list load didn't finish — never the
+    browser not coming forward, the extension or the site in front) or that may be incomplete, and any
     `fix_command` (`FixCommandTool`: the user said an answer was wrong; page and terminal commands, never built-in kits; the run is
     counted as failed), asks `CompanionManager.kitRepairQueue` for a repair; the reply comes first — the queue starts its repairs when
     the turn ends (`CompanionTurnPipeline` `onTurnEnded`) or a background task finishes. Each is an `ElfTask` with `kitRepairCommand`
     for the Elf that ran it (one per command at a time, `ElfTaskScheduler.isKitRepairUnderway`), which gets the kit tools without the
     screen grant and an instruction with the command's code and steps (`KitRepairInstruction`: inspect with load_all, rewrite with
     loadAll, save_command under the same kit and name, one sentence for the user, never "updated" unless saved). Its report lands in
-    the chat the request came from. Never in the unit-test host.
+    the chat the request came from, titled "fix the <kit> kit's “<command>”" (`ElfTask.title`; reports and lists use
+    `ElfTask.displayTitle`, never the instruction with its code). A repair never asks for the screen (`mayRequestScreen` off); its kit
+    tools bring the browser forward themselves (through Launch Services, `NSWorkspace.openApplication`, which works while elfhub isn't
+    in front). Never in the unit-test host.
+  - **Code stays out of the chat**: Elfs say what a command does and returns, never its code, unless the user asks; Settings › Kits
+    shows each command's code read only ("View code", `KitCommandCodeSheet`; COMMAND.md for kinds without code).
+  - **Reloading the extension** (`BrowserExtensionReloader`, a Reload button on each connected browser and beside the "reload"
+    notice in Settings › Browser extension): writes the files again, asks each connected extension of 1.6.0 or later to reload itself
+    ("reload" → `chrome.runtime.reload()`), else runs the Chrome kit's `reload-extension` (Chrome's Reload button, DOM id
+    `dev-reload-button`, only on unpacked extensions; the first one found when there are several), else says to reload it by hand,
+    and waits up to 15 s for it to connect again with the shipped version.
   - **Running** (`KitCommandRunner`): `/bin/sh run.sh` in the command's folder with a plain PATH, `ELFHUB_INPUT_<NAME>` per input, and
     for screen steps `ELFHUB_ACT` (the wrapper), `ELFHUB_RUN_TOKEN` and `ELFHUB_ACT_SOCKET`; the timeout, Stop (`KitRunStopSignal`) or
     the task being cancelled ends it and everything it started (each process it started, found by parent first, and its process

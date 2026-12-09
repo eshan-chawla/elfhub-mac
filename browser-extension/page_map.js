@@ -545,31 +545,82 @@
     return signature;
   }
 
+  // A screen at a time, at most this many: an endless page (more keeps coming as it scrolls) is never
+  // scrolled for ever.
+  const WHOLE_PAGE_MAXIMUM_SCREENS = 12;
+
+  function isScrolledToTheEnd() {
+    const documentElement = document.scrollingElement || document.documentElement;
+    if (window.scrollY + window.innerHeight < documentElement.scrollHeight - 4) return false;
+    return scrollAreasWithMoreBelow().every((scrollArea) => scrollArea.scrollTop + scrollArea.clientHeight >= scrollArea.scrollHeight - 4);
+  }
+
   async function loadWholePage(maximumMilliseconds) {
     const deadline = Date.now() + Math.min(Math.max(Number(maximumMilliseconds) || 15000, 1000), 30000);
     let lastSignature = "";
     let quietSince = Date.now();
-    let roundCount = 0;
+    let screenCount = 0;
     let pressedButtonCount = 0;
-    while (Date.now() < deadline) {
+    let grewInTheLastScreen = false;
+    while (Date.now() < deadline && screenCount < WHOLE_PAGE_MAXIMUM_SCREENS) {
       const signature = pageSizeSignature();
-      if (signature !== lastSignature) {
+      grewInTheLastScreen = signature !== lastSignature;
+      if (grewInTheLastScreen) {
         lastSignature = signature;
         quietSince = Date.now();
-      } else if (Date.now() - quietSince >= LOAD_QUIET_MILLISECONDS) {
-        return { complete: true, rounds: roundCount, pressedButtons: pressedButtonCount };
+      } else if (Date.now() - quietSince >= LOAD_QUIET_MILLISECONDS && isScrolledToTheEnd()) {
+        return { complete: true, endless: false, screens: screenCount, pressedButtons: pressedButtonCount };
       }
-      const documentElement = document.scrollingElement || document.documentElement;
-      window.scrollTo(0, documentElement.scrollHeight);
-      for (const scrollArea of scrollAreasWithMoreBelow()) scrollArea.scrollTop = scrollArea.scrollHeight;
+      window.scrollBy(0, window.innerHeight);
+      for (const scrollArea of scrollAreasWithMoreBelow().slice(0, 2)) scrollArea.scrollTop += scrollArea.clientHeight;
       for (const moreButton of visibleMoreButtons().slice(0, 3)) {
         moreButton.click();
         pressedButtonCount += 1;
       }
-      roundCount += 1;
+      screenCount += 1;
       await new Promise((resolve) => setTimeout(resolve, LOAD_ROUND_MILLISECONDS));
     }
-    return { complete: false, rounds: roundCount, pressedButtons: pressedButtonCount };
+    // Still growing after every screen it may scroll: the page loads more for as long as it's scrolled.
+    return { complete: false, endless: grewInTheLastScreen || pageSizeSignature() !== lastSignature, screens: screenCount, pressedButtons: pressedButtonCount };
+  }
+
+  // The page's lists: runs of three or more siblings alike, each with the count the page shows just before it.
+  function nearestShownLabel(container) {
+    for (let ancestor = container, level = 0; ancestor && level < 4; ancestor = ancestor.parentElement, level += 1) {
+      const labels = Array.from(ancestor.querySelectorAll("[role=tab][aria-selected=true], h1, h2, h3, [role=heading]"))
+        .filter((label) => !container.contains(label) && (label.compareDocumentPosition(container) & Node.DOCUMENT_POSITION_FOLLOWING));
+      for (const label of labels.reverse()) {
+        const labelText = shortened(label.innerText || label.textContent, 60);
+        if (labelText && labelText.length <= 40) return labelText;
+      }
+    }
+    return "";
+  }
+
+  function listFacts() {
+    const foundLists = [];
+    let checkedCount = 0;
+    for (const parent of document.querySelectorAll("*")) {
+      checkedCount += 1;
+      if (checkedCount > 6000) break;
+      if (parent.children.length < 3 || OUTLINE_SKIPPED_TAGS.has(parent.tagName.toLowerCase())) continue;
+      const countsBySelector = new Map();
+      for (const child of parent.children) {
+        const childSelector = outlineSelector(child);
+        countsBySelector.set(childSelector, (countsBySelector.get(childSelector) || 0) + 1);
+      }
+      let largestRun = null;
+      for (const [childSelector, childCount] of countsBySelector) {
+        if (childCount >= 3 && (!largestRun || childCount > largestRun.count)) largestRun = { itemSelector: childSelector, count: childCount };
+      }
+      if (largestRun && isVisible(parent)) foundLists.push({ parent, ...largestRun });
+    }
+    foundLists.sort((first, second) => second.count - first.count);
+    return foundLists.slice(0, 4).map((foundList) => {
+      const label = nearestShownLabel(foundList.parent);
+      return "list: " + outlineSelector(foundList.parent) + " > " + foundList.itemSelector + " (" + foundList.count + " now"
+        + (label ? ", under " + JSON.stringify(label) : "") + ")";
+    });
   }
 
   // What an Elf writing page code needs to know beyond the elements: how far the page goes, what scrolls,
@@ -595,11 +646,12 @@
       }
     }
     if (countTexts.length > 0) facts.push("counts shown: " + countTexts.map((text) => JSON.stringify(text)).join(", "));
+    facts.push(...listFacts());
     return facts;
   }
 
   async function readPageOutline(withinSelector, loadsWholePageFirst) {
-    if (loadsWholePageFirst) await loadWholePage(15000);
+    const loading = loadsWholePageFirst ? await loadWholePage(15000) : null;
     let rootElement = document.body;
     if (withinSelector) {
       try {
@@ -615,7 +667,11 @@
     return {
       url: location.href.slice(0, MAXIMUM_ADDRESS_LENGTH),
       title: document.title.slice(0, MAXIMUM_NAME_LENGTH),
-      outline: pageFacts().join("\n") + "\n\n" + outline.lines.join("\n"),
+      outline: pageFacts()
+        .concat(loading && loading.endless
+          ? ["endless: the page kept loading more for " + loading.screens + " screens; load a list by its items (elfhub.loadAll), never the page to its end"]
+          : [])
+        .join("\n") + "\n\n" + outline.lines.join("\n"),
       truncated: outline.truncated,
     };
   }

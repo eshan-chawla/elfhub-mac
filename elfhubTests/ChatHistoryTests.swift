@@ -125,6 +125,23 @@ struct ChatHistoryTests {
         #expect(KitActivityWording.statusWords(for: kitActivity) == "Done by the screen agent")
     }
 
+    @Test func aTaskIsReportedByItsTitleOrTheFirstLineOfItsInstructionNeverItsCode() throws {
+        let repairTask = ElfTask(
+            elfIdentifier: "main",
+            instruction: "Repair the kit command linkedin/list.\nIts run.js now:\n<<<\nawait elfhub.sleep(2500);\n>>>",
+            kitRepairCommand: "linkedin/list",
+            title: "fix the LinkedIn kit's “list pending invitations”"
+        )
+        let report = ElfTaskReportText.report(for: repairTask, elfName: "Alfred")
+        #expect(report == "Alfred is working on “fix the LinkedIn kit's “list pending invitations””.")
+        #expect(!report.contains("elfhub.sleep"))
+        let untitledTask = ElfTask(elfIdentifier: "main", instruction: "Find flights\nwith these details: …")
+        #expect(untitledTask.displayTitle == "Find flights")
+        let roundTripped = try JSONDecoder().decode(ElfTask.self, from: JSONEncoder().encode(repairTask))
+        #expect(roundTripped.title == repairTask.title)
+        #expect(roundTripped.kitRepairCommand == "linkedin/list")
+    }
+
     @Test func oldChatsDecodeAsMain() throws {
         let savedMessageJSON = #"{"id":"6B1C5A3E-0000-4000-8000-000000000002","role":"assistant","text":"hi","createdAt":0}"#
         let decodedMessage = try JSONDecoder().decode(StoredChatMessage.self, from: Data(savedMessageJSON.utf8))

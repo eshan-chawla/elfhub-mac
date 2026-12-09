@@ -748,7 +748,7 @@ struct ElfTaskRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(elfTask.instruction)
+                Text(elfTask.displayTitle)
                     .font(DS.Typography.interface(size: 12, weight: .medium))
                     .foregroundColor(DS.Colors.textPrimary)
                     .lineLimit(2)

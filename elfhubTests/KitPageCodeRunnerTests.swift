@@ -31,7 +31,7 @@ private final class FakeKitPageCodeChannel: KitPageCodeChannel {
     var defaultBrowser: String?
     var tabAddress = "https://www.linkedin.com/feed/"
     var userScriptsAllowed = true
-    var extensionVersion: String? = "1.5.0"
+    var extensionVersion: String? = "1.6.0"
     var answersForFocusedWindow = true
     var privateHosts: Set<String> = []
     var blockedBundleIdentifiers: Set<String> = []
@@ -461,8 +461,10 @@ struct KitPageCodeRunnerTests {
         )
         #expect(instruction.contains("it lists 9, the page has 32"))
         #expect(instruction.contains("return document.querySelectorAll('li').length;"))
-        #expect(instruction.contains("load_all true"))
         #expect(instruction.contains("elfhub.loadAll"))
+        #expect(instruction.contains("Never scroll the page to its end"))
+        #expect(instruction.contains("Never include the code or selectors"))
+        #expect(KitRepairInstruction.title(command: addressedCommand, kit: Self.linkedInKit) == "fix the LinkedIn kit's “list pending invitations”")
         #expect(instruction.contains("kit \"LinkedIn\", command \"list pending invitations\", kind page, page \"https://www.linkedin.com/mynetwork/invitation-manager/\""))
         #expect(instruction.contains("Only say it was updated if save_command said it was saved."))
     }
@@ -516,6 +518,72 @@ struct KitPageCodeRunnerTests {
             #expect(requestedRepairs.count == (learnsCommandsAutomatically ? 1 : 0))
             #expect(reportedActivities.last?.progressLines.contains("the list may be incomplete") == true)
         }
+    }
+
+    @Test func onlyAFailureOfTheCodeItselfIsRepaired() async throws {
+        #expect(KitPageCodeRunner.isTheCodesFault(BrowserExtensionBridgeError.extensionReported("the page code failed: x is not defined")))
+        #expect(KitPageCodeRunner.isTheCodesFault(BrowserExtensionBridgeError.timedOut))
+        #expect(!KitPageCodeRunner.isTheCodesFault(BrowserExtensionBridgeError.extensionReported("the tab in front is on another site now")))
+        #expect(!KitPageCodeRunner.isTheCodesFault(BrowserExtensionBridgeError.connectionClosed))
+
+        let (library, rootURL) = try Self.makeLibraryWithPageCommand(isChecked: true)
+        defer { try? FileManager.default.removeItem(at: rootURL) }
+        let (toolContext, cleanUpContext) = try Self.makeToolContext()
+        defer { cleanUpContext() }
+        let clock = PageTestClock()
+        let channel = FakeKitPageCodeChannel(clock: clock)
+        let runner = KitCommandRunner(library: library, sessionRegistry: nil, pageCodeRunner: KitPageCodeRunner(channel: channel, currentDate: { clock.now }), recordAuditEntry: { _ in })
+        var requestedRepairs: [KitRepairRequest] = []
+        let tool = KitTool(
+            library: library, runner: runner, auditor: nil, learnsCommandsAutomatically: true,
+            isActionModeEnabled: { true }, hasAccessibilityPermission: { false }, screenWork: nil,
+            requestRepair: { requestedRepairs.append($0); return true }
+        )
+        // The browser in front was another site: nothing in the code to fix.
+        channel.tabAddress = "https://news.example.com/"
+        _ = try await tool.run(argumentsJSON: #"{"command":"linkedin/accept-invitations"}"#, context: toolContext)
+        #expect(requestedRepairs.isEmpty)
+        channel.tabAddress = "https://www.linkedin.com/feed/"
+        channel.answer = .failure(BrowserExtensionBridgeError.extensionReported("the page code failed: button is null"))
+        _ = try await tool.run(argumentsJSON: #"{"command":"linkedin/accept-invitations"}"#, context: toolContext)
+        #expect(requestedRepairs.map(\.problem) == ["it failed: the page code failed: button is null"])
+    }
+
+    @Test func aListLoadThatDidntFinishMakesTheRunIncompleteAndTheSaveRefused() async throws {
+        let unfinishedLoad: [[String: Any]] = [["count": 31, "complete": false, "reason": "out of time while the list still grew", "shownCount": 32]]
+        let problem = try #require(KitPageCodeRules.listLoadingProblem(fromListOutcomes: unfinishedLoad))
+        #expect(problem == "elfhub.loadAll stopped before its list was all there: 31 loaded of the 32 the page shows (out of time while the list still grew)")
+        #expect(KitPageCodeRules.listLoadingProblem(fromListOutcomes: [["count": 32, "complete": true]]) == nil)
+
+        let channel = FakeKitPageCodeChannel(clock: PageTestClock())
+        channel.answer = .success(["resultJSON": "{\"count\":31}", "loadedMore": true, "continuesBelow": false, "lists": unfinishedLoad])
+        let result = await Self.run(channel)
+        #expect(result.mayBeIncomplete)
+        #expect(result.isTheCodesFault)
+        #expect(result.listLoadingProblem == problem)
+        let refused = SaveCommandTool.completenessChecked(asLoaded: result, wholePageLoaded: result)
+        #expect(refused.outcome == .failed)
+        #expect(refused.summary.hasPrefix(problem))
+    }
+
+    @Test func codeThatLoadsListsNeedsTheExtensionThatLoadsThemWithoutScrollingForEver() async {
+        #expect(KitPageCodeRules.usesLoaders("const { items } = await elfhub.loadAll('li');"))
+        #expect(!KitPageCodeRules.usesLoaders("return 1;"))
+        let clock = PageTestClock()
+        let channel = FakeKitPageCodeChannel(clock: clock)
+        channel.extensionVersion = "1.5.0"
+        let runner = KitPageCodeRunner(channel: channel, currentDate: { clock.now })
+        let result = await runner.run(code: "await elfhub.loadAll('li'); return 1;", of: Self.pageCommand(), in: Self.linkedInKit, reference: Self.reference, inputs: [:], stopSignal: KitRunStopSignal())
+        #expect(result.summary.contains("chrome/reload-extension"))
+        #expect(channel.sentFields.isEmpty)
+    }
+
+    @Test func theChromeKitReloadsTheExtensionWithChromesOwnReloadButton() throws {
+        let command = try #require(KitCommand.parse(slug: "reload-extension", commandMarkdown: BuiltInKits.chromeReloadExtensionCommandMarkdown))
+        #expect(command.kind == .screen)
+        #expect(BuiltInKits.chromeReloadExtensionScript.contains("--dom-id dev-reload-button"))
+        #expect(!BuiltInKits.chromeReloadExtensionScript.contains("--title"))
+        #expect(BuiltInKits.chrome.files.keys.contains("commands/reload-extension/run.sh"))
     }
 
     // MARK: Through the command runner

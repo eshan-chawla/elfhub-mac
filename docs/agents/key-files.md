@@ -538,9 +538,9 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   (the latest map's node only, the browser still in front, the front window's web area host and frame, the element still inside that
   web area, its role and name read as read_page reads them, a hit test at its centre — itself, inside it or its 2 nearest parents —,
   `AXScrollToVisible`, off the main thread).
-- **`BrowserExtensionFiles.swift`** (~1205 lines) — `BrowserExtensionFiles`: `extensionIdentifier` (derived from the manifest's "key") and
+- **`BrowserExtensionFiles.swift`** (~1315 lines) — `BrowserExtensionFiles`: `extensionIdentifier` (derived from the manifest's "key") and
   the exact text of each file of the browser extension (`manifest.json`, `page_map.js`, `service_worker.js`) for Setup to write to disk.
-- **`browser-extension/`** (outside the app target; ~800 lines of plain JS) — the Manifest V3 Chromium extension (1.5.0): `service_worker.js`
+- **`browser-extension/`** (outside the app target; ~800 lines of plain JS) — the Manifest V3 Chromium extension (1.6.0): `service_worker.js`
   (native messaging to `com.elfhub.browser_bridge`, ping / pageMap / scrollIntoView / runPageCode, 5 s per request but page code's
   own time, pageMap, scrollIntoView and runPageCode only while its window is focused; `userScriptsAllowed` in hello and ping;
   runPageCode: `chrome.userScripts.execute` in the world `elfhub-kit-commands` on the tab still on the host elfhub named, the code
@@ -549,6 +549,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   never a password value; each element's
   `tagName`; a random `documentToken` per document in both answers; scrollIntoView finds only a unique id, scrolls only an element
   not already in view and on top and answers rect, isOnTop, wasScrolled, role, name and viewport), `README.md`.
+- **`BrowserExtensionReloader.swift`** (~75 lines) — `BrowserExtensionReloader`: Settings' Reload button (ask the extension to reload
+  itself from 1.6.0, else the Chrome kit's reload-extension, then wait for the shipped version to connect).
 - **`BrowserExtensionSetup.swift`** (~400 lines) — `BrowserExtensionSetup` (injectable home folder and socket path): `extensionFolder`,
   `nativeHostScriptPath`, `writeExtensionFiles`, `writeNativeHostScript` (`nativeHostScriptText`, quoted socket path, 0755),
   `writeNativeHostManifests` (installed browsers only, plus the browser Install was pressed for; a file already holding the same
@@ -588,13 +590,14 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`KitPackage.swift`** (~255 lines) — the .kit file: `KitPackageManifest` (`com.elfhub.kit` version 1), `KitPackage` (layout, limits,
   `packageData`, `readAndValidate` / `validate` on `ElfImportValidator.validatedFiles`, the .elf reasons said about a .kit),
   `KitImportProblem`, `KitImportPreview` and `KitImporter` (preview under a free slug, marked third-party; install).
-- **`KitsSettingsView.swift`** (~365 lines) — Settings › Kits (`KitsSettingsContent`: every kit with its check, source, commands and run
+- **`KitsSettingsView.swift`** (~470 lines) — Settings › Kits (`KitsSettingsContent`: every kit with its check, source, commands and run
   counts; turn off, Check now, Export…, Show in Finder, Delete…, Import a kit…), `KitSettingsText` (pure labels), and
   `KitImportPreviewSheet` (what a .kit would add).
-- **`BuiltInKits.swift`** (~170 lines) — kits shipped as text: the Chrome kit and its `load-extension` screen command (KIT.md,
+- **`BuiltInKits.swift`** (~215 lines) — kits shipped as text: the Chrome kit and its `load-extension` screen command (KIT.md,
   COMMAND.md, run.sh: open chrome://extensions, Developer mode by DOM id only when off, Load unpacked, the open panel, Go to Folder,
-  the path, Return twice, wait for the extension's connection, then try Allow User Scripts) and `allow-user-scripts` (the extension's
-  details page, its `allow-user-scripts` row by DOM id, then `check browser-extension-user-scripts`).
+  the path, Return twice, wait for the extension's connection, then try Allow User Scripts), `allow-user-scripts` (the extension's
+  details page, its `allow-user-scripts` row by DOM id, then `check browser-extension-user-scripts`) and `reload-extension` (Chrome's
+  Reload button, `dev-reload-button`).
 - **`KitTool.swift`** (~545 lines) — `KitsForTurn` (the kits and the tool maker per turn), `KitTool` (`kit`: run "kit/command" with
   inputs, or list a kit; turned-off kits hidden; a check before an unchecked kit's first use; action mode for screen-acting kinds and
   Accessibility for screen and agent; scripts and page code through the runner, agent briefs through the screen agent, chains in
@@ -611,7 +614,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`KitRepair.swift`** (~185 lines) — background repairs of kit commands: `KitRepairRequest`, `KitRepairQueue` (held until the request
   is answered, one per command), `KitRepairInstruction` (the repair task's instruction with the code), `FixCommandTool` (`fix_command`),
   `KitRepairWording`.
-- **`KitPageCodeRunner.swift`** (~615 lines) — page commands' code in a web page: `KitPageBrowser`, `KitPageTab`, `KitPageCodeChannel`
+- **`KitPageCodeRunner.swift`** (~665 lines) — page commands' code in a web page: `KitPageBrowser`, `KitPageTab`, `KitPageCodeChannel`
   (the seam), `KitPageCodeRules` (pure: kit sites with subdomains and www., the `page:` address with URL-encoded inputs, which browser,
   the result's text, the extension's details address), `KitPageCodeRunner` (sites and private checks, the browser brought forward, the
   page opened and waited for, user scripts allowed, "runPageCode" within the time left, Stop; `inspectPage` and `KitPageInspection`

@@ -27,7 +27,7 @@ nonisolated enum ElfTaskReportDelivery: Equatable, Sendable {
 /// What the user is told about a task, spoken and in chat.
 nonisolated enum ElfTaskReportText {
     static func report(for elfTask: ElfTask, elfName: String) -> String {
-        let quotedInstruction = "“\(elfTask.instruction)”"
+        let quotedInstruction = "“\(elfTask.displayTitle)”"
         switch elfTask.status {
         case .done:
             return "\(elfName) finished \(quotedInstruction): \(elfTask.result?.summary ?? "done.")"
@@ -108,13 +108,13 @@ extension ElfStatusBlock {
             let elfName = elfNameForIdentifier(finishedTask.elfIdentifier)
             switch finishedTask.status {
             case .done:
-                var finishedLine = "- \(elfName) finished \"\(finishedTask.instruction)\": \(quoted(finishedTask.result?.summary ?? "done."))"
+                var finishedLine = "- \(elfName) finished \"\(finishedTask.displayTitle)\": \(quoted(finishedTask.result?.summary ?? "done."))"
                 if let filePaths = finishedTask.result?.filePaths, !filePaths.isEmpty {
                     finishedLine += " (files: " + filePaths.joined(separator: ", ") + ")"
                 }
                 newsLines.append(finishedLine)
             case .failed:
-                newsLines.append("- \(elfName) couldn't finish \"\(finishedTask.instruction)\": \(finishedTask.failureReason ?? "it stopped.")")
+                newsLines.append("- \(elfName) couldn't finish \"\(finishedTask.displayTitle)\": \(finishedTask.failureReason ?? "it stopped.")")
             default:
                 continue
             }
@@ -124,7 +124,7 @@ extension ElfStatusBlock {
             newsLines.append("- \(elfNameForIdentifier(askingTask.elfIdentifier)) asks (task \(shortTaskIdentifier(askingTask.id))): \(quoted(pendingQuestion))")
         }
         let referenceLines = runningTasks.map { runningTask in
-            "- \(elfNameForIdentifier(runningTask.elfIdentifier)) is working on \"\(runningTask.instruction)\" (task \(shortTaskIdentifier(runningTask.id)))."
+            "- \(elfNameForIdentifier(runningTask.elfIdentifier)) is working on \"\(runningTask.displayTitle)\" (task \(shortTaskIdentifier(runningTask.id)))."
         }
         guard !newsLines.isEmpty || !referenceLines.isEmpty else { return nil }
 

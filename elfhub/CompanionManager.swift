@@ -178,7 +178,8 @@ final class CompanionManager: ObservableObject {
                 currentCode: kitLibrary.readScript(of: repairRequest.commandReference)
             ),
             originConversationIdentifier: repairRequest.conversationIdentifier,
-            kitRepairCommand: repairRequest.commandReference.description
+            kitRepairCommand: repairRequest.commandReference.description,
+            title: KitRepairInstruction.title(command: command, kit: kit)
         )
     }
 

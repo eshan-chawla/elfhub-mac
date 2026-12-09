@@ -216,9 +216,10 @@ struct KitTool: ElfTool {
             case .done:
                 var resultText = "\(commandReference) done: \(Self.resultForModel(of: command, result: result))"
                 if command.kind == .page, result.mayBeIncomplete {
-                    resultText += "\n\n" + KitCompletenessRules.incompleteWarning
+                    let incompleteness = result.listLoadingProblem ?? KitCompletenessRules.incompleteWarning
+                    resultText += "\n\n" + (result.listLoadingProblem.map { "This list may be incomplete: \($0)." } ?? KitCompletenessRules.incompleteWarning)
                     activityReport.addProgressLine("the list may be incomplete")
-                    if let repairNote = repairWhileLearning(command, of: kit, reference: commandReference, problem: "its list may be incomplete: the page went on below what it loaded, and it didn't load more.", activityReport: activityReport, context: context) {
+                    if let repairNote = repairWhileLearning(command, of: kit, reference: commandReference, problem: "its list may be incomplete: \(incompleteness)", activityReport: activityReport, context: context) {
                         resultText += " " + repairNote
                     }
                 }
@@ -230,10 +231,12 @@ struct KitTool: ElfTool {
             case .stopped:
                 return CommandRun(outcome: .stopped, toolOutcome: .failure("\(commandReference) was stopped."))
             case .failed:
-                // A page command that failed is rewritten in the background
-                // too (a screen command is repaired from the screen agent's
-                // steps below).
-                let repairNote = command.kind == .page
+                // A page command whose own code failed is rewritten in the
+                // background too (a screen command is repaired from the
+                // screen agent's steps below). One that couldn't reach its
+                // page — the browser, the extension, the site in front —
+                // has nothing in its code to fix.
+                let repairNote = command.kind == .page && result.isTheCodesFault
                     ? repairWhileLearning(command, of: kit, reference: commandReference, problem: "it failed: \(result.summary)", activityReport: activityReport, context: context)
                     : nil
                 if let screenWork, command.kind.actsOnScreen {
@@ -510,10 +513,10 @@ extension ElfPromptContext {
 
     /// Each kit on a line with its commands, within its budget.
     /// How Elfs make kits, said whenever the kit tools are offered.
-    nonisolated static let kitMakingHint = "you learn as you work, without being asked (the user turned learning on, so never tell them they have to ask): whenever you do a job that could come back (the same steps, maybe with other values — another file, person or text), save it as a kit command in that same turn, so the next time is one call. hand it to the screen agent with save_as, or once it's done call save_screen_steps with the sub-tasks that did it (several become one command); use save_command for a job done with shell commands. when the user asks for information from a website they use (pending invitations, an order's status, a dashboard's numbers), write a page command that fetches it: inspect_page with the page's address to see how it's built, then save_command with kind page, page set to that address and code that returns the data (a list or object); its first run's result comes back to you, so use it to answer now. skip one-off fragments. when the user says a command's answer was wrong or incomplete, or you see it is, call fix_command: it's repaired in the background after you answer and the user is told, so answer with what you have meanwhile. say a command was saved or fixed only when save_command said it was saved. the next time, call the command instead of doing the steps again."
+    nonisolated static let kitMakingHint = "you learn as you work, without being asked (the user turned learning on, so never tell them they have to ask): whenever you do a job that could come back (the same steps, maybe with other values — another file, person or text), save it as a kit command in that same turn, so the next time is one call. hand it to the screen agent with save_as, or once it's done call save_screen_steps with the sub-tasks that did it (several become one command); use save_command for a job done with shell commands. when the user asks for information from a website they use (pending invitations, an order's status, a dashboard's numbers), write a page command that fetches it: inspect_page with the page's address to see how it's built, then save_command with kind page, page set to that address and code that returns the data (a list or object); its first run's result comes back to you, so use it to answer now. skip one-off fragments. when the user says a command's answer was wrong or incomplete, or you see it is, call fix_command: it's repaired in the background after you answer and the user is told, so answer with what you have meanwhile. say a command was saved or fixed only when save_command said it was saved. never show the user a command's code or selectors unless they ask for it (they can see it in Settings › Kits, View code); say what it does and returns instead. the next time, call the command instead of doing the steps again."
 
     /// With learning off: commands only when the user asks.
-    nonisolated static let kitMakingOnRequestHint = "save kit commands only when the user asks you to (learning is off in Settings › Kits): hand_to_screen_agent's save_as or save_screen_steps for the screen agent's steps, save_command for shell or page code (inspect_page shows a page's structure). call fix_command when the user says a command's answer was wrong. call an existing command instead of doing its steps again."
+    nonisolated static let kitMakingOnRequestHint = "save kit commands only when the user asks you to (learning is off in Settings › Kits): hand_to_screen_agent's save_as or save_screen_steps for the screen agent's steps, save_command for shell or page code (inspect_page shows a page's structure). call fix_command when the user says a command's answer was wrong. never show a command's code unless the user asks (Settings › Kits has View code). call an existing command instead of doing its steps again."
 
     nonisolated var kitsSection: String? {
         let kitsWithCommands = kits.filter { !$0.commands.isEmpty }

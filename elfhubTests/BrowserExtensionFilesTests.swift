@@ -77,6 +77,15 @@ struct BrowserExtensionFilesTests {
                 #expect(!contentsWithoutMoreButtonPresses.contains(forbiddenCall), "\(fileName) contains \(forbiddenCall)")
             }
         }
+        // loadAll moves only its list (its last item into view), never the page to its end; the page loader is bounded.
+        let serviceWorker = BrowserExtensionFiles.files["service_worker.js"] ?? ""
+        let loadAllCode = serviceWorker.components(separatedBy: "const loadAll = async").last?.components(separatedBy: "const scrollThroughPage").first ?? ""
+        #expect(loadAllCode.contains("lastItem.scrollIntoView({ block: \"end\" })"))
+        #expect(!loadAllCode.contains("scrollTo("))
+        #expect(!loadAllCode.contains("scrollTop ="))
+        #expect(BrowserExtensionFiles.files["page_map.js"]?.contains("const WHOLE_PAGE_MAXIMUM_SCREENS = 12;") == true)
+        // Reloading itself is what Settings' Reload button asks for.
+        #expect(serviceWorker.contains("if (request.type === \"reload\") {\n    setTimeout(() => chrome.runtime.reload(), 200);"))
         // Those buttons are found by their words, never inside a link.
         let pageMap = BrowserExtensionFiles.files["page_map.js"] ?? ""
         #expect(pageMap.contains("const MORE_BUTTON_PATTERN = /^(show|load|view) more\\b/i;"))
