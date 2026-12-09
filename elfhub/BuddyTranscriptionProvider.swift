@@ -104,7 +104,9 @@ enum WhisperTranscriptionEndpointPreset: String, CaseIterable, Identifiable {
 
     var modelName: String {
         switch self {
-        case .openAI: return "gpt-4o-transcribe"
+        // OpenAI shuts down gpt-4o-transcribe, gpt-4o-mini-transcribe and
+        // whisper-1 on 26 Feb 2027; gpt-transcribe replaces them for files.
+        case .openAI: return "gpt-transcribe"
         case .groq: return "whisper-large-v3-turbo"
         case .localFasterWhisper: return "Systran/faster-whisper-small"
         }
@@ -148,6 +150,56 @@ enum WhisperTranscriptionSettings {
     static func resetEndpoint() {
         UserDefaults.standard.removeObject(forKey: baseURLKey)
         UserDefaults.standard.removeObject(forKey: modelKey)
+    }
+
+    // MARK: Retired OpenAI models
+
+    /// OpenAI's transcription models that shut down on 26 Feb 2027
+    /// (gpt-4o-mini-transcribe-2025-03-20 already on 20 Jan 2027), matched
+    /// by prefix so dated snapshots ("…-2025-12-15") count too.
+    static let retiredOpenAIModelNamePrefixes = [
+        "whisper-1",
+        "gpt-4o-transcribe",
+        "gpt-4o-mini-transcribe",
+    ]
+
+    static let retiredOpenAIModelReplacement = "gpt-transcribe"
+
+    private static let migratedRetiredModelNameKey = "whisperTranscriptionMigratedRetiredModelName"
+
+    /// The model to move a saved choice to, or nil to keep it: only OpenAI's
+    /// own retired models on OpenAI's own address (Groq and local servers
+    /// keep their names, whatever they are). Pure, so it can be tested.
+    static func replacementForRetiredOpenAIModel(baseURL: String, modelName: String) -> String? {
+        guard let baseURLHost = URL(string: baseURL.trimmingCharacters(in: .whitespacesAndNewlines))?.host?.lowercased(),
+              baseURLHost == "api.openai.com" else { return nil }
+        let normalizedModelName = modelName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let isRetired = retiredOpenAIModelNamePrefixes.contains { retiredPrefix in
+            normalizedModelName == retiredPrefix || normalizedModelName.hasPrefix(retiredPrefix + "-")
+        }
+        return isRetired ? retiredOpenAIModelReplacement : nil
+    }
+
+    /// Moves a saved retired OpenAI model to gpt-transcribe, once, and
+    /// remembers the old name so Settings can say why it changed. Run at
+    /// launch, before the speech-to-text provider is made.
+    static func migrateRetiredOpenAIModelIfNeeded() {
+        guard let savedModelName = UserDefaults.standard.string(forKey: modelKey),
+              let replacementModelName = replacementForRetiredOpenAIModel(baseURL: baseURL, modelName: savedModelName) else {
+            return
+        }
+        UserDefaults.standard.set(replacementModelName, forKey: modelKey)
+        UserDefaults.standard.set(savedModelName, forKey: migratedRetiredModelNameKey)
+    }
+
+    /// The retired model a saved choice was moved away from, until the user
+    /// dismisses the note in Settings › Models.
+    static var migratedRetiredModelName: String? {
+        UserDefaults.standard.string(forKey: migratedRetiredModelNameKey)
+    }
+
+    static func dismissRetiredModelMigrationNote() {
+        UserDefaults.standard.removeObject(forKey: migratedRetiredModelNameKey)
     }
 }
 

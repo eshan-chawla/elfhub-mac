@@ -74,11 +74,16 @@ struct ElevenLabsScribeTests {
         #expect(SpeechRecognitionLanguageSettings.explanation(for: .assemblyAI, chosenLanguageCode: "en").contains("picks the language itself"))
     }
 
-    @Test func manyKeytermsAreCapped() throws {
-        let manyNames = (0..<80).map { "Name\($0)" }
+    @Test func keytermsStayWithinScribesRealtimeLimits() throws {
+        let manyNames = (0..<300).map { "Name\($0)" }
         let websocketURL = try ElevenLabsScribeProtocol.websocketURL(keyterms: manyNames)
-        let keytermCount = URLComponents(url: websocketURL, resolvingAgainstBaseURL: false)?.queryItems?.filter { $0.name == "keyterms" }.count
-        #expect(keytermCount == ElevenLabsScribeProtocol.maximumKeytermCount)
+        let sentKeyterms = (URLComponents(url: websocketURL, resolvingAgainstBaseURL: false)?.queryItems ?? [])
+            .filter { $0.name == "keyterms" }
+            .compactMap(\.value)
+        #expect(sentKeyterms.count <= 100)
+        #expect(sentKeyterms.reduce(0) { $0 + $1.count } <= 1_000,
+                "over 1,000 characters the server closes the connection")
+        #expect(sentKeyterms.first == "Name0", "the most important terms are kept")
     }
 
     @Test func audioIsSentAsBase64ChunksAndTheLastOneCommits() throws {
@@ -96,6 +101,33 @@ struct ElevenLabsScribeTests {
         )
         #expect(committingMessage["commit"] as? Bool == true)
         #expect(committingMessage["audio_base_64"] as? String == "")
+    }
+
+    @Test func audioGoesInChunksOfAtLeastATenthOfASecond() {
+        #expect(ElevenLabsScribeProtocol.minimumAudioChunkByteCount == 3_200, "100 ms of 16 kHz 16-bit audio")
+    }
+
+    @Test func theCommittingChunkAlwaysCarriesAudioEndingInSilence() {
+        let silenceByteCount = ElevenLabsScribeProtocol.commitSilenceByteCount
+        #expect(silenceByteCount == 11_200, "0.35 s of 16 kHz 16-bit audio")
+
+        let withNothingLeft = ElevenLabsScribeProtocol.finalCommitAudio(pendingPCM16AudioData: Data())
+        #expect(withNothingLeft.count == silenceByteCount, "a bare commit is refused as commit_throttled")
+        #expect(withNothingLeft.allSatisfy { $0 == 0 })
+
+        let leftoverAudio = Data([0x01, 0x02, 0x03, 0x04])
+        let withAudioLeft = ElevenLabsScribeProtocol.finalCommitAudio(pendingPCM16AudioData: leftoverAudio)
+        #expect(withAudioLeft.prefix(4) == leftoverAudio, "what's left of the recording goes first")
+        #expect(withAudioLeft.count == leftoverAudio.count + silenceByteCount)
+    }
+
+    @Test func warningsThatDontEndTheSessionAreAdvisory() {
+        #expect(ElevenLabsScribeProtocol.serverMessage(from: #"{"message_type":"commit_throttled","error":"too soon"}"#) == .advisory("commit_throttled"))
+        #expect(ElevenLabsScribeProtocol.serverMessage(from: #"{"message_type":"chunk_size_exceeded","error":"big"}"#) == .advisory("chunk_size_exceeded"))
+        #expect(ElevenLabsScribeProtocol.serverMessage(from: #"{"message_type":"insufficient_audio_activity"}"#) == .advisory("insufficient_audio_activity"))
+        #expect(ElevenLabsScribeProtocol.errorMessageTypes.isDisjoint(with: ElevenLabsScribeProtocol.advisoryMessageTypes))
+        #expect(ElevenLabsScribeProtocol.advisoryMessageTypesThatEndTheWaitForTheFinalTranscript
+            .isSubset(of: ElevenLabsScribeProtocol.advisoryMessageTypes))
     }
 
     @Test func scribesAnswersAreRead() {

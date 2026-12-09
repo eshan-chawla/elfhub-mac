@@ -1217,6 +1217,12 @@ final class CompanionManager: ObservableObject {
             screenActionApprovalPanelManager.startShowingApprovals()
         }
         bindProviderConfigurationStore()
+        // OpenAI retires its older transcription models on 26 Feb 2027: a
+        // saved one moves to gpt-transcribe before the provider is made
+        // (never in the test host, which must not touch the user's settings).
+        if !Self.isRunningUnitTests {
+            WhisperTranscriptionSettings.migrateRetiredOpenAIModelIfNeeded()
+        }
         applyTranscriptionProviderChoice()
         Task {
             await onDeviceModelAssistant.refresh()

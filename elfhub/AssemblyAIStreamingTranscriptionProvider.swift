@@ -425,9 +425,8 @@ private final class AssemblyAIStreamingTranscriptionSession: NSObject, BuddyStre
             URLQueryItem(name: "speech_model", value: "u3-rt-pro")
         ]
 
-        let normalizedKeyterms = keyterms
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
+        // At most 100, most important first.
+        let normalizedKeyterms = TranscriptionKeytermBudget.selectKeyterms(from: keyterms, within: .assemblyAI)
 
         if !normalizedKeyterms.isEmpty,
            let keytermsData = try? JSONSerialization.data(withJSONObject: normalizedKeyterms),

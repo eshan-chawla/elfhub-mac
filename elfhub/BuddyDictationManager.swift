@@ -635,7 +635,10 @@ final class BuddyDictationManager: NSObject, ObservableObject {
             "localhost"
         ]
 
-        let combinedKeyterms = baseKeyterms + contextualKeyterms
+        // Most important first: services that take only so many keep the
+        // front of the list (`TranscriptionKeytermBudget`). The Elfs' names
+        // come before elfhub's built-in words.
+        let combinedKeyterms = contextualKeyterms + baseKeyterms
         var uniqueNormalizedKeyterms = Set<String>()
         var orderedKeyterms: [String] = []
 

@@ -6,6 +6,13 @@
 //  endpoint: OpenAI itself, or a local whisper.cpp / faster-whisper server.
 //  The key is optional (local servers usually need none).
 //
+//  OpenAI's gpt-transcribe takes the vocabulary as `keywords` and the
+//  language as `languages`; Whisper-family models (Groq, local servers,
+//  OpenAI's older models) take both inside `prompt` and `language`
+//  (`OpenAITranscriptionRequestBody`). The audio is only sent when the key
+//  is let go, so how long to wait for the answer grows with the recording
+//  (`OpenAITranscriptionTiming`): a fixed wait used to cut long uploads off.
+//
 
 import AVFoundation
 import Foundation
@@ -68,8 +75,111 @@ final class OpenAIAudioTranscriptionProvider: BuddyTranscriptionProvider {
     }
 }
 
+/// Which request shape a model takes. Pure, so it can be tested.
+enum OpenAITranscriptionModelFamily: Equatable {
+    /// OpenAI's gpt-transcribe: `keywords`, `languages`, a short context
+    /// prompt.
+    case gptTranscribe
+    /// Whisper and models that copy its interface (Groq, faster-whisper,
+    /// OpenAI's retired models): `language`, and the vocabulary inside
+    /// `prompt`.
+    case whisperCompatible
+
+    init(modelName: String) {
+        let normalizedModelName = modelName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        self = normalizedModelName.hasPrefix("gpt-transcribe") ? .gptTranscribe : .whisperCompatible
+    }
+}
+
+/// The recording as it is uploaded.
+struct TranscriptionAudioFile: Equatable {
+    let fileData: Data
+    let filename: String
+    let mimeType: String
+}
+
+/// The multipart body of one /audio/transcriptions request. Pure, so it can
+/// be tested.
+enum OpenAITranscriptionRequestBody {
+    /// One sentence of context for gpt-transcribe; the vocabulary goes in
+    /// `keywords`, not here.
+    static let gptTranscribeContextPrompt =
+        "Someone talking to their Mac, often naming apps, people and technical terms."
+
+    static func makeMultipartBody(
+        boundary: String,
+        modelName: String,
+        languageCode: String?,
+        priorityOrderedKeyterms: [String],
+        audioFile: TranscriptionAudioFile
+    ) -> Data {
+        var requestBodyData = Data()
+        requestBodyData.appendMultipartFormField(named: "model", value: modelName, usingBoundary: boundary)
+        requestBodyData.appendMultipartFormField(named: "response_format", value: "json", usingBoundary: boundary)
+
+        switch OpenAITranscriptionModelFamily(modelName: modelName) {
+        case .gptTranscribe:
+            // `languages` replaces `language` for gpt-transcribe; the docs
+            // say not to send both. Without one the model detects it.
+            if let languageCode {
+                requestBodyData.appendMultipartFormField(named: "languages[]", value: languageCode, usingBoundary: boundary)
+            }
+            for keyword in TranscriptionKeytermBudget.selectKeyterms(
+                from: priorityOrderedKeyterms,
+                within: .openAIKeywords
+            ) {
+                requestBodyData.appendMultipartFormField(named: "keywords[]", value: keyword, usingBoundary: boundary)
+            }
+            requestBodyData.appendMultipartFormField(
+                named: "prompt",
+                value: gptTranscribeContextPrompt,
+                usingBoundary: boundary
+            )
+        case .whisperCompatible:
+            // Without a chosen language the endpoint detects it.
+            if let languageCode {
+                requestBodyData.appendMultipartFormField(named: "language", value: languageCode, usingBoundary: boundary)
+            }
+            if let vocabularyPrompt = TranscriptionKeytermBudget.whisperPromptText(
+                priorityOrderedKeyterms: priorityOrderedKeyterms
+            ) {
+                requestBodyData.appendMultipartFormField(named: "prompt", value: vocabularyPrompt, usingBoundary: boundary)
+            }
+        }
+
+        requestBodyData.appendMultipartFileField(
+            named: "file",
+            filename: audioFile.filename,
+            mimeType: audioFile.mimeType,
+            fileData: audioFile.fileData,
+            usingBoundary: boundary
+        )
+        requestBodyData.appendString("--\(boundary)--\r\n")
+        return requestBodyData
+    }
+}
+
+/// How long to wait for an uploaded recording's transcript. Pure, so it can
+/// be tested.
+enum OpenAITranscriptionTiming {
+    /// The audio is uploaded only when the key is let go, so a long
+    /// recording needs longer: 10 s, plus 1 s per 10 s of audio. (A fixed
+    /// 8 s used to cancel uploads that were still running, and the
+    /// recording was lost without a word.)
+    static func finalTranscriptWaitSeconds(forAudioDurationSeconds audioDurationSeconds: TimeInterval) -> TimeInterval {
+        10 + max(0, audioDurationSeconds) / 10
+    }
+}
+
 private final class OpenAIAudioTranscriptionSession: BuddyStreamingTranscriptionSession {
-    let finalTranscriptFallbackDelaySeconds: TimeInterval = 8.0
+    /// Read when the key is let go, after the last audio arrived.
+    var finalTranscriptFallbackDelaySeconds: TimeInterval {
+        let bufferedAudioByteCount = stateQueue.sync { bufferedPCM16AudioData.count }
+        let bytesPerSecond = Double(Self.targetSampleRate * 2)
+        return OpenAITranscriptionTiming.finalTranscriptWaitSeconds(
+            forAudioDurationSeconds: Double(bufferedAudioByteCount) / bytesPerSecond
+        )
+    }
 
     private struct TranscriptionResponse: Decodable {
         let text: String
@@ -120,7 +230,9 @@ private final class OpenAIAudioTranscriptionSession: BuddyStreamingTranscription
 
         let urlSessionConfiguration = URLSessionConfiguration.default
         urlSessionConfiguration.timeoutIntervalForRequest = 45
-        urlSessionConfiguration.timeoutIntervalForResource = 90
+        // Long recordings take a while to upload; the wait for the answer
+        // (`finalTranscriptFallbackDelaySeconds`) is what limits it.
+        urlSessionConfiguration.timeoutIntervalForResource = 600
         urlSessionConfiguration.waitsForConnectivity = true
         self.urlSession = URLSession(configuration: urlSessionConfiguration)
     }
@@ -201,11 +313,13 @@ private final class OpenAIAudioTranscriptionSession: BuddyStreamingTranscription
         }
         request.setValue("multipart/form-data; boundary=\(multipartBoundary)", forHTTPHeaderField: "Content-Type")
 
-        let requestBodyData = makeMultipartRequestBody(
+        request.httpBody = OpenAITranscriptionRequestBody.makeMultipartBody(
             boundary: multipartBoundary,
-            wavAudioData: wavAudioData
+            modelName: modelName,
+            languageCode: languageCode,
+            priorityOrderedKeyterms: keyterms,
+            audioFile: TranscriptionAudioFile(fileData: wavAudioData, filename: "voice-input.wav", mimeType: "audio/wav")
         )
-        request.httpBody = requestBodyData
 
         let (responseData, response) = try await urlSession.data(for: request)
 
@@ -241,63 +355,6 @@ private final class OpenAIAudioTranscriptionSession: BuddyStreamingTranscription
         )
     }
 
-    private func makeMultipartRequestBody(
-        boundary: String,
-        wavAudioData: Data
-    ) -> Data {
-        var requestBodyData = Data()
-
-        requestBodyData.appendMultipartFormField(
-            named: "model",
-            value: modelName,
-            usingBoundary: boundary
-        )
-        // Without a chosen language the endpoint detects it.
-        if let languageCode {
-            requestBodyData.appendMultipartFormField(
-                named: "language",
-                value: languageCode,
-                usingBoundary: boundary
-            )
-        }
-        requestBodyData.appendMultipartFormField(
-            named: "response_format",
-            value: "json",
-            usingBoundary: boundary
-        )
-
-        if let contextualPrompt = transcriptionPromptText() {
-            requestBodyData.appendMultipartFormField(
-                named: "prompt",
-                value: contextualPrompt,
-                usingBoundary: boundary
-            )
-        }
-
-        requestBodyData.appendMultipartFileField(
-            named: "file",
-            filename: "voice-input.wav",
-            mimeType: "audio/wav",
-            fileData: wavAudioData,
-            usingBoundary: boundary
-        )
-        requestBodyData.appendString("--\(boundary)--\r\n")
-
-        return requestBodyData
-    }
-
-    private func transcriptionPromptText() -> String? {
-        let normalizedKeyterms = keyterms
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-
-        guard !normalizedKeyterms.isEmpty else { return nil }
-
-        return """
-        This is a short push-to-talk transcript for a coding and product app. Expect product names, technical terms, and app-specific vocabulary such as: \(normalizedKeyterms.joined(separator: ", ")).
-        """
-    }
-
     private func deliverFinalTranscript(_ transcriptText: String) {
         guard !hasDeliveredFinalTranscript else { return }
         hasDeliveredFinalTranscript = true
@@ -309,7 +366,7 @@ private final class OpenAIAudioTranscriptionSession: BuddyStreamingTranscription
     }
 }
 
-private extension Data {
+fileprivate extension Data {
     mutating func appendString(_ string: String) {
         append(string.data(using: .utf8)!)
     }

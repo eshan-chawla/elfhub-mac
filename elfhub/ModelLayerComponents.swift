@@ -137,6 +137,30 @@ struct SpeechRecognitionLanguagePicker: View {
     }
 }
 
+/// Says once that a saved OpenAI model OpenAI is shutting down was moved to
+/// gpt-transcribe, until the user dismisses it.
+struct RetiredTranscriptionModelNote: View {
+    @State private var migratedRetiredModelName = WhisperTranscriptionSettings.migratedRetiredModelName
+
+    var body: some View {
+        if let migratedRetiredModelName {
+            HStack(alignment: .top, spacing: 8) {
+                Text("OpenAI shuts down \(migratedRetiredModelName) on 26 February 2027, so speech recognition now uses \(WhisperTranscriptionSettings.retiredOpenAIModelReplacement).")
+                    .font(DS.Typography.interface(size: 11))
+                    .foregroundColor(DS.Colors.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 8)
+                Button("OK") {
+                    WhisperTranscriptionSettings.dismissRetiredModelMigrationNote()
+                    self.migratedRetiredModelName = nil
+                }
+                .dsGhostButtonStyle(size: .small)
+                .pointerCursor()
+            }
+        }
+    }
+}
+
 struct SpeechToTextLayerSection: View {
     @ObservedObject var companionManager: CompanionManager
     @ObservedObject var onDeviceModelAssistant: OnDeviceModelAssistant
@@ -171,6 +195,7 @@ struct SpeechToTextLayerSection: View {
                     ModelProviderAddButton(title: "Add speech recognition") { isShowingAddPicker = true }
                 }
                 SpeechRecognitionLanguagePicker(activeTranscriptionProviderChoice: companionManager.transcriptionProviderChoice)
+                RetiredTranscriptionModelNote()
             }
 
             if let transcriptionUnavailableExplanation = companionManager.transcriptionUnavailableExplanation {
