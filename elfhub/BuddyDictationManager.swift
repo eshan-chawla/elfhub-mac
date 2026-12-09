@@ -358,6 +358,9 @@ final class BuddyDictationManager: NSObject, ObservableObject {
     /// Called once when a Dictate take ends: with its words, or "" when
     /// nothing was heard, it was cancelled, or it never started.
     private var focusedFieldTakeEndedCallback: ((String) -> Void)?
+    /// The words the latest take's speech service was told to expect, most
+    /// important first, for spotting a recited list in what came back.
+    private(set) var keytermsSentForLatestTake: [String] = []
     /// Called once when a Dictate take's microphone is recording (timing).
     private var focusedFieldMicrophoneStartedCallback: (() -> Void)?
     private var draftTextBeforeCurrentDictation = ""
@@ -697,9 +700,10 @@ final class BuddyDictationManager: NSObject, ObservableObject {
         print("🎙️ BuddyDictationManager: microphone on, opening transcription provider \(transcriptionProvider.displayName)")
 
         let startedTranscriptionSession: any BuddyStreamingTranscriptionSession
+        keytermsSentForLatestTake = buildTranscriptionKeyterms()
         do {
             startedTranscriptionSession = try await transcriptionProvider.startStreamingSession(
-            keyterms: buildTranscriptionKeyterms(),
+            keyterms: keytermsSentForLatestTake,
             onTranscriptUpdate: { [weak self] transcriptText in
                 Task { @MainActor in
                     guard let self else { return }
@@ -865,9 +869,9 @@ final class BuddyDictationManager: NSObject, ObservableObject {
         ]
 
         // Most important first: services that take only so many keep the
-        // front of the list (`TranscriptionKeytermBudget`). The Elfs' names
-        // come before elfhub's built-in words.
-        let combinedKeyterms = contextualKeyterms + baseKeyterms
+        // front of the list (`TranscriptionKeytermBudget`). The user's own
+        // words come first, then the Elfs' names, then elfhub's built-in words.
+        let combinedKeyterms = TranscriptionVocabularyStore.shared.userWords + contextualKeyterms + baseKeyterms
         var uniqueNormalizedKeyterms = Set<String>()
         var orderedKeyterms: [String] = []
 

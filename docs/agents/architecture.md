@@ -78,7 +78,7 @@
   `prompt_tokens_details.cached_tokens` / DeepSeek's `prompt_cache_hit_tokens` and OpenRouter's `cost` —, the Responses API and Gemini's
   `usageMetadata` subtract their cached part); `ProviderConfigurationStore.makeProvider(for:)` wraps every provider it builds in
   `UsageRecordingLanguageModelProvider`, which adds each response to `LanguageModelUsageLedger` (daily totals per model and
-  `LanguageModelUsageCategory` — chats, screen work (the screen agent's requests), background tasks, memory, other — from
+  `LanguageModelUsageCategory` — chats, screen work (the screen agent's requests), background tasks, memory, dictation, other — from
   `LanguageModelRequest.usageCategory`; `~/Library/Application Support/elfhub/Usage/language-model-usage.json`, counts only, saved 2 s after
   a burst, a throwaway folder in the test host), priced when recorded by `LanguageModelPricing`: the bundled, dated
   `LanguageModelPrices.json` (Anthropic direct only, OpenAI, Gemini; cache-write and cache-read rates, long-prompt rate cards, Claude's web
@@ -418,6 +418,12 @@
   or punctuation. One action-log entry per take ("dictate", length only). The menu bar panel's `LastDictationRow` shows the last take
   (memory only) with Copy; Settings › Controls › "Dictate into any app" (`DictationSettingsRows`) has the key, hold or tap, the fn-key
   warning (`GlobeKeySystemSetting` reads macOS's "Press 🌐 key to"; elfhub never changes it), cleanup and Paste (both off by default).
+  Before typing, a take that is only the expected words recited over silence is dropped and a recited last sentence cut
+  (`TranscriptionEchoFilter`). Cleanup (`DictationTranscriptCleaner`, when on) sends the words, the user's "Words to recognize" and a
+  tone for the kind of app (`DictationToneCategory`) to the user's own chosen model in one foreground request (counted as "Dictation" in
+  Usage and cost, never from the unit-test host); a doubtful answer types the words as heard with a note in the pill. "Words to
+  recognize" (Settings › Models › Speech-to-text, `TranscriptionVocabularyStore`, on this Mac only) go first in every speech service's
+  keyterms, for push-to-talk too.
 - **Point · Annotate · Act**: An Elf embeds `[POINT:...]` and annotation (`[HIGHLIGHT|CIRCLE|ARROW|UNDERLINE|NOTE:...]`) tags, or calls
   `point_at` / `annotate`. `TagGuidanceDecoder` turns them into `ScreenGuidanceCommand`s; `ScreenGuidanceCoordinateNormalizer` converts the
   model's coordinate convention (pixels / 0–999 / 0–1000) to screenshot pixels; `ScreenGuidancePlacement` maps them to screen points and
@@ -732,7 +738,9 @@
   `Package.resolved` is committed. Building needs Xcode's Metal Toolchain (`xcodebuild -downloadComponent MetalToolchain`) for MLX's GPU
   kernels. Add no other packages without asking.
 - **License**: AGPL-3.0 (`LICENSE`). Parts of the code come from Clicky (MIT, Copyright (c) 2026 Farza): keep the third-party section in
-  `NOTICE`, `LICENSES/clicky-MIT.txt`, and `elfhub/ThirdPartyNotices.txt`; the bundled fonts (Fraunces, JetBrains Mono 2.304, all SIL OFL
+  `NOTICE`, `LICENSES/clicky-MIT.txt`, and `elfhub/ThirdPartyNotices.txt`; likewise OpenWhispr (MIT, Copyright (c) 2024 OpenWhispr Team:
+  the dictation cleanup prompt's design and checks, the recited-words filter, the clipboard restore timing, when Scribe commits long
+  takes) in `NOTICE`, `LICENSES/openwhispr-MIT.txt` and `elfhub/ThirdPartyNotices.txt`; the bundled fonts (Fraunces, JetBrains Mono 2.304, all SIL OFL
   1.1, unmodified) are listed in both notices with their texts in `LICENSES/*-OFL.txt`; the Swift packages' licenses are in `LICENSES/` and
   listed in the same two notices — update them when a package is added or bumped (bundled into the app's Resources by the synchronized
   `elfhub` folder) — never remove them. The app icon is NOT AGPL: the igloo artwork (`brand/`, `AppIcon.appiconset`, `MenuBarIcon.imageset`)

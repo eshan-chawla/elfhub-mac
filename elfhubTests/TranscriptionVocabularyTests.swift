@@ -79,4 +79,71 @@ struct TranscriptionVocabularyTests {
 
         #expect(TranscriptionKeytermBudget.whisperPromptText(priorityOrderedKeyterms: []) == nil)
     }
+
+
+    // MARK: The user's own words
+
+    @Test func wordsToRecognizeAreOnePerLineWithoutBlanksOrRepeats() {
+        let userWords = TranscriptionVocabularyStore.userWords(fromLines: " Juniper \n\njuniper\nKubernetes\n" + String(repeating: "x", count: 60))
+        #expect(userWords == ["Juniper", "Kubernetes"], "trimmed, a repeat and a too-long line left out")
+        let manyWords = (0..<300).map { "Word\($0)" }.joined(separator: "\n")
+        #expect(TranscriptionVocabularyStore.userWords(fromLines: manyWords).count == TranscriptionVocabularyStore.maximumWordCount)
+    }
+
+    @Test @MainActor func wordsToRecognizeAreSavedOnThisMac() throws {
+        let throwawayDirectoryURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("elfhub-vocabulary-test-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: throwawayDirectoryURL) }
+
+        let vocabularyStore = TranscriptionVocabularyStore(storageDirectoryURL: throwawayDirectoryURL)
+        #expect(vocabularyStore.userWords.isEmpty)
+        vocabularyStore.setUserWords(fromLines: "Juniper\nClementine")
+        #expect(vocabularyStore.editorText == "Juniper\nClementine")
+
+        let reopenedStore = TranscriptionVocabularyStore(storageDirectoryURL: throwawayDirectoryURL)
+        #expect(reopenedStore.userWords == ["Juniper", "Clementine"])
+    }
+
+    // MARK: A recited word list
+
+    private let sentKeyterms = ["Juniper", "Clementine", "Kubernetes", "SwiftUI", "Xcode"]
+    private let userWords = ["Juniper", "Clementine", "Kubernetes"]
+
+    @Test func aTakeThatIsOnlyTheListIsDropped() {
+        #expect(TranscriptionEchoFilter.filteredTranscript(
+            "Juniper, Clementine, Kubernetes, SwiftUI, Xcode.", sentKeyterms: sentKeyterms, userWords: userWords
+        ) == "")
+        // A Whisper prompt carries the list most important last.
+        #expect(TranscriptionEchoFilter.filteredTranscript(
+            "Xcode, SwiftUI, Kubernetes, Clementine, Juniper", sentKeyterms: sentKeyterms, userWords: userWords
+        ) == "")
+    }
+
+    @Test func realSpeechWithTheWordsInItIsKept() {
+        let realSpeech = "Ask Juniper to deploy the Kubernetes change before Clementine reviews it."
+        #expect(TranscriptionEchoFilter.filteredTranscript(realSpeech, sentKeyterms: sentKeyterms, userWords: userWords) == realSpeech)
+        #expect(TranscriptionEchoFilter.filteredTranscript("Juniper", sentKeyterms: sentKeyterms, userWords: userWords) == "Juniper")
+    }
+
+    @Test func sayingOneMultiWordTermIsNotAnEcho() {
+        let phraseKeyterms = ["Massachusetts General Hospital", "Juniper"]
+        #expect(TranscriptionEchoFilter.isSingleKeytermUtterance("General Hospital", keyterms: phraseKeyterms))
+        #expect(TranscriptionEchoFilter.filteredTranscript(
+            "Massachusetts General Hospital", sentKeyterms: phraseKeyterms, userWords: ["Massachusetts General Hospital"]
+        ) == "Massachusetts General Hospital")
+    }
+
+    @Test func aRecitedLastSentenceIsCut() {
+        #expect(TranscriptionEchoFilter.filteredTranscript(
+            "Thanks for the update. Juniper, Clementine, Kubernetes.", sentKeyterms: sentKeyterms, userWords: userWords
+        ) == "Thanks for the update.")
+        // Out of the list's order: something the user said.
+        let saidOutOfOrder = "Thanks for the update. Kubernetes, Juniper."
+        #expect(TranscriptionEchoFilter.filteredTranscript(saidOutOfOrder, sentKeyterms: sentKeyterms, userWords: userWords) == saidOutOfOrder)
+        // An abbreviation's period doesn't start a new sentence.
+        let afterAnAbbreviation = "Meet Dr. Juniper, Clementine"
+        #expect(TranscriptionEchoFilter.removingTrailingEcho(
+            from: afterAnAbbreviation, sentTermsInOrder: sentKeyterms, userWords: userWords
+        ) == afterAnAbbreviation)
+    }
 }

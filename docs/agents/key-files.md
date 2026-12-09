@@ -77,9 +77,9 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   — no model or voice settings and no Quit (those live in Settings, the Dock and ⌘Q); points to the main window until setup is complete.
 - **`CompanionPanelComponents.swift`** (~370 lines) — Shared rows for panel and main window: `InputModePicker`, `SoundCuesToggleRow`,
   `SettingsToggleRow`, `LaunchAtLoginToggleRow`, permission rows.
-- **`ModelLayerComponents.swift`** (~1315 lines) — The three model-layer sections, each a list + "Add" grid + inline editor (keys through
-  `AccountKeyPicker`; removing a row keeps its key): `SpeechToTextLayerSection` (Apple, AssemblyAI, ElevenLabs Scribe, a Whisper endpoint, a
-  downloaded speech model), `LanguageModelLayerSection` (`ProviderSettingsView` + the text-only note + the ChatGPT sign-in finisher),
+- **`ModelLayerComponents.swift`** (~1515 lines) — The three model-layer sections, each a list + "Add" grid + inline editor (keys through
+  `AccountKeyPicker`; removing a row keeps its key): `SpeechToTextLayerSection` (Apple, AssemblyAI, ElevenLabs Scribe with its model
+  picker, a Whisper endpoint, a downloaded speech model; the language picker and `TranscriptionVocabularyRow`, "Words to recognize"), `LanguageModelLayerSection` (`ProviderSettingsView` + the text-only note + the ChatGPT sign-in finisher),
   `TextToSpeechLayerSection` (Apple voices, ElevenLabs, an OpenAI-compatible voice, a downloaded voice, Don't speak; Preview voice); key
   fields and endpoint presets, the on-device model assistant view (Ollama downloads, opened from the Ollama tile), Apple speech model
   status, `PushToTalkShortcutPicker`, `EscapeShortcutInfoRow`, `KeyCapsule`.
@@ -186,9 +186,12 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   grows with the take (`OpenAITranscriptionTiming`). A silent take isn't uploaded.
 - **`TranscriptionAudioUpload.swift`** (~125 lines) — `AudioSilenceGate` (pure: loudest 100 ms window below 0.002 RMS is silence) and
   `TranscriptionAudioUpload` (AAC in M4A at 32 kbps through `AVAudioFile` for `api.openai.com`, WAV for any other server).
-- **`TranscriptionVocabulary.swift`** (~130 lines) — `TranscriptionKeytermBudget` (pure): each service's keyterm limits (ElevenLabs
+- **`TranscriptionVocabulary.swift`** (~370 lines) — `TranscriptionKeytermBudget` (pure): each service's keyterm limits (ElevenLabs
   realtime 100 terms / 1,000 characters / 50 each, AssemblyAI 100, OpenAI `keywords` 900 with `<>` and line breaks removed, Apple 100),
-  first terms kept, blanks and repeats dropped; the Whisper prompt (≤ 890 characters, most important last).
+  first terms kept, blanks and repeats dropped; the Whisper prompt (≤ 890 characters, most important last). `TranscriptionVocabularyStore`:
+  the user's "Words to recognize" (one per line, ≤ 200, JSON in Application Support, a throwaway folder in tests), sent first in every
+  service's keyterms. `TranscriptionEchoFilter` (pure, from OpenWhispr, MIT): a take that is only the expected words recited is dropped,
+  a recited last sentence cut; saying one multi-word term is speech.
 - **`AppleSpeechTranscriptionProvider.swift`** (~147 lines) — Local fallback transcription provider backed by Apple's Speech framework.
 - **`BuddyAudioConversionSupport.swift`** (~135 lines) — Audio conversion helpers. Converts live mic buffers to PCM16 mono audio (and
   flushes the resampler's tail at the end of a take, `flushRemainingAudio`) and builds WAV payloads for upload-based providers.
@@ -199,8 +202,14 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   moving off push-to-talk's keys, and `GlobeKeySystemSetting` (reads macOS's "Press 🌐 key to", only to warn).
 - **`DictationKeyGesture.swift`** (~140 lines) — Pure: the Dictate key's presses → start, finish or throw away a take (slips under 0.3 s,
   hands-free after a tap, another key while held, Esc, the 10-minute cap).
-- **`FocusedFieldDictationController.swift`** (~440 lines) — Runs a Dictate take: refusals, quieting the Elf, noting the target app and
-  field, the pill (after 150 ms), cleanup, inserting, the action-log entry (length only) and the last take for Copy.
+- **`FocusedFieldDictationController.swift`** (~470 lines) — Runs a Dictate take: refusals, quieting the Elf, noting the target app and
+  field (its text before the caret goes to speech recognition as context), the pill (after 150 ms), the recited-words filter, cleanup,
+  inserting, the action-log entry (length only), the last take for Copy, and the take's own latency timeline.
+- **`DictationTranscriptCleaner.swift`** (~280 lines) — Dictation cleanup with the user's own model (off by default):
+  `DictationToneCategory` (personal chat, work chat, email or other, by bundle ID or web host), the fixed instructions (system prompt,
+  never varied, so it caches; design from OpenWhispr, MIT) and the varying user text (words, tone, `<transcript>` tags, the rule
+  restated), the request (low effort, `usageCategory .dictation`, ≥ 1,024 output tokens, 5 s + 1 s per 100 words, no retry), and
+  `checkedCleanText` (pure: cut off, blank, said twice, speech dropped or much longer → typed as heard, with a note).
 - **`FocusedFieldTextInserter.swift`** (~320 lines) — `DictationInsertionPlanner` (pure: the hard lines and the insert → paste → type
   order), `DictationSpacing`, `DictationTarget`, and the inserter (elfhub's own text view, Accessibility insert, paste, typing with line
   breaks as spaces).

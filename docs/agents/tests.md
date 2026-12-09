@@ -20,7 +20,10 @@ One entry per test file, with what it covers.
   elfhub's own window, the insert → paste → type order, web areas, non-text targets only pasted into, private websites allowed, no Return
   or Tab typed, spacing, the paste fallback's restore timing and change count, heard text split, the pill's dictation states)
 - `TranscriptionVocabularyTests` (each service's keyterm budget, the 1,000-character example, blanks and repeats, OpenAI's removed
-  characters, the Whisper prompt's order and limit)
+  characters, the Whisper prompt's order and limit; "Words to recognize" parsed and saved in a throwaway folder; a recited list dropped
+  in either order, real speech and one multi-word term kept, a recited last sentence cut but not after an abbreviation)
+- `DictationTranscriptCleanerTests` (the fixed instructions first and unchanging, words → tone → transcript in tags → the rule, low effort
+  and the "Dictation" usage line, room and time growing with the take, tone by app or web host, and each answer check)
 - `OpenAITranscriptionRequestTests` (the `gpt-transcribe` preset, both request bodies, no language or keyterms, moving retired OpenAI
   models, the wait for long takes)
 - `AppUpdateTests` (which builds update, feed override, shipped Sparkle settings)

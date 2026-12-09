@@ -1722,6 +1722,24 @@ final class CompanionManager: ObservableObject {
             }
             self.spokenStopListener.stopListening()
         }
+        // Cleanup goes to the user's own chosen model, only when they turned
+        // it on; never from the unit-test host.
+        focusedFieldDictationController.cleanUpTranscript = { [weak self] rawTranscript, dictationTarget in
+            guard let self, !Self.isRunningUnitTests,
+                  let cleanupConfiguration = self.providerConfigurationStore.configurationForNextTurn(),
+                  let cleanupLanguageModelProvider = try? self.providerConfigurationStore.makeProvider(for: cleanupConfiguration) else {
+                return DictationCleanupResult(
+                    textToInsert: rawTranscript,
+                    noteForThePill: "no language model to clean up with. typed as heard"
+                )
+            }
+            return await DictationTranscriptCleaner.cleanUp(
+                rawTranscript: rawTranscript,
+                userWords: TranscriptionVocabularyStore.shared.userWords,
+                toneCategory: DictationToneCategory.category(for: dictationTarget),
+                languageModelProvider: cleanupLanguageModelProvider
+            )
+        }
     }
 
     /// Injects the side effects the screen-action coordinator can't own itself:

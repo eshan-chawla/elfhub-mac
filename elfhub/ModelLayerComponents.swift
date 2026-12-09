@@ -137,6 +137,94 @@ struct SpeechRecognitionLanguagePicker: View {
     }
 }
 
+/// "Words to recognize": the user's own names and terms, one per line, sent
+/// first to the speech service (and listed for dictation cleanup). Kept on
+/// this Mac only. Applies from the next recording.
+struct TranscriptionVocabularyRow: View {
+    @ObservedObject private var transcriptionVocabularyStore = TranscriptionVocabularyStore.shared
+    @State private var isEditing = false
+    @State private var editorText = ""
+
+    private var summaryText: String {
+        let userWords = transcriptionVocabularyStore.userWords
+        guard !userWords.isEmpty else {
+            return "Names and terms speech recognition should get right, like your colleagues' names or product words."
+        }
+        let shownWords = userWords.prefix(4).joined(separator: ", ")
+        return userWords.count > 4 ? "\(shownWords) and \(userWords.count - 4) more" : shownWords
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top, spacing: 12) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Words to recognize")
+                        .font(DS.Typography.interface(size: 13, weight: .medium))
+                        .foregroundColor(DS.Colors.textPrimary)
+                    Text(summaryText)
+                        .font(DS.Typography.interface(size: 11))
+                        .foregroundColor(DS.Colors.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                Spacer(minLength: 8)
+
+                if !isEditing {
+                    Button(transcriptionVocabularyStore.userWords.isEmpty ? "Add words" : "Edit") {
+                        editorText = transcriptionVocabularyStore.editorText
+                        isEditing = true
+                    }
+                    .dsSecondaryButtonStyle(size: .small)
+                    .pointerCursor()
+                }
+            }
+
+            if isEditing {
+                VStack(alignment: .leading, spacing: 6) {
+                    ZStack(alignment: .topLeading) {
+                        TextEditor(text: $editorText)
+                            .font(DS.Typography.interface(size: 13))
+                            .foregroundColor(DS.Colors.textPrimary)
+                            .scrollContentBackground(.hidden)
+                            .frame(minHeight: 90, maxHeight: 160)
+                        if editorText.isEmpty {
+                            Text("One per line, for example:\nJuniper\nKubernetes")
+                                .font(DS.Typography.interface(size: 13))
+                                .foregroundColor(DS.Colors.textTertiary)
+                                .padding(.leading, 5)
+                                .allowsHitTesting(false)
+                        }
+                    }
+                    .padding(8)
+                    .background(
+                        RoundedRectangle(cornerRadius: DS.CornerRadius.medium, style: .continuous)
+                            .strokeBorder(DS.Colors.borderStrong, lineWidth: 1)
+                    )
+
+                    HStack(spacing: 8) {
+                        Text("Up to \(TranscriptionVocabularyStore.maximumWordCount), each under 50 characters. Saved on this Mac only.")
+                            .font(DS.Typography.interface(size: 11))
+                            .foregroundColor(DS.Colors.textTertiary)
+                        Spacer(minLength: 8)
+                        Button("Cancel") {
+                            isEditing = false
+                        }
+                        .dsGhostButtonStyle(size: .small)
+                        .pointerCursor()
+                        Button("Save") {
+                            transcriptionVocabularyStore.setUserWords(fromLines: editorText)
+                            isEditing = false
+                        }
+                        .dsPrimaryButtonStyle(size: .small)
+                        .pointerCursor()
+                    }
+                }
+            }
+        }
+        .padding(.top, 4)
+    }
+}
+
 /// Says once that a saved OpenAI model OpenAI is shutting down was moved to
 /// gpt-transcribe, until the user dismisses it.
 /// Which Scribe model streams the words (v3 Live by default), in the
@@ -225,6 +313,7 @@ struct SpeechToTextLayerSection: View {
                     ModelProviderAddButton(title: "Add speech recognition") { isShowingAddPicker = true }
                 }
                 SpeechRecognitionLanguagePicker(activeTranscriptionProviderChoice: companionManager.transcriptionProviderChoice)
+                TranscriptionVocabularyRow()
                 RetiredTranscriptionModelNote()
             }
 

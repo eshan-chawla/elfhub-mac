@@ -315,7 +315,13 @@ final class FocusedFieldDictationController: ObservableObject {
             endTake(resultMessage: nil)
             return
         }
-        let trimmedTranscript = transcriptText.trimmingCharacters(in: .whitespacesAndNewlines)
+        // A list of expected words recited over silence isn't speech.
+        let transcriptWithoutRecitedWords = TranscriptionEchoFilter.filteredTranscript(
+            transcriptText,
+            sentKeyterms: buddyDictationManager.keytermsSentForLatestTake,
+            userWords: TranscriptionVocabularyStore.shared.userWords
+        )
+        let trimmedTranscript = transcriptWithoutRecitedWords.trimmingCharacters(in: .whitespacesAndNewlines)
         dictationLatencyTimeline.mark(.transcriptReady)
         guard !trimmedTranscript.isEmpty else {
             let resultMessage: String?
