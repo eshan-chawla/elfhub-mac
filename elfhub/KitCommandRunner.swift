@@ -37,6 +37,9 @@ nonisolated struct KitCommandResult: Equatable, Sendable {
     /// output, or why it didn't work. At most 600 characters.
     var summary: String
     var standardOutput: String = ""
+    /// A page command's list came from a page that went on below what its
+    /// code loaded (KitCompletenessRules.mayBeIncomplete).
+    var mayBeIncomplete = false
 
     static let maximumSummaryCharacters = 600
 }
@@ -313,9 +316,10 @@ final class KitCommandRunner {
         inputs: [String: String],
         startedBy runStarter: KitRunStarter,
         stopSignal: KitRunStopSignal = KitRunStopSignal(),
+        loadsWholePageFirst: Bool = false,
         onProgress: @escaping (String) -> Void = { _ in }
     ) async -> KitCommandResult {
-        let result = await runCommand(commandReference, inputs: inputs, stopSignal: stopSignal, onProgress: onProgress)
+        let result = await runCommand(commandReference, inputs: inputs, loadsWholePageFirst: loadsWholePageFirst, stopSignal: stopSignal, onProgress: onProgress)
         library.recordRun(of: commandReference, succeeded: result.outcome == .done, at: currentDate())
         recordAuditEntry(Self.auditEntry(for: commandReference, result: result, startedBy: runStarter, date: currentDate()))
         return result
@@ -324,6 +328,7 @@ final class KitCommandRunner {
     private func runCommand(
         _ commandReference: KitCommandReference,
         inputs: [String: String],
+        loadsWholePageFirst: Bool,
         stopSignal: KitRunStopSignal,
         onProgress: @escaping (String) -> Void
     ) async -> KitCommandResult {
@@ -358,6 +363,7 @@ final class KitCommandRunner {
                 in: kit,
                 reference: commandReference,
                 inputs: inputs,
+                loadsWholePageFirst: loadsWholePageFirst,
                 stopSignal: stopSignal
             )
         }

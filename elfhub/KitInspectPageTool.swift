@@ -24,12 +24,13 @@ struct InspectPageTool: ElfTool {
 
     static let toolDefinition = LanguageModelToolDefinition(
         name: toolName,
-        description: "See how a web page in the user's browser is built, to write a page command (save_command kind page) that reads data off it or acts on it: an outline of its elements as CSS selectors (tag#id.class) with roles, labels, link paths and their own text; a run of items alike shows three of them and how many more. Pass address to open that page first (where they're signed in); leave it out for the tab in front. Pass within (a CSS selector) to outline only that part, for a big page. It only reads; it needs action mode, since it brings the browser forward.",
+        description: "See how a web page in the user's browser is built, to write a page command (save_command kind page) that reads data off it or acts on it: an outline of its elements as CSS selectors (tag#id.class) with roles, labels, link paths and their own text; a run of items alike shows three of them and how many more. Pass address to open that page first (where they're signed in); leave it out for the tab in front. Pass within (a CSS selector) to outline only that part, for a big page, and load_all true to scroll the page to its end and press its Show more buttons first (for a list, so you see everything and how more loads). It starts with facts: how tall the page is, what scrolls, what loads more, and the counts the page shows. It only reads what's there; it needs action mode, since it brings the browser forward.",
         inputSchema: [
             "type": "object",
             "properties": [
                 "address": ["type": "string", "description": "the page to open first, like https://www.linkedin.com/mynetwork/invitation-manager/"],
                 "within": ["type": "string", "description": "optional CSS selector of the part to outline"],
+                "load_all": ["type": "boolean", "description": "load the whole page first (scrolling it and pressing Show more)"],
             ],
         ]
     )
@@ -50,6 +51,7 @@ struct InspectPageTool: ElfTool {
         let parsedObject = (try? JSONSerialization.jsonObject(with: Data(argumentsJSON.utf8))) as? [String: Any] ?? [:]
         let addressText = (parsedObject["address"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let withinSelector = (parsedObject["within"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let loadsWholePageFirst = parsedObject["load_all"] as? Bool == true
         guard isActionModeEnabled() else {
             return .failure("inspect_page brings the browser forward, and action mode is off: tell the user, who can turn it on.")
         }
@@ -73,6 +75,7 @@ struct InspectPageTool: ElfTool {
             await pageCodeRunner.inspectPage(
                 opening: pageToOpen,
                 within: withinSelector.isEmpty ? nil : withinSelector,
+                loadsWholePageFirst: loadsWholePageFirst,
                 stopSignal: stopSignal
             )
         } onCancel: {

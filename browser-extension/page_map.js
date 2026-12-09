@@ -503,7 +503,103 @@
     return null;
   }
 
-  function readPageOutline(withinSelector) {
+  // Loading the whole page, for elfhub's completeness check on a kit's page code and for an outline of
+  // everything: scrolls the page and every area that scrolls to its end and presses "Show more" / "Load
+  // more" buttons (never links), until nothing new appears for a moment or the time runs out.
+  const MORE_BUTTON_PATTERN = /^(show|load|view) more\b/i;
+  const LOAD_QUIET_MILLISECONDS = 1500;
+  const LOAD_ROUND_MILLISECONDS = 450;
+
+  function scrollAreasWithMoreBelow() {
+    const scrollAreas = [];
+    let checkedCount = 0;
+    for (const element of document.querySelectorAll("*")) {
+      checkedCount += 1;
+      if (checkedCount > 6000) break;
+      if (element.clientHeight < 150) continue;
+      const overflowY = getComputedStyle(element).overflowY;
+      if ((overflowY === "auto" || overflowY === "scroll") && element.scrollHeight > element.clientHeight + 20) {
+        scrollAreas.push(element);
+      }
+    }
+    return scrollAreas;
+  }
+
+  function visibleMoreButtons() {
+    const moreButtons = [];
+    for (const rootNode of collectAllRoots(document, [])) {
+      for (const candidate of rootNode.querySelectorAll("button, [role=button]")) {
+        const label = collapseWhitespace(candidate.innerText || candidate.getAttribute("aria-label") || "");
+        if (MORE_BUTTON_PATTERN.test(label) && !candidate.disabled && !candidate.closest("a[href]") && isVisible(candidate)) {
+          moreButtons.push(candidate);
+        }
+      }
+    }
+    return moreButtons;
+  }
+
+  function pageSizeSignature() {
+    const documentElement = document.scrollingElement || document.documentElement;
+    let signature = documentElement.scrollHeight + ":" + document.getElementsByTagName("*").length;
+    for (const scrollArea of scrollAreasWithMoreBelow()) signature += ":" + scrollArea.scrollHeight;
+    return signature;
+  }
+
+  async function loadWholePage(maximumMilliseconds) {
+    const deadline = Date.now() + Math.min(Math.max(Number(maximumMilliseconds) || 15000, 1000), 30000);
+    let lastSignature = "";
+    let quietSince = Date.now();
+    let roundCount = 0;
+    let pressedButtonCount = 0;
+    while (Date.now() < deadline) {
+      const signature = pageSizeSignature();
+      if (signature !== lastSignature) {
+        lastSignature = signature;
+        quietSince = Date.now();
+      } else if (Date.now() - quietSince >= LOAD_QUIET_MILLISECONDS) {
+        return { complete: true, rounds: roundCount, pressedButtons: pressedButtonCount };
+      }
+      const documentElement = document.scrollingElement || document.documentElement;
+      window.scrollTo(0, documentElement.scrollHeight);
+      for (const scrollArea of scrollAreasWithMoreBelow()) scrollArea.scrollTop = scrollArea.scrollHeight;
+      for (const moreButton of visibleMoreButtons().slice(0, 3)) {
+        moreButton.click();
+        pressedButtonCount += 1;
+      }
+      roundCount += 1;
+      await new Promise((resolve) => setTimeout(resolve, LOAD_ROUND_MILLISECONDS));
+    }
+    return { complete: false, rounds: roundCount, pressedButtons: pressedButtonCount };
+  }
+
+  // What an Elf writing page code needs to know beyond the elements: how far the page goes, what scrolls,
+  // which buttons load more, and the counts the page itself shows (a tab saying "Received 32").
+  function pageFacts() {
+    const facts = [];
+    const documentElement = document.scrollingElement || document.documentElement;
+    const screensTall = documentElement.scrollHeight / Math.max(window.innerHeight, 1);
+    facts.push("page: " + screensTall.toFixed(1) + " screens tall" + (window.scrollY > 0 ? ", scrolled " + (window.scrollY / Math.max(window.innerHeight, 1)).toFixed(1) + " screens down" : ""));
+    for (const scrollArea of scrollAreasWithMoreBelow().slice(0, 3)) {
+      const screensMore = (scrollArea.scrollHeight - scrollArea.scrollTop - scrollArea.clientHeight) / Math.max(scrollArea.clientHeight, 1);
+      facts.push("scroll area: " + outlineSelector(scrollArea) + " (" + screensMore.toFixed(1) + " more of its height below)");
+    }
+    for (const moreButton of visibleMoreButtons().slice(0, 3)) {
+      facts.push("loads more: " + outlineSelector(moreButton) + " " + JSON.stringify(shortened(moreButton.innerText || moreButton.getAttribute("aria-label"), OUTLINE_TEXT_LENGTH)));
+    }
+    const countTexts = [];
+    for (const rootNode of collectAllRoots(document, [])) {
+      for (const candidate of rootNode.querySelectorAll("h1, h2, h3, [role=tab], [role=heading], button, a")) {
+        const text = shortened(candidate.innerText || candidate.textContent, 60);
+        if (text && /\d/.test(text) && text.length <= 40 && isVisible(candidate) && !countTexts.includes(text)) countTexts.push(text);
+        if (countTexts.length >= 10) break;
+      }
+    }
+    if (countTexts.length > 0) facts.push("counts shown: " + countTexts.map((text) => JSON.stringify(text)).join(", "));
+    return facts;
+  }
+
+  async function readPageOutline(withinSelector, loadsWholePageFirst) {
+    if (loadsWholePageFirst) await loadWholePage(15000);
     let rootElement = document.body;
     if (withinSelector) {
       try {
@@ -519,7 +615,7 @@
     return {
       url: location.href.slice(0, MAXIMUM_ADDRESS_LENGTH),
       title: document.title.slice(0, MAXIMUM_NAME_LENGTH),
-      outline: outline.lines.join("\n"),
+      outline: pageFacts().join("\n") + "\n\n" + outline.lines.join("\n"),
       truncated: outline.truncated,
     };
   }
@@ -527,4 +623,5 @@
   globalThis.elfhubReadPageMap = readPageMap;
   globalThis.elfhubScrollElementIntoView = scrollElementIntoView;
   globalThis.elfhubReadPageOutline = readPageOutline;
+  globalThis.elfhubLoadWholePage = loadWholePage;
 })();

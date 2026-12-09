@@ -145,7 +145,8 @@ final class ElfTaskScheduler: ObservableObject {
         contextFromMain: String = "",
         conversationExcerpt: [ElfTaskConversationTurn] = [],
         originConversationIdentifier: UUID? = nil,
-        wasAssignedByMainElf: Bool = false
+        wasAssignedByMainElf: Bool = false,
+        kitRepairCommand: String? = nil
     ) throws -> ElfTask {
         guard elfManager.elf(withIdentifier: elfIdentifier) != nil else { throw ElfManagerError.unknownElf(elfIdentifier) }
         let newTask = ElfTask(
@@ -154,11 +155,17 @@ final class ElfTaskScheduler: ObservableObject {
             contextFromMain: contextFromMain,
             conversationExcerpt: conversationExcerpt,
             originConversationIdentifier: originConversationIdentifier,
-            wasAssignedByMainElf: wasAssignedByMainElf
+            wasAssignedByMainElf: wasAssignedByMainElf,
+            kitRepairCommand: kitRepairCommand
         )
         store(newTask)
         startTasksThatHaveRoom()
         return task(withIdentifier: newTask.id) ?? newTask
+    }
+
+    /// A task repairing this command is queued, running or waiting.
+    func isKitRepairUnderway(_ commandReference: KitCommandReference) -> Bool {
+        tasks.contains { $0.kitRepairCommand == commandReference.description && !$0.status.isFinished }
     }
 
     /// How long a yes to "may i use your screen?" lasts: the screen isn't
@@ -436,8 +443,9 @@ final class ElfTaskScheduler: ObservableObject {
         }
         defer { screenAccess?.finish() }
         // Kit commands act on the screen, so a worker has them only in a run
-        // the user let use it.
-        let kitsForTurn = screenAccess == nil ? nil : kitsForTurnProvider()
+        // the user let use it — or one repairing a kit command, which
+        // reaches pages through the extension, never the screen agent.
+        let kitsForTurn = screenAccess == nil && runningTask.kitRepairCommand == nil ? nil : kitsForTurnProvider()
         elfPromptContext.kits = kitsForTurn?.kits ?? []
         elfPromptContext.offersKitTools = kitsForTurn != nil
         elfPromptContext.learnsKitCommandsAutomatically = kitsForTurn?.learnsCommandsAutomatically ?? true

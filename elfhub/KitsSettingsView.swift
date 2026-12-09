@@ -89,7 +89,7 @@ struct KitsSettingsContent: View {
             SettingsToggleRow(
                 iconName: "sparkles",
                 title: "Learn kit commands as Elfs work",
-                detail: "On: when an Elf finishes a job that could come back (uploading a file, reading a page), it saves it as a kit command without being asked, and fixes commands it recorded when they stop working. Each one is checked before it's kept. Off: Elfs save commands only when you ask.",
+                detail: "On: when an Elf finishes a job that could come back (uploading a file, reading a page), it saves it as a kit command without being asked. When a command fails or misses part of a list, it's fixed in the background after your request is done (it may use your browser briefly), and the chat says when the kit was updated. Each one is checked before it's kept. Off: Elfs save and fix commands only when you ask.",
                 isOn: $learnsCommandsAutomatically
             )
         }

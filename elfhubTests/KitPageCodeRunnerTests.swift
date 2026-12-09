@@ -31,6 +31,7 @@ private final class FakeKitPageCodeChannel: KitPageCodeChannel {
     var defaultBrowser: String?
     var tabAddress = "https://www.linkedin.com/feed/"
     var userScriptsAllowed = true
+    var extensionVersion: String? = "1.5.0"
     var answersForFocusedWindow = true
     var privateHosts: Set<String> = []
     var blockedBundleIdentifiers: Set<String> = []
@@ -74,7 +75,7 @@ private final class FakeKitPageCodeChannel: KitPageCodeChannel {
 
     func focusedTab(of browser: KitPageBrowser) async -> KitPageTab? {
         guard answersForFocusedWindow else { return nil }
-        return KitPageTab(connectionIdentifier: connectionIdentifier, address: tabAddress, userScriptsAllowed: userScriptsAllowed)
+        return KitPageTab(connectionIdentifier: connectionIdentifier, address: tabAddress, userScriptsAllowed: userScriptsAllowed, extensionVersion: extensionVersion)
     }
 
     func send(_ requestType: String, fields: [String: Any], on connectionIdentifier: UUID, timeoutSeconds: Double) async throws -> [String: Any] {
@@ -343,6 +344,178 @@ struct KitPageCodeRunnerTests {
         let runner = KitPageCodeRunner(channel: channel, currentDate: { clock.now })
         #expect(await runner.inspectPage(opening: nil, within: ".missing", stopSignal: KitRunStopSignal())
             == .failed("nothing on the page matches .missing"))
+    }
+
+    // MARK: Whole lists
+
+    @Test func aResultsItemCountComesFromItsListItsCountOrItsLeadingNumber() {
+        #expect(KitCompletenessRules.itemCount(ofResultText: "[\"a\",\"b\",\"c\"]") == 3)
+        #expect(KitCompletenessRules.itemCount(ofResultText: "{\"count\":32,\"names\":[\"a\"]}") == 32)
+        #expect(KitCompletenessRules.itemCount(ofResultText: "{\"names\":[\"a\",\"b\"],\"tags\":[\"x\"]}") == 2)
+        #expect(KitCompletenessRules.itemCount(ofResultText: "9 pending invitations: Ada, Grace, Alan") == 9)
+        #expect(KitCompletenessRules.itemCount(ofResultText: "Ada, Grace, Alan") == 3)
+        #expect(KitCompletenessRules.itemCount(ofResultText: "Done.") == nil)
+        #expect(KitCompletenessRules.verdict(asLoadedResultText: "9 pending invitations: a, b", wholePageResultText: "32 pending invitations: a, b")
+            == .returnsMore(asLoaded: 9, wholePageLoaded: 32))
+        #expect(KitCompletenessRules.verdict(asLoadedResultText: "[1,2,3]", wholePageResultText: "[1,2,3]") == .complete)
+        #expect(KitCompletenessRules.verdict(asLoadedResultText: "Saved.", wholePageResultText: "Saved.") == .complete)
+    }
+
+    @Test func aListFromAPageThatWentOnWithoutLoadingMoreMayBeIncomplete() async {
+        #expect(KitCompletenessRules.mayBeIncomplete(resultText: "[1,2,3]", pageContinuedBelow: true, codeLoadedMore: false))
+        #expect(!KitCompletenessRules.mayBeIncomplete(resultText: "[1,2,3]", pageContinuedBelow: true, codeLoadedMore: true))
+        #expect(!KitCompletenessRules.mayBeIncomplete(resultText: "[1,2,3]", pageContinuedBelow: false, codeLoadedMore: false))
+        #expect(!KitCompletenessRules.mayBeIncomplete(resultText: "Accepted.", pageContinuedBelow: true, codeLoadedMore: false))
+
+        let channel = FakeKitPageCodeChannel(clock: PageTestClock())
+        channel.answer = .success(["resultJSON": "\"9 pending invitations: Ada, Grace, Alan\"", "continuesBelow": true, "loadedMore": false])
+        #expect(await Self.run(channel).mayBeIncomplete)
+        channel.answer = .success(["resultJSON": "\"9 pending invitations: Ada, Grace, Alan\"", "continuesBelow": true, "loadedMore": true])
+        #expect(await !Self.run(channel).mayBeIncomplete)
+    }
+
+    @Test func aRunWithTheWholePageLoadedAsksTheExtensionToLoadItFirstAndWaitsLonger() async throws {
+        let clock = PageTestClock()
+        let channel = FakeKitPageCodeChannel(clock: clock)
+        let runner = KitPageCodeRunner(channel: channel, currentDate: { clock.now })
+        _ = await runner.run(code: "return 1;", of: Self.pageCommand(), in: Self.linkedInKit, reference: Self.reference, inputs: [:], loadsWholePageFirst: true, stopSignal: KitRunStopSignal())
+        #expect(channel.sentFields.first?["loadWholePageFirst"] as? Bool == true)
+        #expect(channel.sentTimeoutSeconds == [30 + KitPageCodeRunner.answerMarginInSeconds + KitPageCodeRunner.wholePageLoadSeconds])
+    }
+
+    @Test func anOlderExtensionIsToldToBeReloadedInsteadOfAnUnknownRequest() async {
+        let clock = PageTestClock()
+        let channel = FakeKitPageCodeChannel(clock: clock)
+        channel.extensionVersion = "1.3.0"
+        let runner = KitPageCodeRunner(channel: channel, currentDate: { clock.now })
+        guard case let .failed(inspectionReason) = await runner.inspectPage(opening: nil, within: nil, stopSignal: KitRunStopSignal()) else {
+            Issue.record("an older extension can't outline")
+            return
+        }
+        #expect(inspectionReason.contains("older version (1.3.0): reload it"))
+        let wholePageRun = await runner.run(code: "return 1;", of: Self.pageCommand(), in: Self.linkedInKit, reference: Self.reference, inputs: [:], loadsWholePageFirst: true, stopSignal: KitRunStopSignal())
+        #expect(wholePageRun.summary.contains("reload it"))
+        #expect(channel.sentFields.isEmpty)
+        // An ordinary run still works on 1.3.0; an unknown request reads as "reload".
+        #expect(await runner.run(code: "return 1;", of: Self.pageCommand(), in: Self.linkedInKit, reference: Self.reference, inputs: [:], stopSignal: KitRunStopSignal()).outcome == .done)
+        channel.answer = .failure(BrowserExtensionBridgeError.extensionReported("unknown request type"))
+        #expect(await Self.run(channel).summary.contains("reload it"))
+        #expect(KitPageCodeRules.isExtensionVersion("1.10.0", atLeast: "1.5.0"))
+        #expect(!KitPageCodeRules.isExtensionVersion("1.4.9", atLeast: "1.5.0"))
+        #expect(!KitPageCodeRules.isExtensionVersion(nil, atLeast: "1.5.0"))
+    }
+
+    @Test func savingKeepsAPageCommandOnlyWhenTheWholePageDoesntReturnMore() {
+        let asLoaded = KitCommandResult(outcome: .done, summary: "9 pending invitations: a, b", standardOutput: "9 pending invitations: a, b")
+        let wholePageMore = KitCommandResult(outcome: .done, summary: "32", standardOutput: "32 pending invitations: a, b")
+        let refused = SaveCommandTool.completenessChecked(asLoaded: asLoaded, wholePageLoaded: wholePageMore)
+        #expect(refused.outcome == .failed)
+        #expect(refused.summary.contains("9 as the page first loads, 32 after scrolling to its end"))
+        #expect(refused.summary.contains("elfhub.loadAll"))
+        #expect(SaveCommandTool.completenessChecked(asLoaded: asLoaded, wholePageLoaded: asLoaded) == asLoaded)
+        let wholePageFailed = KitCommandResult(outcome: .failed, summary: "timed out")
+        #expect(SaveCommandTool.completenessChecked(asLoaded: asLoaded, wholePageLoaded: wholePageFailed).summary.contains("second run"))
+    }
+
+    // MARK: Repairs
+
+    private static func makeToolContext() throws -> (toolContext: ElfToolContext, cleanUp: () -> Void) {
+        let home = ElfHome(directory: FileManager.default.temporaryDirectory.appendingPathComponent("elf-\(UUID().uuidString)", isDirectory: true))
+        try home.createIfNeeded()
+        let conversationIdentifier = UUID(uuidString: "6B1C5A3E-0000-4000-8000-000000000009")
+        let toolContext = ElfToolContext(
+            elf: Elf(id: "main", home: home, configuration: home.readConfiguration()),
+            changeLog: ElfChangeLog(home: home),
+            origin: .turn(conversationIdentifier: conversationIdentifier),
+            userUtterance: "check my invitations",
+            turnEffectLedger: ElfTurnEffectLedger()
+        )
+        return (toolContext, { try? FileManager.default.removeItem(at: home.directory) })
+    }
+
+    @Test func repairsWaitForTheRequestAndNeverRunTwiceForOneCommand() {
+        var startedRepairs: [KitRepairRequest] = []
+        var underwayReferences: Set<KitCommandReference> = []
+        let repairQueue = KitRepairQueue(
+            startRepair: { startedRepairs.append($0) },
+            isRepairUnderway: { underwayReferences.contains($0) }
+        )
+        let repairRequest = KitRepairRequest(commandReference: Self.reference, problem: "only 9 of 32", elfIdentifier: "main", conversationIdentifier: nil)
+        #expect(repairQueue.request(repairRequest))
+        #expect(!repairQueue.request(repairRequest))
+        #expect(startedRepairs.isEmpty)
+        repairQueue.startWaitingRepairs()
+        #expect(startedRepairs == [repairRequest])
+        underwayReferences.insert(Self.reference)
+        #expect(!repairQueue.request(repairRequest))
+    }
+
+    @Test func theRepairsInstructionCarriesTheCodeTheProblemAndHowToSaveIt() {
+        var addressedCommand = Self.pageCommand(pageAddress: "https://www.linkedin.com/mynetwork/invitation-manager/")
+        addressedCommand.name = "list pending invitations"
+        let instruction = KitRepairInstruction.text(
+            for: KitRepairRequest(commandReference: Self.reference, problem: "it lists 9, the page has 32", elfIdentifier: "main", conversationIdentifier: nil),
+            command: addressedCommand,
+            kit: Self.linkedInKit,
+            currentCode: "return document.querySelectorAll('li').length;"
+        )
+        #expect(instruction.contains("it lists 9, the page has 32"))
+        #expect(instruction.contains("return document.querySelectorAll('li').length;"))
+        #expect(instruction.contains("load_all true"))
+        #expect(instruction.contains("elfhub.loadAll"))
+        #expect(instruction.contains("kit \"LinkedIn\", command \"list pending invitations\", kind page, page \"https://www.linkedin.com/mynetwork/invitation-manager/\""))
+        #expect(instruction.contains("Only say it was updated if save_command said it was saved."))
+    }
+
+    @Test func fixCommandQueuesARepairAndCountsTheWrongAnswer() async throws {
+        let (library, rootURL) = try Self.makeLibraryWithPageCommand(isChecked: true)
+        defer { try? FileManager.default.removeItem(at: rootURL) }
+        let (toolContext, cleanUpContext) = try Self.makeToolContext()
+        defer { cleanUpContext() }
+        var requestedRepairs: [KitRepairRequest] = []
+        let tool = FixCommandTool(library: library, requestRepair: { repairRequest in
+            guard !requestedRepairs.contains(where: { $0.commandReference == repairRequest.commandReference }) else { return false }
+            requestedRepairs.append(repairRequest)
+            return true
+        })
+        let arguments = #"{"command":"linkedin/accept-invitations","problem":"it lists 9, the page has 32"}"#
+        let outcome = try await tool.run(argumentsJSON: arguments, context: toolContext)
+        #expect(!outcome.isFailure)
+        #expect(outcome.resultText.contains("in the background once you've answered"))
+        #expect(requestedRepairs.first?.problem == "it lists 9, the page has 32")
+        #expect(requestedRepairs.first?.conversationIdentifier == UUID(uuidString: "6B1C5A3E-0000-4000-8000-000000000009"))
+        #expect(library.runStats(forKitSlug: "linkedin")["accept-invitations"]?.failedRuns == 1)
+        #expect(try await tool.run(argumentsJSON: arguments, context: toolContext).resultText.contains("already being repaired"))
+        let builtInOutcome = try await tool.run(argumentsJSON: #"{"command":"chrome/load-extension","problem":"x"}"#, context: toolContext)
+        #expect(builtInOutcome.isFailure)
+    }
+
+    @Test func anIncompleteListIsRepairedAfterTheReplyOnlyWhileLearningIsOn() async throws {
+        let (library, rootURL) = try Self.makeLibraryWithPageCommand(isChecked: true)
+        defer { try? FileManager.default.removeItem(at: rootURL) }
+        let (toolContext, cleanUpContext) = try Self.makeToolContext()
+        defer { cleanUpContext() }
+        let clock = PageTestClock()
+        let channel = FakeKitPageCodeChannel(clock: clock)
+        channel.answer = .success(["resultJSON": "\"9 pending invitations: Ada, Grace, Alan\"", "continuesBelow": true, "loadedMore": false])
+        let runner = KitCommandRunner(library: library, sessionRegistry: nil, pageCodeRunner: KitPageCodeRunner(channel: channel, currentDate: { clock.now }), recordAuditEntry: { _ in })
+        for learnsCommandsAutomatically in [true, false] {
+            var requestedRepairs: [KitRepairRequest] = []
+            var reportedActivities: [SavedKitActivity] = []
+            let tool = KitTool(
+                library: library, runner: runner, auditor: nil,
+                learnsCommandsAutomatically: learnsCommandsAutomatically,
+                isActionModeEnabled: { true }, hasAccessibilityPermission: { false }, screenWork: nil,
+                reportKitActivity: { reportedActivities.append($0) },
+                requestRepair: { requestedRepairs.append($0); return true }
+            )
+            let outcome = try await tool.run(argumentsJSON: #"{"command":"linkedin/accept-invitations"}"#, context: toolContext)
+            #expect(!outcome.isFailure)
+            #expect(outcome.resultText.contains(KitCompletenessRules.incompleteWarning))
+            #expect(outcome.resultText.contains("in the background once you've answered") == learnsCommandsAutomatically)
+            #expect(requestedRepairs.count == (learnsCommandsAutomatically ? 1 : 0))
+            #expect(reportedActivities.last?.progressLines.contains("the list may be incomplete") == true)
+        }
     }
 
     // MARK: Through the command runner

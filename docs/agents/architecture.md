@@ -655,7 +655,7 @@
     listening, and in place of the steps says "Another elfhub is using the browser extension." (`socketInUseByAnotherApp`) or that elfhub couldn't open
     the extension's connection (`BrowserExtensionSetupStatus.bridgeProblemText`); the row's state and actions are
     `BrowserExtensionSettingsRowState` (tested). A connected extension whose
-    hello version isn't the embedded manifest's (1.4.0: runs kits' page commands, outlines pages) gets "Reload the extension
+    hello version isn't the embedded manifest's (1.5.0: runs kits' page commands, outlines pages, loads whole pages) gets "Reload the extension
     in your browser to update it." Nothing is downloaded; a browser is opened only by Install or Manage.
 - **Kits** (`Kit.swift`, `KitLibrary.swift`, `KitTool.swift`, `KitCommandRunner.swift`, `KitAudit.swift`, `KitPackage.swift`,
   `KitsSettingsView.swift`, `KitActServer.swift`, `KitActCommandLine.swift`, `KitScreenActionExecutor.swift`, `BuiltInKits.swift`):
@@ -757,7 +757,25 @@
     characters), role / aria-label / data-testid / name / type / placeholder / title / alt, a link's path, its own text up to 80
     characters, "password field" but never a value; plain one-child wrappers folded; a run of siblings alike shown 3 times and "(N more
     …)"; hidden elements and scripts left out; at most 1,500 lines or 40,000 characters; `within` a CSS selector for one part).
-    Page code also gets `elfhub.findAll(selector)` and `elfhub.text(element)`.
+    Page code also gets `elfhub.findAll(selector)`, `elfhub.text(element)`, and (1.5.0) `elfhub.loadAll(itemSelector, {moreButton,
+    container, maxItems})` / `elfhub.scrollToEnd()`: scroll the list (in its own scroll area when it has one) and press its "Show more"
+    until nothing new comes for 1.5 s, returning `{items, complete}`. The outline starts with facts (screens tall, what scrolls, buttons
+    that load more, counts the page shows like "Received 32"); `load_all` loads the whole page first (`page_map.js` `loadWholePage`:
+    the page and every scroll area to the end, "show / load / view more" buttons pressed, never links, until quiet for 1.5 s, at most
+    15 s). An extension older than 1.5.0 gets "reload it" (`KitPageCodeRules.isExtensionVersion`), and so does "unknown request type".
+  - **Whole lists** (`KitCompletenessRules`): a run reports whether the page went on below what the code loaded and whether it
+    loaded more; a list result (an array, an object's count or longest array, text's leading number or 3+ parts) from such a page is
+    `KitCommandResult.mayBeIncomplete`, and the `kit` tool adds a warning. Saving a page command (`SaveCommandTool`) runs it a second
+    time with `loadWholePageFirst` (the extension loads the whole page before the code) and refuses it when that returns more
+    (`completenessChecked`: "9 as the page first loads, 32 after scrolling to its end … use elfhub.loadAll").
+  - **Repairs in the background** (`KitRepair.swift`): with learning on, a page command that failed or may be incomplete, and any
+    `fix_command` (`FixCommandTool`: the user said an answer was wrong; page and terminal commands, never built-in kits; the run is
+    counted as failed), asks `CompanionManager.kitRepairQueue` for a repair; the reply comes first — the queue starts its repairs when
+    the turn ends (`CompanionTurnPipeline` `onTurnEnded`) or a background task finishes. Each is an `ElfTask` with `kitRepairCommand`
+    for the Elf that ran it (one per command at a time, `ElfTaskScheduler.isKitRepairUnderway`), which gets the kit tools without the
+    screen grant and an instruction with the command's code and steps (`KitRepairInstruction`: inspect with load_all, rewrite with
+    loadAll, save_command under the same kit and name, one sentence for the user, never "updated" unless saved). Its report lands in
+    the chat the request came from. Never in the unit-test host.
   - **Running** (`KitCommandRunner`): `/bin/sh run.sh` in the command's folder with a plain PATH, `ELFHUB_INPUT_<NAME>` per input, and
     for screen steps `ELFHUB_ACT` (the wrapper), `ELFHUB_RUN_TOKEN` and `ELFHUB_ACT_SOCKET`; the timeout, Stop (`KitRunStopSignal`) or
     the task being cancelled ends it and everything it started (each process it started, found by parent first, and its process

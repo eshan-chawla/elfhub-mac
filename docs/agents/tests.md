@@ -298,7 +298,10 @@ One entry per test file, with what it covers.
   redirect off the site timing out; the extension's reasons passed on; Stop; through `KitCommandRunner` with the kit's check (an
   unchecked kit's code never sent) and run counts; run.js on disk; page rules of the check; `save_command`'s page or site; the chrome
   kit's allow-user-scripts by DOM id; inspecting: the page opened and its outline returned without running code, never a private
-  website before or after, the extension's reason passed on)
+  website before or after, the extension's reason passed on; whole lists: item counts, the incomplete warning, the whole-page run's
+  field and time, an older extension told to reload, a save refused when the whole page returns more; repairs: held until the request
+  is answered and never twice, the instruction with the code, fix_command queuing and counting the wrong answer, an incomplete list
+  repaired only while learning is on)
 - `KitRecordingTests` (learning on by default and the switch read; the save reminder only while learning is on and for 2 steps or
   more; save_screen_steps' sub-tasks by number, in order, joined, refused when unfinished; the prompt's wording per setting; a
   clicked name that is an input's value found by that input; screen steps as kit steps — double, right and held-key clicks, hovers, drags onto an element or by an offset,

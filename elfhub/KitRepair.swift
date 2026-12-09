@@ -1,0 +1,183 @@
+//
+//  KitRepair.swift
+//  elfhub
+//
+//  Repairing a kit command in the background, after the user's request is
+//  answered. A repair is asked for when a page command's list may be
+//  incomplete or it failed (with "Learn kit commands as Elfs work" on), or
+//  when the Elf calls fix_command because the user said an answer was
+//  wrong. KitRepairQueue holds the requests until the turn ends (the reply
+//  comes first), then starts each as a background task (ElfTask with
+//  `kitRepairCommand`) for the Elf that ran it: the task gets the kit tools
+//  without asking for the screen — they reach pages through the extension,
+//  not the screen agent — and an instruction with the command's current
+//  code (KitRepairInstruction). It inspects the page, rewrites the code and
+//  saves it with save_command, which checks it (twice, for a page command:
+//  as the page loads and with the whole page loaded) and keeps the earlier
+//  version. Its report lands in the chat the request came from, so the user
+//  hears the kit was updated. One repair per command at a time; never a
+//  built-in kit's.
+//
+
+import Foundation
+
+/// One command to repair once the current request is answered.
+nonisolated struct KitRepairRequest: Equatable, Sendable {
+    var commandReference: KitCommandReference
+    /// What was wrong, for the repair's instruction.
+    var problem: String
+    /// The Elf that ran it, which repairs it.
+    var elfIdentifier: String
+    /// Where the user hears it was repaired.
+    var conversationIdentifier: UUID?
+}
+
+@MainActor
+final class KitRepairQueue {
+    private(set) var waitingRepairs: [KitRepairRequest] = []
+    private let startRepair: (KitRepairRequest) -> Void
+    private let isRepairUnderway: (KitCommandReference) -> Bool
+
+    init(startRepair: @escaping (KitRepairRequest) -> Void, isRepairUnderway: @escaping (KitCommandReference) -> Bool) {
+        self.startRepair = startRepair
+        self.isRepairUnderway = isRepairUnderway
+    }
+
+    /// Holds a repair until the request is answered; false when that
+    /// command is already waiting or being repaired.
+    @discardableResult
+    func request(_ repairRequest: KitRepairRequest) -> Bool {
+        guard !waitingRepairs.contains(where: { $0.commandReference == repairRequest.commandReference }),
+              !isRepairUnderway(repairRequest.commandReference) else { return false }
+        waitingRepairs.append(repairRequest)
+        return true
+    }
+
+    /// The request was answered (a turn or a background task ended): the
+    /// waiting repairs start.
+    func startWaitingRepairs() {
+        let repairsToStart = waitingRepairs
+        waitingRepairs = []
+        repairsToStart.forEach(startRepair)
+    }
+}
+
+// MARK: - The repair's instruction
+
+nonisolated enum KitRepairInstruction {
+    /// The most of a command's code put in the instruction.
+    static let maximumCodeCharacters = 12_000
+
+    static func text(for repairRequest: KitRepairRequest, command: KitCommand, kit: Kit, currentCode: String?) -> String {
+        let codeFileName = command.kind.codeFileName ?? KitCommand.scriptFileName
+        var instructionLines = [
+            "Repair the kit command \(repairRequest.commandReference) (“\(command.name)”, a \(command.kind.displayName.lowercased()) command in the \(kit.name) kit). What was wrong: \(repairRequest.problem)",
+        ]
+        if let currentCode, !currentCode.isEmpty {
+            let shownCode = currentCode.count > maximumCodeCharacters
+                ? String(currentCode.prefix(maximumCodeCharacters)) + "\n… (cut)"
+                : currentCode
+            instructionLines.append("Its \(codeFileName) now:\n<<<\n\(shownCode)\n>>>")
+        }
+        let inputNames = command.inputs.map(\.name)
+        let inputsText = inputNames.isEmpty ? "no inputs" : "inputs \(inputNames.joined(separator: ", "))"
+        if command.kind == .page {
+            let whereItRuns = command.pageAddress.isEmpty
+                ? "site \(kit.websiteHosts.first ?? "")"
+                : "page \"\(command.pageAddress)\""
+            let inspectTarget = command.pageAddress.isEmpty ? "the kit's site" : command.pageAddress
+            instructionLines += [
+                "Do this:",
+                "1. inspect_page with address \(inspectTarget) and load_all true, to see the whole page: what scrolls, what loads more, the counts it shows, and how one item is built.",
+                "2. Rewrite the code so it does the whole job: for a list, const { items, complete } = await elfhub.loadAll(\"<one item's selector>\"), then read each item; return the data (a list or object, with the count), and say so when it isn't complete.",
+                "3. Save it with save_command: kit \"\(kit.name)\", command \"\(command.name)\", kind page, \(whereItRuns), \(inputsText), the same description, and outputs. elfhub keeps it only if it passes the check and its two runs (as the page loads, and with the whole page loaded) work and agree; if not, fix what the result says and save again.",
+            ]
+        } else {
+            instructionLines += [
+                "Do this:",
+                "1. Work out from the code and the problem what goes wrong (run it with kit if that helps).",
+                "2. Save the fixed script with save_command: kit \"\(kit.name)\", command \"\(command.name)\", kind terminal, \(inputsText), the same description, and outputs. elfhub keeps it only if it passes the check and its first run works.",
+            ]
+        }
+        instructionLines.append("4. Finish with one or two sentences for the user: that the \(kit.name) kit's “\(command.name)” was updated, what was wrong, and what it returns now (with the count, for a list). If you couldn't fix it, say why. Only say it was updated if save_command said it was saved.")
+        return instructionLines.joined(separator: "\n")
+    }
+}
+
+// MARK: - fix_command
+
+/// The Elf asks for a command to be repaired in the background: the user
+/// said its answer was wrong or incomplete, or the Elf saw it was.
+@MainActor
+struct FixCommandTool: ElfTool {
+    static let toolName = "fix_command"
+
+    static let toolDefinition = LanguageModelToolDefinition(
+        name: toolName,
+        description: "Have a kit command fixed when its answer was wrong or incomplete — the user said so, or you saw it. elfhub repairs it in the background once you've answered: it reads the command's code, looks at the page, rewrites it, checks it and keeps it only if it then works, and tells the user when the kit is updated. Say what was wrong in problem. For page and terminal commands of any kit but elfhub's built-in ones. Then answer the user's request with what you have.",
+        inputSchema: [
+            "type": "object",
+            "properties": [
+                "command": ["type": "string", "description": "\"kit/command\", like \"linkedin/list-pending-invitations\""],
+                "problem": ["type": "string", "description": "what was wrong (\"it lists 9 invitations, the page has 32\")"],
+            ],
+            "required": ["command", "problem"],
+        ]
+    )
+
+    let library: KitLibrary
+    /// Holds the repair until the request is answered (nil: no repairs).
+    let requestRepair: ((KitRepairRequest) -> Bool)?
+
+    let group = ElfToolGroup.kits
+    let resultFeedsBackToModel = true
+    var definition: LanguageModelToolDefinition { Self.toolDefinition }
+
+    func isAvailable(for role: ElfPromptRole, configuration: ElfConfiguration) -> Bool { true }
+
+    func run(argumentsJSON: String, context: ElfToolContext) async throws -> ElfToolOutcome {
+        let parsedObject = (try? JSONSerialization.jsonObject(with: Data(argumentsJSON.utf8))) as? [String: Any] ?? [:]
+        let commandText = (parsedObject["command"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+        let problem = (parsedObject["problem"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard let commandReference = KitCommandReference(commandText), let (kit, command) = library.command(commandReference) else {
+            return .failure("there's no command \(commandText). " + KitTool.availableCommandsSentence(kits: library.readKitsInUse()))
+        }
+        guard !problem.isEmpty else {
+            return .failure("say what was wrong in problem.")
+        }
+        guard kit.source != .builtIn else {
+            return .failure("the \(kit.name) kit comes with elfhub, which keeps it as shipped, so Elfs don't change it.")
+        }
+        guard command.kind == .page || command.kind == .terminal else {
+            return .failure("\(commandReference) is a \(command.kind.displayName.lowercased()) command: it's repaired when it fails and the screen agent then does the job, so run it again with kit.")
+        }
+        guard let requestRepair else {
+            return .failure("commands can't be repaired here.")
+        }
+        // A wrong answer doesn't count as a run that worked.
+        library.recordRun(of: commandReference, succeeded: false)
+        var conversationIdentifier: UUID?
+        if case let .turn(turnConversationIdentifier) = context.origin {
+            conversationIdentifier = turnConversationIdentifier
+        }
+        let isNewRepair = requestRepair(KitRepairRequest(
+            commandReference: commandReference,
+            problem: problem,
+            elfIdentifier: context.elf.id,
+            conversationIdentifier: conversationIdentifier
+        ))
+        guard isNewRepair else {
+            return ElfToolOutcome(resultText: "\(commandReference) is already being repaired; the user will hear when it's done.")
+        }
+        return ElfToolOutcome(
+            resultText: KitRepairWording.repairQueuedSentence(commandReference),
+            chatNotes: ["\(commandReference) will be repaired after this reply"]
+        )
+    }
+}
+
+nonisolated enum KitRepairWording {
+    static func repairQueuedSentence(_ commandReference: KitCommandReference) -> String {
+        "elfhub will repair \(commandReference) in the background once you've answered, and tell the user when the kit is updated. Answer their request now with what you have; say the command is being fixed."
+    }
+}

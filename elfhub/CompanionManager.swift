@@ -154,6 +154,34 @@ final class CompanionManager: ObservableObject {
         kitLibraryRevision += 1
     }
 
+    /// Kit commands to repair in the background once the request that
+    /// found them wanting is answered (KitRepair).
+    lazy var kitRepairQueue = KitRepairQueue(
+        startRepair: { [weak self] repairRequest in self?.startKitRepair(repairRequest) },
+        isRepairUnderway: { [weak self] commandReference in self?.elfTaskScheduler.isKitRepairUnderway(commandReference) ?? false }
+    )
+
+    /// A repair as a background task for the Elf that ran the command,
+    /// reporting into the chat it came from. Never in the unit-test host.
+    private func startKitRepair(_ repairRequest: KitRepairRequest) {
+        guard !CompanionManager.isRunningUnitTests,
+              let (kit, command) = kitLibrary.command(repairRequest.commandReference) else { return }
+        let repairingElfIdentifier = elfManager.elf(withIdentifier: repairRequest.elfIdentifier) != nil
+            ? repairRequest.elfIdentifier
+            : ElfManager.mainElfIdentifier
+        _ = try? elfTaskScheduler.enqueue(
+            elfIdentifier: repairingElfIdentifier,
+            instruction: KitRepairInstruction.text(
+                for: repairRequest,
+                command: command,
+                kit: kit,
+                currentCode: kitLibrary.readScript(of: repairRequest.commandReference)
+            ),
+            originConversationIdentifier: repairRequest.conversationIdentifier,
+            kitRepairCommand: repairRequest.commandReference.description
+        )
+    }
+
     /// The kits and the `kit` tool for a turn or a background run: every
     /// kit the user hasn't turned off.
     func kitsForTurn() -> KitsForTurn {
@@ -166,6 +194,9 @@ final class CompanionManager: ObservableObject {
             makeTools: { [weak self, kitLibrary] screenWork, reportKitActivity in
                 let runner = self?.kitCommandRunner ?? KitCommandRunner(library: kitLibrary, sessionRegistry: nil)
                 let isActionModeEnabled: () -> Bool = { [weak self] in self?.screenActionCoordinator.isActionModeEnabled ?? false }
+                let requestRepair: (KitRepairRequest) -> Bool = { [weak self] repairRequest in
+                    self?.kitRepairQueue.request(repairRequest) ?? false
+                }
                 return [
                     KitTool(
                         library: kitLibrary,
@@ -176,9 +207,11 @@ final class CompanionManager: ObservableObject {
                         isActionModeEnabled: isActionModeEnabled,
                         hasAccessibilityPermission: { [weak self] in self?.hasAccessibilityPermission ?? false },
                         screenWork: screenWork,
-                        reportKitActivity: reportKitActivity
+                        reportKitActivity: reportKitActivity,
+                        requestRepair: requestRepair
                     ),
                     SaveCommandTool(saver: commandSaver, runner: runner, reportKitActivity: reportKitActivity),
+                    FixCommandTool(library: kitLibrary, requestRepair: requestRepair),
                     InspectPageTool(
                         pageCodeRunner: runner.pageCodeRunner,
                         isActionModeEnabled: isActionModeEnabled,
@@ -409,7 +442,8 @@ final class CompanionManager: ObservableObject {
         onMainElfStatusDelivered: { [weak self] reportedTaskIdentifiers in
             self?.elfTaskScheduler.markReported(taskIdentifiers: reportedTaskIdentifiers)
         },
-        kitsForTurnProvider: { [weak self] in self?.kitsForTurn() }
+        kitsForTurnProvider: { [weak self] in self?.kitsForTurn() },
+        onTurnEnded: { [weak self] in self?.kitRepairQueue.startWaitingRepairs() }
     )
 
     // MARK: Importing .elf files
@@ -1341,7 +1375,11 @@ final class CompanionManager: ObservableObject {
             // At launch no import is in progress yet, so any staging folder
             // left in Imports/ is from one that never finished.
             Task.detached(priority: .utility) { ElfImporter.removeLeftoverStagingFolders() }
-            elfTaskScheduler.onTaskFinished = { [weak self] finishedTask in self?.reportBackgroundTask(finishedTask) }
+            elfTaskScheduler.onTaskFinished = { [weak self] finishedTask in
+                self?.reportBackgroundTask(finishedTask)
+                // Repairs a background task asked for start once it's done.
+                self?.kitRepairQueue.startWaitingRepairs()
+            }
             elfTaskScheduler.onTaskNeedsInput = { [weak self] askingTask in self?.reportBackgroundTask(askingTask) }
             elfTaskScheduler.onTaskRunFailedWithError = { [weak self] error in
                 self?.errorReportPresenter.offerReport(for: error, origin: .backgroundTask)

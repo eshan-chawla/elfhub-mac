@@ -160,6 +160,9 @@ final class CompanionTurnPipeline {
     private let speaksUpdatesWhileActing: () -> Bool
     /// The kits and the `kit` tool, for Elfs whose model calls tools.
     private let kitsForTurnProvider: () -> KitsForTurn?
+    /// The turn is over (answered, stopped or failed): kit repairs it asked
+    /// for start now, after the user's request.
+    private let onTurnEnded: () -> Void
 
     init(
         providerConfigurationStore: ProviderConfigurationStore,
@@ -174,9 +177,11 @@ final class CompanionTurnPipeline {
         onMainElfStatusDelivered: @escaping ([UUID]) -> Void = { _ in },
         showsMarksWhileActing: @escaping () -> Bool = { ComputerUseFeedbackSettings.showsMarksWhileActing() },
         speaksUpdatesWhileActing: @escaping () -> Bool = { ComputerUseFeedbackSettings.speaksUpdatesWhileActing() },
-        kitsForTurnProvider: @escaping () -> KitsForTurn? = { nil }
+        kitsForTurnProvider: @escaping () -> KitsForTurn? = { nil },
+        onTurnEnded: @escaping () -> Void = {}
     ) {
         self.kitsForTurnProvider = kitsForTurnProvider
+        self.onTurnEnded = onTurnEnded
         self.providerConfigurationStore = providerConfigurationStore
         self.screenActionCoordinator = screenActionCoordinator
         self.companionEventBus = companionEventBus
@@ -244,6 +249,7 @@ final class CompanionTurnPipeline {
         onScreenAgentProgress: @escaping @MainActor (ScreenAgentProgress) -> Void = { _ in },
         onLanguageModelSwitched: @escaping @MainActor (LanguageModelSwitchNotice) -> Void = { _ in }
     ) async throws -> TurnResult {
+        defer { onTurnEnded() }
         let mainElf = elfForToolsProvider()
         let elfTurnSetup = Self.elfTurnSetup(speakingElf: speakingElf, mainElf: mainElf)
         let elfForTools = elfTurnSetup.elf

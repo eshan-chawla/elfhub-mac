@@ -106,6 +106,9 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
     /// What each run with the user's screen had the screen agent do, one
     /// record per run, saved as the work ran.
     var screenAgentRuns: [SavedScreenAgentRun]
+    /// "kit/command" when this task repairs a kit command (KitRepair): it
+    /// gets the kit tools without asking for the screen.
+    var kitRepairCommand: String?
 
     init(
         id: UUID = UUID(),
@@ -115,6 +118,7 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
         conversationExcerpt: [ElfTaskConversationTurn] = [],
         originConversationIdentifier: UUID? = nil,
         wasAssignedByMainElf: Bool = false,
+        kitRepairCommand: String? = nil,
         createdAt: Date = Date()
     ) {
         self.id = id
@@ -138,6 +142,7 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
         self.influencedBy = []
         self.wasAssignedByMainElf = wasAssignedByMainElf
         self.screenAgentRuns = []
+        self.kitRepairCommand = kitRepairCommand
     }
 
     /// Moves the task to a new status, or throws when that move isn't allowed.
@@ -161,7 +166,7 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case id, elfIdentifier, instruction, contextFromMain, conversationExcerpt, originConversationIdentifier, status
         case progressNotes, pendingQuestion, isWaitingForTheScreen, screenGrantedAt, answers, result, failureReason, budgetUsage
-        case reportedToUser, createdAt, usedResources, influencedBy, wasAssignedByMainElf, screenAgentRuns
+        case reportedToUser, createdAt, usedResources, influencedBy, wasAssignedByMainElf, screenAgentRuns, kitRepairCommand
     }
 
     /// Fields missing from older files get their defaults.
@@ -189,6 +194,7 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
         wasAssignedByMainElf = try container.decodeIfPresent(Bool.self, forKey: .wasAssignedByMainElf) ?? false
         // A damaged or unreadable record is dropped, never the task.
         screenAgentRuns = (try? container.decodeIfPresent([SavedScreenAgentRun].self, forKey: .screenAgentRuns)) ?? []
+        kitRepairCommand = try? container.decodeIfPresent(String.self, forKey: .kitRepairCommand)
     }
 }
 

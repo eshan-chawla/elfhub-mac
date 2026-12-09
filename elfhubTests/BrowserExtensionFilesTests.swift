@@ -70,10 +70,17 @@ struct BrowserExtensionFilesTests {
     @Test func theExtensionCodeNeverActsOrUsesTheNetwork() {
         let forbiddenCalls = [".click(", "dispatchEvent", ".submit(", "fetch(", "XMLHttpRequest", "WebSocket", "sendBeacon"]
         for (fileName, embeddedContents) in BrowserExtensionFiles.files where fileName.hasSuffix(".js") {
+            // The one press it makes: a page's own "Show more" / "Load more" button (never a link), while loading a
+            // whole page for a kit command's check, an outline the Elf asked for, or the command's own loadAll.
+            let contentsWithoutMoreButtonPresses = embeddedContents.replacingOccurrences(of: "moreButton.click()", with: "")
             for forbiddenCall in forbiddenCalls {
-                #expect(!embeddedContents.contains(forbiddenCall), "\(fileName) contains \(forbiddenCall)")
+                #expect(!contentsWithoutMoreButtonPresses.contains(forbiddenCall), "\(fileName) contains \(forbiddenCall)")
             }
         }
+        // Those buttons are found by their words, never inside a link.
+        let pageMap = BrowserExtensionFiles.files["page_map.js"] ?? ""
+        #expect(pageMap.contains("const MORE_BUTTON_PATTERN = /^(show|load|view) more\\b/i;"))
+        #expect(pageMap.contains("!candidate.closest(\"a[href]\")"))
     }
 
     @Test func pageCodeRunsOnlyThroughOneExecuteCallInItsOwnWorldAndNeverAsARegisteredScript() throws {

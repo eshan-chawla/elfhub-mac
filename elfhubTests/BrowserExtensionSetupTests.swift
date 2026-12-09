@@ -111,11 +111,11 @@ struct BrowserExtensionSetupTests {
         }
     }
 
-    @Test func theEmbeddedExtensionIsVersionOnePointFourSoLoadedOnePointThreeCopiesAreToldToReload() {
-        // 1.3.0 runs kits' page commands (runPageCode, the userScripts permission); 1.4.0 outlines pages for inspect_page.
-        #expect(BrowserExtensionSetup.embeddedExtensionVersion == "1.4.0")
+    @Test func theEmbeddedExtensionIsVersionOnePointFiveSoLoadedOnePointFourCopiesAreToldToReload() {
+        // 1.3.0 runs kits' page commands; 1.4.0 outlines pages; 1.5.0 loads whole pages (loadAll, the completeness check).
+        #expect(BrowserExtensionSetup.embeddedExtensionVersion == "1.5.0")
         #expect(BrowserExtensionSetup.connectedExtensionNeedsReload(
-            connectedExtensionVersions: ["1.3.0"],
+            connectedExtensionVersions: ["1.4.0"],
             embeddedExtensionVersion: BrowserExtensionSetup.embeddedExtensionVersion
         ))
     }

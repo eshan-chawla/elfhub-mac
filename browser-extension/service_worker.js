@@ -28,6 +28,8 @@ const PAGE_CODE_MAXIMUM_RESULT_CHARACTERS = 64000;
 const PAGE_CODE_MAXIMUM_MILLISECONDS = 300000;
 // Room for the injection itself, on top of the command's own time.
 const PAGE_CODE_INJECTION_MARGIN_MILLISECONDS = 2000;
+// The most loading the whole page first may take (elfhub's completeness check, an outline of everything).
+const WHOLE_PAGE_LOAD_MILLISECONDS = 15000;
 // Shorter text in a password field is never looked for in a result (it would match ordinary words).
 const PASSWORD_VALUE_MINIMUM_LENGTH = 4;
 
@@ -168,8 +170,12 @@ function scrollElementIntoViewInPage(elementId) {
   return globalThis.elfhubScrollElementIntoView(elementId);
 }
 
-function readPageOutlineInPage(withinSelector) {
-  return globalThis.elfhubReadPageOutline(withinSelector);
+function readPageOutlineInPage(withinSelector, loadsWholePageFirst) {
+  return globalThis.elfhubReadPageOutline(withinSelector, loadsWholePageFirst);
+}
+
+function loadWholePageInPage(maximumMilliseconds) {
+  return globalThis.elfhubLoadWholePage(maximumMilliseconds);
 }
 
 // Runs inside the page (the extension's isolated world, not the command's): what password and
@@ -215,13 +221,89 @@ function pageCodeMilliseconds(request) {
   return Math.min(requestedMilliseconds, PAGE_CODE_MAXIMUM_MILLISECONDS);
 }
 
-// The command's code inside a function that hands it `elfhub` (its inputs and a few waits that keep
-// to its time) and returns its result as JSON text, or why it failed.
+// The command's code inside a function that hands it `elfhub` (its inputs, waits that keep to its time,
+// and loadAll / scrollToEnd for lists that load as they scroll) and returns its result as JSON text, or
+// why it failed — and whether the page went on below what the code loaded, so elfhub can say a list may
+// be incomplete.
 function wrappedPageCode(code, inputs, timeoutMilliseconds) {
   return `(async () => {
   const stringify = JSON.stringify;
   const deadline = Date.now() + ${timeoutMilliseconds};
   const outOfTime = () => new Error("out of time");
+  let loadedMore = false;
+  const collectAll = (rootNode, selector, matches) => {
+    matches.push(...rootNode.querySelectorAll(selector));
+    for (const element of rootNode.querySelectorAll("*")) {
+      if (element.shadowRoot) collectAll(element.shadowRoot, selector, matches);
+    }
+    return matches;
+  };
+  const scrollAreaOf = (element) => {
+    for (let node = element ? element.parentElement : null; node && node !== document.body; node = node.parentElement) {
+      const overflowY = getComputedStyle(node).overflowY;
+      if ((overflowY === "auto" || overflowY === "scroll") && node.scrollHeight > node.clientHeight + 20) return node;
+    }
+    return null;
+  };
+  const moreButtonIn = (rootNode, moreButtonSelector) => {
+    if (moreButtonSelector) {
+      const chosenButton = rootNode.querySelector(moreButtonSelector);
+      return chosenButton && !chosenButton.disabled ? chosenButton : null;
+    }
+    for (const candidate of rootNode.querySelectorAll("button, [role=button]")) {
+      const label = (candidate.innerText || candidate.getAttribute("aria-label") || "").replace(/\\s+/g, " ").trim();
+      if (/^(show|load|view) more\\b/i.test(label) && !candidate.disabled && !candidate.closest("a[href]") && candidate.offsetParent !== null) {
+        return candidate;
+      }
+    }
+    return null;
+  };
+  const pageContinuesBelow = () => {
+    const documentElement = document.scrollingElement || document.documentElement;
+    if (documentElement.scrollHeight - (window.scrollY + window.innerHeight) > window.innerHeight * 0.5) return true;
+    let checkedCount = 0;
+    for (const element of document.querySelectorAll("*")) {
+      checkedCount += 1;
+      if (checkedCount > 6000) break;
+      if (element.clientHeight < 200) continue;
+      const overflowY = getComputedStyle(element).overflowY;
+      if ((overflowY === "auto" || overflowY === "scroll")
+        && element.scrollHeight - element.scrollTop - element.clientHeight > element.clientHeight * 0.5) return true;
+    }
+    return false;
+  };
+  // Scrolls the list (inside its own scroll area when it has one) and presses its "Show more" button
+  // until no new items come for a moment; returns them and whether that's all of them.
+  const loadAll = async (itemSelector, options) => {
+    const settings = options || {};
+    loadedMore = true;
+    const maximumItems = settings.maxItems || 2000;
+    const quietMilliseconds = settings.quietMilliseconds || 1500;
+    const countItems = () => (itemSelector ? collectAll(document, itemSelector, []) : Array.from(document.getElementsByTagName("*")));
+    let items = countItems();
+    let lastSignature = "";
+    let quietSince = Date.now();
+    while (true) {
+      items = countItems();
+      const documentElement = document.scrollingElement || document.documentElement;
+      const signature = items.length + ":" + documentElement.scrollHeight;
+      if (signature !== lastSignature) {
+        lastSignature = signature;
+        quietSince = Date.now();
+      }
+      if (itemSelector && items.length >= maximumItems) return { items: items.slice(0, maximumItems), complete: false, reason: "stopped at maxItems" };
+      if (Date.now() - quietSince >= quietMilliseconds) return { items: itemSelector ? items : [], complete: true };
+      if (Date.now() >= deadline - 1000) return { items: itemSelector ? items : [], complete: false, reason: "out of time" };
+      const lastItem = itemSelector && items.length > 0 ? items[items.length - 1] : null;
+      const scrollArea = settings.container ? document.querySelector(settings.container) : scrollAreaOf(lastItem);
+      if (lastItem) lastItem.scrollIntoView({ block: "end" });
+      if (scrollArea) scrollArea.scrollTop = scrollArea.scrollHeight;
+      else window.scrollTo(0, documentElement.scrollHeight);
+      const moreButton = moreButtonIn(scrollArea || document, settings.moreButton);
+      if (moreButton) moreButton.click();
+      await new Promise((resolve) => setTimeout(resolve, 400));
+    }
+  };
   const findDeep = (rootNode, selector) => {
     const direct = rootNode.querySelector(selector);
     if (direct) return direct;
@@ -252,7 +334,9 @@ function wrappedPageCode(code, inputs, timeoutMilliseconds) {
       collect(document);
       return matches;
     },
-    text: (element) => (element ? (element.innerText || element.textContent || "") : "").replace(/\s+/g, " ").trim(),
+    text: (element) => (element ? (element.innerText || element.textContent || "") : "").replace(/\\s+/g, " ").trim(),
+    loadAll,
+    scrollToEnd: async (options) => { await loadAll(null, options); },
     waitFor: async (selector, timeoutMilliseconds) => {
       const waitDeadline = Math.min(deadline, Date.now() + (timeoutMilliseconds || 10000));
       while (true) {
@@ -267,7 +351,7 @@ function wrappedPageCode(code, inputs, timeoutMilliseconds) {
     const value = await (async (elfhub) => {
 ${code}
     })(elfhub);
-    return { ok: true, json: stringify(value === undefined ? null : value) };
+    return { ok: true, json: stringify(value === undefined ? null : value), loadedMore, continuesBelow: pageContinuesBelow() };
   } catch (error) {
     return { ok: false, error: String((error && error.message) || error).slice(0, 300) };
   }
@@ -297,6 +381,11 @@ async function runPageCode(request) {
     throw new Error("the tab in front is on another site now");
   }
   const target = { tabId: activeTab.id, allFrames: false };
+  // elfhub's completeness check runs the code a second time with everything the page loads as it
+  // scrolls already loaded.
+  if (request.loadWholePageFirst === true) {
+    await runInActiveTab(loadWholePageInPage, [WHOLE_PAGE_LOAD_MILLISECONDS]);
+  }
   const passwordValuesBefore = await passwordFieldValues(target);
   await chrome.userScripts.configureWorld({
     worldId: PAGE_CODE_WORLD_ID,
@@ -334,7 +423,12 @@ async function runPageCode(request) {
     }
   }
   const tabAfterRun = await chrome.tabs.get(activeTab.id).catch(() => null);
-  return { resultJSON, url: tabAfterRun && tabAfterRun.url ? tabAfterRun.url : activeTab.url };
+  return {
+    resultJSON,
+    url: tabAfterRun && tabAfterRun.url ? tabAfterRun.url : activeTab.url,
+    loadedMore: codeOutcome.loadedMore === true,
+    continuesBelow: codeOutcome.continuesBelow === true,
+  };
 }
 
 async function answerRequest(request) {
@@ -364,7 +458,7 @@ async function answerRequest(request) {
       throw new Error("the tab in front is on another site now");
     }
     const withinSelector = typeof request.within === "string" ? request.within.slice(0, 500) : "";
-    const outlineResult = await runInActiveTab(readPageOutlineInPage, [withinSelector]);
+    const outlineResult = await runInActiveTab(readPageOutlineInPage, [withinSelector, request.loadAll === true]);
     if (outlineResult.notFound) {
       throw new Error("nothing on the page matches " + withinSelector);
     }
@@ -395,9 +489,13 @@ async function handleRequest(port, request) {
       throw new Error("bad request");
     }
     // Page code gets the command's own time; everything else is quick.
-    const requestTimeoutMilliseconds = request.type === "runPageCode"
-      ? pageCodeMilliseconds(request) + PAGE_CODE_INJECTION_MARGIN_MILLISECONDS
-      : REQUEST_TIMEOUT_MILLISECONDS;
+    let requestTimeoutMilliseconds = REQUEST_TIMEOUT_MILLISECONDS;
+    if (request.type === "runPageCode") {
+      requestTimeoutMilliseconds = pageCodeMilliseconds(request) + PAGE_CODE_INJECTION_MARGIN_MILLISECONDS
+        + (request.loadWholePageFirst === true ? WHOLE_PAGE_LOAD_MILLISECONDS : 0);
+    } else if (request.type === "pageOutline") {
+      requestTimeoutMilliseconds = REQUEST_TIMEOUT_MILLISECONDS + (request.loadAll === true ? WHOLE_PAGE_LOAD_MILLISECONDS : 0);
+    }
     let timeoutIdentifier;
     const timeoutPromise = new Promise((_, reject) => {
       timeoutIdentifier = setTimeout(() => reject(new Error("timed out")), requestTimeoutMilliseconds);

@@ -20,14 +20,18 @@ Page commands: the one way a page is changed through the extension is a kit's pa
 elfhub's private list, action mode is on). The extension runs it once, in the active tab of the focused window, only if that tab
 is still on the site elfhub named, through `chrome.userScripts.execute` in a world of its own (`elfhub-kit-commands`: the page's
 scripts can't see it; no eval). The code gets `elfhub.inputs`, `elfhub.find`, `elfhub.findAll`, `elfhub.text`,
-`elfhub.waitFor`, `elfhub.sleep` and `elfhub.timeLeft`, and returns its result, which goes back to elfhub as JSON (at most 64,000 characters). A result that holds
+`elfhub.waitFor`, `elfhub.sleep`, `elfhub.timeLeft`, and `elfhub.loadAll(itemSelector)` / `elfhub.scrollToEnd()` (scroll the list
+and press its "Show more" until nothing new comes), and returns its result, which goes back to elfhub as JSON (at most 64,000 characters). A result that holds
 what a password or one-time-code field holds is dropped. This needs the `userScripts` permission and, from Chrome 138, the
 extension's "Allow User Scripts" switch on its details page (before 138, Developer mode); the chrome kit's
 `allow-user-scripts` command turns it on.
 
 Page outline: to write that code, elfhub can ask for a page's structure (`pageOutline`, read only, like the page map): one line
 per element with its tag, id and classes, role, labels, link path and its own text (never a field's value), siblings alike shown
-three times with how many more, at most 1,500 lines or 40,000 characters.
+three times with how many more, at most 1,500 lines or 40,000 characters, after a few facts: how many screens tall the page is,
+what scrolls, which buttons load more, and the counts the page shows. With `loadAll` it loads the whole page first. elfhub's check
+of a new page command runs it a second time with `loadWholePageFirst` (the page scrolled to its end and its "Show more" buttons
+pressed first) to see whether it returns more; a run also says whether the page continued below what the code loaded.
 
 Limits in this version: the main frame only (same-origin iframes are a later addition); open shadow roots are included.
 

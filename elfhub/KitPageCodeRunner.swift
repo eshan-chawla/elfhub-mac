@@ -41,6 +41,8 @@ nonisolated struct KitPageTab: Equatable, Sendable {
     let connectionIdentifier: UUID
     let address: String
     let userScriptsAllowed: Bool
+    /// The version the extension said on hello (nil: it didn't say).
+    var extensionVersion: String? = nil
 }
 
 /// What running page code needs from the Mac and the bridge (faked in tests).
@@ -125,6 +127,91 @@ nonisolated enum KitPageCodeRules {
     static func sitesText(_ siteHosts: [String]) -> String {
         siteHosts.prefix(3).joined(separator: ", ") + (siteHosts.count > 3 ? "…" : "")
     }
+
+    /// The extension that loads a whole page first and outlines pages with
+    /// their facts (what scrolls, what loads more, the counts shown).
+    static let minimumExtensionVersionForWholePages = "1.5.0"
+
+    /// Whether "1.4.0" is at least "1.5.0", part by part; an unknown
+    /// version is taken as too old.
+    static func isExtensionVersion(_ version: String?, atLeast minimumVersion: String) -> Bool {
+        guard let version, !version.isEmpty else { return false }
+        let versionParts = version.split(separator: ".").map { Int($0) ?? 0 }
+        let minimumParts = minimumVersion.split(separator: ".").map { Int($0) ?? 0 }
+        for partIndex in 0..<max(versionParts.count, minimumParts.count) {
+            let versionPart = partIndex < versionParts.count ? versionParts[partIndex] : 0
+            let minimumPart = partIndex < minimumParts.count ? minimumParts[partIndex] : 0
+            if versionPart != minimumPart { return versionPart > minimumPart }
+        }
+        return true
+    }
+
+    static func outdatedExtensionReason(browserName: String, version: String?) -> String {
+        "elfhub's extension in \(browserName) is an older version (\(version ?? "unknown")): reload it in the browser (Settings › Browser extension shows how), then try again."
+    }
+}
+
+/// Whether a page command's list is all there. A run tells: the page went
+/// on below what the code loaded and it didn't load more, while its result
+/// is a list. A save tells for sure: the code runs once as the page loads,
+/// then once with the whole page loaded first; more the second time means
+/// the code stops at what's on screen.
+nonisolated enum KitCompletenessRules {
+    enum Verdict: Equatable {
+        case complete
+        case returnsMore(asLoaded: Int, wholePageLoaded: Int)
+    }
+
+    /// How many things a result lists: an array's length; an object's
+    /// "count" / "total", else its longest array; text's leading number
+    /// ("9 pending invitations: …"), else its comma, semicolon or line
+    /// separated parts. Nil when it doesn't look like a list.
+    static func itemCount(ofResultText resultText: String) -> Int? {
+        let trimmedText = resultText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let parsedValue = try? JSONSerialization.jsonObject(with: Data(trimmedText.utf8), options: [.fragmentsAllowed]) {
+            if let arrayValue = parsedValue as? [Any] { return arrayValue.count }
+            if let objectValue = parsedValue as? [String: Any] {
+                for countKey in ["count", "total"] {
+                    if let countValue = objectValue[countKey] as? NSNumber { return countValue.intValue }
+                }
+                let arrayLengths = objectValue.values.compactMap { ($0 as? [Any])?.count }
+                return arrayLengths.max()
+            }
+            if let textValue = parsedValue as? String { return itemCount(ofPlainText: textValue) }
+            return nil
+        }
+        return itemCount(ofPlainText: trimmedText)
+    }
+
+    private static func itemCount(ofPlainText text: String) -> Int? {
+        let trimmedText = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let leadingDigits = trimmedText.prefix { $0.isNumber }
+        if !leadingDigits.isEmpty, let leadingNumber = Int(leadingDigits) { return leadingNumber }
+        let parts = trimmedText
+            .components(separatedBy: CharacterSet(charactersIn: ",;\n"))
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+        return parts.count >= 3 ? parts.count : nil
+    }
+
+    static func verdict(asLoadedResultText: String, wholePageResultText: String) -> Verdict {
+        guard let wholePageCount = itemCount(ofResultText: wholePageResultText) else { return .complete }
+        let asLoadedCount = itemCount(ofResultText: asLoadedResultText) ?? 0
+        return wholePageCount > asLoadedCount ? .returnsMore(asLoaded: asLoadedCount, wholePageLoaded: wholePageCount) : .complete
+    }
+
+    /// A run's warning: a list from a page that went on below what was
+    /// loaded, by code that didn't load more.
+    static func mayBeIncomplete(resultText: String, pageContinuedBelow: Bool, codeLoadedMore: Bool) -> Bool {
+        guard pageContinuedBelow, !codeLoadedMore, let listedCount = itemCount(ofResultText: resultText) else { return false }
+        return listedCount >= 2
+    }
+
+    static let incompleteWarning = "This list may be incomplete: the page went on below what was loaded, and the command didn't load more (elfhub.loadAll)."
+
+    static func returnsMoreReason(asLoaded asLoadedCount: Int, wholePageLoaded wholePageCount: Int) -> String {
+        "it returns more once the whole page is loaded (\(asLoadedCount) as the page first loads, \(wholePageCount) after scrolling to its end), so it stops at what's on screen: load the whole list in the code — const { items } = await elfhub.loadAll(\"<one item's selector>\") — then save it again."
+    }
 }
 
 private extension CharacterSet {
@@ -157,6 +244,8 @@ final class KitPageCodeRunner {
     /// How long an inspection may take, opening its page included.
     static let inspectionTimeoutInSeconds = 30.0
     static let outlineAnswerTimeoutInSeconds = 10.0
+    /// The most the extension spends loading a whole page first.
+    static let wholePageLoadSeconds = 16.0
 
     init(channel: KitPageCodeChannel, currentDate: @escaping () -> Date = Date.init) {
         self.channel = channel
@@ -169,6 +258,7 @@ final class KitPageCodeRunner {
         in kit: Kit,
         reference commandReference: KitCommandReference,
         inputs: [String: String],
+        loadsWholePageFirst: Bool = false,
         stopSignal: KitRunStopSignal
     ) async -> KitCommandResult {
         let deadline = currentDate().addingTimeInterval(TimeInterval(command.timeoutInSeconds))
@@ -215,30 +305,34 @@ final class KitPageCodeRunner {
         guard tab.userScriptsAllowed else {
             return Self.failed("\(browser.name) doesn't let elfhub's extension run page code yet: \"Allow User Scripts\" is off on its details page (\(KitPageCodeRules.extensionDetailsAddress)). The chrome/allow-user-scripts command turns it on.")
         }
+        if loadsWholePageFirst, !KitPageCodeRules.isExtensionVersion(tab.extensionVersion, atLeast: KitPageCodeRules.minimumExtensionVersionForWholePages) {
+            return Self.failed(KitPageCodeRules.outdatedExtensionReason(browserName: browser.name, version: tab.extensionVersion))
+        }
         if stopSignal.isStopRequested { return Self.stopped }
 
         let secondsLeft = deadline.timeIntervalSince(currentDate())
         guard secondsLeft > 0 else {
             return Self.failed("\(commandReference) took longer than \(command.timeoutInSeconds) s.")
         }
-        let requestFields: [String: Any] = [
+        var requestFields: [String: Any] = [
             "code": code,
             "inputs": inputs,
             "expectedHost": tabHost,
             "timeoutMilliseconds": Int(secondsLeft * 1000),
         ]
+        if loadsWholePageFirst { requestFields["loadWholePageFirst"] = true }
         let answer: [String: Any]
         do {
             answer = try await sendStoppably(
                 "runPageCode",
                 fields: requestFields,
                 on: tab.connectionIdentifier,
-                timeoutSeconds: secondsLeft + Self.answerMarginInSeconds,
+                timeoutSeconds: secondsLeft + Self.answerMarginInSeconds + (loadsWholePageFirst ? Self.wholePageLoadSeconds : 0),
                 stopSignal: stopSignal
             )
         } catch {
             if stopSignal.isStopRequested || error is CancellationError { return Self.stopped }
-            return Self.failed(Self.failureReason(for: error, commandReference: commandReference, command: command, browserName: browser.name))
+            return Self.failed(Self.failureReason(for: error, commandReference: commandReference, command: command, browserName: browser.name, extensionVersion: tab.extensionVersion))
         }
         if stopSignal.isStopRequested { return Self.stopped }
 
@@ -247,7 +341,12 @@ final class KitPageCodeRunner {
         return KitCommandResult(
             outcome: .done,
             summary: String(resultText.prefix(KitCommandResult.maximumSummaryCharacters)),
-            standardOutput: resultText
+            standardOutput: resultText,
+            mayBeIncomplete: KitCompletenessRules.mayBeIncomplete(
+                resultText: resultText,
+                pageContinuedBelow: answer["continuesBelow"] as? Bool == true,
+                codeLoadedMore: answer["loadedMore"] as? Bool == true
+            )
         )
     }
 
@@ -255,7 +354,7 @@ final class KitPageCodeRunner {
     /// read only), for an Elf writing page code: the page at `pageToOpen`
     /// (opened first), else the tab in front; `withinSelector` narrows it
     /// to one part. Never a private website or app.
-    func inspectPage(opening pageToOpen: URL?, within withinSelector: String?, stopSignal: KitRunStopSignal) async -> KitPageInspection {
+    func inspectPage(opening pageToOpen: URL?, within withinSelector: String?, loadsWholePageFirst: Bool = false, stopSignal: KitRunStopSignal) async -> KitPageInspection {
         if let pageHost = pageToOpen?.host?.lowercased(), channel.isPrivateWebsite(host: pageHost) {
             return .failed(KitScreenActionExecutor.privateWebsiteRefusal)
         }
@@ -277,17 +376,23 @@ final class KitPageCodeRunner {
         if channel.isPrivateWebsite(host: tabHost) {
             return .failed(KitScreenActionExecutor.privateWebsiteRefusal)
         }
+        guard KitPageCodeRules.isExtensionVersion(tab.extensionVersion, atLeast: KitPageCodeRules.minimumExtensionVersionForWholePages) else {
+            return .failed(KitPageCodeRules.outdatedExtensionReason(browserName: browser.name, version: tab.extensionVersion))
+        }
         let answer: [String: Any]
         do {
             answer = try await sendStoppably(
                 "pageOutline",
-                fields: ["expectedHost": tabHost, "within": withinSelector ?? ""],
+                fields: ["expectedHost": tabHost, "within": withinSelector ?? "", "loadAll": loadsWholePageFirst],
                 on: tab.connectionIdentifier,
-                timeoutSeconds: Self.outlineAnswerTimeoutInSeconds,
+                timeoutSeconds: Self.outlineAnswerTimeoutInSeconds + (loadsWholePageFirst ? Self.wholePageLoadSeconds : 0),
                 stopSignal: stopSignal
             )
         } catch {
             if stopSignal.isStopRequested || error is CancellationError { return .stopped }
+            if case .extensionReported("unknown request type")? = error as? BrowserExtensionBridgeError {
+                return .failed(KitPageCodeRules.outdatedExtensionReason(browserName: browser.name, version: tab.extensionVersion))
+            }
             if case let .extensionReported(extensionWords)? = error as? BrowserExtensionBridgeError, !extensionWords.isEmpty {
                 return .failed(extensionWords)
             }
@@ -381,9 +486,12 @@ final class KitPageCodeRunner {
         }
     }
 
-    static func failureReason(for error: Error, commandReference: KitCommandReference, command: KitCommand, browserName: String) -> String {
+    static func failureReason(for error: Error, commandReference: KitCommandReference, command: KitCommand, browserName: String, extensionVersion: String? = nil) -> String {
         switch error as? BrowserExtensionBridgeError {
         case let .extensionReported(extensionWords):
+            if extensionWords == "unknown request type" {
+                return KitPageCodeRules.outdatedExtensionReason(browserName: browserName, version: extensionVersion)
+            }
             if extensionWords == "timed out" || extensionWords.hasSuffix("out of time") {
                 return "\(commandReference) took longer than \(command.timeoutInSeconds) s."
             }
@@ -479,7 +587,8 @@ final class LiveKitPageCodeChannel: KitPageCodeChannel {
             focusedTabs.append(KitPageTab(
                 connectionIdentifier: connection.connectionIdentifier,
                 address: pingResponse["url"] as? String ?? "",
-                userScriptsAllowed: pingResponse["userScriptsAllowed"] as? Bool == true
+                userScriptsAllowed: pingResponse["userScriptsAllowed"] as? Bool == true,
+                extensionVersion: connection.extensionVersion
             ))
         }
         // One profile's window is focused; two answering "focused" means
