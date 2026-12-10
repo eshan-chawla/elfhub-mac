@@ -195,10 +195,10 @@ nonisolated struct KitLibrary: Equatable, Sendable {
     }
 
     /// Where a page command's page opens: in the background until a run
-    /// showed it loads only in front (or confirmed the background works).
+    /// showed it loads only while shown (or confirmed the background works).
     func pagePlacement(of commandReference: KitCommandReference) -> KitPagePlacement {
         switch runStats(forKitSlug: commandReference.kitSlug)[commandReference.commandSlug]?.pagePlacementLesson {
-        case .needsFront?: return .front
+        case .needsShowing?: return .shownApart
         case .worksInBackground?: return .backgroundConfirmed
         case nil: return .background
         }

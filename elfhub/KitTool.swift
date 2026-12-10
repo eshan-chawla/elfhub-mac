@@ -215,7 +215,13 @@ struct KitTool: ElfTool {
             switch result.outcome {
             case .done:
                 var resultText = "\(commandReference) done: \(Self.resultForModel(of: command, result: result))"
-                if command.kind == .page, result.mayBeIncomplete {
+                if command.kind == .page, result.mayBeIncomplete, result.loadedWhileHidden {
+                    // Even shown apart its page was out of sight (its window
+                    // behind others): the site loads the rest only on
+                    // screen, which no change to the code would fix.
+                    resultText += "\n\n" + KitCompletenessRules.outOfSightWarning
+                    activityReport.addProgressLine("the page was out of sight, so the list may be incomplete")
+                } else if command.kind == .page, result.mayBeIncomplete {
                     let incompleteness = result.listLoadingProblem ?? KitCompletenessRules.incompleteWarning
                     resultText += "\n\n" + (result.listLoadingProblem.map { "This list may be incomplete: \($0)." } ?? KitCompletenessRules.incompleteWarning)
                     activityReport.addProgressLine("the list may be incomplete")

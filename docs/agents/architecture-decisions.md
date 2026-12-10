@@ -150,12 +150,24 @@ for every page command, so code may now run where the user isn't looking, in a t
 Chrome on the user's profile was ruled out: Chrome 136 and later refuse remote debugging of the default profile (to stop cookie
 theft), a running Chrome locks the profile, copying the profile copies session cookies (what infostealers do), sites like LinkedIn
 flag headless browsers, and it would be a second way to drive the browser beside the extension. The catch is that Chrome barely draws
-a tab out of sight, so a list that loads as it scrolls may not grow there and can look complete when it isn't. So a run that loaded a
-list in the background (or failed, or left one unfinished) runs once more in front, and what that shows is kept per command in
-.stats.json (outside the check's fingerprint): the front got more → that command opens in front from then on; the same → it stays in
-the background without the second run. A re-save forgets it. The completeness check (whole page loaded first) always runs in front,
-since loading a page by scrolling needs it shown. The extension only closes tabs it opened, never one the user has gone to, and closes
-ones left over (elfhub quit mid-run) after 10 minutes.
+a tab out of sight, so a list that loads as it scrolls may not grow there and can look complete when it isn't. First the list loader
+sends the page the scroll events Chrome holds back from a hidden tab, which is what many lists wait for. Then a run that loaded a list
+in the background (or failed, or left one unfinished) runs once more with its page shown, and what that shows is kept per command in
+.stats.json (outside the check's fingerprint): shown got more → that command's page is shown from then on; the same → it stays in the
+background without the second run. A re-save forgets it. The completeness check (whole page loaded first) is always shown, since
+loading a page by scrolling needs it drawn. The extension only closes tabs it opened, never one the user has gone to, and closes ones
+left over (elfhub quit mid-run) after 10 minutes.
+
+**"Shown" means a small window of its own, never the user's window (1.8.0)**: in 1.7.0, "shown" meant the active tab of the user's
+window with Chrome brought forward, and the user found that it still took their attention, the thing background tabs were for (a
+LinkedIn invitations list stopped at 20 of 31 in the background each time, so the command was marked for the front). A page is drawn
+only when it's on screen, so it can't be both drawn and invisible; the least intrusive way is a 480 × 640 popup window the extension
+opens with focused false, in the bottom right corner of the window last used, closed with its tab: the user's window, tabs and focus
+are untouched and Chrome isn't activated. If even that window ends up behind other windows, the run says it loaded while hidden; the
+lesson isn't kept, the command isn't "repaired" (nothing in its code is wrong), and the Elf says how many loaded and that the rest show
+on the page itself, rather than taking over the screen. The old front path remains only where elfhub can't open a tab of its own
+(no page, an extension older than 1.8.0, several profiles), and the card says why; a connection that just opened gets 2 s to say its
+version first, since right after elfhub starts that gap sent a run to the front.
 
 **Kits (packaged commands, outside the consent gate)**: a kit is a folder of commands for one domain (`Kit.swift`), shared by every
 Elf; an Elf finds them in its prompt and calls one with the `kit` tool, and the command runs outside the conversation and reports in a

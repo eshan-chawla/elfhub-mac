@@ -378,13 +378,34 @@ nonisolated struct KitCommandRunStats: Codable, Equatable, Sendable {
     var successfulRuns = 0
     var failedRuns = 0
     var lastRunDate: Date?
-    /// Where a page command's page opens, as a run in the front after one
-    /// in the background showed (nil: not found out yet). Cleared when the
-    /// command is saved again.
+    /// Where a page command's page opens, as a run with the page shown
+    /// apart after one in the background showed (nil: not found out yet).
+    /// Cleared when the command is saved again.
     var pagePlacementLesson: KitPagePlacementLesson?
 
     /// A command is new until it has worked this many times.
     static let successfulRunsToBeProven = 3
 
     var isProven: Bool { successfulRuns >= Self.successfulRunsToBeProven }
+
+    init(successfulRuns: Int = 0, failedRuns: Int = 0, lastRunDate: Date? = nil, pagePlacementLesson: KitPagePlacementLesson? = nil) {
+        self.successfulRuns = successfulRuns
+        self.failedRuns = failedRuns
+        self.lastRunDate = lastRunDate
+        self.pagePlacementLesson = pagePlacementLesson
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case successfulRuns, failedRuns, lastRunDate, pagePlacementLesson
+    }
+
+    /// A lesson this version doesn't know (an earlier "needsFront") reads
+    /// as none, so it's found out again — and never costs the run counts.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        successfulRuns = try container.decodeIfPresent(Int.self, forKey: .successfulRuns) ?? 0
+        failedRuns = try container.decodeIfPresent(Int.self, forKey: .failedRuns) ?? 0
+        lastRunDate = try container.decodeIfPresent(Date.self, forKey: .lastRunDate)
+        pagePlacementLesson = (try? container.decodeIfPresent(String.self, forKey: .pagePlacementLesson)).flatMap { $0.flatMap(KitPagePlacementLesson.init(rawValue:)) }
+    }
 }

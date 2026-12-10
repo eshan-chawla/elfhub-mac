@@ -72,7 +72,12 @@ struct BrowserExtensionFilesTests {
         for (fileName, embeddedContents) in BrowserExtensionFiles.files where fileName.hasSuffix(".js") {
             // The one press it makes: a page's own "Show more" / "Load more" button (never a link), while loading a
             // whole page for a kit command's check, an outline the Elf asked for, or the command's own loadAll.
-            let contentsWithoutMoreButtonPresses = embeddedContents.replacingOccurrences(of: "moreButton.click()", with: "")
+            // The one event it sends: "scroll", while loading a list whose tab is out of sight, where Chrome holds
+            // the page's own scroll events back.
+            let contentsWithoutMoreButtonPresses = embeddedContents
+                .replacingOccurrences(of: "moreButton.click()", with: "")
+                .replacingOccurrences(of: "ancestor.dispatchEvent(new Event(\"scroll\"))", with: "")
+                .replacingOccurrences(of: "document.dispatchEvent(new Event(\"scroll\", { bubbles: true }))", with: "")
             for forbiddenCall in forbiddenCalls {
                 #expect(!contentsWithoutMoreButtonPresses.contains(forbiddenCall), "\(fileName) contains \(forbiddenCall)")
             }
@@ -92,17 +97,34 @@ struct BrowserExtensionFilesTests {
         #expect(pageMap.contains("!candidate.closest(\"a[href]\")"))
     }
 
-    @Test func kitTabsOpenInTheBackgroundInAGroupAndOnlyTabsItOpenedAreEverClosed() throws {
+    @Test func kitTabsNeverTakeFocusAndOnlyTabsItOpenedAreEverClosed() throws {
         let serviceWorker = try #require(BrowserExtensionFiles.files["service_worker.js"])
-        #expect(serviceWorker.contains("chrome.tabs.create({ url: request.address, active: !opensInBackground, windowId: windowIdentifier })"))
-        #expect(serviceWorker.contains("const opensInBackground = request.inFront !== true;"))
+        // In the background of the window last used, in a collapsed group…
+        #expect(serviceWorker.contains("chrome.tabs.create({ url: request.address, active: false, windowId: lastFocusedWindow.id })"))
         #expect(serviceWorker.contains("collapsed: true"))
+        // …or shown in a small window of its own that doesn't take focus.
+        #expect(serviceWorker.contains("const isShownApart = request.shownApart === true;"))
+        #expect(serviceWorker.contains("type: \"popup\",\n      focused: false,"))
+        // Nothing it opens is made the active tab or a focused window.
+        #expect(!serviceWorker.contains("chrome.tabs.update(") && !serviceWorker.contains("chrome.windows.update("))
+        #expect(!serviceWorker.contains("focused: true"))
+        #expect(!serviceWorker.contains("inFront"))
         // The only tabs it closes are those it opened, and not one the user has gone to.
         #expect(serviceWorker.components(separatedBy: "chrome.tabs.remove(").count == 2)
         #expect(serviceWorker.contains("async function closeOpenedTab(tabIdentifier) {\n  if (!(await isOpenedTab(tabIdentifier))) return { closed: false };"))
-        #expect(serviceWorker.contains("if (openedTab.active) {\n    await chrome.tabs.ungroup(tabIdentifier)"))
-        // A list loaded out of sight is reported, so elfhub can check it in front.
+        #expect(serviceWorker.contains("const userWentToIt = openedTab.active && (!isInWindowOfItsOwn || tabWindow.focused === true);"))
+        // A list loaded out of sight is reported, so elfhub can check it shown.
         #expect(serviceWorker.contains("if (document.visibilityState === \"hidden\") loadedWhileHidden = true;"))
+    }
+
+    @Test func outOfSightTheListLoaderSendsOnlyScrollEvents() throws {
+        let serviceWorker = try #require(BrowserExtensionFiles.files["service_worker.js"])
+        #expect(serviceWorker.contains("const tellPageItScrolled = (element) => {\n    if (document.visibilityState !== \"hidden\") return;"))
+        #expect(serviceWorker.contains("ancestor.dispatchEvent(new Event(\"scroll\"))"))
+        #expect(serviceWorker.contains("document.dispatchEvent(new Event(\"scroll\", { bubbles: true }))"))
+        // No other event is made up.
+        #expect(serviceWorker.components(separatedBy: "new Event(").count == 3)
+        #expect(!serviceWorker.contains("new MouseEvent(") && !serviceWorker.contains("new KeyboardEvent(") && !serviceWorker.contains("new WheelEvent("))
     }
 
     @Test func pageCodeRunsOnlyThroughOneExecuteCallInItsOwnWorldAndNeverAsARegisteredScript() throws {

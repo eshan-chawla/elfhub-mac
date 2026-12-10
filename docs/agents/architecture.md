@@ -806,21 +806,30 @@
   - **Page code** (`KitPageCodeRunner.swift`, through `KitCommandRunner` after the kit's check; the live channel is
     `LiveKitPageCodeChannel`, none in the unit-test host): the kit must list `sites`; a `page:` address must be on them and not
     private; the browser is the connected one in front, else the default browser, else the first connected (not a private app). With
-    a `page:` and one connection from an extension at 1.7.0 or later, the extension opens the page itself ("openTab") in a tab of its
-    own: in the background (`chrome.tabs.create` with active false in the window last used, put in a collapsed "elfhub" tab group; a
-    minimized window when there's none), or as the active tab with the browser brought forward when asked; it waits up to 15 s for
+    a `page:` and one connection from an extension at 1.8.0 or later (a connection that hasn't said its version yet — as right after
+    elfhub starts — gets 2 s to send its hello), the extension opens the page itself ("openTab") in a tab of its own, never taking
+    focus and never with the browser brought forward: in the background (`chrome.tabs.create` with active false in the window last
+    used, put in a collapsed "elfhub" tab group; a minimized window when there's none), or, with `shownApart`, in a 480 × 640 popup
+    window with focused false in the bottom right corner of that window (`KitPageOpening`), so the page is drawn; it waits up to 15 s for
     it to load and returns its id and address, which must be on the page's host (else the tab is closed: "signed out?"). The run is
     addressed to that tab (`tabId`), which the extension runs in without its window being focused, and "closeTab" closes it however
-    the run ended (a task of its own, so Stop doesn't skip it; the extension keeps a tab the user has gone to, out of the group, and
-    closes ones older than 10 minutes). Placement (`KitPagePlacement`, from `KitLibrary.pagePlacement`): a run in the background that
-    loaded a list there (`loadedWhileHidden`), failed by its own code, or left a list unfinished runs once more in front, and
-    `KitPageCodeRules.placementLesson` keeps what that showed in .stats.json (`pagePlacementLesson`: needsFront when the front got
-    more or worked where the background didn't, worksInBackground when it got the same; cleared by `writeCommand`); the whole-page
-    run of the completeness check always opens in front. Without a `page:`, with an older extension, or with several profiles
-    connected (only the window in front tells which), as before: the browser brought to the front, the `page:` address opened through
-    macOS and the focused window's tab must reach its host within 15 s. The tab (from a ping; exactly one connection must answer for
+    the run ended (a task of its own, so Stop doesn't skip it; its own window closes with it; the extension keeps a tab the user has
+    gone to — the active tab of their window, or a window of its own they went into — out of the group, and closes ones older than 10
+    minutes). Out of sight, Chrome doesn't send a page its scroll events, so `elfhub.loadAll` (and `scrollToEnd`) send "scroll" to the
+    scrolling boxes around the list's last item and to the page while the tab is hidden, which lets many lists load in the background.
+    Placement (`KitPagePlacement`, from `KitLibrary.pagePlacement`): a run in the background that loaded a list there
+    (`loadedWhileHidden`), failed by its own code, or left a list unfinished runs once more shown apart, and
+    `KitPageCodeRules.placementLesson` keeps what that showed in .stats.json (`pagePlacementLesson`: needsShowing when the shown run got
+    more or worked where the background didn't, worksInBackground when it got the same, nothing when the shown run failed or its
+    window was out of sight too; cleared by `writeCommand`; an earlier "needsFront" reads as nothing); a shown run that fails leaves
+    the background's result. The whole-page run of the completeness check, and inspect_page with load_all, always open shown apart.
+    A list still unfinished out of sight (even its own window behind others) isn't repaired: the Elf is told the site loads the rest
+    only on screen (`KitCompletenessRules.outOfSightWarning`), and a save checked that way is refused as unknowable, not blamed on the
+    code. Without a `page:`, with an older extension, or with several profiles connected (only the window in front tells which): the
+    browser brought to the front, the `page:` address opened through macOS and the focused window's tab must reach its host within
+    15 s, and the card says why (`KitPageCodeRules.reasonForOpeningInFront`). The tab (from a ping; exactly one connection must answer for
     a focused window) must be on one of the kit's sites (host or a subdomain, "www." aside), not private, and `userScriptsAllowed`
-    true (else the reason names chrome/allow-user-scripts). The kit card says "in a background tab" or why it ran in front. Then
+    true (else the reason names chrome/allow-user-scripts). The kit card says "in a background tab", "in a small window of its own…", or why it ran in front. Then
     "runPageCode" (`BrowserExtensionBridge.request(_:fields:on:timeoutSeconds:)`) with the code, inputs, that host and the time left;
     the extension (1.3.0 and later, `userScripts` permission) checks the window is focused (or the tab is one it opened) and the tab still on that host, runs the code with
     `userScripts.execute` in the world `elfhub-kit-commands` (policy `script-src 'self'; object-src 'none'; connect-src 'none'`),

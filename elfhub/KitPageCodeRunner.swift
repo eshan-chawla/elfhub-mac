@@ -11,18 +11,22 @@
 //      front, else the default browser, else the first), not a private
 //      app;
 //    • a command with a `page:` address (inputs filled in, URL-encoded)
-//      gets it opened by the extension (1.7.0 on) in a tab of its own in
+//      gets it opened by the extension (1.8.0 on) in a tab of its own in
 //      the background — a collapsed "elfhub" tab group, out of the user's
 //      way — which must reach the page's host and is closed when the run
 //      ends. Hidden tabs are barely drawn, so a page that loads its list as
-//      it scrolls may not load it there: a run that loaded a list in the
-//      background (or failed, or didn't finish one) runs once more in
-//      front, and what that shows is kept per command (KitPagePlacement,
-//      in .stats.json) so later runs go straight where they work. The
-//      completeness check (whole page loaded first) always runs in front;
+//      it scrolls may not load it there (the extension sends it the scroll
+//      events Chrome holds back, which is often enough): a run that loaded
+//      a list in the background (or failed, or didn't finish one) runs once
+//      more with its page shown — in a small window of its own that doesn't
+//      take focus or touch the user's tabs, closed after — and what that
+//      shows is kept per command (KitPagePlacement, in .stats.json) so later
+//      runs go straight where they work. The completeness check (whole page
+//      loaded first) always runs shown apart. The browser is never brought
+//      to the front for a command with a page;
 //    • a command without a page runs in the focused window's active tab,
 //      with the browser brought to the front, as does every command with an
-//      older extension or several profiles connected;
+//      older extension or several profiles connected (its card says why);
 //    • the browser lets the extension run user scripts ("Allow User
 //      Scripts", which chrome/allow-user-scripts turns on).
 //  The extension checks again that the tab is still on that host, runs the
@@ -70,21 +74,35 @@ nonisolated struct KitPageConnection: Equatable, Sendable {
 /// Where a page command's page opens.
 nonisolated enum KitPagePlacement: Equatable, Sendable {
     /// In a tab in the background; when the code loaded a list there, once
-    /// more in the front, to see whether the tab being out of sight cost
+    /// more shown apart, to see whether the tab being out of sight cost
     /// part of it (a page that loads as it scrolls barely does while hidden).
     case background
     /// In a tab in the background without that check: a run there once got
-    /// what a run in the front got.
+    /// what a run with the page shown got.
     case backgroundConfirmed
-    /// In the front: its page loads its list only while it's shown.
-    case front
+    /// Shown apart: its page loads its list only while it's shown.
+    case shownApart
 }
 
-/// What a run in the front, after one in the background, showed.
+/// How the extension opens a tab of its own for a page; neither takes
+/// focus or touches the user's tabs.
+nonisolated enum KitPageOpening: Equatable, Sendable {
+    /// A background tab of the window last used, in a collapsed "elfhub"
+    /// tab group.
+    case inBackground
+    /// Shown in a small window of its own, in a corner of the window last
+    /// used, so the page is drawn (and loads what it loads as it scrolls).
+    case shownApart
+}
+
+/// What a run with the page shown apart, after one in the background,
+/// showed. Stored in .stats.json; an earlier value that isn't one of these
+/// ("needsFront", from when such runs took over the user's window) reads
+/// as nothing learnt yet.
 nonisolated enum KitPagePlacementLesson: String, Codable, Equatable, Sendable {
-    /// The front got more, or worked where the background didn't.
-    case needsFront
-    /// The front got the same.
+    /// Shown, it got more, or worked where the background didn't.
+    case needsShowing
+    /// Shown, it got the same.
     case worksInBackground
 }
 
@@ -216,14 +234,24 @@ nonisolated enum KitPageCodeRules {
     }
 
     /// The extension that opens a command's page in a tab of its own (in
-    /// the background) and closes it after. Older ones get the page opened
-    /// through macOS, in front, as before.
-    static let minimumExtensionVersionForKitTabs = "1.7.0"
+    /// the background, or shown in a small window of its own) and closes it
+    /// after. Older ones get the page opened through macOS, in front.
+    static let minimumExtensionVersionForKitTabs = "1.8.0"
+
+    /// Why a command's page opens in front, through macOS, rather than in a
+    /// tab of the extension's own: said on the command's card.
+    static func reasonForOpeningInFront(browserName: String, connections: [KitPageConnection]) -> String {
+        if connections.count > 1 {
+            return "in the front: elfhub's extension is connected from \(connections.count) \(browserName) profiles, and only the window in front tells which one to use"
+        }
+        let versionText = connections.first?.extensionVersion.map { "is version \($0)" } ?? "hasn't said which version it is"
+        return "in the front: elfhub's extension in \(browserName) \(versionText) and can't open pages out of the way (from \(minimumExtensionVersionForKitTabs)); Reload it in Settings › Browser extension"
+    }
 
     /// Whether a run in a background tab may have got less than the page
     /// holds because the tab was out of sight: its code failed (a waitFor
     /// that never appeared, time ran out), a list didn't finish, or —
-    /// until a run in the front once matched — it loaded a list there.
+    /// until a run with the page shown once matched — it loaded a list there.
     static func mayHaveMissedWhileHidden(_ backgroundResult: KitCommandResult, placement: KitPagePlacement) -> Bool {
         guard backgroundResult.ranInBackgroundTab, backgroundResult.outcome != .stopped else { return false }
         if backgroundResult.outcome == .failed && backgroundResult.isTheCodesFault { return true }
@@ -232,14 +260,15 @@ nonisolated enum KitPageCodeRules {
     }
 
     /// Where the page should open from now on, from the run in the
-    /// background and the one in the front after it; nil when the front
-    /// run didn't work either, which tells nothing.
-    static func placementLesson(backgroundResult: KitCommandResult, frontResult: KitCommandResult) -> KitPagePlacementLesson? {
-        guard frontResult.outcome == .done, frontResult.listLoadingProblem == nil else { return nil }
-        if backgroundResult.outcome != .done || backgroundResult.listLoadingProblem != nil { return .needsFront }
-        guard let frontCount = KitCompletenessRules.itemCount(ofResultText: frontResult.standardOutput) else { return .worksInBackground }
+    /// background and the one shown apart after it; nil when the shown run
+    /// didn't work either, or its window was out of sight too (behind other
+    /// windows), which tells nothing.
+    static func placementLesson(backgroundResult: KitCommandResult, shownResult: KitCommandResult) -> KitPagePlacementLesson? {
+        guard shownResult.outcome == .done, shownResult.listLoadingProblem == nil, !shownResult.loadedWhileHidden else { return nil }
+        if backgroundResult.outcome != .done || backgroundResult.listLoadingProblem != nil { return .needsShowing }
+        guard let shownCount = KitCompletenessRules.itemCount(ofResultText: shownResult.standardOutput) else { return .worksInBackground }
         let backgroundCount = KitCompletenessRules.itemCount(ofResultText: backgroundResult.standardOutput) ?? 0
-        return frontCount > backgroundCount ? .needsFront : .worksInBackground
+        return shownCount > backgroundCount ? .needsShowing : .worksInBackground
     }
 }
 
@@ -300,6 +329,8 @@ nonisolated enum KitCompletenessRules {
     }
 
     static let incompleteWarning = "This list may be incomplete: the page went on below what was loaded, and the command didn't load more (elfhub.loadAll)."
+
+    static let outOfSightWarning = "This list may be incomplete: its page loads more only while it's on screen, and it was out of sight while it loaded (the small window elfhub shows it in can end up behind other windows). That isn't the command's fault, so don't fix it: say how many loaded, and that the rest show on the page itself."
 
     static func returnsMoreReason(asLoaded asLoadedCount: Int, wholePageLoaded wholePageCount: Int) -> String {
         "it returns more once the whole page is loaded (\(asLoadedCount) as the page first loads, \(wholePageCount) after scrolling to its end), so it stops at what's on screen: load the whole list in the code — const { items } = await elfhub.loadAll(\"<one item's selector>\") — then save it again."
@@ -379,14 +410,16 @@ final class KitPageCodeRunner {
 
         // A command with a page of its own opens it in the background, out
         // of the user's way. Loading the whole page first scrolls it, which a
-        // tab out of sight doesn't do, so the completeness check runs in front.
-        let triesBackground = pageToOpen != nil && !loadsWholePageFirst && placement != .front
-        if pageToOpen != nil && placement == .front && !loadsWholePageFirst {
-            onProgress("in the front: its page loads its list only while it's shown")
+        // tab out of sight doesn't do, so the completeness check shows it
+        // apart, as does a command whose page loads its list only while shown.
+        let showsPageApart = loadsWholePageFirst || placement == .shownApart
+        if pageToOpen != nil && placement == .shownApart && !loadsWholePageFirst {
+            onProgress("in a small window of its own, without taking focus: its page loads its list only while it's shown")
         }
         let firstResult = await runOnce(
             code: code, of: command, in: kit, reference: commandReference, inputs: inputs,
-            opening: pageToOpen, loadsWholePageFirst: loadsWholePageFirst, inBackground: triesBackground, stopSignal: stopSignal
+            opening: pageToOpen, as: showsPageApart ? .shownApart : .inBackground, loadsWholePageFirst: loadsWholePageFirst,
+            stopSignal: stopSignal, onProgress: onProgress
         )
         if firstResult.ranInBackgroundTab {
             onProgress("in a background tab")
@@ -394,13 +427,19 @@ final class KitPageCodeRunner {
         guard !stopSignal.isStopRequested, KitPageCodeRules.mayHaveMissedWhileHidden(firstResult, placement: placement) else {
             return firstResult
         }
-        onProgress("once more in the front, to see whether the tab being out of sight cost part of the page")
-        var frontResult = await runOnce(
+        onProgress("once more in a small window of its own, without taking focus, to see whether the tab being out of sight cost part of the page")
+        var shownResult = await runOnce(
             code: code, of: command, in: kit, reference: commandReference, inputs: inputs,
-            opening: pageToOpen, loadsWholePageFirst: false, inBackground: false, stopSignal: stopSignal
+            opening: pageToOpen, as: .shownApart, loadsWholePageFirst: false,
+            stopSignal: stopSignal, onProgress: onProgress
         )
-        frontResult.pagePlacementLesson = KitPageCodeRules.placementLesson(backgroundResult: firstResult, frontResult: frontResult)
-        return frontResult
+        let pagePlacementLesson = KitPageCodeRules.placementLesson(backgroundResult: firstResult, shownResult: shownResult)
+        // A shown run that didn't work leaves the background's result.
+        if shownResult.outcome != .done && firstResult.outcome == .done && !stopSignal.isStopRequested {
+            return firstResult
+        }
+        shownResult.pagePlacementLesson = pagePlacementLesson
+        return shownResult
     }
 
     /// One run: the tab prepared (opened in the background when asked and
@@ -413,14 +452,15 @@ final class KitPageCodeRunner {
         reference commandReference: KitCommandReference,
         inputs: [String: String],
         opening pageToOpen: URL?,
+        as pageOpening: KitPageOpening,
         loadsWholePageFirst: Bool,
-        inBackground: Bool,
-        stopSignal: KitRunStopSignal
+        stopSignal: KitRunStopSignal,
+        onProgress: @escaping (String) -> Void
     ) async -> KitCommandResult {
         let deadline = currentDate().addingTimeInterval(TimeInterval(command.timeoutInSeconds))
         let browser: KitPageBrowser
         let tab: KitPageTab
-        switch await preparedTab(opening: pageToOpen, inBackground: inBackground, deadline: deadline, stopSignal: stopSignal) {
+        switch await preparedTab(opening: pageToOpen, as: pageOpening, deadline: deadline, stopSignal: stopSignal, onProgress: onProgress) {
         case let .ready(readyBrowser, readyTab):
             browser = readyBrowser
             tab = readyTab
@@ -527,8 +567,14 @@ final class KitPageCodeRunner {
         let browser: KitPageBrowser
         let tab: KitPageTab
         // An address given opens in the background, like a command's page;
-        // loading the whole page first scrolls it, which needs it in front.
-        switch await preparedTab(opening: pageToOpen, inBackground: !loadsWholePageFirst, deadline: deadline, stopSignal: stopSignal) {
+        // loading the whole page first scrolls it, which needs it shown.
+        switch await preparedTab(
+            opening: pageToOpen,
+            as: loadsWholePageFirst ? .shownApart : .inBackground,
+            deadline: deadline,
+            stopSignal: stopSignal,
+            onProgress: { _ in }
+        ) {
         case let .ready(readyBrowser, readyTab):
             browser = readyBrowser
             tab = readyTab
@@ -597,12 +643,19 @@ final class KitPageCodeRunner {
     }
 
     /// The browser chosen and the tab the code runs in. A page to open is
-    /// opened by the extension in a tab of its own — in the background
-    /// when asked, else in front — which it closes after; an older
-    /// extension, or several profiles connected (only the window in front
-    /// tells which one to use), gets it opened through macOS in front, as
-    /// before. Without a page, the focused window's tab, brought to the front.
-    private func preparedTab(opening pageToOpen: URL?, inBackground: Bool, deadline: Date, stopSignal: KitRunStopSignal) async -> TabPreparation {
+    /// opened by the extension in a tab of its own — in the background, or
+    /// shown in a small window of its own, never taking focus — which it
+    /// closes after; an older extension, or several profiles connected (only
+    /// the window in front tells which one to use), gets it opened through
+    /// macOS in front, and `onProgress` hears why. Without a page, the focused
+    /// window's tab, brought to the front.
+    private func preparedTab(
+        opening pageToOpen: URL?,
+        as pageOpening: KitPageOpening,
+        deadline: Date,
+        stopSignal: KitRunStopSignal,
+        onProgress: (String) -> Void
+    ) async -> TabPreparation {
         guard let browser = KitPageCodeRules.chosenBrowser(
             connectedBrowsers: channel.connectedBrowsers(),
             frontmostProcessIdentifier: channel.frontmostProcessIdentifier,
@@ -614,8 +667,12 @@ final class KitPageCodeRunner {
             return .failed("\(browser.name) is on the private apps list: that's the user's step.")
         }
         if stopSignal.isStopRequested { return .stopped }
-        if let pageToOpen, let kitTabConnection = kitTabConnection(of: browser) {
-            return await openedKitTab(pageToOpen, in: browser, on: kitTabConnection, inBackground: inBackground, stopSignal: stopSignal)
+        if let pageToOpen {
+            let connections = await introducedConnections(of: browser, stopSignal: stopSignal)
+            if let kitTabConnection = Self.kitTabConnection(among: connections) {
+                return await openedKitTab(pageToOpen, in: browser, on: kitTabConnection, as: pageOpening, stopSignal: stopSignal)
+            }
+            onProgress(KitPageCodeRules.reasonForOpeningInFront(browserName: browser.name, connections: connections))
         }
         if channel.frontmostProcessIdentifier != browser.processIdentifier {
             guard await channel.bringToFront(browser) else {
@@ -647,10 +704,27 @@ final class KitPageCodeRunner {
         }
     }
 
+    /// How long a connection that just opened gets to say its version
+    /// (its hello) before it's taken as an older extension.
+    static let extensionHelloWaitInSeconds = 2.0
+
+    /// The extension's connections from the browser, once each has said
+    /// its version: one that just connected (as after elfhub starts) says it
+    /// in its hello, a moment later — taking it as older meanwhile would
+    /// open the page in front.
+    private func introducedConnections(of browser: KitPageBrowser, stopSignal: KitRunStopSignal) async -> [KitPageConnection] {
+        let waitDeadline = currentDate().addingTimeInterval(Self.extensionHelloWaitInSeconds)
+        var connections = channel.extensionConnections(of: browser)
+        while connections.contains(where: { $0.extensionVersion == nil }), currentDate() < waitDeadline, !stopSignal.isStopRequested {
+            await channel.pause(seconds: Self.pollIntervalInSeconds)
+            connections = channel.extensionConnections(of: browser)
+        }
+        return connections
+    }
+
     /// The browser's one connection from an extension that opens a
     /// command's tab itself; nil for an older one, or several profiles.
-    private func kitTabConnection(of browser: KitPageBrowser) -> KitPageConnection? {
-        let connections = channel.extensionConnections(of: browser)
+    static func kitTabConnection(among connections: [KitPageConnection]) -> KitPageConnection? {
         guard connections.count == 1, let onlyConnection = connections.first,
               KitPageCodeRules.isExtensionVersion(onlyConnection.extensionVersion, atLeast: KitPageCodeRules.minimumExtensionVersionForKitTabs) else {
             return nil
@@ -660,23 +734,20 @@ final class KitPageCodeRunner {
 
     /// The page opened by the extension in a tab of its own ("openTab"),
     /// and that tab on the page's host — a sign-in page elsewhere closes it.
+    /// The browser isn't brought to the front: the extension opens it
+    /// without taking focus.
     private func openedKitTab(
         _ pageToOpen: URL,
         in browser: KitPageBrowser,
         on connection: KitPageConnection,
-        inBackground: Bool,
+        as pageOpening: KitPageOpening,
         stopSignal: KitRunStopSignal
     ) async -> TabPreparation {
-        if !inBackground, channel.frontmostProcessIdentifier != browser.processIdentifier {
-            guard await channel.bringToFront(browser) else {
-                return .failed("\(browser.name) didn't come to the front.")
-            }
-        }
         let answer: [String: Any]
         do {
             answer = try await sendStoppably(
                 "openTab",
-                fields: ["address": pageToOpen.absoluteString, "inFront": !inBackground],
+                fields: ["address": pageToOpen.absoluteString, "shownApart": pageOpening == .shownApart],
                 on: connection.connectionIdentifier,
                 timeoutSeconds: Self.kitTabOpeningTimeoutInSeconds,
                 stopSignal: stopSignal
@@ -697,7 +768,7 @@ final class KitPageCodeRunner {
             userScriptsAllowed: answer["userScriptsAllowed"] as? Bool == true,
             extensionVersion: connection.extensionVersion,
             tabIdentifier: tabIdentifier,
-            isInBackground: inBackground
+            isInBackground: pageOpening == .inBackground
         )
         if stopSignal.isStopRequested {
             await closeKitTab(openedTab)

@@ -10,8 +10,9 @@
 //  LinkedIn?" comes up; the command answers it from then on.
 //
 //  It opens the address it's given (in the browser in front, else the
-//  default one) in a background tab that's closed after — in front with
-//  load_all, which scrolls the page — or reads the tab in front, through
+//  default one) in a background tab that's closed after — with load_all,
+//  which scrolls the page, in a small window of its own that doesn't take
+//  focus, closed after too — or reads the tab in front, through
 //  KitPageCodeRunner's browser steps: never a private website or app. It
 //  opens pages in the user's browser, so it needs action mode, like
 //  running a page command. Shown under the reply as a kit activity.

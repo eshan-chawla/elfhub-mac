@@ -246,8 +246,9 @@ One entry per test file, with what it covers.
 - `LanguageModelReliabilityTests` (retry policy, cache breakpoints, effort gating, image labels, stop reasons, stream errors)
 - `BrowserExtensionFilesTests` (browser-extension/ files equal their embedded copies with none missing or extra, the extension ID is
   what Chrome derives from the manifest key, only the alarms / nativeMessaging / scripting / storage / tabGroups / tabs / userScripts
-  permissions, kit tabs opened in the background in a collapsed group and only tabs it opened ever closed, no click
-  or network calls in the JS; page code only through one `userScripts.execute` in its own world, while the window is focused, and
+  permissions, kit tabs opened in the background in a collapsed group or shown apart in an unfocused popup window, never made active or
+  focused, and only tabs it opened ever closed (a window of its own kept only once the user went into it), no click, event or network
+  calls in the JS but the list's own "Show more" press and the out-of-sight scroll events; page code only through one `userScripts.execute` in its own world, while the window is focused, and
   a result holding a password field's text dropped)
 - `BrowserExtensionBridgeTests` (suites `NativeMessageFramingTests`: round trip, split chunks, two in one chunk, over 8 MB refused;
   `BrowserExtensionBridgePeerRulesTests`: nc + Chromium parent + same uid accepted, another executable, a non-browser or Safari parent,
@@ -304,10 +305,13 @@ One entry per test file, with what it covers.
   is answered and never twice, the instruction with the code, fix_command queuing and counting the wrong answer, an incomplete list
   repaired only while learning is on; only the code's own failures repaired; an unfinished list load making the run incomplete and
   the save refused; loaders needing 1.6.0; the chrome kit's reload-extension; background tabs: a command's page opened in the
-  background and closed after, in front without a page / with an older extension / with several profiles, a tab that lands elsewhere
-  closed with nothing run, a stopped run's tab still closed, a list loaded out of sight checked once in front and the lesson kept
-  (front from then on, or background confirmed; a re-save forgets it), the completeness check in front, an inspected address in a
-  background tab)
+  background and closed after, in front with the reason on the card without a page / with an older extension (1.6.0, 1.7.0) / with
+  several profiles, a connection given a moment to say its version, a tab that lands elsewhere closed with nothing run, a stopped
+  run's tab still closed, a list loaded out of sight checked once shown apart and the lesson kept (shown apart from then on, never
+  with the browser brought forward, or background confirmed; a re-save forgets it), a shown run out of sight too teaching nothing, a
+  failed shown run leaving the background's result, a list unfinished out of sight not repaired and the Elf told why, a save checked
+  out of sight refused as unknowable, an earlier "needsFront" read as nothing with the run counts kept, the completeness check and
+  inspect_page's load_all shown apart, an inspected address in a background tab)
 - `KitRecordingTests` (learning on by default and the switch read; the save reminder only while learning is on and for 2 steps or
   more; save_screen_steps' sub-tasks by number, in order, joined, refused when unfinished; the prompt's wording per setting; a
   clicked name that is an input's value found by that input; screen steps as kit steps — double, right and held-key clicks, hovers, drags onto an element or by an offset,

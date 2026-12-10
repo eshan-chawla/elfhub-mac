@@ -21,8 +21,8 @@ enum BrowserExtensionFiles {
 {
   "manifest_version": 3,
   "name": "elfhub",
-  "description": "Lets elfhub read the page in front for screen work, and run your kits' page commands on their sites, in tabs it opens in the background.",
-  "version": "1.7.0",
+  "description": "Lets elfhub read the page in front for screen work, and run your kits' page commands on their sites, in tabs it opens out of your way.",
+  "version": "1.8.0",
   "minimum_chrome_version": "116",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA10Oj4qiSCokMdaY/6DJ/gCGVUBHXlU/vsiiaNxyZcz/hItw0r3QS90zuRpVyyMtqP0ZPkCehbe2WeSnUAyoV6L/YXDmN22QmZdhwFeIvvrdhzf35qE5fDrPdwqrUPyGJGA6fO16TsORgoyUHTcWlJAr58rHd1sF1p61b2R4MRPrQulfKTY5bMCbl6gg0Ktsi6jwSYiCu1Ak+62bgVJ9WS6HguIKJBafZ6cF4cghG3LawAfYeLGT3dcLKalHgPkXuKS3lJ7dQZmp+DFtEypq0WSiSsXetbuqQqJ02q1U5EWdq8/9gzogx6rcHJB9zdPohr+m07R9mVHd87Fv32Jd2EQIDAQAB",
   "permissions": ["alarms", "nativeMessaging", "scripting", "storage", "tabGroups", "tabs", "userScripts"],
@@ -760,6 +760,12 @@ const PASSWORD_VALUE_MINIMUM_LENGTH = 4;
 const BACKGROUND_TAB_GROUP_TITLE = "elfhub";
 const OPENED_TABS_STORAGE_KEY = "elfhubOpenedTabs";
 const BACKGROUND_TAB_LOAD_MILLISECONDS = 15000;
+// A page that loads its list only while it's on screen (Chrome barely draws a tab out of sight) is shown instead in a
+// small window of its own, in a corner of the window last used: it doesn't take focus or touch the user's tabs, and it
+// closes with its tab.
+const SHOWN_APART_WINDOW_WIDTH = 480;
+const SHOWN_APART_WINDOW_HEIGHT = 640;
+const SHOWN_APART_WINDOW_MARGIN = 24;
 // A tab elfhub didn't close (it quit while a command ran) is closed once it is this old.
 const OPENED_TAB_MAXIMUM_AGE_MILLISECONDS = 600000;
 
@@ -899,13 +905,18 @@ async function forgetOpenedTab(tabIdentifier) {
   await saveOpenedTabs(openedTabsByIdentifier);
 }
 
-// Closes a tab this extension opened, unless the user has gone to it: then it is theirs, taken out of the group.
+// Closes a tab this extension opened (its own small window goes with it), unless the user has gone to it: then it is
+// theirs, taken out of the group. A tab in the user's window is theirs once it's the active one; the tab of a window of
+// its own is always active there, so it is theirs only once they went into that window.
 async function closeOpenedTab(tabIdentifier) {
   if (!(await isOpenedTab(tabIdentifier))) return { closed: false };
   await forgetOpenedTab(tabIdentifier);
   const openedTab = await chrome.tabs.get(tabIdentifier).catch(() => null);
   if (!openedTab) return { closed: false };
-  if (openedTab.active) {
+  const tabWindow = await chrome.windows.get(openedTab.windowId).catch(() => null);
+  const isInWindowOfItsOwn = tabWindow !== null && tabWindow.type === "popup";
+  const userWentToIt = openedTab.active && (!isInWindowOfItsOwn || tabWindow.focused === true);
+  if (userWentToIt) {
     await chrome.tabs.ungroup(tabIdentifier).catch(() => {});
     return { closed: false, keptForUser: true };
   }
@@ -935,32 +946,50 @@ async function putInElfhubTabGroup(openedTab) {
   }
 }
 
-// Opens a kit command's page in a tab of the window last used, in the background (a new window kept in the Dock when
-// there is none) or, when elfhub asks for it in front (a page that loads its list only while shown), as the active tab;
-// waits for it to load and says where it ended up. elfhub checks that address before running anything there, and asks
-// for the tab to be closed when the command is done.
+// Where a window of its own goes: the bottom right corner of the window last used, so it's on screen (a window out of
+// sight is drawn no more than a hidden tab) without covering what the user is looking at.
+function shownApartWindowBounds(lastFocusedWindow) {
+  const bounds = { width: SHOWN_APART_WINDOW_WIDTH, height: SHOWN_APART_WINDOW_HEIGHT };
+  if (lastFocusedWindow && Number.isFinite(lastFocusedWindow.left) && Number.isFinite(lastFocusedWindow.width)
+    && Number.isFinite(lastFocusedWindow.top) && Number.isFinite(lastFocusedWindow.height)) {
+    bounds.left = Math.max(lastFocusedWindow.left, lastFocusedWindow.left + lastFocusedWindow.width - SHOWN_APART_WINDOW_WIDTH - SHOWN_APART_WINDOW_MARGIN);
+    bounds.top = Math.max(lastFocusedWindow.top, lastFocusedWindow.top + lastFocusedWindow.height - SHOWN_APART_WINDOW_HEIGHT - SHOWN_APART_WINDOW_MARGIN);
+  }
+  return bounds;
+}
+
+// Opens a kit command's page in a tab of its own and never takes focus: in the background of the window last used (a
+// new window kept in the Dock when there is none) or, when elfhub asks for it shown apart (a page that loads its list
+// only while it's on screen), in a small window of its own; waits for it to load and says where it ended up. elfhub
+// checks that address before running anything there, and asks for the tab to be closed when the command is done.
 async function openKitTab(request) {
   if (!isReadableWebAddress(request.address)) {
     throw new Error("no web address given");
   }
   await closeStaleOpenedTabs();
-  let windowIdentifier = null;
+  let lastFocusedWindow = null;
   try {
-    const lastFocusedWindow = await chrome.windows.getLastFocused({ windowTypes: ["normal"] });
-    if (lastFocusedWindow && lastFocusedWindow.id !== undefined && !lastFocusedWindow.incognito) {
-      windowIdentifier = lastFocusedWindow.id;
+    const candidateWindow = await chrome.windows.getLastFocused({ windowTypes: ["normal"] });
+    if (candidateWindow && candidateWindow.id !== undefined && !candidateWindow.incognito) {
+      lastFocusedWindow = candidateWindow;
     }
   } catch (error) {
-    windowIdentifier = null;
+    lastFocusedWindow = null;
   }
-  const opensInBackground = request.inFront !== true;
+  const isShownApart = request.shownApart === true;
   let openedTab = null;
-  if (windowIdentifier !== null) {
-    openedTab = await chrome.tabs.create({ url: request.address, active: !opensInBackground, windowId: windowIdentifier });
+  if (isShownApart) {
+    const createdWindow = await chrome.windows.create({
+      url: request.address,
+      type: "popup",
+      focused: false,
+      ...shownApartWindowBounds(lastFocusedWindow),
+    });
+    openedTab = createdWindow && createdWindow.tabs ? createdWindow.tabs[0] : null;
+  } else if (lastFocusedWindow !== null) {
+    openedTab = await chrome.tabs.create({ url: request.address, active: false, windowId: lastFocusedWindow.id });
   } else {
-    const createdWindow = opensInBackground
-      ? await chrome.windows.create({ url: request.address, focused: false, state: "minimized" })
-      : await chrome.windows.create({ url: request.address, focused: true });
+    const createdWindow = await chrome.windows.create({ url: request.address, focused: false, state: "minimized" });
     openedTab = createdWindow && createdWindow.tabs ? createdWindow.tabs[0] : null;
   }
   if (!openedTab || openedTab.id === undefined) {
@@ -970,7 +999,7 @@ async function openKitTab(request) {
   openedTabsByIdentifier[String(openedTab.id)] = Date.now();
   await saveOpenedTabs(openedTabsByIdentifier);
   try {
-    if (opensInBackground && windowIdentifier !== null) {
+    if (!isShownApart && lastFocusedWindow !== null) {
       await putInElfhubTabGroup(openedTab);
     }
     const loadDeadline = Date.now() + BACKGROUND_TAB_LOAD_MILLISECONDS;
@@ -1108,8 +1137,17 @@ function wrappedPageCode(code, inputs, timeoutMilliseconds) {
   const outOfTime = () => new Error("out of time");
   let loadedMore = false;
   // A tab out of sight is barely drawn, so a list that loads as it scrolls may not grow there: elfhub runs such a
-  // command in the front once to see whether it gets more.
+  // command once more with its page shown (in a small window of its own) to see whether it gets more.
   let loadedWhileHidden = false;
+  // Out of sight, Chrome doesn't send a page its scroll events, which is what many lists wait for to load more: after
+  // scrolling, they are sent to the scrolling boxes around the element and to the page. Nothing else is sent.
+  const tellPageItScrolled = (element) => {
+    if (document.visibilityState !== "hidden") return;
+    for (let ancestor = element ? element.parentElement : null; ancestor; ancestor = ancestor.parentElement) {
+      if (ancestor.scrollHeight > ancestor.clientHeight) ancestor.dispatchEvent(new Event("scroll"));
+    }
+    document.dispatchEvent(new Event("scroll", { bubbles: true }));
+  };
   const collectAll = (rootNode, selector, matches) => {
     matches.push(...rootNode.querySelectorAll(selector));
     for (const element of rootNode.querySelectorAll("*")) {
@@ -1206,7 +1244,10 @@ function wrappedPageCode(code, inputs, timeoutMilliseconds) {
       if (isQuiet && nudgesWithoutGrowth >= 3 && !moreButton) return finish(true, "nothing more came after its last item");
       if (Date.now() >= deadline - 1000) return finish(false, "out of time while the list still grew");
       const lastItem = items[items.length - 1];
-      if (lastItem) lastItem.scrollIntoView({ block: "end" });
+      if (lastItem) {
+        lastItem.scrollIntoView({ block: "end" });
+        tellPageItScrolled(lastItem);
+      }
       if (moreButton) moreButton.click();
       nudgesWithoutGrowth += 1;
       await new Promise((resolve) => setTimeout(resolve, 500));
@@ -1223,6 +1264,7 @@ function wrappedPageCode(code, inputs, timeoutMilliseconds) {
     for (let screenCount = 0; screenCount < maximumScreens && Date.now() < deadline - 1000; screenCount += 1) {
       const documentElement = document.scrollingElement || document.documentElement;
       window.scrollBy(0, window.innerHeight);
+      tellPageItScrolled(null);
       await new Promise((resolve) => setTimeout(resolve, 500));
       const isAtTheEnd = window.scrollY + window.innerHeight >= documentElement.scrollHeight - 4;
       roundsAtTheEnd = isAtTheEnd && documentElement.scrollHeight === lastHeight ? roundsAtTheEnd + 1 : 0;
@@ -1381,8 +1423,8 @@ async function answerRequest(request) {
     setTimeout(() => chrome.runtime.reload(), 200);
     return { reloading: true };
   }
-  // A kit command's page, in a tab of its own (in the background unless elfhub asks for it in front); and closing
-  // that tab when the command is done.
+  // A kit command's page, in a tab of its own (in the background, or shown in a small window of its own when elfhub
+  // asks; never taking focus); and closing that tab when the command is done.
   if (request.type === "openTab") {
     return await openKitTab(request);
   }

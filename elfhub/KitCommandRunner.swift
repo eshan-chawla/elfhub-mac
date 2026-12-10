@@ -51,7 +51,7 @@ nonisolated struct KitCommandResult: Equatable, Sendable {
     /// It loaded a list (or scrolled) while its tab was out of sight,
     /// where a page that loads as it scrolls may not load more.
     var loadedWhileHidden = false
-    /// What a run in the front after one in the background showed about
+    /// What a run with the page shown apart after one in the background showed about
     /// where the command's page should open from now on.
     var pagePlacementLesson: KitPagePlacementLesson? = nil
 

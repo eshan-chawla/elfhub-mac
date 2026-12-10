@@ -420,6 +420,15 @@ struct SaveCommandTool: ElfTool {
     /// The first run's result when the run with the whole page loaded
     /// first agrees; else why the command isn't kept.
     static func completenessChecked(asLoaded asLoadedResult: KitCommandResult, wholePageLoaded wholePageResult: KitCommandResult) -> KitCommandResult {
+        // A list that stopped while its page was out of sight says nothing
+        // about the code: the site loads more only on screen.
+        if (asLoadedResult.listLoadingProblem != nil && asLoadedResult.loadedWhileHidden)
+            || (wholePageResult.listLoadingProblem != nil && wholePageResult.loadedWhileHidden) {
+            return KitCommandResult(
+                outcome: .failed,
+                summary: "its page was out of sight while its list loaded (the small window elfhub shows it in was behind other windows), so the check couldn't tell whether the code gets everything: save it again."
+            )
+        }
         if let listLoadingProblem = asLoadedResult.listLoadingProblem ?? wholePageResult.listLoadingProblem {
             return KitCommandResult(
                 outcome: .failed,
