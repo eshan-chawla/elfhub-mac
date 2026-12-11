@@ -151,8 +151,8 @@ struct FixCommandTool: ElfTool {
         guard !problem.isEmpty else {
             return .failure("say what was wrong in problem.")
         }
-        guard kit.source != .builtIn else {
-            return .failure("the \(kit.name) kit comes with elfhub, which keeps it as shipped, so Elfs don't change it.")
+        if let reasonElfsDontChangeIt = kit.reasonElfsDontChangeIt {
+            return .failure(reasonElfsDontChangeIt)
         }
         guard command.kind == .page || command.kind == .terminal else {
             return .failure("\(commandReference) is a \(command.kind.displayName.lowercased()) command: it's repaired when it fails and the screen agent then does the job, so run it again with kit.")

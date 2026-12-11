@@ -5,9 +5,11 @@
 //  Settings › Kits: every kit in the Kits folder with its commands, where
 //  it came from, whether it passed its check, and how often each command
 //  ran; and per kit: turn it off (Elfs stop seeing it), check it now,
-//  export it as a .kit, show it in Finder, delete it (not the built-in
-//  ones). "Import a kit…" adds a .kit. Everything on disk goes through
-//  KitLibrary; checks through the shared KitAuditor.
+//  export it as a .kit, publish it to elfhub's registry (a .kit, then
+//  GitHub's upload page in the browser), show it in Finder, delete it (not
+//  the built-in ones). "Import a kit…" adds a .kit; official kits come from
+//  OfficialKitsSection below. Everything on disk goes through KitLibrary;
+//  checks through the shared KitAuditor.
 //
 
 import AppKit
@@ -19,7 +21,7 @@ enum KitSettingsText {
     static func sourceLabel(_ kitSource: KitSource) -> String {
         switch kitSource {
         case .builtIn: return "Comes with elfhub"
-        case .official: return "Official"
+        case .official: return "Official, from elfhub's registry"
         case .thirdParty: return "Imported"
         case .madeByElf: return "Made by an Elf"
         }
@@ -31,6 +33,8 @@ enum KitSettingsText {
         switch trust {
         case .elfhubsOwn:
             return ("elfhub's own", .neutral, nil)
+        case let .signedByRegistry(officialRecord):
+            return ("Official · signed", .success, "Reviewed and signed by elfhub's maintainer: version \(officialRecord.version), added \(officialRecord.addedDate.formatted(date: .abbreviated, time: .omitted)).")
         case let .passedCheck(auditRecord):
             return ("Passed its check", .success, "\(auditRecord.reason) Checked by \(auditRecord.auditor), \(auditRecord.date.formatted(date: .abbreviated, time: .omitted)).")
         case let .failedCheck(auditRecord):
@@ -68,6 +72,17 @@ private struct KitSettingsEntry: Identifiable {
     let isBuiltIn: Bool
 
     var id: String { kit.slug }
+
+    var isSignedByRegistry: Bool {
+        if case .signedByRegistry = trust { return true }
+        return false
+    }
+
+    /// Kits the user (or their Elfs) made or imported can be proposed for
+    /// the registry; built-in and official ones are already elfhub's.
+    var canBePublished: Bool {
+        !kit.source.isKeptAsPublished
+    }
 }
 
 /// A command's code (or, for a kind without code, its COMMAND.md), shown
@@ -86,6 +101,7 @@ struct KitsSettingsContent: View {
     @State private var checkingKitSlugs: Set<String> = []
     @State private var statusMessage: String?
     @State private var kitPendingDeletion: Kit?
+    @State private var kitPendingPublishing: Kit?
 
     private var kitLibrary: KitLibrary { companionManager.kitLibrary }
 
@@ -125,7 +141,8 @@ struct KitsSettingsContent: View {
                     isChecking: checkingKitSlugs.contains(kitEntry.kit.slug),
                     onTurnedOnChanged: { isTurnedOn in setKit(kitEntry.kit, turnedOn: isTurnedOn) },
                     onCheckNow: { checkNow(kitEntry.kit) },
-                    onExport: { export(kitEntry.kit) },
+                    onExport: { _ = export(kitEntry.kit) },
+                    onPublish: { kitPendingPublishing = kitEntry.kit },
                     onShowInFinder: { showInFinder(kitEntry.kit) },
                     onDelete: { kitPendingDeletion = kitEntry.kit },
                     onViewCode: { command in viewCode(of: command, in: kitEntry.kit) }
@@ -140,6 +157,8 @@ struct KitsSettingsContent: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 8)
         }
+
+        OfficialKitsSection(companionManager: companionManager)
 
         Color.clear
             .frame(height: 0)
@@ -159,6 +178,18 @@ struct KitsSettingsContent: View {
                 }
             } message: {
                 Text("Its folder goes to the Trash, so you can still get it back from there. Elfs stop seeing it straight away.")
+            }
+            .confirmationDialog(
+                "Publish \(kitPendingPublishing?.name ?? "this kit") to elfhub's registry?",
+                isPresented: Binding(get: { kitPendingPublishing != nil }, set: { if !$0 { kitPendingPublishing = nil } }),
+                titleVisibility: .visible
+            ) {
+                Button("Save and Open GitHub") {
+                    if let kitPendingPublishing { publish(kitPendingPublishing) }
+                    kitPendingPublishing = nil
+                }
+            } message: {
+                Text("elfhub saves it as a .kit, then opens the registry's upload page on GitHub in your browser, where you drag the file in and propose it. Everything in it becomes public, so look through its commands (View code) for anything personal first. It's listed under Official kits once elfhub's maintainer has reviewed and signed it.")
             }
     }
 
@@ -211,13 +242,22 @@ struct KitsSettingsContent: View {
         }
     }
 
-    private func export(_ kit: Kit) {
+    /// Saves the kit as a .kit, shows it in Finder and opens GitHub's
+    /// upload page for the registry's submissions in the user's browser.
+    private func publish(_ kit: Kit) {
+        guard let exportedURL = export(kit) else { return }
+        NSWorkspace.shared.open(KitRegistryLocation.submissionPageURL)
+        statusMessage = "Saved \(exportedURL.lastPathComponent). On the GitHub page that just opened, drag it in and press Propose changes."
+    }
+
+    @discardableResult
+    private func export(_ kit: Kit) -> URL? {
         let savePanel = NSSavePanel()
         savePanel.title = "Export Kit"
         savePanel.nameFieldStringValue = KitPackage.fileName(forKitSlug: kit.slug)
         savePanel.allowedContentTypes = [UTType(filenameExtension: KitPackage.fileExtension) ?? .zip]
         savePanel.canCreateDirectories = true
-        guard savePanel.runModal() == .OK, let destinationURL = savePanel.url else { return }
+        guard savePanel.runModal() == .OK, let destinationURL = savePanel.url else { return nil }
         do {
             let packageData = try KitPackage.packageData(
                 kit: kit,
@@ -227,8 +267,10 @@ struct KitsSettingsContent: View {
             try packageData.write(to: destinationURL, options: .atomic)
             statusMessage = "Exported \(kit.name) to \(destinationURL.lastPathComponent)."
             NSWorkspace.shared.activateFileViewerSelecting([destinationURL])
+            return destinationURL
         } catch {
             statusMessage = "Couldn't export \(kit.name): \(error.localizedDescription)"
+            return nil
         }
     }
 
@@ -265,6 +307,7 @@ private struct KitSettingsRow: View {
     let onTurnedOnChanged: (Bool) -> Void
     let onCheckNow: () -> Void
     let onExport: () -> Void
+    let onPublish: () -> Void
     let onShowInFinder: () -> Void
     let onDelete: () -> Void
     let onViewCode: (KitCommand) -> Void
@@ -280,11 +323,14 @@ private struct KitSettingsRow: View {
                 DSStatusBadge(text: checkStatus.badge, tone: checkStatus.tone)
                 Spacer(minLength: 8)
                 Menu {
-                    if !kitEntry.isBuiltIn {
+                    if !kitEntry.isBuiltIn && !kitEntry.isSignedByRegistry {
                         Button("Check now") { onCheckNow() }
                             .disabled(isChecking)
                     }
                     Button("Export…") { onExport() }
+                    if kitEntry.canBePublished {
+                        Button("Publish…") { onPublish() }
+                    }
                     Button("Show in Finder") { onShowInFinder() }
                     if !kitEntry.isBuiltIn {
                         Divider()

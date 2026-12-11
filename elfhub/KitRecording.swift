@@ -563,7 +563,7 @@ nonisolated struct KitCommandPlacement: Equatable, Sendable {
     /// The kit the Elf named (or a new one by that name); else a kit for
     /// the same site, then the same app — an imported one as much as the
     /// Elfs' own; else a new kit named after the site or app. Never one of
-    /// elfhub's built-in kits.
+    /// elfhub's built-in or official kits.
     static func choose(
         saveRequest: KitSaveRequest,
         draft: KitCommandDraft,
@@ -571,9 +571,9 @@ nonisolated struct KitCommandPlacement: Equatable, Sendable {
         library: KitLibrary,
         applicationName: (String) -> String
     ) -> KitCommandPlacement {
-        // Every kit but elfhub's built-in ones: Elfs improve imported kits
-        // as well as their own.
-        let improvableKits = kitsInUse.filter { $0.source != .builtIn }
+        // Every kit but elfhub's built-in and official ones: Elfs improve
+        // imported kits as well as their own.
+        let improvableKits = kitsInUse.filter { !$0.source.isKeptAsPublished }
         if let requestedKitName = saveRequest.kitName {
             let requestedSlug = ElfSkill.slug(forName: requestedKitName, fallback: "kit")
             if improvableKits.contains(where: { $0.slug == requestedSlug }) {

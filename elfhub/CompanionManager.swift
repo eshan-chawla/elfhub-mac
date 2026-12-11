@@ -233,6 +233,28 @@ final class CompanionManager: ObservableObject {
             : ElfImporter.defaultImportsDirectory
     )
 
+    // MARK: Official kits
+
+    /// elfhub's official kit registry on GitHub (KitRegistry), asked only
+    /// when the user presses Browse, Add or Update in Settings › Kits. None
+    /// in the unit-test host, which makes no requests.
+    let kitRegistryClient: KitRegistryClient? = CompanionManager.isRunningUnitTests ? nil : KitRegistryClient()
+
+    /// Adds (or updates) a registry kit whose signature matched; it runs
+    /// without a check while its files stay as added.
+    @discardableResult
+    func installOfficialKit(_ verifiedPackage: KitVerifiedRegistryPackage) throws -> String {
+        let installedKitSlug = try KitOfficialInstaller.install(
+            verifiedPackage,
+            library: kitLibrary,
+            stagingDirectory: CompanionManager.isRunningUnitTests
+                ? kitLibrary.directory.deletingLastPathComponent().appendingPathComponent("Imports", isDirectory: true)
+                : ElfImporter.defaultImportsDirectory
+        )
+        noteKitLibraryChanged()
+        return installedKitSlug
+    }
+
     // MARK: Importing .kit files
 
     /// A .kit waiting for the user to look at what it would add.

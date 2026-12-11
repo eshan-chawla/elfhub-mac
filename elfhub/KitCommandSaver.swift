@@ -80,8 +80,8 @@ final class KitCommandSaver {
         var kit: Kit
         let isNewKit: Bool
         if let existingKit = library.readKit(slug: placement.kitSlug) {
-            guard existingKit.source != .builtIn else {
-                return .notSaved(reason: "the \(existingKit.name) kit comes with elfhub, which keeps it as shipped, so Elfs don't change it.")
+            if let reasonElfsDontChangeIt = existingKit.reasonElfsDontChangeIt {
+                return .notSaved(reason: reasonElfsDontChangeIt)
             }
             kit = existingKit
             isNewKit = false
@@ -202,7 +202,7 @@ final class KitCommandSaver {
         failureReason: String,
         recording: ScreenWorkForTurn.FinishedSubtaskRecording?
     ) async -> (resultSentence: String, chatNote: String?)? {
-        guard kit.source != .builtIn, command.kind == .screen || command.kind == .page, let recording,
+        guard !kit.source.isKeptAsPublished, command.kind == .screen || command.kind == .page, let recording,
               let commandReference = KitCommandReference(kitSlug: kit.slug, commandSlug: command.slug) else { return nil }
         let currentScript = library.readScript(of: commandReference) ?? ""
         guard command.kind == .screen, currentScript.contains(KitCommandWriter.recordedScriptMarker) else {

@@ -375,6 +375,8 @@ struct KitRecordingTests {
         // Never into a kit Elfs didn't make, whatever it covers.
         #expect(placement(pageDraft, unnamedRequest, [Self.elfKit("chrome", sites: ["www.linkedin.com"], source: .builtIn)])
                 == KitCommandPlacement(kitSlug: "linkedin", newKitName: "Linkedin"))
+        #expect(placement(pageDraft, unnamedRequest, [Self.elfKit("linkedin-official", sites: ["linkedin.com"], source: .official)])
+                == KitCommandPlacement(kitSlug: "linkedin", newKitName: "Linkedin"))
         #expect(placement(appDraft, unnamedRequest, []) == KitCommandPlacement(kitSlug: "blender", newKitName: "Blender"))
         // A kit the Elf names: its own, or a new one beside a built-in.
         #expect(placement(pageDraft, KitSaveRequest(kitName: "Blender", commandName: "x", description: "", inputs: [])) == KitCommandPlacement(kitSlug: "blender"))

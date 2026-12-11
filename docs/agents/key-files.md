@@ -572,11 +572,12 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   with optional ones and their `ELFHUB_INPUT_` names, outputs, done_when, timeout ≤ 300 s, body, a chain's `runs:` as `KitChainStep`s
   and any unreadable lines; `signatureForIndex`), `KitCommandReference` ("kit/command", slugs only), `KitCommandRunStats`; read and
   written with the skill frontmatter.
-- **`KitLibrary.swift`** (~525 lines) — the Kits folder beside Elfs/ and the only code touching it: `readKits`, `readKitsInUse`, `readKit`,
+- **`KitLibrary.swift`** (~645 lines) — the Kits folder beside Elfs/ and the only code touching it: `readKits`, `readKitsInUse`, `readKit`,
   `command(_:)`, `commandFolderURL`, `resolvedURLInsideLibrary`, `installBuiltInKits` (never over a kit that isn't built-in), run counts in
   .stats.json, `contents` (`KitContents`: text files, problems, fingerprint), `trust` (`KitTrust`), the check in .audit.json, turning
   kits off, `moveKitToTrash` (not built-ins), `filesForExport`, `uniqueSlug`, `installImportedKit` (through a staging folder),
-  `writeCommand`, `backUpKit` / `restoreKit`, `keepEarlierVersion` (.versions/); `BuiltInKit`.
+  `writeCommand`, `backUpKit` / `restoreKit`, `keepEarlierVersion` (.versions/); official kits' `.official.json`
+  (`readOfficialRecord` / `writeOfficialRecord`, `slugOfOfficialKit`, `installOfficialKit`); `BuiltInKit`.
 - **`KitAudit.swift`** (~335 lines) — a kit's check: `KitAuditVerdict`, `KitAuditFinding`, `KitAuditRecord` (.audit.json), `KitTrust`,
   `KitStaticChecks` (blocking and worth-a-look patterns over non-Markdown files; page code (.js) its own), `KitModelReview` (the review's instruction, request
   with unforgeable file boundaries, verdict from its JSON), `KitModelReviewer`, `KitAuditor` (static checks, then the model; one check per
@@ -585,7 +586,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   action and its receipt), `KitSaveInput` / `KitSaveRequest` (hand_to_screen_agent's `save_as`, a repair's request, the schema),
   `KitCommandDraft`, `KitCommandWriter` (steps → screen command and run.sh, typed values as inputs, addresses without queries),
   `KitShell` (quoting), `KitCommandPlacement` (which kit).
-- **`KitCommandSaver.swift`** (~590 lines) — `KitCommandSaver` (save into any kit but a built-in one with backup, check, optional trial run and
+- **`KitCommandSaver.swift`** (~590 lines) — `KitCommandSaver` (save into any kit but a built-in or official one with backup, check, optional trial run and
   rollback; `saveScreenSteps` for save_as; `repair`, keeping the earlier version; a page command only noted), `KitSaveOutcome`, and
   `SaveCommandTool` (`save_command`: terminal scripts and page code, `pageCommandSite`), `KitLearningSettings` ("Learn kit commands as
   Elfs work", on by default) and `SaveScreenStepsTool` (`save_screen_steps`: the turn's finished sub-tasks saved after the fact as one
@@ -593,9 +594,16 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`KitPackage.swift`** (~255 lines) — the .kit file: `KitPackageManifest` (`com.elfhub.kit` version 1), `KitPackage` (layout, limits,
   `packageData`, `readAndValidate` / `validate` on `ElfImportValidator.validatedFiles`, the .elf reasons said about a .kit),
   `KitImportProblem`, `KitImportPreview` and `KitImporter` (preview under a free slug, marked third-party; install).
-- **`KitsSettingsView.swift`** (~470 lines) — Settings › Kits (`KitsSettingsContent`: every kit with its check, source, commands and run
-  counts; turn off, Check now, Export…, Show in Finder, Delete…, Import a kit…), `KitSettingsText` (pure labels), and
-  `KitImportPreviewSheet` (what a .kit would add).
+- **`KitsSettingsView.swift`** (~515 lines) — Settings › Kits (`KitsSettingsContent`: every kit with its check, source, commands and run
+  counts; turn off, Check now, Export…, Publish…, Show in Finder, Delete…, Import a kit…; then `OfficialKitsSection`),
+  `KitSettingsText` (pure labels), and `KitImportPreviewSheet` (what a .kit would add).
+- **`KitRegistry.swift`** (~425 lines) — elfhub's official kit registry: `KitRegistryEntry` / `KitRegistryIndex` (index.json),
+  `KitRegistryProblem`, `KitRegistrySignature` (the built-in public key, the signed text, Ed25519 check), `KitRegistryLocation` (the
+  elfhub-kits repo, its upload page), `KitRegistryDownloading` / `LiveKitRegistryDownloader`, `KitRegistryClient` (index, verified
+  download), `KitVerifiedRegistryPackage`, `KitOfficialRecord` (.official.json), `KitRegistryEntryStatus`, `KitVersionOrder`,
+  `KitOfficialInstaller` (status, add or update).
+- **`OfficialKitsSettingsView.swift`** (~205 lines) — Settings › Kits › Official kits (`OfficialKitsSection`: Browse, each kit with Add,
+  Update or Added, how to publish) and `OfficialKitsText` (pure labels).
 - **`BuiltInKits.swift`** (~215 lines) — kits shipped as text: the Chrome kit and its `load-extension` screen command (KIT.md,
   COMMAND.md, run.sh: open chrome://extensions, Developer mode by DOM id only when off, Load unpacked, the open panel, Go to Folder,
   the path, Return twice, wait for the extension's connection, then try Allow User Scripts), `allow-user-scripts` (the extension's

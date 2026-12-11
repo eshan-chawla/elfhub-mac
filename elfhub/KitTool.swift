@@ -355,7 +355,7 @@ struct KitTool: ElfTool {
     /// the user hears about it.
     private func refusalUntilChecked(_ kit: Kit, checkNotes: inout [String]) async -> ElfToolOutcome? {
         switch library.trust(forKitSlug: kit.slug) {
-        case .elfhubsOwn, .passedCheck:
+        case .elfhubsOwn, .signedByRegistry, .passedCheck:
             return nil
         case let .failedCheck(auditRecord):
             return .failure(Self.failedCheckReason(kitName: kit.name, auditRecord: auditRecord))
@@ -388,7 +388,7 @@ struct KitTool: ElfTool {
         activityReport: KitActivityReport,
         context: ElfToolContext
     ) -> String? {
-        guard learnsCommandsAutomatically, kit.source != .builtIn, let requestRepair else { return nil }
+        guard learnsCommandsAutomatically, !kit.source.isKeptAsPublished, let requestRepair else { return nil }
         var conversationIdentifier: UUID?
         if case let .turn(turnConversationIdentifier) = context.origin {
             conversationIdentifier = turnConversationIdentifier

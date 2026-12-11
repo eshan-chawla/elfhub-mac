@@ -658,7 +658,8 @@
     hello version isn't the embedded manifest's (1.5.0: runs kits' page commands, outlines pages, loads whole pages) gets "Reload the extension
     in your browser to update it." Nothing is downloaded; a browser is opened only by Install or Manage.
 - **Kits** (`Kit.swift`, `KitLibrary.swift`, `KitTool.swift`, `KitCommandRunner.swift`, `KitAudit.swift`, `KitPackage.swift`,
-  `KitsSettingsView.swift`, `KitActServer.swift`, `KitActCommandLine.swift`, `KitScreenActionExecutor.swift`, `BuiltInKits.swift`):
+  `KitRegistry.swift`, `KitsSettingsView.swift`, `OfficialKitsSettingsView.swift`, `KitActServer.swift`, `KitActCommandLine.swift`,
+  `KitScreenActionExecutor.swift`, `BuiltInKits.swift`):
   packaged commands for one domain each (a browser, LinkedIn, GitHub, Premiere Pro…), shared by every Elf; see
   architecture-decisions.md, "Kits".
   - **On disk**: ~/Library/Application Support/elfhub/Kits/<kit>/ — `KIT.md` (skill-style frontmatter: name, description, `apps`
@@ -667,13 +668,15 @@
     description` lines — "optional…" may be left out —, outputs, `done_when`, `timeout` at most 300 s; body = hints or an agent kind's
     brief; a chain's `runs:` lists `kit/command name=value…` lines, `{input}` for its own inputs; a page command's `page:` is the
     address it opens first, `{input}` URL-encoded) with `run.sh` (terminal, screen) or `run.js` (page); `.stats.json` counts
-    runs (proven after 3 successes); `.audit.json` holds its check; `Kits/.turned-off.json` the kits the user turned off. `KitLibrary`
+    runs (proven after 3 successes); `.audit.json` holds its check; `.official.json` an official kit's record (`KitOfficialRecord`);
+    `Kits/.turned-off.json` the kits the user turned off. `KitLibrary`
     is the only code that touches the folder (paths resolved inside it, slugs only); the unit-test host gets a throwaway one. Built-in
     kits (`BuiltInKits`, text in code since resources are copied flat) are written or refreshed at launch, never over a same-named kit
     that isn't built-in; they can be turned off, not deleted.
   - **The check** (`KitAudit.swift`): a kit's commands run only when `KitLibrary.trust` says so — a built-in kit whose files match
-    what shipped (fingerprint), or one whose saved check passed for its current files. The fingerprint is SHA-256 over every file's path
-    and SHA-256 (hidden ones too; not `.stats.json`, `.audit.json`, `.DS_Store`), so any change means a new check. `KitAuditor` runs
+    what shipped (fingerprint), an official kit whose files match what was added from the registry (`.signedByRegistry`), or one whose
+    saved check passed for its current files. The fingerprint is SHA-256 over every file's path and SHA-256 (hidden ones too; not
+    `.stats.json`, `.audit.json`, `.official.json`, `.elf-changes.json`, `.DS_Store`), so any change means a new check. `KitAuditor` runs
     `KitStaticChecks` on every non-Markdown file (blocking: running downloaded code, sudo / administrator rights, base64 / xxd / eval,
     raw sockets, keychain, ssh / cloud keys, browser cookies and logins, LaunchAgents / crontab, tccutil / csrutil / spctl, removing
     quarantine, `rm -rf` of / or home; worth a look: network tools, `rm -r`, writes outside the kit, `do shell script`; page code
@@ -730,8 +733,27 @@
     command (the last one's done-when), through the same `saveScreenSteps`. A clicked element whose name is an input's value this time
     (a file picked, a person chosen) is found by that input next time (`--title "$ELFHUB_INPUT_…"`, `KitShell.locatorArguments`).
   - **Settings › Kits** (`KitsSettingsView.swift`): each kit with its source, check (badge and reason), version, author, and each
-    command's kind and runs; a switch to turn it off (Elfs stop seeing it), Check now, Export…, Show in Finder, Delete… (to the Trash;
-    not built-in kits); Import a kit… at the top. `CompanionManager.kitLibraryRevision` makes it read the folder again.
+    command's kind and runs; a switch to turn it off (Elfs stop seeing it), Check now (not built-in or signed official kits), Export…,
+    Publish… (the user's own and imported kits: a confirmation that everything in it becomes public, the .kit saved, then
+    `KitRegistryLocation.submissionPageURL` opened in the browser), Show in Finder, Delete… (to the Trash; not built-in kits); Import a
+    kit… at the top. `CompanionManager.kitLibraryRevision` makes it read the folder again.
+  - **Official kits** (`KitRegistry.swift`, `OfficialKitsSection` in `OfficialKitsSettingsView.swift`; see architecture-decisions.md,
+    "The official kit registry"): the registry is the `eshan-chawla/elfhub-kits` repo, read as plain files from
+    `raw.githubusercontent.com/eshan-chawla/elfhub-kits/main/` (`KitRegistryLocation`) only when the user presses Browse (or Check
+    again), Add or Update; `CompanionManager.kitRegistryClient` is nil in the unit-test host. `KitRegistryClient.fetchIndex` reads
+    `index.json` (`KitRegistryIndex`, `com.elfhub.kit-registry` version 1, at most 1 MB) and keeps only entries with a slug, the file
+    `kits/<slug>.kit`, a size within the .kit limit, a SHA-256, a version, and no earlier entry with the same slug.
+    `downloadVerifiedPackage` downloads that file (`LiveKitRegistryDownloader`: HTTPS GET, ephemeral session, no cookies or cache,
+    stopped past the limit) and checks, before anything is written: its SHA-256 against the entry, the Ed25519 signature of
+    `elfhub-kit-signature-v1\n<slug>\n<version>\n<sha256>` against `KitRegistrySignature.officialPublicKeyBase64` (empty: the section
+    says this build can't add official kits and GitHub is never asked), every .kit check (`KitPackage.validate`), and that its manifest
+    names the same slug and version. `KitOfficialInstaller.install` adds it with KIT.md's source set to official, under the registry slug
+    or, when another kit has it, a free one, or in place of the earlier version on an update (`KitLibrary.installOfficialKit`: staged,
+    run counts carried over, the earlier folder put back if the move fails), and writes `.official.json` (registry slug, version, SHA-256,
+    fingerprint of the files as added, date). `KitOfficialInstaller.status` gives Add, Update (`KitVersionOrder`: numeric parts) or
+    Added. Elfs never change official kits (`KitSource.isKeptAsPublished`, `Kit.reasonElfsDontChangeIt`: no saves, repairs or placement
+    into them). The maintainer's `scripts/kits/kit-registry.swift` makes the key (`make-key`), signs (`sign`) and checks (`verify`) the
+    registry; `scripts/kits/registry-template/` holds the repo's first files.
   - **The `kit` tool** (`KitTool`, group `.kits`): offered to Elfs whose model calls tools (and to background runs the user let use the
     screen), with the kits listed in the prompt after the skills (`ElfPromptContext.kitsSection`, 4,000-character index:
     `kit (description): command(input, optional?)`). `kit(command: "kit/command", inputs)` runs it and returns "kit/command done: <its

@@ -12,9 +12,9 @@ web search tool (`web_search_20260209`, run by Anthropic, `ElfAgentLoop.provider
 plan's and Gemini's own search aren't wired yet) — and fetch the pages they were led to (`FetchPageURLPolicy`; hosts resolved and checked so
 nothing on the user's network is reached). The main Elf's memory and chat titles send chat text to that same chosen model in the background
 (both switchable in Settings › Privacy & permissions). Nothing else is contacted — no account or analytics — except the update check below,
-the balance check the user presses in Settings › Accounts (OpenRouter, DeepSeek, ElevenLabs, with the key already saved for them), and
+the balance check the user presses in Settings › Accounts (OpenRouter, DeepSeek, ElevenLabs, with the key already saved for them),
 Hugging Face when the user presses Download on an on-device speech or voice model (anonymously: `OnDeviceVoiceModelStore` never sends a
-Hugging Face token). "Get a key" / "Get Ollama" links open in the user's browser; the app never fetches them.
+Hugging Face token), and the official kit registry on GitHub when the user presses Browse, Add or Update in Settings › Kits. "Get a key" / "Get Ollama" links open in the user's browser; the app never fetches them.
 
 **Updates (Sparkle)**: only the published app (`com.elfhub.os`, `AppUpdatePolicy.isSelfUpdatingBuild`) runs the updater; Xcode and
 contributor builds never update (a release would replace them with a different app). `Info.plist` sets `SUFeedURL`
@@ -169,6 +169,21 @@ on the page itself, rather than taking over the screen. The old front path remai
 (no page, an extension older than 1.8.0, several profiles), and the card says why; a connection that just opened gets 2 s to say its
 version first, since right after elfhub starts that gap sent a run to the front.
 
+**The official kit registry (signed, read only when asked)**: official kits live in their own GitHub repo
+(`eshan-chawla/elfhub-kits`: `index.json` and one `kits/<slug>.kit` each), so publishing a kit is a pull request and the review history
+is public, with no server of elfhub's own. The maintainer reviews each kit and signs, with an Ed25519 key (`scripts/kits/kit-registry.swift`,
+private half in the maintainer's keychain), the text `elfhub-kit-signature-v1`, the kit's slug, its version and the SHA-256 of its .kit's
+bytes; the public half is built into the app (`KitRegistrySignature`), so whoever gains write access to the repo still can't get a kit
+added, or swap one kit's files or version for another's. Signing the bytes, like Sparkle does, keeps the tool simple (no zip parsing to
+match elfhub's), and the downloaded .kit is still checked like any .kit before anything is written; the index isn't signed because it
+only lists kits. A signed kit skips the review other kits get because a person already reviewed it, and it keeps that trust only while
+its files are exactly as added (`.official.json` holds their fingerprint, like `.audit.json`; local files are as trustworthy as the
+check's record). Elfs don't change official kits, like built-in ones: an Elf's repair would end the signed trust, and the next update
+would replace it anyway. An official kit never takes the name of the user's own kit ("linkedin-2"); its record says which registry kit it
+is, so updates find it. Updates are offered by version (the tool refuses a changed .kit with an unchanged version). GitHub is asked only
+when the user presses Browse, Add or Update, with an ephemeral session (no cookies, no cache). Publishing opens GitHub's upload page in
+the user's browser after saving the .kit; elfhub sends nothing itself.
+
 **Kits (packaged commands, outside the consent gate)**: a kit is a folder of commands for one domain (`Kit.swift`), shared by every
 Elf; an Elf finds them in its prompt and calls one with the `kit` tool, and the command runs outside the conversation and reports in a
 line, so the main context stays small (skills are what an Elf knows, kits what it can just do). Commands run without a per-run prompt:
@@ -183,13 +198,14 @@ decided before a kit's first run instead of per step. A built-in kit is trusted 
 (imported, or later written by an Elf) runs only after a check of its current files passes — automatic checks for what no kit may do,
 then a review by the user's own model asking whether the code and briefs do what the descriptions say — saved with a fingerprint of
 every file, so editing any file means a new check. The check is enforced where scripts start (`KitCommandRunner`), not only in the
-tool. A .kit never carries its check or run counts, and an import is always marked third-party whatever its KIT.md claims; a
-signed official source that skips the review comes with the registry (planned). Elfs improve their kits as they work: the screen
+tool. A .kit never carries its check or run counts, and an import is always marked third-party whatever its KIT.md claims; the
+signed official registry is the one source that skips the review (below). Elfs improve their kits as they work: the screen
 agent's steps are recorded as a kit would find them (DOM id, else role and name) and turned into a command's script by a fixed
 conversion, not a model, so what gets saved is exactly what was done; typed values become inputs and are never written. Every
 pointer action the screen agent uses has an `elfhub act` step, and a control with no id or name is found by its spot in its window
 (checked against its role), so nearly any run can become a command. Elfs improve imported kits as well as their own — the point is
-better runs whatever a kit's origin — but never elfhub's built-in ones, which elfhub keeps as shipped and refreshes at launch. A command
+better runs whatever a kit's origin — but never elfhub's built-in ones, which elfhub keeps as shipped and refreshes at launch, or official
+ones, which stay as signed. A command
 is kept only if the whole kit then passes its check — otherwise the kit is restored from a backup — so no unchecked code slips in, and
 an imported kit's own description stays as written. A recorded command that later fails is handed to the screen agent, and when that
 works its steps become the next version (the old one kept); a command someone wrote by hand isn't rewritten from one run's steps,

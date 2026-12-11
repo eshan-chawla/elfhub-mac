@@ -455,7 +455,7 @@ final class KitCommandRunner {
     /// nil when they can.
     static func reasonItCantRun(trust: KitTrust, kitSlug: String) -> String? {
         switch trust {
-        case .elfhubsOwn, .passedCheck:
+        case .elfhubsOwn, .signedByRegistry, .passedCheck:
             return nil
         case .needsCheck:
             return "the \(kitSlug) kit hasn't been checked since it was added or changed, so its commands can't run yet."
