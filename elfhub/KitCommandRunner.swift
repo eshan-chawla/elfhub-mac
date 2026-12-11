@@ -331,9 +331,13 @@ final class KitCommandRunner {
         startedBy runStarter: KitRunStarter,
         stopSignal: KitRunStopSignal = KitRunStopSignal(),
         loadsWholePageFirst: Bool = false,
+        showsPageInFront: Bool = false,
         onProgress: @escaping (String) -> Void = { _ in }
     ) async -> KitCommandResult {
-        let result = await runCommand(commandReference, inputs: inputs, loadsWholePageFirst: loadsWholePageFirst, stopSignal: stopSignal, onProgress: onProgress)
+        let result = await runCommand(
+            commandReference, inputs: inputs, loadsWholePageFirst: loadsWholePageFirst, showsPageInFront: showsPageInFront,
+            stopSignal: stopSignal, onProgress: onProgress
+        )
         library.recordRun(of: commandReference, succeeded: result.outcome == .done, at: currentDate())
         recordAuditEntry(Self.auditEntry(for: commandReference, result: result, startedBy: runStarter, date: currentDate()))
         return result
@@ -343,6 +347,7 @@ final class KitCommandRunner {
         _ commandReference: KitCommandReference,
         inputs: [String: String],
         loadsWholePageFirst: Bool,
+        showsPageInFront: Bool,
         stopSignal: KitRunStopSignal,
         onProgress: @escaping (String) -> Void
     ) async -> KitCommandResult {
@@ -379,6 +384,7 @@ final class KitCommandRunner {
                 inputs: inputs,
                 loadsWholePageFirst: loadsWholePageFirst,
                 placement: library.pagePlacement(of: commandReference),
+                showsPageInFront: showsPageInFront,
                 stopSignal: stopSignal,
                 onProgress: onProgress
             )

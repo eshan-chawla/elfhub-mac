@@ -126,6 +126,13 @@ private final class FakeKitPageCodeChannel: KitPageCodeChannel {
     func isPrivacyBlockedApplication(_ bundleIdentifier: String) -> Bool { blockedBundleIdentifiers.contains(bundleIdentifier) }
     func isPrivateWebsite(host: String) -> Bool { privateHosts.contains(host) }
 
+    private(set) var broughtBack: [pid_t] = []
+
+    func bringBack(processIdentifier: pid_t) async {
+        broughtBack.append(processIdentifier)
+        frontmostProcessIdentifier = processIdentifier
+    }
+
     /// The version the connection says in its hello, a pause after it
     /// connected (nil: it said its version at once).
     var extensionVersionSaidAfterAPause: String?
@@ -1039,6 +1046,103 @@ struct KitPageCodeRunnerTests {
         let refused = SaveCommandTool.completenessChecked(asLoaded: hiddenTrial, wholePageLoaded: hiddenTrial)
         #expect(refused.outcome == .failed)
         #expect(refused.summary.contains("out of sight"))
+    }
+
+    private static func unfinishedHiddenListAnswer(count: Int) -> Result<[String: Any], Error> {
+        .success([
+            "resultJSON": "{\"count\":\(count)}", "loadedMore": true, "loadedWhileHidden": true,
+            "lists": [["count": count, "complete": false, "reason": "it stopped growing while the page was out of sight", "shownCount": 31]],
+        ])
+    }
+
+    @Test func aShownRunThatGotLessLeavesTheBackgroundsResult() async {
+        let clock = PageTestClock()
+        let channel = FakeKitPageCodeChannel(clock: clock)
+        channel.extensionVersion = "1.9.0"
+        // Its window ended up behind the user's: it got less than the background.
+        channel.queuedAnswers = [Self.unfinishedHiddenListAnswer(count: 20), Self.unfinishedHiddenListAnswer(count: 10)]
+        let runner = KitPageCodeRunner(channel: channel, currentDate: { clock.now })
+        let result = await runner.run(
+            code: "return 1;", of: Self.pageCommand(pageAddress: Self.invitationsAddress), in: Self.linkedInKit,
+            reference: Self.reference, inputs: [:], stopSignal: KitRunStopSignal()
+        )
+        #expect(result.standardOutput == "{\"count\":20}")
+        #expect(result.loadedWhileHidden)
+        #expect(result.pagePlacementLesson == nil)
+
+        // Shown, it got more: that's the one kept.
+        channel.queuedAnswers = [Self.unfinishedHiddenListAnswer(count: 10), Self.hiddenListAnswer(count: 31, loadedWhileHidden: false)]
+        let shownBetterResult = await runner.run(
+            code: "return 1;", of: Self.pageCommand(pageAddress: Self.invitationsAddress), in: Self.linkedInKit,
+            reference: Self.reference, inputs: [:], stopSignal: KitRunStopSignal()
+        )
+        #expect(shownBetterResult.standardOutput == "{\"count\":31}")
+        #expect(shownBetterResult.pagePlacementLesson == .needsShowing)
+
+        let backgroundFailed = KitCommandResult(outcome: .failed, summary: "no")
+        let shownDone = KitCommandResult(outcome: .done, summary: "", standardOutput: "[1]")
+        #expect(KitPageCodeRules.betterResult(backgroundResult: backgroundFailed, shownResult: shownDone) == shownDone)
+        #expect(KitPageCodeRules.betterResult(backgroundResult: shownDone, shownResult: backgroundFailed) == shownDone)
+    }
+
+    @Test func aPageTheUserSaidYesToSeeingIsShownInFrontAndTheyAreBroughtBack() async throws {
+        let (library, rootURL) = try Self.makeLibraryWithPageCommand(isChecked: true, pageAddress: Self.invitationsAddress)
+        defer { try? FileManager.default.removeItem(at: rootURL) }
+        let (toolContext, cleanUpContext) = try Self.makeToolContext()
+        defer { cleanUpContext() }
+        let clock = PageTestClock()
+        let channel = FakeKitPageCodeChannel(clock: clock)
+        channel.extensionVersion = "1.9.0"
+        // The user is in elfhub's chat.
+        channel.frontmostProcessIdentifier = 999
+        channel.queuedAnswers = [Self.hiddenListAnswer(count: 31, loadedWhileHidden: false)]
+        let runner = KitCommandRunner(library: library, sessionRegistry: nil, pageCodeRunner: KitPageCodeRunner(channel: channel, currentDate: { clock.now }), recordAuditEntry: { _ in })
+        var reportedActivities: [SavedKitActivity] = []
+        let tool = KitTool(
+            library: library, runner: runner, auditor: nil, learnsCommandsAutomatically: true,
+            isActionModeEnabled: { true }, hasAccessibilityPermission: { false }, screenWork: nil,
+            reportKitActivity: { reportedActivities.append($0) },
+            requestRepair: { _ in true }
+        )
+        let outcome = try await tool.run(argumentsJSON: #"{"command":"linkedin/accept-invitations","show_page":true}"#, context: toolContext)
+        #expect(!outcome.isFailure)
+        #expect(outcome.resultText.contains("{\"count\":31}"))
+        // One run, in the small window put in front, with the browser; closed after, and the user back in elfhub.
+        #expect(channel.sentRequestTypes == ["openTab", "runPageCode", "closeTab"])
+        #expect(channel.openTabRequests.first?["shownApart"] as? Bool == true)
+        #expect(channel.openTabRequests.first?["takesFocus"] as? Bool == true)
+        #expect(channel.broughtToFront == ["com.google.Chrome"])
+        #expect(channel.broughtBack == [999])
+        #expect(channel.openedAddresses.isEmpty)
+        #expect(reportedActivities.last?.progressLines.first == "shown in front for the run, as the user agreed, then back to what they were in")
+        // Nothing to learn from one run.
+        #expect(library.pagePlacement(of: Self.reference) == .background)
+
+        // Without show_page, nothing takes focus.
+        channel.queuedAnswers = [Self.hiddenListAnswer(count: 31, loadedWhileHidden: false)]
+        _ = try await tool.run(argumentsJSON: #"{"command":"linkedin/accept-invitations","show_page":"true"}"#, context: toolContext)
+        #expect(channel.openTabRequests.last?["takesFocus"] as? Bool == false)
+        #expect(channel.broughtBack == [999])
+        #expect(KitTool.parsedArguments(#"{"command":"a/b","show_page":true}"#).showsPage)
+        #expect(!KitTool.parsedArguments(#"{"command":"a/b","show_page":1}"#).showsPage)
+        #expect(!KitTool.parsedArguments(#"{"command":"a/b"}"#).showsPage)
+    }
+
+    @Test func anOlderExtensionDoesntShowThePageInFront() async {
+        let clock = PageTestClock()
+        let channel = FakeKitPageCodeChannel(clock: clock)
+        channel.extensionVersion = "1.8.0"
+        channel.frontmostProcessIdentifier = 999
+        let runner = KitPageCodeRunner(channel: channel, currentDate: { clock.now })
+        let result = await runner.run(
+            code: "return 1;", of: Self.pageCommand(pageAddress: Self.invitationsAddress), in: Self.linkedInKit,
+            reference: Self.reference, inputs: [:], showsPageInFront: true, stopSignal: KitRunStopSignal()
+        )
+        #expect(result.outcome == .failed)
+        #expect(result.summary.contains("older version (1.8.0)"))
+        #expect(channel.openTabRequests.isEmpty)
+        #expect(channel.broughtToFront.isEmpty)
+        #expect(channel.broughtBack.isEmpty)
     }
 
     @Test func anEarlierFrontLessonReadsAsNothingLearntAndKeepsTheRunCounts() throws {

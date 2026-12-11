@@ -41,13 +41,16 @@ the extension reload itself (the Reload button in elfhub's Settings).
 Tabs of its own: a command with a page of its own asks the extension to open it (`openTab`) in a background tab of the window last
 used, in a collapsed tab group named "elfhub" (a minimized window when there's none), or, when elfhub asks (`shownApart`: a page that
 loads its list only while it's on screen), in a small window of its own (480 × 640) in the bottom right corner of that window. Either
-way it never takes focus or changes your tabs. The extension waits up to 15 seconds for it to load and returns its id; elfhub checks
+way it never takes focus or changes your tabs — except that, when you've said yes to seeing the page for a run (`takesFocus`), that
+small window opens in front, and elfhub puts you back where you were once the run is done. The extension waits up to 15 seconds for it to load and returns its id; elfhub checks
 the address, runs the command there (`runPageCode` with that `tabId`, which works without the window being in front, for tabs it
 opened only) and asks for it to be closed (`closeTab`). It closes only tabs it opened (remembered in `chrome.storage.session`), with
 their window when it was their own, never one you've gone to (that one leaves the group and stays), and closes ones left over after
-10 minutes. Out of sight, Chrome doesn't send a page its scroll events, so after bringing a list's last item into view `loadAll`
-sends them itself (to the scrolling boxes around it and to the page) while the tab is hidden. Hidden tabs are barely drawn even so,
-so a run reports when it loaded a list while out of sight (`loadedWhileHidden`), and elfhub runs it once more shown apart to compare.
+10 minutes; a window it put in front because elfhub asked is closed even though it has focus. Out of sight, Chrome doesn't send a
+page its scroll events, so after bringing a list's last item into view `loadAll` sends them itself (to the scrolling boxes around it
+and to the page) while the tab is hidden. Hidden tabs are barely drawn even so: a list that stops growing for 5 seconds out of sight
+ends there ("it stopped growing while the page was out of sight") instead of waiting out the command's time, a run reports when it
+loaded a list while out of sight (`loadedWhileHidden`), and elfhub runs it once more shown apart to compare.
 This needs the `storage` and `tabGroups` permissions.
 
 Limits in this version: the main frame only (same-origin iframes are a later addition); open shadow roots are included.

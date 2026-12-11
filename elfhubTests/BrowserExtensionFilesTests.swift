@@ -97,24 +97,34 @@ struct BrowserExtensionFilesTests {
         #expect(pageMap.contains("!candidate.closest(\"a[href]\")"))
     }
 
-    @Test func kitTabsNeverTakeFocusAndOnlyTabsItOpenedAreEverClosed() throws {
+    @Test func kitTabsTakeFocusOnlyWhenAskedAndOnlyTabsItOpenedAreEverClosed() throws {
         let serviceWorker = try #require(BrowserExtensionFiles.files["service_worker.js"])
         // In the background of the window last used, in a collapsed group…
         #expect(serviceWorker.contains("chrome.tabs.create({ url: request.address, active: false, windowId: lastFocusedWindow.id })"))
         #expect(serviceWorker.contains("collapsed: true"))
-        // …or shown in a small window of its own that doesn't take focus.
+        // …or shown in a small window of its own, which takes focus only when elfhub asks (the user said yes to seeing it).
         #expect(serviceWorker.contains("const isShownApart = request.shownApart === true;"))
-        #expect(serviceWorker.contains("type: \"popup\",\n      focused: false,"))
-        // Nothing it opens is made the active tab or a focused window.
+        #expect(serviceWorker.contains("const takesFocus = isShownApart && request.takesFocus === true;"))
+        #expect(serviceWorker.contains("type: \"popup\",\n      focused: takesFocus,"))
+        #expect(serviceWorker.components(separatedBy: "focused: takesFocus").count == 2)
+        // Nothing it opens is made the active tab, and no other window is focused.
         #expect(!serviceWorker.contains("chrome.tabs.update(") && !serviceWorker.contains("chrome.windows.update("))
         #expect(!serviceWorker.contains("focused: true"))
         #expect(!serviceWorker.contains("inFront"))
-        // The only tabs it closes are those it opened, and not one the user has gone to.
+        // The only tabs it closes are those it opened, and not one the user has gone to (unless its window was put in
+        // front on elfhub's asking, for the run).
         #expect(serviceWorker.components(separatedBy: "chrome.tabs.remove(").count == 2)
-        #expect(serviceWorker.contains("async function closeOpenedTab(tabIdentifier) {\n  if (!(await isOpenedTab(tabIdentifier))) return { closed: false };"))
-        #expect(serviceWorker.contains("const userWentToIt = openedTab.active && (!isInWindowOfItsOwn || tabWindow.focused === true);"))
+        #expect(serviceWorker.contains("async function closeOpenedTab(tabIdentifier) {\n  const openedTabsByIdentifier = await openedTabs();\n  if (!Object.prototype.hasOwnProperty.call(openedTabsByIdentifier, String(tabIdentifier))) return { closed: false };"))
+        #expect(serviceWorker.contains("const userWentToIt = !tookFocus && openedTab.active && (!isInWindowOfItsOwn || tabWindow.focused === true);"))
+        #expect(serviceWorker.contains("openedTabsByIdentifier[String(openedTab.id)] = { openedAt: Date.now(), tookFocus: takesFocus };"))
         // A list loaded out of sight is reported, so elfhub can check it shown.
         #expect(serviceWorker.contains("if (document.visibilityState === \"hidden\") loadedWhileHidden = true;"))
+    }
+
+    @Test func outOfSightAListThatStoppedGrowingEndsInsteadOfWaitingOutTheTime() throws {
+        let serviceWorker = try #require(BrowserExtensionFiles.files["service_worker.js"])
+        #expect(serviceWorker.contains("const HIDDEN_LIST_QUIET_MILLISECONDS = 5000;"))
+        #expect(serviceWorker.contains("if (document.visibilityState === \"hidden\" && nudgesWithoutGrowth >= 3\n        && Date.now() - quietSince >= Math.max(quietMilliseconds, ${HIDDEN_LIST_QUIET_MILLISECONDS})) {\n        return finish(false, \"it stopped growing while the page was out of sight\");"))
     }
 
     @Test func outOfSightTheListLoaderSendsOnlyScrollEvents() throws {

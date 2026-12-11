@@ -40,12 +40,16 @@ const OPENED_TABS_STORAGE_KEY = "elfhubOpenedTabs";
 const BACKGROUND_TAB_LOAD_MILLISECONDS = 15000;
 // A page that loads its list only while it's on screen (Chrome barely draws a tab out of sight) is shown instead in a
 // small window of its own, in a corner of the window last used: it doesn't take focus or touch the user's tabs, and it
-// closes with its tab.
+// closes with its tab. Only when the user said yes to seeing the page (elfhub's "takesFocus") does that window come in
+// front for the run; it still closes after.
 const SHOWN_APART_WINDOW_WIDTH = 480;
 const SHOWN_APART_WINDOW_HEIGHT = 640;
 const SHOWN_APART_WINDOW_MARGIN = 24;
 // A tab elfhub didn't close (it quit while a command ran) is closed once it is this old.
 const OPENED_TAB_MAXIMUM_AGE_MILLISECONDS = 600000;
+// Out of sight, a list that stopped growing for this long won't grow (the page loads more only while it's drawn), so
+// loadAll stops there instead of waiting out the command's time.
+const HIDDEN_LIST_QUIET_MILLISECONDS = 5000;
 
 let nativePort = null;
 let reconnectAttemptCount = 0;
@@ -152,8 +156,9 @@ function isReadableWebAddress(address) {
   return typeof address === "string" && /^https?:\/\//i.test(address);
 }
 
-// The tabs this extension opened in the background, by id, with when each was opened. Kept in session storage so
-// a service worker that was suspended still knows them; a tab that isn't here is never closed or run in unseen.
+// The tabs this extension opened in the background, by id, with when each was opened (and whether its window was put
+// in front because elfhub asked). Kept in session storage so a service worker that was suspended still knows them; a
+// tab that isn't here is never closed or run in unseen.
 async function openedTabs() {
   try {
     const stored = await chrome.storage.session.get(OPENED_TABS_STORAGE_KEY);
@@ -176,6 +181,14 @@ async function isOpenedTab(tabIdentifier) {
   return Object.prototype.hasOwnProperty.call(await openedTabs(), String(tabIdentifier));
 }
 
+// When the tab was opened (an older entry is just that time) and whether its window was put in front on purpose.
+function openedTabRecord(storedValue) {
+  if (storedValue && typeof storedValue === "object") {
+    return { openedAt: Number(storedValue.openedAt), tookFocus: storedValue.tookFocus === true };
+  }
+  return { openedAt: Number(storedValue), tookFocus: false };
+}
+
 async function forgetOpenedTab(tabIdentifier) {
   const openedTabsByIdentifier = await openedTabs();
   if (!Object.prototype.hasOwnProperty.call(openedTabsByIdentifier, String(tabIdentifier))) return;
@@ -185,15 +198,18 @@ async function forgetOpenedTab(tabIdentifier) {
 
 // Closes a tab this extension opened (its own small window goes with it), unless the user has gone to it: then it is
 // theirs, taken out of the group. A tab in the user's window is theirs once it's the active one; the tab of a window of
-// its own is always active there, so it is theirs only once they went into that window.
+// its own is always active there, so it is theirs only once they went into that window — except a window put in front
+// because elfhub asked (the user said yes to seeing the page for the run), which closes when the run is done.
 async function closeOpenedTab(tabIdentifier) {
-  if (!(await isOpenedTab(tabIdentifier))) return { closed: false };
+  const openedTabsByIdentifier = await openedTabs();
+  if (!Object.prototype.hasOwnProperty.call(openedTabsByIdentifier, String(tabIdentifier))) return { closed: false };
+  const tookFocus = openedTabRecord(openedTabsByIdentifier[String(tabIdentifier)]).tookFocus;
   await forgetOpenedTab(tabIdentifier);
   const openedTab = await chrome.tabs.get(tabIdentifier).catch(() => null);
   if (!openedTab) return { closed: false };
   const tabWindow = await chrome.windows.get(openedTab.windowId).catch(() => null);
   const isInWindowOfItsOwn = tabWindow !== null && tabWindow.type === "popup";
-  const userWentToIt = openedTab.active && (!isInWindowOfItsOwn || tabWindow.focused === true);
+  const userWentToIt = !tookFocus && openedTab.active && (!isInWindowOfItsOwn || tabWindow.focused === true);
   if (userWentToIt) {
     await chrome.tabs.ungroup(tabIdentifier).catch(() => {});
     return { closed: false, keptForUser: true };
@@ -204,8 +220,8 @@ async function closeOpenedTab(tabIdentifier) {
 
 async function closeStaleOpenedTabs() {
   const openedTabsByIdentifier = await openedTabs();
-  for (const [tabIdentifier, openedAt] of Object.entries(openedTabsByIdentifier)) {
-    if (Date.now() - Number(openedAt) > OPENED_TAB_MAXIMUM_AGE_MILLISECONDS) {
+  for (const [tabIdentifier, storedValue] of Object.entries(openedTabsByIdentifier)) {
+    if (Date.now() - openedTabRecord(storedValue).openedAt > OPENED_TAB_MAXIMUM_AGE_MILLISECONDS) {
       await closeOpenedTab(Number(tabIdentifier));
     }
   }
@@ -236,10 +252,11 @@ function shownApartWindowBounds(lastFocusedWindow) {
   return bounds;
 }
 
-// Opens a kit command's page in a tab of its own and never takes focus: in the background of the window last used (a
-// new window kept in the Dock when there is none) or, when elfhub asks for it shown apart (a page that loads its list
-// only while it's on screen), in a small window of its own; waits for it to load and says where it ended up. elfhub
-// checks that address before running anything there, and asks for the tab to be closed when the command is done.
+// Opens a kit command's page in a tab of its own: in the background of the window last used (a new window kept in the
+// Dock when there is none) or, when elfhub asks for it shown apart (a page that loads its list only while it's on
+// screen), in a small window of its own. That window takes focus only when elfhub asks (takesFocus: the user said yes
+// to seeing the page); nothing else does. Waits for the page to load and says where it ended up. elfhub checks that
+// address before running anything there, and asks for the tab to be closed when the command is done.
 async function openKitTab(request) {
   if (!isReadableWebAddress(request.address)) {
     throw new Error("no web address given");
@@ -255,12 +272,13 @@ async function openKitTab(request) {
     lastFocusedWindow = null;
   }
   const isShownApart = request.shownApart === true;
+  const takesFocus = isShownApart && request.takesFocus === true;
   let openedTab = null;
   if (isShownApart) {
     const createdWindow = await chrome.windows.create({
       url: request.address,
       type: "popup",
-      focused: false,
+      focused: takesFocus,
       ...shownApartWindowBounds(lastFocusedWindow),
     });
     openedTab = createdWindow && createdWindow.tabs ? createdWindow.tabs[0] : null;
@@ -274,7 +292,7 @@ async function openKitTab(request) {
     throw new Error("the page didn't open");
   }
   const openedTabsByIdentifier = await openedTabs();
-  openedTabsByIdentifier[String(openedTab.id)] = Date.now();
+  openedTabsByIdentifier[String(openedTab.id)] = { openedAt: Date.now(), tookFocus: takesFocus };
   await saveOpenedTabs(openedTabsByIdentifier);
   try {
     if (!isShownApart && lastFocusedWindow !== null) {
@@ -520,6 +538,11 @@ function wrappedPageCode(code, inputs, timeoutMilliseconds) {
       const isQuiet = Date.now() - quietSince >= quietMilliseconds;
       if (isQuiet && items.length === 0) return finish(false, "nothing matched " + itemSelector);
       if (isQuiet && nudgesWithoutGrowth >= 3 && !moreButton) return finish(true, "nothing more came after its last item");
+      // Out of sight the page may load no more however long it waits (even with a "Show more" button): stop, say so.
+      if (document.visibilityState === "hidden" && nudgesWithoutGrowth >= 3
+        && Date.now() - quietSince >= Math.max(quietMilliseconds, ${HIDDEN_LIST_QUIET_MILLISECONDS})) {
+        return finish(false, "it stopped growing while the page was out of sight");
+      }
       if (Date.now() >= deadline - 1000) return finish(false, "out of time while the list still grew");
       const lastItem = items[items.length - 1];
       if (lastItem) {

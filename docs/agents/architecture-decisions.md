@@ -169,6 +169,16 @@ on the page itself, rather than taking over the screen. The old front path remai
 (no page, an extension older than 1.8.0, several profiles), and the card says why; a connection that just opened gets 2 s to say its
 version first, since right after elfhub starts that gap sent a run to the front.
 
+**When the page is out of sight anyway (1.9.0)**: testing 1.8.0, LinkedIn's list got 10 of 31 in the background and the same in the
+small window, which had gone behind the active app's windows (an unfocused window of a Chrome that isn't the active app does), and each
+pass waited out its whole time because the list's "Show more" button kept the loader from calling it done. The list likely loads through
+IntersectionObserver, which Chrome doesn't run for a page out of sight, so no scroll event helps. Three small changes, not a new path:
+out of sight a list that stopped growing for 5 s ends there (it won't grow); the Elf gets whichever run listed more, not always the
+shown one; and the Elf may offer to run the command once with the page in front for its few seconds, which happens only after the user
+says yes (`show_page`), after which elfhub brings back the app they were in. Taking focus without being asked stays out: it is what
+background tabs were made to avoid. Two harder ways were left for later, both uncertain: a hook on IntersectionObserver in the kit tab
+so lists load while hidden, and elfhub placing the small window where nothing covers it.
+
 **The official kit registry (signed, read only when asked)**: official kits live in their own GitHub repo
 (`eshan-chawla/elfhub-kits`: `index.json` and one `kits/<slug>.kit` each), so publishing a kit is a pull request and the review history
 is public, with no server of elfhub's own. The maintainer reviews each kit and signs, with an Ed25519 key (`scripts/kits/kit-registry.swift`,

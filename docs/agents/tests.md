@@ -246,8 +246,9 @@ One entry per test file, with what it covers.
 - `LanguageModelReliabilityTests` (retry policy, cache breakpoints, effort gating, image labels, stop reasons, stream errors)
 - `BrowserExtensionFilesTests` (browser-extension/ files equal their embedded copies with none missing or extra, the extension ID is
   what Chrome derives from the manifest key, only the alarms / nativeMessaging / scripting / storage / tabGroups / tabs / userScripts
-  permissions, kit tabs opened in the background in a collapsed group or shown apart in an unfocused popup window, never made active or
-  focused, and only tabs it opened ever closed (a window of its own kept only once the user went into it), no click, event or network
+  permissions, kit tabs opened in the background in a collapsed group or shown apart in a popup window focused only when elfhub asks
+  (`takesFocus`), never made active, and only tabs it opened ever closed (a window of its own kept only once the user went into it,
+  unless it was put in front on elfhub's asking), a list out of sight ended once it stops growing for 5 s, no click, event or network
   calls in the JS but the list's own "Show more" press and the out-of-sight scroll events; page code only through one `userScripts.execute` in its own world, while the window is focused, and
   a result holding a password field's text dropped)
 - `BrowserExtensionBridgeTests` (suites `NativeMessageFramingTests`: round trip, split chunks, two in one chunk, over 8 MB refused;
@@ -309,7 +310,9 @@ One entry per test file, with what it covers.
   several profiles, a connection given a moment to say its version, a tab that lands elsewhere closed with nothing run, a stopped
   run's tab still closed, a list loaded out of sight checked once shown apart and the lesson kept (shown apart from then on, never
   with the browser brought forward, or background confirmed; a re-save forgets it), a shown run out of sight too teaching nothing, a
-  failed shown run leaving the background's result, a list unfinished out of sight not repaired and the Elf told why, a save checked
+  failed shown run or one that got fewer leaving the background's result, a list unfinished out of sight not repaired and the Elf told
+  why, `show_page` (one run in the small window in front with the browser, the user's app brought back after, nothing learnt; only a
+  real true; an extension older than 1.9.0 told to reload with nothing opened), a save checked
   out of sight refused as unknowable, an earlier "needsFront" read as nothing with the run counts kept, the completeness check and
   inspect_page's load_all shown apart, an inspected address in a background tab)
 - `KitRecordingTests` (learning on by default and the switch read; the save reminder only while learning is on and for 2 steps or

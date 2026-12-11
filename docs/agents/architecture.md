@@ -843,11 +843,19 @@
     (`loadedWhileHidden`), failed by its own code, or left a list unfinished runs once more shown apart, and
     `KitPageCodeRules.placementLesson` keeps what that showed in .stats.json (`pagePlacementLesson`: needsShowing when the shown run got
     more or worked where the background didn't, worksInBackground when it got the same, nothing when the shown run failed or its
-    window was out of sight too; cleared by `writeCommand`; an earlier "needsFront" reads as nothing); a shown run that fails leaves
-    the background's result. The whole-page run of the completeness check, and inspect_page with load_all, always open shown apart.
-    A list still unfinished out of sight (even its own window behind others) isn't repaired: the Elf is told the site loads the rest
-    only on screen (`KitCompletenessRules.outOfSightWarning`), and a save checked that way is refused as unknowable, not blamed on the
-    code. Without a `page:`, with an older extension, or with several profiles connected (only the window in front tells which): the
+    window was out of sight too; cleared by `writeCommand`; an earlier "needsFront" reads as nothing); the Elf gets whichever of the
+    two runs listed more (`KitPageCodeRules.betterResult`: the background's when the shown run failed or got fewer items). The
+    whole-page run of the completeness check, and inspect_page with load_all, always open shown apart. Out of sight, a list that
+    stops growing for 5 s ends there, even with a "Show more" button ("it stopped growing while the page was out of sight"; extension
+    1.9.0), instead of waiting out the command's time. A list still unfinished out of sight (even its own window behind others) isn't
+    repaired: the Elf is told the site loads the rest only on screen (`KitCompletenessRules.outOfSightWarning`) and to offer to run it
+    again with the page shown, and a save checked that way is refused as unknowable, not blamed on the code. Only once the user says
+    yes does the Elf pass `show_page: true` to the kit tool (a page command, not inside a chain): one run (`KitPageOpening.shownInFront`;
+    an extension at 1.8.0 gets the reload notice, and without a tab of its own it takes the front path as any run does) in the small
+    window with `takesFocus`, which the extension opens focused, and the
+    browser brought to the front; once its tab is closed, if the browser is still in front, the app the user was in comes back
+    (`KitPageCodeChannel.bringBack`, Launch Services). The extension closes that window even though it has focus, and nothing is
+    learnt from the run. Without a `page:`, with an older extension, or with several profiles connected (only the window in front tells which): the
     browser brought to the front, the `page:` address opened through macOS and the focused window's tab must reach its host within
     15 s, and the card says why (`KitPageCodeRules.reasonForOpeningInFront`). The tab (from a ping; exactly one connection must answer for
     a focused window) must be on one of the kit's sites (host or a subdomain, "www." aside), not private, and `userScriptsAllowed`

@@ -65,6 +65,10 @@ struct KitTool: ElfTool {
                     "description": "the command's inputs by name, as text",
                     "additionalProperties": ["type": "string"],
                 ],
+                "show_page": [
+                    "type": "boolean",
+                    "description": "a page command only, and only once the user said yes to it: shows its page in a small window in front for the run (a few seconds), then brings back what they were in. For a list that stayed incomplete because its page was out of sight.",
+                ],
             ],
             "required": ["command"],
         ]
@@ -145,7 +149,10 @@ struct KitTool: ElfTool {
             return refusal
         }
         try Task.checkCancellation()
-        var commandRun = try await perform(command, of: kit, reference: commandReference, inputs: arguments.inputs, isInsideChain: false, activityReport: activityReport, context: context)
+        var commandRun = try await perform(
+            command, of: kit, reference: commandReference, inputs: arguments.inputs, showsPageInFront: arguments.showsPage,
+            isInsideChain: false, activityReport: activityReport, context: context
+        )
         // The card already says it ran; its other notes (a repair) go on it.
         commandRun.toolOutcome.chatNotes
             .filter { $0 != "ran \(commandReference)" }
@@ -168,6 +175,7 @@ struct KitTool: ElfTool {
         of kit: Kit,
         reference commandReference: KitCommandReference,
         inputs: [String: String],
+        showsPageInFront: Bool = false,
         isInsideChain: Bool,
         activityReport: KitActivityReport,
         context: ElfToolContext
@@ -206,6 +214,7 @@ struct KitTool: ElfTool {
                 commandReference,
                 inputs: inputs,
                 startedBy: runStarter,
+                showsPageInFront: showsPageInFront && command.kind == .page,
                 onProgress: { progressLine in activityReport.addProgressLine(progressLine) }
             )
             try Task.checkCancellation()
@@ -451,10 +460,12 @@ struct KitTool: ElfTool {
         return String(fullOutput.prefix(maximumResultCharactersForModel)) + "\n… (cut at \(maximumResultCharactersForModel) characters)"
     }
 
-    static func parsedArguments(_ argumentsJSON: String) -> (command: String, inputs: [String: String]) {
+    static func parsedArguments(_ argumentsJSON: String) -> (command: String, inputs: [String: String], showsPage: Bool) {
         let parsedObject = (try? JSONSerialization.jsonObject(with: Data(argumentsJSON.utf8))) as? [String: Any] ?? [:]
         let command = parsedObject["command"] as? String ?? ""
-        return (command, stringValues(of: parsedObject["inputs"]))
+        // Only a real true: "false", 0 or anything else is no.
+        let showsPage = (parsedObject["show_page"] as? NSNumber).map { CFGetTypeID($0) == CFBooleanGetTypeID() && $0.boolValue } ?? false
+        return (command, stringValues(of: parsedObject["inputs"]), showsPage)
     }
 
     /// A JSON object's text and number values, by name.
