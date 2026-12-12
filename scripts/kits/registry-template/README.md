@@ -58,3 +58,8 @@ when its version goes up.
 
 To take a kit back, remove it from `kits/` and run `index` again: elfhub stops offering it. Copies already added stay on
 users' Macs until they delete them, so publish a fixed version rather than removing one that misbehaves.
+
+## License
+
+The kits here are under the MIT License (see `LICENSE`). Proposing a kit means you agree to its being shared under it.
+elfhub itself is a separate project under AGPL-3.0.
