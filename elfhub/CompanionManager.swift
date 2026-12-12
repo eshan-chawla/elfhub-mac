@@ -1733,23 +1733,46 @@ final class CompanionManager: ObservableObject {
             }
             self.spokenStopListener.stopListening()
         }
-        // Cleanup goes to the user's own chosen model, only when they turned
-        // it on; never from the unit-test host.
+        // Cleanup goes to the user's own chosen model, or the model on this
+        // Mac they picked for it, only when they turned it on; never from the
+        // unit-test host.
         focusedFieldDictationController.cleanUpTranscript = { [weak self] rawTranscript, dictationTarget in
-            guard let self, !Self.isRunningUnitTests,
-                  let cleanupConfiguration = self.providerConfigurationStore.configurationForNextTurn(),
-                  let cleanupLanguageModelProvider = try? self.providerConfigurationStore.makeProvider(for: cleanupConfiguration) else {
+            guard let self, !Self.isRunningUnitTests else {
                 return DictationCleanupResult(
                     textToInsert: rawTranscript,
                     noteForThePill: "no language model to clean up with. typed as heard"
+                )
+            }
+            let runsOnThisMac = self.focusedFieldDictationController.cleanupModelChoice == .modelOnThisMac
+            let cleanupConfiguration: ProviderConfiguration?
+            if runsOnThisMac {
+                cleanupConfiguration = self.focusedFieldDictationController.cleanupOllamaModelName
+                    .map { DictationCleanupOnThisMac.providerConfiguration(ollamaModelName: $0) }
+            } else {
+                cleanupConfiguration = self.providerConfigurationStore.configurationForNextTurn()
+            }
+            guard let cleanupConfiguration,
+                  let cleanupLanguageModelProvider = try? self.providerConfigurationStore.makeProvider(for: cleanupConfiguration) else {
+                return DictationCleanupResult(
+                    textToInsert: rawTranscript,
+                    noteForThePill: runsOnThisMac
+                        ? "no model on this Mac picked for cleanup. typed as heard"
+                        : "no language model to clean up with. typed as heard"
                 )
             }
             return await DictationTranscriptCleaner.cleanUp(
                 rawTranscript: rawTranscript,
                 userWords: TranscriptionVocabularyStore.shared.userWords,
                 toneCategory: DictationToneCategory.category(for: dictationTarget),
-                languageModelProvider: cleanupLanguageModelProvider
+                languageModelProvider: cleanupLanguageModelProvider,
+                runsOnThisMac: runsOnThisMac
             )
+        }
+        focusedFieldDictationController.warmUpCleanupModel = { [weak self] in
+            guard let self, !Self.isRunningUnitTests,
+                  self.focusedFieldDictationController.cleanupModelChoice == .modelOnThisMac,
+                  let ollamaModelName = self.focusedFieldDictationController.cleanupOllamaModelName else { return }
+            DictationCleanupOnThisMac.warmUp(ollamaModelName: ollamaModelName)
         }
     }
 

@@ -39,12 +39,15 @@ enum DictationSettings {
     private static let pasteFallbackEnabledKey = "dictationPasteFallbackEnabled"
     private static let typingTimingKey = "dictationTypingTiming"
     private static let learnsFromCorrectionsKey = "dictationLearnsFromCorrections"
+    private static let cleanupModelChoiceKey = "dictationCleanupModelChoice"
+    private static let cleanupOllamaModelNameKey = "dictationCleanupOllamaModelName"
 
     static let defaultShortcutOption: BuddyPushToTalkShortcut.ShortcutOption = .function
     static let defaultKeyBehavior: DictationKeyBehavior = .holdToTalk
     static let defaultTypingTiming: DictationTypingTiming = .whenYouLetGo
     /// Reading a field after typing into it is the user's call.
     static let defaultLearnsFromCorrections = false
+    static let defaultCleanupModelChoice: DictationCleanupModelChoice = .yourLanguageModel
 
     /// Only held keys: a "+ space" shortcut's Space would reach the field
     /// being dictated into.
@@ -113,6 +116,22 @@ enum DictationSettings {
     static var isCleanupEnabled: Bool {
         get { UserDefaults.standard.bool(forKey: cleanupEnabledKey) }
         set { UserDefaults.standard.set(newValue, forKey: cleanupEnabledKey) }
+    }
+
+    /// Which model cleans up: the user's language model, or one on this Mac
+    /// (DictationCleanupOnThisMac.swift).
+    static var cleanupModelChoice: DictationCleanupModelChoice {
+        get {
+            UserDefaults.standard.string(forKey: cleanupModelChoiceKey).flatMap(DictationCleanupModelChoice.init(rawValue:))
+                ?? defaultCleanupModelChoice
+        }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: cleanupModelChoiceKey) }
+    }
+
+    /// The Ollama model that cleans up when the choice is a model on this Mac.
+    static var cleanupOllamaModelName: String? {
+        get { UserDefaults.standard.string(forKey: cleanupOllamaModelNameKey) }
+        set { UserDefaults.standard.set(newValue, forKey: cleanupOllamaModelNameKey) }
     }
 
     /// When the words go in: all at once when the take ends (the default),

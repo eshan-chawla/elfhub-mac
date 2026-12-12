@@ -3,11 +3,13 @@
 //  elfhub
 //
 //  Cleans up a Dictate take before it's typed, when the user turned
-//  "Clean up with ‹model›" on (Settings › Controls › Dictate into any app):
+//  "Clean up before typing" on (Settings › Controls › Dictate into any app):
 //  fillers and false starts out, self-corrections applied, punctuation and
 //  capitals fixed — the user's own words, nothing added. One request to the
-//  user's own chosen language model, started by their key press; it counts
-//  in Usage and cost as "Dictation" and never runs in the unit-test host.
+//  user's own chosen language model, or the model on this Mac they picked
+//  for it (DictationCleanupOnThisMac.swift), started by their key press; it
+//  counts in Usage and cost as "Dictation" and never runs in the unit-test
+//  host.
 //
 //  The design follows OpenWhispr's cleanup prompt (MIT; see NOTICE), in our
 //  own words: the speaker is never talking to the model (examples of
@@ -176,8 +178,13 @@ enum DictationTranscriptCleaner {
     }
 
     /// 5 s, plus 1 s for every 100 words; no retry (every try is billed).
-    static func timeoutSeconds(forRawTranscript rawTranscript: String) -> Double {
+    /// A model on this Mac gets 15 s, plus 1 s for every 20 words: it may
+    /// still be loading, writes more slowly, and costs nothing to wait for.
+    static func timeoutSeconds(forRawTranscript rawTranscript: String, runsOnThisMac: Bool = false) -> Double {
         let wordCount = rawTranscript.split(whereSeparator: \.isWhitespace).count
+        if runsOnThisMac {
+            return 15 + Double(wordCount) / 20
+        }
         return 5 + Double(wordCount) / 100
     }
 
@@ -244,10 +251,11 @@ enum DictationTranscriptCleaner {
         rawTranscript: String,
         userWords: [String],
         toneCategory: DictationToneCategory,
-        languageModelProvider: LanguageModelProvider
+        languageModelProvider: LanguageModelProvider,
+        runsOnThisMac: Bool = false
     ) async -> DictationCleanupResult {
         let cleanupRequest = cleanupRequest(rawTranscript: rawTranscript, userWords: userWords, toneCategory: toneCategory)
-        let timeoutNanoseconds = UInt64(timeoutSeconds(forRawTranscript: rawTranscript) * 1_000_000_000)
+        let timeoutNanoseconds = UInt64(timeoutSeconds(forRawTranscript: rawTranscript, runsOnThisMac: runsOnThisMac) * 1_000_000_000)
 
         let cleanupResponse: LanguageModelResponse? = await withTaskGroup(of: LanguageModelResponse?.self) { taskGroup in
             taskGroup.addTask {

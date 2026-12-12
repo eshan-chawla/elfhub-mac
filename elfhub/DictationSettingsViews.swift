@@ -30,13 +30,23 @@ struct DictationSettingsRows: View {
             SettingsRowDivider()
             SettingsToggleRow(
                 iconName: "wand.and.stars",
-                title: "Clean up with \(companionManager.providerConfigurationStore.activeConfiguration?.displayName ?? "your language model")",
-                detail: "Takes out ums and repeats and fixes punctuation before typing. Sends your words to your language model.",
+                title: "Clean up before typing",
+                detail: focusedFieldDictationController.cleanupModelChoice == .modelOnThisMac
+                    ? "Takes out ums and repeats and fixes punctuation before typing. Your words stay on this Mac."
+                    : "Takes out ums and repeats and fixes punctuation before typing. Sends your words to your language model.",
                 isOn: Binding(
                     get: { focusedFieldDictationController.isCleanupEnabled },
                     set: { focusedFieldDictationController.setCleanupEnabled($0) }
                 )
             )
+            if focusedFieldDictationController.isCleanupEnabled {
+                SettingsRowDivider()
+                DictationCleanupModelPicker(
+                    companionManager: companionManager,
+                    focusedFieldDictationController: focusedFieldDictationController,
+                    onDeviceModelAssistant: companionManager.onDeviceModelAssistant
+                )
+            }
             SettingsRowDivider()
             SettingsToggleRow(
                 iconName: "doc.on.clipboard",
@@ -195,6 +205,101 @@ struct DictationKeyBehaviorPicker: View {
 /// When the words go in: when the key is let go (the default), or as
 /// they're said (Type as I speak). Says when the chosen speech service only
 /// finishes words at the end, so it types then whatever is picked.
+/// Which model cleans up: the user's language model, or one of the Ollama
+/// models on this Mac (DictationCleanupOnThisMac.swift).
+struct DictationCleanupModelPicker: View {
+    @ObservedObject var companionManager: CompanionManager
+    @ObservedObject var focusedFieldDictationController: FocusedFieldDictationController
+    @ObservedObject var onDeviceModelAssistant: OnDeviceModelAssistant
+
+    @Environment(\.usesSettingsListStyle) private var usesSettingsListStyle
+
+    /// One menu item: the language model, or an Ollama model by name.
+    private enum CleanupModelSelection: Hashable {
+        case yourLanguageModel
+        case modelOnThisMac(ollamaModelName: String)
+    }
+
+    private var languageModelDisplayName: String {
+        companionManager.providerConfigurationStore.activeConfiguration?.displayName ?? "Your language model"
+    }
+
+    /// Installed models, plus the saved one while Ollama isn't answering.
+    private var ollamaModelNames: [String] {
+        var modelNames = onDeviceModelAssistant.installedLanguageModels.map(\.name)
+        if let savedModelName = focusedFieldDictationController.cleanupOllamaModelName,
+           !modelNames.contains(where: { OllamaWireFormat.modelNamesMatch($0, savedModelName) }) {
+            modelNames.append(savedModelName)
+        }
+        return modelNames
+    }
+
+    private var currentSelection: CleanupModelSelection {
+        if focusedFieldDictationController.cleanupModelChoice == .modelOnThisMac,
+           let ollamaModelName = focusedFieldDictationController.cleanupOllamaModelName {
+            return .modelOnThisMac(ollamaModelName: ollamaModelName)
+        }
+        return .yourLanguageModel
+    }
+
+    private var detailText: String {
+        switch currentSelection {
+        case .yourLanguageModel:
+            return ollamaModelNames.isEmpty
+                ? "To keep your words on this Mac, add a model with Ollama in Settings › Models."
+                : "Or pick a model on this Mac: your words never leave it."
+        case .modelOnThisMac:
+            return "Through Ollama. It starts loading when you press the Dictate key, so it's ready when you let go."
+        }
+    }
+
+    var body: some View {
+        HStack(alignment: .center) {
+            HStack(alignment: .top, spacing: 8) {
+                SettingsRowIcon(systemName: "cpu")
+                VStack(alignment: .leading, spacing: usesSettingsListStyle ? 3 : 2) {
+                    Text("Clean up with")
+                        .font(SettingsRowMetrics.titleFont(usesSettingsListStyle: usesSettingsListStyle))
+                        .foregroundColor(SettingsRowMetrics.titleColor(usesSettingsListStyle: usesSettingsListStyle))
+                    Text(detailText)
+                        .font(SettingsRowMetrics.detailFont(usesSettingsListStyle: usesSettingsListStyle))
+                        .foregroundColor(SettingsRowMetrics.detailColor(usesSettingsListStyle: usesSettingsListStyle))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+
+            Spacer(minLength: 16)
+
+            Picker("", selection: Binding(
+                get: { currentSelection },
+                set: { newSelection in
+                    switch newSelection {
+                    case .yourLanguageModel:
+                        focusedFieldDictationController.setCleanupModel(choice: .yourLanguageModel, ollamaModelName: nil)
+                    case .modelOnThisMac(let ollamaModelName):
+                        focusedFieldDictationController.setCleanupModel(choice: .modelOnThisMac, ollamaModelName: ollamaModelName)
+                    }
+                }
+            )) {
+                Text(languageModelDisplayName).tag(CleanupModelSelection.yourLanguageModel)
+                if !ollamaModelNames.isEmpty {
+                    Divider()
+                    ForEach(ollamaModelNames, id: \.self) { ollamaModelName in
+                        Text("\(ollamaModelName) (on this Mac)").tag(CleanupModelSelection.modelOnThisMac(ollamaModelName: ollamaModelName))
+                    }
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+            .fixedSize()
+            .pointerCursor()
+        }
+        .padding(.vertical, SettingsRowMetrics.verticalPadding(usesSettingsListStyle: usesSettingsListStyle))
+        // Asks only Ollama on this Mac which models it has.
+        .task { await onDeviceModelAssistant.refreshOllamaStatus() }
+    }
+}
+
 struct DictationTypingTimingPicker: View {
     @ObservedObject var focusedFieldDictationController: FocusedFieldDictationController
 

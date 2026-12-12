@@ -30,6 +30,8 @@ final class FocusedFieldDictationController: ObservableObject {
     @Published private(set) var dictationShortcutOption: BuddyPushToTalkShortcut.ShortcutOption? = DictationSettings.currentShortcutOption
     @Published private(set) var keyBehavior: DictationKeyBehavior = DictationSettings.keyBehavior
     @Published private(set) var isCleanupEnabled: Bool = DictationSettings.isCleanupEnabled
+    @Published private(set) var cleanupModelChoice: DictationCleanupModelChoice = DictationSettings.cleanupModelChoice
+    @Published private(set) var cleanupOllamaModelName: String? = DictationSettings.cleanupOllamaModelName
     @Published private(set) var isPasteFallbackEnabled: Bool = DictationSettings.isPasteFallbackEnabled
     @Published private(set) var typingTiming: DictationTypingTiming = DictationSettings.typingTiming
     @Published private(set) var learnsFromCorrections: Bool = DictationSettings.learnsFromCorrections
@@ -58,6 +60,9 @@ final class FocusedFieldDictationController: ObservableObject {
     /// a note for the pill when it fell back to the raw words. Set by
     /// CompanionManager.
     var cleanUpTranscript: ((_ rawTranscript: String, _ target: DictationTarget?) async -> DictationCleanupResult)?
+    /// Called as a take starts with cleanup on: a model on this Mac starts
+    /// loading while the user speaks. Set by CompanionManager.
+    var warmUpCleanupModel: () -> Void = {}
     /// True while an Elf is listening, thinking, talking or acting: the pill
     /// is theirs, so a learned-words note waits for none of it.
     var isElfUsingThePill: () -> Bool = { false }
@@ -134,6 +139,16 @@ final class FocusedFieldDictationController: ObservableObject {
     func setCleanupEnabled(_ isEnabled: Bool) {
         DictationSettings.isCleanupEnabled = isEnabled
         isCleanupEnabled = isEnabled
+    }
+
+    /// The user's language model, or a model on this Mac by its Ollama name.
+    func setCleanupModel(choice: DictationCleanupModelChoice, ollamaModelName: String?) {
+        DictationSettings.cleanupModelChoice = choice
+        cleanupModelChoice = choice
+        if let ollamaModelName {
+            DictationSettings.cleanupOllamaModelName = ollamaModelName
+            cleanupOllamaModelName = ollamaModelName
+        }
     }
 
     func setPasteFallbackEnabled(_ isEnabled: Bool) {
@@ -238,6 +253,9 @@ final class FocusedFieldDictationController: ObservableObject {
         wasFinishedBeforeRecordingStarted = false
         dictationLatencyTimeline.startTurn(trigger: .dictateKeyPressed)
         prepareForTake()
+        if isCleanupEnabled {
+            warmUpCleanupModel()
+        }
 
         // Note the app and field now: that's where the words go.
         targetCaptureTask = Task { @MainActor [unowned self] in
