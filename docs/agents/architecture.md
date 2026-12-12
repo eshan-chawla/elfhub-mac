@@ -815,7 +815,9 @@
   - **Repairs in the background** (`KitRepair.swift`): with learning on, a page command whose own code failed
     (`KitCommandResult.isTheCodesFault`: it threw, returned nothing or too much, timed out, or a list load didn't finish — never the
     browser not coming forward, the extension or the site in front) or that may be incomplete, and any
-    `fix_command` (`FixCommandTool`: the user said an answer was wrong; page and terminal commands, never built-in kits; the run is
+    `fix_command` (`FixCommandTool`: the user said an answer was wrong; page and terminal commands, never built-in or official kits;
+    refused in a turn whose run of that command came back short because its page was out of sight,
+    `ElfTurnEffectLedger.pageWasOutOfSight`, since a repair tests with the page shown, passes and changes nothing; the run is
     counted as failed), asks `CompanionManager.kitRepairQueue` for a repair; the reply comes first — the queue starts its repairs when
     the turn ends (`CompanionTurnPipeline` `onTurnEnded`) or a background task finishes. Each is an `ElfTask` with `kitRepairCommand`
     for the Elf that ran it (one per command at a time, `ElfTaskScheduler.isKitRepairUnderway`), which gets the kit tools without the

@@ -120,7 +120,7 @@ struct FixCommandTool: ElfTool {
 
     static let toolDefinition = LanguageModelToolDefinition(
         name: toolName,
-        description: "Have a kit command fixed when its answer was wrong or incomplete — the user said so, or you saw it. elfhub repairs it in the background once you've answered: it reads the command's code, looks at the page, rewrites it, checks it and keeps it only if it then works, and tells the user when the kit is updated. Say what was wrong in problem. For page and terminal commands of any kit but elfhub's built-in ones. Then answer the user's request with what you have.",
+        description: "Have a kit command fixed when the user said its answer was wrong or incomplete. elfhub repairs it in the background once you've answered: it reads the command's code, looks at the page, rewrites it, checks it and keeps it only if it then works, and tells the user when the kit is updated. Say what was wrong in problem. For page and terminal commands of any kit but elfhub's built-in and official ones. Never for a list that came back short because its page was out of sight while it loaded (the kit tool says so): that isn't the code's fault. Then answer the user's request with what you have.",
         inputSchema: [
             "type": "object",
             "properties": [
@@ -154,6 +154,12 @@ struct FixCommandTool: ElfTool {
         if let reasonElfsDontChangeIt = kit.reasonElfsDontChangeIt {
             return .failure(reasonElfsDontChangeIt)
         }
+        // Its list came back short this turn only because its page was out
+        // of sight while it loaded: a repair would test its code with the
+        // page shown, pass, and change nothing about the next run.
+        guard !context.turnEffectLedger.pageWasOutOfSight(forCommand: commandReference) else {
+            return .failure(Self.outOfSightRefusal(commandReference))
+        }
         guard command.kind == .page || command.kind == .terminal else {
             return .failure("\(commandReference) is a \(command.kind.displayName.lowercased()) command: it's repaired when it fails and the screen agent then does the job, so run it again with kit.")
         }
@@ -179,6 +185,10 @@ struct FixCommandTool: ElfTool {
             resultText: KitRepairWording.repairQueuedSentence(commandReference),
             chatNotes: ["\(commandReference) will be repaired after this reply"]
         )
+    }
+
+    static func outOfSightRefusal(_ commandReference: KitCommandReference) -> String {
+        "\(commandReference) isn't repaired: its list came back short because its page was out of sight while it loaded, which no change to its code fixes. Say how many loaded and that the rest show on the page; if the whole list matters, offer to run it again with the page shown (show_page: true), and do it only once the user says yes."
     }
 }
 

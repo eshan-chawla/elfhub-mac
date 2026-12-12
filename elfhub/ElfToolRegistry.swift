@@ -139,6 +139,11 @@ final class ElfTurnEffectLedger {
     /// Whether this turn already acted on the screen (a multi-step run), so
     /// a fallback restart mustn't run the steps again.
     var didActOnScreen = false
+    /// Page commands ("linkedin/list-pending-invitations") whose list came
+    /// back short this turn because their page was out of sight while it
+    /// loaded: fix_command leaves them alone, since no change to the code
+    /// fixes that.
+    private var commandsWhosePageWasOutOfSight: Set<String> = []
     private let onFileChanged: (ElfChangeLogEntry) -> Void
 
     /// `onFileChanged` hears each change as it's made, so a reply stopped
@@ -158,6 +163,14 @@ final class ElfTurnEffectLedger {
 
     func recordWrite(path: String, contentSHA256: String) {
         writtenContentSHA256ByPath[path] = contentSHA256
+    }
+
+    func recordPageWasOutOfSight(forCommand commandReference: KitCommandReference) {
+        commandsWhosePageWasOutOfSight.insert(commandReference.description)
+    }
+
+    func pageWasOutOfSight(forCommand commandReference: KitCommandReference) -> Bool {
+        commandsWhosePageWasOutOfSight.contains(commandReference.description)
     }
 
     func assignedTaskIdentifier(forKey assignmentKey: String) -> UUID? {

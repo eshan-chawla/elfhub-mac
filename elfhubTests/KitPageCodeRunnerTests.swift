@@ -1040,6 +1040,22 @@ struct KitPageCodeRunnerTests {
         #expect(requestedRepairs.isEmpty)
         #expect(reportedActivities.last?.progressLines.contains("the page was out of sight, so the list may be incomplete") == true)
 
+        // Nor can the Elf have it repaired in the same request with
+        // fix_command, which isn't counted as a failed run either.
+        let fixCommandTool = FixCommandTool(library: library, requestRepair: { requestedRepairs.append($0); return true })
+        let fixArguments = #"{"command":"linkedin/accept-invitations","problem":"it loaded 20 of 31"}"#
+        let failedRunsBefore = library.runStats(forKitSlug: "linkedin")["accept-invitations"]?.failedRuns ?? 0
+        let refusedFix = try await fixCommandTool.run(argumentsJSON: fixArguments, context: toolContext)
+        #expect(refusedFix.isFailure)
+        #expect(refusedFix.resultText == FixCommandTool.outOfSightRefusal(try #require(KitCommandReference("linkedin/accept-invitations"))))
+        #expect(requestedRepairs.isEmpty)
+        #expect((library.runStats(forKitSlug: "linkedin")["accept-invitations"]?.failedRuns ?? 0) == failedRunsBefore)
+        // In a later request (the user said the answer was wrong), it is.
+        let (laterToolContext, cleanUpLaterContext) = try Self.makeToolContext()
+        defer { cleanUpLaterContext() }
+        #expect(!(try await fixCommandTool.run(argumentsJSON: fixArguments, context: laterToolContext)).isFailure)
+        #expect(requestedRepairs.count == 1)
+
         // A save checked while the page was out of sight isn't blamed on the code.
         var hiddenTrial = KitCommandResult(outcome: .done, summary: "", standardOutput: "{\"count\":20}", listLoadingProblem: "20 loaded")
         hiddenTrial.loadedWhileHidden = true
