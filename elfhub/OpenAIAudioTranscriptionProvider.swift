@@ -169,6 +169,13 @@ enum OpenAITranscriptionTiming {
     static func finalTranscriptWaitSeconds(forAudioDurationSeconds audioDurationSeconds: TimeInterval) -> TimeInterval {
         10 + max(0, audioDurationSeconds) / 10
     }
+
+    /// How long the upload request itself may go without an answer: 45 s,
+    /// or as long as the wait for a long take, so the request is never
+    /// cancelled while the take is still being waited for.
+    static func requestTimeoutSeconds(forAudioDurationSeconds audioDurationSeconds: TimeInterval) -> TimeInterval {
+        max(45, finalTranscriptWaitSeconds(forAudioDurationSeconds: audioDurationSeconds))
+    }
 }
 
 private final class OpenAIAudioTranscriptionSession: BuddyStreamingTranscriptionSession {
@@ -229,7 +236,10 @@ private final class OpenAIAudioTranscriptionSession: BuddyStreamingTranscription
         self.onError = onError
 
         let urlSessionConfiguration = URLSessionConfiguration.default
-        urlSessionConfiguration.timeoutIntervalForRequest = 45
+        // Each upload sets its own timeout from the take's length
+        // (`OpenAITranscriptionTiming.requestTimeoutSeconds`); the session's
+        // is only a ceiling, so it never cuts a long take's request short.
+        urlSessionConfiguration.timeoutIntervalForRequest = 600
         // Long recordings take a while to upload; the wait for the answer
         // (`finalTranscriptFallbackDelaySeconds`) is what limits it.
         urlSessionConfiguration.timeoutIntervalForResource = 600
@@ -307,7 +317,11 @@ private final class OpenAIAudioTranscriptionSession: BuddyStreamingTranscription
         }.value
 
         do {
-            let transcriptText = try await requestTranscription(for: uploadAudioFile)
+            let audioDurationSeconds = Double(bufferedPCM16AudioData.count) / Double(sampleRate * 2)
+            let transcriptText = try await requestTranscription(
+                for: uploadAudioFile,
+                audioDurationSeconds: audioDurationSeconds
+            )
             guard !stateQueue.sync(execute: { isCancelled }) else { return }
 
             if !transcriptText.isEmpty {
@@ -322,10 +336,14 @@ private final class OpenAIAudioTranscriptionSession: BuddyStreamingTranscription
         }
     }
 
-    private func requestTranscription(for uploadAudioFile: TranscriptionAudioFile) async throws -> String {
+    private func requestTranscription(
+        for uploadAudioFile: TranscriptionAudioFile,
+        audioDurationSeconds: TimeInterval
+    ) async throws -> String {
         let multipartBoundary = "Boundary-\(UUID().uuidString)"
         var request = URLRequest(url: transcriptionsEndpointURL)
         request.httpMethod = "POST"
+        request.timeoutInterval = OpenAITranscriptionTiming.requestTimeoutSeconds(forAudioDurationSeconds: audioDurationSeconds)
         if let apiKey, !apiKey.isEmpty {
             request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
         }

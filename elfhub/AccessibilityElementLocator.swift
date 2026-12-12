@@ -384,14 +384,6 @@ enum GlobalCoordinateSpaceConversion {
     }
 }
 
-// MARK: - Accessibility Actions
-
-/// Acts on native controls through Accessibility instead of synthetic mouse
-/// and keyboard events — the "most precise channel first" rule. Pressing a
-/// button with AXPress doesn't move the user's pointer or need the window in
-/// front, and inserting text sets it in one step instead of character by
-/// character. Web content is skipped on purpose: there these calls can
-/// report success without running the page's own handlers.
 // MARK: - Focused text field (dictation)
 
 /// What dictation needs to know about the field the user is typing in.
@@ -488,6 +480,14 @@ extension AccessibilityElementLocator {
     }
 }
 
+// MARK: - Accessibility Actions
+
+/// Acts on native controls through Accessibility instead of synthetic mouse
+/// and keyboard events — the "most precise channel first" rule. Pressing a
+/// button with AXPress doesn't move the user's pointer or need the window in
+/// front, and inserting text sets it in one step instead of character by
+/// character. Web content is skipped on purpose: there these calls can
+/// report success without running the page's own handlers.
 enum AccessibilityElementActions {
 
     /// Controls where AXPress means exactly what a click means.

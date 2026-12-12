@@ -96,4 +96,14 @@ struct OpenAITranscriptionRequestTests {
         #expect(OpenAITranscriptionTiming.finalTranscriptWaitSeconds(forAudioDurationSeconds: 60) > 8,
                 "a minute's upload is no longer cut off by the old fixed 8 s")
     }
+
+    @Test func theUploadsOwnTimeoutNeverEndsItBeforeTheWait() {
+        #expect(OpenAITranscriptionTiming.requestTimeoutSeconds(forAudioDurationSeconds: 0) == 45)
+        #expect(OpenAITranscriptionTiming.requestTimeoutSeconds(forAudioDurationSeconds: 600) == 70,
+                "a ten-minute take waits 70 s for its answer, so the request may take that long too")
+        for audioDurationSeconds in stride(from: 0.0, through: 3_600.0, by: 30.0) {
+            #expect(OpenAITranscriptionTiming.requestTimeoutSeconds(forAudioDurationSeconds: audioDurationSeconds)
+                    >= OpenAITranscriptionTiming.finalTranscriptWaitSeconds(forAudioDurationSeconds: audioDurationSeconds))
+        }
+    }
 }

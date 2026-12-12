@@ -1655,6 +1655,11 @@ final class CompanionManager: ObservableObject {
 
                 if isFinalizing {
                     self.voiceState = .processing
+                    // Until the words are in (a long upload can take a while)
+                    // the pill says so; the turn's own start says "thinking".
+                    if self.buddyDictationManager.isFinalizingTranscript {
+                        self.companionEventBus.emit(.transcribingStarted)
+                    }
                 } else if isRecording {
                     self.voiceState = .listening
                 } else if isPreparing {
@@ -1981,6 +1986,11 @@ final class CompanionManager: ObservableObject {
         pendingUserInkStrokes = []
 
         currentResponseTask = Task {
+            // Still .processing from the wait for the transcript: say the
+            // turn has started anyway, so the pill moves on from "transcribing".
+            if voiceState == .processing {
+                companionEventBus.emit(.processingStarted)
+            }
             voiceState = .processing
             var streamingReplyPresenter = StreamingReplyPresenter(
                 companionEventBus: companionEventBus,

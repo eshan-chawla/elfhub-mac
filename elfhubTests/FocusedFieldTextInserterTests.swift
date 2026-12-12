@@ -201,6 +201,75 @@ struct FocusedFieldTextInserterTests {
         #expect(overlayModel.heardText.isEmpty)
     }
 
+    @Test func pushToTalkSaysTranscribingUntilTheWordsAreIn() async {
+        let companionEventBus = CompanionEventBus()
+        let overlayModel = ScreenGuidanceOverlayModel(
+            eventBus: companionEventBus,
+            audioPowerLevelPublisher: Just(CGFloat(0)).eraseToAnyPublisher(),
+            scheduleDelayedAction: { _, _ in Task {} }
+        )
+        companionEventBus.emit(.listeningStarted)
+        companionEventBus.emit(.processingStarted)
+        companionEventBus.emit(.transcribingStarted)
+        try? await Task.sleep(nanoseconds: 50_000_000)
+        #expect(overlayModel.statusPillPhase == .transcribing,
+                "a long upload's wait says what it is, not \"thinking\"")
+
+        companionEventBus.emit(.processingStarted)
+        try? await Task.sleep(nanoseconds: 50_000_000)
+        #expect(overlayModel.statusPillPhase == .thinking, "once the words are in, the Elf is thinking")
+    }
+
+    @Test func pushToTalksTranscribingNeverTakesTheDictationPill() async {
+        let companionEventBus = CompanionEventBus()
+        let overlayModel = ScreenGuidanceOverlayModel(
+            eventBus: companionEventBus,
+            audioPowerLevelPublisher: Just(CGFloat(0)).eraseToAnyPublisher(),
+            scheduleDelayedAction: { _, _ in Task {} }
+        )
+        companionEventBus.emit(.dictationListening(handsFreeStopHint: nil))
+        companionEventBus.emit(.transcribingStarted)
+        try? await Task.sleep(nanoseconds: 50_000_000)
+        #expect(overlayModel.statusPillPhase == .dictating(handsFreeStopHint: nil))
+    }
+
+    @Test func aTakeWithNoTargetStillGetsItsActionLogEntry() {
+        let entryDate = Date(timeIntervalSince1970: 1_000)
+        let entry = DictationActionLogEntry.make(
+            insertionOutcome: .refused(.noTextField),
+            textToInsert: "hello there",
+            target: nil,
+            wasTakeDiscarded: false,
+            date: entryDate
+        )
+        #expect(entry.actionKind == "dictate")
+        #expect(entry.actionSummary == "dictated 11 characters, not typed")
+        #expect(entry.outcome == .handedToUser)
+        #expect(entry.targetApplicationBundleIdentifier == nil)
+        #expect(entry.date == entryDate)
+        #expect(!entry.actionSummary.contains("hello"), "never the words")
+    }
+
+    @Test func aTypedTakesEntrySaysHowItWentIn() {
+        let target = DictationTarget(
+            processIdentifier: 42,
+            bundleIdentifier: "com.apple.Notes",
+            applicationName: "Notes",
+            isElfhubItself: false,
+            focusedTextFieldContext: nil
+        )
+        let entry = DictationActionLogEntry.make(
+            insertionOutcome: .inserted(method: .typeCharacters, insertedText: " hi"),
+            textToInsert: "hi",
+            target: target,
+            wasTakeDiscarded: false,
+            date: Date()
+        )
+        #expect(entry.actionSummary == "dictated 3 characters (typed)")
+        #expect(entry.outcome == .performed)
+        #expect(entry.targetApplicationBundleIdentifier == "com.apple.Notes")
+    }
+
     @Test func heardTextIsOnlyShownWhileListening() async {
         let companionEventBus = CompanionEventBus()
         let overlayModel = ScreenGuidanceOverlayModel(

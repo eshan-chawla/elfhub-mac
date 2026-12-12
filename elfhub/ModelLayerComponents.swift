@@ -225,8 +225,6 @@ struct TranscriptionVocabularyRow: View {
     }
 }
 
-/// Says once that a saved OpenAI model OpenAI is shutting down was moved to
-/// gpt-transcribe, until the user dismisses it.
 /// Which Scribe model streams the words (v3 Live by default), in the
 /// ElevenLabs Scribe row's editor. Read at each recording's start.
 struct ElevenLabsScribeModelPicker: View {
@@ -257,6 +255,8 @@ struct ElevenLabsScribeModelPicker: View {
     }
 }
 
+/// Says once that a saved OpenAI model OpenAI is shutting down was moved to
+/// gpt-transcribe, until the user dismisses it.
 struct RetiredTranscriptionModelNote: View {
     @State private var migratedRetiredModelName = WhisperTranscriptionSettings.migratedRetiredModelName
 

@@ -367,6 +367,7 @@ final class FocusedFieldDictationController: ObservableObject {
         lastDictationText = textToInsert
         guard let target else {
             lastDictationWasNotTyped = true
+            recordInActionLog(insertionOutcome: .refused(.noTextField), textToInsert: textToInsert, target: nil)
             endTake(resultMessage: DictationInsertionRefusal.noTextField.userFacingExplanation)
             return
         }
@@ -419,14 +420,34 @@ final class FocusedFieldDictationController: ObservableObject {
 
     /// One action-log entry per take: where, how, and how long — never the
     /// words.
-    private func recordInActionLog(insertionOutcome: DictationInsertionOutcome, textToInsert: String, target: DictationTarget) {
-        let focusedElementFacts = target.focusedTextFieldContext?.elementFacts
+    private func recordInActionLog(insertionOutcome: DictationInsertionOutcome, textToInsert: String, target: DictationTarget?) {
+        ComputerUseAuditLog.shared.record(DictationActionLogEntry.make(
+            insertionOutcome: insertionOutcome,
+            textToInsert: textToInsert,
+            target: target,
+            wasTakeDiscarded: wasCurrentTakeDiscarded,
+            date: Date()
+        ))
+    }
+}
+
+/// A Dictate take's one action-log entry: where it went, how, and how many
+/// characters — never the words. Pure, so it can be tested.
+enum DictationActionLogEntry {
+    static func make(
+        insertionOutcome: DictationInsertionOutcome,
+        textToInsert: String,
+        target: DictationTarget?,
+        wasTakeDiscarded: Bool,
+        date: Date
+    ) -> ComputerUseAuditEntry {
+        let focusedElementFacts = target?.focusedTextFieldContext?.elementFacts
         let actionSummary: String
         let auditOutcome: ComputerUseAuditOutcome
         let decision: String
         switch insertionOutcome {
         case let .inserted(method, insertedText):
-            actionSummary = "dictated \(insertedText.count) characters (\(Self.logName(of: method)))"
+            actionSummary = "dictated \(insertedText.count) characters (\(logName(of: method)))"
             auditOutcome = .performed
             decision = "proceed: the user's own words, on their Dictate key"
         case let .refused(refusal):
@@ -435,25 +456,25 @@ final class FocusedFieldDictationController: ObservableObject {
             decision = "user's step: \(refusal.userFacingExplanation)"
         case .failed:
             actionSummary = "dictated \(textToInsert.count) characters, not typed"
-            auditOutcome = wasCurrentTakeDiscarded ? .stoppedByUser : .notPerformed
+            auditOutcome = wasTakeDiscarded ? .stoppedByUser : .notPerformed
             decision = "proceed: the user's own words, on their Dictate key"
         }
-        ComputerUseAuditLog.shared.record(ComputerUseAuditEntry(
-            date: Date(),
+        return ComputerUseAuditEntry(
+            date: date,
             actionKind: "dictate",
             actionSummary: actionSummary,
             targetRole: focusedElementFacts?.role,
             targetTitle: nil,
-            targetApplicationBundleIdentifier: target.bundleIdentifier,
+            targetApplicationBundleIdentifier: target?.bundleIdentifier,
             webPageHost: focusedElementFacts?.webPageHost,
-            frontmostApplicationBundleIdentifier: target.bundleIdentifier,
+            frontmostApplicationBundleIdentifier: target?.bundleIdentifier,
             consentDecision: decision,
             approvalProvenance: nil,
             outcome: auditOutcome
-        ))
+        )
     }
 
-    private static func logName(of method: DictationInsertionMethod) -> String {
+    static func logName(of method: DictationInsertionMethod) -> String {
         switch method {
         case .insertIntoElfhubTextView: return "into elfhub"
         case .accessibilityInsert: return "accessibility insert"

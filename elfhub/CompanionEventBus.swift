@@ -20,6 +20,10 @@ enum CompanionEvent {
     case turnStarted(primaryFocusScreenFrame: CGRect?)
     case listeningStarted
     case processingStarted
+    /// Push-to-talk was let go and its words are still being transcribed (a
+    /// long upload can take a while); `processingStarted` follows once
+    /// they're in.
+    case transcribingStarted
     /// Text shown without being spoken (the voice is off): the reply so far,
     /// tags stripped. Always captioned — nothing else says it.
     case unspokenCaptionAvailable(String)
@@ -93,6 +97,8 @@ enum CompanionStatusPillPhase: Equatable {
     case hidden
     case listening
     case thinking
+    /// Push-to-talk's words are still being transcribed.
+    case transcribing
     case acting(summary: String)
     case hint(String)
     /// The Dictate key is recording, to type into the field the user is in.
@@ -280,6 +286,17 @@ final class ScreenGuidanceOverlayModel: ObservableObject {
                 statusPillScreenFrame = Self.screenFrameContainingMouse()
             }
             statusPillPhase = .thinking
+
+        case .transcribingStarted:
+            isListening = false
+            clearHeardText()
+            // A take being dictated keeps the pill; screen work keeps its own.
+            guard !isDictating, !isActing else { return }
+            statusPillHideTask?.cancel()
+            if statusPillScreenFrame == nil {
+                statusPillScreenFrame = Self.screenFrameContainingMouse()
+            }
+            statusPillPhase = .transcribing
 
         case let .unspokenCaptionAvailable(caption):
             let trimmedCaption = caption.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -550,7 +567,7 @@ final class ScreenGuidanceOverlayModel: ObservableObject {
     /// Thinking ends when the Elf starts answering; listening and acting
     /// keep their pill.
     private func hideThinkingPill() {
-        if statusPillPhase == .thinking {
+        if statusPillPhase == .thinking || statusPillPhase == .transcribing {
             statusPillHideTask?.cancel()
             statusPillPhase = .hidden
         }

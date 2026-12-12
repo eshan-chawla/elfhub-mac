@@ -52,7 +52,7 @@ struct CompanionStatusPillView: View {
             // The user's own words, for their own field: the user's blue,
             // not the Elf's pen.
             ListeningWaveformView(audioPowerLevel: audioPowerLevel, barColor: DS.Colors.overlayUserInk)
-        case .thinking, .acting, .dictationWorking:
+        case .thinking, .transcribing, .acting, .dictationWorking:
             ThinkingSpinnerView()
         case .hint:
             Image(systemName: "info.circle")
@@ -74,6 +74,8 @@ struct CompanionStatusPillView: View {
             pillLabel(label)
         case .thinking:
             pillLabel("thinking")
+        case .transcribing:
+            pillLabel("transcribing")
         case let .acting(summary):
             VStack(alignment: .leading, spacing: 2) {
                 Text(summary)
