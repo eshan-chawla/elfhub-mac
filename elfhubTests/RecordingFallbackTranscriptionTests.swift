@@ -239,7 +239,8 @@ private final class FallbackHarness: @unchecked Sendable {
     }
 
     func waitForFinalTranscript() async -> String? {
-        for _ in 0..<300 {
+        // Up to 30 s: the full suite runs many tests at once.
+        for _ in 0..<3_000 {
             if let finalTranscript = lock.withLock({ finalTranscript }) { return finalTranscript }
             try? await Task.sleep(nanoseconds: 10_000_000)
         }

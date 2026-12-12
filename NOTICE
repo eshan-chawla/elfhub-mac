@@ -62,6 +62,8 @@ Files that contain code or designs from OpenWhispr, in whole or in part:
   elfhub/DictationCorrectionLearner.swift (which corrected words are learned)
   elfhub/ElevenLabsScribeBatchTranscription.swift (how Scribe's batch answers
     for silence and refused keyterms are read)
+  elfhub/OnDeviceTranscriptionGuards.swift (cutting long takes at pauses, from
+    parakeetSegmentation.js)
 
 The MIT-licensed portions remain available under the MIT License; elfhub as
 a whole is distributed under the GNU Affero General Public License v3.0.
