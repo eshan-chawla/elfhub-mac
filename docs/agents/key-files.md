@@ -11,7 +11,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   Updates… (`CheckForUpdatesMenuItem`, published app only); `@NSApplicationDelegateAdaptor` with `CompanionAppDelegate` creates
   `MenuBarPanelManager` and starts `CompanionManager`. `MainWindowPresenter` brings the main window forward from AppKit.
   `LaunchAtLoginSetting` handles opt-in launch at login (`SMAppService`).
-- **`CompanionManager.swift`** (~2090 lines) — Central state machine and router. Owns dictation, the push-to-talk shortcut setting, overlay
+- **`CompanionManager.swift`** (~2285 lines) — Central state machine and router. Owns dictation, the push-to-talk shortcut setting, overlay
   mounting, the event bus, the model store, chat store + shared `TextChatViewModel`, `OnDeviceModelAssistant`, `GuidedTutorialController`,
   speech output (`StreamingSpeechPlayer`), the speech-recognition choice, and onboarding completion; delegates each turn to
   `CompanionTurnPipeline`; sets up a background task's screen work (`screenAccessForBackgroundTask`: the worker hands it to the screen
@@ -77,9 +77,9 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   — no model or voice settings and no Quit (those live in Settings, the Dock and ⌘Q); points to the main window until setup is complete.
 - **`CompanionPanelComponents.swift`** (~370 lines) — Shared rows for panel and main window: `InputModePicker`, `SoundCuesToggleRow`,
   `SettingsToggleRow`, `LaunchAtLoginToggleRow`, permission rows.
-- **`ModelLayerComponents.swift`** (~1515 lines) — The three model-layer sections, each a list + "Add" grid + inline editor (keys through
+- **`ModelLayerComponents.swift`** (~1550 lines) — The three model-layer sections, each a list + "Add" grid + inline editor (keys through
   `AccountKeyPicker`; removing a row keeps its key): `SpeechToTextLayerSection` (Apple, AssemblyAI, ElevenLabs Scribe with its model
-  picker, a Whisper endpoint, a downloaded speech model; the language picker and `TranscriptionVocabularyRow`, "Words to recognize"), `LanguageModelLayerSection` (`ProviderSettingsView` + the text-only note + the ChatGPT sign-in finisher),
+  picker and "Dictate with Scribe v3", OpenAI live, a Whisper endpoint, a downloaded speech model; the language picker and `TranscriptionVocabularyRow`, "Words to recognize"), `LanguageModelLayerSection` (`ProviderSettingsView` + the text-only note + the ChatGPT sign-in finisher),
   `TextToSpeechLayerSection` (Apple voices, ElevenLabs, an OpenAI-compatible voice, a downloaded voice, Don't speak; Preview voice); key
   fields and endpoint presets, the on-device model assistant view (Ollama downloads, opened from the Ollama tile), Apple speech model
   status, `PushToTalkShortcutPicker`, `EscapeShortcutInfoRow`, `KeyCapsule`.
@@ -145,9 +145,10 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   conversion.
 - **`ScreenGuidancePlacement.swift`** (~116 lines) — Places pointer/annotations on real screens with Accessibility refinement (element ring,
   highlight snapping).
-- **`AccessibilityElementLocator.swift`** (~640 lines) — AX hit-test/focused-element facts (off main thread, 50 ms timeout; web page host
+- **`AccessibilityElementLocator.swift`** (~815 lines) — AX hit-test/focused-element facts (off main thread, 50 ms timeout; web page host
   and web-content flag from the enclosing `AXWebArea`), `focusedTextFieldContext` for dictation (role, whether the caret can be set, ≤ 50
-  characters before it, never from a secure field; 250 ms timeout), pure `AccessibilitySnapping` rules, `AccessibilityElementActions` (`AXPress` for
+  characters before it, never from a secure field; 250 ms timeout), Type as I speak's field reading and one-step replace
+  (`liveTypingFieldReading`, `replaceText(inRange:of:with:)`), `fieldText` for the corrections watch (length checked first), pure `AccessibilitySnapping` rules, `AccessibilityElementActions` (`AXPress` for
   native buttons, verified text insertion for long plain text), CG↔AppKit global conversion.
 - **`ConsentPolicy.swift`** (~470 lines) — Pure consent decision per action (proceed / explicit confirmation / user's step): negation- and
   noun-aware authorization, typed newline = Return, sensitive apps and web pages (`isSensitiveWebPage`), Secure Event Input,
@@ -171,19 +172,22 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   before the speech service connects; what's heard meanwhile waits in `CaptureFirstAudioBuffer`, and a take let go while connecting is
   still transcribed), provider-aware permission checks, keyboard/button dictation sessions and Dictate takes (`startFocusedFieldDictation`,
   `currentTakePurpose`), the text before the speech handed to the session (`provideTextBeforeSpeechForCurrentTake`), heard-text updates,
-  transcript finalization, the persisted shortcut choice and shortcut parsing (the fn preset, matching an explicit option,
-  `conflicts(with:)`), contextual keyterms, and live audio-level reporting for waveform feedback.
+  committed text for typing as you speak (`TranscriptionSessionOptions` for Dictate takes), transcript finalization, the persisted
+  shortcut choice and shortcut parsing (the fn preset, matching an explicit option, `conflicts(with:)`), contextual keyterms (a Dictate
+  take's snippet phrases after the user's words), and live audio-level reporting for waveform feedback.
 - **`CaptureFirstAudioBuffer.swift`** (~90 lines) — Copies of the microphone's buffers while the speech service connects (locked, at most
   30 s), handed to the session in order when it attaches; afterwards buffers go straight through.
-- **`BuddyTranscriptionProvider.swift`** (~175 lines) — Transcription protocol (sessions may take `provideTextBeforeSpeech`; most ignore
-  it), `TranscriptionProviderChoice`,
+- **`BuddyTranscriptionProvider.swift`** (~425 lines) — Transcription protocol (sessions may take `provideTextBeforeSpeech`; most ignore
+  it; `TranscriptionSessionOptions`: commit text while speaking, a Dictate take; `canCommitTextWhileSpeaking`), `TranscriptionProviderChoice`,
   `WhisperTranscriptionEndpointPreset`, `WhisperTranscriptionSettings`, and the factory.
-- **`AssemblyAIStreamingTranscriptionProvider.swift`** (~448 lines) — AssemblyAI v3 websocket streaming with the user's own key. Shares one
-  URLSession across sessions.
-- **`OpenAIAudioTranscriptionProvider.swift`** (~415 lines) — Upload-based transcription for any OpenAI-compatible `/audio/transcriptions`
+- **`AssemblyAIStreamingTranscriptionProvider.swift`** (~505 lines) — AssemblyAI v3 websocket streaming with the user's own key. Shares one
+  URLSession across sessions; reports formatted turns as committed text for typing as you speak.
+- **`OpenAIAudioTranscriptionProvider.swift`** (~615 lines) — Upload-based transcription for any OpenAI-compatible `/audio/transcriptions`
   endpoint (OpenAI, Groq or local Whisper servers); key optional for local. `OpenAITranscriptionRequestBody` (pure): `gpt-transcribe`
   gets `languages[]`, `keywords[]` and a context prompt, Whisper-family servers `language` and a keyterm prompt; the wait for the answer
-  grows with the take (`OpenAITranscriptionTiming`). A silent take isn't uploaded.
+  grows with the take (`OpenAITranscriptionTiming`). A silent take isn't uploaded. OpenAI's own transcribe models answer with
+  `stream=true` (`OpenAITranscriptionStreaming`, `OpenAITranscriptionStreamedText`: partials to the pill); `transcribeRecording` sends
+  a whole recording (OpenAI live's fallback).
 - **`TranscriptionAudioUpload.swift`** (~125 lines) — `AudioSilenceGate` (pure: loudest 100 ms window below 0.002 RMS is silence) and
   `TranscriptionAudioUpload` (AAC in M4A at 32 kbps through `AVAudioFile` for `api.openai.com`, WAV for any other server).
 - **`TranscriptionVocabulary.swift`** (~370 lines) — `TranscriptionKeytermBudget` (pure): each service's keyterm limits (ElevenLabs
@@ -198,25 +202,42 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`GlobalPushToTalkShortcutMonitor.swift`** (~210 lines) — System-wide push-to-talk monitor. Owns the listen-only `CGEvent` tap and
   publishes press/release transitions, and the Dictate key's presses, releases and other keys pressed while it's held;
   `ShortcutPressArbiter` (pure: whichever shortcut is pressed first wins).
-- **`DictationSettings.swift`** (~165 lines) — The Dictate key's settings (fn by default or Off, hold or tap, cleanup and Paste both off),
-  moving off push-to-talk's keys, and `GlobeKeySystemSetting` (reads macOS's "Press 🌐 key to", only to warn).
+- **`DictationSettings.swift`** (~205 lines) — The Dictate key's settings (fn by default or Off, hold or tap, cleanup and Paste both off,
+  which model cleans up, when to type, learn from corrections off), moving off push-to-talk's keys, and `GlobeKeySystemSetting` (reads
+  macOS's "Press 🌐 key to", only to warn).
 - **`DictationKeyGesture.swift`** (~140 lines) — Pure: the Dictate key's presses → start, finish or throw away a take (slips under 0.3 s,
   hands-free after a tap, another key while held, Esc, the 10-minute cap).
-- **`FocusedFieldDictationController.swift`** (~470 lines) — Runs a Dictate take: refusals, quieting the Elf, noting the target app and
-  field (its text before the caret goes to speech recognition as context), the pill (after 150 ms), the recited-words filter, cleanup,
-  inserting, the action-log entry (length only), the last take for Copy, and the take's own latency timeline.
-- **`DictationTranscriptCleaner.swift`** (~280 lines) — Dictation cleanup with the user's own model (off by default):
+- **`FocusedFieldDictationController.swift`** (~640 lines) — Runs a Dictate take: refusals, quieting the Elf, noting the target app and
+  field (its text before the caret goes to speech recognition as context), the pill (after 150 ms), the recited-words filter, warming a
+  cleanup model on this Mac, cleanup, spoken snippets, inserting or finishing what was typed as it was said (`FocusedFieldLiveTyper`),
+  the corrections watch, the action-log entry (length only), the last take for Copy, and the take's own latency timeline.
+- **`DictationTypingLedger.swift`** (~305 lines) — Pure: Type as I speak's bookkeeping — what's typed, what a new committed text adds,
+  whether the field still matches (`LiveTypingFieldReading`), when to stop, and the swap to the cleaned text at key-up.
+- **`FocusedFieldLiveTyper.swift`** (~245 lines) — Types committed text into the field while the user speaks: checks the field before
+  each addition, waits while a modifier is held, and `finish(finalText:cleanedText:)` (`LiveTypingOutcome`) at key-up.
+- **`DictationCorrectionLearner.swift`** (~330 lines) — Learn from my corrections (off by default): `DictationCorrectionLearner` (pure,
+  from OpenWhispr's correctionLearner.js, MIT: the edited region, word substitutions, the checks), `DictationCorrectionWatch` (pure: 30 s
+  watch, 0.5 s poll, 1.5 s settle) and `DictationCorrectionWatcher` (reads only that field, never a secure one, private website,
+  privacy-blocked app or locked screen; adds learned words to Words to recognize).
+- **`DictationCleanupOnThisMac.swift`** (~90 lines) — Cleanup with an Ollama model on this Mac: `DictationCleanupModelChoice`, the
+  localhost provider configuration, and the key-down warm-up (empty generate with `keep_alive`, `WarmUpSchedule` at most every 30 s).
+- **`DictationSnippets.swift`** (~155 lines) — Spoken snippets: `DictationSnippet`, `DictationSnippetExpander` (pure: one pass, whole
+  words, longer phrases first; after cleanup, or the words as heard if cleanup lost a phrase) and `DictationSnippetStore` (JSON in
+  Application Support, ≤ 100, a throwaway folder in tests).
+- **`DictationTranscriptCleaner.swift`** (~285 lines) — Dictation cleanup with the user's own model or one on this Mac (off by default):
   `DictationToneCategory` (personal chat, work chat, email or other, by bundle ID or web host), the fixed instructions (system prompt,
   never varied, so it caches; design from OpenWhispr, MIT) and the varying user text (words, tone, `<transcript>` tags, the rule
-  restated), the request (low effort, `usageCategory .dictation`, ≥ 1,024 output tokens, 5 s + 1 s per 100 words, no retry), and
+  restated), the request (low effort, `usageCategory .dictation`, ≥ 1,024 output tokens, 5 s + 1 s per 100 words, on this Mac 15 s +
+  1 s per 20 words, no retry), and
   `checkedCleanText` (pure: cut off, blank, said twice, speech dropped or much longer → typed as heard, with a note).
 - **`FocusedFieldTextInserter.swift`** (~320 lines) — `DictationInsertionPlanner` (pure: the hard lines and the insert → paste → type
   order), `DictationSpacing`, `DictationTarget`, and the inserter (elfhub's own text view, Accessibility insert, paste, typing with line
   breaks as spaces).
 - **`ClipboardPasteInserter.swift`** (~200 lines) — Dictation's paste fallback: a current-host, transient, concealed clipboard promise, ⌘V
   for the layout's "v", the clipboard put back once the app read it (`ClipboardRestoreTiming`, pure), typing if it's never read.
-- **`DictationSettingsViews.swift`** (~270 lines) — Settings › Controls › "Dictate into any app" rows, onboarding's Dictate controls, the
-  fn-key warning row, and the menu bar panel's `LastDictationRow`.
+- **`DictationSettingsViews.swift`** (~540 lines) — Settings › Controls › "Dictate into any app" rows (with "When to type", "Clean up
+  with" `DictationCleanupModelPicker`, and `DictationSnippetsRow`), onboarding's Dictate controls, the fn-key warning row, and the menu
+  bar panel's `LastDictationRow`.
 - **`ClaudeAPI.swift`** (~630 lines) — Claude Messages client (direct with the user's key), SSE streaming, prompt-cache breakpoints, effort,
   the web search server tool (direct only, `webSearchToolType`) and the computer toolset (`computer_toolset_20260801`, direct and Claude 5
   models only, members it doesn't carry out switched off in `configs`, `toolset_name` kept on calls and echoed on results, no server-side
@@ -257,7 +278,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ChatGPTPlanViews.swift`** (~450 lines) — `ChatGPTPlanEditor` (the plan's editor, opened from the "Add a model" grid or its row),
   `finishesChatGPTPlanSignIn` (finishes a sign-in and shows the welcome wherever the language model layer is), `ContinueWithChatGPTButton`,
   `ChatGPTPlanWelcomeSheet`.
-- **`ModelProviderLists.swift`** (~330 lines) — Pure: what each Models layer lists and offers to add — `ModelProviderAddGroup` (ChatGPT plan
+- **`ModelProviderLists.swift`** (~400 lines) — Pure: what each Models layer lists and offers to add — `ModelProviderAddGroup` (ChatGPT plan
   / cloud / this Mac), `LanguageModelAddChoices` (every option, Ollama opens downloads, the plan's usage-limit pause),
   `TextToSpeechProviderList` / `SpeechToTextProviderList` (rows built from saved keys, endpoints and downloads — no new storage; names from
   the endpoint; removing the one in use falls back to Apple; which endpoint an Add replaces) and their `…AddChoice` tiles.
@@ -518,9 +539,13 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   tiers, license/credit, voices), `bestPick(for:kind:)`, pasted-repo parsing, voice names.
 - **`OnDeviceVoiceModelStore.swift`** (~445 lines) — Downloads (anonymous, with progress, cancellable), installed list, delete, active model
   and voice per layer, repo check before downloading.
-- **`OnDeviceVoiceModelLayers.swift`** (~210 lines) — The downloaded models as layer choices: `OnDeviceVoiceModelLayers.shared` (store +
+- **`OnDeviceVoiceModelLayers.swift`** (~265 lines) — The downloaded models as layer choices: `OnDeviceVoiceModelLayers.shared` (store +
   engine, readiness and what's missing, preloading, the voice provider), `OnDeviceModelTranscriptionProvider` and
-  `OnDeviceModelTranscriptionSession` (push-to-talk audio collected as 16 kHz 16-bit mono, transcribed when the user lets go).
+  `OnDeviceModelTranscriptionSession` (push-to-talk audio collected as 16 kHz 16-bit mono, transcribed when the user lets go: silent
+  takes skipped, long ones in pieces cut at pauses, an empty answer tried once more).
+- **`OnDeviceTranscriptionGuards.swift`** (~115 lines) — Pure: `OnDeviceTranscriptGuards` (`[BLANK_AUDIO]` is no words) and
+  `PauseAwareAudioSplitter` (takes over 15 s cut at the quietest 100 ms in the 4 s before each limit, if clearly quieter than the audio
+  there; ported from OpenWhispr's parakeetSegmentation.js, MIT).
 - **`OnDeviceVoiceModelViews.swift`** (~280 lines) — `OnDeviceVoiceModelSection`: the model list, downloads with progress, Use / Delete,
   voice picker, pasted Hugging Face repos, reveal in Finder.
 - **`OnDeviceVoiceModelRuntime.swift`** (~200 lines) — Actor running the downloaded models with MLX (load once, sentence → WAV, PCM →
@@ -711,11 +736,26 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ServiceAccountViews.swift`** (~610 lines) — `AccountKeyPicker` (the key control every editor uses) and Settings › Accounts
   (`AccountsSettingsContent`: the ChatGPT sign-in, each key with what uses it, Add a key grouped Models / Speech and voice / Web search,
   rename / replace / check / remove, balances per key), `AccountAddGroup`, `ServiceAccountRemovalFallback`.
-- **`ElevenLabsScribeTranscriptionProvider.swift`** (~580 lines) — ElevenLabs Scribe realtime speech recognition: `ElevenLabsScribeProtocol`
+- **`ElevenLabsScribeTranscriptionProvider.swift`** (~660 lines) — ElevenLabs Scribe realtime speech recognition: `ElevenLabsScribeProtocol`
   (pure: the model, v3 Live by default or v2 Realtime, chosen in the Scribe row's editor; address and keyterms within the budget, audio
   sent in chunks of at least 100 ms, the committing chunk ending in silence, `previous_text` (≤ 50 characters) on the first chunk, warnings
   that don't end the session read as advisory), `ScribeCommitScheduler` (pure: a long take commits at the first 0.2 s pause after 20 s,
-  or at 30 s) and the streaming session, whose answer at key-up waits for every commit sent.
+  or at 30 s; at every pause when typing as you speak) and the streaming session, whose answer at key-up waits for every commit sent;
+  the provider wraps it in `RecordingFallbackTranscriptionSession`, with batch scribe_v3 behind it.
+- **`ElevenLabsScribeBatchTranscription.swift`** (~250 lines) — Scribe's batch endpoint (`POST /v1/speech-to-text`, scribe_v3):
+  `ElevenLabsScribeBatch` (pure: the "Dictate with Scribe v3" setting, which takes use it, the multipart body without audio events or
+  timestamps, keyterms within the batch limits and ≤ 5 words, and the answer: `[pause]` and audio too short are no words, refused
+  keyterms retried once without them) and `ElevenLabsScribeBatchTranscriber` (silence gate, M4A, redirects refused).
+- **`RecordingFallbackTranscription.swift`** (~325 lines) — `TakeRecording` (pure: the take's 16 kHz audio and its audible seconds,
+  ≤ 10 minutes), `RecordingFallbackDecision` (pure) and `RecordingFallbackTranscriptionSession`: wraps a stream, keeps the recording, and
+  when the stream fails, can't start, or answers nothing to over 2 s of speech, transcribes the recording once at key-up with the same
+  service's file endpoint; or records only (Dictate with Scribe v3).
+- **`OpenAILiveTranscriptionProvider.swift`** (~655 lines) — OpenAI live speech recognition (`gpt-live-transcribe`) with an OpenAI key:
+  `OpenAILiveTranscriptionProtocol` (pure: the transcription socket, the `session.update` with keywords and language and no turn
+  detection, 24 kHz audio in chunks of ≥ 100 ms, server messages and friendly errors), `OpenAILiveTranscriptItems` (pure: items in commit
+  order), `OpenAILiveCommitScheduler` (pure: a 0.6 s pause after ≥ 1 s of speech, or 30 s), and the session (refused vocabulary or
+  language retried once without; the answer at key-up waits for every commit), wrapped in `RecordingFallbackTranscriptionSession` with
+  gpt-transcribe behind it.
 - **`ProviderAccountBalance.swift`** (~420 lines) — What's left on the user's accounts, for providers whose API reports it with an ordinary
   key: `ProviderAccountBalanceService` (OpenRouter `GET /api/v1/key` — the key's limit or spend; DeepSeek `GET /user/balance`; ElevenLabs
   `GET /v1/user/subscription` — characters left; matched by preset or address), `ProviderAccountBalanceParsing` (pure),

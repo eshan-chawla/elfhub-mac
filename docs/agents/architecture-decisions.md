@@ -125,6 +125,15 @@ turn and a Dictate take never run together (`BuddyDictationManager.isDictationIn
 Elf's voice state, held screenshot or chat (`currentTakePurpose`). The pure `DictationInsertionPlanner` holds every one of these
 decisions so they're tested without Accessibility.
 
+Typing as you speak types only text the speech service committed, since a word still being heard can change and elfhub never takes
+typed keys back: no Backspace ever, so a stray key can't delete the user's own text. Its one correction is at key-up, swapping its own
+words for the cleaned text in a single Accessibility step, and only while the field still holds them exactly as typed. Spoken
+snippets expand after cleanup rather than before it: the model sees only the phrase, so a saved address or sign-off is typed exactly as
+saved and never leaves the Mac in a cleanup request. A stream that fails mid-take is caught by a recording of the take held in memory
+rather than by reconnecting: a reconnect loses what was said while it happens, and the recording goes once, at key-up, to the same
+service and key the user chose (no other endpoint). Learn from my corrections reads only the field it just typed into, briefly, and is
+off by default, because reading what the user types next is a different thing from typing for them.
+
 **Browser extension**: it only reads pages and scrolls an element into view; it never clicks, types or makes network requests, elfhub
 never asks it for a private website, and it talks only to elfhub's bridge (native messaging over a local socket). Why this shape: an
 extension that only reads keeps every click on the one path that has consent (`click_element` → an ordinary click through

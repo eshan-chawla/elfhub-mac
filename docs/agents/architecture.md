@@ -149,8 +149,16 @@
 - **Speech-to-Text**: runtime-switchable `TranscriptionProviderChoice` — on-device Apple (`SpeechAnalyzerTranscriptionProvider` on macOS
   26+, `AppleSpeechTranscriptionProvider` before; the default), AssemblyAI with your key, ElevenLabs Scribe with your ElevenLabs key
   (`ElevenLabsScribeTranscriptionProvider`: the realtime websocket, `scribe_v2_realtime`, 16 kHz PCM in base64 chunks, manual commit when
-  push-to-talk ends, the Elfs' names as keyterms), or any OpenAI-compatible `/audio/transcriptions` endpoint
-  (`WhisperTranscriptionEndpointPreset`: OpenAI, Groq, local faster-whisper). "Language you speak" under the layer's list
+  push-to-talk ends, the Elfs' names as keyterms), OpenAI live with an OpenAI key (`OpenAILiveTranscriptionProvider`: the realtime
+  transcription socket, `gpt-live-transcribe`, 24 kHz PCM, no server turn detection, so `OpenAILiveCommitScheduler` commits at a 0.6 s
+  pause after 1 s of speech or at 30 s; refused vocabulary or language is retried once without it), or any OpenAI-compatible
+  `/audio/transcriptions` endpoint (`WhisperTranscriptionEndpointPreset`: OpenAI, Groq, local faster-whisper; OpenAI's own transcribe
+  models answer with `stream=true`, so the pill shows words while the upload is transcribed, `OpenAITranscriptionStreaming`).
+  ElevenLabs Scribe and OpenAI live keep the take's 16 kHz audio in memory (`TakeRecording`, ≤ 10 minutes, never on disk): when the
+  stream fails, can't start, or answers nothing to over 2 s of audible speech, `RecordingFallbackTranscriptionSession` sends the
+  recording once at key-up to the same service's file endpoint with the same key (Scribe's batch `scribe_v3`,
+  `ElevenLabsScribeBatchTranscriber`; OpenAI's gpt-transcribe). "Dictate with Scribe v3" in the Scribe row's editor (off by default)
+  sends Dictate takes typed when let go only that way: one upload, no live words, billed once. "Language you speak" under the layer's list
   (`SpeechRecognitionLanguagePicker`, `SpeechRecognitionLanguageSettings`: Automatic by default, or one ISO 639-1 language, read at each
   recording's start) fixes the language for Scribe (`language_code`), Whisper endpoints (`language`; Automatic sends none, so they detect
   it) and Apple's recognition (the chosen language's locale in the user's region, else its main region, else the Mac's language); AssemblyAI
@@ -210,7 +218,10 @@
   into `~/Library/Application Support/elfhub/VoiceModels` in the engine's `mlx-audio/<owner>_<name>` layout, delete, active model and voice
   per layer), `OnDeviceVoiceModelRuntime` (actor: one job at a time — loads, unloads and inference take turns, so a preload and a recording
   never load a model twice or share the GPU; loads each layer's model once with `TTS.loadModel` / `STT.loadModel`, sentence → WAV,
-  push-to-talk PCM → text). Wired in as "On-device model" in both layers (`TranscriptionProviderChoice.onDeviceModel`,
+  push-to-talk PCM → text; `OnDeviceModelTranscriptionSession` never hands the model a silent take, treats `[BLANK_AUDIO]` as no words,
+  tries an empty answer to speech once more, and cuts takes over 15 s at the quietest pause before each limit,
+  `PauseAwareAudioSplitter` in `OnDeviceTranscriptionGuards.swift`). Wired in as "On-device model" in both layers
+  (`TranscriptionProviderChoice.onDeviceModel`,
   `SpeechOutputMode.onDeviceModel`, and an elf's own voice `ElfSpeechChoice.onDeviceModel`) through `OnDeviceVoiceModelLayers` (one shared
   store and engine; preloads the chosen models at launch and when chosen; a voice that isn't ready falls back to Apple's on-device voice)
   and `OnDeviceVoiceModelSection` (Settings › Models and onboarding: this Mac's chip and memory, recommended models with the best fit first,
@@ -419,11 +430,26 @@
   (memory only) with Copy; Settings › Controls › "Dictate into any app" (`DictationSettingsRows`) has the key, hold or tap, the fn-key
   warning (`GlobeKeySystemSetting` reads macOS's "Press 🌐 key to"; elfhub never changes it), cleanup and Paste (both off by default).
   Before typing, a take that is only the expected words recited over silence is dropped and a recited last sentence cut
-  (`TranscriptionEchoFilter`). Cleanup (`DictationTranscriptCleaner`, when on) sends the words, the user's "Words to recognize" and a
-  tone for the kind of app (`DictationToneCategory`) to the user's own chosen model in one foreground request (counted as "Dictation" in
-  Usage and cost, never from the unit-test host); a doubtful answer types the words as heard with a note in the pill. "Words to
-  recognize" (Settings › Models › Speech-to-text, `TranscriptionVocabularyStore`, on this Mac only) go first in every speech service's
-  keyterms, for push-to-talk too.
+  (`TranscriptionEchoFilter`). Cleanup (`DictationTranscriptCleaner`, "Clean up before typing", when on) sends the words, the user's
+  "Words to recognize" and snippet phrases, and a tone for the kind of app (`DictationToneCategory`) to the user's own chosen model, or
+  the Ollama model on this Mac picked under "Clean up with" (`DictationCleanupModelChoice`, `DictationCleanupOnThisMac`: Ollama's
+  OpenAI-compatible API on localhost, warmed at key-down with an empty generate and `keep_alive` at most every 30 s, 15 s + 1 s per 20
+  words to answer), in one foreground request (counted as "Dictation" in Usage and cost, never from the unit-test host); a doubtful
+  answer types the words as heard with a note in the pill. "Words to recognize" (Settings › Models › Speech-to-text,
+  `TranscriptionVocabularyStore`, on this Mac only) go first in every speech service's keyterms, for push-to-talk too. **Spoken
+  snippets** (`DictationSnippetStore`, `dictation-snippets.json` beside the words, ≤ 100): a phrase said while dictating is typed as its
+  saved text; the phrases follow the user's words in a Dictate take's keyterms; `DictationSnippetExpander` expands after cleanup (one
+  pass, whole words, any case, a comma or hyphen between words, longer phrases first), and the words as heard if cleanup lost a phrase;
+  Elf turns never expand them. **When to type** (`DictationTypingTiming`): when you let go (the default), or as you speak — services
+  that commit text while speaking (`canCommitTextWhileSpeaking`: Apple's SpeechAnalyzer, AssemblyAI, ElevenLabs Scribe committing at
+  every pause, OpenAI live) report it through `TranscriptionSessionOptions.commitsTextWhileSpeaking`; `FocusedFieldLiveTyper` types each
+  addition (`DictationTypingLedger`, pure: what's typed, what's new, when to stop) after checking the same app and field are in front
+  with the caret right after its own words (`AccessibilityElementLocator.liveTypingFieldReading`), waits while a modifier is held, and
+  at key-up swaps its words for the cleaned and expanded text in one Accessibility step while they're untouched (never Backspace).
+  **Learn from my corrections** (off by default, `DictationCorrectionWatcher`): for 30 s after a take is typed, that field is read every
+  0.5 s (never elfhub, a privacy-blocked app, a secure field, a private website, a field over 10,240 characters or a locked screen);
+  `DictationCorrectionLearner` (ported from OpenWhispr's correctionLearner.js) finds the words the user fixed and adds them to Words to
+  recognize, with a note in the pill when no Elf is using it.
 - **Point · Annotate · Act**: An Elf embeds `[POINT:...]` and annotation (`[HIGHLIGHT|CIRCLE|ARROW|UNDERLINE|NOTE:...]`) tags, or calls
   `point_at` / `annotate`. `TagGuidanceDecoder` turns them into `ScreenGuidanceCommand`s; `ScreenGuidanceCoordinateNormalizer` converts the
   model's coordinate convention (pixels / 0–999 / 0–1000) to screenshot pixels; `ScreenGuidancePlacement` maps them to screen points and
