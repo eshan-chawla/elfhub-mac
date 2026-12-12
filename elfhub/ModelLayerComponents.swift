@@ -229,6 +229,7 @@ struct TranscriptionVocabularyRow: View {
 /// ElevenLabs Scribe row's editor. Read at each recording's start.
 struct ElevenLabsScribeModelPicker: View {
     @State private var chosenModel = ElevenLabsScribeProtocol.chosenModel
+    @State private var isBatchUsedForDictation = ElevenLabsScribeBatch.isUsedForDictation
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -251,6 +252,26 @@ struct ElevenLabsScribeModelPicker: View {
             .pickerStyle(.menu)
             .fixedSize()
             .pointerCursor()
+
+            // Dictate takes typed when let go can use the batch model: one
+            // upload at key-up, no live words (ElevenLabsScribeBatchTranscription.swift).
+            Toggle(isOn: Binding(
+                get: { isBatchUsedForDictation },
+                set: { isEnabled in
+                    isBatchUsedForDictation = isEnabled
+                    ElevenLabsScribeBatch.isUsedForDictation = isEnabled
+                }
+            )) {
+                Text("Dictate with Scribe v3")
+                    .font(DS.Typography.interface(size: 12, weight: .medium))
+                    .foregroundColor(DS.Colors.textSecondary)
+            }
+            .tint(DS.Colors.controlTint)
+            .pointerCursor()
+            Text("Takes typed when you let go of the Dictate key go to ElevenLabs once, as a recording, to its most accurate model. No live words while you speak. Talking to an Elf stays live.")
+                .font(DS.Typography.interface(size: 10))
+                .foregroundColor(DS.Colors.textTertiary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 }

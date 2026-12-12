@@ -35,6 +35,8 @@ struct TranscriptionSessionOptions: Equatable {
     /// Type as I speak: commit words at pauses while the user is still
     /// talking, and hand them over through `onCommittedTextUpdate`.
     var commitsTextWhileSpeaking = false
+    /// A Dictate take (typed into the user's field), not an Elf turn.
+    var isFocusedFieldDictation = false
 }
 
 protocol BuddyTranscriptionProvider {

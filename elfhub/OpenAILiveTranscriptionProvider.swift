@@ -296,18 +296,43 @@ final class OpenAILiveTranscriptionProvider: BuddyTranscriptionProvider {
         guard let apiKey, !apiKey.isEmpty else {
             throw OpenAILiveTranscriptionError(message: unavailableExplanation ?? "OpenAI live speech recognition isn't set up.")
         }
-        let session = OpenAILiveTranscriptionSession(
+        let languageCode = SpeechRecognitionLanguageSettings.chosenLanguageCode
+        let urlSession = sharedWebSocketURLSession
+        // If the live stream fails, the take's recording goes to OpenAI's
+        // gpt-transcribe file endpoint with the same key.
+        let fileTranscriptionProvider = OpenAIAudioTranscriptionProvider(
+            baseURL: WhisperTranscriptionEndpointPreset.openAI.baseURL,
             apiKey: apiKey,
-            urlSession: sharedWebSocketURLSession,
-            keywords: keyterms,
-            languageCode: SpeechRecognitionLanguageSettings.chosenLanguageCode,
-            onTranscriptUpdate: onTranscriptUpdate,
-            onCommittedTextUpdate: onCommittedTextUpdate,
-            onFinalTranscriptReady: onFinalTranscriptReady,
-            onError: onError
+            modelName: WhisperTranscriptionEndpointPreset.openAI.modelName
         )
-        try await session.open()
-        return session
+        return await RecordingFallbackTranscriptionSession.start(
+            serviceName: "OpenAI live",
+            startsStream: true,
+            startStream: { streamCallbacks in
+                let session = OpenAILiveTranscriptionSession(
+                    apiKey: apiKey,
+                    urlSession: urlSession,
+                    keywords: keyterms,
+                    languageCode: languageCode,
+                    onTranscriptUpdate: streamCallbacks.onTranscriptUpdate,
+                    onCommittedTextUpdate: streamCallbacks.onCommittedTextUpdate,
+                    onFinalTranscriptReady: streamCallbacks.onFinalTranscriptReady,
+                    onError: streamCallbacks.onError
+                )
+                try await session.open()
+                return session
+            },
+            transcribeRecording: { pcm16AudioData in
+                try await fileTranscriptionProvider.transcribeRecording(pcm16AudioData: pcm16AudioData, keyterms: keyterms)
+            },
+            recordingWaitSeconds: OpenAITranscriptionTiming.finalTranscriptWaitSeconds(forAudioDurationSeconds:),
+            callbacks: TranscriptionStreamCallbacks(
+                onTranscriptUpdate: onTranscriptUpdate,
+                onCommittedTextUpdate: onCommittedTextUpdate,
+                onFinalTranscriptReady: onFinalTranscriptReady,
+                onError: onError
+            )
+        )
     }
 }
 

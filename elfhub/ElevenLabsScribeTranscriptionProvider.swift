@@ -313,20 +313,45 @@ final class ElevenLabsScribeTranscriptionProvider: BuddyTranscriptionProvider {
         guard let apiKey, !apiKey.isEmpty else {
             throw ElevenLabsScribeTranscriptionError(message: unavailableExplanation ?? "ElevenLabs Scribe isn't set up.")
         }
-        let session = ElevenLabsScribeTranscriptionSession(
-            apiKey: apiKey,
-            urlSession: sharedWebSocketURLSession,
-            keyterms: keyterms,
-            languageCode: SpeechRecognitionLanguageSettings.chosenLanguageCode,
-            model: ElevenLabsScribeProtocol.chosenModel,
-            commitsAtEveryPause: options.commitsTextWhileSpeaking,
-            onTranscriptUpdate: onTranscriptUpdate,
-            onCommittedTextUpdate: onCommittedTextUpdate,
-            onFinalTranscriptReady: onFinalTranscriptReady,
-            onError: onError
+        let languageCode = SpeechRecognitionLanguageSettings.chosenLanguageCode
+        let urlSession = sharedWebSocketURLSession
+        let batchTranscriber = ElevenLabsScribeBatchTranscriber(apiKey: apiKey)
+        // The take is recorded too: batch scribe_v3 transcribes it if the
+        // stream fails, or instead of the stream when the user chose it for
+        // dictation (RecordingFallbackTranscription.swift).
+        return await RecordingFallbackTranscriptionSession.start(
+            serviceName: "ElevenLabs Scribe",
+            startsStream: !ElevenLabsScribeBatch.transcribesRecordingOnly(
+                options: options,
+                isUsedForDictation: ElevenLabsScribeBatch.isUsedForDictation
+            ),
+            startStream: { streamCallbacks in
+                let session = ElevenLabsScribeTranscriptionSession(
+                    apiKey: apiKey,
+                    urlSession: urlSession,
+                    keyterms: keyterms,
+                    languageCode: languageCode,
+                    model: ElevenLabsScribeProtocol.chosenModel,
+                    commitsAtEveryPause: options.commitsTextWhileSpeaking,
+                    onTranscriptUpdate: streamCallbacks.onTranscriptUpdate,
+                    onCommittedTextUpdate: streamCallbacks.onCommittedTextUpdate,
+                    onFinalTranscriptReady: streamCallbacks.onFinalTranscriptReady,
+                    onError: streamCallbacks.onError
+                )
+                try await session.open()
+                return session
+            },
+            transcribeRecording: { pcm16AudioData in
+                try await batchTranscriber.transcribe(pcm16AudioData: pcm16AudioData, keyterms: keyterms, languageCode: languageCode)
+            },
+            recordingWaitSeconds: OpenAITranscriptionTiming.finalTranscriptWaitSeconds(forAudioDurationSeconds:),
+            callbacks: TranscriptionStreamCallbacks(
+                onTranscriptUpdate: onTranscriptUpdate,
+                onCommittedTextUpdate: onCommittedTextUpdate,
+                onFinalTranscriptReady: onFinalTranscriptReady,
+                onError: onError
+            )
         )
-        try await session.open()
-        return session
     }
 }
 

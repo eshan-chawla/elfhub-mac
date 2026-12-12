@@ -60,6 +60,8 @@ Files that contain code or designs from OpenWhispr, in whole or in part:
   elfhub/ClipboardPasteInserter.swift (the clipboard's restore timing)
   elfhub/ElevenLabsScribeTranscriptionProvider.swift (when long takes commit)
   elfhub/DictationCorrectionLearner.swift (which corrected words are learned)
+  elfhub/ElevenLabsScribeBatchTranscription.swift (how Scribe's batch answers
+    for silence and refused keyterms are read)
 
 The MIT-licensed portions remain available under the MIT License; elfhub as
 a whole is distributed under the GNU Affero General Public License v3.0.

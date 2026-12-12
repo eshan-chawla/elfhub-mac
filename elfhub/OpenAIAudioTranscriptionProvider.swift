@@ -78,6 +78,74 @@ final class OpenAIAudioTranscriptionProvider: BuddyTranscriptionProvider {
     }
 }
 
+extension OpenAIAudioTranscriptionProvider {
+    /// Transcribes a whole recording (16 kHz 16-bit mono) as one upload:
+    /// the fallback for a live take whose stream failed.
+    func transcribeRecording(pcm16AudioData: Data, keyterms: [String]) async throws -> String {
+        guard isConfigured, let transcriptionsEndpointURL else {
+            throw OpenAIAudioTranscriptionProviderError(message: unavailableExplanation ?? "Transcription is not configured.")
+        }
+        let pendingResult = RecordingTranscriptionResult()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                let session = OpenAIAudioTranscriptionSession(
+                    transcriptionsEndpointURL: transcriptionsEndpointURL,
+                    apiKey: apiKey,
+                    modelName: modelName,
+                    keyterms: keyterms,
+                    languageCode: SpeechRecognitionLanguageSettings.chosenLanguageCode,
+                    onTranscriptUpdate: { _ in },
+                    onFinalTranscriptReady: { transcriptText in pendingResult.finish(with: .success(transcriptText)) },
+                    onError: { error in pendingResult.finish(with: .failure(error)) }
+                )
+                pendingResult.begin(session: session, continuation: continuation)
+                session.startTranscribing(recordedPCM16AudioData: pcm16AudioData)
+            }
+        } onCancel: {
+            pendingResult.finish(with: .failure(CancellationError()))
+        }
+    }
+}
+
+/// One recording's answer: resumes its waiter once, and keeps the session
+/// alive until then.
+private final class RecordingTranscriptionResult: @unchecked Sendable {
+    private let lock = NSLock()
+    private var session: OpenAIAudioTranscriptionSession?
+    private var continuation: CheckedContinuation<String, Error>?
+    private var earlyResult: Result<String, Error>?
+
+    func begin(session: OpenAIAudioTranscriptionSession, continuation: CheckedContinuation<String, Error>) {
+        let resultAlreadyIn: Result<String, Error>? = lock.withLock {
+            if let earlyResult { return earlyResult }
+            self.session = session
+            self.continuation = continuation
+            return nil
+        }
+        if let resultAlreadyIn {
+            session.cancel()
+            continuation.resume(with: resultAlreadyIn)
+        }
+    }
+
+    func finish(with result: Result<String, Error>) {
+        let (sessionToEnd, continuationToResume): (OpenAIAudioTranscriptionSession?, CheckedContinuation<String, Error>?) = lock.withLock {
+            guard continuation != nil || session != nil else {
+                if earlyResult == nil { earlyResult = result }
+                return (nil, nil)
+            }
+            let ending = (session, continuation)
+            session = nil
+            continuation = nil
+            return ending
+        }
+        if case .failure = result {
+            sessionToEnd?.cancel()
+        }
+        continuationToResume?.resume(with: result)
+    }
+}
+
 /// Which request shape a model takes. Pure, so it can be tested.
 enum OpenAITranscriptionModelFamily: Equatable {
     /// OpenAI's gpt-transcribe: `keywords`, `languages`, a short context
@@ -328,6 +396,17 @@ private final class OpenAIAudioTranscriptionSession: BuddyStreamingTranscription
             let bufferedPCM16AudioData = self.bufferedPCM16AudioData
             self.transcriptionUploadTask = Task { [weak self] in
                 await self?.transcribeBufferedAudio(bufferedPCM16AudioData)
+            }
+        }
+    }
+
+    /// Transcribes a recording made elsewhere, as if it had just ended here.
+    func startTranscribing(recordedPCM16AudioData: Data) {
+        stateQueue.async {
+            guard !self.hasRequestedFinalTranscript, !self.isCancelled else { return }
+            self.hasRequestedFinalTranscript = true
+            self.transcriptionUploadTask = Task { [weak self] in
+                await self?.transcribeBufferedAudio(recordedPCM16AudioData)
             }
         }
     }

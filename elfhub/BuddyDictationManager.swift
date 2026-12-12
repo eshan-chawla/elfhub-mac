@@ -717,7 +717,8 @@ final class BuddyDictationManager: NSObject, ObservableObject {
         keytermsSentForLatestTake = buildTranscriptionKeyterms()
         // Only a Dictate take typing as it's said asks for commits at pauses.
         let sessionOptions = TranscriptionSessionOptions(
-            commitsTextWhileSpeaking: activeStartSource == .dictationShortcut && committedTextUpdateCallback != nil
+            commitsTextWhileSpeaking: activeStartSource == .dictationShortcut && committedTextUpdateCallback != nil,
+            isFocusedFieldDictation: activeStartSource == .dictationShortcut
         )
         do {
             startedTranscriptionSession = try await transcriptionProvider.startStreamingSession(
