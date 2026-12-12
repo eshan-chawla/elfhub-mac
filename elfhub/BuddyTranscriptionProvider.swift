@@ -99,6 +99,8 @@ enum TranscriptionProviderChoice: String, CaseIterable, Identifiable {
     case onDeviceModel
     /// ElevenLabs Scribe (realtime), with the same key as the ElevenLabs voice.
     case elevenLabsScribe
+    /// OpenAI's gpt-live-transcribe over the Realtime API, with the OpenAI key.
+    case openAILive
 
     var id: String { rawValue }
 
@@ -109,6 +111,7 @@ enum TranscriptionProviderChoice: String, CaseIterable, Identifiable {
         case .openAICompatibleWhisper: return "Whisper / OpenAI-compatible"
         case .onDeviceModel: return "On-device model"
         case .elevenLabsScribe: return "ElevenLabs Scribe"
+        case .openAILive: return "OpenAI live"
         }
     }
 
@@ -125,6 +128,8 @@ enum TranscriptionProviderChoice: String, CaseIterable, Identifiable {
             return "A speech model you download (Whisper, Parakeet and others) runs on this Mac. Private, and works offline."
         case .elevenLabsScribe:
             return "Fast streaming recognition with your ElevenLabs key, the same one the ElevenLabs voice uses."
+        case .openAILive:
+            return "OpenAI's live recognition (gpt-live-transcribe) with your OpenAI key: words appear while you speak."
         }
     }
 
@@ -280,6 +285,8 @@ enum BuddyTranscriptionProviderFactory {
             )
         case .elevenLabsScribe:
             return ElevenLabsScribeTranscriptionProvider(apiKey: ServiceAccountStore.shared.key(for: .elevenLabsTranscription))
+        case .openAILive:
+            return OpenAILiveTranscriptionProvider(apiKey: ServiceAccountStore.shared.key(for: .openAILiveTranscription))
         case .onDeviceModel:
             // Until a speech model is downloaded and chosen, Apple's
             // on-device recognition listens (choosing one reloads this).
@@ -388,8 +395,13 @@ enum SpeechRecognitionLanguageSettings {
     ) -> String {
         let chosenLanguageName = chosenLanguageCode.map { SpeechRecognitionLanguage(languageCode: $0).displayName }
         switch transcriptionProviderChoice {
-        case .elevenLabsScribe, .openAICompatibleWhisper:
-            let serviceName = transcriptionProviderChoice == .elevenLabsScribe ? "ElevenLabs Scribe" : "Whisper"
+        case .elevenLabsScribe, .openAICompatibleWhisper, .openAILive:
+            let serviceName: String
+            switch transcriptionProviderChoice {
+            case .elevenLabsScribe: serviceName = "ElevenLabs Scribe"
+            case .openAILive: serviceName = "OpenAI live"
+            default: serviceName = "Whisper"
+            }
             if let chosenLanguageName {
                 return "\(serviceName) listens for \(chosenLanguageName) only."
             }
@@ -403,7 +415,7 @@ enum SpeechRecognitionLanguageSettings {
             }
             return "Apple's recognition listens for your Mac's language, \(macLanguageName)."
         case .assemblyAI, .onDeviceModel:
-            return "\(transcriptionProviderChoice.displayLabel) picks the language itself; this setting applies to ElevenLabs Scribe, Whisper and Apple's recognition."
+            return "\(transcriptionProviderChoice.displayLabel) picks the language itself; this setting applies to ElevenLabs Scribe, OpenAI, Whisper and Apple's recognition."
         }
     }
 }

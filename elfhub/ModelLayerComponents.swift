@@ -354,6 +354,7 @@ struct SpeechToTextLayerSection: View {
             hasSavedWhisperEndpoint: WhisperTranscriptionSettings.hasSavedEndpoint,
             hasDownloadedSpeechModel: !onDeviceVoiceModelStore.installedModels(ofKind: .speechToText).isEmpty,
             isElevenLabsScribeSetUp: serviceAccountStore.isSetUp(.elevenLabsTranscription),
+            isOpenAILiveSetUp: serviceAccountStore.isSetUp(.openAILiveTranscription),
             providersWithSavedKeys: Set(serviceAccountStore.accounts.map(\.provider))
         )
     }
@@ -387,6 +388,8 @@ struct SpeechToTextLayerSection: View {
             return "Cloud · fast streaming recognition"
         case .elevenLabsScribe:
             return "Cloud · streaming, with your ElevenLabs key"
+        case .openAILive:
+            return "Cloud · live, with your OpenAI key"
         case .openAICompatibleWhisper:
             let whereItRuns = LocalModelServerPreset.isLocalBaseURL(WhisperTranscriptionSettings.baseURL) ? "on this Mac" : "cloud"
             return "\(WhisperTranscriptionSettings.modelName) · \(whereItRuns)"
@@ -408,6 +411,8 @@ struct SpeechToTextLayerSection: View {
             return serviceAccountStore.key(for: .assemblyAITranscription) != nil ? nil : "needs key"
         case .elevenLabsScribe:
             return serviceAccountStore.key(for: .elevenLabsTranscription) != nil ? nil : "needs key"
+        case .openAILive:
+            return serviceAccountStore.key(for: .openAILiveTranscription) != nil ? nil : "needs key"
         case .openAICompatibleWhisper:
             return LocalModelServerPreset.isLocalBaseURL(WhisperTranscriptionSettings.baseURL) || setupState.hasWhisperKey ? nil : "needs key"
         case .onDeviceModel:
@@ -494,6 +499,15 @@ struct SpeechToTextLayerSection: View {
                     }
                 )
                 ElevenLabsScribeModelPicker()
+            case .openAILive:
+                AccountKeyPicker(
+                    kind: ServiceAccountKind(provider: .openAI),
+                    chosenAccountIdentifier: serviceAccountStore.chosenAccountIdentifier(for: .openAILiveTranscription),
+                    onChooseAccount: { chosenAccountIdentifier in
+                        serviceAccountStore.chooseAccount(chosenAccountIdentifier, for: .openAILiveTranscription)
+                        companionManager.applyTranscriptionProviderChoice()
+                    }
+                )
             case .openAICompatibleWhisper:
                 whisperEndpointFields
             case .onDeviceModel:
@@ -524,6 +538,7 @@ struct SpeechToTextLayerSection: View {
         switch transcriptionProviderChoice {
         case .assemblyAI: return .assemblyAITranscription
         case .elevenLabsScribe: return .elevenLabsTranscription
+        case .openAILive: return .openAILiveTranscription
         case .openAICompatibleWhisper: return .whisperTranscription
         case .appleOnDevice, .onDeviceModel: return nil
         }
@@ -542,6 +557,8 @@ struct SpeechToTextLayerSection: View {
             serviceAccountStore.clearSetUp(.assemblyAITranscription)
         case .elevenLabsScribe:
             serviceAccountStore.clearSetUp(.elevenLabsTranscription)
+        case .openAILive:
+            serviceAccountStore.clearSetUp(.openAILiveTranscription)
         case .openAICompatibleWhisper:
             serviceAccountStore.clearSetUp(.whisperTranscription)
             WhisperTranscriptionSettings.resetEndpoint()

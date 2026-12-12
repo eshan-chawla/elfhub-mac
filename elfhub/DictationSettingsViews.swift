@@ -196,7 +196,7 @@ struct DictationTypingTimingPicker: View {
             return "All at once when the take ends. Works with every speech-to-text."
         case .asYouSpeak:
             guard focusedFieldDictationController.canTypeAsYouSpeakWithCurrentSpeechService else {
-                return "Your speech-to-text only finishes words when you let go, so it types then. Apple's on-device recognition (macOS 26), AssemblyAI and ElevenLabs Scribe can type as you speak."
+                return "Your speech-to-text only finishes words when you let go, so it types then. Apple's on-device recognition (macOS 26), AssemblyAI, ElevenLabs Scribe and OpenAI live can type as you speak."
             }
             return "Finished words go in at each pause, and stop the moment you click elsewhere. In apps that only take typed keys, they wait while you hold the key."
         }

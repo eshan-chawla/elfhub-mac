@@ -193,7 +193,7 @@ struct ModelProviderListTests {
     }
 
     @Test func elevenLabsScribeIsACloudTileThatUsesTheElevenLabsKey() {
-        #expect(SpeechToTextAddChoice.allCases.filter { $0.group == .cloud } == [.assemblyAI, .elevenLabsScribe, .openAIWhisper, .groqWhisper])
+        #expect(SpeechToTextAddChoice.allCases.filter { $0.group == .cloud } == [.assemblyAI, .elevenLabsScribe, .openAIWhisper, .openAILive, .groqWhisper])
         #expect(SpeechToTextAddChoice.elevenLabsScribe.transcriptionChoice == .elevenLabsScribe)
         #expect(SpeechToTextAddChoice.elevenLabsScribe.accountProvider == .elevenLabs)
         let elevenLabsKeySavedForTheVoice = hearingSetup(providersWithSavedKeys: [.elevenLabs])
