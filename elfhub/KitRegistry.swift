@@ -62,6 +62,7 @@ nonisolated enum KitRegistryProblem: LocalizedError, Equatable {
     case tooLarge
     case packageChanged
     case packageDoesNotMatchItsEntry
+    case namesABuiltInKit
     case unreadablePackage(String)
 
     var errorDescription: String? {
@@ -78,6 +79,8 @@ nonisolated enum KitRegistryProblem: LocalizedError, Equatable {
             return "That kit's file isn't the one the registry lists. It may have been changed, so it wasn't added."
         case .packageDoesNotMatchItsEntry:
             return "That kit's file names a different kit or version than the registry lists, so it wasn't added."
+        case .namesABuiltInKit:
+            return "That kit has the name of a kit that comes with elfhub, which changes only with elfhub's own updates, so it wasn't added."
         case let .unreadablePackage(reason):
             return "That kit couldn't be read: \(reason)"
         }
@@ -198,7 +201,9 @@ nonisolated struct KitRegistryClient: Sendable {
     /// The index's kits that elfhub could add, sorted by name. An entry with
     /// a name that isn't a slug, a file other than "kits/<slug>.kit", a
     /// size over the .kit limit or a SHA-256 that isn't one is left out, and
-    /// so is a second entry with the same slug.
+    /// so is a second entry with the same slug. So is one named like a kit
+    /// that comes with elfhub ("chrome"): those are part of the app, set
+    /// once and changed only by elfhub's own updates, never the registry.
     static func entries(fromIndexData indexData: Data) throws -> [KitRegistryEntry] {
         guard let registryIndex = try? JSONDecoder().decode(KitRegistryIndex.self, from: indexData),
               registryIndex.format == KitRegistryIndex.formatIdentifier else {
@@ -214,6 +219,7 @@ nonisolated struct KitRegistryClient: Sendable {
                 && registryEntry.size > 0 && registryEntry.size <= KitPackage.maximumPackageBytes
                 && isSHA256Hex(registryEntry.sha256)
                 && !registryEntry.version.trimmingCharacters(in: .whitespaces).isEmpty
+                && !BuiltInKits.all.contains { $0.slug == registryEntry.slug }
                 && slugsSeen.insert(registryEntry.slug).inserted
         }
         return usableEntries.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
@@ -354,6 +360,11 @@ nonisolated enum KitOfficialInstaller {
         currentDate: Date = Date()
     ) throws -> KitOfficialInstallResult {
         let registryEntry = verifiedPackage.registryEntry
+        // A kit that comes with elfhub changes only with elfhub's own
+        // updates (fetchIndex leaves such entries out already).
+        guard !BuiltInKits.all.contains(where: { $0.slug == registryEntry.slug }) else {
+            throw KitRegistryProblem.namesABuiltInKit
+        }
         let kitFiles = verifiedPackage.validatedPackage.kitFiles
         guard let kitMarkdownData = kitFiles.first(where: { $0.path == Kit.fileName })?.data,
               let packagedKitMarkdown = String(data: kitMarkdownData, encoding: .utf8) else {

@@ -672,7 +672,9 @@
     `Kits/.turned-off.json` the kits the user turned off, `Kits/.removed-official.json` the official kits they deleted. `KitLibrary`
     is the only code that touches the folder (paths resolved inside it, slugs only); the unit-test host gets a throwaway one. Built-in
     kits (`BuiltInKits`, text in code since resources are copied flat) are written or refreshed at launch, never over a same-named kit
-    that isn't built-in; they can be turned off, not deleted.
+    that isn't built-in; they can be turned off, not deleted. They're static: only an elfhub release changes them, never the official
+    registry (`KitRegistryClient.entries` drops an entry named like one, `KitOfficialInstaller.install` refuses it with
+    `namesABuiltInKit`, and the registry tool's `index` won't list one).
   - **The check** (`KitAudit.swift`): a kit's commands run only when `KitLibrary.trust` says so — a built-in kit whose files match
     what shipped (fingerprint), an official kit whose files match what was added from the registry (`.fromOfficialRegistry`), or one whose
     saved check passed for its current files. The fingerprint is SHA-256 over every file's path and SHA-256 (hidden ones too; not

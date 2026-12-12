@@ -186,9 +186,16 @@ struct KitRegistryTests {
         versionlessEntry.version = " "
         var secondLinkedInEntry = goodEntry
         secondLinkedInEntry.name = "LinkedIn again"
+        // Named like the Chrome kit that comes with elfhub, which only
+        // elfhub's own updates change.
+        var builtInNamedEntry = goodEntry
+        builtInNamedEntry.slug = "chrome"
+        builtInNamedEntry.name = "Chrome"
+        builtInNamedEntry.file = "kits/chrome.kit"
 
         let usableEntries = try KitRegistryClient.entries(fromIndexData: try Self.indexData([
             goodEntry, elsewhereEntry, anotherKitsFileEntry, badNameEntry, badHashEntry, hugeEntry, versionlessEntry, secondLinkedInEntry, aardvarkEntry,
+            builtInNamedEntry,
         ]))
         #expect(usableEntries.map(\.slug) == ["aardvark", "linkedin"])
         #expect(usableEntries.last?.name == "LinkedIn")
@@ -288,6 +295,25 @@ struct KitRegistryTests {
         downloader.serve(notAKit, at: packageURL)
         let notAKitEntry = Self.registryEntry(version: "1.2", packageData: notAKit)
         await #expect(throws: KitRegistryProblem.self) { try await registryClient.downloadVerifiedPackage(for: notAKitEntry) }
+
+        // Named like a kit that comes with elfhub: never installed, even
+        // when it reaches the installer.
+        downloader.serve(publishedPackage, at: packageURL)
+        let verifiedPackage = try await registryClient.downloadVerifiedPackage(for: registryEntry)
+        var builtInNamedEntry = registryEntry
+        builtInNamedEntry.slug = "chrome"
+        builtInNamedEntry.file = "kits/chrome.kit"
+        #expect(throws: KitRegistryProblem.namesABuiltInKit) {
+            try KitOfficialInstaller.install(
+                KitVerifiedRegistryPackage(
+                    registryEntry: builtInNamedEntry,
+                    packageSHA256: verifiedPackage.packageSHA256,
+                    validatedPackage: verifiedPackage.validatedPackage
+                ),
+                library: workspace.library,
+                stagingDirectory: workspace.stagingDirectory
+            )
+        }
 
         #expect(workspace.library.readKits().isEmpty)
     }

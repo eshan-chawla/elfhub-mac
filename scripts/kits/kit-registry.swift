@@ -61,6 +61,10 @@ struct PackageManifest: Decodable {
 let registryFormat = "com.elfhub.kit-registry"
 let registryFormatVersion = 1
 let packageFormat = "com.elfhub.kit"
+/// The kits that come with elfhub (BuiltInKits.all in the app). They're set
+/// once and change only with elfhub's own updates, so the registry never
+/// carries one; elfhub ignores an entry with one of these names anyway.
+let builtInKitSlugs: Set<String> = ["chrome"]
 
 // MARK: - Helpers
 
@@ -107,6 +111,9 @@ func registryEntry(forPackageAt packageURL: URL) -> RegistryEntry {
     let packageSlug = String(fileName.dropLast(".kit".count))
     guard isSlug(manifest.kit.slug), manifest.kit.slug == packageSlug else {
         fail("\(fileName) holds the kit \"\(manifest.kit.slug)\": name the file \(manifest.kit.slug).kit")
+    }
+    guard !builtInKitSlugs.contains(manifest.kit.slug) else {
+        fail("\(fileName) is named like a kit that comes with elfhub, which only elfhub's own updates change: give it another name")
     }
     guard !manifest.kit.version.trimmingCharacters(in: .whitespaces).isEmpty else {
         fail("\(fileName) has no version: add one to its KIT.md (version: 1.0) and export it again")

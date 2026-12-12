@@ -16,6 +16,10 @@ review every kit before it goes into `kits/`, keep two-factor authentication on 
 write access lightly. elfhub checks each `.kit` against the size and SHA-256 `index.json` lists for it, which catches a
 broken or half-written file, not a bad kit.
 
+The kits that come with elfhub itself (Chrome, which loads elfhub's browser extension) are never here: they're part of the
+app and change only with elfhub's own releases. elfhub ignores a kit here named like one of them, and the index tool won't
+list one.
+
 ## What's here
 
 | Path | What it is |
