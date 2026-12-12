@@ -409,9 +409,11 @@
   chunk carries `previous_text` (≤ 50 characters): the text before the caret when dictating, the last spoken message to the Elf for
   push-to-talk (only text the speech service already heard). Each session may take that context (`provideTextBeforeSpeech`); only
   Scribe uses it. A Dictate take is timed on its own `CompanionTurnLatencyTimeline`.
-- **Dictation (the Dictate key)**: a second shortcut on the same tap (`DictationSettings`: fn by default, any held-keys preset, or Off;
+- **Dictation (the Dictate key)**: a second shortcut on the same tap (`DictationSettings`: right Option by default, only the right-hand
+  key, read from the event's side bit, `requiredSideSpecificFlagMask`; fn, any held-keys preset, or Off;
   `GlobalPushToTalkShortcutMonitor` reports `dictationShortcutEventPublisher`; `ShortcutPressArbiter`: whichever shortcut is pressed first
-  wins until both are let go, push-to-talk wins a tie; keys that contain each other conflict, `ShortcutOption.conflicts(with:)`, and each
+  wins until both are let go, push-to-talk wins a tie; keys that contain each other conflict, `ShortcutOption.conflicts(with:)`, except
+  that right Option doesn't clash with a shortcut pressed with the left Option, like push-to-talk's ctrl + option; and each
   picker disables the other's) that types the user's own words into the field they're in, in any app — no Elf, no screenshot, no chat.
   `DictationKeyGesture` (pure): hold to talk (a press under 0.3 s is a slip), or tap to start and tap to stop (a quick tap goes
   hands-free, a long hold still works as hold); another key while it's held (fn + arrow) throws the take away, as does Esc; 10 minutes

@@ -3,7 +3,7 @@
 //  elfhub
 //
 //  The Dictate key's settings (Settings › Controls, onboarding's Dictate
-//  step): which key (fn by default, or Off), whether it's held or tapped,
+//  step): which key (right Option by default, or Off), whether it's held or tapped,
 //  LLM cleanup, and the clipboard paste fallback. Also reads macOS's own
 //  setting for the fn (Globe) key, which fires on its own when fn is let go
 //  unless set to "Do Nothing".
@@ -42,7 +42,9 @@ enum DictationSettings {
     private static let cleanupModelChoiceKey = "dictationCleanupModelChoice"
     private static let cleanupOllamaModelNameKey = "dictationCleanupOllamaModelName"
 
-    static let defaultShortcutOption: BuddyPushToTalkShortcut.ShortcutOption = .function
+    /// Right Option: on every Mac keyboard, away from push-to-talk's
+    /// ctrl + option on the left, and free of macOS's own fn (Globe) action.
+    static let defaultShortcutOption: BuddyPushToTalkShortcut.ShortcutOption = .rightOption
     static let defaultKeyBehavior: DictationKeyBehavior = .holdToTalk
     static let defaultTypingTiming: DictationTypingTiming = .whenYouLetGo
     /// Reading a field after typing into it is the user's call.
@@ -52,7 +54,9 @@ enum DictationSettings {
     /// Only held keys: a "+ space" shortcut's Space would reach the field
     /// being dictated into.
     static let selectableShortcutOptions: [BuddyPushToTalkShortcut.ShortcutOption] =
-        [.function] + BuddyPushToTalkShortcut.ShortcutOption.allCases.filter { $0.isModifierOnly && $0 != .function }
+        [.rightOption, .function] + BuddyPushToTalkShortcut.ShortcutOption.allCases.filter {
+            $0.isModifierOnly && $0 != .rightOption && $0 != .function
+        }
 
     /// The Dictate key, nil when it's off. Cached because the event tap
     /// reads it on every key event.

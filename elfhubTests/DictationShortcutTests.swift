@@ -2,9 +2,9 @@
 //  DictationShortcutTests.swift
 //  elfhubTests
 //
-//  The Dictate key: the fn preset, which keys can't share with push-to-talk,
-//  the two shortcuts on one event tap, and the warning about macOS's own
-//  fn (Globe) key setting.
+//  The Dictate key: right Option by default (only the right-hand key), the
+//  fn preset, which keys can't share with push-to-talk, the two shortcuts on
+//  one event tap, and the warning about macOS's own fn (Globe) key setting.
 //
 
 import AppKit
@@ -19,6 +19,67 @@ struct DictationShortcutTests {
 
     private let functionFlags = UInt64(NSEvent.ModifierFlags.function.rawValue)
     private let controlOptionFlags = UInt64(NSEvent.ModifierFlags([.control, .option]).rawValue)
+    /// macOS sets the option flag for either Option key, plus a bit saying
+    /// which one (NX_DEVICELALTKEYMASK 0x20, NX_DEVICERALTKEYMASK 0x40).
+    private let leftOptionFlags = UInt64(NSEvent.ModifierFlags.option.rawValue) | 0x20
+    private let rightOptionFlags = UInt64(NSEvent.ModifierFlags.option.rawValue) | 0x40
+    private let bothOptionFlags = UInt64(NSEvent.ModifierFlags.option.rawValue) | 0x20 | 0x40
+
+    @Test func rightOptionAloneIsAHeldKeyShortcut() {
+        #expect(ShortcutOption.rightOption.displayText == "right option")
+        #expect(ShortcutOption.rightOption.keyCapsuleLabels == ["right option"])
+        #expect(ShortcutOption.rightOption.isModifierOnly)
+
+        let pressed = BuddyPushToTalkShortcut.shortcutTransition(
+            for: .flagsChanged, keyCode: 61, modifierFlagsRawValue: rightOptionFlags,
+            wasShortcutPreviouslyPressed: false, shortcutOption: .rightOption
+        )
+        #expect(pressed == .pressed)
+        let released = BuddyPushToTalkShortcut.shortcutTransition(
+            for: .flagsChanged, keyCode: 61, modifierFlagsRawValue: 0,
+            wasShortcutPreviouslyPressed: true, shortcutOption: .rightOption
+        )
+        #expect(released == .released)
+    }
+
+    @Test func theLeftOptionKeyIsNotTheDictateKey() {
+        let leftOptionPressed = BuddyPushToTalkShortcut.shortcutTransition(
+            for: .flagsChanged, keyCode: 58, modifierFlagsRawValue: leftOptionFlags,
+            wasShortcutPreviouslyPressed: false, shortcutOption: .rightOption
+        )
+        #expect(leftOptionPressed == .none)
+        // Right Option let go while the left one is still held.
+        let rightLetGoLeftHeld = BuddyPushToTalkShortcut.shortcutTransition(
+            for: .flagsChanged, keyCode: 61, modifierFlagsRawValue: leftOptionFlags,
+            wasShortcutPreviouslyPressed: true, shortcutOption: .rightOption
+        )
+        #expect(rightLetGoLeftHeld == .released)
+        let rightPressedLeftHeld = BuddyPushToTalkShortcut.shortcutTransition(
+            for: .flagsChanged, keyCode: 61, modifierFlagsRawValue: bothOptionFlags,
+            wasShortcutPreviouslyPressed: false, shortcutOption: .rightOption
+        )
+        #expect(rightPressedLeftHeld == .pressed)
+    }
+
+    @Test func rightOptionSharesNoKeysWithPushToTalksDefault() {
+        // ctrl + option is pressed with the left Option key next to ctrl.
+        #expect(!ShortcutOption.rightOption.conflicts(with: .controlOption))
+        #expect(!ShortcutOption.controlOption.conflicts(with: .rightOption))
+        #expect(!ShortcutOption.rightOption.conflicts(with: .controlOptionSpace))
+        #expect(!ShortcutOption.rightOption.conflicts(with: .function))
+        #expect(ShortcutOption.rightOption.conflicts(with: .rightOption))
+        #expect(DictationSettings.resolvedShortcutOption(requestedShortcutOption: .rightOption, pushToTalkShortcutOption: .controlOption) == .rightOption)
+        #expect(DictationSettings.resolvedShortcutOption(requestedShortcutOption: .rightOption, pushToTalkShortcutOption: .rightOption) == .function,
+                "with right Option on push-to-talk, dictation falls back to fn")
+    }
+
+    @Test func pushToTalkOnRightOptionNeedsTheRightOptionKeyHeld() {
+        let originalShortcutOption = BuddyPushToTalkShortcut.currentShortcutOption
+        defer { BuddyPushToTalkShortcut.setCurrentShortcutOption(originalShortcutOption) }
+        BuddyPushToTalkShortcut.setCurrentShortcutOption(.rightOption)
+        #expect(BuddyPushToTalkShortcut.areShortcutModifiersHeld(modifierFlagsRawValue: rightOptionFlags))
+        #expect(!BuddyPushToTalkShortcut.areShortcutModifiersHeld(modifierFlagsRawValue: leftOptionFlags))
+    }
 
     @Test func fnAloneIsAHeldKeyShortcut() {
         #expect(ShortcutOption.function.displayText == "fn")
@@ -53,6 +114,7 @@ struct DictationShortcutTests {
     }
 
     @Test func shortcutsWhoseKeysIncludeTheOthersConflict() {
+        #expect(ShortcutOption.function.conflicts(with: .function))
         #expect(ShortcutOption.function.conflicts(with: .shiftFunction), "holding shift + fn presses fn first")
         #expect(ShortcutOption.controlOption.conflicts(with: .controlOptionSpace))
         #expect(ShortcutOption.controlOption.conflicts(with: .controlOption))
@@ -69,11 +131,11 @@ struct DictationShortcutTests {
                 .map(\.isModifierOnly) == true, "a + space shortcut would type its space into the field")
     }
 
-    @Test func dictationOffersOnlyHeldKeysWithFnFirst() {
-        #expect(DictationSettings.selectableShortcutOptions.first == .function)
+    @Test func dictationOffersOnlyHeldKeysWithRightOptionFirst() {
+        #expect(Array(DictationSettings.selectableShortcutOptions.prefix(2)) == [.rightOption, .function])
         let everyOptionIsHeldKeysOnly = DictationSettings.selectableShortcutOptions.allSatisfy { $0.isModifierOnly }
         #expect(everyOptionIsHeldKeysOnly)
-        #expect(DictationSettings.defaultShortcutOption == .function)
+        #expect(DictationSettings.defaultShortcutOption == .rightOption)
         #expect(DictationSettings.defaultKeyBehavior == .holdToTalk)
     }
 

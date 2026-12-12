@@ -168,12 +168,12 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `captureDisplayAsJPEG`, and a full-resolution zoom of part of it, `captureZoomedRegionAsJPEG`), sized by `ModelVisionProfile`, excluding
   elfhub and privacy-blocklisted windows; pixel→AppKit/CG mapping (and back: `screenshotPixel(fromCoreGraphicsGlobalPoint:
   coreGraphicsDisplayBounds:)`, nil off the display, for click_element); shared `targetCapture(screenNumber:in:)`.
-- **`BuddyDictationManager.swift`** (~1050 lines) — Push-to-talk voice pipeline. Handles microphone capture via `AVAudioEngine` (started
+- **`BuddyDictationManager.swift`** (~1125 lines) — Push-to-talk voice pipeline. Handles microphone capture via `AVAudioEngine` (started
   before the speech service connects; what's heard meanwhile waits in `CaptureFirstAudioBuffer`, and a take let go while connecting is
   still transcribed), provider-aware permission checks, keyboard/button dictation sessions and Dictate takes (`startFocusedFieldDictation`,
   `currentTakePurpose`), the text before the speech handed to the session (`provideTextBeforeSpeechForCurrentTake`), heard-text updates,
   committed text for typing as you speak (`TranscriptionSessionOptions` for Dictate takes), transcript finalization, the persisted
-  shortcut choice and shortcut parsing (the fn preset, matching an explicit option, `conflicts(with:)`), contextual keyterms (a Dictate
+  shortcut choice and shortcut parsing (the fn and right Option presets, matching an explicit option, `conflicts(with:)`), contextual keyterms (a Dictate
   take's snippet phrases after the user's words), and live audio-level reporting for waveform feedback.
 - **`CaptureFirstAudioBuffer.swift`** (~90 lines) — Copies of the microphone's buffers while the speech service connects (locked, at most
   30 s), handed to the session in order when it attaches; afterwards buffers go straight through.
@@ -202,7 +202,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`GlobalPushToTalkShortcutMonitor.swift`** (~210 lines) — System-wide push-to-talk monitor. Owns the listen-only `CGEvent` tap and
   publishes press/release transitions, and the Dictate key's presses, releases and other keys pressed while it's held;
   `ShortcutPressArbiter` (pure: whichever shortcut is pressed first wins).
-- **`DictationSettings.swift`** (~205 lines) — The Dictate key's settings (fn by default or Off, hold or tap, cleanup and Paste both off,
+- **`DictationSettings.swift`** (~210 lines) — The Dictate key's settings (right Option by default, or Off, hold or tap, cleanup and Paste both off,
   which model cleans up, when to type, learn from corrections off), moving off push-to-talk's keys, and `GlobeKeySystemSetting` (reads
   macOS's "Press 🌐 key to", only to warn).
 - **`DictationKeyGesture.swift`** (~140 lines) — Pure: the Dictate key's presses → start, finish or throw away a take (slips under 0.3 s,

@@ -12,8 +12,9 @@ One entry per test file, with what it covers.
 - `ScreenAnnotationParsingTests`
 - `ConsentPolicyTests`
 - `EscapeStopTests` (when the Esc tap runs)
-- `DictationShortcutTests` (the fn preset, matching an explicit shortcut, which keys conflict, the Dictate key moving off push-to-talk's,
-  held keys only with fn first, whichever shortcut is pressed first winning, the fn-key warning)
+- `DictationShortcutTests` (right Option by default and matched only by the right-hand key, the fn preset, matching an explicit shortcut,
+  which keys conflict (right Option not with ctrl + option), the Dictate key moving off push-to-talk's, held keys only with right Option
+  then fn first, whichever shortcut is pressed first winning, the fn-key warning)
 - `DictationKeyGestureTests` (hold to talk, slips, tap to start and stop, a long hold in tap mode, another key while held, Esc, the
   10-minute cap, a take ended elsewhere)
 - `FocusedFieldTextInserterTests` (the hard lines — password fields, secure input, private apps, a locked screen, another app in front —

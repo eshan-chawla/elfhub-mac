@@ -20,8 +20,11 @@ enum BuddyPushToTalkShortcut {
         case shiftControl
         case controlOptionSpace
         case shiftControlSpace
-        /// fn (the Globe key) on its own: the Dictate key's default.
+        /// fn (the Globe key) on its own.
         case function
+        /// The right-hand Option key on its own: the Dictate key's default.
+        /// The left Option key doesn't press it.
+        case rightOption
 
         var id: String { rawValue }
 
@@ -29,6 +32,8 @@ enum BuddyPushToTalkShortcut {
             switch self {
             case .function:
                 return "fn"
+            case .rightOption:
+                return "right option"
             case .shiftFunction:
                 return "shift + fn"
             case .controlOption:
@@ -46,6 +51,8 @@ enum BuddyPushToTalkShortcut {
             switch self {
             case .function:
                 return ["fn"]
+            case .rightOption:
+                return ["right option"]
             case .shiftFunction:
                 return ["shift", "fn"]
             case .controlOption:
@@ -63,6 +70,8 @@ enum BuddyPushToTalkShortcut {
             switch self {
             case .function:
                 return [.function]
+            case .rightOption:
+                return [.option]
             case .shiftFunction:
                 return [.shift, .function]
             case .controlOption:
@@ -74,9 +83,21 @@ enum BuddyPushToTalkShortcut {
             }
         }
 
+        /// The bit macOS sets in an event's raw flags for one side's key
+        /// (`NX_DEVICERALTKEYMASK` for right Option); nil when either side
+        /// will do. The device-independent flags can't tell the sides apart.
+        fileprivate var requiredSideSpecificFlagMask: UInt64? {
+            switch self {
+            case .rightOption:
+                return 0x40
+            case .function, .shiftFunction, .controlOption, .shiftControl, .controlOptionSpace, .shiftControlSpace:
+                return nil
+            }
+        }
+
         fileprivate var spaceShortcutModifierFlags: NSEvent.ModifierFlags? {
             switch self {
-            case .function, .shiftFunction:
+            case .function, .shiftFunction, .rightOption:
                 return nil
             case .controlOption:
                 return nil
@@ -102,11 +123,39 @@ enum BuddyPushToTalkShortcut {
         /// Two shortcuts can't both be set when one's keys include the
         /// other's: holding the larger set always presses the smaller one
         /// first, so the larger one could never be reached (fn and
-        /// shift + fn; ctrl + option and ctrl + option + space).
+        /// shift + fn; ctrl + option and ctrl + option + space). A one-side
+        /// key like right Option is the exception: a shortcut that also
+        /// needs Option is pressed with the other Option key (ctrl + option
+        /// with the left one, next to ctrl), so the two only clash when the
+        /// other's keys are all held by holding the one-side key.
         func conflicts(with otherShortcutOption: ShortcutOption) -> Bool {
+            if self == otherShortcutOption { return true }
             let ownModifierFlags = requiredModifierFlags
             let otherModifierFlags = otherShortcutOption.requiredModifierFlags
-            return ownModifierFlags.isSubset(of: otherModifierFlags) || otherModifierFlags.isSubset(of: ownModifierFlags)
+            switch (requiredSideSpecificFlagMask != nil, otherShortcutOption.requiredSideSpecificFlagMask != nil) {
+            case (true, true):
+                // Each needs its own side's key: never held by the other.
+                return false
+            case (true, false):
+                return otherModifierFlags.isSubset(of: ownModifierFlags)
+            case (false, true):
+                return ownModifierFlags.isSubset(of: otherModifierFlags)
+            case (false, false):
+                return ownModifierFlags.isSubset(of: otherModifierFlags) || otherModifierFlags.isSubset(of: ownModifierFlags)
+            }
+        }
+
+        /// Whether this shortcut's held keys are all down, from an event's
+        /// raw flags (which also say which side's key it is).
+        fileprivate func areModifierKeysHeld(modifierFlagsRawValue: UInt64) -> Bool {
+            let heldModifierFlags = NSEvent.ModifierFlags(rawValue: UInt(modifierFlagsRawValue))
+                .intersection(.deviceIndependentFlagsMask)
+            guard let requiredModifierFlags = modifierOnlyFlags ?? spaceShortcutModifierFlags,
+                  heldModifierFlags.isSuperset(of: requiredModifierFlags) else { return false }
+            if let requiredSideSpecificFlagMask {
+                return modifierFlagsRawValue & requiredSideSpecificFlagMask != 0
+            }
+            return true
         }
     }
 
@@ -141,11 +190,7 @@ enum BuddyPushToTalkShortcut {
     /// any event's flags (mouse events carry them too). Screen ink uses it as
     /// a safety net in case a key release was missed.
     static func areShortcutModifiersHeld(modifierFlagsRawValue: UInt64) -> Bool {
-        let heldModifierFlags = NSEvent.ModifierFlags(rawValue: UInt(modifierFlagsRawValue))
-            .intersection(.deviceIndependentFlagsMask)
-        guard let requiredModifierFlags = currentShortcutOption.modifierOnlyFlags
-                ?? currentShortcutOption.spaceShortcutModifierFlags else { return false }
-        return heldModifierFlags.isSuperset(of: requiredModifierFlags)
+        currentShortcutOption.areModifierKeysHeld(modifierFlagsRawValue: modifierFlagsRawValue)
     }
 
     static let pushToTalkKeyCode: UInt16 = 49 // Space
@@ -160,7 +205,7 @@ enum BuddyPushToTalkShortcut {
         return shortcutTransition(
             for: shortcutEventType,
             keyCode: event.keyCode,
-            modifierFlags: event.modifierFlags.intersection(.deviceIndependentFlagsMask),
+            modifierFlagsRawValue: UInt64(event.modifierFlags.rawValue),
             wasShortcutPreviouslyPressed: wasShortcutPreviouslyPressed,
             shortcutOption: currentShortcutOption
         )
@@ -194,8 +239,7 @@ enum BuddyPushToTalkShortcut {
         return shortcutTransition(
             for: shortcutEventType,
             keyCode: keyCode,
-            modifierFlags: NSEvent.ModifierFlags(rawValue: UInt(modifierFlagsRawValue))
-                .intersection(.deviceIndependentFlagsMask),
+            modifierFlagsRawValue: modifierFlagsRawValue,
             wasShortcutPreviouslyPressed: wasShortcutPreviouslyPressed,
             shortcutOption: shortcutOption
         )
@@ -230,14 +274,16 @@ enum BuddyPushToTalkShortcut {
     private static func shortcutTransition(
         for shortcutEventType: ShortcutEventType,
         keyCode: UInt16,
-        modifierFlags: NSEvent.ModifierFlags,
+        modifierFlagsRawValue: UInt64,
         wasShortcutPreviouslyPressed: Bool,
         shortcutOption: ShortcutOption
     ) -> ShortcutTransition {
-        if let modifierOnlyFlags = shortcutOption.modifierOnlyFlags {
+        let modifierFlags = NSEvent.ModifierFlags(rawValue: UInt(modifierFlagsRawValue))
+            .intersection(.deviceIndependentFlagsMask)
+        if shortcutOption.isModifierOnly {
             guard shortcutEventType == .flagsChanged else { return .none }
 
-            let isShortcutCurrentlyPressed = modifierFlags.contains(modifierOnlyFlags)
+            let isShortcutCurrentlyPressed = shortcutOption.areModifierKeysHeld(modifierFlagsRawValue: modifierFlagsRawValue)
 
             if isShortcutCurrentlyPressed && !wasShortcutPreviouslyPressed {
                 return .pressed

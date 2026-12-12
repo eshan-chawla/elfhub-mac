@@ -19,7 +19,7 @@
 //       natural voice (Kokoro), downloaded in the background when the user
 //       moves on with its box ticked (OnboardingNaturalVoice).
 //    5. Shortcut and permissions.
-//    6. Dictate — the Dictate key (fn by default) that types the user's
+//    6. Dictate — the Dictate key (right Option by default) that types the user's
 //       words into any app, hold or tap, macOS's fn-key warning, and a box
 //       to try it in. Optional: "Turn off Dictate", or Continue.
 //    7. Browser — elfhub's extension, installed into each Chromium browser
@@ -642,7 +642,7 @@ struct OnboardingPane: View {
 
     private var dictationStep: some View {
         let focusedFieldDictationController = companionManager.focusedFieldDictationController
-        let dictationKeyText = focusedFieldDictationController.dictationShortcutOption?.displayText ?? "fn"
+        let dictationKeyText = (focusedFieldDictationController.dictationShortcutOption ?? DictationSettings.defaultShortcutOption).displayText
         return VStack(alignment: .leading, spacing: 20) {
             OnboardingStepHeading(
                 title: "Dictate into any app",
