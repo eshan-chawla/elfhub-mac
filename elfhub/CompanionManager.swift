@@ -1760,9 +1760,11 @@ final class CompanionManager: ObservableObject {
                         : "no language model to clean up with. typed as heard"
                 )
             }
+            // Snippet phrases are listed so the model keeps them as said:
+            // they're expanded after cleanup (DictationSnippets.swift).
             return await DictationTranscriptCleaner.cleanUp(
                 rawTranscript: rawTranscript,
-                userWords: TranscriptionVocabularyStore.shared.userWords,
+                userWords: TranscriptionVocabularyStore.shared.userWords + DictationSnippetStore.shared.triggers,
                 toneCategory: DictationToneCategory.category(for: dictationTarget),
                 languageModelProvider: cleanupLanguageModelProvider,
                 runsOnThisMac: runsOnThisMac

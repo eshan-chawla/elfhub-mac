@@ -447,7 +447,13 @@ final class FocusedFieldDictationController: ObservableObject {
             return
         }
 
-        let textToInsert = cleanedText ?? transcript
+        // Spoken snippets go in after cleanup, so the saved text is typed
+        // exactly as saved (DictationSnippets.swift).
+        let textToInsert = DictationSnippetExpander.textToType(
+            rawTranscript: transcript,
+            cleanedText: cleanedText,
+            snippets: DictationSnippetStore.shared.snippets
+        )
         lastDictationText = textToInsert
         guard let target else {
             lastDictationWasNotTyped = true
@@ -462,7 +468,7 @@ final class FocusedFieldDictationController: ObservableObject {
             insertionOutcome = await finishTypingAsYouSpoke(
                 liveTyper: liveTyper,
                 transcript: transcript,
-                cleanedText: cleanedText == transcript ? nil : cleanedText,
+                cleanedText: textToInsert == transcript ? nil : textToInsert,
                 target: target
             )
         } else {
@@ -504,7 +510,8 @@ final class FocusedFieldDictationController: ObservableObject {
     }
 
     /// The take was typed while it was said: the rest goes in now (or the
-    /// typed words become the cleaned text, while untouched).
+    /// typed words become the cleaned and snippet-expanded text, while
+    /// untouched).
     private func finishTypingAsYouSpoke(
         liveTyper: FocusedFieldLiveTyper,
         transcript: String,

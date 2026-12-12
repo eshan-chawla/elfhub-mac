@@ -897,8 +897,10 @@ final class BuddyDictationManager: NSObject, ObservableObject {
 
         // Most important first: services that take only so many keep the
         // front of the list (`TranscriptionKeytermBudget`). The user's own
-        // words come first, then the Elfs' names, then elfhub's built-in words.
-        let combinedKeyterms = TranscriptionVocabularyStore.shared.userWords + contextualKeyterms + baseKeyterms
+        // words come first, then a Dictate take's snippet phrases, then the
+        // Elfs' names, then elfhub's built-in words.
+        let snippetTriggers = activeStartSource == .dictationShortcut ? DictationSnippetStore.shared.triggers : []
+        let combinedKeyterms = TranscriptionVocabularyStore.shared.userWords + snippetTriggers + contextualKeyterms + baseKeyterms
         var uniqueNormalizedKeyterms = Set<String>()
         var orderedKeyterms: [String] = []
 

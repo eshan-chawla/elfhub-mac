@@ -67,7 +67,108 @@ struct DictationSettingsRows: View {
                     set: { focusedFieldDictationController.setLearnsFromCorrections($0) }
                 )
             )
+            SettingsRowDivider()
+            DictationSnippetsRow()
         }
+    }
+}
+
+/// Spoken snippets: a phrase said while dictating, typed as the text saved
+/// for it (DictationSnippets.swift). Edited here as a list; saved on this
+/// Mac only.
+struct DictationSnippetsRow: View {
+    @ObservedObject private var dictationSnippetStore = DictationSnippetStore.shared
+    @State private var isEditing = false
+    @State private var editedSnippets: [DictationSnippet] = []
+
+    @Environment(\.usesSettingsListStyle) private var usesSettingsListStyle
+
+    private var summaryText: String {
+        let triggers = dictationSnippetStore.triggers
+        guard !triggers.isEmpty else {
+            return "Say a phrase like “my address” while dictating, and the text you saved for it is typed instead. Saved on this Mac only."
+        }
+        let shownTriggers = triggers.prefix(4).map { "“\($0)”" }.joined(separator: ", ")
+        return triggers.count > 4 ? "\(shownTriggers) and \(triggers.count - 4) more" : shownTriggers
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .center) {
+                HStack(alignment: .top, spacing: 8) {
+                    SettingsRowIcon(systemName: "text.bubble")
+                    VStack(alignment: .leading, spacing: usesSettingsListStyle ? 3 : 2) {
+                        Text("Spoken snippets")
+                            .font(SettingsRowMetrics.titleFont(usesSettingsListStyle: usesSettingsListStyle))
+                            .foregroundColor(SettingsRowMetrics.titleColor(usesSettingsListStyle: usesSettingsListStyle))
+                        Text(summaryText)
+                            .font(SettingsRowMetrics.detailFont(usesSettingsListStyle: usesSettingsListStyle))
+                            .foregroundColor(SettingsRowMetrics.detailColor(usesSettingsListStyle: usesSettingsListStyle))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+
+                Spacer(minLength: 16)
+
+                if !isEditing {
+                    Button(dictationSnippetStore.snippets.isEmpty ? "Add" : "Edit") {
+                        editedSnippets = dictationSnippetStore.snippets.isEmpty
+                            ? [DictationSnippet(trigger: "", expansion: "")]
+                            : dictationSnippetStore.snippets
+                        isEditing = true
+                    }
+                    .dsSecondaryButtonStyle(size: .small)
+                    .pointerCursor()
+                }
+            }
+
+            if isEditing {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach($editedSnippets) { $editedSnippet in
+                        HStack(alignment: .top, spacing: 8) {
+                            DSTextField(label: nil, placeholder: "When I say…", text: $editedSnippet.trigger)
+                                .frame(width: 160)
+                            DSTextField(label: nil, placeholder: "Type this", text: $editedSnippet.expansion)
+                            Button {
+                                editedSnippets.removeAll { $0.id == editedSnippet.id }
+                            } label: {
+                                Image(systemName: "trash")
+                            }
+                            .dsGhostButtonStyle(size: .small)
+                            .help("Remove this snippet")
+                            .pointerCursor()
+                        }
+                    }
+
+                    HStack(spacing: 8) {
+                        Button("Add snippet") {
+                            editedSnippets.append(DictationSnippet(trigger: "", expansion: ""))
+                        }
+                        .dsGhostButtonStyle(size: .small)
+                        .disabled(editedSnippets.count >= DictationSnippetStore.maximumSnippetCount)
+                        .pointerCursor()
+                        Spacer(minLength: 8)
+                        Button("Cancel") {
+                            isEditing = false
+                        }
+                        .dsGhostButtonStyle(size: .small)
+                        .pointerCursor()
+                        Button("Save") {
+                            dictationSnippetStore.setSnippets(editedSnippets)
+                            isEditing = false
+                        }
+                        .dsPrimaryButtonStyle(size: .small)
+                        .pointerCursor()
+                    }
+                    Text("Phrases under 50 characters. Only typed when you dictate, never when you talk to an Elf.")
+                        .font(DS.Typography.interface(size: 11))
+                        .foregroundColor(DS.Colors.textTertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.leading, 28)
+            }
+        }
+        .padding(.vertical, SettingsRowMetrics.verticalPadding(usesSettingsListStyle: usesSettingsListStyle))
     }
 }
 
