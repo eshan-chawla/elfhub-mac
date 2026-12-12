@@ -300,7 +300,7 @@ nonisolated struct KitLibrary: Equatable, Sendable {
         if let officialRecord = readOfficialRecord(forKitSlug: kitSlug),
            kitContents.problems.isEmpty,
            officialRecord.fingerprint == kitContents.fingerprint {
-            return .signedByRegistry(officialRecord)
+            return .fromOfficialRegistry(officialRecord)
         }
         guard let auditRecord = readAuditRecord(forKitSlug: kitSlug),
               auditRecord.fingerprint == kitContents.fingerprint else { return .needsCheck }
@@ -518,18 +518,55 @@ nonisolated struct KitLibrary: Equatable, Sendable {
         return readKits().filter { !turnedOffSlugs.contains($0.slug) }
     }
 
+    // MARK: Official kits the user removed
+
+    static let removedOfficialKitsFileName = ".removed-official.json"
+
+    /// Registry slugs of official kits the user deleted: the daily update
+    /// doesn't add them again (Add in Settings › Kits does).
+    func officialKitsRemovedByUser() -> Set<String> {
+        guard let removedData = try? Data(contentsOf: directory.appendingPathComponent(Self.removedOfficialKitsFileName)),
+              let removedSlugs = try? JSONDecoder().decode([String].self, from: removedData) else { return [] }
+        return Set(removedSlugs)
+    }
+
+    func setOfficialKit(_ registrySlug: String, removedByUser: Bool) throws {
+        var removedSlugs = officialKitsRemovedByUser()
+        let wasRemoved = removedSlugs.contains(registrySlug)
+        guard wasRemoved != removedByUser else { return }
+        if removedByUser {
+            removedSlugs.insert(registrySlug)
+        } else {
+            removedSlugs.remove(registrySlug)
+        }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try JSONEncoder().encode(removedSlugs.sorted())
+            .write(to: directory.appendingPathComponent(Self.removedOfficialKitsFileName), options: .atomic)
+    }
+
     // MARK: Deleting
 
     /// Moves a kit's folder to the Trash (so a mistake can be undone in
     /// Finder). Built-in kits can only be turned off: they come back at
-    /// launch.
-    func moveKitToTrash(slug kitSlug: String, builtInKits: [BuiltInKit] = BuiltInKits.all) throws {
+    /// launch. An official kit is remembered as removed, so the daily
+    /// update doesn't bring it back.
+    /// `trashItem` is the move itself; tests pass one that deletes their
+    /// throwaway folder instead of filling the user's Trash.
+    func moveKitToTrash(
+        slug kitSlug: String,
+        builtInKits: [BuiltInKit] = BuiltInKits.all,
+        trashItem: (URL) throws -> Void = { itemURL in try FileManager.default.trashItem(at: itemURL, resultingItemURL: nil) }
+    ) throws {
         guard KitCommandReference.isSlug(kitSlug), !builtInKits.contains(where: { $0.slug == kitSlug }) else {
             throw KitLibraryError.cannotDeleteBuiltInKit(kitSlug)
         }
+        let officialRecord = readOfficialRecord(forKitSlug: kitSlug)
         let kitFolderURL = try resolvedURLInsideLibrary(kitSlug)
-        try FileManager.default.trashItem(at: kitFolderURL, resultingItemURL: nil)
+        try trashItem(kitFolderURL)
         try? setKit(kitSlug, turnedOn: true)
+        if let officialRecord {
+            try? setOfficialKit(officialRecord.registrySlug, removedByUser: true)
+        }
     }
 
     // MARK: Sharing

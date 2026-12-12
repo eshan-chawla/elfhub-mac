@@ -20,8 +20,8 @@
 //  files (KitLibrary.contents); any change to a file means a new check.
 //  A built-in kit whose files are exactly as elfhub shipped them is
 //  trusted without one, and so is an official kit whose files are exactly
-//  as it was added from the registry (KitRegistry), signed by elfhub's
-//  maintainer.
+//  as it was added from elfhub's registry (KitRegistry), which elfhub's
+//  maintainer reviews.
 //
 
 import Foundation
@@ -61,9 +61,9 @@ nonisolated struct KitAuditRecord: Codable, Equatable, Sendable {
 nonisolated enum KitTrust: Equatable, Sendable {
     /// A built-in kit with its files exactly as elfhub shipped them.
     case elfhubsOwn
-    /// An official kit with its files exactly as added from the registry,
-    /// where elfhub's maintainer checked and signed it.
-    case signedByRegistry(KitOfficialRecord)
+    /// An official kit with its files exactly as added from elfhub's
+    /// registry, where elfhub's maintainer reviewed it.
+    case fromOfficialRegistry(KitOfficialRecord)
     case passedCheck(KitAuditRecord)
     case failedCheck(KitAuditRecord)
     /// Never checked, or a file changed since.
@@ -71,7 +71,7 @@ nonisolated enum KitTrust: Equatable, Sendable {
 
     var allowsRunning: Bool {
         switch self {
-        case .elfhubsOwn, .signedByRegistry, .passedCheck: return true
+        case .elfhubsOwn, .fromOfficialRegistry, .passedCheck: return true
         case .failedCheck, .needsCheck: return false
         }
     }

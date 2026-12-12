@@ -3,9 +3,10 @@
 //  elfhub
 //
 //  Settings › Kits › Official kits: elfhub's registry on GitHub
-//  (KitRegistry). GitHub is asked nothing until the user presses Browse.
-//  Then each kit shows Add, Update or Added. Adding downloads its .kit,
-//  checks it against the maintainer's signature, and adds it through
+//  (KitRegistry). Its switch, "Keep official kits up to date" (on by
+//  default), lets KitRegistryUpdater add and update them once a day. Browse
+//  lists them, each with Add, Update or Added; adding downloads its .kit,
+//  checks it against its entry and adds it through
 //  CompanionManager.installOfficialKit. The section also says how to
 //  publish a kit: Publish… in the kit's menu under Your kits.
 //
@@ -44,6 +45,23 @@ enum OfficialKitsText {
             ? "Updated \(registryEntry.name) to version \(registryEntry.version)."
             : "Added \(registryEntry.name). Your Elfs can use it now."
     }
+
+    /// What the last daily check did: "Added LinkedIn. Updated GitHub.",
+    /// "Nothing new.", or why it couldn't.
+    static func reportSentences(_ updateReport: KitRegistryUpdateReport) -> String {
+        var sentences: [String] = []
+        if !updateReport.addedKitNames.isEmpty {
+            sentences.append("Added \(updateReport.addedKitNames.joined(separator: ", ")).")
+        }
+        if !updateReport.updatedKitNames.isEmpty {
+            sentences.append("Updated \(updateReport.updatedKitNames.joined(separator: ", ")).")
+        }
+        if let firstProblem = updateReport.problems.first {
+            let otherProblemCount = updateReport.problems.count - 1
+            sentences.append(firstProblem + (otherProblemCount > 0 ? " (and \(otherProblemCount) more)" : ""))
+        }
+        return sentences.isEmpty ? "Nothing new." : sentences.joined(separator: " ")
+    }
 }
 
 struct OfficialKitsSection: View {
@@ -56,18 +74,22 @@ struct OfficialKitsSection: View {
     @State private var statusMessage: String?
 
     private var registryClient: KitRegistryClient? {
-        guard let kitRegistryClient = companionManager.kitRegistryClient, kitRegistryClient.isSetUp else { return nil }
-        return kitRegistryClient
+        companionManager.kitRegistryClient
     }
 
     var body: some View {
         SettingsSection(
             title: "Official kits",
-            caption: "Kits from elfhub's registry on GitHub, reviewed and signed by elfhub's maintainer. They run without the check other kits get, and Elfs leave them as signed. elfhub asks GitHub only when you press Browse, Add or Update.",
+            caption: "Kits from elfhub's registry on GitHub (eshan-chawla/elfhub-kits), reviewed by elfhub's maintainer. They run without the check other kits get, and Elfs leave them as published.",
             trailingAccessory: AnyView(browseButton)
         ) {
+            if let kitRegistryUpdater = companionManager.kitRegistryUpdater {
+                OfficialKitsAutomaticUpdateRow(kitRegistryUpdater: kitRegistryUpdater)
+                SettingsRowDivider()
+            }
+
             if registryClient == nil {
-                sectionNote("This build of elfhub can't add official kits: it has no key to check their signatures.")
+                sectionNote("This copy of elfhub doesn't read the registry.")
             } else if let registryEntries {
                 if registryEntries.isEmpty {
                     sectionNote("No official kits yet.")
@@ -82,7 +104,7 @@ struct OfficialKitsSection: View {
                     )
                 }
             } else {
-                sectionNote("Press Browse to see them, or to check the ones you have for updates.")
+                sectionNote("Press Browse to see them all, or to check the ones you have for updates now.")
             }
 
             if let statusMessage {
@@ -93,7 +115,7 @@ struct OfficialKitsSection: View {
                     .padding(.top, 8)
             }
 
-            sectionNote("To share one of your kits, choose Publish… in its menu above. elfhub saves it as a .kit and opens the registry's upload page on GitHub, where you propose it. It's listed here once elfhub's maintainer has reviewed and signed it.")
+            sectionNote("To share one of your kits, choose Publish… in its menu above. elfhub saves it as a .kit and opens the registry's upload page on GitHub, where you propose it. It's listed here once elfhub's maintainer has reviewed it and added it to the registry.")
                 .padding(.top, 8)
         }
         .onChange(of: companionManager.kitLibraryRevision) { _, _ in refreshStatuses() }
@@ -158,6 +180,43 @@ struct OfficialKitsSection: View {
     }
 }
 
+/// "Keep official kits up to date": the switch, and when the last daily
+/// check ran and what it did. Turning it on checks at once when a day has
+/// passed since the last check.
+private struct OfficialKitsAutomaticUpdateRow: View {
+    @ObservedObject var kitRegistryUpdater: KitRegistryUpdater
+    @AppStorage(KitRegistryUpdateSettings.keepsOfficialKitsUpToDateKey) private var keepsOfficialKitsUpToDate = true
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            SettingsToggleRow(
+                iconName: "arrow.triangle.2.circlepath",
+                title: "Keep official kits up to date",
+                detail: "On: once a day elfhub reads the registry on GitHub, adds the official kits you don't have and updates the ones you do. It doesn't add back a kit you deleted, one named like a kit of your own, or update one whose files you changed. Off: only when you press Browse, Add or Update.",
+                isOn: $keepsOfficialKitsUpToDate
+            )
+            if let lastCheckLine {
+                Text(lastCheckLine)
+                    .font(DS.Typography.interface(size: 11))
+                    .foregroundColor(DS.Colors.textTertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .onChange(of: keepsOfficialKitsUpToDate) { _, isNowOn in
+            guard isNowOn else { return }
+            Task { await kitRegistryUpdater.checkIfDue() }
+        }
+    }
+
+    private var lastCheckLine: String? {
+        if kitRegistryUpdater.isChecking { return "Checking the registry…" }
+        guard let lastCheckDate = kitRegistryUpdater.lastCheckDate else { return nil }
+        let checkedText = "Last checked \(lastCheckDate.formatted(date: .abbreviated, time: .shortened))."
+        guard let lastReport = kitRegistryUpdater.lastReport else { return checkedText }
+        return checkedText + " " + OfficialKitsText.reportSentences(lastReport)
+    }
+}
+
 /// One registry kit: its name, what it does, its version and commands, and
 /// Add, Update or an Added badge.
 private struct OfficialKitRow: View {
@@ -195,7 +254,7 @@ private struct OfficialKitRow: View {
             } else if let actionTitle = OfficialKitsText.actionTitle(for: entryStatus) {
                 Button(actionTitle) { onAdd() }
                     .buttonStyle(DSButtonStyle(kind: .secondary, size: .small))
-                    .help(actionTitle == "Add" ? "Download \(registryEntry.name), check its signature and add it" : "Download version \(registryEntry.version), check its signature and put it in place of yours")
+                    .help(actionTitle == "Add" ? "Download \(registryEntry.name) and add it" : "Download version \(registryEntry.version) and put it in place of yours")
                     .pointerCursor()
             } else {
                 DSStatusBadge(text: "Added", tone: .success)

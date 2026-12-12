@@ -1,0 +1,173 @@
+//
+//  KitRegistryUpdater.swift
+//  elfhub
+//
+//  "Keep official kits up to date" (Settings › Kits › Official kits, on by
+//  default): once a day elfhub reads its kit registry on GitHub
+//  (KitRegistry), adds the official kits this Mac doesn't have yet and
+//  updates the ones it has. It leaves out:
+//    - a kit the user deleted (Add in Settings brings it back),
+//    - a kit whose name one of the user's own kits already has (two kits
+//      for the same site would leave Elfs guessing which to use; Add in
+//      Settings still adds it, as "linkedin-2"),
+//    - an added kit whose files the user changed (an update would throw
+//      their changes away; Update in Settings still can).
+//  A check that fails (offline, GitHub down) waits for the next day like
+//  one that worked, so the registry is asked at most once a day. Nothing
+//  here runs in the unit-test host, which has no registry client.
+//
+
+import Combine
+import Foundation
+
+nonisolated enum KitRegistryUpdateSettings {
+    static let keepsOfficialKitsUpToDateKey = "keepsOfficialKitsUpToDate"
+    static let lastCheckDateKey = "officialKitsLastCheckDate"
+
+    /// On unless the user turned it off.
+    static func keepsOfficialKitsUpToDate(userDefaults: UserDefaults = .standard) -> Bool {
+        userDefaults.object(forKey: keepsOfficialKitsUpToDateKey) as? Bool ?? true
+    }
+}
+
+/// What one daily check did, for Settings.
+nonisolated struct KitRegistryUpdateReport: Equatable, Sendable {
+    var addedKitNames: [String] = []
+    var updatedKitNames: [String] = []
+    /// Why the registry or a kit couldn't be read, in words for the user.
+    var problems: [String] = []
+}
+
+/// One registry kit a check adds or updates.
+nonisolated struct KitRegistryPlannedChange: Equatable, Sendable {
+    enum Kind: Equatable, Sendable {
+        case add
+        case update(localSlug: String)
+    }
+
+    let registryEntry: KitRegistryEntry
+    let kind: Kind
+}
+
+nonisolated enum KitRegistryUpdatePlanning {
+    static let checkIntervalSeconds: TimeInterval = 24 * 60 * 60
+
+    /// A day since the last check (or never checked). A last check "in the
+    /// future" means the clock was set back: due, rather than waiting for
+    /// the clock to catch up.
+    static func isCheckDue(lastCheckDate: Date?, now: Date) -> Bool {
+        guard let lastCheckDate else { return true }
+        return lastCheckDate > now || now.timeIntervalSince(lastCheckDate) >= checkIntervalSeconds
+    }
+
+    /// The registry kits a check adds or updates, in the registry's order.
+    static func plannedChanges(for registryEntries: [KitRegistryEntry], library: KitLibrary) -> [KitRegistryPlannedChange] {
+        let officialKitsRemovedByUser = library.officialKitsRemovedByUser()
+        return registryEntries.compactMap { registryEntry in
+            switch KitOfficialInstaller.status(of: registryEntry, library: library) {
+            case .notAdded:
+                guard !officialKitsRemovedByUser.contains(registryEntry.slug),
+                      library.uniqueSlug(startingFrom: registryEntry.slug) == registryEntry.slug else { return nil }
+                return KitRegistryPlannedChange(registryEntry: registryEntry, kind: .add)
+            case let .updateAvailable(localSlug, _):
+                guard case .fromOfficialRegistry = library.trust(forKitSlug: localSlug) else { return nil }
+                return KitRegistryPlannedChange(registryEntry: registryEntry, kind: .update(localSlug: localSlug))
+            case .added:
+                return nil
+            }
+        }
+    }
+}
+
+@MainActor
+final class KitRegistryUpdater: ObservableObject {
+    @Published private(set) var isChecking = false
+    /// What the last check this session did (nil: none yet).
+    @Published private(set) var lastReport: KitRegistryUpdateReport?
+
+    /// The first check waits a little after launch, out of the way of
+    /// everything elfhub starts then.
+    static let secondsAfterLaunch: UInt64 = 30
+    /// How often it looks whether a day has passed (elfhub left running
+    /// for days, or the Mac asleep through the day).
+    static let secondsBetweenLooks: UInt64 = 60 * 60
+
+    private let registryClient: KitRegistryClient
+    private let library: KitLibrary
+    private let userDefaults: UserDefaults
+    private let currentDate: () -> Date
+    /// Adds or updates a kit whose .kit matched its entry
+    /// (CompanionManager.installOfficialKit, which also refreshes Settings).
+    private let installVerifiedPackage: (KitVerifiedRegistryPackage) throws -> String
+    private var scheduleTask: Task<Void, Never>?
+
+    init(
+        registryClient: KitRegistryClient,
+        library: KitLibrary,
+        userDefaults: UserDefaults = .standard,
+        currentDate: @escaping () -> Date = Date.init,
+        installVerifiedPackage: @escaping (KitVerifiedRegistryPackage) throws -> String
+    ) {
+        self.registryClient = registryClient
+        self.library = library
+        self.userDefaults = userDefaults
+        self.currentDate = currentDate
+        self.installVerifiedPackage = installVerifiedPackage
+    }
+
+    var lastCheckDate: Date? {
+        userDefaults.object(forKey: KitRegistryUpdateSettings.lastCheckDateKey) as? Date
+    }
+
+    func start() {
+        guard scheduleTask == nil else { return }
+        scheduleTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: Self.secondsAfterLaunch * 1_000_000_000)
+            while !Task.isCancelled {
+                await self?.checkIfDue()
+                try? await Task.sleep(nanoseconds: Self.secondsBetweenLooks * 1_000_000_000)
+            }
+        }
+    }
+
+    /// Checks when the switch is on and a day has passed since the last
+    /// check; otherwise asks nothing.
+    func checkIfDue() async {
+        guard KitRegistryUpdateSettings.keepsOfficialKitsUpToDate(userDefaults: userDefaults),
+              KitRegistryUpdatePlanning.isCheckDue(lastCheckDate: lastCheckDate, now: currentDate()) else { return }
+        await check()
+    }
+
+    @discardableResult
+    func check() async -> KitRegistryUpdateReport {
+        guard !isChecking else { return lastReport ?? KitRegistryUpdateReport() }
+        isChecking = true
+        defer { isChecking = false }
+        // Counted as a check whether or not GitHub answers: at most one a day.
+        userDefaults.set(currentDate(), forKey: KitRegistryUpdateSettings.lastCheckDateKey)
+        var report = KitRegistryUpdateReport()
+        do {
+            let registryEntries = try await registryClient.fetchIndex()
+            for plannedChange in KitRegistryUpdatePlanning.plannedChanges(for: registryEntries, library: library) {
+                let registryEntry = plannedChange.registryEntry
+                do {
+                    let verifiedPackage = try await registryClient.downloadVerifiedPackage(for: registryEntry)
+                    // The user may have added, deleted or changed it while it
+                    // downloaded: only what's still planned goes in.
+                    guard KitRegistryUpdatePlanning.plannedChanges(for: [registryEntry], library: library).first == plannedChange else { continue }
+                    try installVerifiedPackage(verifiedPackage)
+                    switch plannedChange.kind {
+                    case .add: report.addedKitNames.append(registryEntry.name)
+                    case .update: report.updatedKitNames.append(registryEntry.name)
+                    }
+                } catch {
+                    report.problems.append("\(registryEntry.name): \(error.localizedDescription)")
+                }
+            }
+        } catch {
+            report.problems.append(error.localizedDescription)
+        }
+        lastReport = report
+        return report
+    }
+}

@@ -18,19 +18,18 @@ Draws the one-colour igloo glyph (22 × 22 pt, the tallest that fits the menu ba
 
 The icon artwork is all rights reserved, not AGPL — see `brand/LICENSE.md`.
 
-## `kits/kit-registry.swift` — Sign the official kit registry
+## `kits/kit-registry.swift` — Index the official kit registry
 
 ```bash
-swift scripts/kits/kit-registry.swift make-key               # once: the signing key, kept in your login keychain
-swift scripts/kits/kit-registry.swift sign <elfhub-kits repo>   # after reviewing kits: rewrites index.json
-swift scripts/kits/kit-registry.swift verify <elfhub-kits repo>
+swift scripts/kits/kit-registry.swift index <elfhub-kits repo>   # after reviewing kits: rewrites index.json
+swift scripts/kits/kit-registry.swift check <elfhub-kits repo>   # before pushing
 ```
 
 elfhub's official kits live in their own repo (`eshan-chawla/elfhub-kits`): `index.json` plus one `kits/<slug>.kit` per
-kit. elfhub adds a kit from it only when the kit's signature matches the public key in
-`KitRegistrySignature.officialPublicKeyBase64` (`elfhub/KitRegistry.swift`). `make-key` prints that public key. Back up
-its private half. `kits/registry-template/` holds the repo's first files and its README, which describes publishing and
-review.
+kit. elfhub reads it once a day while "Keep official kits up to date" is on (the default) and adds or updates the kits it
+lists, checking each against the size and SHA-256 in `index.json`. Kits aren't signed, so what's on `main` reaches every
+elfhub within a day: review before adding. `index` refuses a kit that changed without a new version, since elfhub updates
+by version. `kits/registry-template/` holds the repo's first files and its README, which describes publishing and review.
 
 ## `release.sh` — Ship a new version of elfhub
 

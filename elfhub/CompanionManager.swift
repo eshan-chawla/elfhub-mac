@@ -235,13 +235,27 @@ final class CompanionManager: ObservableObject {
 
     // MARK: Official kits
 
-    /// elfhub's official kit registry on GitHub (KitRegistry), asked only
-    /// when the user presses Browse, Add or Update in Settings › Kits. None
-    /// in the unit-test host, which makes no requests.
+    /// elfhub's official kit registry on GitHub (KitRegistry), read once a
+    /// day while "Keep official kits up to date" is on and when the user
+    /// presses Browse, Add or Update in Settings › Kits. None in the
+    /// unit-test host, which makes no requests.
     let kitRegistryClient: KitRegistryClient? = CompanionManager.isRunningUnitTests ? nil : KitRegistryClient()
 
-    /// Adds (or updates) a registry kit whose signature matched; it runs
-    /// without a check while its files stay as added.
+    /// Adds and updates official kits once a day while its switch is on
+    /// (started in start()). None in the unit-test host.
+    lazy var kitRegistryUpdater: KitRegistryUpdater? = kitRegistryClient.map { registryClient in
+        KitRegistryUpdater(
+            registryClient: registryClient,
+            library: kitLibrary,
+            installVerifiedPackage: { [weak self] verifiedPackage in
+                guard let self else { throw CancellationError() }
+                return try self.installOfficialKit(verifiedPackage)
+            }
+        )
+    }
+
+    /// Adds (or updates) a registry kit whose .kit matched its entry; it
+    /// runs without a check while its files stay as added.
     @discardableResult
     func installOfficialKit(_ verifiedPackage: KitVerifiedRegistryPackage) throws -> String {
         let installedKitSlug = try KitOfficialInstaller.install(
@@ -1428,6 +1442,8 @@ final class CompanionManager: ObservableObject {
             } catch {
                 print("⚠️ elfhub: the kit step service couldn't start: \(error)")
             }
+            // Official kits added and updated once a day (a while after launch).
+            kitRegistryUpdater?.start()
         }
         // .elf files opened before elfhub finished starting.
         isReadyForElfImports = true

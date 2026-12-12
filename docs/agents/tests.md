@@ -326,11 +326,13 @@ One entry per test file, with what it covers.
   a new one by site or app; saving into a new Elf-made kit, a failed check restoring the kit exactly or removing a new one, earlier
   versions kept out of the check, built-in kits never changed; a finished hand-over's steps saved, an unfinished one's not; a repair
   rewriting a recorded command and never a built-in; save_command kept only when its first run works; the kits section's how-to)
-- `KitRegistryTests` (a signature made by `scripts/kits/kit-registry.swift` accepted and nothing else; no key, no request; the index
-  keeping only kits elfhub could add; an entry pointing only at its own .kit; a signed kit added as official, trusted without a check,
-  only its two files asked for; changed bytes, another signer, another version or a non-.kit refused with nothing written; a changed file
-  ending the trust; an update replacing files, keeping run counts and staying official; never taking the user's own kit's name; a .kit
-  file never official; versions by number; Elfs leaving built-in and official kits; the section's labels)
+- `KitRegistryTests` (the index keeping only kits elfhub could add; an entry pointing only at its own .kit; a registry kit added as
+  official, trusted without a check, only its two files asked for; changed bytes, a wrong size, another version or a non-.kit refused
+  with nothing written; a changed file ending the trust; an update replacing files, keeping run counts and staying official; never
+  taking the user's own kit's name; a .kit file never official; the daily update adding new kits and updating added ones, leaving a
+  deleted kit, one named like the user's own and one whose files the user changed alone, Add taking a kit off the deleted list; at
+  most once a day, only with the switch on, a failed check still counted, a clock set back; versions by number; Elfs leaving built-in
+  and official kits; the section's labels and report sentences)
 - `KitAuditAndPackageTests` (suites `KitAuditTests`: what blocks a kit and what only goes to the review, comments and Markdown not
   scanned, the verdict read from the review's JSON and never from an unclear answer, the review's file boundaries, a blocking finding
   failing without the model, nothing saved without a verdict, links and non-text files failing, a built-in kit trusted only as shipped,

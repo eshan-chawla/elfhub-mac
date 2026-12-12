@@ -364,7 +364,7 @@ struct KitTool: ElfTool {
     /// the user hears about it.
     private func refusalUntilChecked(_ kit: Kit, checkNotes: inout [String]) async -> ElfToolOutcome? {
         switch library.trust(forKitSlug: kit.slug) {
-        case .elfhubsOwn, .signedByRegistry, .passedCheck:
+        case .elfhubsOwn, .fromOfficialRegistry, .passedCheck:
             return nil
         case let .failedCheck(auditRecord):
             return .failure(Self.failedCheckReason(kitName: kit.name, auditRecord: auditRecord))

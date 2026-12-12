@@ -572,12 +572,13 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   with optional ones and their `ELFHUB_INPUT_` names, outputs, done_when, timeout ≤ 300 s, body, a chain's `runs:` as `KitChainStep`s
   and any unreadable lines; `signatureForIndex`), `KitCommandReference` ("kit/command", slugs only), `KitCommandRunStats`; read and
   written with the skill frontmatter.
-- **`KitLibrary.swift`** (~645 lines) — the Kits folder beside Elfs/ and the only code touching it: `readKits`, `readKitsInUse`, `readKit`,
+- **`KitLibrary.swift`** (~680 lines) — the Kits folder beside Elfs/ and the only code touching it: `readKits`, `readKitsInUse`, `readKit`,
   `command(_:)`, `commandFolderURL`, `resolvedURLInsideLibrary`, `installBuiltInKits` (never over a kit that isn't built-in), run counts in
   .stats.json, `contents` (`KitContents`: text files, problems, fingerprint), `trust` (`KitTrust`), the check in .audit.json, turning
   kits off, `moveKitToTrash` (not built-ins), `filesForExport`, `uniqueSlug`, `installImportedKit` (through a staging folder),
   `writeCommand`, `backUpKit` / `restoreKit`, `keepEarlierVersion` (.versions/); official kits' `.official.json`
-  (`readOfficialRecord` / `writeOfficialRecord`, `slugOfOfficialKit`, `installOfficialKit`); `BuiltInKit`.
+  (`readOfficialRecord` / `writeOfficialRecord`, `slugOfOfficialKit`, `installOfficialKit`) and the deleted ones in .removed-official.json
+  (`officialKitsRemovedByUser`, `setOfficialKit(_:removedByUser:)`); `BuiltInKit`.
 - **`KitAudit.swift`** (~335 lines) — a kit's check: `KitAuditVerdict`, `KitAuditFinding`, `KitAuditRecord` (.audit.json), `KitTrust`,
   `KitStaticChecks` (blocking and worth-a-look patterns over non-Markdown files; page code (.js) its own), `KitModelReview` (the review's instruction, request
   with unforgeable file boundaries, verdict from its JSON), `KitModelReviewer`, `KitAuditor` (static checks, then the model; one check per
@@ -597,13 +598,16 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`KitsSettingsView.swift`** (~515 lines) — Settings › Kits (`KitsSettingsContent`: every kit with its check, source, commands and run
   counts; turn off, Check now, Export…, Publish…, Show in Finder, Delete…, Import a kit…; then `OfficialKitsSection`),
   `KitSettingsText` (pure labels), and `KitImportPreviewSheet` (what a .kit would add).
-- **`KitRegistry.swift`** (~425 lines) — elfhub's official kit registry: `KitRegistryEntry` / `KitRegistryIndex` (index.json),
-  `KitRegistryProblem`, `KitRegistrySignature` (the built-in public key, the signed text, Ed25519 check), `KitRegistryLocation` (the
-  elfhub-kits repo, its upload page), `KitRegistryDownloading` / `LiveKitRegistryDownloader`, `KitRegistryClient` (index, verified
-  download), `KitVerifiedRegistryPackage`, `KitOfficialRecord` (.official.json), `KitRegistryEntryStatus`, `KitVersionOrder`,
+- **`KitRegistry.swift`** (~365 lines) — elfhub's official kit registry (unsigned): `KitRegistryEntry` / `KitRegistryIndex`
+  (index.json), `KitRegistryProblem`, `KitRegistryLocation` (the elfhub-kits repo, its upload page), `KitRegistryDownloading` /
+  `LiveKitRegistryDownloader`, `KitRegistryClient` (index, download checked against the entry's size and SHA-256),
+  `KitVerifiedRegistryPackage`, `KitOfficialRecord` (.official.json), `KitRegistryEntryStatus`, `KitVersionOrder`,
   `KitOfficialInstaller` (status, add or update).
-- **`OfficialKitsSettingsView.swift`** (~205 lines) — Settings › Kits › Official kits (`OfficialKitsSection`: Browse, each kit with Add,
-  Update or Added, how to publish) and `OfficialKitsText` (pure labels).
+- **`KitRegistryUpdater.swift`** (~175 lines) — the daily update of official kits: `KitRegistryUpdateSettings` (the switch, on by
+  default, and the last check's date), `KitRegistryUpdateReport`, `KitRegistryPlannedChange` / `KitRegistryUpdatePlanning` (once a day;
+  what to add or update, leaving out deleted, same-named and user-changed kits) and `KitRegistryUpdater` (the hourly look, the check).
+- **`OfficialKitsSettingsView.swift`** (~265 lines) — Settings › Kits › Official kits (`OfficialKitsSection`: "Keep official kits up to
+  date" with the last check, Browse, each kit with Add, Update or Added, how to publish) and `OfficialKitsText` (pure labels).
 - **`BuiltInKits.swift`** (~215 lines) — kits shipped as text: the Chrome kit and its `load-extension` screen command (KIT.md,
   COMMAND.md, run.sh: open chrome://extensions, Developer mode by DOM id only when off, Load unpacked, the open panel, Go to Folder,
   the path, Return twice, wait for the extension's connection, then try Allow User Scripts), `allow-user-scripts` (the extension's

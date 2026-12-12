@@ -1,23 +1,26 @@
 # elfhub kits
 
 The official kits for [elfhub](https://github.com/eshan-chawla/elfhub-mac). A kit is a set of commands for one app or
-website (LinkedIn, GitHub, Blender…) that elfhub's Elfs run without redoing the work step by step. In elfhub, open
-**Settings › Kits › Official kits** and press **Browse** to add one.
+website (LinkedIn, GitHub, Blender…) that elfhub's Elfs run without redoing the work step by step.
 
-Every kit here is reviewed by elfhub's maintainer and then signed. elfhub adds a kit only when its `.kit` matches the size,
-SHA-256 and Ed25519 signature that `index.json` lists for it. The key's public half is built into the app. So nobody who
-can change this repo can slip a kit past the review. An official kit runs without the check elfhub gives other kits, and
-Elfs leave it as signed. It keeps that trust only while its files stay exactly as they were added.
+elfhub keeps the kits here on every Mac that uses it: once a day (while **Settings › Kits › Official kits › Keep official
+kits up to date** is on, which it is unless the user turns it off) it reads `index.json`, adds the kits the user doesn't
+have and updates the ones whose version went up. Users can also press **Browse** there to see them and add or update one
+by hand.
 
-elfhub reads this repo only when the user presses Browse, Add or Update.
+**Whatever is on this repo's `main` branch reaches every elfhub within a day.** Kits aren't signed: being here is what
+makes a kit official. An official kit runs without the check elfhub gives other kits, and Elfs leave it as published. So
+review every kit before it goes into `kits/`, keep two-factor authentication on for this account, and don't give others
+write access lightly. elfhub checks each `.kit` against the size and SHA-256 `index.json` lists for it, which catches a
+broken or half-written file, not a bad kit.
 
 ## What's here
 
 | Path | What it is |
 |------|------------|
-| `index.json` | Every kit with its version, size, SHA-256 and signature. Written by the signing tool; never edit it by hand. |
+| `index.json` | Every kit with its version, size and SHA-256. Written by the index tool; never edit it by hand. |
 | `kits/<slug>.kit` | One kit, exactly as elfhub exports it. |
-| `submissions/` | Kits people have proposed and that aren't reviewed yet. |
+| `submissions/` | Kits people have proposed and that aren't reviewed yet. elfhub never reads them. |
 
 ## Publishing a kit
 
@@ -28,24 +31,24 @@ elfhub reads this repo only when the user presses Browse, Add or Update.
 3. Everything in a kit becomes public, so read its commands first (**View code** in Settings › Kits) for anything
    personal.
 
-A kit needs a `version:` in its KIT.md. To update a kit, raise its version and publish it again.
+A kit needs a `version:` in its KIT.md. To update a kit, raise its version and publish it again: elfhub updates a kit only
+when its version goes up.
 
-## For the maintainer: reviewing and signing
+## For the maintainer: reviewing and adding
 
 1. Read every file of the proposed kit: unzip it, or import it into elfhub, which runs its own check. Look for anything
    that isn't what its descriptions say, reaches the network, or touches more than its app or site.
 2. Move it to `kits/<slug>.kit`. The file must be named after the kit's slug in its `manifest.json`.
-3. Sign it with the tool in the elfhub repo. The private key stays in your login keychain:
+3. Write the index with the tool in the elfhub repo:
 
    ```bash
-   swift <elfhub repo>/scripts/kits/kit-registry.swift sign .
-   swift <elfhub repo>/scripts/kits/kit-registry.swift verify .
+   swift <elfhub repo>/scripts/kits/kit-registry.swift index .
+   swift <elfhub repo>/scripts/kits/kit-registry.swift check .
    ```
 
-   `sign` checks each `.kit` and rewrites `index.json`. An unchanged kit keeps its signature. A kit whose file changed
-   while its version didn't is refused, because elfhub offers updates by version.
-4. Commit `kits/<slug>.kit` and `index.json` together, and merge.
+   `index` checks each `.kit` and rewrites `index.json`. A kit whose file changed while its version didn't is refused,
+   because elfhub updates by version.
+4. Commit `kits/<slug>.kit` and `index.json` together, and push to `main`. Users get it within a day.
 
-The signing key is made once, with `swift <elfhub repo>/scripts/kits/kit-registry.swift make-key`. Its public half goes
-into `KitRegistrySignature.officialPublicKeyBase64` in elfhub. Back up the private half: elfhub builds that carry its public
-half accept only kits it signed.
+To take a kit back, remove it from `kits/` and run `index` again: elfhub stops offering it. Copies already added stay on
+users' Macs until they delete them, so publish a fixed version rather than removing one that misbehaves.

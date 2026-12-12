@@ -5,27 +5,27 @@
 //  elfhub's official kits. They live in a GitHub repo of their own
 //  (eshan-chawla/elfhub-kits), which holds:
 //
-//    index.json         KitRegistryIndex: every kit with its version, size,
-//                       SHA-256 and signature
+//    index.json         KitRegistryIndex: every kit with its version, size
+//                       and SHA-256
 //    kits/<slug>.kit    one .kit per kit (KitPackage), as elfhub exports it
 //
-//  elfhub's maintainer reviews every kit and then signs it with an Ed25519
-//  key (scripts/kits/kit-registry.swift). The key's public half is built in
-//  here. A signature covers the kit's name, its version and the SHA-256 of
-//  its .kit's bytes, so nobody who can change the repo can slip in a kit, or
-//  swap one kit's files for another's. The index itself isn't signed: what
-//  it says only lists kits, and every .kit is checked against its signature
-//  before anything is written.
+//  elfhub's maintainer reviews every kit before it goes in the repo and
+//  writes the index with scripts/kits/kit-registry.swift. Being in that
+//  repo, read over HTTPS from GitHub, is what makes a kit official: there's
+//  no signature, so whoever can change the repo decides what every elfhub
+//  adds (the maintainer chose this; architecture-decisions.md). A .kit is
+//  still checked against its entry's size and SHA-256 and every check a
+//  .kit file gets before anything is written.
 //
-//  elfhub asks GitHub for the index and the .kit files only when the user
-//  presses Browse, Add or Update in Settings › Kits. A signed kit is added
-//  without the check other kits get (KitAudit), as an official kit that
-//  Elfs leave as signed. It keeps that trust while its files stay as they
-//  were added (KitOfficialRecord). A .kit opened from a file is never
-//  official, whatever its KIT.md says (KitImporter).
+//  elfhub reads the registry once a day while "Keep official kits up to
+//  date" is on (KitRegistryUpdater, on by default), and when the user
+//  presses Browse, Add or Update in Settings › Kits. An official kit is
+//  added without the check other kits get (KitAudit), and Elfs leave it as
+//  published. It keeps that trust while its files stay as they were added
+//  (KitOfficialRecord). A .kit opened from a file is never official,
+//  whatever its KIT.md says (KitImporter).
 //
 
-import CryptoKit
 import Foundation
 
 /// One kit in the registry's index.json.
@@ -40,8 +40,6 @@ nonisolated struct KitRegistryEntry: Codable, Equatable, Sendable {
     var file: String
     var size: Int
     var sha256: String
-    /// The maintainer's Ed25519 signature of KitRegistrySignature.signedMessage, in base64.
-    var signature: String
 }
 
 nonisolated struct KitRegistryIndex: Codable, Equatable, Sendable {
@@ -56,20 +54,16 @@ nonisolated struct KitRegistryIndex: Codable, Equatable, Sendable {
 /// Why the registry couldn't be read, or a kit couldn't be added from it,
 /// in words for the user.
 nonisolated enum KitRegistryProblem: LocalizedError, Equatable {
-    case notSetUp
     case unreachable(String)
     case notAnIndex
     case madeByANewerElfhub
     case tooLarge
     case packageChanged
-    case signatureDoesNotMatch
     case packageDoesNotMatchItsEntry
     case unreadablePackage(String)
 
     var errorDescription: String? {
         switch self {
-        case .notSetUp:
-            return "This build of elfhub has no key for the official registry, so it can't add kits from it."
         case let .unreachable(reason):
             return "Couldn't reach the official registry on GitHub: \(reason)"
         case .notAnIndex:
@@ -80,48 +74,11 @@ nonisolated enum KitRegistryProblem: LocalizedError, Equatable {
             return "That kit is larger than elfhub accepts."
         case .packageChanged:
             return "That kit's file isn't the one the registry lists. It may have been changed, so it wasn't added."
-        case .signatureDoesNotMatch:
-            return "That kit isn't signed by elfhub's maintainer, so it wasn't added."
         case .packageDoesNotMatchItsEntry:
             return "That kit's file names a different kit or version than the registry lists, so it wasn't added."
         case let .unreadablePackage(reason):
             return "That kit couldn't be read: \(reason)"
         }
-    }
-}
-
-// MARK: - Signatures
-
-nonisolated enum KitRegistrySignature {
-    /// The public half of the maintainer's signing key, in base64 (32 raw
-    /// bytes). Made once with `swift scripts/kits/kit-registry.swift
-    /// make-key`, which keeps the private half in the maintainer's login
-    /// keychain. While it's empty, no kit can be added from the registry.
-    static let officialPublicKeyBase64 = ""
-
-    /// What the maintainer signs for one kit. The first line keeps a kit
-    /// signature from ever being mistaken for any other signed text.
-    static func signedMessage(slug: String, version: String, packageSHA256: String) -> Data {
-        Data("elfhub-kit-signature-v1\n\(slug)\n\(version)\n\(packageSHA256.lowercased())".utf8)
-    }
-
-    static func publicKey(fromBase64 publicKeyBase64: String) -> Curve25519.Signing.PublicKey? {
-        guard let publicKeyData = Data(base64Encoded: publicKeyBase64.trimmingCharacters(in: .whitespacesAndNewlines)) else { return nil }
-        return try? Curve25519.Signing.PublicKey(rawRepresentation: publicKeyData)
-    }
-
-    static func isSignatureValid(
-        _ signatureBase64: String,
-        slug: String,
-        version: String,
-        packageSHA256: String,
-        publicKey: Curve25519.Signing.PublicKey
-    ) -> Bool {
-        guard let signatureData = Data(base64Encoded: signatureBase64.trimmingCharacters(in: .whitespacesAndNewlines)) else { return false }
-        return publicKey.isValidSignature(
-            signatureData,
-            for: signedMessage(slug: slug, version: version, packageSHA256: packageSHA256)
-        )
     }
 }
 
@@ -209,23 +166,14 @@ nonisolated struct KitRegistryClient: Sendable {
     static let maximumIndexBytes = 1024 * 1024
 
     let location: KitRegistryLocation
-    let publicKeyBase64: String
     let downloader: any KitRegistryDownloading
 
     init(
         location: KitRegistryLocation = .official,
-        publicKeyBase64: String = KitRegistrySignature.officialPublicKeyBase64,
         downloader: any KitRegistryDownloading = LiveKitRegistryDownloader()
     ) {
         self.location = location
-        self.publicKeyBase64 = publicKeyBase64
         self.downloader = downloader
-    }
-
-    /// False while this build has no key: nothing can be added, so the
-    /// registry isn't asked anything.
-    var isSetUp: Bool {
-        KitRegistrySignature.publicKey(fromBase64: publicKeyBase64) != nil
     }
 
     static func expectedFile(forSlug kitSlug: String) -> String {
@@ -234,7 +182,6 @@ nonisolated struct KitRegistryClient: Sendable {
 
     /// The registry's kits, read from GitHub.
     func fetchIndex() async throws -> [KitRegistryEntry] {
-        guard isSetUp else { throw KitRegistryProblem.notSetUp }
         let indexData: Data
         do {
             indexData = try await downloader.download(location.indexURL, maximumBytes: Self.maximumIndexBytes)
@@ -271,10 +218,9 @@ nonisolated struct KitRegistryClient: Sendable {
     }
 
     /// Downloads an entry's .kit and checks it before anything is written:
-    /// its size, its SHA-256, the maintainer's signature, every check a
-    /// .kit file gets, and that it names the same kit and version.
+    /// its size, its SHA-256, every check a .kit file gets, and that it
+    /// names the same kit and version.
     func downloadVerifiedPackage(for registryEntry: KitRegistryEntry) async throws -> KitVerifiedRegistryPackage {
-        guard let publicKey = KitRegistrySignature.publicKey(fromBase64: publicKeyBase64) else { throw KitRegistryProblem.notSetUp }
         guard let packageURL = location.packageURL(for: registryEntry) else { throw KitRegistryProblem.packageDoesNotMatchItsEntry }
         let packageData: Data
         do {
@@ -286,25 +232,18 @@ nonisolated struct KitRegistryClient: Sendable {
         }
         // Reading the zip is pure work on the bytes: off the main thread.
         return try await Task.detached(priority: .userInitiated) {
-            try Self.verifiedPackage(packageData: packageData, registryEntry: registryEntry, publicKey: publicKey)
+            try Self.verifiedPackage(packageData: packageData, registryEntry: registryEntry)
         }.value
     }
 
-    static func verifiedPackage(
-        packageData: Data,
-        registryEntry: KitRegistryEntry,
-        publicKey: Curve25519.Signing.PublicKey
-    ) throws -> KitVerifiedRegistryPackage {
+    static func verifiedPackage(packageData: Data, registryEntry: KitRegistryEntry) throws -> KitVerifiedRegistryPackage {
         guard packageData.count <= KitPackage.maximumPackageBytes else { throw KitRegistryProblem.tooLarge }
+        // The file the index lists, whole: not one cut short or changed
+        // since the index was written.
         let packageSHA256 = ElfImportValidator.sha256Hex(packageData)
-        guard packageSHA256 == registryEntry.sha256.lowercased() else { throw KitRegistryProblem.packageChanged }
-        guard KitRegistrySignature.isSignatureValid(
-            registryEntry.signature,
-            slug: registryEntry.slug,
-            version: registryEntry.version,
-            packageSHA256: packageSHA256,
-            publicKey: publicKey
-        ) else { throw KitRegistryProblem.signatureDoesNotMatch }
+        guard packageData.count == registryEntry.size, packageSHA256 == registryEntry.sha256.lowercased() else {
+            throw KitRegistryProblem.packageChanged
+        }
         let validatedPackage: KitValidatedPackage
         do {
             validatedPackage = try KitPackage.validate(packageData: packageData)
@@ -323,7 +262,7 @@ nonisolated struct KitRegistryClient: Sendable {
     }
 }
 
-/// A .kit from the registry whose bytes matched their entry and signature.
+/// A .kit from the registry whose bytes matched its entry.
 nonisolated struct KitVerifiedRegistryPackage: Sendable {
     let registryEntry: KitRegistryEntry
     let packageSHA256: String
@@ -384,7 +323,8 @@ nonisolated enum KitOfficialInstaller {
     }
 
     /// Adds a verified registry kit, or updates the one added before (its
-    /// run counts stay). It goes in under its registry name unless a kit
+    /// run counts stay). Adding it again takes it off the kits the user
+    /// removed, so the daily update keeps it current again. It goes in under its registry name unless a kit
     /// that isn't this one already has it ("linkedin-2"). Its KIT.md says
     /// official, and its record keeps the fingerprint of the files as
     /// added. Returns the slug it was added as.
@@ -421,6 +361,7 @@ nonisolated enum KitOfficialInstaller {
             // Saved to the second, like .audit.json's dates.
             addedDate: Date(timeIntervalSince1970: currentDate.timeIntervalSince1970.rounded(.down))
         ), forKitSlug: installSlug)
+        try? library.setOfficialKit(registryEntry.slug, removedByUser: false)
         return installSlug
     }
 }

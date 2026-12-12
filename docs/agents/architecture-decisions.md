@@ -14,7 +14,7 @@ nothing on the user's network is reached). The main Elf's memory and chat titles
 (both switchable in Settings › Privacy & permissions). Nothing else is contacted — no account or analytics — except the update check below,
 the balance check the user presses in Settings › Accounts (OpenRouter, DeepSeek, ElevenLabs, with the key already saved for them),
 Hugging Face when the user presses Download on an on-device speech or voice model (anonymously: `OnDeviceVoiceModelStore` never sends a
-Hugging Face token), and the official kit registry on GitHub when the user presses Browse, Add or Update in Settings › Kits. "Get a key" / "Get Ollama" links open in the user's browser; the app never fetches them.
+Hugging Face token), and the official kit registry on GitHub (once a day while "Keep official kits up to date" is on, the default, and when the user presses Browse, Add or Update in Settings › Kits). "Get a key" / "Get Ollama" links open in the user's browser; the app never fetches them.
 
 **Updates (Sparkle)**: only the published app (`com.elfhub.os`, `AppUpdatePolicy.isSelfUpdatingBuild`) runs the updater; Xcode and
 contributor builds never update (a release would replace them with a different app). `Info.plist` sets `SUFeedURL`
@@ -179,20 +179,24 @@ says yes (`show_page`), after which elfhub brings back the app they were in. Tak
 background tabs were made to avoid. Two harder ways were left for later, both uncertain: a hook on IntersectionObserver in the kit tab
 so lists load while hidden, and elfhub placing the small window where nothing covers it.
 
-**The official kit registry (signed, read only when asked)**: official kits live in their own GitHub repo
+**The official kit registry (unsigned, kept up to date daily)**: official kits live in their own GitHub repo
 (`eshan-chawla/elfhub-kits`: `index.json` and one `kits/<slug>.kit` each), so publishing a kit is a pull request and the review history
-is public, with no server of elfhub's own. The maintainer reviews each kit and signs, with an Ed25519 key (`scripts/kits/kit-registry.swift`,
-private half in the maintainer's keychain), the text `elfhub-kit-signature-v1`, the kit's slug, its version and the SHA-256 of its .kit's
-bytes; the public half is built into the app (`KitRegistrySignature`), so whoever gains write access to the repo still can't get a kit
-added, or swap one kit's files or version for another's. Signing the bytes, like Sparkle does, keeps the tool simple (no zip parsing to
-match elfhub's), and the downloaded .kit is still checked like any .kit before anything is written; the index isn't signed because it
-only lists kits. A signed kit skips the review other kits get because a person already reviewed it, and it keeps that trust only while
-its files are exactly as added (`.official.json` holds their fingerprint, like `.audit.json`; local files are as trustworthy as the
-check's record). Elfs don't change official kits, like built-in ones: an Elf's repair would end the signed trust, and the next update
-would replace it anyway. An official kit never takes the name of the user's own kit ("linkedin-2"); its record says which registry kit it
-is, so updates find it. Updates are offered by version (the tool refuses a changed .kit with an unchanged version). GitHub is asked only
-when the user presses Browse, Add or Update, with an ephemeral session (no cookies, no cache). Publishing opens GitHub's upload page in
-the user's browser after saving the .kit; elfhub sends nothing itself.
+is public, with no server of elfhub's own. Being on the repo's main branch is what makes a kit official: the maintainer chose not to
+sign kits (2026-12-11), trading a second lock for a simpler publishing step. The first build signed each kit with an Ed25519 key kept in
+the maintainer's keychain so that someone with write access to the repo (a stolen token, a pull request merged by mistake) couldn't get
+a kit onto users' Macs; without it, the security of that GitHub account and the maintainer's review are the whole trust chain, and the
+registry template's README says so. elfhub still checks each downloaded .kit against the size and SHA-256 its entry lists (a file cut
+short or changed after the index was written) and like any .kit before anything is written. Official kits are kept current without
+the user pressing anything: once a day, while "Keep official kits up to date" is on (on by default, so everyone gets the standard
+kits; a switch in Settings › Kits), elfhub reads the index, adds the kits the user doesn't have and updates the ones whose version went
+up. It doesn't add back a kit the user deleted (remembered in the Kits folder), add one beside a kit of the user's own with the same name
+(two kits for one site would leave Elfs guessing; Add still adds it as "linkedin-2"), or overwrite an official kit whose files the
+user changed (Update still can). A check counts whether or not GitHub answered, so the registry is asked at most once a day, like
+Sparkle's check. An official kit skips the review other kits get because a person already reviewed it, and it keeps that trust only
+while its files are exactly as added (`.official.json` holds their fingerprint, like `.audit.json`). Elfs don't change official kits,
+like built-in ones: an Elf's repair would end that trust, and the next update would replace it anyway. Updates go by version (the
+maintainer's tool refuses a changed .kit with an unchanged version). Requests use an ephemeral session (no cookies, no cache).
+Publishing opens GitHub's upload page in the user's browser after saving the .kit; elfhub sends nothing itself.
 
 **Kits (packaged commands, outside the consent gate)**: a kit is a folder of commands for one domain (`Kit.swift`), shared by every
 Elf; an Elf finds them in its prompt and calls one with the `kit` tool, and the command runs outside the conversation and reports in a
@@ -209,13 +213,13 @@ decided before a kit's first run instead of per step. A built-in kit is trusted 
 then a review by the user's own model asking whether the code and briefs do what the descriptions say — saved with a fingerprint of
 every file, so editing any file means a new check. The check is enforced where scripts start (`KitCommandRunner`), not only in the
 tool. A .kit never carries its check or run counts, and an import is always marked third-party whatever its KIT.md claims; the
-signed official registry is the one source that skips the review (below). Elfs improve their kits as they work: the screen
+official registry is the one source that skips the review (below). Elfs improve their kits as they work: the screen
 agent's steps are recorded as a kit would find them (DOM id, else role and name) and turned into a command's script by a fixed
 conversion, not a model, so what gets saved is exactly what was done; typed values become inputs and are never written. Every
 pointer action the screen agent uses has an `elfhub act` step, and a control with no id or name is found by its spot in its window
 (checked against its role), so nearly any run can become a command. Elfs improve imported kits as well as their own — the point is
 better runs whatever a kit's origin — but never elfhub's built-in ones, which elfhub keeps as shipped and refreshes at launch, or official
-ones, which stay as signed. A command
+ones, which stay as published. A command
 is kept only if the whole kit then passes its check — otherwise the kit is restored from a backup — so no unchecked code slips in, and
 an imported kit's own description stays as written. A recorded command that later fails is handed to the screen agent, and when that
 works its steps become the next version (the old one kept); a command someone wrote by hand isn't rewritten from one run's steps,

@@ -33,8 +33,8 @@ enum KitSettingsText {
         switch trust {
         case .elfhubsOwn:
             return ("elfhub's own", .neutral, nil)
-        case let .signedByRegistry(officialRecord):
-            return ("Official · signed", .success, "Reviewed and signed by elfhub's maintainer: version \(officialRecord.version), added \(officialRecord.addedDate.formatted(date: .abbreviated, time: .omitted)).")
+        case let .fromOfficialRegistry(officialRecord):
+            return ("Official", .success, "From elfhub's registry, reviewed by its maintainer: version \(officialRecord.version), added \(officialRecord.addedDate.formatted(date: .abbreviated, time: .omitted)).")
         case let .passedCheck(auditRecord):
             return ("Passed its check", .success, "\(auditRecord.reason) Checked by \(auditRecord.auditor), \(auditRecord.date.formatted(date: .abbreviated, time: .omitted)).")
         case let .failedCheck(auditRecord):
@@ -73,8 +73,8 @@ private struct KitSettingsEntry: Identifiable {
 
     var id: String { kit.slug }
 
-    var isSignedByRegistry: Bool {
-        if case .signedByRegistry = trust { return true }
+    var isFromOfficialRegistry: Bool {
+        if case .fromOfficialRegistry = trust { return true }
         return false
     }
 
@@ -177,7 +177,9 @@ struct KitsSettingsContent: View {
                     kitPendingDeletion = nil
                 }
             } message: {
-                Text("Its folder goes to the Trash, so you can still get it back from there. Elfs stop seeing it straight away.")
+                Text(kitPendingDeletion?.source == .official
+                     ? "Its folder goes to the Trash, so you can still get it back from there. Elfs stop seeing it straight away, and the daily update won't add it back (Add under Official kits does)."
+                     : "Its folder goes to the Trash, so you can still get it back from there. Elfs stop seeing it straight away.")
             }
             .confirmationDialog(
                 "Publish \(kitPendingPublishing?.name ?? "this kit") to elfhub's registry?",
@@ -189,7 +191,7 @@ struct KitsSettingsContent: View {
                     kitPendingPublishing = nil
                 }
             } message: {
-                Text("elfhub saves it as a .kit, then opens the registry's upload page on GitHub in your browser, where you drag the file in and propose it. Everything in it becomes public, so look through its commands (View code) for anything personal first. It's listed under Official kits once elfhub's maintainer has reviewed and signed it.")
+                Text("elfhub saves it as a .kit, then opens the registry's upload page on GitHub in your browser, where you drag the file in and propose it. Everything in it becomes public, so look through its commands (View code) for anything personal first. It's listed under Official kits once elfhub's maintainer has reviewed it and added it to the registry.")
             }
     }
 
@@ -323,7 +325,7 @@ private struct KitSettingsRow: View {
                 DSStatusBadge(text: checkStatus.badge, tone: checkStatus.tone)
                 Spacer(minLength: 8)
                 Menu {
-                    if !kitEntry.isBuiltIn && !kitEntry.isSignedByRegistry {
+                    if !kitEntry.isBuiltIn && !kitEntry.isFromOfficialRegistry {
                         Button("Check now") { onCheckNow() }
                             .disabled(isChecking)
                     }

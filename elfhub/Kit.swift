@@ -80,7 +80,7 @@ nonisolated enum KitCommandKind: String, Codable, CaseIterable, Sendable {
 }
 
 /// Where a kit came from. Only built-in kits are written by elfhub itself
-/// (and refreshed at launch), and official ones come signed from elfhub's
+/// (and refreshed at launch), and official ones come from elfhub's
 /// registry (KitRegistry); Elfs never change either.
 nonisolated enum KitSource: String, Codable, Sendable {
     case builtIn = "built-in"
@@ -88,7 +88,7 @@ nonisolated enum KitSource: String, Codable, Sendable {
     case thirdParty = "third-party"
     case madeByElf = "made-by-elf"
 
-    /// Kept as elfhub shipped them or as the registry signed them: Elfs
+    /// Kept as elfhub shipped them or as the registry published them: Elfs
     /// save no commands into them and repair none of theirs.
     var isKeptAsPublished: Bool {
         self == .builtIn || self == .official
@@ -382,7 +382,7 @@ nonisolated struct Kit: Equatable, Sendable {
     var reasonElfsDontChangeIt: String? {
         switch source {
         case .builtIn: return "the \(name) kit comes with elfhub, which keeps it as shipped, so Elfs don't change it."
-        case .official: return "the \(name) kit is from elfhub's official registry, which keeps it as signed, so Elfs don't change it."
+        case .official: return "the \(name) kit is from elfhub's official registry, which keeps it as published, so Elfs don't change it."
         case .thirdParty, .madeByElf: return nil
         }
     }
