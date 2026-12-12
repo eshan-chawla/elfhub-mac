@@ -106,4 +106,62 @@ struct OpenAITranscriptionRequestTests {
                     >= OpenAITranscriptionTiming.finalTranscriptWaitSeconds(forAudioDurationSeconds: audioDurationSeconds))
         }
     }
+
+    // MARK: Streaming the answer
+
+    @Test func onlyOpenAIsOwnTranscribeModelsStreamTheirAnswer() {
+        let openAIURL = URL(string: "https://api.openai.com/v1/audio/transcriptions")!
+        #expect(OpenAITranscriptionStreaming.streamsAnswer(modelName: "gpt-transcribe", transcriptionsEndpointURL: openAIURL))
+        #expect(OpenAITranscriptionStreaming.streamsAnswer(modelName: "gpt-4o-mini-transcribe", transcriptionsEndpointURL: openAIURL))
+        #expect(!OpenAITranscriptionStreaming.streamsAnswer(modelName: "whisper-1", transcriptionsEndpointURL: openAIURL),
+                "whisper-1 refuses stream")
+        #expect(!OpenAITranscriptionStreaming.streamsAnswer(
+            modelName: "gpt-transcribe",
+            transcriptionsEndpointURL: URL(string: "https://api.groq.com/openai/v1/audio/transcriptions")!
+        ))
+        #expect(!OpenAITranscriptionStreaming.streamsAnswer(
+            modelName: "gpt-4o-transcribe",
+            transcriptionsEndpointURL: URL(string: "http://localhost:8000/v1/audio/transcriptions")!
+        ))
+    }
+
+    @Test func aStreamedRequestSaysSoAndAPlainOneDoesNot() {
+        let streamedBodyText = String(decoding: OpenAITranscriptionRequestBody.makeMultipartBody(
+            boundary: "TestBoundary",
+            modelName: "gpt-transcribe",
+            languageCode: nil,
+            priorityOrderedKeyterms: [],
+            audioFile: testAudioFile,
+            streamsAnswer: true
+        ), as: UTF8.self)
+        #expect(streamedBodyText.contains(formField("stream", "true")))
+        #expect(!multipartBodyText(modelName: "gpt-transcribe", languageCode: nil, keyterms: []).contains("name=\"stream\""))
+    }
+
+    @Test func streamedEventsBuildTheTextAndDoneHasTheLastWord() {
+        var streamedText = OpenAITranscriptionStreamedText()
+        let lines = [
+            "event: transcript.text.delta",
+            #"data: {"type":"transcript.text.delta","delta":"Hello"}"#,
+            "",
+            #"data: {"type":"transcript.text.delta","delta":" there"}"#,
+            ": keep-alive",
+        ]
+        for line in lines {
+            streamedText.read(line: line)
+        }
+        #expect(streamedText.textSoFar == "Hello there")
+        #expect(streamedText.finalText == nil)
+
+        streamedText.read(line: #"data: {"type":"transcript.text.done","text":"Hello there."}"#)
+        streamedText.read(line: "data: [DONE]")
+        #expect(streamedText.finalText == "Hello there.")
+        #expect(streamedText.textSoFar == "Hello there.")
+    }
+
+    @Test func anErrorInTheStreamIsKept() {
+        var streamedText = OpenAITranscriptionStreamedText()
+        streamedText.read(line: #"data: {"type":"error","error":{"message":"Audio file might be corrupted"}}"#)
+        #expect(streamedText.errorMessage == "Audio file might be corrupted")
+    }
 }

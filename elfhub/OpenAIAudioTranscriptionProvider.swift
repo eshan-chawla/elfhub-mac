@@ -12,6 +12,9 @@
 //  (`OpenAITranscriptionRequestBody`). The audio is only sent when the key
 //  is let go, so how long to wait for the answer grows with the recording
 //  (`OpenAITranscriptionTiming`): a fixed wait used to cut long uploads off.
+//  On OpenAI's own address, its transcribe models stream the answer
+//  (`stream=true`, server-sent events), so the words show in the pill as
+//  they come instead of all at once (`OpenAITranscriptionStreaming`).
 //
 
 import AVFoundation
@@ -91,6 +94,58 @@ enum OpenAITranscriptionModelFamily: Equatable {
     }
 }
 
+/// Whether the answer is streamed. Pure, so it can be tested.
+enum OpenAITranscriptionStreaming {
+    /// Only OpenAI's own transcribe models stream; whisper-1 refuses
+    /// `stream`, and other servers may not know it.
+    static func streamsAnswer(modelName: String, transcriptionsEndpointURL: URL) -> Bool {
+        guard transcriptionsEndpointURL.host?.lowercased() == "api.openai.com" else { return false }
+        let normalizedModelName = modelName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return normalizedModelName.hasPrefix("gpt-transcribe")
+            || normalizedModelName.hasPrefix("gpt-4o-transcribe")
+            || normalizedModelName.hasPrefix("gpt-4o-mini-transcribe")
+    }
+}
+
+/// The text of a streamed answer, read one server-sent-event line at a
+/// time. Pure, so it can be tested.
+struct OpenAITranscriptionStreamedText: Equatable {
+    private(set) var textSoFar = ""
+    /// The whole text, once `transcript.text.done` came.
+    private(set) var finalText: String?
+    private(set) var errorMessage: String?
+
+    private struct EventFields: Decodable {
+        struct ErrorFields: Decodable {
+            let message: String?
+        }
+
+        let type: String
+        let delta: String?
+        let text: String?
+        let error: ErrorFields?
+    }
+
+    mutating func read(line: String) {
+        guard line.hasPrefix("data:") else { return }
+        let eventText = line.dropFirst("data:".count).trimmingCharacters(in: .whitespaces)
+        guard eventText != "[DONE]",
+              let fields = try? JSONDecoder().decode(EventFields.self, from: Data(eventText.utf8)) else { return }
+        switch fields.type {
+        case "transcript.text.delta":
+            textSoFar += fields.delta ?? ""
+        case "transcript.text.done":
+            let doneText = (fields.text ?? textSoFar).trimmingCharacters(in: .whitespacesAndNewlines)
+            finalText = doneText
+            textSoFar = doneText
+        case "error":
+            errorMessage = fields.error?.message ?? "OpenAI transcription failed."
+        default:
+            break
+        }
+    }
+}
+
 /// The recording as it is uploaded.
 nonisolated struct TranscriptionAudioFile: Equatable {
     let fileData: Data
@@ -111,11 +166,15 @@ enum OpenAITranscriptionRequestBody {
         modelName: String,
         languageCode: String?,
         priorityOrderedKeyterms: [String],
-        audioFile: TranscriptionAudioFile
+        audioFile: TranscriptionAudioFile,
+        streamsAnswer: Bool = false
     ) -> Data {
         var requestBodyData = Data()
         requestBodyData.appendMultipartFormField(named: "model", value: modelName, usingBoundary: boundary)
         requestBodyData.appendMultipartFormField(named: "response_format", value: "json", usingBoundary: boundary)
+        if streamsAnswer {
+            requestBodyData.appendMultipartFormField(named: "stream", value: "true", usingBoundary: boundary)
+        }
 
         switch OpenAITranscriptionModelFamily(modelName: modelName) {
         case .gptTranscribe:
@@ -349,13 +408,21 @@ private final class OpenAIAudioTranscriptionSession: BuddyStreamingTranscription
         }
         request.setValue("multipart/form-data; boundary=\(multipartBoundary)", forHTTPHeaderField: "Content-Type")
 
+        let streamsAnswer = OpenAITranscriptionStreaming.streamsAnswer(
+            modelName: modelName,
+            transcriptionsEndpointURL: transcriptionsEndpointURL
+        )
         request.httpBody = OpenAITranscriptionRequestBody.makeMultipartBody(
             boundary: multipartBoundary,
             modelName: modelName,
             languageCode: languageCode,
             priorityOrderedKeyterms: keyterms,
-            audioFile: uploadAudioFile
+            audioFile: uploadAudioFile,
+            streamsAnswer: streamsAnswer
         )
+        if streamsAnswer {
+            return try await requestStreamedTranscription(request)
+        }
 
         let (responseData, response) = try await urlSession.data(for: request)
 
@@ -389,6 +456,42 @@ private final class OpenAIAudioTranscriptionSession: BuddyStreamingTranscription
         throw OpenAIAudioTranscriptionProviderError(
             message: "OpenAI transcription returned an empty transcript."
         )
+    }
+
+    /// Reads the answer as it streams in, showing the words so far.
+    private func requestStreamedTranscription(_ request: URLRequest) async throws -> String {
+        let (responseBytes, response) = try await urlSession.bytes(for: request)
+        guard let httpResponse = response as? HTTPURLResponse else {
+            throw OpenAIAudioTranscriptionProviderError(message: "OpenAI transcription returned an invalid response.")
+        }
+        guard (200...299).contains(httpResponse.statusCode) else {
+            var errorBodyData = Data()
+            for try await errorByte in responseBytes {
+                errorBodyData.append(errorByte)
+                if errorBodyData.count >= 16_384 { break }
+            }
+            let responseText = String(data: errorBodyData, encoding: .utf8) ?? "Unknown error"
+            throw OpenAIAudioTranscriptionProviderError(message: "OpenAI transcription failed: \(responseText)")
+        }
+
+        var streamedText = OpenAITranscriptionStreamedText()
+        for try await line in responseBytes.lines {
+            let textBeforeLine = streamedText.textSoFar
+            streamedText.read(line: line)
+            if let errorMessage = streamedText.errorMessage {
+                throw OpenAIAudioTranscriptionProviderError(message: "OpenAI transcription failed: \(errorMessage)")
+            }
+            if let finalText = streamedText.finalText {
+                return finalText
+            }
+            let textSoFar = streamedText.textSoFar.trimmingCharacters(in: .whitespacesAndNewlines)
+            if streamedText.textSoFar != textBeforeLine, !textSoFar.isEmpty,
+               !stateQueue.sync(execute: { isCancelled }) {
+                onTranscriptUpdate(textSoFar)
+            }
+        }
+        // Ended without its done event: what came is the answer.
+        return streamedText.textSoFar.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private func deliverFinalTranscript(_ transcriptText: String) {
