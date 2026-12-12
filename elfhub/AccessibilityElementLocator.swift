@@ -627,6 +627,30 @@ extension AccessibilityElementLocator {
         return readTextSynchronously(inRange: replacedRange, of: element) == text
     }
 
+    /// The element's whole text, for Learn from my corrections; nil for a
+    /// password field, a field longer than `maximumCharacterCount` (not
+    /// copied at all), or one that's gone.
+    static func fieldText(of elementReference: AccessibilityElementReference, maximumCharacterCount: Int) async -> String? {
+        await Task.detached(priority: .utility) {
+            readFieldTextSynchronously(of: elementReference.element, maximumCharacterCount: maximumCharacterCount)
+        }.value
+    }
+
+    nonisolated private static func readFieldTextSynchronously(of element: AXUIElement, maximumCharacterCount: Int) -> String? {
+        guard AXIsProcessTrusted(),
+              copyStringAttributeValue(kAXSubroleAttribute, of: element) != (kAXSecureTextFieldSubrole as String) else { return nil }
+        AXUIElementSetMessagingTimeout(element, focusedTextFieldMessagingTimeoutInSeconds)
+        var characterCountValue: CFTypeRef?
+        if AXUIElementCopyAttributeValue(element, kAXNumberOfCharactersAttribute as CFString, &characterCountValue) == .success,
+           let characterCount = characterCountValue as? Int,
+           characterCount > maximumCharacterCount {
+            return nil
+        }
+        guard let fieldText = copyStringAttributeValue(kAXValueAttribute, of: element),
+              fieldText.count <= maximumCharacterCount else { return nil }
+        return fieldText
+    }
+
     nonisolated private static func copyStringAttributeValue(_ attributeName: String, of element: AXUIElement) -> String? {
         var attributeValue: CFTypeRef?
         guard AXUIElementCopyAttributeValue(element, attributeName as CFString, &attributeValue) == .success else { return nil }

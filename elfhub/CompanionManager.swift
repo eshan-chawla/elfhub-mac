@@ -1716,6 +1716,12 @@ final class CompanionManager: ObservableObject {
             }
             return nil
         }
+        focusedFieldDictationController.isElfUsingThePill = { [weak self] in
+            guard let self else { return false }
+            return self.voiceState != .idle
+                || self.streamingSpeechPlayer.isSpeaking
+                || self.screenActionCoordinator.isComputerUseRunActive
+        }
         focusedFieldDictationController.prepareForTake = { [weak self] in
             guard let self else { return }
             // The microphone would hear the Elf. A reply still being written

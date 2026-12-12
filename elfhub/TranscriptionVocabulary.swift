@@ -192,6 +192,17 @@ final class TranscriptionVocabularyStore: ObservableObject {
         }
     }
 
+    /// Adds words learned from the user's corrections after the ones there,
+    /// and saves. Returns the words actually added (not known already, and
+    /// while there's room).
+    @discardableResult
+    func addLearnedWords(_ learnedWords: [String]) -> [String] {
+        let wordsBefore = userWords
+        setUserWords(fromLines: (wordsBefore + learnedWords).joined(separator: "\n"))
+        let lowercasedWordsBefore = Set(wordsBefore.map { $0.lowercased() })
+        return userWords.filter { !lowercasedWordsBefore.contains($0.lowercased()) }
+    }
+
     /// One word or phrase per line: trimmed, blanks and repeats (ignoring
     /// case) left out, too-long lines skipped, at most 200. Pure.
     nonisolated static func userWords(fromLines editorText: String) -> [String] {

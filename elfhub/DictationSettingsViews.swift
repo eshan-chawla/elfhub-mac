@@ -47,6 +47,16 @@ struct DictationSettingsRows: View {
                     set: { focusedFieldDictationController.setPasteFallbackEnabled($0) }
                 )
             )
+            SettingsRowDivider()
+            SettingsToggleRow(
+                iconName: "character.book.closed",
+                title: "Learn from my corrections",
+                detail: "For 30 seconds after typing, elfhub reads that field. Names you fix go into Words to recognize. The field's text stays on this Mac and is never kept; password fields, private websites and blocked apps are never read.",
+                isOn: Binding(
+                    get: { focusedFieldDictationController.learnsFromCorrections },
+                    set: { focusedFieldDictationController.setLearnsFromCorrections($0) }
+                )
+            )
         }
     }
 }

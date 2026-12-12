@@ -38,10 +38,13 @@ enum DictationSettings {
     private static let cleanupEnabledKey = "dictationCleanupEnabled"
     private static let pasteFallbackEnabledKey = "dictationPasteFallbackEnabled"
     private static let typingTimingKey = "dictationTypingTiming"
+    private static let learnsFromCorrectionsKey = "dictationLearnsFromCorrections"
 
     static let defaultShortcutOption: BuddyPushToTalkShortcut.ShortcutOption = .function
     static let defaultKeyBehavior: DictationKeyBehavior = .holdToTalk
     static let defaultTypingTiming: DictationTypingTiming = .whenYouLetGo
+    /// Reading a field after typing into it is the user's call.
+    static let defaultLearnsFromCorrections = false
 
     /// Only held keys: a "+ space" shortcut's Space would reach the field
     /// being dictated into.
@@ -124,6 +127,13 @@ enum DictationSettings {
 
     /// Paste through the clipboard (then put it back) where elfhub can't
     /// insert or type directly. Off by default: it touches the clipboard.
+    /// Learn from my corrections: read the field for 30 s after a take is
+    /// typed, and add the words the user fixes to Words to recognize.
+    static var learnsFromCorrections: Bool {
+        get { UserDefaults.standard.object(forKey: learnsFromCorrectionsKey) as? Bool ?? defaultLearnsFromCorrections }
+        set { UserDefaults.standard.set(newValue, forKey: learnsFromCorrectionsKey) }
+    }
+
     static var isPasteFallbackEnabled: Bool {
         get { UserDefaults.standard.bool(forKey: pasteFallbackEnabledKey) }
         set { UserDefaults.standard.set(newValue, forKey: pasteFallbackEnabledKey) }

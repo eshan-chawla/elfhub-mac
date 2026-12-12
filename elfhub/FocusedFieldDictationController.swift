@@ -32,6 +32,7 @@ final class FocusedFieldDictationController: ObservableObject {
     @Published private(set) var isCleanupEnabled: Bool = DictationSettings.isCleanupEnabled
     @Published private(set) var isPasteFallbackEnabled: Bool = DictationSettings.isPasteFallbackEnabled
     @Published private(set) var typingTiming: DictationTypingTiming = DictationSettings.typingTiming
+    @Published private(set) var learnsFromCorrections: Bool = DictationSettings.learnsFromCorrections
 
     // MARK: State
 
@@ -57,6 +58,9 @@ final class FocusedFieldDictationController: ObservableObject {
     /// a note for the pill when it fell back to the raw words. Set by
     /// CompanionManager.
     var cleanUpTranscript: ((_ rawTranscript: String, _ target: DictationTarget?) async -> DictationCleanupResult)?
+    /// True while an Elf is listening, thinking, talking or acting: the pill
+    /// is theirs, so a learned-words note waits for none of it.
+    var isElfUsingThePill: () -> Bool = { false }
     /// The push-to-talk key, which the Dictate key must not clash with.
     var currentPushToTalkShortcutOption: () -> BuddyPushToTalkShortcut.ShortcutOption = { BuddyPushToTalkShortcut.currentShortcutOption }
 
@@ -72,6 +76,8 @@ final class FocusedFieldDictationController: ObservableObject {
     /// Type as I speak, for the take now running; nil when it types when
     /// let go.
     private var liveTyper: FocusedFieldLiveTyper?
+    /// Learn from my corrections: reads the last take's field for 30 s.
+    private let correctionWatcher = DictationCorrectionWatcher()
     private var pillDelayTask: Task<Void, Never>?
     private var takeCapTimer: Timer?
     private var hasShownPillForCurrentTake = false
@@ -92,6 +98,12 @@ final class FocusedFieldDictationController: ObservableObject {
     init(buddyDictationManager: BuddyDictationManager, companionEventBus: CompanionEventBus) {
         self.buddyDictationManager = buddyDictationManager
         self.companionEventBus = companionEventBus
+        correctionWatcher.onWordsLearned = { [weak self] addedWords in
+            // Said in the pill only while nothing else is using it.
+            guard let self, !self.isTakeActive, !self.buddyDictationManager.isDictationInProgress,
+                  !self.isElfUsingThePill() else { return }
+            self.companionEventBus.emit(.hintRequested("added to words to recognize: \(addedWords.joined(separator: ", "))"))
+        }
     }
 
     // MARK: Settings
@@ -127,6 +139,14 @@ final class FocusedFieldDictationController: ObservableObject {
     func setPasteFallbackEnabled(_ isEnabled: Bool) {
         DictationSettings.isPasteFallbackEnabled = isEnabled
         isPasteFallbackEnabled = isEnabled
+    }
+
+    func setLearnsFromCorrections(_ isEnabled: Bool) {
+        DictationSettings.learnsFromCorrections = isEnabled
+        learnsFromCorrections = isEnabled
+        if !isEnabled {
+            correctionWatcher.stopWatching()
+        }
     }
 
     func setTypingTiming(_ newTypingTiming: DictationTypingTiming) {
@@ -207,6 +227,8 @@ final class FocusedFieldDictationController: ObservableObject {
             companionEventBus.emit(.hintRequested(refusalReason))
             return
         }
+        // The last take's field is no longer watched once a new one starts.
+        correctionWatcher.stopWatching()
 
         let takeIdentifier = UUID()
         currentTakeIdentifier = takeIdentifier
@@ -447,6 +469,9 @@ final class FocusedFieldDictationController: ObservableObject {
             dictationLatencyTimeline.mark(.textInserted)
             lastInsertion = (target.processIdentifier, focusedRole, insertedText)
             lastDictationWasNotTyped = false
+            if learnsFromCorrections {
+                correctionWatcher.startWatching(insertedText: insertedText, target: target)
+            }
             endTake(resultMessage: cleanupNote ?? typedIntoMessage)
         case let .refused(refusal):
             lastDictationWasNotTyped = true
