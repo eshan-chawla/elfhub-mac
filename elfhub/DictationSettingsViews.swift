@@ -26,6 +26,8 @@ struct DictationSettingsRows: View {
             SettingsRowDivider()
             DictationKeyBehaviorPicker(focusedFieldDictationController: focusedFieldDictationController)
             SettingsRowDivider()
+            DictationTypingTimingPicker(focusedFieldDictationController: focusedFieldDictationController)
+            SettingsRowDivider()
             SettingsToggleRow(
                 iconName: "wand.and.stars",
                 title: "Clean up with \(companionManager.providerConfigurationStore.activeConfiguration?.displayName ?? "your language model")",
@@ -169,6 +171,60 @@ struct DictationKeyBehaviorPicker: View {
             )) {
                 ForEach(DictationKeyBehavior.allCases) { keyBehavior in
                     Text(keyBehavior.displayText).tag(keyBehavior)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+            .fixedSize()
+            .pointerCursor()
+        }
+        .padding(.vertical, SettingsRowMetrics.verticalPadding(usesSettingsListStyle: usesSettingsListStyle))
+    }
+}
+
+/// When the words go in: when the key is let go (the default), or as
+/// they're said (Type as I speak). Says when the chosen speech service only
+/// finishes words at the end, so it types then whatever is picked.
+struct DictationTypingTimingPicker: View {
+    @ObservedObject var focusedFieldDictationController: FocusedFieldDictationController
+
+    @Environment(\.usesSettingsListStyle) private var usesSettingsListStyle
+
+    private var detailText: String {
+        switch focusedFieldDictationController.typingTiming {
+        case .whenYouLetGo:
+            return "All at once when the take ends. Works with every speech-to-text."
+        case .asYouSpeak:
+            guard focusedFieldDictationController.canTypeAsYouSpeakWithCurrentSpeechService else {
+                return "Your speech-to-text only finishes words when you let go, so it types then. Apple's on-device recognition (macOS 26), AssemblyAI and ElevenLabs Scribe can type as you speak."
+            }
+            return "Finished words go in at each pause, and stop the moment you click elsewhere. In apps that only take typed keys, they wait while you hold the key."
+        }
+    }
+
+    var body: some View {
+        HStack(alignment: .center) {
+            HStack(alignment: .top, spacing: 8) {
+                SettingsRowIcon(systemName: "text.cursor")
+                VStack(alignment: .leading, spacing: usesSettingsListStyle ? 3 : 2) {
+                    Text("When to type")
+                        .font(SettingsRowMetrics.titleFont(usesSettingsListStyle: usesSettingsListStyle))
+                        .foregroundColor(SettingsRowMetrics.titleColor(usesSettingsListStyle: usesSettingsListStyle))
+                    Text(detailText)
+                        .font(SettingsRowMetrics.detailFont(usesSettingsListStyle: usesSettingsListStyle))
+                        .foregroundColor(SettingsRowMetrics.detailColor(usesSettingsListStyle: usesSettingsListStyle))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+
+            Spacer(minLength: 16)
+
+            Picker("", selection: Binding(
+                get: { focusedFieldDictationController.typingTiming },
+                set: { focusedFieldDictationController.setTypingTiming($0) }
+            )) {
+                ForEach(DictationTypingTiming.allCases) { typingTiming in
+                    Text(typingTiming.displayText).tag(typingTiming)
                 }
             }
             .labelsHidden()

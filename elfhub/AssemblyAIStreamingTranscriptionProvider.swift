@@ -43,9 +43,31 @@ final class AssemblyAIStreamingTranscriptionProvider: BuddyTranscriptionProvider
     /// a few rapid reconnections to the same host.
     private let sharedWebSocketURLSession = URLSession(configuration: .default)
 
+    /// Each turn ends at a pause, and its formatted copy follows.
+    let canCommitTextWhileSpeaking = true
+
     func startStreamingSession(
         keyterms: [String],
         onTranscriptUpdate: @escaping (String) -> Void,
+        onFinalTranscriptReady: @escaping (String) -> Void,
+        onError: @escaping (Error) -> Void
+    ) async throws -> any BuddyStreamingTranscriptionSession {
+        try await startStreamingSession(
+            keyterms: keyterms,
+            options: TranscriptionSessionOptions(),
+            onTranscriptUpdate: onTranscriptUpdate,
+            onCommittedTextUpdate: { _ in },
+            onFinalTranscriptReady: onFinalTranscriptReady,
+            onError: onError
+        )
+    }
+
+    /// Turns end on their own at pauses, so the options change nothing here.
+    func startStreamingSession(
+        keyterms: [String],
+        options: TranscriptionSessionOptions,
+        onTranscriptUpdate: @escaping (String) -> Void,
+        onCommittedTextUpdate: @escaping (String) -> Void,
         onFinalTranscriptReady: @escaping (String) -> Void,
         onError: @escaping (Error) -> Void
     ) async throws -> any BuddyStreamingTranscriptionSession {
@@ -60,12 +82,63 @@ final class AssemblyAIStreamingTranscriptionProvider: BuddyTranscriptionProvider
             urlSession: sharedWebSocketURLSession,
             keyterms: keyterms,
             onTranscriptUpdate: onTranscriptUpdate,
+            onCommittedTextUpdate: onCommittedTextUpdate,
             onFinalTranscriptReady: onFinalTranscriptReady,
             onError: onError
         )
 
         try await session.open()
         return session
+    }
+}
+
+/// AssemblyAI's turns by their order: each ends at a pause, unformatted
+/// first, then (with `format_turns`) its formatted copy, which replaces it
+/// and is never replaced by a late unformatted one. Pure, so it can be
+/// tested.
+struct AssemblyAITurnTranscripts: Equatable {
+    private struct StoredTurn: Equatable {
+        var transcriptText: String
+        var isFormatted: Bool
+    }
+
+    private var storedTurnsByOrder: [Int: StoredTurn] = [:]
+
+    /// The order a turn without one gets: after the last stored.
+    var nextTurnOrder: Int { (storedTurnsByOrder.keys.max() ?? -1) + 1 }
+
+    mutating func store(_ transcriptText: String, forTurnOrder turnOrder: Int, isFormatted: Bool) {
+        guard !transcriptText.isEmpty else { return }
+        if let existingTurn = storedTurnsByOrder[turnOrder], existingTurn.isFormatted && !isFormatted {
+            return
+        }
+        storedTurnsByOrder[turnOrder] = StoredTurn(transcriptText: transcriptText, isFormatted: isFormatted)
+    }
+
+    /// The finished turns and the one still being said.
+    func fullTranscript(activeTurnText: String) -> String {
+        var transcriptSegments = storedTurnsByOrder
+            .sorted(by: { $0.key < $1.key })
+            .map(\.value.transcriptText)
+            .filter { !$0.isEmpty }
+        if !activeTurnText.isEmpty {
+            transcriptSegments.append(activeTurnText)
+        }
+        return transcriptSegments.joined(separator: " ")
+    }
+
+    /// The words AssemblyAI won't change any more (Type as I speak): the
+    /// formatted turns from the first, up to the first that isn't in yet
+    /// (a later turn waits, so the typed order never skips one).
+    var committedTextForTyping: String {
+        var committedSegments: [String] = []
+        var expectedTurnOrder = storedTurnsByOrder.keys.min() ?? 0
+        for (turnOrder, storedTurn) in storedTurnsByOrder.sorted(by: { $0.key < $1.key }) {
+            guard turnOrder == expectedTurnOrder, storedTurn.isFormatted else { break }
+            committedSegments.append(storedTurn.transcriptText)
+            expectedTurnOrder += 1
+        }
+        return committedSegments.joined(separator: " ")
     }
 }
 
@@ -88,11 +161,6 @@ private final class AssemblyAIStreamingTranscriptionSession: NSObject, BuddyStre
         let message: String?
     }
 
-    private struct StoredTurnTranscript {
-        var transcriptText: String
-        var isFormatted: Bool
-    }
-
     private static let websocketBaseURLString = "wss://streaming.assemblyai.com/v3/ws"
     private static let targetSampleRate = 16_000.0
     private static let explicitFinalTranscriptGracePeriodSeconds = 1.4
@@ -102,6 +170,8 @@ private final class AssemblyAIStreamingTranscriptionSession: NSObject, BuddyStre
     private let apiKey: String
     private let keyterms: [String]
     private let onTranscriptUpdate: (String) -> Void
+    /// Finished, formatted turns, in order (Type as I speak).
+    private let onCommittedTextUpdate: (String) -> Void
     private let onFinalTranscriptReady: (String) -> Void
     private let onError: (Error) -> Void
 
@@ -118,7 +188,8 @@ private final class AssemblyAIStreamingTranscriptionSession: NSObject, BuddyStre
     private var latestTranscriptText = ""
     private var activeTurnOrder: Int?
     private var activeTurnTranscriptText = ""
-    private var storedTurnTranscriptsByOrder: [Int: StoredTurnTranscript] = [:]
+    private var turnTranscripts = AssemblyAITurnTranscripts()
+    private var lastReportedCommittedText = ""
     private var explicitFinalTranscriptDeadlineWorkItem: DispatchWorkItem?
 
     init(
@@ -126,6 +197,7 @@ private final class AssemblyAIStreamingTranscriptionSession: NSObject, BuddyStre
         urlSession: URLSession,
         keyterms: [String],
         onTranscriptUpdate: @escaping (String) -> Void,
+        onCommittedTextUpdate: @escaping (String) -> Void,
         onFinalTranscriptReady: @escaping (String) -> Void,
         onError: @escaping (Error) -> Void
     ) {
@@ -133,6 +205,7 @@ private final class AssemblyAIStreamingTranscriptionSession: NSObject, BuddyStre
         self.urlSession = urlSession
         self.keyterms = keyterms
         self.onTranscriptUpdate = onTranscriptUpdate
+        self.onCommittedTextUpdate = onCommittedTextUpdate
         self.onFinalTranscriptReady = onFinalTranscriptReady
         self.onError = onError
     }
@@ -266,16 +339,21 @@ private final class AssemblyAIStreamingTranscriptionSession: NSObject, BuddyStre
         stateQueue.async {
             let turnOrder = turnMessage.turn_order
                 ?? self.activeTurnOrder
-                ?? ((self.storedTurnTranscriptsByOrder.keys.max() ?? -1) + 1)
+                ?? self.turnTranscripts.nextTurnOrder
 
             if turnMessage.end_of_turn == true || turnMessage.turn_is_formatted == true {
                 self.activeTurnOrder = nil
                 self.activeTurnTranscriptText = ""
-                self.storeTurnTranscript(
+                self.turnTranscripts.store(
                     transcriptText,
                     forTurnOrder: turnOrder,
                     isFormatted: turnMessage.turn_is_formatted == true
                 )
+                let committedText = self.turnTranscripts.committedTextForTyping
+                if committedText != self.lastReportedCommittedText {
+                    self.lastReportedCommittedText = committedText
+                    self.onCommittedTextUpdate(committedText)
+                }
             } else {
                 self.activeTurnOrder = turnOrder
                 self.activeTurnTranscriptText = transcriptText
@@ -298,41 +376,10 @@ private final class AssemblyAIStreamingTranscriptionSession: NSObject, BuddyStre
         }
     }
 
-    private func storeTurnTranscript(
-        _ transcriptText: String,
-        forTurnOrder turnOrder: Int,
-        isFormatted: Bool
-    ) {
-        guard !transcriptText.isEmpty else { return }
-
-        if let existingTurnTranscript = storedTurnTranscriptsByOrder[turnOrder] {
-            if existingTurnTranscript.isFormatted && !isFormatted {
-                return
-            }
-        }
-
-        storedTurnTranscriptsByOrder[turnOrder] = StoredTurnTranscript(
-            transcriptText: transcriptText,
-            isFormatted: isFormatted
-        )
-    }
-
     private func composeFullTranscript() -> String {
-        let committedTranscriptSegments = storedTurnTranscriptsByOrder
-            .sorted(by: { $0.key < $1.key })
-            .map(\.value.transcriptText)
-            .filter { !$0.isEmpty }
-
-        var transcriptSegments = committedTranscriptSegments
-
-        let trimmedActiveTurnTranscriptText = activeTurnTranscriptText
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-
-        if !trimmedActiveTurnTranscriptText.isEmpty {
-            transcriptSegments.append(trimmedActiveTurnTranscriptText)
-        }
-
-        return transcriptSegments.joined(separator: " ")
+        turnTranscripts.fullTranscript(
+            activeTurnText: activeTurnTranscriptText.trimmingCharacters(in: .whitespacesAndNewlines)
+        )
     }
 
     private func scheduleExplicitFinalTranscriptDeadline() {

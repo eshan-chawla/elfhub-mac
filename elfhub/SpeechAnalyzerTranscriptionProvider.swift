@@ -60,9 +60,31 @@ final class SpeechAnalyzerTranscriptionProvider: BuddyTranscriptionProvider {
         }
     }
 
+    /// Apple's analyzer finalizes stretches of speech as it goes.
+    let canCommitTextWhileSpeaking = true
+
     func startStreamingSession(
         keyterms: [String],
         onTranscriptUpdate: @escaping (String) -> Void,
+        onFinalTranscriptReady: @escaping (String) -> Void,
+        onError: @escaping (Error) -> Void
+    ) async throws -> any BuddyStreamingTranscriptionSession {
+        try await startStreamingSession(
+            keyterms: keyterms,
+            options: TranscriptionSessionOptions(),
+            onTranscriptUpdate: onTranscriptUpdate,
+            onCommittedTextUpdate: { _ in },
+            onFinalTranscriptReady: onFinalTranscriptReady,
+            onError: onError
+        )
+    }
+
+    /// Finalized results are the committed text; the options change nothing.
+    func startStreamingSession(
+        keyterms: [String],
+        options: TranscriptionSessionOptions,
+        onTranscriptUpdate: @escaping (String) -> Void,
+        onCommittedTextUpdate: @escaping (String) -> Void,
         onFinalTranscriptReady: @escaping (String) -> Void,
         onError: @escaping (Error) -> Void
     ) async throws -> any BuddyStreamingTranscriptionSession {
@@ -87,6 +109,7 @@ final class SpeechAnalyzerTranscriptionProvider: BuddyTranscriptionProvider {
             speechTranscriber: speechTranscriber,
             analyzerAudioFormat: analyzerAudioFormat,
             onTranscriptUpdate: onTranscriptUpdate,
+            onCommittedTextUpdate: onCommittedTextUpdate,
             onFinalTranscriptReady: onFinalTranscriptReady,
             onError: onError
         )
@@ -105,6 +128,8 @@ private final class SpeechAnalyzerTranscriptionSession: BuddyStreamingTranscript
     private let analyzerInputContinuation: AsyncStream<AnalyzerInput>.Continuation
     private let analyzerInputSequence: AsyncStream<AnalyzerInput>
     private let onTranscriptUpdate: (String) -> Void
+    /// The finalized text so far, each time more is finalized.
+    private let onCommittedTextUpdate: (String) -> Void
     private let onFinalTranscriptReady: (String) -> Void
     private let onError: (Error) -> Void
 
@@ -122,6 +147,7 @@ private final class SpeechAnalyzerTranscriptionSession: BuddyStreamingTranscript
         speechTranscriber: SpeechTranscriber,
         analyzerAudioFormat: AVAudioFormat,
         onTranscriptUpdate: @escaping (String) -> Void,
+        onCommittedTextUpdate: @escaping (String) -> Void,
         onFinalTranscriptReady: @escaping (String) -> Void,
         onError: @escaping (Error) -> Void
     ) {
@@ -129,6 +155,7 @@ private final class SpeechAnalyzerTranscriptionSession: BuddyStreamingTranscript
         self.speechAnalyzer = SpeechAnalyzer(modules: [speechTranscriber])
         self.analyzerAudioFormat = analyzerAudioFormat
         self.onTranscriptUpdate = onTranscriptUpdate
+        self.onCommittedTextUpdate = onCommittedTextUpdate
         self.onFinalTranscriptReady = onFinalTranscriptReady
         self.onError = onError
         (analyzerInputSequence, analyzerInputContinuation) = AsyncStream<AnalyzerInput>.makeStream()
@@ -187,6 +214,10 @@ private final class SpeechAnalyzerTranscriptionSession: BuddyStreamingTranscript
                     return finalizedTranscriptText + volatileTranscriptText
                 }
                 onTranscriptUpdate(currentTranscriptText.trimmingCharacters(in: .whitespacesAndNewlines))
+                if transcriptionResult.isFinal {
+                    let committedText = stateLock.withLock { finalizedTranscriptText }
+                    onCommittedTextUpdate(committedText.trimmingCharacters(in: .whitespacesAndNewlines))
+                }
             }
             deliverFinalTranscriptIfNeeded()
         } catch is CancellationError {

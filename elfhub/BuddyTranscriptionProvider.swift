@@ -29,11 +29,23 @@ extension BuddyStreamingTranscriptionSession {
     func provideTextBeforeSpeech(_ textBeforeSpeech: String) {}
 }
 
+/// What a take asks of its speech-to-text session, decided before it
+/// connects (some services take it in the connection's address).
+struct TranscriptionSessionOptions: Equatable {
+    /// Type as I speak: commit words at pauses while the user is still
+    /// talking, and hand them over through `onCommittedTextUpdate`.
+    var commitsTextWhileSpeaking = false
+}
+
 protocol BuddyTranscriptionProvider {
     var displayName: String { get }
     var requiresSpeechRecognitionPermission: Bool { get }
     var isConfigured: Bool { get }
     var unavailableExplanation: String? { get }
+    /// Whether the service hands over words it won't change any more while
+    /// the user is still talking (needed for Type as I speak). Services that
+    /// only answer at the end say no, and their takes type when let go.
+    var canCommitTextWhileSpeaking: Bool { get }
 
     func startStreamingSession(
         keyterms: [String],
@@ -41,6 +53,39 @@ protocol BuddyTranscriptionProvider {
         onFinalTranscriptReady: @escaping (String) -> Void,
         onError: @escaping (Error) -> Void
     ) async throws -> any BuddyStreamingTranscriptionSession
+
+    /// The same, with the take's options. `onCommittedTextUpdate` gets the
+    /// whole committed text so far, each time more of it is committed.
+    func startStreamingSession(
+        keyterms: [String],
+        options: TranscriptionSessionOptions,
+        onTranscriptUpdate: @escaping (String) -> Void,
+        onCommittedTextUpdate: @escaping (String) -> Void,
+        onFinalTranscriptReady: @escaping (String) -> Void,
+        onError: @escaping (Error) -> Void
+    ) async throws -> any BuddyStreamingTranscriptionSession
+}
+
+extension BuddyTranscriptionProvider {
+    var canCommitTextWhileSpeaking: Bool { false }
+
+    /// Services that commit only at the end ignore the options and never
+    /// report committed text.
+    func startStreamingSession(
+        keyterms: [String],
+        options: TranscriptionSessionOptions,
+        onTranscriptUpdate: @escaping (String) -> Void,
+        onCommittedTextUpdate: @escaping (String) -> Void,
+        onFinalTranscriptReady: @escaping (String) -> Void,
+        onError: @escaping (Error) -> Void
+    ) async throws -> any BuddyStreamingTranscriptionSession {
+        try await startStreamingSession(
+            keyterms: keyterms,
+            onTranscriptUpdate: onTranscriptUpdate,
+            onFinalTranscriptReady: onFinalTranscriptReady,
+            onError: onError
+        )
+    }
 }
 
 // MARK: - Runtime choice

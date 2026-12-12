@@ -207,8 +207,14 @@ enum ElevenLabsScribeProtocol {
     }
 }
 
-/// When to commit during a long take. Pure, so it can be tested: fed each
+/// When to commit during a take. Pure, so it can be tested: fed each
 /// chunk's length and whether it was quiet.
+///  - Usually only long takes commit on the way: after 20 s at the first
+///    0.2 s pause, or at 30 s regardless (the server cuts by itself near
+///    36 s and could split a word).
+///  - Typing as you speak (`commitsAtEveryPause`), every pause of 0.8 s
+///    after some speech commits, so the words are typed while the user
+///    talks. Silence alone never commits: there'd be nothing to type.
 struct ScribeCommitScheduler: Equatable {
     /// After this much uncommitted audio, commit at the first pause.
     static let commitAtPauseAfterSeconds: Double = 20
@@ -216,21 +222,40 @@ struct ScribeCommitScheduler: Equatable {
     /// itself near 36 s).
     static let commitRegardlessAfterSeconds: Double = 30
     static let pauseSeconds: Double = 0.2
+    /// Typing as you speak: a pause this long after speech commits…
+    static let everyPausePauseSeconds: Double = 0.8
+    /// …once at least this much audio is uncommitted.
+    static let everyPauseMinimumUncommittedSeconds: Double = 1.0
     /// A chunk quieter than this (root mean square, 0…1) counts as pause.
     static let pauseRootMeanSquare: Float = 0.01
 
+    let commitsAtEveryPause: Bool
     private(set) var uncommittedSeconds: Double = 0
     private(set) var trailingPauseSeconds: Double = 0
+    private(set) var hasHeardSpeechSinceLastCommit = false
+
+    init(commitsAtEveryPause: Bool = false) {
+        self.commitsAtEveryPause = commitsAtEveryPause
+    }
 
     /// Adds one chunk; true when this chunk should carry a commit.
     mutating func shouldCommit(afterChunkOfSeconds chunkSeconds: Double, isQuiet: Bool) -> Bool {
         uncommittedSeconds += chunkSeconds
         trailingPauseSeconds = isQuiet ? trailingPauseSeconds + chunkSeconds : 0
+        if !isQuiet { hasHeardSpeechSinceLastCommit = true }
+
         let isLongEnoughAtPause = uncommittedSeconds >= Self.commitAtPauseAfterSeconds
             && trailingPauseSeconds >= Self.pauseSeconds - 0.001
-        guard isLongEnoughAtPause || uncommittedSeconds >= Self.commitRegardlessAfterSeconds else { return false }
+        let isPauseAfterSpeech = commitsAtEveryPause
+            && hasHeardSpeechSinceLastCommit
+            && uncommittedSeconds >= Self.everyPauseMinimumUncommittedSeconds - 0.001
+            && trailingPauseSeconds >= Self.everyPausePauseSeconds - 0.001
+        guard isLongEnoughAtPause || isPauseAfterSpeech || uncommittedSeconds >= Self.commitRegardlessAfterSeconds else {
+            return false
+        }
         uncommittedSeconds = 0
         trailingPauseSeconds = 0
+        hasHeardSpeechSinceLastCommit = false
         return true
     }
 }
@@ -258,9 +283,30 @@ final class ElevenLabsScribeTranscriptionProvider: BuddyTranscriptionProvider {
     /// recording corrupts the connection pool; see AssemblyAI's provider).
     private let sharedWebSocketURLSession = URLSession(configuration: .default)
 
+    /// Commits at each pause when asked (`ScribeCommitScheduler`).
+    let canCommitTextWhileSpeaking = true
+
     func startStreamingSession(
         keyterms: [String],
         onTranscriptUpdate: @escaping (String) -> Void,
+        onFinalTranscriptReady: @escaping (String) -> Void,
+        onError: @escaping (Error) -> Void
+    ) async throws -> any BuddyStreamingTranscriptionSession {
+        try await startStreamingSession(
+            keyterms: keyterms,
+            options: TranscriptionSessionOptions(),
+            onTranscriptUpdate: onTranscriptUpdate,
+            onCommittedTextUpdate: { _ in },
+            onFinalTranscriptReady: onFinalTranscriptReady,
+            onError: onError
+        )
+    }
+
+    func startStreamingSession(
+        keyterms: [String],
+        options: TranscriptionSessionOptions,
+        onTranscriptUpdate: @escaping (String) -> Void,
+        onCommittedTextUpdate: @escaping (String) -> Void,
         onFinalTranscriptReady: @escaping (String) -> Void,
         onError: @escaping (Error) -> Void
     ) async throws -> any BuddyStreamingTranscriptionSession {
@@ -273,7 +319,9 @@ final class ElevenLabsScribeTranscriptionProvider: BuddyTranscriptionProvider {
             keyterms: keyterms,
             languageCode: SpeechRecognitionLanguageSettings.chosenLanguageCode,
             model: ElevenLabsScribeProtocol.chosenModel,
+            commitsAtEveryPause: options.commitsTextWhileSpeaking,
             onTranscriptUpdate: onTranscriptUpdate,
+            onCommittedTextUpdate: onCommittedTextUpdate,
             onFinalTranscriptReady: onFinalTranscriptReady,
             onError: onError
         )
@@ -295,6 +343,8 @@ private final class ElevenLabsScribeTranscriptionSession: NSObject, BuddyStreami
     private let languageCode: String?
     private let model: ElevenLabsScribeProtocol.Model
     private let onTranscriptUpdate: (String) -> Void
+    /// Every committed segment so far, each time one comes (Type as I speak).
+    private let onCommittedTextUpdate: (String) -> Void
     private let onFinalTranscriptReady: (String) -> Void
     private let onError: (Error) -> Void
 
@@ -311,7 +361,7 @@ private final class ElevenLabsScribeTranscriptionSession: NSObject, BuddyStreami
     /// the first), the context for it, and when to commit a long take.
     private var hasSentFirstChunk = false
     private var previousTextForFirstChunk: String?
-    private var commitScheduler = ScribeCommitScheduler()
+    private var commitScheduler: ScribeCommitScheduler
     /// `stateQueue` only: commits sent whose answer hasn't come; the answer
     /// at key-up waits for all of them.
     private var unansweredCommitCount = 0
@@ -329,7 +379,9 @@ private final class ElevenLabsScribeTranscriptionSession: NSObject, BuddyStreami
         keyterms: [String],
         languageCode: String?,
         model: ElevenLabsScribeProtocol.Model,
+        commitsAtEveryPause: Bool,
         onTranscriptUpdate: @escaping (String) -> Void,
+        onCommittedTextUpdate: @escaping (String) -> Void,
         onFinalTranscriptReady: @escaping (String) -> Void,
         onError: @escaping (Error) -> Void
     ) {
@@ -338,7 +390,9 @@ private final class ElevenLabsScribeTranscriptionSession: NSObject, BuddyStreami
         self.keyterms = keyterms
         self.languageCode = languageCode
         self.model = model
+        self.commitScheduler = ScribeCommitScheduler(commitsAtEveryPause: commitsAtEveryPause)
         self.onTranscriptUpdate = onTranscriptUpdate
+        self.onCommittedTextUpdate = onCommittedTextUpdate
         self.onFinalTranscriptReady = onFinalTranscriptReady
         self.onError = onError
     }
@@ -480,6 +534,7 @@ private final class ElevenLabsScribeTranscriptionSession: NSObject, BuddyStreami
                 let trimmedCommittedText = committedText.trimmingCharacters(in: .whitespacesAndNewlines)
                 if !trimmedCommittedText.isEmpty {
                     self.committedTranscriptSegments.append(trimmedCommittedText)
+                    self.onCommittedTextUpdate(self.committedTranscriptSegments.joined(separator: " "))
                 }
                 self.partialTranscriptText = ""
                 self.unansweredCommitCount = max(0, self.unansweredCommitCount - 1)

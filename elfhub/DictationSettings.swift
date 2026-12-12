@@ -37,9 +37,11 @@ enum DictationSettings {
     private static let keyBehaviorKey = "dictationKeyBehavior"
     private static let cleanupEnabledKey = "dictationCleanupEnabled"
     private static let pasteFallbackEnabledKey = "dictationPasteFallbackEnabled"
+    private static let typingTimingKey = "dictationTypingTiming"
 
     static let defaultShortcutOption: BuddyPushToTalkShortcut.ShortcutOption = .function
     static let defaultKeyBehavior: DictationKeyBehavior = .holdToTalk
+    static let defaultTypingTiming: DictationTypingTiming = .whenYouLetGo
 
     /// Only held keys: a "+ space" shortcut's Space would reach the field
     /// being dictated into.
@@ -108,6 +110,16 @@ enum DictationSettings {
     static var isCleanupEnabled: Bool {
         get { UserDefaults.standard.bool(forKey: cleanupEnabledKey) }
         set { UserDefaults.standard.set(newValue, forKey: cleanupEnabledKey) }
+    }
+
+    /// When the words go in: all at once when the take ends (the default),
+    /// or as they're said (Type as I speak, DictationTypingLedger).
+    static var typingTiming: DictationTypingTiming {
+        get {
+            UserDefaults.standard.string(forKey: typingTimingKey).flatMap(DictationTypingTiming.init(rawValue:))
+                ?? defaultTypingTiming
+        }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: typingTimingKey) }
     }
 
     /// Paste through the clipboard (then put it back) where elfhub can't

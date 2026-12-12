@@ -270,6 +270,29 @@ struct FocusedFieldTextInserterTests {
         #expect(entry.targetApplicationBundleIdentifier == "com.apple.Notes")
     }
 
+    @Test func aTakeTypedAsItWasSaidIsStillOneEntry() {
+        let typedEntry = DictationActionLogEntry.make(
+            insertionOutcome: .typedAsYouSpoke(textInField: " Hello there, how are you?"),
+            textToInsert: "Hello there, how are you?",
+            target: nil,
+            wasTakeDiscarded: false,
+            date: Date()
+        )
+        #expect(typedEntry.actionSummary == "dictated 26 characters (as you spoke)")
+        #expect(typedEntry.outcome == .performed)
+
+        let stoppedEntry = DictationActionLogEntry.make(
+            insertionOutcome: .partlyTypedAsYouSpoke(typedText: " Hello there", stopReason: .movedAway),
+            textToInsert: "Hello there how are you",
+            target: nil,
+            wasTakeDiscarded: false,
+            date: Date()
+        )
+        #expect(stoppedEntry.actionSummary == "dictated 23 characters, 12 typed as you spoke, the rest not typed")
+        #expect(stoppedEntry.outcome == .handedToUser)
+        #expect(!stoppedEntry.actionSummary.contains("Hello"), "never the words")
+    }
+
     @Test func heardTextIsOnlyShownWhileListening() async {
         let companionEventBus = CompanionEventBus()
         let overlayModel = ScreenGuidanceOverlayModel(

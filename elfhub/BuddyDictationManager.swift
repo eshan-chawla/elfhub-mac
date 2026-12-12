@@ -363,6 +363,9 @@ final class BuddyDictationManager: NSObject, ObservableObject {
     private(set) var keytermsSentForLatestTake: [String] = []
     /// Called once when a Dictate take's microphone is recording (timing).
     private var focusedFieldMicrophoneStartedCallback: (() -> Void)?
+    /// Type as I speak: the committed text so far, each time more is
+    /// committed. Nil for takes that type when let go (and Elf turns).
+    private var committedTextUpdateCallback: ((String) -> Void)?
     private var draftTextBeforeCurrentDictation = ""
     private var latestRecognizedText = ""
     private var shouldAutomaticallySubmitFinalDraft = false
@@ -394,6 +397,12 @@ final class BuddyDictationManager: NSObject, ObservableObject {
         transcriptionProvider = newTranscriptionProvider
         transcriptionProviderDisplayName = newTranscriptionProvider.displayName
         return true
+    }
+
+    /// Whether the chosen speech service commits words during speech, as
+    /// Type as I speak needs.
+    var canTranscriptionProviderCommitTextWhileSpeaking: Bool {
+        transcriptionProvider.canCommitTextWhileSpeaking
     }
 
     /// Why the current backend can't be used yet (e.g. missing key), if so.
@@ -430,9 +439,12 @@ final class BuddyDictationManager: NSObject, ObservableObject {
     /// A Dictate take: the same recording and speech recognition as
     /// push-to-talk, but the words go to `onTakeEnded` (called exactly
     /// once, "" when there are none) instead of a turn to an Elf.
+    /// `onCommittedTextUpdate` (Type as I speak) asks the speech service to
+    /// commit words at pauses and gets the committed text as it grows.
     func startFocusedFieldDictation(
         onMicrophoneStarted: @escaping () -> Void = {},
         onHeardTextUpdate: @escaping (String) -> Void,
+        onCommittedTextUpdate: ((String) -> Void)? = nil,
         onTakeEnded: @escaping (String) -> Void
     ) async {
         guard !isDictationInProgress else {
@@ -441,6 +453,7 @@ final class BuddyDictationManager: NSObject, ObservableObject {
         }
         focusedFieldTakeEndedCallback = onTakeEnded
         focusedFieldMicrophoneStartedCallback = onMicrophoneStarted
+        committedTextUpdateCallback = onCommittedTextUpdate
         await startPushToTalk(
             startSource: .dictationShortcut,
             currentDraftText: "",
@@ -470,6 +483,7 @@ final class BuddyDictationManager: NSObject, ObservableObject {
 
     private func endFocusedFieldTake(withTranscriptText transcriptText: String) {
         focusedFieldMicrophoneStartedCallback = nil
+        committedTextUpdateCallback = nil
         guard let focusedFieldTakeEndedCallback else { return }
         self.focusedFieldTakeEndedCallback = nil
         focusedFieldTakeEndedCallback(transcriptText)
@@ -701,14 +715,25 @@ final class BuddyDictationManager: NSObject, ObservableObject {
 
         let startedTranscriptionSession: any BuddyStreamingTranscriptionSession
         keytermsSentForLatestTake = buildTranscriptionKeyterms()
+        // Only a Dictate take typing as it's said asks for commits at pauses.
+        let sessionOptions = TranscriptionSessionOptions(
+            commitsTextWhileSpeaking: activeStartSource == .dictationShortcut && committedTextUpdateCallback != nil
+        )
         do {
             startedTranscriptionSession = try await transcriptionProvider.startStreamingSession(
             keyterms: keytermsSentForLatestTake,
+            options: sessionOptions,
             onTranscriptUpdate: { [weak self] transcriptText in
                 Task { @MainActor in
                     guard let self else { return }
                     self.latestRecognizedText = transcriptText
                     self.heardTextUpdateCallback?(transcriptText)
+                }
+            },
+            onCommittedTextUpdate: { [weak self] committedText in
+                Task { @MainActor in
+                    guard let self, self.dictationSessionGeneration == sessionGenerationAtStart else { return }
+                    self.committedTextUpdateCallback?(committedText)
                 }
             },
             onFinalTranscriptReady: { [weak self] transcriptText in
@@ -841,6 +866,7 @@ final class BuddyDictationManager: NSObject, ObservableObject {
         textBeforeSpeechForCurrentTake = nil
         draftCallbacks = nil
         heardTextUpdateCallback = nil
+        committedTextUpdateCallback = nil
         activeStartSource = nil
         draftTextBeforeCurrentDictation = ""
         latestRecognizedText = ""

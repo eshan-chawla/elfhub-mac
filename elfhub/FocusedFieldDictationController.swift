@@ -31,6 +31,7 @@ final class FocusedFieldDictationController: ObservableObject {
     @Published private(set) var keyBehavior: DictationKeyBehavior = DictationSettings.keyBehavior
     @Published private(set) var isCleanupEnabled: Bool = DictationSettings.isCleanupEnabled
     @Published private(set) var isPasteFallbackEnabled: Bool = DictationSettings.isPasteFallbackEnabled
+    @Published private(set) var typingTiming: DictationTypingTiming = DictationSettings.typingTiming
 
     // MARK: State
 
@@ -68,6 +69,9 @@ final class FocusedFieldDictationController: ObservableObject {
     private var pendingStartTask: Task<Void, Never>?
     private var deliveryTask: Task<Void, Never>?
     private var targetCaptureTask: Task<DictationTarget?, Never>?
+    /// Type as I speak, for the take now running; nil when it types when
+    /// let go.
+    private var liveTyper: FocusedFieldLiveTyper?
     private var pillDelayTask: Task<Void, Never>?
     private var takeCapTimer: Timer?
     private var hasShownPillForCurrentTake = false
@@ -123,6 +127,16 @@ final class FocusedFieldDictationController: ObservableObject {
     func setPasteFallbackEnabled(_ isEnabled: Bool) {
         DictationSettings.isPasteFallbackEnabled = isEnabled
         isPasteFallbackEnabled = isEnabled
+    }
+
+    func setTypingTiming(_ newTypingTiming: DictationTypingTiming) {
+        DictationSettings.typingTiming = newTypingTiming
+        typingTiming = newTypingTiming
+    }
+
+    /// Whether the chosen speech service can type as it's said.
+    var canTypeAsYouSpeakWithCurrentSpeechService: Bool {
+        buddyDictationManager.canTranscriptionProviderCommitTextWhileSpeaking
     }
 
     func copyLastDictationToClipboard() {
@@ -231,6 +245,23 @@ final class FocusedFieldDictationController: ObservableObject {
             return capturedTarget
         }
 
+        let typesAsItsSaid = DictationTypingTiming.effectiveTiming(
+            chosenTiming: typingTiming,
+            canCommitTextWhileSpeaking: canTypeAsYouSpeakWithCurrentSpeechService
+        ) == .asYouSpeak
+        liveTyper = typesAsItsSaid
+            ? FocusedFieldLiveTyper(
+                targetCaptureTask: targetCaptureTask,
+                lastTextInsertedIntoSameField: { [weak self] target in
+                    self?.lastTextInsertedIntoSameField(as: target)
+                },
+                shouldContinue: { [weak self] in
+                    guard let self else { return false }
+                    return !self.wasCurrentTakeDiscarded && self.currentTakeIdentifier == takeIdentifier
+                }
+            )
+            : nil
+
         pillDelayTask = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(Self.pillDelaySeconds * 1_000_000_000))
             guard let self, !Task.isCancelled, self.keyGesture.isTakeActive, self.isTakeActive else { return }
@@ -255,6 +286,13 @@ final class FocusedFieldDictationController: ObservableObject {
                     self?.dictationLatencyTimeline.mark(.firstHeardText)
                     self?.companionEventBus.emit(.heardTextUpdated(heardText))
                 },
+                onCommittedTextUpdate: typesAsItsSaid ? { [weak self] committedText in
+                    // Only while the take is still being said: once it's
+                    // let go, the rest goes in with the final words.
+                    guard let self, self.currentTakeIdentifier == takeIdentifier, self.isTakeActive,
+                          self.deliveryTask == nil, !self.wasCurrentTakeDiscarded else { return }
+                    self.liveTyper?.committedTextChanged(committedText)
+                } : nil,
                 onTakeEnded: { [weak self] transcriptText in
                     guard let self, self.currentTakeIdentifier == takeIdentifier, self.isTakeActive else { return }
                     self.recordingEnded(withTranscript: transcriptText)
@@ -350,12 +388,17 @@ final class FocusedFieldDictationController: ObservableObject {
         }
         targetCaptureTask = nil
 
-        var textToInsert = transcript
+        // Words still going in as they were said finish first, so nothing
+        // is typed twice.
+        await liveTyper?.waitForTypingInProgress()
+        let typedWhileSpeaking = liveTyper?.hasTypedAnything == true
+
+        var cleanedText: String?
         var cleanupNote: String?
         if isCleanupEnabled, let cleanUpTranscript {
             companionEventBus.emit(.dictationWorking(label: "cleaning up"))
             let cleanupResult = await cleanUpTranscript(transcript, target)
-            textToInsert = cleanupResult.textToInsert
+            cleanedText = cleanupResult.textToInsert
             cleanupNote = cleanupResult.noteForThePill
             dictationLatencyTimeline.mark(.cleanupFinished)
         }
@@ -364,6 +407,7 @@ final class FocusedFieldDictationController: ObservableObject {
             return
         }
 
+        let textToInsert = cleanedText ?? transcript
         lastDictationText = textToInsert
         guard let target else {
             lastDictationWasNotTyped = true
@@ -373,37 +417,84 @@ final class FocusedFieldDictationController: ObservableObject {
         }
 
         companionEventBus.emit(.dictationWorking(label: "typing"))
-        let focusedRole = target.focusedTextFieldContext?.elementFacts.role
-        let lastTextInsertedIntoSameField = lastInsertion.flatMap { lastInsertion in
-            lastInsertion.processIdentifier == target.processIdentifier && lastInsertion.role == focusedRole
-                ? lastInsertion.insertedText
-                : nil
+        let insertionOutcome: DictationInsertionOutcome
+        if typedWhileSpeaking, let liveTyper {
+            insertionOutcome = await finishTypingAsYouSpoke(
+                liveTyper: liveTyper,
+                transcript: transcript,
+                cleanedText: cleanedText == transcript ? nil : cleanedText,
+                target: target
+            )
+        } else {
+            insertionOutcome = await FocusedFieldTextInserter.insert(
+                textToInsert,
+                into: target,
+                lastTextInsertedIntoSameField: lastTextInsertedIntoSameField(as: target),
+                isPasteFallbackEnabled: isPasteFallbackEnabled,
+                shouldContinue: { [weak self] in
+                    guard let self else { return false }
+                    return !self.wasCurrentTakeDiscarded
+                }
+            )
         }
-        let insertionOutcome = await FocusedFieldTextInserter.insert(
-            textToInsert,
-            into: target,
-            lastTextInsertedIntoSameField: lastTextInsertedIntoSameField,
-            isPasteFallbackEnabled: isPasteFallbackEnabled,
-            shouldContinue: { [weak self] in
-                guard let self else { return false }
-                return !self.wasCurrentTakeDiscarded
-            }
-        )
 
         recordInActionLog(insertionOutcome: insertionOutcome, textToInsert: textToInsert, target: target)
 
+        let focusedRole = target.focusedTextFieldContext?.elementFacts.role
+        let typedIntoMessage = target.isElfhubItself ? nil : "typed into \(target.applicationName ?? "the app")"
         switch insertionOutcome {
-        case let .inserted(_, insertedText):
+        case let .inserted(_, insertedText), let .typedAsYouSpoke(insertedText):
             dictationLatencyTimeline.mark(.textInserted)
             lastInsertion = (target.processIdentifier, focusedRole, insertedText)
             lastDictationWasNotTyped = false
-            endTake(resultMessage: cleanupNote ?? (target.isElfhubItself ? nil : "typed into \(target.applicationName ?? "the app")"))
+            endTake(resultMessage: cleanupNote ?? typedIntoMessage)
         case let .refused(refusal):
             lastDictationWasNotTyped = true
             endTake(resultMessage: refusal.userFacingExplanation)
+        case let .partlyTypedAsYouSpoke(_, stopReason):
+            lastDictationWasNotTyped = true
+            endTake(resultMessage: wasCurrentTakeDiscarded ? nil : stopReason.userFacingExplanation)
         case .failed:
             lastDictationWasNotTyped = true
             endTake(resultMessage: wasCurrentTakeDiscarded ? nil : "couldn't type here. copy it from the menu bar")
+        }
+    }
+
+    /// The take was typed while it was said: the rest goes in now (or the
+    /// typed words become the cleaned text, while untouched).
+    private func finishTypingAsYouSpoke(
+        liveTyper: FocusedFieldLiveTyper,
+        transcript: String,
+        cleanedText: String?,
+        target: DictationTarget
+    ) async -> DictationInsertionOutcome {
+        switch await liveTyper.finish(finalText: transcript, cleanedText: cleanedText) {
+        case let .finished(textInField):
+            return .typedAsYouSpoke(textInField: textInField)
+        case let .stoppedPartway(typedText, reason):
+            return .partlyTypedAsYouSpoke(typedText: typedText, stopReason: reason)
+        case .nothingTypedWhileSpeaking:
+            return await FocusedFieldTextInserter.insert(
+                cleanedText ?? transcript,
+                into: target,
+                lastTextInsertedIntoSameField: lastTextInsertedIntoSameField(as: target),
+                isPasteFallbackEnabled: isPasteFallbackEnabled,
+                shouldContinue: { [weak self] in
+                    guard let self else { return false }
+                    return !self.wasCurrentTakeDiscarded
+                }
+            )
+        }
+    }
+
+    /// What elfhub last typed into this app's field of this role, for the
+    /// next take's spacing.
+    private func lastTextInsertedIntoSameField(as target: DictationTarget) -> String? {
+        let focusedRole = target.focusedTextFieldContext?.elementFacts.role
+        return lastInsertion.flatMap { lastInsertion in
+            lastInsertion.processIdentifier == target.processIdentifier && lastInsertion.role == focusedRole
+                ? lastInsertion.insertedText
+                : nil
         }
     }
 
@@ -414,6 +505,7 @@ final class FocusedFieldDictationController: ObservableObject {
         pendingStartTask = nil
         deliveryTask = nil
         targetCaptureTask = nil
+        liveTyper = nil
         isTakeActive = false
         companionEventBus.emit(.dictationFinished(resultMessage: resultMessage))
     }
@@ -458,6 +550,14 @@ enum DictationActionLogEntry {
             actionSummary = "dictated \(textToInsert.count) characters, not typed"
             auditOutcome = wasTakeDiscarded ? .stoppedByUser : .notPerformed
             decision = "proceed: the user's own words, on their Dictate key"
+        case let .typedAsYouSpoke(textInField):
+            actionSummary = "dictated \(textInField.count) characters (as you spoke)"
+            auditOutcome = .performed
+            decision = "proceed: the user's own words, on their Dictate key"
+        case let .partlyTypedAsYouSpoke(typedText, stopReason):
+            actionSummary = "dictated \(textToInsert.count) characters, \(typedText.count) typed as you spoke, the rest not typed"
+            auditOutcome = .handedToUser
+            decision = "user's step: \(stopReason.userFacingExplanation)"
         }
         return ComputerUseAuditEntry(
             date: date,

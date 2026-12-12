@@ -213,6 +213,12 @@ enum DictationInsertionOutcome: Equatable {
     case refused(DictationInsertionRefusal)
     /// Every method was tried and none worked (or typing was stopped).
     case failed
+    /// Typed as it was said (Type as I speak); `textInField` is everything
+    /// the take put in the field.
+    case typedAsYouSpoke(textInField: String)
+    /// Part was typed as it was said, then typing stopped; the whole take
+    /// waits in the menu bar for Copy.
+    case partlyTypedAsYouSpoke(typedText: String, stopReason: LiveTypingStopReason)
 }
 
 @MainActor
