@@ -750,13 +750,19 @@
     the same slug and version. `KitOfficialInstaller.install` adds it with KIT.md's source set to official, under the registry slug
     or, when another kit has it, a free one, or in place of the earlier version on an update (`KitLibrary.installOfficialKit`: staged,
     run counts carried over, the earlier folder put back if the move fails), writes `.official.json` (registry slug, version,
-    SHA-256, fingerprint of the files as added, date) and takes it off `Kits/.removed-official.json`. `KitOfficialInstaller.status`
+    SHA-256, the SHA-256 of each of the registry's files as added, their fingerprint, date) and takes it off
+    `Kits/.removed-official.json`. An update never undoes the user's work (`KitOfficialMerge.plan`, part by part: a part is one command's
+    folder or one other file): a part left as added takes the new version (or goes, if the new version dropped it); a part the user
+    changed, added a file to or deleted stays as they have it, and the new version's hashes become what the next update compares it
+    with; a part the user added stays and the registry's of the same path is left out; a part new in the registry is added unless it's
+    a command like one of the user's own (the same slug or name, compared as words), which is left out. The record's fingerprint is
+    the registry's files' (`KitLibrary.fingerprint(ofFileSHA256s:)`), so a kit holding the user's changes gets the check other kits get
+    before it runs; Settings says what was kept or left out (`KitOfficialInstallResult`, `KitRegistryUpdatePlanning.notes`). `KitOfficialInstaller.status`
     gives Add, Update (`KitVersionOrder`: numeric parts) or Added. The daily update (`KitRegistryUpdater`, started in
     `CompanionManager.start`: 30 s after launch, then a look every hour whether a day has passed; turning the switch on looks at
-    once) reads the index and, by `KitRegistryUpdatePlanning.plannedChanges`, adds every kit not added yet unless the user deleted it
-    (`KitLibrary.moveKitToTrash` records its registry slug in `.removed-official.json`; Add takes it off) or a kit of theirs has its
-    name, and updates every added one with a newer version whose files are still as added (one the user changed keeps their changes;
-    Update does it by hand). A check counts whether or not GitHub answered, so the registry is asked at most once a day; Settings shows
+    once; Update now checks at once, switch on or off) reads the index and, by `KitRegistryUpdatePlanning.plannedChanges`, adds every
+    kit not added yet unless the user deleted it (`KitLibrary.moveKitToTrash` records its registry slug in `.removed-official.json`;
+    Add takes it off) or a kit of theirs has its name, and updates every added one with a newer version (merged as above). A check counts whether or not GitHub answered, so the registry is asked at most once a day; Settings shows
     when it last checked and what it did (`OfficialKitsText.reportSentences`). Elfs never change official kits
     (`KitSource.isKeptAsPublished`, `Kit.reasonElfsDontChangeIt`: no saves, repairs or placement into them). The maintainer's
     `scripts/kits/kit-registry.swift` writes (`index`) and checks (`check`) `index.json`, refusing a kit changed without a new

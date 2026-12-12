@@ -189,9 +189,12 @@ registry template's README says so. elfhub still checks each downloaded .kit aga
 short or changed after the index was written) and like any .kit before anything is written. Official kits are kept current without
 the user pressing anything: once a day, while "Keep official kits up to date" is on (on by default, so everyone gets the standard
 kits; a switch in Settings › Kits), elfhub reads the index, adds the kits the user doesn't have and updates the ones whose version went
-up. It doesn't add back a kit the user deleted (remembered in the Kits folder), add one beside a kit of the user's own with the same name
-(two kits for one site would leave Elfs guessing; Add still adds it as "linkedin-2"), or overwrite an official kit whose files the
-user changed (Update still can). A check counts whether or not GitHub answered, so the registry is asked at most once a day, like
+up ("Update now" does the same at once). It doesn't add back a kit the user deleted (remembered in the Kits folder) or add one beside a
+kit of the user's own with the same name (two kits for one site would leave Elfs guessing; Add still adds it as "linkedin-2"). An update
+never undoes what the user did, which the user asked for (2026-12-11): it goes command by command, so a command or file the user changed,
+added or deleted stays as they have it, every part they left alone takes the new version, and a new command is added only when it isn't
+like one of theirs (same slug or name), so a kit never ends up with two commands for one job. A kit holding the user's changes is no
+longer exactly what the maintainer reviewed, so it gets the usual check before it runs. A check counts whether or not GitHub answered, so the registry is asked at most once a day, like
 Sparkle's check. An official kit skips the review other kits get because a person already reviewed it, and it keeps that trust only
 while its files are exactly as added (`.official.json` holds their fingerprint, like `.audit.json`). Elfs don't change official kits,
 like built-in ones: an Elf's repair would end that trust, and the next update would replace it anyway. Updates go by version (the

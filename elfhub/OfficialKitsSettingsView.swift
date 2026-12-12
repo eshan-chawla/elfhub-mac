@@ -4,7 +4,8 @@
 //
 //  Settings › Kits › Official kits: elfhub's registry on GitHub
 //  (KitRegistry). Its switch, "Keep official kits up to date" (on by
-//  default), lets KitRegistryUpdater add and update them once a day. Browse
+//  default), lets KitRegistryUpdater add and update them once a day, and
+//  Update now runs that at once. Updates keep what the user changed. Browse
 //  lists them, each with Add, Update or Added; adding downloads its .kit,
 //  checks it against its entry and adds it through
 //  CompanionManager.installOfficialKit. The section also says how to
@@ -56,6 +57,7 @@ enum OfficialKitsText {
         if !updateReport.updatedKitNames.isEmpty {
             sentences.append("Updated \(updateReport.updatedKitNames.joined(separator: ", ")).")
         }
+        sentences += updateReport.notes
         if let firstProblem = updateReport.problems.first {
             let otherProblemCount = updateReport.problems.count - 1
             sentences.append(firstProblem + (otherProblemCount > 0 ? " (and \(otherProblemCount) more)" : ""))
@@ -169,8 +171,9 @@ struct OfficialKitsSection: View {
         Task { @MainActor in
             do {
                 let verifiedPackage = try await registryClient.downloadVerifiedPackage(for: registryEntry)
-                try companionManager.installOfficialKit(verifiedPackage)
-                statusMessage = OfficialKitsText.addedMessage(registryEntry: registryEntry, wasUpdate: wasUpdate)
+                let installResult = try companionManager.installOfficialKit(verifiedPackage)
+                statusMessage = ([OfficialKitsText.addedMessage(registryEntry: registryEntry, wasUpdate: wasUpdate)]
+                    + KitRegistryUpdatePlanning.notes(about: installResult, kitName: registryEntry.name)).joined(separator: " ")
             } catch {
                 statusMessage = "\(registryEntry.name): \(error.localizedDescription)"
             }
@@ -180,9 +183,10 @@ struct OfficialKitsSection: View {
     }
 }
 
-/// "Keep official kits up to date": the switch, and when the last daily
-/// check ran and what it did. Turning it on checks at once when a day has
-/// passed since the last check.
+/// "Keep official kits up to date": the switch, Update now, and when the
+/// last check ran and what it did. Turning the switch on checks at once
+/// when a day has passed since the last check; Update now checks now,
+/// switch on or off.
 private struct OfficialKitsAutomaticUpdateRow: View {
     @ObservedObject var kitRegistryUpdater: KitRegistryUpdater
     @AppStorage(KitRegistryUpdateSettings.keepsOfficialKitsUpToDateKey) private var keepsOfficialKitsUpToDate = true
@@ -192,14 +196,22 @@ private struct OfficialKitsAutomaticUpdateRow: View {
             SettingsToggleRow(
                 iconName: "arrow.triangle.2.circlepath",
                 title: "Keep official kits up to date",
-                detail: "On: once a day elfhub reads the registry on GitHub, adds the official kits you don't have and updates the ones you do. It doesn't add back a kit you deleted, one named like a kit of your own, or update one whose files you changed. Off: only when you press Browse, Add or Update.",
+                detail: "On: once a day elfhub reads the registry on GitHub, adds the official kits you don't have and updates the ones you do. A command or file you changed or added stays as you have it; an update only adds new commands that aren't like one of yours. It doesn't add back a kit you deleted, or one named like a kit of your own. Off: only when you press a button here.",
                 isOn: $keepsOfficialKitsUpToDate
             )
-            if let lastCheckLine {
-                Text(lastCheckLine)
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Text(lastCheckLine ?? "Not checked yet.")
                     .font(DS.Typography.interface(size: 11))
                     .foregroundColor(DS.Colors.textTertiary)
                     .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 8)
+                Button(kitRegistryUpdater.isChecking ? "Updating…" : "Update now") {
+                    Task { await kitRegistryUpdater.check() }
+                }
+                .buttonStyle(DSButtonStyle(kind: .secondary, size: .small))
+                .disabled(kitRegistryUpdater.isChecking)
+                .help("Read the registry now: add the official kits you don't have and update the ones you do")
+                .pointerCursor(isEnabled: !kitRegistryUpdater.isChecking)
             }
         }
         .onChange(of: keepsOfficialKitsUpToDate) { _, isNowOn in

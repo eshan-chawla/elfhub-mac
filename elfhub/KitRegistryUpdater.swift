@@ -5,13 +5,13 @@
 //  "Keep official kits up to date" (Settings › Kits › Official kits, on by
 //  default): once a day elfhub reads its kit registry on GitHub
 //  (KitRegistry), adds the official kits this Mac doesn't have yet and
-//  updates the ones it has. It leaves out:
+//  updates the ones it has, keeping every command or file the user changed
+//  or added (KitOfficialMerge). It leaves out:
 //    - a kit the user deleted (Add in Settings brings it back),
 //    - a kit whose name one of the user's own kits already has (two kits
 //      for the same site would leave Elfs guessing which to use; Add in
-//      Settings still adds it, as "linkedin-2"),
-//    - an added kit whose files the user changed (an update would throw
-//      their changes away; Update in Settings still can).
+//      Settings still adds it, as "linkedin-2").
+//  "Update now" in Settings runs the same check at once, switch on or off.
 //  A check that fails (offline, GitHub down) waits for the next day like
 //  one that worked, so the registry is asked at most once a day. Nothing
 //  here runs in the unit-test host, which has no registry client.
@@ -34,6 +34,9 @@ nonisolated enum KitRegistryUpdateSettings {
 nonisolated struct KitRegistryUpdateReport: Equatable, Sendable {
     var addedKitNames: [String] = []
     var updatedKitNames: [String] = []
+    /// What an update kept or left out: "LinkedIn: kept your changes to
+    /// count-invitations."
+    var notes: [String] = []
     /// Why the registry or a kit couldn't be read, in words for the user.
     var problems: [String] = []
 }
@@ -60,6 +63,20 @@ nonisolated enum KitRegistryUpdatePlanning {
         return lastCheckDate > now || now.timeIntervalSince(lastCheckDate) >= checkIntervalSeconds
     }
 
+    /// "LinkedIn: kept your changes to count-invitations." and "LinkedIn:
+    /// left out list-invitations, like a command you have."
+    static func notes(about installResult: KitOfficialInstallResult, kitName: String) -> [String] {
+        var notes: [String] = []
+        if !installResult.keptUserChanges.isEmpty {
+            notes.append("\(kitName): kept your changes to \(installResult.keptUserChanges.joined(separator: ", ")).")
+        }
+        if !installResult.leftOutAsSimilar.isEmpty {
+            let commandWord = installResult.leftOutAsSimilar.count == 1 ? "a command" : "commands"
+            notes.append("\(kitName): left out \(installResult.leftOutAsSimilar.joined(separator: ", ")), like \(commandWord) you have.")
+        }
+        return notes
+    }
+
     /// The registry kits a check adds or updates, in the registry's order.
     static func plannedChanges(for registryEntries: [KitRegistryEntry], library: KitLibrary) -> [KitRegistryPlannedChange] {
         let officialKitsRemovedByUser = library.officialKitsRemovedByUser()
@@ -70,7 +87,6 @@ nonisolated enum KitRegistryUpdatePlanning {
                       library.uniqueSlug(startingFrom: registryEntry.slug) == registryEntry.slug else { return nil }
                 return KitRegistryPlannedChange(registryEntry: registryEntry, kind: .add)
             case let .updateAvailable(localSlug, _):
-                guard case .fromOfficialRegistry = library.trust(forKitSlug: localSlug) else { return nil }
                 return KitRegistryPlannedChange(registryEntry: registryEntry, kind: .update(localSlug: localSlug))
             case .added:
                 return nil
@@ -98,7 +114,7 @@ final class KitRegistryUpdater: ObservableObject {
     private let currentDate: () -> Date
     /// Adds or updates a kit whose .kit matched its entry
     /// (CompanionManager.installOfficialKit, which also refreshes Settings).
-    private let installVerifiedPackage: (KitVerifiedRegistryPackage) throws -> String
+    private let installVerifiedPackage: (KitVerifiedRegistryPackage) throws -> KitOfficialInstallResult
     private var scheduleTask: Task<Void, Never>?
 
     init(
@@ -106,7 +122,7 @@ final class KitRegistryUpdater: ObservableObject {
         library: KitLibrary,
         userDefaults: UserDefaults = .standard,
         currentDate: @escaping () -> Date = Date.init,
-        installVerifiedPackage: @escaping (KitVerifiedRegistryPackage) throws -> String
+        installVerifiedPackage: @escaping (KitVerifiedRegistryPackage) throws -> KitOfficialInstallResult
     ) {
         self.registryClient = registryClient
         self.library = library
@@ -155,11 +171,12 @@ final class KitRegistryUpdater: ObservableObject {
                     // The user may have added, deleted or changed it while it
                     // downloaded: only what's still planned goes in.
                     guard KitRegistryUpdatePlanning.plannedChanges(for: [registryEntry], library: library).first == plannedChange else { continue }
-                    try installVerifiedPackage(verifiedPackage)
+                    let installResult = try installVerifiedPackage(verifiedPackage)
                     switch plannedChange.kind {
                     case .add: report.addedKitNames.append(registryEntry.name)
                     case .update: report.updatedKitNames.append(registryEntry.name)
                     }
+                    report.notes += KitRegistryUpdatePlanning.notes(about: installResult, kitName: registryEntry.name)
                 } catch {
                     report.problems.append("\(registryEntry.name): \(error.localizedDescription)")
                 }

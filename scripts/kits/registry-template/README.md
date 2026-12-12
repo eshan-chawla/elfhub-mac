@@ -5,8 +5,10 @@ website (LinkedIn, GitHub, Blender…) that elfhub's Elfs run without redoing th
 
 elfhub keeps the kits here on every Mac that uses it: once a day (while **Settings › Kits › Official kits › Keep official
 kits up to date** is on, which it is unless the user turns it off) it reads `index.json`, adds the kits the user doesn't
-have and updates the ones whose version went up. Users can also press **Browse** there to see them and add or update one
-by hand.
+have and updates the ones whose version went up. An update never changes a command or file the user changed or added, and
+adds a new command only when the user has none like it (same slug or name), so give a changed command a new slug only when
+it does a different job. Users can also press **Update now** there, or **Browse** to see the kits and add or update one by
+hand.
 
 **Whatever is on this repo's `main` branch reaches every elfhub within a day.** Kits aren't signed: being here is what
 makes a kit official. An official kit runs without the check elfhub gives other kits, and Elfs leave it as published. So

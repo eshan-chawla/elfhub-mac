@@ -68,7 +68,13 @@ struct KitRegistryTests {
 
     /// A LinkedIn kit at `version` in `library`, with one page command and
     /// a README whose text is `readmeText`.
-    private static func writeLinkedInKit(version: String, readmeText: String = "notes\n", source: String = "made-by-elf", into library: KitLibrary) throws {
+    private static func writeLinkedInKit(
+        version: String,
+        readmeText: String = "notes\n",
+        source: String = "made-by-elf",
+        extraCommandNamesBySlug: [String: String] = [:],
+        into library: KitLibrary
+    ) throws {
         let kitFolderURL = library.directory.appendingPathComponent("linkedin", isDirectory: true)
         try? FileManager.default.removeItem(at: kitFolderURL)
         let commandFolderURL = kitFolderURL.appendingPathComponent("commands/count-invitations", isDirectory: true)
@@ -83,6 +89,20 @@ struct KitRegistryTests {
             to: commandFolderURL.appendingPathComponent(KitCommand.pageScriptFileName), atomically: true, encoding: .utf8
         )
         try readmeText.write(to: kitFolderURL.appendingPathComponent("README.md"), atomically: true, encoding: .utf8)
+        for (extraCommandSlug, extraCommandName) in extraCommandNamesBySlug {
+            try writeCommand(slug: extraCommandSlug, name: extraCommandName, inKitFolder: kitFolderURL)
+        }
+    }
+
+    private static func writeCommand(slug commandSlug: String, name commandName: String, inKitFolder kitFolderURL: URL) throws {
+        let commandFolderURL = kitFolderURL.appendingPathComponent("commands/\(commandSlug)", isDirectory: true)
+        try FileManager.default.createDirectory(at: commandFolderURL, withIntermediateDirectories: true)
+        try commandMarkdown(name: commandName).write(to: commandFolderURL.appendingPathComponent(KitCommand.fileName), atomically: true, encoding: .utf8)
+        try "return '\(commandSlug)';\n".write(to: commandFolderURL.appendingPathComponent(KitCommand.pageScriptFileName), atomically: true, encoding: .utf8)
+    }
+
+    private static func commandMarkdown(name commandName: String) -> String {
+        "---\nname: \(commandName)\ndescription: \(commandName) on LinkedIn\nkind: page\npage: https://www.linkedin.com/mynetwork/\n---\n"
     }
 
     private static func packageData(kitSlug: String, from library: KitLibrary) throws -> Data {
@@ -122,10 +142,11 @@ struct KitRegistryTests {
     private static func publishLinkedIn(
         version: String,
         readmeText: String = "notes\n",
+        extraCommandNamesBySlug: [String: String] = [:],
         workspace: Workspace,
         downloader: FakeRegistryDownloader
     ) throws -> KitRegistryEntry {
-        try writeLinkedInKit(version: version, readmeText: readmeText, into: workspace.publisherLibrary)
+        try writeLinkedInKit(version: version, readmeText: readmeText, extraCommandNamesBySlug: extraCommandNamesBySlug, into: workspace.publisherLibrary)
         let publishedPackage = try packageData(kitSlug: "linkedin", from: workspace.publisherLibrary)
         let registryEntry = registryEntry(version: version, packageData: publishedPackage)
         downloader.serve(publishedPackage, at: try #require(registryLocation.packageURL(for: registryEntry)))
@@ -203,10 +224,10 @@ struct KitRegistryTests {
         #expect(KitOfficialInstaller.status(of: registryEntry, library: workspace.library) == .notAdded)
 
         let verifiedPackage = try await registryClient.downloadVerifiedPackage(for: registryEntry)
-        let installedSlug = try KitOfficialInstaller.install(
+        let installResult = try KitOfficialInstaller.install(
             verifiedPackage, library: workspace.library, stagingDirectory: workspace.stagingDirectory, currentDate: Date(timeIntervalSince1970: 1_000.6)
         )
-        #expect(installedSlug == "linkedin")
+        #expect(installResult == KitOfficialInstallResult(installedSlug: "linkedin", keptUserChanges: [], leftOutAsSimilar: []))
         let installedKit = try #require(workspace.library.readKit(slug: "linkedin"))
         // Whatever its KIT.md said, it's official now, and Elfs leave it as published.
         #expect(installedKit.source == .official)
@@ -313,7 +334,7 @@ struct KitRegistryTests {
 
         let updatedSlug = try KitOfficialInstaller.install(
             try await registryClient.downloadVerifiedPackage(for: refreshedEntry), library: workspace.library, stagingDirectory: workspace.stagingDirectory
-        )
+        ).installedSlug
         #expect(updatedSlug == "linkedin")
         #expect(workspace.library.readKits().map(\.slug) == ["linkedin"])
         #expect(workspace.library.readKit(slug: "linkedin")?.version == "1.10")
@@ -341,7 +362,7 @@ struct KitRegistryTests {
 
         let installedSlug = try KitOfficialInstaller.install(
             try await registryClient.downloadVerifiedPackage(for: registryEntry), library: workspace.library, stagingDirectory: workspace.stagingDirectory
-        )
+        ).installedSlug
         #expect(installedSlug == "linkedin-2")
         #expect(workspace.library.readKit(slug: "linkedin")?.source == .madeByElf)
         #expect(try String(contentsOf: workspace.library.directory.appendingPathComponent("linkedin/README.md"), encoding: .utf8) == "mine\n")
@@ -352,7 +373,7 @@ struct KitRegistryTests {
         let newerEntry = try Self.publishLinkedIn(version: "1.3", workspace: workspace, downloader: downloader)
         let updatedSlug = try KitOfficialInstaller.install(
             try await registryClient.downloadVerifiedPackage(for: newerEntry), library: workspace.library, stagingDirectory: workspace.stagingDirectory
-        )
+        ).installedSlug
         #expect(updatedSlug == "linkedin-2")
         #expect(workspace.library.readKit(slug: "linkedin-2")?.version == "1.3")
         #expect(workspace.library.readKit(slug: "linkedin")?.source == .madeByElf)
@@ -427,7 +448,7 @@ struct KitRegistryTests {
         #expect(downloader.addressesAskedFor.count == addressCountBefore + 1)
     }
 
-    @Test func theDailyUpdateLeavesDeletedSameNamedAndChangedKitsAlone() async throws {
+    @Test func theDailyUpdateLeavesDeletedAndSameNamedKitsAloneAndKeepsWhatTheUserChanged() async throws {
         let workspace = Self.makeWorkspace()
         defer { try? FileManager.default.removeItem(at: workspace.rootURL) }
         let (userDefaults, suiteName) = try Self.makeUserDefaults()
@@ -457,14 +478,100 @@ struct KitRegistryTests {
         )
         #expect(workspace.library.officialKitsRemovedByUser().isEmpty)
 
-        // Its files changed by the user: a newer version doesn't overwrite them.
+        // A command the user changed stays theirs through an update; the
+        // rest of the new version, and its new command, go in.
         let changedScriptURL = workspace.library.directory.appendingPathComponent("linkedin/commands/count-invitations/run.js")
         try "return 0;\n".write(to: changedScriptURL, atomically: true, encoding: .utf8)
-        let newerEntry = try Self.publishLinkedIn(version: "1.3", workspace: workspace, downloader: downloader)
-        #expect(KitOfficialInstaller.status(of: newerEntry, library: workspace.library) == .updateAvailable(localSlug: "linkedin", addedVersion: "1.2"))
-        #expect(KitRegistryUpdatePlanning.plannedChanges(for: [newerEntry], library: workspace.library).isEmpty)
-        #expect(await registryUpdater.check() == KitRegistryUpdateReport())
+        try Self.publishLinkedIn(
+            version: "1.3", readmeText: "newer\n", extraCommandNamesBySlug: ["send-message": "send a message"],
+            workspace: workspace, downloader: downloader
+        )
+        #expect(await registryUpdater.check() == KitRegistryUpdateReport(
+            updatedKitNames: ["LinkedIn"], notes: ["LinkedIn: kept your changes to count-invitations."]
+        ))
         #expect(try String(contentsOf: changedScriptURL, encoding: .utf8) == "return 0;\n")
+        #expect(try String(contentsOf: workspace.library.directory.appendingPathComponent("linkedin/README.md"), encoding: .utf8) == "newer\n")
+        #expect(workspace.library.readKit(slug: "linkedin")?.commands.map(\.slug).sorted() == ["count-invitations", "send-message"])
+        #expect(workspace.library.readKit(slug: "linkedin")?.source == .official)
+        // With the user's code in it, it's checked like any kit before it runs.
+        #expect(workspace.library.trust(forKitSlug: "linkedin") == .needsCheck)
+        #expect(workspace.library.readOfficialRecord(forKitSlug: "linkedin")?.version == "1.3")
+
+        // And the next version still leaves it alone.
+        try Self.publishLinkedIn(version: "1.4", extraCommandNamesBySlug: ["send-message": "send a message"], workspace: workspace, downloader: downloader)
+        #expect(await registryUpdater.check().notes == ["LinkedIn: kept your changes to count-invitations."])
+        #expect(try String(contentsOf: changedScriptURL, encoding: .utf8) == "return 0;\n")
+        #expect(try String(contentsOf: workspace.library.directory.appendingPathComponent("linkedin/README.md"), encoding: .utf8) == "notes\n")
+    }
+
+    @Test func anUpdateKeepsWhatTheUserChangedAndAddsOnlyNewCommandsNotLikeTheirs() {
+        func data(_ text: String) -> Data { Data(text.utf8) }
+        func sha256s(_ files: [String: Data]) -> [String: String] { files.mapValues(ElfImportValidator.sha256Hex) }
+        let firstVersion: [String: Data] = [
+            "KIT.md": data("kit 1"),
+            "README.md": data("readme 1"),
+            "commands/count-invitations/COMMAND.md": data(Self.commandMarkdown(name: "count invitations")),
+            "commands/count-invitations/run.js": data("count 1"),
+            "commands/accept-invitations/COMMAND.md": data(Self.commandMarkdown(name: "accept invitations")),
+            "commands/accept-invitations/run.js": data("accept 1"),
+            "commands/old-command/COMMAND.md": data(Self.commandMarkdown(name: "old command")),
+            "commands/deleted-one/COMMAND.md": data(Self.commandMarkdown(name: "deleted one")),
+        ]
+        var localFiles = firstVersion
+        localFiles["commands/count-invitations/run.js"] = data("count, my way")
+        localFiles["commands/deleted-one/COMMAND.md"] = nil
+        localFiles["commands/list-invites/COMMAND.md"] = data(Self.commandMarkdown(name: "List pending invitations"))
+        let secondVersion: [String: Data] = [
+            "KIT.md": data("kit 2"),
+            "README.md": data("readme 2"),
+            "commands/count-invitations/COMMAND.md": data(Self.commandMarkdown(name: "count invitations")),
+            "commands/count-invitations/run.js": data("count 2"),
+            "commands/accept-invitations/COMMAND.md": data(Self.commandMarkdown(name: "accept invitations")),
+            "commands/accept-invitations/run.js": data("accept 2"),
+            "commands/deleted-one/COMMAND.md": data(Self.commandMarkdown(name: "deleted one, improved")),
+            "commands/list-pending-invitations/COMMAND.md": data(Self.commandMarkdown(name: "list pending invitations")),
+            "commands/list-invites/COMMAND.md": data(Self.commandMarkdown(name: "list invites")),
+            "commands/send-message/COMMAND.md": data(Self.commandMarkdown(name: "send a message")),
+        ]
+
+        let mergePlan = KitOfficialMerge.plan(registryFiles: secondVersion, localFiles: localFiles, addedFileSHA256s: sha256s(firstVersion))
+        #expect(mergePlan.files == [
+            // Left as added: the new version.
+            "KIT.md": data("kit 2"),
+            "README.md": data("readme 2"),
+            "commands/accept-invitations/COMMAND.md": secondVersion["commands/accept-invitations/COMMAND.md"]!,
+            "commands/accept-invitations/run.js": data("accept 2"),
+            // Changed by the user: theirs.
+            "commands/count-invitations/COMMAND.md": firstVersion["commands/count-invitations/COMMAND.md"]!,
+            "commands/count-invitations/run.js": data("count, my way"),
+            // Added by the user: theirs (the registry's list-invites and the
+            // like-named list-pending-invitations stay out).
+            "commands/list-invites/COMMAND.md": localFiles["commands/list-invites/COMMAND.md"]!,
+            // New and like nothing of theirs: added.
+            "commands/send-message/COMMAND.md": secondVersion["commands/send-message/COMMAND.md"]!,
+            // old-command is gone from the new version; deleted-one stays deleted.
+        ])
+        #expect(mergePlan.keptUserChanges == ["count-invitations", "deleted-one"])
+        #expect(mergePlan.leftOutAsSimilar == ["list-invites", "list-pending-invitations"])
+        // The registry's versions of the parts the user kept are what the
+        // next update compares with, so they stay the user's.
+        #expect(mergePlan.addedFileSHA256s["commands/count-invitations/run.js"] == ElfImportValidator.sha256Hex(data("count 2")))
+        #expect(mergePlan.addedFileSHA256s["commands/deleted-one/COMMAND.md"] != nil)
+        #expect(mergePlan.addedFileSHA256s["commands/list-invites/COMMAND.md"] == nil)
+        #expect(mergePlan.addedFileSHA256s["commands/list-pending-invitations/COMMAND.md"] == nil)
+        #expect(mergePlan.addedFileSHA256s["commands/old-command/COMMAND.md"] == nil)
+
+        // A first add takes everything; a change the user made that matches
+        // the new version counts as nothing kept.
+        let firstAdd = KitOfficialMerge.plan(registryFiles: firstVersion, localFiles: [:], addedFileSHA256s: [:])
+        #expect(firstAdd.files == firstVersion && firstAdd.keptUserChanges.isEmpty && firstAdd.leftOutAsSimilar.isEmpty)
+        #expect(firstAdd.addedFileSHA256s == sha256s(firstVersion))
+        var caughtUp = firstVersion
+        caughtUp["README.md"] = data("readme 2")
+        let caughtUpPlan = KitOfficialMerge.plan(registryFiles: secondVersion, localFiles: caughtUp, addedFileSHA256s: sha256s(firstVersion))
+        #expect(!caughtUpPlan.keptUserChanges.contains("README.md"))
+        // Names compare as words: "List pending invitations" is "list-pending-invitations".
+        #expect(KitOfficialMerge.normalizedName("List  pending-invitations!") == "list pending invitations")
     }
 
     @Test func theRegistryIsReadAtMostOnceADayAndOnlyWithTheSwitchOn() async throws {
@@ -533,11 +640,16 @@ struct KitRegistryTests {
         #expect(OfficialKitsText.detailLine(registryEntry: registryEntry, entryStatus: .notAdded) == "version 1.2 · 2 commands")
         #expect(OfficialKitsText.detailLine(registryEntry: registryEntry, entryStatus: .added(localSlug: "linkedin-2")) == "version 1.2 · added as linkedin-2 · 2 commands")
         #expect(OfficialKitsText.detailLine(registryEntry: registryEntry, entryStatus: .updateAvailable(localSlug: "linkedin", addedVersion: "1.1")) == "version 1.2 · you have 1.1 · 2 commands")
-        let officialRecord = KitOfficialRecord(registrySlug: "linkedin", version: "1.2", packageSHA256: "", fingerprint: "", addedDate: Date(timeIntervalSince1970: 0))
+        let officialRecord = KitOfficialRecord(registrySlug: "linkedin", version: "1.2", packageSHA256: "", fingerprint: "", addedFileSHA256s: [:], addedDate: Date(timeIntervalSince1970: 0))
         #expect(KitSettingsText.checkStatus(trust: .fromOfficialRegistry(officialRecord), isChecking: false).badge == "Official")
         #expect(OfficialKitsText.reportSentences(KitRegistryUpdateReport()) == "Nothing new.")
         #expect(OfficialKitsText.reportSentences(KitRegistryUpdateReport(addedKitNames: ["LinkedIn", "GitHub"], updatedKitNames: ["YouTube"]))
             == "Added LinkedIn, GitHub. Updated YouTube.")
+        #expect(OfficialKitsText.reportSentences(KitRegistryUpdateReport(updatedKitNames: ["LinkedIn"], notes: ["LinkedIn: kept your changes to count-invitations."]))
+            == "Updated LinkedIn. LinkedIn: kept your changes to count-invitations.")
+        #expect(KitRegistryUpdatePlanning.notes(
+            about: KitOfficialInstallResult(installedSlug: "linkedin", keptUserChanges: [], leftOutAsSimilar: ["a", "b"]), kitName: "LinkedIn"
+        ) == ["LinkedIn: left out a, b, like commands you have."])
         #expect(OfficialKitsText.reportSentences(KitRegistryUpdateReport(problems: ["Couldn't reach it.", "GitHub: too large"]))
             == "Couldn't reach it. (and 1 more)")
         #expect(KitSettingsText.sourceLabel(.official) == "Official, from elfhub's registry")

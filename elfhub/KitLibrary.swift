@@ -283,6 +283,12 @@ nonisolated struct KitLibrary: Equatable, Sendable {
         })
     }
 
+    /// The fingerprint `contents` would give a kit made of exactly these
+    /// files (path → SHA-256).
+    static func fingerprint(ofFileSHA256s fileSHA256s: [String: String]) -> String {
+        fingerprint(ofLines: fileSHA256s.map { filePath, fileSHA256 in "file\t\(filePath)\t\(fileSHA256)" })
+    }
+
     private static func fingerprint(ofLines fingerprintLines: [String]) -> String {
         ElfImportValidator.sha256Hex(Data(fingerprintLines.sorted().joined(separator: "\n").utf8))
     }
@@ -592,6 +598,16 @@ nonisolated struct KitLibrary: Equatable, Sendable {
             exportedFiles.append(ElfArchiveFileToWrite(path: KitPackage.kitFolderPrefix + relativePath, data: try Data(contentsOf: fileURL)))
         }
         return exportedFiles.sorted { $0.path < $1.path }
+    }
+
+    /// The kit's visible files (what it exports), by path inside its
+    /// folder.
+    func visibleFiles(ofKitSlug kitSlug: String) throws -> [String: Data] {
+        var visibleFiles: [String: Data] = [:]
+        for exportedFile in try filesForExport(kitSlug: kitSlug) {
+            visibleFiles[String(exportedFile.path.dropFirst(KitPackage.kitFolderPrefix.count))] = exportedFile.data
+        }
+        return visibleFiles
     }
 
     /// A slug no kit here has and no built-in kit uses: "linkedin",

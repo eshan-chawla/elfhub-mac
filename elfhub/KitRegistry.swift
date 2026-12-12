@@ -19,11 +19,13 @@
 //
 //  elfhub reads the registry once a day while "Keep official kits up to
 //  date" is on (KitRegistryUpdater, on by default), and when the user
-//  presses Browse, Add or Update in Settings › Kits. An official kit is
-//  added without the check other kits get (KitAudit), and Elfs leave it as
-//  published. It keeps that trust while its files stay as they were added
-//  (KitOfficialRecord). A .kit opened from a file is never official,
-//  whatever its KIT.md says (KitImporter).
+//  presses Update now, Browse, Add or Update in Settings › Kits. An official
+//  kit is added without the check other kits get (KitAudit), and Elfs leave
+//  it as published. It keeps that trust while its files stay as they were
+//  added (KitOfficialRecord). An update never undoes what the user changed:
+//  their commands and files stay, and only new commands not like theirs
+//  are added (KitOfficialMerge). A .kit opened from a file is never
+//  official, whatever its KIT.md says (KitImporter).
 //
 
 import Foundation
@@ -273,17 +275,32 @@ nonisolated struct KitVerifiedRegistryPackage: Sendable {
 
 /// What a kit added from the registry keeps about it (.official.json,
 /// outside its fingerprint, never exported): which registry kit it is,
-/// and the fingerprint of its files as they were added. While its files
-/// still have that fingerprint, its commands run without a check.
+/// and its files as they were added. While its files still have that
+/// fingerprint, its commands run without a check.
 nonisolated struct KitOfficialRecord: Codable, Equatable, Sendable {
     static let fileName = ".official.json"
 
     var registrySlug: String
     var version: String
     var packageSHA256: String
-    /// KitContents.fingerprint of the files as they were added.
+    /// KitContents.fingerprint of the registry's files as they were added
+    /// (with the user's kept changes, the kit's files don't match it, so it
+    /// gets the check other kits get).
     var fingerprint: String
+    /// SHA-256 of each of the registry's files as added, by path inside the
+    /// kit: what tells the next update which parts the user changed
+    /// (KitOfficialMerge).
+    var addedFileSHA256s: [String: String]
     var addedDate: Date
+}
+
+/// What adding or updating an official kit did.
+nonisolated struct KitOfficialInstallResult: Equatable, Sendable {
+    let installedSlug: String
+    /// Parts the user had changed, kept as they had them ("count-invitations").
+    let keptUserChanges: [String]
+    /// The registry's new commands left out because the user has one like it.
+    let leftOutAsSimilar: [String]
 }
 
 /// How a registry kit stands on this Mac.
@@ -323,18 +340,19 @@ nonisolated enum KitOfficialInstaller {
     }
 
     /// Adds a verified registry kit, or updates the one added before (its
-    /// run counts stay). Adding it again takes it off the kits the user
-    /// removed, so the daily update keeps it current again. It goes in under its registry name unless a kit
-    /// that isn't this one already has it ("linkedin-2"). Its KIT.md says
-    /// official, and its record keeps the fingerprint of the files as
-    /// added. Returns the slug it was added as.
+    /// run counts stay), keeping every part the user changed or added
+    /// (KitOfficialMerge). Adding it again takes it off the kits the user
+    /// removed, so the daily update keeps it current again. It goes in under
+    /// its registry name unless a kit that isn't this one already has it
+    /// ("linkedin-2"). Its KIT.md says official, and its record keeps the
+    /// registry's files as added.
     @discardableResult
     static func install(
         _ verifiedPackage: KitVerifiedRegistryPackage,
         library: KitLibrary,
         stagingDirectory: URL = ElfImporter.defaultImportsDirectory,
         currentDate: Date = Date()
-    ) throws -> String {
+    ) throws -> KitOfficialInstallResult {
         let registryEntry = verifiedPackage.registryEntry
         let kitFiles = verifiedPackage.validatedPackage.kitFiles
         guard let kitMarkdownData = kitFiles.first(where: { $0.path == Kit.fileName })?.data,
@@ -345,23 +363,42 @@ nonisolated enum KitOfficialInstaller {
         let installSlug = existingSlug ?? library.uniqueSlug(startingFrom: registryEntry.slug)
         var kit = Kit.parse(slug: installSlug, kitMarkdown: packagedKitMarkdown, commands: [])
         kit.source = .official
+        // The new version's files as they'd be installed on their own: its
+        // KIT.md marked official.
+        var registryFiles: [String: Data] = [:]
+        for kitFile in kitFiles where kitFile.path != Kit.fileName { registryFiles[kitFile.path] = kitFile.data }
+        registryFiles[Kit.fileName] = Data(kit.markdown.utf8)
+        let earlierRecord = existingSlug.flatMap { library.readOfficialRecord(forKitSlug: $0) }
+        let mergePlan = KitOfficialMerge.plan(
+            registryFiles: registryFiles,
+            localFiles: try existingSlug.map { try library.visibleFiles(ofKitSlug: $0) } ?? [:],
+            addedFileSHA256s: earlierRecord?.addedFileSHA256s ?? [:]
+        )
+        guard let mergedKitMarkdownData = mergePlan.files[Kit.fileName],
+              let mergedKitMarkdown = String(data: mergedKitMarkdownData, encoding: .utf8) else {
+            throw KitRegistryProblem.unreadablePackage(KitImportProblem.noKitDescription.localizedDescription)
+        }
         try library.installOfficialKit(
-            files: kitFiles,
-            kitMarkdown: kit.markdown,
+            files: mergePlan.files.map { (path: $0.key, data: $0.value) },
+            kitMarkdown: mergedKitMarkdown,
             asSlug: installSlug,
             replacingExistingKit: existingSlug != nil,
             stagingDirectory: stagingDirectory
         )
-        let installedContents = try library.contents(ofKitSlug: installSlug)
         try library.writeOfficialRecord(KitOfficialRecord(
             registrySlug: registryEntry.slug,
             version: registryEntry.version,
             packageSHA256: verifiedPackage.packageSHA256,
-            fingerprint: installedContents.fingerprint,
+            fingerprint: KitLibrary.fingerprint(ofFileSHA256s: mergePlan.addedFileSHA256s),
+            addedFileSHA256s: mergePlan.addedFileSHA256s,
             // Saved to the second, like .audit.json's dates.
             addedDate: Date(timeIntervalSince1970: currentDate.timeIntervalSince1970.rounded(.down))
         ), forKitSlug: installSlug)
         try? library.setOfficialKit(registryEntry.slug, removedByUser: false)
-        return installSlug
+        return KitOfficialInstallResult(
+            installedSlug: installSlug,
+            keptUserChanges: mergePlan.keptUserChanges,
+            leftOutAsSimilar: mergePlan.leftOutAsSimilar
+        )
     }
 }
