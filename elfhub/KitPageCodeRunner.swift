@@ -270,6 +270,37 @@ nonisolated enum KitPageCodeRules {
         return placement == .background && backgroundResult.loadedWhileHidden
     }
 
+    /// Calls and assignments (whitespace allowed before "(" and "="; `=` not
+    /// followed by another `=`, so comparisons don't count) that change a
+    /// page, or send something from it, other than a plain click.
+    private static let changesMoreThanClicksPattern =
+        #"\.submit\s*\(|requestSubmit\s*\(|dispatchEvent\s*\(|\.value\s*=(?!=)|\.checked\s*=(?!=)|execCommand\s*\(|\.reset\s*\("#
+    private static let clickPattern = #"\.click\s*\("#
+
+    private static func pageCode(_ pageCode: String, matches pattern: String) -> Bool {
+        pageCode.range(of: pattern, options: .regularExpression) != nil
+    }
+
+    /// Whether page code could submit, type into or press something on the
+    /// page, judged from its text alone.
+    static func pageCodeMayChangeThePage(_ pageCode: String) -> Bool {
+        Self.pageCode(pageCode, matches: changesMoreThanClicksPattern) || Self.pageCode(pageCode, matches: clickPattern)
+    }
+
+    /// Like `pageCodeMayChangeThePage`, but not counting `.click(`: a list
+    /// command presses its list's own "Load more" button.
+    static func pageCodeChangesMoreThanClicks(_ pageCode: String) -> Bool {
+        Self.pageCode(pageCode, matches: changesMoreThanClicksPattern)
+    }
+
+    /// Whether a run that may have missed part of the page may be repeated
+    /// by itself, shown apart: only code that just reads, or one that
+    /// declares outputs (a list) and only presses buttons to load more of it.
+    /// Running something that submits or types twice could repeat its effect.
+    static func mayRunPageCodeAgainAutomatically(_ pageCode: String, declaresOutputs: Bool) -> Bool {
+        !pageCodeMayChangeThePage(pageCode) || (declaresOutputs && !pageCodeChangesMoreThanClicks(pageCode))
+    }
+
     /// Where the page should open from now on, from the run in the
     /// background and the one shown apart after it; nil when the shown run
     /// didn't work either, or its window was out of sight too (behind other
@@ -468,7 +499,11 @@ final class KitPageCodeRunner {
         if firstResult.ranInBackgroundTab {
             onProgress("in a background tab")
         }
-        guard !stopSignal.isStopRequested, KitPageCodeRules.mayHaveMissedWhileHidden(firstResult, placement: placement) else {
+        // Page code that submits or types isn't run a second time by itself:
+        // its effect could happen twice. The first result keeps its own
+        // "may be incomplete" signalling.
+        let mayRunAgain = KitPageCodeRules.mayRunPageCodeAgainAutomatically(code, declaresOutputs: !command.outputs.isEmpty)
+        guard !stopSignal.isStopRequested, mayRunAgain, KitPageCodeRules.mayHaveMissedWhileHidden(firstResult, placement: placement) else {
             return firstResult
         }
         onProgress("once more in a small window of its own, without taking focus, to see whether the tab being out of sight cost part of the page")

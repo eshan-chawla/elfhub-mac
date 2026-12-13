@@ -157,10 +157,10 @@ struct KitPageCodeRunnerTests {
         formatVersion: Kit.currentFormatVersion, notes: "", commands: []
     )
 
-    nonisolated private static func pageCommand(pageAddress: String = "", timeout: Int = 30) -> KitCommand {
+    nonisolated private static func pageCommand(pageAddress: String = "", timeout: Int = 30, outputs: String = "") -> KitCommand {
         var command = KitCommand(
             slug: "accept-invitations", name: "accept invitations", description: "accepts pending invitations",
-            kind: .page, inputs: [KitCommandInput(name: "query", description: "optional who")], outputs: "", doneWhen: "",
+            kind: .page, inputs: [KitCommandInput(name: "query", description: "optional who")], outputs: outputs, doneWhen: "",
             timeoutInSeconds: timeout, body: ""
         )
         command.pageAddress = pageAddress
@@ -649,7 +649,8 @@ struct KitPageCodeRunnerTests {
         let rootURL = FileManager.default.temporaryDirectory.appendingPathComponent("kit-pages-\(UUID().uuidString)", isDirectory: true)
         let library = KitLibrary(directory: rootURL.appendingPathComponent("Kits", isDirectory: true))
         try library.writeCommand(
-            pageCommand(pageAddress: pageAddress),
+            // Declares outputs, like a list command: its "Load more" click may be run again.
+            pageCommand(pageAddress: pageAddress, outputs: "the pending invitations"),
             script: "const button = await elfhub.waitFor('button.accept', 2000);\nbutton.click();\nreturn 'accepted';\n",
             kitMarkdown: linkedInKit.markdown,
             inKitSlug: "linkedin"
@@ -1010,6 +1011,71 @@ struct KitPageCodeRunnerTests {
         #expect(result.outcome == .done)
         #expect(result.standardOutput == "{\"count\":20}")
         #expect(channel.closedTabIdentifiers.count == 2)
+    }
+
+    private static let listReadingPageCode = """
+        const rows = document.querySelectorAll("li.invitation");
+        rows[rows.length - 1].scrollIntoView();
+        return Array.from(rows).map(row => row.textContent.trim());
+        """
+
+    private static let loadMoreClickingPageCode = """
+        const loadMoreButton = document.querySelector("button.load-more");
+        if (loadMoreButton) { loadMoreButton.click(); }
+        return Array.from(document.querySelectorAll("li.invitation")).map(row => row.textContent.trim());
+        """
+
+    @Test func listReadingCodeMayRunAgain() {
+        #expect(!KitPageCodeRules.pageCodeMayChangeThePage(Self.listReadingPageCode))
+        #expect(KitPageCodeRules.mayRunPageCodeAgainAutomatically(Self.listReadingPageCode, declaresOutputs: false))
+    }
+
+    @Test func clickingCodeIsNotRunAgain() {
+        #expect(KitPageCodeRules.pageCodeMayChangeThePage("button.click();"))
+        #expect(KitPageCodeRules.pageCodeMayChangeThePage("button.click ();"))
+        #expect(!KitPageCodeRules.mayRunPageCodeAgainAutomatically("button.click();", declaresOutputs: false))
+    }
+
+    @Test func valueSettingCodeIsNotRunAgain() {
+        #expect(KitPageCodeRules.pageCodeMayChangeThePage("input.value = x;"))
+        #expect(KitPageCodeRules.pageCodeMayChangeThePage("input.value= x;"))
+        #expect(KitPageCodeRules.pageCodeMayChangeThePage("box.checked = true;"))
+        #expect(!KitPageCodeRules.mayRunPageCodeAgainAutomatically("input.value = x;", declaresOutputs: true))
+    }
+
+    @Test func comparingAValueDoesNotChangeThePage() {
+        #expect(!KitPageCodeRules.pageCodeMayChangeThePage("if (input.value === \"x\") { return 1; }"))
+        #expect(!KitPageCodeRules.pageCodeMayChangeThePage("if (a.value==b) { return 1; }"))
+        #expect(!KitPageCodeRules.pageCodeMayChangeThePage("if (box.checked == true) { return 1; }"))
+    }
+
+    @Test func theOtherCallsThatChangeAPageAreCaught() {
+        for pageCode in ["form.submit();", "form.requestSubmit ();", "el.dispatchEvent(event);", "document.execCommand(\"insertText\");", "form.reset();"] {
+            #expect(KitPageCodeRules.pageCodeMayChangeThePage(pageCode))
+            #expect(KitPageCodeRules.pageCodeChangesMoreThanClicks(pageCode))
+        }
+        #expect(!KitPageCodeRules.pageCodeChangesMoreThanClicks("button.click();"))
+    }
+
+    @Test func aLoadMoreButtonPresserWithDeclaredOutputsMayRunAgainButNotWithout() {
+        #expect(KitPageCodeRules.mayRunPageCodeAgainAutomatically(Self.loadMoreClickingPageCode, declaresOutputs: true))
+        #expect(!KitPageCodeRules.mayRunPageCodeAgainAutomatically(Self.loadMoreClickingPageCode, declaresOutputs: false))
+        #expect(!KitPageCodeRules.mayRunPageCodeAgainAutomatically("form.requestSubmit(); return 1;", declaresOutputs: true))
+    }
+
+    @Test func aFailedBackgroundRunOfClickingCodeIsNotRunAgainAndKeepsItsResult() async {
+        let clock = PageTestClock()
+        let channel = FakeKitPageCodeChannel(clock: clock)
+        channel.extensionVersion = "1.8.0"
+        channel.queuedAnswers = [.failure(BrowserExtensionBridgeError.extensionReported("the page code failed: list is null"))]
+        let runner = KitPageCodeRunner(channel: channel, currentDate: { clock.now })
+        let result = await runner.run(
+            code: "document.querySelector('form').requestSubmit(); return 1;", of: Self.pageCommand(pageAddress: Self.invitationsAddress),
+            in: Self.linkedInKit, reference: Self.reference, inputs: [:], stopSignal: KitRunStopSignal()
+        )
+        #expect(result.outcome == .failed)
+        #expect(channel.sentFields.count == 1)
+        #expect(channel.openTabRequests.count == 1)
     }
 
     @Test func aListThatStoppedOutOfSightIsntRepairedAndTheElfIsToldWhy() async throws {

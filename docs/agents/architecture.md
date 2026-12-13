@@ -930,7 +930,8 @@
     minutes). Out of sight, Chrome doesn't send a page its scroll events, so `elfhub.loadAll` (and `scrollToEnd`) send "scroll" to the
     scrolling boxes around the list's last item and to the page while the tab is hidden, which lets many lists load in the background.
     Placement (`KitPagePlacement`, from `KitLibrary.pagePlacement`): a run in the background that loaded a list there
-    (`loadedWhileHidden`), failed by its own code, or left a list unfinished runs once more shown apart, and
+    (`loadedWhileHidden`), failed by its own code, or left a list unfinished runs once more shown apart (only when its code just reads,
+    or presses buttons and declares `outputs`: `mayRunPageCodeAgainAutomatically`; code that submits or types never repeats), and
     `KitPageCodeRules.placementLesson` keeps what that showed in .stats.json (`pagePlacementLesson`: needsShowing when the shown run got
     more or worked where the background didn't, worksInBackground when it got the same, nothing when the shown run failed or its
     window was out of sight too; cleared by `writeCommand`; an earlier "needsFront" reads as nothing); the Elf gets whichever of the
