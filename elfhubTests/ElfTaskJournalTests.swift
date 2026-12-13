@@ -1,0 +1,88 @@
+//
+//  ElfTaskJournalTests.swift
+//  elfhubTests
+//
+//  A background task's journal: events kept in order in a file beside the
+//  task, a damaged line skipped, summaries redacted and cut, and the file
+//  going away with its task.
+//
+
+import Foundation
+import Testing
+@testable import elfhub
+
+struct ElfTaskJournalTests {
+
+    private func makeTemporaryStore() throws -> (store: ElfTaskStore, cleanUp: () -> Void) {
+        let homeDirectory = FileManager.default.temporaryDirectory.appendingPathComponent("elf-\(UUID().uuidString)", isDirectory: true)
+        let home = ElfHome(directory: homeDirectory)
+        try home.createIfNeeded()
+        return (ElfTaskStore(home: home), { try? FileManager.default.removeItem(at: homeDirectory) })
+    }
+
+    @Test func eventsReadBackInOrder() throws {
+        let (store, cleanUp) = try makeTemporaryStore()
+        defer { cleanUp() }
+        let journal = ElfTaskJournal(store: store, taskIdentifier: UUID())
+        let eventsInOrder: [ElfTaskJournalEvent] = [
+            .runStarted(runNumber: 1),
+            .toolFinished(toolName: "web_search", succeeded: true, summary: "found 3 pages"),
+            .outsideEffect(kind: .kitCommand, summary: "ran a kit command"),
+            .questionAsked(question: "Which airport?"),
+            .answerReceived,
+            .screenGranted,
+            .usage(inputTokens: 10, outputTokens: 5, estimatedCostInUSD: nil),
+            .usage(inputTokens: 20, outputTokens: 7, estimatedCostInUSD: 0.01),
+            .runEnded(reason: .failed("it broke")),
+            .runEnded(reason: .interrupted),
+        ]
+        for event in eventsInOrder { try journal.append(event) }
+        #expect(journal.entries().map(\.event) == eventsInOrder)
+    }
+
+    @Test func undecodableLineIsSkippedNotFatal() throws {
+        let (store, cleanUp) = try makeTemporaryStore()
+        defer { cleanUp() }
+        let taskIdentifier = UUID()
+        let journal = ElfTaskJournal(store: store, taskIdentifier: taskIdentifier)
+        try journal.append(.runStarted(runNumber: 1))
+        let journalHandle = try FileHandle(forWritingTo: store.journalURL(taskIdentifier: taskIdentifier))
+        try journalHandle.seekToEnd()
+        try journalHandle.write(contentsOf: Data("this is not json\n".utf8))
+        try journalHandle.close()
+        try journal.append(.answerReceived)
+        #expect(journal.entries().map(\.event) == [.runStarted(runNumber: 1), .answerReceived])
+    }
+
+    @Test func summaryIsRedactedAndCut() throws {
+        let (store, cleanUp) = try makeTemporaryStore()
+        defer { cleanUp() }
+        let journal = ElfTaskJournal(store: store, taskIdentifier: UUID())
+        try journal.append(.toolFinished(toolName: "fetch", succeeded: false, summary: "key sk-ant-api03-abcdefghijklmnop1234 leaked"))
+        try journal.append(.outsideEffect(kind: .fileChange, summary: String(repeating: "a", count: 500)))
+        let storedEvents = journal.entries().map(\.event)
+        guard case .toolFinished(_, _, let redactedSummary) = storedEvents[0] else {
+            Issue.record("expected a tool event")
+            return
+        }
+        #expect(redactedSummary.contains(ErrorReportRedactor.Replacement.key))
+        #expect(!redactedSummary.contains("sk-ant"))
+        guard case .outsideEffect(_, let cutSummary) = storedEvents[1] else {
+            Issue.record("expected an effect event")
+            return
+        }
+        #expect(cutSummary.count == 200)
+    }
+
+    @Test func journalIsDeletedWithItsTask() throws {
+        let (store, cleanUp) = try makeTemporaryStore()
+        defer { cleanUp() }
+        let elfTask = ElfTask(elfIdentifier: "juniper", instruction: "x", contextFromMain: "y")
+        try store.save(elfTask)
+        try ElfTaskJournal(store: store, taskIdentifier: elfTask.id).append(.runStarted(runNumber: 1))
+        #expect(FileManager.default.fileExists(atPath: store.journalURL(taskIdentifier: elfTask.id).path))
+        store.delete(taskIdentifier: elfTask.id)
+        #expect(!FileManager.default.fileExists(atPath: store.journalURL(taskIdentifier: elfTask.id).path))
+        #expect(store.tasks().isEmpty)
+    }
+}

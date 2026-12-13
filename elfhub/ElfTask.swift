@@ -261,8 +261,15 @@ nonisolated struct ElfTaskStore {
             .sorted { $0.createdAt < $1.createdAt }
     }
 
+    /// The task's journal sits beside it; ".events.jsonl" never matches the
+    /// ".json" filter in `tasks()`.
+    func journalURL(taskIdentifier: UUID) -> URL {
+        tasksDirectory.appendingPathComponent("\(taskIdentifier.uuidString).events.jsonl")
+    }
+
     func delete(taskIdentifier: UUID) {
         try? FileManager.default.removeItem(at: tasksDirectory.appendingPathComponent("\(taskIdentifier.uuidString).json"))
+        try? FileManager.default.removeItem(at: journalURL(taskIdentifier: taskIdentifier))
     }
 
     /// Tasks that were running when elfhub quit go back in the queue, notes

@@ -270,7 +270,9 @@
   overrides the name and resets after sending, and the speech recognizer listens for every elf's names
   (`ElfAddressRouter.dictationKeyterms`). A side elf called by name with something long (`ElfTaskClassifier`: quick / long / screen) takes
   it on as a background task (`CompanionManager.turnResultIfHandedToBackgroundTask`, "on it…"); quick questions and screen work are answered
-  in the foreground (step by step when action mode is on). A background task that needs the screen calls `request_screen`: it waits with
+  in the foreground (step by step when action mode is on). Each task keeps a journal of its runs beside it (`ElfTaskJournal`,
+  `.elfhub/tasks/<id>.events.jsonl`, append-only, summaries redacted and cut to 200 characters, removed with the task, never exported).
+  A background task that needs the screen calls `request_screen`: it waits with
   "Juniper needs your screen for a moment, to …", and a yes in the user's own words (main's `answer_task` passes them on; its own wording
   never counts) within 5 minutes lets its next run hand screen work to the screen agent like a foreground Elf (`hand_to_screen_agent` with a
   `ScreenWorkForTurn`; `ElfWorkerScreenAccess`, set up by `CompanionManager.screenAccessForBackgroundTask`, which only checks action mode,
