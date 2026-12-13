@@ -347,7 +347,8 @@ struct KitTool: ElfTool {
             guard stepRun.outcome == .done else {
                 return endChain(failingAt: stepIndex, stepReference.description, reason: stepRun.toolOutcome.resultText, outcome: stepRun.outcome)
             }
-            stepLines.append("\(stepIndex + 1). " + (KitCommandRunner.lastLine(of: stepRun.toolOutcome.resultText) ?? "\(stepReference) done."))
+            // The step's whole result, not its last line: its output is fenced, and the last line of that is the fence's closing tag.
+            stepLines.append("\(stepIndex + 1). " + stepRun.toolOutcome.resultText)
         }
 
         let doneSummary = "\(chainReference) done (\(chainCommand.chainSteps.count) commands):\n" + stepLines.joined(separator: "\n")
@@ -460,7 +461,10 @@ struct KitTool: ElfTool {
     static func resultForModel(of command: KitCommand, result: KitCommandResult) -> String {
         let fullOutput = result.standardOutput.trimmingCharacters(in: .whitespacesAndNewlines)
         let returnsData = command.kind == .page || !command.outputs.isEmpty
-        guard returnsData, !fullOutput.isEmpty, fullOutput != result.summary else { return result.summary }
+        guard returnsData, !fullOutput.isEmpty, fullOutput != result.summary else {
+            // When the script printed nothing, the summary is elfhub's own "Done."; otherwise it is the script's last line.
+            return fullOutput.isEmpty ? result.summary : UntrustedContentFence.fenced(result.summary, describedAs: "the command's output")
+        }
         guard fullOutput.count > maximumResultCharactersForModel else {
             return UntrustedContentFence.fenced(fullOutput, describedAs: "the command's output")
         }

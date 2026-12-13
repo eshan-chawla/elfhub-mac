@@ -57,6 +57,8 @@ struct ElfFolderGrantTests {
         defer { try? FileManager.default.removeItem(at: fixture.rootDirectory) }
         let readOutcome = try await run("read_user_file", ["path": fixture.grantedFolder.appendingPathComponent("plan.md").path], fixture)
         #expect(readOutcome.resultText.contains("itinerary"))
+        #expect(readOutcome.resultText.contains("<content-"))
+        #expect(readOutcome.resultText.hasSuffix(">"))
         #expect(try await run("read_user_file", ["path": fixture.outsideFolder.appendingPathComponent("diary.md").path], fixture).isFailure)
         let escapingPath = fixture.grantedFolder.path + "/../Private/diary.md"
         let escapingOutcome = try await run("read_user_file", ["path": escapingPath], fixture)
