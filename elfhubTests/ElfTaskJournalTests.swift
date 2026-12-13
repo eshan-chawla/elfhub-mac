@@ -54,6 +54,22 @@ struct ElfTaskJournalTests {
         #expect(journal.entries().map(\.event) == [.runStarted(runNumber: 1), .answerReceived])
     }
 
+    @Test func aTwoMegabyteSummaryIsStoredRedactedCutAndQuickly() throws {
+        let (store, cleanUp) = try makeTemporaryStore()
+        defer { cleanUp() }
+        let journal = ElfTaskJournal(store: store, taskIdentifier: UUID())
+        let hostileSummary = "key sk-ant-api03-abcdefghijklmnop1234 " + String(repeating: "a-", count: 1_000_000)
+        let startedAt = Date()
+        try journal.append(.toolFinished(toolName: "fetch_page", succeeded: true, summary: hostileSummary))
+        #expect(Date().timeIntervalSince(startedAt) < 2)
+        guard case .toolFinished(_, _, let storedSummary) = journal.entries().map(\.event)[0] else {
+            Issue.record("expected a tool event")
+            return
+        }
+        #expect(storedSummary.count == ElfTaskJournal.maximumSummaryLength)
+        #expect(storedSummary.contains(ErrorReportRedactor.Replacement.key))
+    }
+
     @Test func summaryIsRedactedAndCut() throws {
         let (store, cleanUp) = try makeTemporaryStore()
         defer { cleanUp() }

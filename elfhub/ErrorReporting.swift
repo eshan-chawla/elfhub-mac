@@ -439,3 +439,33 @@ nonisolated enum ErrorReportComposer {
         return issueURL(body: shortenedNote.trimmingCharacters(in: .whitespacesAndNewlines)).map { ($0, true) }
     }
 }
+
+extension ErrorReportRedactor {
+    /// Longest piece handed to `redacted(_:)` at once. Two of its patterns slow
+    /// down with the square of a piece's length on hostile text (40 KB of
+    /// "a-" takes about 10 s), so long text goes through in pieces.
+    nonisolated static let redactionPieceCharacterCount = 1_000
+
+    /// Redacts only the start of `text`, then keeps `keepingCharacters` of it,
+    /// in time that grows with the input, not its square. `redactingCharacters`
+    /// should exceed `keepingCharacters` so a key at the keep boundary is seen
+    /// whole. Pieces end after whitespace where they can, so a key (which holds
+    /// none) is not split; the redact-before-cut order is kept.
+    nonisolated static func redactedPrefix(_ text: String, keepingCharacters: Int, redactingCharacters: Int) -> String {
+        let boundedText = text.prefix(redactingCharacters)
+        var redactedText = ""
+        var pieceStart = boundedText.startIndex
+        while pieceStart < boundedText.endIndex, redactedText.count < keepingCharacters {
+            let windowEnd = boundedText.index(pieceStart, offsetBy: redactionPieceCharacterCount, limitedBy: boundedText.endIndex)
+                ?? boundedText.endIndex
+            var pieceEnd = windowEnd
+            if windowEnd < boundedText.endIndex,
+               let lastWhitespaceIndex = boundedText[pieceStart..<windowEnd].lastIndex(where: \.isWhitespace) {
+                pieceEnd = boundedText.index(after: lastWhitespaceIndex)
+            }
+            redactedText += redacted(String(boundedText[pieceStart..<pieceEnd]))
+            pieceStart = pieceEnd
+        }
+        return String(redactedText.prefix(keepingCharacters))
+    }
+}

@@ -231,4 +231,38 @@ struct ElfScheduleWatchTests {
         #expect(!olderTaskJSON.contains("watch"))
         #expect(try JSONDecoder().decode(ElfSchedule.self, from: Data(olderTaskJSON.utf8)).kind == .task)
     }
+
+    // MARK: Bounded redaction
+
+    @Test func aKeyStraddlingTheKeepBoundaryIsRedactedNotHalfKept() {
+        let key = "sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789ABCDEF"
+        let text = String(repeating: " ", count: 19_990) + key + String(repeating: " ", count: 100)
+        let keptText = ErrorReportRedactor.redactedPrefix(text, keepingCharacters: 20_000, redactingCharacters: 40_000)
+        #expect(!keptText.contains("sk-ant"))
+        // The placeholder itself may be cut by the keep boundary; no part of the key is.
+        #expect(!keptText.contains("abcdef"))
+        #expect(keptText.contains("[REDACTED"))
+        #expect(keptText.count == 20_000)
+    }
+
+    @Test func hostileTextIsRedactedQuicklyInTheWatchAndJournalPaths() {
+        let hostileText = String(repeating: "a-", count: 1_000_000)
+        let startedAt = Date()
+        let watchKeptText = ElfScheduleWatchReader.keptText(from: hostileText)
+        let journalKeptText = ErrorReportRedactor.redactedPrefix(hostileText, keepingCharacters: 200, redactingCharacters: 2_000)
+        #expect(Date().timeIntervalSince(startedAt) < 2)
+        #expect(watchKeptText.count <= ElfScheduleWatchReader.keptTextCharacterCount)
+        #expect(journalKeptText.count <= 200)
+    }
+
+    @Test func theTokenCoversAllOfAFileLargerThanTheRedactedMargin() async throws {
+        let fixture = try makeFixture()
+        defer { fixture.cleanUp() }
+        let bigText = String(repeating: "line of text\n", count: 400_000)
+        _ = try write(bigText, named: "big.txt", in: fixture.sharedFolder)
+        let reader = ElfScheduleWatchReader(pageFetcher: FakeWebPageFetcher())
+        let reading = try await reader.read(.file(grantedFolderPath: fixture.sharedFolder.path, relativePath: "big.txt"), elf: fixture.elf).get()
+        #expect(reading.token == ElfChangeLog.sha256(of: Data(bigText.utf8)))
+        #expect(reading.text.count == ElfScheduleWatchReader.keptTextCharacterCount)
+    }
 }

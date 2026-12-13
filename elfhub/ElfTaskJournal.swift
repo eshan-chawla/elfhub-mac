@@ -137,12 +137,16 @@ nonisolated struct ElfTaskJournal {
         return false
     }
 
+    private static let maximumSummaryCharactersRedacted = 2_000
+
     /// Redacts first, then cuts, so a cut can't leave half a key behind.
     /// No stored secrets are passed: the redactor's shape rules catch keys,
     /// and the journal must not read the Keychain.
     private static func cleanedSummary(_ summary: String) -> String {
-        let redactedSummary = ErrorReportRedactor.redacted(summary, knownSecrets: [])
-        return String(redactedSummary.prefix(maximumSummaryLength))
+        // Only the start is redacted: a fetched page can be megabytes of hostile text.
+        ErrorReportRedactor.redactedPrefix(
+            summary, keepingCharacters: maximumSummaryLength, redactingCharacters: maximumSummaryCharactersRedacted
+        )
     }
 
     private static func sanitized(_ event: ElfTaskJournalEvent) -> ElfTaskJournalEvent {

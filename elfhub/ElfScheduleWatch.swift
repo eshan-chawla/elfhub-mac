@@ -120,6 +120,8 @@ nonisolated struct ElfScheduleWatchReading: Equatable, Sendable {
 struct ElfScheduleWatchReader {
     /// Kept text is cut here, after redaction.
     nonisolated static let keptTextCharacterCount = 20_000
+    /// How much of the text is looked at for secrets; more than what is kept so a key at the cut is seen whole.
+    nonisolated static let redactedTextCharacterCount = 40_000
 
     let pageFetcher: ElfWebPageFetcher
 
@@ -134,13 +136,13 @@ struct ElfScheduleWatchReader {
     func read(_ target: ElfScheduleWatch.Target, elf: Elf) async -> Result<ElfScheduleWatchReading, ElfScheduleWatchProblem> {
         switch target {
         case .file(let grantedFolderPath, let relativePath):
-            return readFile(grantedFolderPath: grantedFolderPath, relativePath: relativePath, elf: elf)
+            return await readFile(grantedFolderPath: grantedFolderPath, relativePath: relativePath, elf: elf)
         case .page(let pageURL):
             return await readPage(at: pageURL, elf: elf)
         }
     }
 
-    private func readFile(grantedFolderPath: String, relativePath: String, elf: Elf) -> Result<ElfScheduleWatchReading, ElfScheduleWatchProblem> {
+    private func readFile(grantedFolderPath: String, relativePath: String, elf: Elf) async -> Result<ElfScheduleWatchReading, ElfScheduleWatchProblem> {
         let resolvedFileURL: URL
         do {
             resolvedFileURL = try ElfFolderTools.resolvedURL(
@@ -155,13 +157,18 @@ struct ElfScheduleWatchReader {
         // The file must still be inside the folder the watch was made on.
         let resolvedGrantedFolderPath = ElfHome.resolvedPath(of: URL(fileURLWithPath: grantedFolderPath, isDirectory: true))
         guard resolvedFileURL.path.hasPrefix(resolvedGrantedFolderPath + "/") else { return .failure(.notInAGrantedFolder) }
-        guard Self.isReadableRegularFile(at: resolvedFileURL), let fileBytes = try? Data(contentsOf: resolvedFileURL) else {
-            return .failure(.notAReadableFile)
-        }
-        return .success(ElfScheduleWatchReading(
+        // Off the main actor: the file can be 10 MB of whatever is in it.
+        let fileReading = await Task.detached(priority: .userInitiated) { Self.reading(ofFileAt: resolvedFileURL) }.value
+        guard let fileReading else { return .failure(.notAReadableFile) }
+        return .success(fileReading)
+    }
+
+    nonisolated private static func reading(ofFileAt fileURL: URL) -> ElfScheduleWatchReading? {
+        guard isReadableRegularFile(at: fileURL), let fileBytes = try? Data(contentsOf: fileURL) else { return nil }
+        return ElfScheduleWatchReading(
             token: ElfChangeLog.sha256(of: fileBytes),
-            text: Self.keptText(from: String(data: fileBytes, encoding: .utf8) ?? "")
-        ))
+            text: keptText(from: String(data: fileBytes, encoding: .utf8) ?? "")
+        )
     }
 
     private func readPage(at pageURL: URL, elf: Elf) async -> Result<ElfScheduleWatchReading, ElfScheduleWatchProblem> {
@@ -170,10 +177,11 @@ struct ElfScheduleWatchReader {
         guard let host = pageURL.host, !FetchPageURLPolicy.isPrivateNetworkHost(host) else { return .failure(.privateAddress) }
         do {
             let readPage = try await ElfWebPageReader.readText(at: pageURL, using: pageFetcher)
-            return .success(ElfScheduleWatchReading(
-                token: ElfChangeLog.sha256(of: Data(readPage.text.utf8)),
-                text: Self.keptText(from: readPage.text)
-            ))
+            let pageText = readPage.text
+            let pageReading = await Task.detached(priority: .userInitiated) {
+                ElfScheduleWatchReading(token: ElfChangeLog.sha256(of: Data(pageText.utf8)), text: Self.keptText(from: pageText))
+            }.value
+            return .success(pageReading)
         } catch let readError as ElfWebPageReadError {
             return .failure(.fetchFailed(readError.message))
         } catch {
@@ -181,8 +189,12 @@ struct ElfScheduleWatchReader {
         }
     }
 
-    /// Redacted first, so a key never reaches disk, then cut.
-    private static func keptText(from fullText: String) -> String {
-        String(ErrorReportRedactor.redacted(fullText).prefix(keptTextCharacterCount))
+    /// Redacted first, so a key never reaches disk, then cut. Only the start
+    /// is redacted (twice what is kept): redaction slows down with the square
+    /// of hostile text, and the token already covers all of the content.
+    nonisolated static func keptText(from fullText: String) -> String {
+        ErrorReportRedactor.redactedPrefix(
+            fullText, keepingCharacters: keptTextCharacterCount, redactingCharacters: redactedTextCharacterCount
+        )
     }
 }
