@@ -155,10 +155,12 @@ final class ElfTaskScheduler: ObservableObject {
         kitRepairCommand: String? = nil,
         title: String? = nil,
         origin: ElfTaskOrigin = .chat,
-        scheduledRunNote: String? = nil
+        scheduledRunNote: String? = nil,
+        usedResources: Set<ElfOutsideResource> = [],
+        influencedBy: Set<ElfChangeLogEntry.Influence> = []
     ) throws -> ElfTask {
         guard elfManager.elf(withIdentifier: elfIdentifier) != nil else { throw ElfManagerError.unknownElf(elfIdentifier) }
-        let newTask = ElfTask(
+        var newTask = ElfTask(
             elfIdentifier: elfIdentifier,
             instruction: instruction,
             contextFromMain: contextFromMain,
@@ -170,6 +172,8 @@ final class ElfTaskScheduler: ObservableObject {
             origin: origin,
             scheduledRunNote: scheduledRunNote
         )
+        newTask.usedResources = usedResources
+        newTask.influencedBy = influencedBy
         store(newTask)
         startTasksThatHaveRoom()
         return task(withIdentifier: newTask.id) ?? newTask

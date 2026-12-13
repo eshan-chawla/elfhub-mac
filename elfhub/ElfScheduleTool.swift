@@ -39,6 +39,28 @@ nonisolated enum ElfScheduleRequest {
     /// weekday at 8 …"): enough to send a request to the foreground, where
     /// the schedule tool is, instead of to a background task.
     static func asksForAScheduleOutright(_ userUtterance: String) -> Bool {
+        asksForAReminderOrRepeat(userUtterance) || asksForAWatch(userUtterance)
+    }
+
+    private static let watchWordsPattern =
+        #"\b(?:watch|monitor|keep an eye on|track changes)\b|\b(?:tell me|let me know)\s+(?:when|if)\b[^.!?\n]*\bchanges?\b"#
+    private static let webAddressPattern = #"https?://\S+"#
+    /// A name with an extension, like notes.txt or ~/Documents/todo.md.
+    private static let fileNamePattern = #"(?<![\w@])[\w~./-]*[\w-]\.[A-Za-z][A-Za-z0-9]{0,7}\b"#
+
+    /// Watch wording ("watch", "keep an eye on", "tell me when … changes")
+    /// together with a web address or a file name in the same message. Counts
+    /// only for a watch: "watch a movie tonight" names neither.
+    static func asksForAWatch(_ userUtterance: String) -> Bool {
+        let loweredUtterance = userUtterance.lowercased().replacingOccurrences(of: "\u{2019}", with: "'")
+        let namesAWebAddress = loweredUtterance.range(of: webAddressPattern, options: .regularExpression) != nil
+        // Addresses are taken out first: their dots would end the "… changes" sentence match.
+        let withoutWebAddresses = loweredUtterance.replacingOccurrences(of: webAddressPattern, with: " ", options: .regularExpression)
+        guard withoutWebAddresses.range(of: watchWordsPattern, options: .regularExpression) != nil else { return false }
+        return namesAWebAddress || withoutWebAddresses.range(of: fileNamePattern, options: .regularExpression) != nil
+    }
+
+    private static func asksForAReminderOrRepeat(_ userUtterance: String) -> Bool {
         let utteranceWords = UtteranceWords.words(in: userUtterance)
         if utteranceWords.contains(where: { outrightWords.contains($0) }) { return true }
         for (wordIndex, utteranceWord) in utteranceWords.enumerated() where utteranceWord == "every" || utteranceWord == "each" {
@@ -52,7 +74,7 @@ nonisolated enum ElfScheduleRequest {
     /// Whether the words ask for a new reminder or schedule: the outright
     /// ones, or a time given with them.
     static func userAskedForSchedule(userUtterance: String) -> Bool {
-        if asksForAScheduleOutright(userUtterance) { return true }
+        if asksForAReminderOrRepeat(userUtterance) { return true }
         let utteranceWords = UtteranceWords.words(in: userUtterance)
         if utteranceWords.contains(where: { softerTimeWords.contains($0) || weekdayNames.contains($0) }) { return true }
         let loweredUtterance = userUtterance.lowercased().replacingOccurrences(of: "\u{2019}", with: "'")
@@ -338,7 +360,10 @@ struct ScheduleTool: ElfTool {
         guard let action = arguments.string("action").flatMap({ ElfScheduleToolAction(rawValue: $0.lowercased()) }) else {
             return .failure("action is create, list, pause, resume, delete or run_now.")
         }
-        guard ElfScheduleRequest.userWordsAllow(action, userUtterance: context.userUtterance) else {
+        // Watch wording counts as asking, for a watch only.
+        let isWatchRequest = action == .create && arguments.string("kind")?.lowercased() == "watch"
+            && ElfScheduleRequest.asksForAWatch(context.userUtterance)
+        guard isWatchRequest || ElfScheduleRequest.userWordsAllow(action, userUtterance: context.userUtterance) else {
             return .failure("only the user can ask for a reminder or schedule, in their own words. if one would help, offer it.")
         }
         switch action {

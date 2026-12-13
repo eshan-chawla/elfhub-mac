@@ -162,6 +162,45 @@ private final class DoubleScheduleFiring: ElfScheduleFiring {
         #expect(ElfScheduleStore(home: fixture.elfManager.mainElf.home).schedules().isEmpty)
     }
 
+    @Test func watchWordsWithAFileOrAddressCreateADailyNineAmWatch() async throws {
+        let fixture = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.elfsDirectory) }
+        let sharedFolder = try makeSharedFolder(for: fixture, fileText: "todo")
+        defer { try? FileManager.default.removeItem(at: sharedFolder) }
+        let fileOutcome = try await fixture.run(fixture.tool(), [
+            "action": "create", "kind": "watch", "title": "Notes", "instruction": "tell me what's new",
+            "file": sharedFolder.appendingPathComponent("notes.txt").path, "repeat": "daily", "time": "09:00",
+        ], fixture.context(userUtterance: "keep an eye on notes.txt"))
+        #expect(!fileOutcome.isFailure)
+        #expect(fileOutcome.resultText.contains("every day at 09:00"))
+        var mainElfConfiguration = fixture.elfManager.mainElf.home.readConfiguration()
+        mainElfConfiguration.capabilities.webEnabled = true
+        try fixture.elfManager.mainElf.home.writeConfiguration(mainElfConfiguration)
+        let pageOutcome = try await fixture.run(fixture.tool(), [
+            "action": "create", "kind": "watch", "title": "Status", "instruction": "tell me what changed",
+            "url": "https://example.com/status", "repeat": "daily", "time": "09:00",
+        ], fixture.context(userUtterance: "watch https://example.com/status and tell me when it changes"))
+        #expect(!pageOutcome.isFailure)
+        #expect(pageOutcome.resultText.contains("every day at 09:00"))
+    }
+
+    @Test func watchWordsAloneDoNotCountAndOnlyAWatchGetsThem() async throws {
+        #expect(!ElfScheduleRequest.asksForAWatch("watch a movie tonight"))
+        #expect(!ElfScheduleRequest.asksForAWatch("what is notes.txt"))
+        #expect(ElfScheduleRequest.asksForAWatch("let me know if https://example.com/a changes"))
+        #expect(ElfTaskClassifier.shortcutKind(for: "watch https://example.com/status") == .quick)
+        let fixture = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.elfsDirectory) }
+        let utterance = "keep an eye on notes.txt"
+        let reminderOutcome = try await fixture.run(fixture.tool(), Self.callSamReminder, fixture.context(userUtterance: utterance))
+        #expect(reminderOutcome.isFailure)
+        let taskOutcome = try await fixture.run(fixture.tool(), [
+            "action": "create", "kind": "task", "title": "T", "instruction": "do it", "repeat": "daily", "time": "09:00",
+        ], fixture.context(userUtterance: utterance))
+        #expect(taskOutcome.isFailure)
+        #expect(ElfScheduleStore(home: fixture.elfManager.mainElf.home).schedules().isEmpty)
+    }
+
     @Test func tomorrowAt3IsNineteenHundredUTCAcrossTheClockChange() {
         let result = ElfScheduleTimingArguments.timing(
             repeatText: "once", dayText: "tomorrow", timeText: "15:00", inMinutes: nil, now: Self.now, timeZone: Self.toronto

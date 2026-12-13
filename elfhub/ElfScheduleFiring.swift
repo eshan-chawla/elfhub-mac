@@ -171,6 +171,12 @@ final class LiveElfScheduleFiring: ElfScheduleFiring {
             target: watch.target, reason: reason, previousText: watchState.baselineText, currentText: reading.text,
             checkedAt: now(), timeZone: schedule.timeZone
         )
+        let sourceResource: Set<ElfOutsideResource>
+        let sourceInfluence: Set<ElfChangeLogEntry.Influence>
+        switch watch.target {
+        case .file: (sourceResource, sourceInfluence) = ([.userFolders], [.file])
+        case .page: (sourceResource, sourceInfluence) = ([.web], [.web])
+        }
         do {
             let queuedTask = try elfTaskScheduler.enqueue(
                 elfIdentifier: schedule.elfIdentifier,
@@ -179,7 +185,10 @@ final class LiveElfScheduleFiring: ElfScheduleFiring {
                 originConversationIdentifier: schedule.originConversationIdentifier,
                 title: schedule.title,
                 origin: .schedule(identifier: schedule.id, revision: schedule.revision),
-                scheduledRunNote: runNote
+                scheduledRunNote: runNote,
+                // The worker starts as if it had read the source: it can't mix web and folders, and what it changes is flagged.
+                usedResources: sourceResource,
+                influencedBy: sourceInfluence
             )
             // No suspension since the enqueue, so the run can't have finished yet.
             watchState.pendingToken = reading.token
