@@ -468,6 +468,10 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `secondsUntilNextLook` (1…60 s), `lookNow` (guarded against running twice; next time saved before `fire`), add / update / pause / delete /
   `runNow`, and `start()`/`stop()` (a launch wait, then look and sleep; looks on wake through an injected `NotificationCenter`). Also
   `ElfScheduleFiring` (what a due schedule does), `ElfScheduleFiringResult` and `ElfScheduleDecision`.
+- **`ElfScheduleTool.swift`** (~420 lines) — `ScheduleTool` (the `schedule` tool: create, list, pause, resume, delete, run_now; foreground turns
+  only, from the user's own words), `ElfScheduleToolAction`, `ElfScheduleRequest` (do the user's words ask), `ElfScheduleTimingArguments` and
+  `ElfScheduleTimingProblem` (day, time, in_minutes resolved in code), `ElfScheduleDescription` (fixed en_US_POSIX wording) and
+  `ElfScheduleTextCheck` (refuses secrets and card, health, insurance numbers).
 - **`ElfScheduleFiring.swift`** (~140 lines) — `LiveElfScheduleFiring` (a reminder: notification plus `presentReminder`, never a model; a task:
   `ElfTaskScheduler.enqueue` with the schedule's origin and revision), `ElfReminderAnnouncement` and `ElfReminderText` (the spoken line and
   notification, with " (it was due at 15:00)" when late).

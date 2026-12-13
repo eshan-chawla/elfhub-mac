@@ -30,6 +30,8 @@ nonisolated enum ElfToolGroup: String, Codable, CaseIterable, Sendable {
     case screen
     /// Running a command from a kit (KitTool).
     case kits
+    /// Reminders and schedules, made only by the Elf the user is talking to.
+    case schedules
 }
 
 @MainActor
@@ -134,6 +136,7 @@ struct ElfToolOutcome {
 final class ElfTurnEffectLedger {
     private var writtenContentSHA256ByPath: [String: String] = [:]
     private var assignedTaskIdentifierByKey: [String: UUID] = [:]
+    private var createdScheduleIdentifierByKey: [String: UUID] = [:]
     /// Every file change this turn made, across a fallback restart, in order.
     private(set) var recordedFileChanges: [ElfChangeLogEntry] = []
     /// Whether this turn already acted on the screen (a multi-step run), so
@@ -192,6 +195,14 @@ final class ElfTurnEffectLedger {
 
     func recordAssignedTask(_ taskIdentifier: UUID, forKey assignmentKey: String) {
         assignedTaskIdentifierByKey[assignmentKey] = taskIdentifier
+    }
+
+    func createdScheduleIdentifier(forKey creationKey: String) -> UUID? {
+        createdScheduleIdentifierByKey[creationKey]
+    }
+
+    func recordCreatedSchedule(_ scheduleIdentifier: UUID, forKey creationKey: String) {
+        createdScheduleIdentifierByKey[creationKey] = scheduleIdentifier
     }
 }
 

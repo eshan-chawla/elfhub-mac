@@ -143,6 +143,9 @@ final class CompanionTurnPipeline {
     /// The web and the user's folders, for the elf answering — when it may
     /// use them.
     private let outsideToolsProvider: (Elf) -> [ElfTool]
+    /// Tools only the Elf answering the user gets (the schedule tool), never
+    /// a background worker, which shares `outsideToolsProvider`.
+    private let foregroundOnlyToolsProvider: (Elf) -> [ElfTool]
     /// A side elf's own ongoing chat, as history for its turns (read from
     /// the saved chat, where its earlier replies are).
     private let sideElfThreadHistoryProvider: (Elf) -> [LanguageModelHistoryTurn]
@@ -172,6 +175,7 @@ final class CompanionTurnPipeline {
         elfForToolsProvider: @escaping () -> Elf? = { nil },
         mainElfManagerToolsProvider: @escaping () -> [ElfTool] = { [] },
         outsideToolsProvider: @escaping (Elf) -> [ElfTool] = { _ in [] },
+        foregroundOnlyToolsProvider: @escaping (Elf) -> [ElfTool] = { _ in [] },
         sideElfThreadHistoryProvider: @escaping (Elf) -> [LanguageModelHistoryTurn] = { _ in [] },
         mainElfStatusProvider: @escaping () -> ElfMainStatusUpdate? = { nil },
         onMainElfStatusDelivered: @escaping ([UUID]) -> Void = { _ in },
@@ -189,6 +193,7 @@ final class CompanionTurnPipeline {
         self.elfForToolsProvider = elfForToolsProvider
         self.mainElfManagerToolsProvider = mainElfManagerToolsProvider
         self.outsideToolsProvider = outsideToolsProvider
+        self.foregroundOnlyToolsProvider = foregroundOnlyToolsProvider
         self.sideElfThreadHistoryProvider = sideElfThreadHistoryProvider
         self.mainElfStatusProvider = mainElfStatusProvider
         self.onMainElfStatusDelivered = onMainElfStatusDelivered
@@ -541,6 +546,7 @@ final class CompanionTurnPipeline {
             tools: ElfFileTools.allTools
                 + (elfTurnSetup.role == .mainForeground ? mainElfManagerToolsProvider() : [])
                 + (elfToolContextForTurn.map(outsideToolsProvider) ?? [])
+                + (elfToolContextForTurn.map(foregroundOnlyToolsProvider) ?? [])
                 + (offersLookAtScreen ? screenLook.map { [LookAtScreenTool(screenLook: $0)] } ?? [] : [])
                 + (screenWork.map { [HandToScreenAgentTool(
                     screenWork: $0,

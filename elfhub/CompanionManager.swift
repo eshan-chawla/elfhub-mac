@@ -493,6 +493,10 @@ final class CompanionManager: ObservableObject {
             )
         },
         outsideToolsProvider: { [weak self] elf in self?.outsideTools(for: elf) ?? [] },
+        foregroundOnlyToolsProvider: { [weak self] elf in
+            guard let self else { return [] }
+            return [ScheduleTool(scheduleRunner: self.elfScheduleRunner, elfManager: self.elfManager, isForMainElf: elf.isMainElf)]
+        },
         sideElfThreadHistoryProvider: { [weak self] sideElf in
             // Its replies are named as its own, so none is marked as another elf's.
             self?.chatConversationStore.elfThread(forElfIdentifier: sideElf.id)?.historyTurns(

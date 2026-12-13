@@ -103,6 +103,12 @@ struct ElfTaskReportingTests {
         #expect(ElfTaskClassifier.shortcutKind(for: "how tall is the Eiffel tower") == nil)
     }
 
+    @Test func scheduleRequestsToASideElfStayInTheForeground() {
+        #expect(ElfTaskClassifier.shortcutKind(for: "every weekday at 8 summarise my notes") == .quick)
+        #expect(ElfTaskClassifier.shortcutKind(for: "remind me tomorrow to call Sam") == .quick)
+        #expect(ElfTaskClassifier.shortcutKind(for: "research flights to Lisbon") == .long)
+    }
+
     @Test func aModelAnswerIsReadLeniently() {
         #expect(ElfTaskClassifier.kind(fromModelAnswer: #"{"kind":"long"}"#) == .long)
         #expect(ElfTaskClassifier.kind(fromModelAnswer: "```json\n{\"kind\": \"screen\"}\n```") == .screen)

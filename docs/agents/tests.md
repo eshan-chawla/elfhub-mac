@@ -201,7 +201,7 @@ One entry per test file, with what it covers.
 - `ElfTaskResumeBriefTests` (no earlier run gives nil, lines listed by run, the cut-off sentence, older lines counted past 60)
 - `ElfTaskToolTests` (assign by name, alias or yourself, unknown elf, no double assignment on restart, check/answer/cancel by short id,
   search chats, only main has them, task tags, roster)
-- `ElfTaskReportingTests` (when to report, budget line, run lines, status block, chat search, classifier shortcuts and lenient reading)
+- `ElfTaskReportingTests` (when to report, budget line, run lines, status block, chat search, classifier shortcuts (including schedule requests staying in the foreground) and lenient reading)
 - `ElfImporterTests` (export then import, unique names, switches reset, model matching, chats under new ids, preview writes nothing)
 - `ElfPackageTests` (manifest, every refusal)
 - `ElfArchiveTests` (CRC, listing, round trips with macOS's ditto, damaged data)
@@ -227,6 +227,10 @@ One entry per test file, with what it covers.
   once schedule forgotten after a week; a look fires once late and logs the missed ones with the next time saved first; two looks at once fire
   once; Run now leaves the next time alone and does nothing while active; edits, pausing and deleting; a copied Elf folder's schedules; the loop
   and a look on wake, on throwaway folders with a fake clock and double)
+- `ElfScheduleToolTests` (a reminder made from the user's words, none from other words or outside a turn, never a worker's tool, times resolved
+  across the clock change, past times refused, weekly and weekday handling, the main Elf scheduling for another Elf and side Elfs only for
+  themselves, pause/resume/delete/run now and their verbs, a fallback restart making it once, keys and card numbers refused, phone numbers and
+  emails allowed)
 - `ElfScheduleFiringTests` (a reminder spoken and notified with no model call, late suffix, a task queued as its Elf's background task, a run
   whose schedule changed or was paused is cancelled and logged, no screen without request_screen, permission asked on the first save only, a
   run requeued at launch counts as active)
