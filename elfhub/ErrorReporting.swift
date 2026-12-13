@@ -449,8 +449,10 @@ extension ErrorReportRedactor {
     /// Redacts only the start of `text`, then keeps `keepingCharacters` of it,
     /// in time that grows with the input, not its square. `redactingCharacters`
     /// should exceed `keepingCharacters` so a key at the keep boundary is seen
-    /// whole. Pieces end after whitespace where they can, so a key (which holds
-    /// none) is not split; the redact-before-cut order is kept.
+    /// whole. Pieces end only after a line break, because a secret field ("password: x"),
+    /// a bearer token and a spaced card number each sit on one line and so are never
+    /// split; a line longer than a piece is cut anywhere (hostile or minified text).
+    /// The redact-before-cut order is kept.
     nonisolated static func redactedPrefix(_ text: String, keepingCharacters: Int, redactingCharacters: Int) -> String {
         let boundedText = text.prefix(redactingCharacters)
         var redactedText = ""
@@ -460,7 +462,7 @@ extension ErrorReportRedactor {
                 ?? boundedText.endIndex
             var pieceEnd = windowEnd
             if windowEnd < boundedText.endIndex,
-               let lastWhitespaceIndex = boundedText[pieceStart..<windowEnd].lastIndex(where: \.isWhitespace) {
+               let lastWhitespaceIndex = boundedText[pieceStart..<windowEnd].lastIndex(where: \.isNewline) {
                 pieceEnd = boundedText.index(after: lastWhitespaceIndex)
             }
             redactedText += redacted(String(boundedText[pieceStart..<pieceEnd]))

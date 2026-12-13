@@ -236,7 +236,9 @@ struct ElfScheduleWatchTests {
 
     @Test func aKeyStraddlingTheKeepBoundaryIsRedactedNotHalfKept() {
         let key = "sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789ABCDEF"
-        let text = String(repeating: " ", count: 19_990) + key + String(repeating: " ", count: 100)
+        // Ordinary short lines, with the key starting at character 19,990 of its own line.
+        let fillerLines = String(repeating: String(repeating: "x", count: 99) + "\n", count: 199) + String(repeating: "x", count: 89) + "\n"
+        let text = fillerLines + key + "\n" + String(repeating: "y", count: 100)
         let keptText = ErrorReportRedactor.redactedPrefix(text, keepingCharacters: 20_000, redactingCharacters: 40_000)
         #expect(!keptText.contains("sk-ant"))
         // The placeholder itself may be cut by the keep boundary; no part of the key is.
@@ -264,5 +266,34 @@ struct ElfScheduleWatchTests {
         let reading = try await reader.read(.file(grantedFolderPath: fixture.sharedFolder.path, relativePath: "big.txt"), elf: fixture.elf).get()
         #expect(reading.token == ElfChangeLog.sha256(of: Data(bigText.utf8)))
         #expect(reading.text.count == ElfScheduleWatchReader.keptTextCharacterCount)
+    }
+
+    /// Text whose first line ends just before character 990, so the line after it crosses where a 1,000-character piece would end.
+    private func textWithLine(_ straddlingLine: String) -> String {
+        String(repeating: "x", count: 989) + "\n" + straddlingLine + "\n" + String(repeating: "y", count: 50)
+    }
+
+    @Test func secretsSpanningWhitespaceAreNotSplitByAPieceBoundary() {
+        let secretCases: [(line: String, mustNotSurvive: String)] = [
+            ("password: hunter22", "hunter22"),
+            ("Authorization: Bearer abcDEF1234567890ghiJKL", "abcDEF1234567890ghiJKL"),
+            ("4111 1111 1111 1111", "4111 1111"),
+        ]
+        for secretCase in secretCases {
+            let keptText = ErrorReportRedactor.redactedPrefix(
+                textWithLine(secretCase.line), keepingCharacters: 20_000, redactingCharacters: 40_000
+            )
+            #expect(!keptText.contains(secretCase.mustNotSurvive), "\(secretCase.line)")
+        }
+    }
+
+    @Test func aPrivateKeyBlocksBodyLinesDoNotSurviveBoundedRedaction() {
+        let alphabet = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/")
+        let bodyLines = (0..<24).map { lineNumber in
+            String((0..<64).map { alphabet[($0 * 7 + lineNumber * 5 + $0 / 3) % alphabet.count] })
+        }
+        let pemBlock = (["-----BEGIN RSA PRIVATE KEY-----"] + bodyLines + ["-----END RSA PRIVATE KEY-----"]).joined(separator: "\n")
+        let keptText = ErrorReportRedactor.redactedPrefix("note\n" + pemBlock, keepingCharacters: 20_000, redactingCharacters: 40_000)
+        for bodyLine in bodyLines { #expect(!keptText.contains(bodyLine)) }
     }
 }
