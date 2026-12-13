@@ -271,12 +271,15 @@ final class ElfScheduleRunner: ObservableObject {
             }
             return false
         }
+        // An id stays until its task leaves the queue (started, finished or
+        // cancelled), not until the gate says yes: a task can pass the gate and
+        // still wait for its Elf's slot, and must pass it again.
+        runNowTaskIdentifiersNotYetStarted = runNowTaskIdentifiersNotYetStarted.filter {
+            elfTaskScheduler.task(withIdentifier: $0)?.status == .queued
+        }
         let isUsersRunNow = scheduleIdentifiersBeingRunNow.contains(scheduleIdentifier)
             || runNowTaskIdentifiersNotYetStarted.contains(elfTask.id)
-        if isUsersRunNow {
-            runNowTaskIdentifiersNotYetStarted.remove(elfTask.id)
-            return true
-        }
+        if isUsersRunNow { return true }
         if storedSchedule.isPaused {
             appendRunRecord(makeRunRecord(for: storedSchedule, dueAt: nil, outcome: .skipped(.pausedBeforeStart), recordedAt: now(), taskIdentifier: elfTask.id), to: storedSchedule)
             return false

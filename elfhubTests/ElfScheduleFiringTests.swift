@@ -305,4 +305,27 @@ import Testing
         #expect(runRecord?.outcome == .ranNow)
         #expect(fixture.announcements.announcements.count == 1)
     }
+
+    @Test func aRunNowTaskWaitingForItsBusyElfIsNotCancelledOnAPausedSchedule() async throws {
+        let fixture = try makeFixture(scriptedResponses: [finishCall(), finishCall(), finishCall(), finishCall()])
+        defer { fixture.cleanUp() }
+        fixture.provider.responseDelayInSeconds = 0.3
+        let schedule = makeSchedule(kind: .task)
+        try fixture.runner.add(schedule)
+        try fixture.runner.setPaused(true, scheduleIdentifier: schedule.id)
+        var cancelledTaskCount = 0
+        fixture.elfTaskScheduler.onTaskFinished = { if $0.status == .cancelled { cancelledTaskCount += 1 } }
+        // Juniper's own task holds its slot while Run now queues behind it.
+        _ = try fixture.elfTaskScheduler.enqueue(elfIdentifier: "juniper", instruction: "write a note")
+        let runRecord = try #require(await fixture.runner.runNow(scheduleIdentifier: schedule.id))
+        let runNowTaskIdentifier = try #require(runRecord.taskIdentifier)
+        #expect(fixture.elfTaskScheduler.task(withIdentifier: runNowTaskIdentifier)?.status == .queued)
+        // More passes of the scheduler while it waits.
+        _ = try fixture.elfTaskScheduler.enqueue(elfIdentifier: "juniper", instruction: "write another note")
+        _ = try fixture.elfTaskScheduler.enqueue(elfIdentifier: "juniper", instruction: "write a third note")
+        await fixture.elfTaskScheduler.waitUntilIdle()
+        #expect(fixture.elfTaskScheduler.task(withIdentifier: runNowTaskIdentifier)?.status == .done)
+        #expect(cancelledTaskCount == 0)
+        #expect(fixture.store().runRecords(scheduleIdentifier: schedule.id).map(\.outcome) == [.ranNow])
+    }
 }
