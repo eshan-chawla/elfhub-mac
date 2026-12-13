@@ -88,6 +88,34 @@ struct MainElfMemoryEditorTests {
         #expect(result.keeperWrittenLines.isEmpty)
     }
 
+    @Test func aRemovalCopiedAsTheFullLineWithItsMarkerAndCommentStillMatches() throws {
+        let keeperLine = "- prefers aisle seats <!-- from \u{201C}Trip plans\u{201D}, 2026-12-01 -->"
+        let notes = "# user\n\n\(Self.aboutYouHeading)\n\(keeperLine)\n\n\(Self.talkedAboutHeading)\n"
+        let removal = MainElfMemoryProposal(additions: [], removals: [.init(fact: keeperLine, quote: "i like window seats")])
+        let result = try #require(apply(removal, to: notes, records: [hash(of: keeperLine): record()]))
+        #expect(!result.userNotes.contains("aisle"))
+        #expect(result.keeperWrittenLines.isEmpty)
+    }
+
+    @Test func aRemovalMatchesAcrossCurlyAndStraightApostrophes() throws {
+        let keeperLine = "- doesn't like window seats <!-- from a chat, 2026-12-01 -->"
+        let notes = "# user\n\n\(Self.aboutYouHeading)\n\(keeperLine)\n\n\(Self.talkedAboutHeading)\n"
+        let curlyRemoval = MainElfMemoryProposal(additions: [], removals: [.init(fact: "- doesn\u{2019}t like window seats", quote: "i like window seats")])
+        #expect(apply(curlyRemoval, to: notes, records: [hash(of: keeperLine): record()]) != nil)
+
+        let curlyLine = "- doesn\u{2019}t like window seats <!-- from a chat, 2026-12-01 -->"
+        let curlyNotes = "# user\n\n\(Self.aboutYouHeading)\n\(curlyLine)\n\n\(Self.talkedAboutHeading)\n"
+        let straightRemoval = MainElfMemoryProposal(additions: [], removals: [.init(fact: "doesn't like window seats", quote: "i like window seats")])
+        #expect(apply(straightRemoval, to: curlyNotes, records: [hash(of: curlyLine): record()]) != nil)
+    }
+
+    @Test func aFullLineCopyOfALineTheKeeperDidNotWriteStillSurvives() {
+        let userLine = "- prefers aisle seats <!-- from a chat, 2026-12-01 -->"
+        let notes = "# user\n\n\(Self.aboutYouHeading)\n\(userLine)\n\n\(Self.talkedAboutHeading)\n"
+        let removal = MainElfMemoryProposal(additions: [], removals: [.init(fact: userLine, quote: "i like window seats")])
+        #expect(apply(removal, to: notes) == nil)
+    }
+
     @Test func aKeeperLineTheUserEditedIsNoLongerTheKeepers() {
         let originalLine = "- prefers aisle seats <!-- from a chat, 2026-12-01 -->"
         let editedLine = "- prefers aisle seats on long flights <!-- from a chat, 2026-12-01 -->"

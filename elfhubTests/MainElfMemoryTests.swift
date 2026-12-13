@@ -174,6 +174,31 @@ struct MainElfMemoryTests {
         #expect(mainHome.readUserNotes() == notesBefore)
     }
 
+    @Test func aContradictedKeeperLineIsRemovedThroughTheChangeLogAndUndoBringsItBack() async throws {
+        let fixture = try makeFixture()
+        defer { fixture.cleanUp() }
+        let mainHome = fixture.elfManager.mainElf.home
+        let keeperLine = "- prefers aisle seats <!-- from a chat, 2026-12-01 -->"
+        let notesWithKeeperLine = ElfHome.starterUserNotes.replacingOccurrences(of: "## About you\n", with: "## About you\n\(keeperLine)\n")
+        try mainHome.writeUserNotes(notesWithKeeperLine)
+        let chat = savedChat("Actually I now prefer window seats, so forget the aisle thing", "Noted.", in: fixture.chatConversationStore)
+        var state = MainElfMemoryState()
+        state.keeperWrittenLines[ElfChangeLog.sha256(of: Data(keeperLine.utf8))] = MainElfMemoryLineRecord(conversationTitle: nil, date: Date(), quote: "q")
+        try state.write(to: mainHome)
+        // The model copies the line exactly as it sees it in user.md.
+        let reply = #"{"add": [], "remove": [{"fact": "- prefers aisle seats <!-- from a chat, 2026-12-01 -->", "quote": "I now prefer window seats"}]}"#
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [ScriptedLanguageModelProvider.reply(reply)], supportsToolCalling: false)
+        let keeper = makeKeeper(fixture, provider: provider)
+
+        #expect(await keeper.foldNextQuietChatIfDue())
+        #expect(!mainHome.readUserNotes().contains("aisle"))
+        #expect(keeper.memoryState.keeperWrittenLines.isEmpty)
+        let lastChange = try #require(ElfChangeLog(home: mainHome).entries().first)
+        #expect(lastChange.origin == .memory(conversationIdentifier: chat.id))
+        _ = try ElfChangeLog(home: mainHome).undo(entryIdentifier: lastChange.id, force: false)
+        #expect(mainHome.readUserNotes() == notesWithKeeperLine)
+    }
+
     @Test func aFactQuotedOnlyFromTheElfNeverReachesUserMd() async throws {
         let fixture = try makeFixture()
         defer { fixture.cleanUp() }

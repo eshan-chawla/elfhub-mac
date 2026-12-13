@@ -117,7 +117,9 @@ nonisolated enum MainElfMemoryChangeValidator {
         return !trimmedFact.contains(where: \.isNewline)
     }
 
-    private static func normalized(_ text: String) -> String {
+    /// One normalization for quotes and removals alike: lowercase, curly
+    /// quotes straight, whitespace collapsed.
+    static func normalized(_ text: String) -> String {
         text.lowercased()
             .replacingOccurrences(of: "\u{2018}", with: "'")
             .replacingOccurrences(of: "\u{2019}", with: "'")
@@ -195,11 +197,11 @@ nonisolated enum MainElfMemoryEditor {
 
         // 2. Removals: only a keeper-written line that is still exactly as written.
         for removal in changes.removals {
-            let normalizedRemovedFact = normalizedFact(lineSafeText(removal.fact))
+            let normalizedRemovedFact = MainElfMemoryChangeValidator.normalized(lineSafeText(textWithoutComment(of: removal.fact)))
             guard let lineIndex = noteLines.firstIndex(where: { noteLine in
                 let trimmedLine = noteLine.trimmingCharacters(in: .whitespaces)
                 guard trimmedLine.hasPrefix("- "), records[lineHash(trimmedLine)] != nil else { return false }
-                return normalizedFact(textWithoutComment(of: trimmedLine)) == normalizedRemovedFact
+                return MainElfMemoryChangeValidator.normalized(textWithoutComment(of: trimmedLine)) == normalizedRemovedFact
             }) else { continue }
             records[lineHash(noteLines[lineIndex].trimmingCharacters(in: .whitespaces))] = nil
             noteLines.remove(at: lineIndex)
@@ -267,13 +269,11 @@ nonisolated enum MainElfMemoryEditor {
         ElfChangeLog.sha256(of: Data(trimmedLine.utf8))
     }
 
-    private static func normalizedFact(_ text: String) -> String {
-        text.lowercased().split(whereSeparator: \.isWhitespace).joined(separator: " ")
-    }
-
-    /// A list line's text without its "- " and its trailing source comment.
-    private static func textWithoutComment(of trimmedLine: String) -> String {
-        var text = String(trimmedLine.dropFirst(2))
+    /// A list line's (or a model's copy of it) text without its leading "- "
+    /// and its trailing source comment.
+    private static func textWithoutComment(of lineText: String) -> String {
+        var text = lineText.trimmingCharacters(in: .whitespaces)
+        if text.hasPrefix("- ") { text = String(text.dropFirst(2)) }
         if text.hasSuffix("-->"), let commentStart = text.range(of: "<!--", options: .backwards) {
             text = String(text[..<commentStart.lowerBound])
         }
