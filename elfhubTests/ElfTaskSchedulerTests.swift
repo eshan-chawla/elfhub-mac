@@ -388,6 +388,9 @@ struct ElfTaskSchedulerTests {
         defer { cleanUp() }
         let elfTask = try scheduler.enqueue(elfIdentifier: "juniper", instruction: "find flights")
         await scheduler.waitUntilIdle()
-        #expect(try journalEvents(of: elfTask.id, elfManager: elfManager).last == .runEnded(reason: .outOfBudget))
+        let events = try journalEvents(of: elfTask.id, elfManager: elfManager)
+        // The round that ran over the budget was billed too.
+        #expect(events.filter { $0 == .usage(inputTokens: 0, outputTokens: 600, estimatedCostInUSD: nil) }.count == 2)
+        #expect(events.last == .runEnded(reason: .outOfBudget))
     }
 }

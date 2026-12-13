@@ -139,4 +139,19 @@ struct ElfTaskJournalTests {
         #expect(journal.entries().last?.event == .runEnded(reason: .interrupted))
         #expect(ElfTaskJournal.lastRunWasCutOffAfterAnEffect(entries: journal.entries()) == nil)
     }
+
+    @Test func relaunchClosesAnOpenRunOfADoneTaskWithoutRequeueingIt() throws {
+        let (store, cleanUp) = try makeTemporaryStore()
+        defer { cleanUp() }
+        var doneTask = ElfTask(elfIdentifier: "juniper", instruction: "x")
+        try doneTask.move(to: .running)
+        try doneTask.move(to: .done)
+        try store.save(doneTask)
+        let journal = ElfTaskJournal(store: store, taskIdentifier: doneTask.id)
+        try journal.append(.runStarted(runNumber: 1))
+        let requeuedTasks = try store.requeueInterruptedTasks()
+        #expect(requeuedTasks.isEmpty)
+        #expect(journal.entries().last?.event == .runEnded(reason: .interrupted))
+        #expect(store.tasks().first?.status == .done)
+    }
 }

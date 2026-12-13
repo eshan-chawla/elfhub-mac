@@ -273,11 +273,11 @@
   in the foreground (step by step when action mode is on). Each task keeps a journal of its runs beside it (`ElfTaskJournal`,
   `.elfhub/tasks/<id>.events.jsonl`, append-only, summaries redacted and cut to 200 characters, removed with the task, never exported).
   The scheduler journals each run: `runStarted` (numbered by the earlier starts), one `toolFinished` per tool result (`ElfAgentLoop`'s
-  `onToolFinished`), one `usage` per model round (`onModelRoundUsage`; cost not yet filled), `outsideEffect` for each kit command
+  `onToolFinished`), one `usage` per model round, even one that ran over the budget (`onModelRoundUsage`; cost not yet filled), `outsideEffect` for each kit command
   (`ElfTurnEffectLedger.recordKitCommandStarted`), each file change (the ledger's `onFileChanged`) and a hand-over that acted
-  (`hand_to_screen_agent` with `invalidatesEarlierGuidance`), `questionAsked`, `answerReceived`, `screenGranted`, and a `runEnded` reason
+  (journalled once per sub-task from the run's `onRunChanged` at its first step that isn't a wait, so a quit mid-hand-over still leaves it), `questionAsked`, `answerReceived`, `screenGranted`, and a `runEnded` reason
   on every way out. Writes use `try?`: a failed entry never fails a run. A run cut off by a quit has no `runEnded`; relaunch
-  (`requeueInterruptedTasks`) closes it with `.interrupted`, and `ElfTaskJournal.lastRunWasCutOffAfterAnEffect` then returns the
+  (`requeueInterruptedTasks`, for a task of any status) closes it with `.interrupted`, and `ElfTaskJournal.lastRunWasCutOffAfterAnEffect` then returns the
   effect it had made (for the later "may have already done it" warning).
   A background task that needs the screen calls `request_screen`: it waits with
   "Juniper needs your screen for a moment, to …", and a yes in the user's own words (main's `answer_task` passes them on; its own wording

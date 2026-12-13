@@ -276,7 +276,14 @@ nonisolated struct ElfTaskStore {
     /// kept, so they pick up where they were.
     func requeueInterruptedTasks() throws -> [ElfTask] {
         var requeuedTasks: [ElfTask] = []
-        for var interruptedTask in tasks() where interruptedTask.status == .running {
+        for var interruptedTask in tasks() {
+            // Whatever its status, a run that never ended (a crash between
+            // finishing and the journal's last line) is closed on relaunch.
+            let interruptedTaskJournal = ElfTaskJournal(store: self, taskIdentifier: interruptedTask.id)
+            if ElfTaskJournal.latestRunIsOpen(entries: interruptedTaskJournal.entries()) {
+                try? interruptedTaskJournal.append(.runEnded(reason: .interrupted))
+            }
+            guard interruptedTask.status == .running else { continue }
             // Not a normal move (running → queued): the run it was in is gone.
             interruptedTask.status = .queued
             // Screen work that was going when elfhub quit never said how it
@@ -285,11 +292,6 @@ nonisolated struct ElfTaskStore {
                 interruptedTask.screenAgentRuns[runIndex].closeOpenSubtasks(as: .interrupted, at: Date())
             }
             try save(interruptedTask)
-            // The run's journal never says how it ended; a relaunch closes it.
-            let interruptedTaskJournal = ElfTaskJournal(store: self, taskIdentifier: interruptedTask.id)
-            if ElfTaskJournal.latestRunIsOpen(entries: interruptedTaskJournal.entries()) {
-                try? interruptedTaskJournal.append(.runEnded(reason: .interrupted))
-            }
             requeuedTasks.append(interruptedTask)
         }
         return requeuedTasks

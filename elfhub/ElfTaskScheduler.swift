@@ -436,6 +436,7 @@ final class ElfTaskScheduler: ObservableObject {
         let runDeadlineWithoutScreen = runStartedAt.addingTimeInterval(Self.maximumDurationPerRunInSeconds)
         let runDeadlineWithScreen = runDeadlineWithoutScreen.addingTimeInterval(ComputerUseRunLimits.current().maximumWholeRunDurationInSeconds)
         // The user said yes to this task using their screen: this run gets it.
+        var subtasksWithJournalledScreenWork: Set<UUID> = []
         var screenAccess: ElfWorkerScreenAccess?
         var screenUnavailableReason: String?
         if let screenGrantedAt = runningTask.screenGrantedAt {
@@ -449,6 +450,15 @@ final class ElfTaskScheduler: ObservableObject {
                     // happens, so a stopped run or a quit still shows it.
                     grantedScreenAccess.screenWork.onRunChanged = { [weak self] changedRun in
                         guard var taskWithScreenWork = self?.task(withIdentifier: taskIdentifier) else { return }
+                        // The effect is journalled when a sub-task's first acting
+                        // step is recorded, so a quit or an error mid-hand-over
+                        // still leaves it. A wait-only step changes nothing.
+                        for subtaskRecord in changedRun.subtasks
+                        where !subtasksWithJournalledScreenWork.contains(subtaskRecord.id)
+                            && subtaskRecord.steps.contains(where: { !$0.hasPrefix("wait ") }) {
+                            subtasksWithJournalledScreenWork.insert(subtaskRecord.id)
+                            try? taskJournal?.append(.outsideEffect(kind: .screenWork, summary: "screen work: \(subtaskRecord.task)"))
+                        }
                         taskWithScreenWork.recordScreenAgentRun(changedRun)
                         self?.store(taskWithScreenWork)
                     }
@@ -569,10 +579,6 @@ final class ElfTaskScheduler: ObservableObject {
                         succeeded: !toolOutcome.isFailure,
                         summary: toolOutcome.resultText
                     ))
-                    // A hand-over that tried to act changed the screen.
-                    if toolName == HandToScreenAgentTool.toolName, toolOutcome.invalidatesEarlierGuidance {
-                        try? taskJournal?.append(.outsideEffect(kind: .screenWork, summary: "screen work handed to the screen agent"))
-                    }
                 }
             )
             runningTask = task(withIdentifier: taskIdentifier) ?? runningTask

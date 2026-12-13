@@ -300,6 +300,8 @@ enum ElfAgentLoop {
                 await streamedRound.stopStartedSteps()
                 throw error
             }
+            // The round was billed whatever happens next (a cancel, the budget).
+            onModelRoundUsage(roundResponse.usage)
             // From here on, any way out of the round first stops the steps
             // that started while the reply arrived (they run in their own
             // tasks, which the turn's cancellation doesn't reach by itself).
@@ -314,7 +316,6 @@ enum ElfAgentLoop {
                 throw ElfAgentLoopError.budgetExceeded
             }
             onModelRoundEnded(roundResponse.toolCalls.map(\.toolName))
-            onModelRoundUsage(roundResponse.usage)
 
             // A search the model ran itself is using the web: its results
             // may be opened with fetch_page, what it writes next carries the

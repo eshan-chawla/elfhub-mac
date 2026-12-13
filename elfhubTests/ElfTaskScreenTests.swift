@@ -37,6 +37,7 @@ struct ElfTaskScreenTests {
         var screenWorkDeadlineUsed: Date?
         /// The login session as CompanionManager reads it (locked, or another user's).
         var sessionUnavailability: ComputerUseScreenUnavailability?
+        var elfManager: ElfManager?
     }
 
     private func makeScheduler(
@@ -46,6 +47,7 @@ struct ElfTaskScreenTests {
         let elfsDirectory = FileManager.default.temporaryDirectory.appendingPathComponent("elfs-\(UUID().uuidString)", isDirectory: true)
         let elfManager = ElfManager(elfsDirectory: elfsDirectory, deletedFolderDisposal: .removePermanently)
         try elfManager.createElf(identity: .init(name: "Juniper"))
+        recorder.elfManager = elfManager
         let provider = ScriptedLanguageModelProvider(scriptedResponses: scriptedResponses)
         let scheduler = ElfTaskScheduler(
             elfManager: elfManager,
@@ -141,6 +143,16 @@ struct ElfTaskScreenTests {
         await scheduler.waitUntilIdle()
         try scheduler.answer(taskIdentifier: elfTask.id, answer: "yes go ahead")
         await scheduler.waitUntilIdle()
+
+        let juniperHome = try #require(recorder.elfManager?.elf(withIdentifier: "juniper")).home
+        let journalEvents = ElfTaskJournal(store: ElfTaskStore(home: juniperHome), taskIdentifier: elfTask.id).entries().map(\.event)
+        #expect(journalEvents.contains(.screenGranted))
+        let screenWorkEffectPosition = try #require(journalEvents.firstIndex {
+            if case .outsideEffect(.screenWork, _) = $0 { return true }
+            return false
+        })
+        #expect(screenWorkEffectPosition < (journalEvents.lastIndex(of: .runEnded(reason: .finished)) ?? -1))
+        #expect(journalEvents.filter { if case .outsideEffect(.screenWork, _) = $0 { return true } else { return false } }.count == 1)
 
         let finishedTask = try #require(scheduler.task(withIdentifier: elfTask.id))
         #expect(finishedTask.status == .done)
