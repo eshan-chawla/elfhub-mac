@@ -342,6 +342,10 @@
   (`scheduledTaskMayStart`) for each queued scheduled task before starting any: a schedule that is gone, edited (other `revision`) or paused
   cancels the run (never reported) and logs `.scheduleChangedBeforeStart` or `.pausedBeforeStart`; pausing or editing also logs that when it
   cancels a queued run. The first saved schedule asks for notification permission (`add`); launch never does.
+  The Scheduled card (`ElfScheduleViews.swift`) sits on the main Elf's page and each side Elf's Work tab and lists only that Elf's own
+  schedules (a task the main Elf scheduled for another Elf shows on that Elf's page). Each row has an On switch (pause), Run now (enabled while
+  paused, disabled only while a run of that schedule is going), Edit (a sheet; Save calls `ElfScheduleRunner.update`) and Delete (confirmed).
+  "Open at login…" opens Settings › General. Views read the runner's published `schedules` and last run records.
   The `schedule` tool (`ScheduleTool`, `ElfScheduleTool.swift`; group `.schedules`) is for the Elf the user is talking to only: it reaches
   foreground turns (main and side) through `CompanionTurnPipeline`'s `foregroundOnlyToolsProvider`, never `outsideTools(for:)`, which workers
   share, so a background task or a scheduled run never has it. It refuses outside a `.turn` origin and unless the user's own words ask

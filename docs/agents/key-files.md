@@ -47,7 +47,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ElfPagesViews.swift`** (~635 lines) — `ElfPageHeader`, `ElfSettingsButton`, `ElfSettingsSheet` (one Elf's settings in a sheet, opened
   by the gear or from the sidebar; `ElfSettingsRequest`), `ElfFilesSection` + `ElfFilePreviewSheet` (everything in an Elf's folder by
   folder, newest first, files the Elf changed marked, read-only preview, Show in Finder), `MainElfCaptainPage` (the main Elf's page: your
-  Elfs and what each is doing, work it handed out, its memory from user.md with Update memory now, files, changes), `UserNotesSections`.
+  Elfs and what each is doing, work it handed out, its Scheduled card, its memory from user.md with Update memory now, files, changes), `UserNotesSections`.
 - **`ElfNameSuggestions.swift`** (~45 lines) — The names onboarding suggests for the main Elf (each passes `ElfNameRules`, isn't an everyday
   word, routes without a pause), the first suggestion skipping names in use, and "Suggest another".
 - **`OnboardingNaturalVoice.swift`** (~60 lines) — The natural voice onboarding offers (Kokoro 82M, its featured voices), when to offer it,
@@ -472,6 +472,9 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   only, from the user's own words), `ElfScheduleToolAction`, `ElfScheduleRequest` (do the user's words ask), `ElfScheduleTimingArguments` and
   `ElfScheduleTimingProblem` (day, time, in_minutes resolved in code), `ElfScheduleDescription` (fixed en_US_POSIX wording) and
   `ElfScheduleTextCheck` (refuses secrets and card, health, insurance numbers).
+- **`ElfScheduleViews.swift`** (~330 lines) — The Scheduled card on an Elf's page: `ElfSchedulesSection` (only that Elf's own schedules; footer
+  with "Open at login…"), `ElfScheduleRow` (kind badge, On switch, next and last-run lines, Run now, Edit, Delete with confirmation, the last run's
+  task), `ElfScheduleEditSheet`, and the pure `ElfScheduleRowText` (timing, next, last-run and lateness wording) and `ElfScheduleEditDraft`.
 - **`ElfScheduleFiring.swift`** (~140 lines) — `LiveElfScheduleFiring` (a reminder: notification plus `presentReminder`, never a model; a task:
   `ElfTaskScheduler.enqueue` with the schedule's origin and revision), `ElfReminderAnnouncement` and `ElfReminderText` (the spoken line and
   notification, with " (it was due at 15:00)" when late).
@@ -556,7 +559,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   elf's own parts — `ElfImportValidator.elfFolderTopLevelNames`, judged where they really land — removes any access.json or `.elfhub/` as a
   backstop, keeps soul, notes, tone, language, description and aliases within the editor's limits, switches the web and folders off, binds
   the matching model, moves into `Elfs/`, chats as ordinary exchanges with new ids).
-- **`ElfHubViews.swift`** (~1910 lines) — The Elfs hub (a side elf's page has Chat / Work / Settings tabs, `ElfPageTab`):
+- **`ElfHubViews.swift`** (~1910 lines) — The Elfs hub (a side elf's page has Chat / Work / Settings tabs, `ElfPageTab`; the Work tab has a
+  Scheduled card, `ElfSchedulesSection`):
   `ElfsSidebarSection` (collapsible list of Elfs, main first, a badge with each elf's active tasks, "+" → `NewElfSheet`, a starter elf, or
   "Import .elf…" via `ElfImportPicker` → `ElfImportPreviewSheet`), `ElfHubPage` (one elf's page: identity incl. other names, how it answers,
   model & voice (main: Settings › Models; side Elfs: pickers for this Mac's models and voices), tasks (status, question with an answer

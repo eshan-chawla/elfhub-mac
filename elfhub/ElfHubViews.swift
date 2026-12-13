@@ -464,6 +464,14 @@ struct ElfHubPage: View {
                         .fixedSize(horizontal: false, vertical: true)
                     ElfTasksSection(elfEditor: elfEditor, elfTaskScheduler: companionManager.elfTaskScheduler)
                         .mainAppCard()
+                    ElfSchedulesSection(
+                        elfIdentifier: elfEditor.elf.id,
+                        elfName: elfEditor.elf.configuration.identity.name,
+                        elfScheduleRunner: companionManager.elfScheduleRunner,
+                        elfTaskScheduler: companionManager.elfTaskScheduler,
+                        onOpenGeneralSettings: { companionManager.showMainWindow(section: .settings(.general)) }
+                    )
+                        .mainAppCard()
                     ElfFilesSection(elfEditor: elfEditor)
                         .mainAppCard()
                     ElfChangesSection(elfEditor: elfEditor)

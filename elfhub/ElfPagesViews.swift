@@ -402,6 +402,14 @@ struct MainElfCaptainPage: View {
                 .mainAppCard()
             handedOutCard
                 .mainAppCard()
+            ElfSchedulesSection(
+                elfIdentifier: elfEditor.elf.id,
+                elfName: elfEditor.elf.configuration.identity.name,
+                elfScheduleRunner: companionManager.elfScheduleRunner,
+                elfTaskScheduler: companionManager.elfTaskScheduler,
+                onOpenGeneralSettings: { companionManager.showMainWindow(section: .settings(.general)) }
+            )
+                .mainAppCard()
             memoryCard
                 .mainAppCard()
             ElfFilesSection(elfEditor: elfEditor)
