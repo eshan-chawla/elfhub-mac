@@ -74,13 +74,12 @@ nonisolated enum MainElfMemoryChangeValidator {
         usersOwnMessages: [String],
         currentUserNotes: String
     ) -> MainElfMemoryProposal {
-        let normalizedCurrentUserNotes = normalized(currentUserNotes)
 
         let keptAdditions = proposal.additions.filter { addition in
             guard factIsAcceptable(addition.fact) else { return false }
             guard quoteIsInUsersOwnWords(addition.quote, usersOwnMessages: usersOwnMessages) else { return false }
             guard !holdsSomethingMemoryNeverKeeps(addition.fact), !holdsSomethingMemoryNeverKeeps(addition.quote) else { return false }
-            return !normalizedCurrentUserNotes.contains(normalized(addition.fact))
+            return !containsAsWholeWords(addition.fact, in: currentUserNotes)
         }
 
         let keptRemovals = proposal.removals.filter { removal in
@@ -109,6 +108,13 @@ nonisolated enum MainElfMemoryChangeValidator {
         let redactedText = ErrorReportRedactor.redacted(text)
         return redactedText.contains(ErrorReportRedactor.Replacement.email)
             || redactedText.contains(ErrorReportRedactor.Replacement.phoneNumber)
+    }
+
+    /// True when the phrase's words appear in order, next to each other, as
+    /// whole words of the text ("tea" is not in "team", "likes cilantro" is
+    /// not in "dislikes cilantro"). Case, curly quotes and spacing are ignored.
+    static func containsAsWholeWords(_ phrase: String, in text: String) -> Bool {
+        UtteranceWords.firstIndex(ofPhrase: normalized(phrase), in: UtteranceWords.words(in: normalized(text))) != nil
     }
 
     private static func factIsAcceptable(_ fact: String) -> Bool {

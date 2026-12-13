@@ -50,8 +50,7 @@ nonisolated enum MainElfMemoryForgetting {
         return userNotes.components(separatedBy: "\n").filter { noteLine in
             let trimmedLine = noteLine.trimmingCharacters(in: .whitespaces)
             guard trimmedLine.hasPrefix("- ") else { return false }
-            let lineText = MainElfMemoryChangeValidator.normalized(MainElfMemoryEditor.textWithoutComment(of: trimmedLine))
-            return lineText.contains(normalizedAbout)
+            return MainElfMemoryChangeValidator.containsAsWholeWords(normalizedAbout, in: MainElfMemoryEditor.textWithoutComment(of: trimmedLine))
         }
     }
 }
@@ -203,7 +202,7 @@ private struct ForgetTool: ElfTool {
             inputSchema: [
                 "type": "object",
                 "properties": [
-                    "about": ["type": "string", "description": "the words to match, copied from their message"],
+                    "about": ["type": "string", "description": "a few words copied from their message that also appear in the line to forget, e.g. \"aisle seats\" for \"forget that I prefer aisle seats\""],
                 ],
                 "required": ["about"],
             ]
@@ -223,7 +222,7 @@ private struct ForgetTool: ElfTool {
         let arguments = ElfToolArguments(argumentsJSON: argumentsJSON)
         let normalizedAbout = MainElfMemoryChangeValidator.normalized(arguments.string("about") ?? "")
         let normalizedUserUtterance = MainElfMemoryChangeValidator.normalized(context.userUtterance)
-        guard normalizedAbout.count >= 3, normalizedUserUtterance.contains(normalizedAbout) else {
+        guard normalizedAbout.count >= 3, MainElfMemoryChangeValidator.containsAsWholeWords(normalizedAbout, in: normalizedUserUtterance) else {
             return .failure("only forget what the user asked, in their words.")
         }
 

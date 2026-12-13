@@ -179,6 +179,50 @@ import Testing
         #expect(fixture.mainHome.readUserNotes().contains("number 6"))
     }
 
+    @Test func forgetMatchesWholeWordsNotPartsOfWords() async throws {
+        let fixture = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.elfsDirectory) }
+        try fixture.writeUserNotes("## About you\n\n- has a cat named Miso\n- going on vacation in May\n\n")
+        let outcome = try await fixture.run("forget", ["about": "cat"], fixture.context(userUtterance: "forget that I have a cat"))
+        #expect(outcome.resultText == "forgot: has a cat named Miso")
+        let notesAfter = fixture.mainHome.readUserNotes()
+        #expect(!notesAfter.contains("Miso"))
+        #expect(notesAfter.contains("- going on vacation in May"))
+    }
+
+    @Test func forgetRefusesFragmentsThatAreNotTheUsersWords() async throws {
+        let fixture = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.elfsDirectory) }
+        try fixture.writeUserNotes("## About you\n\n- likes tea\n\n")
+        let outcome = try await fixture.run("forget", ["about": "e t"], fixture.context(userUtterance: "forget that I like tea"))
+        #expect(outcome.isFailure)
+        #expect(outcome.resultText == "only forget what the user asked, in their words.")
+        #expect(fixture.mainHome.readUserNotes().contains("- likes tea"))
+    }
+
+    @Test func forgetWithAFirstPersonCopyMatchesNothingAndChangesNothing() async throws {
+        let fixture = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.elfsDirectory) }
+        try fixture.writeUserNotes("## About you\n\n- prefers aisle seats\n\n")
+        let notesBefore = fixture.mainHome.readUserNotes()
+        let outcome = try await fixture.run("forget", ["about": "I prefer aisle seats"], fixture.context(userUtterance: "forget that I prefer aisle seats"))
+        #expect(outcome.resultText == "nothing in user.md matches that.")
+        #expect(fixture.mainHome.readUserNotes() == notesBefore)
+    }
+
+    @Test func rememberingALikeIsNotBlockedByADislikeOfTheSameThing() async throws {
+        let fixture = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.elfsDirectory) }
+        try fixture.writeUserNotes("## About you\n\n- dislikes cilantro\n\n")
+        let outcome = try await fixture.run(
+            "remember", ["fact": "likes cilantro", "quote": "I like cilantro"],
+            fixture.context(userUtterance: "remember that I like cilantro now")
+        )
+        #expect(!outcome.isFailure)
+        #expect(outcome.fileChanges.count == 1)
+        #expect(fixture.mainHome.readUserNotes().contains("- likes cilantro <!--"))
+    }
+
     @Test func forgetSaysWhenNothingMatches() async throws {
         let fixture = try makeFixture()
         defer { try? FileManager.default.removeItem(at: fixture.elfsDirectory) }

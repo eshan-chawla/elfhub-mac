@@ -99,6 +99,16 @@ struct MainElfMemoryChangeValidatorTests {
         #expect(keptAdditions.isEmpty)
     }
 
+    @Test func aFactOnlyInsideALongerWordIsNotADuplicate() {
+        let keptAdditions = validatedAdditions(
+            fact: "likes cilantro",
+            quote: "i like cilantro",
+            usersOwnMessages: ["I like cilantro"],
+            currentUserNotes: "## About you\n- dislikes cilantro\n"
+        )
+        #expect(keptAdditions.count == 1)
+    }
+
     @Test func aValidFactKeepsItsSection() {
         let proposal = additionProposal(fact: "planned a Lisbon trip for May", quote: "going to Lisbon", section: .talkedAbout)
         let validatedProposal = MainElfMemoryChangeValidator.validated(
