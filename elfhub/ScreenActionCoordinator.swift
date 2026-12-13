@@ -146,6 +146,12 @@ nonisolated struct ComputerUseStepReceipt: Equatable, Sendable {
     var applicationBundleIdentifier: String? = nil
     /// The web page the element sits in, when it's in a browser.
     var webPageHost: String? = nil
+    /// The element as a kit command would find it again (KitRecording);
+    /// never part of any line shown or logged.
+    var kitTarget: KitRecordedTarget? = nil
+    /// For a drag: what it dropped onto, and how far it moved (points).
+    var kitDropTarget: KitRecordedTarget? = nil
+    var kitDragOffset: CGSize? = nil
 
     /// "did: click “Export…” (button) in Numbers (example.com) ×3." —
     /// parts that aren't known are left out.
@@ -1328,7 +1334,15 @@ final class ScreenActionCoordinator: ObservableObject {
             ),
             applicationName: applicationBundleIdentifier.map { ScreenCapturePrivacyBlocklist.displayName(forBundleIdentifier: $0) },
             applicationBundleIdentifier: applicationBundleIdentifier,
-            webPageHost: webPageHost
+            webPageHost: webPageHost,
+            kitTarget: KitRecordedTarget(elementFacts: targetElementFacts, applicationBundleIdentifier: applicationBundleIdentifier),
+            kitDropTarget: firedAction.dragDropTargetElementFacts.map {
+                KitRecordedTarget(elementFacts: $0, applicationBundleIdentifier: $0.owningApplicationBundleIdentifier ?? applicationBundleIdentifier)
+            },
+            kitDragOffset: {
+                guard let dragStartPoint = firedAction.coreGraphicsTargetPoint, let dragEndPoint = firedAction.coreGraphicsDragEndPoint else { return nil }
+                return CGSize(width: dragEndPoint.x - dragStartPoint.x, height: dragEndPoint.y - dragStartPoint.y)
+            }()
         )
     }
 

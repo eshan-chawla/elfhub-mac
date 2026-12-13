@@ -1,0 +1,564 @@
+//
+//  KitTool.swift
+//  elfhub
+//
+//  The one tool an Elf uses its kits through: `kit(command, inputs)` runs a
+//  command ("chrome/load-extension") outside the conversation and returns
+//  a line; `kit(command: "chrome")` lists a kit's commands. The kits are
+//  listed in the prompt (ElfPromptContext.kitsSection), so the Elf knows
+//  what it can do without reading anything first.
+//
+//  Kit commands run without asking each time: an Elf choosing a command
+//  from its kits is part of the request it is working on. A command that
+//  acts on the screen still needs action mode and Accessibility, and every
+//  step keeps the hard lines (KitScreenActionExecutor). A kit that isn't
+//  elfhub's own is checked before its first use (KitAuditor), and the chat
+//  says how that went; one that didn't pass never runs. A page command
+//  changes web pages, so it needs action mode too (not Accessibility: it
+//  runs through the browser extension).
+//
+//  By kind: terminal, screen and page commands run their code
+//  (KitCommandRunner; page code through KitPageCodeRunner); an agent
+//  command's brief goes to the screen agent; a chain runs its commands in
+//  order and stops at the first that doesn't finish (never another chain).
+//  When a screen or page command fails, the job goes to the screen agent
+//  when the turn has screen work, with the command's description, inputs,
+//  hints and "done when" as the hand-over.
+//  Kits the user turned off in Settings › Kits don't exist for the Elf.
+//
+//  Each run shows under the reply as it happens (a KitActivityCard: the
+//  command, its progress lines, its result or why it didn't work). A page
+//  command's result, and the output of a command that declares outputs,
+//  comes back to the Elf whole (up to 20,000 characters), so a command
+//  that reads data answers like a tool; other commands report their last
+//  line.
+//
+
+import Foundation
+
+/// The kits for one turn: listed in the prompt, the tools that run and
+/// save them (made with the turn's screen work, when it has any, and
+/// where to report what they do for the reply's cards), and the saver
+/// hand_to_screen_agent's save_as uses.
+@MainActor
+struct KitsForTurn {
+    let kits: [Kit]
+    let commandSaver: KitCommandSaver?
+    /// "Learn kit commands as Elfs work", as it was when the turn began.
+    var learnsCommandsAutomatically = true
+    let makeTools: (_ screenWork: ScreenWorkForTurn?, _ reportKitActivity: ((SavedKitActivity) -> Void)?) -> [ElfTool]
+}
+
+@MainActor
+struct KitTool: ElfTool {
+    static let toolName = "kit"
+
+    static let toolDefinition = LanguageModelToolDefinition(
+        name: toolName,
+        description: "Run a command from your kits: a packaged job (listed under \"your kits\") that runs on its own and reports back in a line. Prefer it to doing those steps yourself or handing them to the screen agent. Pass command as \"kit/command\" with its inputs; pass just a kit's name to list its commands.",
+        inputSchema: [
+            "type": "object",
+            "properties": [
+                "command": ["type": "string", "description": "\"kit/command\", like \"chrome/load-extension\"; or a kit's name to list its commands"],
+                "inputs": [
+                    "type": "object",
+                    "description": "the command's inputs by name, as text",
+                    "additionalProperties": ["type": "string"],
+                ],
+                "show_page": [
+                    "type": "boolean",
+                    "description": "a page command only, and only once the user said yes to it: shows its page in a small window in front for the run (a few seconds), then brings back what they were in. For a list that stayed incomplete because its page was out of sight.",
+                ],
+            ],
+            "required": ["command"],
+        ]
+    )
+
+    let library: KitLibrary
+    let runner: KitCommandRunner
+    /// Checks a kit before its first use (nil: kits that need a check
+    /// can't be used).
+    let auditor: KitAuditor?
+    /// Rewrites a failed command of an Elf-made kit from the screen
+    /// agent's steps when it did the job by hand (nil: no repairs).
+    var commandSaver: KitCommandSaver? = nil
+    /// Learning on: a recorded command that failed is repaired from what
+    /// the screen agent then did. Off: it's only handed over.
+    var learnsCommandsAutomatically = true
+    let isActionModeEnabled: () -> Bool
+    let hasAccessibilityPermission: () -> Bool
+    let screenWork: ScreenWorkForTurn?
+    /// Where each run's record goes, for the reply's card (nil: nowhere).
+    var reportKitActivity: ((SavedKitActivity) -> Void)? = nil
+    /// Holds a background repair until the request is answered (nil: none).
+    var requestRepair: ((KitRepairRequest) -> Bool)? = nil
+
+    /// The most of a command's result the Elf gets back.
+    static let maximumResultCharactersForModel = 20_000
+
+    let group = ElfToolGroup.kits
+    let resultFeedsBackToModel = true
+    var definition: LanguageModelToolDefinition { Self.toolDefinition }
+
+    func isAvailable(for role: ElfPromptRole, configuration: ElfConfiguration) -> Bool { true }
+
+    /// One command's run inside this call: whether it finished, and what
+    /// the Elf reads.
+    private struct CommandRun {
+        var outcome: KitCommandOutcome
+        var toolOutcome: ElfToolOutcome
+        var wasHandedToScreenAgent = false
+    }
+
+    func run(argumentsJSON: String, context: ElfToolContext) async throws -> ElfToolOutcome {
+        let arguments = Self.parsedArguments(argumentsJSON)
+        let commandText = arguments.command.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !commandText.isEmpty else {
+            return .failure("say which command in command, like \"chrome/load-extension\".")
+        }
+        let turnedOffKitSlugs = library.turnedOffKitSlugs()
+
+        // Just a kit's name: list what it can do.
+        if !commandText.contains("/") {
+            let kitSlug = commandText.lowercased()
+            guard !turnedOffKitSlugs.contains(kitSlug), let kit = library.readKit(slug: kitSlug) else {
+                return .failure(Self.noSuchKitReason(commandText, kits: library.readKitsInUse()))
+            }
+            return ElfToolOutcome(resultText: Self.commandListing(of: kit))
+        }
+
+        guard let commandReference = KitCommandReference(commandText.lowercased()),
+              !turnedOffKitSlugs.contains(commandReference.kitSlug),
+              let (kit, command) = library.command(commandReference) else {
+            return .failure("there's no command \(commandText). " + Self.availableCommandsSentence(kits: library.readKitsInUse()))
+        }
+        let missingInputNames = KitCommandRunner.missingInputNames(of: command, given: arguments.inputs)
+        guard missingInputNames.isEmpty else {
+            return .failure("\(commandReference) needs \(missingInputNames.joined(separator: ", ")) in inputs.")
+        }
+
+        let activityReport = KitActivityReport(
+            SavedKitActivity(purpose: .run, title: commandReference.description, kindName: command.kind.displayName),
+            send: reportKitActivity
+        )
+        var checkNotes: [String] = []
+        let refusal = await refusalUntilChecked(kit, checkNotes: &checkNotes)
+        checkNotes.forEach(activityReport.addProgressLine)
+        if let refusal {
+            activityReport.finish(.failed, result: refusal.resultText)
+            return refusal
+        }
+        try Task.checkCancellation()
+        var commandRun = try await perform(
+            command, of: kit, reference: commandReference, inputs: arguments.inputs, showsPageInFront: arguments.showsPage,
+            isInsideChain: false, activityReport: activityReport, context: context
+        )
+        // The card already says it ran; its other notes (a repair) go on it.
+        commandRun.toolOutcome.chatNotes
+            .filter { $0 != "ran \(commandReference)" }
+            .forEach(activityReport.addProgressLine)
+        commandRun.toolOutcome.chatNotes = checkNotes + commandRun.toolOutcome.chatNotes
+        let endingStatus: SavedKitActivity.Status
+        switch commandRun.outcome {
+        case .done: endingStatus = .done
+        case .failed: endingStatus = .failed
+        case .stopped: endingStatus = .stopped
+        }
+        activityReport.finish(endingStatus, result: commandRun.toolOutcome.resultText)
+        return commandRun.toolOutcome
+    }
+
+    /// Runs one command as its kind runs. A chain calls this for each of
+    /// its commands (`isInsideChain`, so a chain never runs another).
+    private func perform(
+        _ command: KitCommand,
+        of kit: Kit,
+        reference commandReference: KitCommandReference,
+        inputs: [String: String],
+        showsPageInFront: Bool = false,
+        isInsideChain: Bool,
+        activityReport: KitActivityReport,
+        context: ElfToolContext
+    ) async throws -> CommandRun {
+        if command.kind.actsOnScreen {
+            guard isActionModeEnabled() else {
+                return Self.failedRun("\(commandReference) acts on the screen and action mode is off: tell the user, who can turn it on.")
+            }
+            guard !command.kind.needsAccessibility || hasAccessibilityPermission() else {
+                return Self.failedRun("\(commandReference) acts on the screen and elfhub doesn't have Accessibility: tell the user.")
+            }
+        }
+        let runStarter = KitRunStarter.elf(name: context.elf.configuration.identity.name)
+
+        switch command.kind {
+        case .chain:
+            guard !isInsideChain else {
+                return Self.failedRun("\(commandReference) is a chain, and a chain can't run another chain.")
+            }
+            return try await performChain(command, reference: commandReference, inputs: inputs, activityReport: activityReport, context: context)
+
+        case .agent:
+            // An agent command is a brief for the screen agent.
+            activityReport.markHandedToScreenAgent()
+            var commandRun = try await handOverToScreenAgent(command, of: kit, reference: commandReference, inputs: inputs, whyHandedOver: nil, context: context)
+            runner.recordRunWithoutScript(
+                of: commandReference,
+                result: KitCommandResult(outcome: commandRun.outcome, summary: String(commandRun.toolOutcome.resultText.prefix(KitCommandResult.maximumSummaryCharacters))),
+                startedBy: runStarter
+            )
+            commandRun.wasHandedToScreenAgent = true
+            return commandRun
+
+        case .terminal, .screen, .page:
+            let result = await runner.run(
+                commandReference,
+                inputs: inputs,
+                startedBy: runStarter,
+                showsPageInFront: showsPageInFront && command.kind == .page,
+                onProgress: { progressLine in activityReport.addProgressLine(progressLine) }
+            )
+            try Task.checkCancellation()
+            if command.kind.actsOnScreen {
+                context.turnEffectLedger.didActOnScreen = true
+            }
+            switch result.outcome {
+            case .done:
+                var resultText = "\(commandReference) done: \(Self.resultForModel(of: command, result: result))"
+                if command.kind == .page, result.mayBeIncomplete, result.loadedWhileHidden {
+                    // Even shown apart its page was out of sight (its window
+                    // behind others): the site loads the rest only on
+                    // screen, which no change to the code would fix.
+                    resultText += "\n\n" + KitCompletenessRules.outOfSightWarning
+                    activityReport.addProgressLine("the page was out of sight, so the list may be incomplete")
+                    context.turnEffectLedger.recordPageWasOutOfSight(forCommand: commandReference)
+                } else if command.kind == .page, result.mayBeIncomplete {
+                    let incompleteness = result.listLoadingProblem ?? KitCompletenessRules.incompleteWarning
+                    resultText += "\n\n" + (result.listLoadingProblem.map { "This list may be incomplete: \($0)." } ?? KitCompletenessRules.incompleteWarning)
+                    activityReport.addProgressLine("the list may be incomplete")
+                    if let repairNote = repairWhileLearning(command, of: kit, reference: commandReference, problem: "its list may be incomplete: \(incompleteness)", activityReport: activityReport, context: context) {
+                        resultText += " " + repairNote
+                    }
+                }
+                return CommandRun(outcome: .done, toolOutcome: ElfToolOutcome(
+                    resultText: resultText,
+                    chatNotes: ["ran \(commandReference)"],
+                    invalidatesEarlierGuidance: command.kind.actsOnScreen
+                ))
+            case .stopped:
+                return CommandRun(outcome: .stopped, toolOutcome: .failure("\(commandReference) was stopped."))
+            case .failed:
+                // A page command whose own code failed is rewritten in the
+                // background too (a screen command is repaired from the
+                // screen agent's steps below). One that couldn't reach its
+                // page — the browser, the extension, the site in front —
+                // has nothing in its code to fix.
+                let repairNote = command.kind == .page && result.isTheCodesFault
+                    ? repairWhileLearning(command, of: kit, reference: commandReference, problem: "it failed: \(result.summary)", activityReport: activityReport, context: context)
+                    : nil
+                if let screenWork, command.kind.actsOnScreen {
+                    activityReport.addProgressLine("didn't work: \(result.summary)")
+                    activityReport.markHandedToScreenAgent()
+                    var handedOverRun = try await handOverToScreenAgent(command, of: kit, reference: commandReference, inputs: inputs, whyHandedOver: result.summary, context: context)
+                    // Done by hand: the steps that worked become the
+                    // command's next version (Elf-made kits only).
+                    if handedOverRun.outcome == .done,
+                       learnsCommandsAutomatically,
+                       let commandSaver,
+                       let repair = await commandSaver.repair(
+                           command,
+                           of: kit,
+                           inputsThisTime: inputs,
+                           failureReason: result.summary,
+                           recording: screenWork.lastFinishedSubtaskRecording
+                       ) {
+                        handedOverRun.toolOutcome.resultText += "\n\n" + repair.resultSentence
+                        if let chatNote = repair.chatNote { handedOverRun.toolOutcome.chatNotes.append(chatNote) }
+                    }
+                    handedOverRun.wasHandedToScreenAgent = true
+                    if let repairNote { handedOverRun.toolOutcome.resultText += "\n\n" + repairNote }
+                    return handedOverRun
+                }
+                var failedRun = Self.failedRun("\(commandReference) didn't work: \(result.summary)")
+                if let repairNote { failedRun.toolOutcome.resultText += "\n\n" + repairNote }
+                return failedRun
+            }
+        }
+    }
+
+    /// A chain's commands in order, stopping at the first that doesn't
+    /// finish. Each command's kit must be in use and checked, like the
+    /// chain's own.
+    private func performChain(
+        _ chainCommand: KitCommand,
+        reference chainReference: KitCommandReference,
+        inputs chainInputs: [String: String],
+        activityReport: KitActivityReport,
+        context: ElfToolContext
+    ) async throws -> CommandRun {
+        guard chainCommand.unreadableChainLines.isEmpty, !chainCommand.chainSteps.isEmpty else {
+            let unreadableLine = chainCommand.unreadableChainLines.first.map { ": \"\($0)\" isn't \"kit/command name=value…\"" } ?? ""
+            return Self.failedRun("\(chainReference) can't run: its runs list isn't readable\(unreadableLine).")
+        }
+        guard chainCommand.chainSteps.count <= KitChainStep.maximumStepCount else {
+            return Self.failedRun("\(chainReference) has more than \(KitChainStep.maximumStepCount) commands, more than a chain may run.")
+        }
+        let runStarter = KitRunStarter.elf(name: context.elf.configuration.identity.name)
+        let turnedOffKitSlugs = library.turnedOffKitSlugs()
+        var chatNotes: [String] = []
+        var stepLines: [String] = []
+        var anyStepActedOnScreen = false
+
+        func endChain(failingAt stepIndex: Int, _ stepReference: String, reason: String, outcome: KitCommandOutcome) -> CommandRun {
+            let failureText = "\(chainReference) stopped at command \(stepIndex + 1) of \(chainCommand.chainSteps.count) (\(stepReference)): \(reason)"
+            runner.recordRunWithoutScript(
+                of: chainReference,
+                result: KitCommandResult(outcome: outcome, summary: String(failureText.prefix(KitCommandResult.maximumSummaryCharacters))),
+                startedBy: runStarter
+            )
+            var toolOutcome = ElfToolOutcome.failure((stepLines + [failureText]).joined(separator: "\n"))
+            toolOutcome.chatNotes = chatNotes
+            toolOutcome.invalidatesEarlierGuidance = anyStepActedOnScreen
+            return CommandRun(outcome: outcome, toolOutcome: toolOutcome)
+        }
+
+        for (stepIndex, chainStep) in chainCommand.chainSteps.enumerated() {
+            try Task.checkCancellation()
+            let stepReference = chainStep.commandReference
+            guard !turnedOffKitSlugs.contains(stepReference.kitSlug), let (stepKit, stepCommand) = library.command(stepReference) else {
+                return endChain(failingAt: stepIndex, stepReference.description, reason: "there's no such command here.", outcome: .failed)
+            }
+            if stepReference.kitSlug != chainReference.kitSlug,
+               let refusal = await refusalUntilChecked(stepKit, checkNotes: &chatNotes) {
+                return endChain(failingAt: stepIndex, stepReference.description, reason: refusal.resultText, outcome: .failed)
+            }
+            let stepInputs = chainStep.resolvedInputs(chainInputs: chainInputs, stepInputNames: stepCommand.inputs.map(\.name))
+            let missingInputNames = KitCommandRunner.missingInputNames(of: stepCommand, given: stepInputs)
+            guard missingInputNames.isEmpty else {
+                return endChain(failingAt: stepIndex, stepReference.description, reason: "it needs \(missingInputNames.joined(separator: ", ")).", outcome: .failed)
+            }
+            activityReport.addProgressLine("\(stepIndex + 1). \(stepReference)")
+            let stepRun = try await perform(stepCommand, of: stepKit, reference: stepReference, inputs: stepInputs, isInsideChain: true, activityReport: activityReport, context: context)
+            chatNotes += stepRun.toolOutcome.chatNotes
+            anyStepActedOnScreen = anyStepActedOnScreen || stepRun.toolOutcome.invalidatesEarlierGuidance
+            guard stepRun.outcome == .done else {
+                return endChain(failingAt: stepIndex, stepReference.description, reason: stepRun.toolOutcome.resultText, outcome: stepRun.outcome)
+            }
+            stepLines.append("\(stepIndex + 1). " + (KitCommandRunner.lastLine(of: stepRun.toolOutcome.resultText) ?? "\(stepReference) done."))
+        }
+
+        let doneSummary = "\(chainReference) done (\(chainCommand.chainSteps.count) commands):\n" + stepLines.joined(separator: "\n")
+        runner.recordRunWithoutScript(
+            of: chainReference,
+            result: KitCommandResult(outcome: .done, summary: String(doneSummary.prefix(KitCommandResult.maximumSummaryCharacters))),
+            startedBy: runStarter
+        )
+        return CommandRun(outcome: .done, toolOutcome: ElfToolOutcome(
+            resultText: doneSummary,
+            chatNotes: chatNotes,
+            invalidatesEarlierGuidance: anyStepActedOnScreen
+        ))
+    }
+
+    /// Nil when the kit's commands may run; otherwise why not, as the
+    /// tool's result. A kit that has never been checked (or changed since)
+    /// is checked now, once, and the chat says how it went — the one time
+    /// the user hears about it.
+    private func refusalUntilChecked(_ kit: Kit, checkNotes: inout [String]) async -> ElfToolOutcome? {
+        switch library.trust(forKitSlug: kit.slug) {
+        case .elfhubsOwn, .fromOfficialRegistry, .passedCheck:
+            return nil
+        case let .failedCheck(auditRecord):
+            return .failure(Self.failedCheckReason(kitName: kit.name, auditRecord: auditRecord))
+        case .needsCheck:
+            guard let auditor else {
+                return .failure("the \(kit.name) kit needs a check before its first use, and it can't be checked right now.")
+            }
+            switch await auditor.check(kitSlug: kit.slug) {
+            case let .recorded(auditRecord) where auditRecord.verdict == .passed:
+                checkNotes.append("checked the \(kit.name) kit before its first use: it passed")
+                return nil
+            case let .recorded(auditRecord):
+                var refusal = ElfToolOutcome.failure(Self.failedCheckReason(kitName: kit.name, auditRecord: auditRecord))
+                refusal.chatNotes = checkNotes + ["checked the \(kit.name) kit before its first use: it didn't pass — \(auditRecord.reason)"]
+                return refusal
+            case let .couldNotCheck(reason):
+                return .failure("the \(kit.name) kit needs a check before its first use, and it couldn't be checked: \(reason)")
+            }
+        }
+    }
+
+    /// With learning on, a page command that failed or may have missed
+    /// part of its list is repaired in the background once the request is
+    /// answered; the sentence that tells the Elf, or nil when it isn't.
+    private func repairWhileLearning(
+        _ command: KitCommand,
+        of kit: Kit,
+        reference commandReference: KitCommandReference,
+        problem: String,
+        activityReport: KitActivityReport,
+        context: ElfToolContext
+    ) -> String? {
+        guard learnsCommandsAutomatically, !kit.source.isKeptAsPublished, let requestRepair else { return nil }
+        var conversationIdentifier: UUID?
+        if case let .turn(turnConversationIdentifier) = context.origin {
+            conversationIdentifier = turnConversationIdentifier
+        }
+        guard requestRepair(KitRepairRequest(
+            commandReference: commandReference,
+            problem: problem,
+            elfIdentifier: context.elf.id,
+            conversationIdentifier: conversationIdentifier
+        )) else { return nil }
+        activityReport.addProgressLine("will be repaired in the background after this reply")
+        return KitRepairWording.repairQueuedSentence(commandReference)
+    }
+
+    static func failedCheckReason(kitName: String, auditRecord: KitAuditRecord) -> String {
+        "the \(kitName) kit didn't pass its check (\(auditRecord.reason)), so its commands can't run. The user can see why in Settings › Kits."
+    }
+
+    private static func failedRun(_ reason: String) -> CommandRun {
+        CommandRun(outcome: .failed, toolOutcome: .failure(reason))
+    }
+
+    /// The command's job, as a hand-over the screen agent can do by hand.
+    /// It finished only when the agent reported it done.
+    private func handOverToScreenAgent(
+        _ command: KitCommand,
+        of kit: Kit,
+        reference commandReference: KitCommandReference,
+        inputs: [String: String],
+        whyHandedOver: String?,
+        context: ElfToolContext
+    ) async throws -> CommandRun {
+        guard let screenWork else {
+            return Self.failedRun("\(commandReference) needs the screen agent, which isn't available now (action mode is off or no model can act).")
+        }
+        let reportCountBefore = screenWork.reports.count
+        var handoverOutcome = try await screenWork.handOver(
+            Self.screenAgentSubtask(for: command, of: kit, inputs: inputs, whyHandedOver: whyHandedOver),
+            toolContext: context
+        )
+        let newReport = screenWork.reports.count > reportCountBefore ? screenWork.reports.last : nil
+        let didFinish = !handoverOutcome.isFailure && newReport?.ending == .reported && newReport?.status == .done
+        let lead = whyHandedOver.map { "\(commandReference) didn't work (\($0)), so the screen agent did it by hand: " }
+            ?? "\(commandReference) was done by the screen agent: "
+        handoverOutcome.resultText = lead + handoverOutcome.resultText
+        let stoppedByUser = newReport?.ending == .stoppedByUser
+        return CommandRun(outcome: didFinish ? .done : (stoppedByUser ? .stopped : .failed), toolOutcome: handoverOutcome)
+    }
+
+    // MARK: Pure helpers
+
+    /// What the Elf reads of a finished run: the whole result of a page
+    /// command or of one that declares outputs (cut at 20,000 characters),
+    /// else its last line.
+    static func resultForModel(of command: KitCommand, result: KitCommandResult) -> String {
+        let fullOutput = result.standardOutput.trimmingCharacters(in: .whitespacesAndNewlines)
+        let returnsData = command.kind == .page || !command.outputs.isEmpty
+        guard returnsData, !fullOutput.isEmpty, fullOutput != result.summary else { return result.summary }
+        guard fullOutput.count > maximumResultCharactersForModel else { return fullOutput }
+        return String(fullOutput.prefix(maximumResultCharactersForModel)) + "\n… (cut at \(maximumResultCharactersForModel) characters)"
+    }
+
+    static func parsedArguments(_ argumentsJSON: String) -> (command: String, inputs: [String: String], showsPage: Bool) {
+        let parsedObject = (try? JSONSerialization.jsonObject(with: Data(argumentsJSON.utf8))) as? [String: Any] ?? [:]
+        let command = parsedObject["command"] as? String ?? ""
+        // Only a real true: "false", 0 or anything else is no.
+        let showsPage = (parsedObject["show_page"] as? NSNumber).map { CFGetTypeID($0) == CFBooleanGetTypeID() && $0.boolValue } ?? false
+        return (command, stringValues(of: parsedObject["inputs"]), showsPage)
+    }
+
+    /// A JSON object's text and number values, by name.
+    static func stringValues(of jsonValue: Any?) -> [String: String] {
+        var stringValues: [String: String] = [:]
+        for (valueName, value) in jsonValue as? [String: Any] ?? [:] {
+            if let stringValue = value as? String {
+                stringValues[valueName] = stringValue
+            } else if let numberValue = value as? NSNumber {
+                stringValues[valueName] = numberValue.stringValue
+            }
+        }
+        return stringValues
+    }
+
+    static func screenAgentSubtask(for command: KitCommand, of kit: Kit, inputs: [String: String], whyHandedOver: String?) -> ScreenAgentSubtask {
+        let inputLines = command.inputs.compactMap { commandInput in
+            inputs[commandInput.name].map { "\(commandInput.name): \($0)" }
+        }
+        var contextParts: [String] = []
+        if !inputLines.isEmpty { contextParts.append("values: " + inputLines.joined(separator: "; ")) }
+        if !command.body.isEmpty { contextParts.append(command.body) }
+        if !kit.notes.isEmpty { contextParts.append(kit.notes) }
+        if let whyHandedOver { contextParts.append("the packaged command stopped here: \(whyHandedOver)") }
+        let taskText = command.description.isEmpty ? command.name : command.description
+        return ScreenAgentSubtask(
+            task: taskText,
+            contextFromElf: contextParts.joined(separator: "\n"),
+            doneWhen: command.doneWhen
+        )
+    }
+
+    static func commandListing(of kit: Kit) -> String {
+        var listingLines = ["\(kit.slug) — \(kit.description)"]
+        for command in kit.commands {
+            var commandLine = "- \(kit.slug)/\(command.signatureForIndex)"
+            if !command.description.isEmpty { commandLine += ": " + command.description }
+            listingLines.append(commandLine)
+        }
+        if kit.commands.isEmpty { listingLines.append("(no commands yet)") }
+        return listingLines.joined(separator: "\n")
+    }
+
+    static func noSuchKitReason(_ kitName: String, kits: [Kit]) -> String {
+        let kitSlugs = kits.map(\.slug)
+        return kitSlugs.isEmpty
+            ? "there's no kit called \(kitName), and no kits yet."
+            : "there's no kit called \(kitName). your kits: \(kitSlugs.joined(separator: ", "))."
+    }
+
+    static func availableCommandsSentence(kits: [Kit]) -> String {
+        let commandReferences = kits.flatMap { kit in kit.commands.map { "\(kit.slug)/\($0.slug)" } }
+        return commandReferences.isEmpty ? "there are no kit commands yet." : "commands: \(commandReferences.joined(separator: ", "))."
+    }
+}
+
+// MARK: - The prompt's index
+
+extension ElfPromptContext {
+    /// The index of kits stops here, ending with how many more there are.
+    nonisolated static let kitsIndexCharacterBudget = 4_000
+
+    /// Each kit on a line with its commands, within its budget.
+    /// How Elfs make kits, said whenever the kit tools are offered.
+    nonisolated static let kitMakingHint = "you learn as you work, without being asked (the user turned learning on, so never tell them they have to ask): whenever you do a job that could come back (the same steps, maybe with other values — another file, person or text), save it as a kit command in that same turn, so the next time is one call. hand it to the screen agent with save_as, or once it's done call save_screen_steps with the sub-tasks that did it (several become one command); use save_command for a job done with shell commands. when the user asks for information from a website they use (pending invitations, an order's status, a dashboard's numbers), write a page command that fetches it: inspect_page with the page's address to see how it's built, then save_command with kind page, page set to that address and code that returns the data (a list or object); its first run's result comes back to you, so use it to answer now. skip one-off fragments. when the user says a command's answer was wrong or incomplete, call fix_command: it's repaired in the background after you answer and the user is told, so answer with what you have meanwhile (a command whose own code failed or whose list came back short is repaired without it; one whose page was out of sight while it loaded isn't the code's fault, so never call fix_command for it). say a command was saved or fixed only when save_command said it was saved. never show the user a command's code or selectors unless they ask for it (they can see it in Settings › Kits, View code); say what it does and returns instead. the next time, call the command instead of doing the steps again."
+
+    /// With learning off: commands only when the user asks.
+    nonisolated static let kitMakingOnRequestHint = "save kit commands only when the user asks you to (learning is off in Settings › Kits): hand_to_screen_agent's save_as or save_screen_steps for the screen agent's steps, save_command for shell or page code (inspect_page shows a page's structure). call fix_command when the user says a command's answer was wrong. never show a command's code unless the user asks (Settings › Kits has View code). call an existing command instead of doing its steps again."
+
+    nonisolated var kitsSection: String? {
+        let kitsWithCommands = kits.filter { !$0.commands.isEmpty }
+        guard !kitsWithCommands.isEmpty || offersKitTools else { return nil }
+        var sectionLines = [
+            kitsWithCommands.isEmpty
+                ? "your kits — packaged commands shared by every Elf. there are none yet."
+                : "your kits — packaged commands shared by every Elf. each runs on its own and reports back in a line: call kit with \"kit/command\" and its inputs (an input marked ? may be left out). prefer a kit's command to doing those steps yourself:",
+        ]
+        var remainingIndexCharacterBudget = Self.kitsIndexCharacterBudget
+        for (kitIndex, kit) in kitsWithCommands.enumerated() {
+            let commandSignatures = kit.commands.map(\.signatureForIndex).joined(separator: ", ")
+            let trimmedDescription = kit.description.trimmingCharacters(in: .whitespacesAndNewlines)
+            let indexLine = trimmedDescription.isEmpty
+                ? "- \(kit.slug): \(commandSignatures)"
+                : "- \(kit.slug) (\(trimmedDescription)): \(commandSignatures)"
+            guard indexLine.count <= remainingIndexCharacterBudget else {
+                sectionLines.append("(\(kitsWithCommands.count - kitIndex) more kits — call kit with a kit's name to see its commands)")
+                break
+            }
+            sectionLines.append(indexLine)
+            remainingIndexCharacterBudget -= indexLine.count
+        }
+        if offersKitTools { sectionLines.append(learnsKitCommandsAutomatically ? Self.kitMakingHint : Self.kitMakingOnRequestHint) }
+        return sectionLines.joined(separator: "\n")
+    }
+}

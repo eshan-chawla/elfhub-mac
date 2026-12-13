@@ -341,7 +341,9 @@ enum ElfAgentLoop {
                 }
                 let toolOutcome: ElfToolOutcome
                 let calledTool = toolRegistry.tool(named: toolCall.toolName)
-                if isFinalRound, calledTool != nil, toolCall.toolName == HandToScreenAgentTool.toolName {
+                if isFinalRound, calledTool != nil,
+                   toolCall.toolName == HandToScreenAgentTool.toolName || toolCall.toolName == KitTool.toolName
+                    || toolCall.toolName == SaveCommandTool.toolName || toolCall.toolName == SaveScreenStepsTool.toolName {
                     // Like screen steps in the last round: no round after it
                     // would read the report, so the screen agent doesn't start.
                     toolOutcome = .failure(handoverSkippedOnFinalRoundReason)

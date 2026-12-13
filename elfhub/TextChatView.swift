@@ -481,6 +481,11 @@ final class TextChatViewModel: ObservableObject {
                 as: wasStoppedByUser ? .stoppedByUser : .interrupted,
                 at: Date()
             )
+            conversation.closeRunningKitActivities(
+                assistantMessageIdentifier: recordedExchange.assistantMessageIdentifier,
+                wasStoppedByUser: wasStoppedByUser,
+                at: Date()
+            )
         }
         endLiveScreenWork(for: recordedExchange)
         generateTitleIfNeeded(forConversationWithIdentifier: recordedExchange.conversationIdentifier)
@@ -627,6 +632,11 @@ final class TextChatViewModel: ObservableObject {
                 as: wasStoppedByUser ? .stoppedByUser : .interrupted,
                 at: Date()
             )
+            conversation.closeRunningKitActivities(
+                assistantMessageIdentifier: recordedExchange.assistantMessageIdentifier,
+                wasStoppedByUser: wasStoppedByUser,
+                at: Date()
+            )
         }
         endLiveScreenWork(for: recordedExchange)
     }
@@ -669,6 +679,11 @@ final class TextChatViewModel: ObservableObject {
             recordScreenStep(stepDescription, for: recordedExchange)
         case let .runChanged(screenAgentRun):
             recordScreenAgentRun(screenAgentRun, for: recordedExchange)
+        case let .kitActivityChanged(kitActivity):
+            // Saved each time, so Esc or quitting keeps what ran.
+            updateConversation(withIdentifier: recordedExchange.conversationIdentifier, savingToDisk: true) { conversation in
+                conversation.recordKitActivity(kitActivity, assistantMessageIdentifier: recordedExchange.assistantMessageIdentifier)
+            }
         }
     }
 
@@ -742,6 +757,11 @@ final class TextChatViewModel: ObservableObject {
             conversation.closeOpenScreenAgentSubtasks(
                 assistantMessageIdentifier: recordedExchange.assistantMessageIdentifier,
                 as: .interrupted,
+                at: Date()
+            )
+            conversation.closeRunningKitActivities(
+                assistantMessageIdentifier: recordedExchange.assistantMessageIdentifier,
+                wasStoppedByUser: false,
                 at: Date()
             )
         }
@@ -1073,6 +1093,12 @@ struct TextChatView: View {
                 if !isFromUser {
                     ForEach(message.fileChanges, id: \.changeEntryIdentifier) { savedFileChange in
                         ChatFileChangeRow(viewModel: viewModel, savedFileChange: savedFileChange)
+                    }
+                }
+
+                if !isFromUser {
+                    ForEach(message.kitActivities) { kitActivity in
+                        KitActivityCard(activity: kitActivity)
                     }
                 }
 

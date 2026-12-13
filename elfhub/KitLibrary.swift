@@ -1,0 +1,696 @@
+//
+//  KitLibrary.swift
+//  elfhub
+//
+//  The Kits folder (~/Library/Application Support/elfhub/Kits, beside the
+//  Elfs folder — ElfManager treats every folder inside Elfs/ as an Elf) and
+//  the only code that touches it, as ElfHome is for an Elf's folder: it
+//  lists kits and their commands, resolves paths only inside the folder,
+//  installs the built-in kits (BuiltInKits) and keeps run counts. It also
+//  reads a kit's files for its check and fingerprint and says whether its
+//  commands may run (`trust`), keeps the checks and the kits the user
+//  turned off, deletes kits to the Trash, and reads and adds .kit files'
+//  contents (KitPackage) and official kits from the registry (KitRegistry). A file that doesn't parse is skipped, never
+//  written over, and nothing stores an absolute path into the folder. The
+//  unit-test host uses a throwaway one.
+//
+
+import Foundation
+
+nonisolated enum KitLibraryError: LocalizedError, Equatable {
+    case pathOutsideLibrary(String)
+    case noSuchCommand(String)
+    case noSuchKit(String)
+    case kitAlreadyExists(String)
+    case cannotDeleteBuiltInKit(String)
+
+    var errorDescription: String? {
+        switch self {
+        case let .pathOutsideLibrary(path): return "\(path) isn't a place inside the Kits folder."
+        case let .noSuchCommand(reference): return "There's no command \(reference)."
+        case let .noSuchKit(kitSlug): return "There's no kit \(kitSlug)."
+        case let .kitAlreadyExists(kitSlug): return "A kit called \(kitSlug) is already here."
+        case let .cannotDeleteBuiltInKit(kitSlug): return "\(kitSlug) comes with elfhub: it can be turned off, not deleted."
+        }
+    }
+}
+
+/// One thing Elfs changed in a kit ("added “send message”").
+nonisolated struct KitElfChange: Codable, Equatable, Sendable {
+    var date: Date
+    var summary: String
+}
+
+/// A kit's files as its check reads them (KitLibrary.contents).
+nonisolated struct KitContents: Sendable {
+    struct TextFile: Equatable, Sendable {
+        let path: String
+        let text: String
+    }
+
+    var textFiles: [TextFile]
+    /// Files that can't be checked: links, files that aren't text.
+    var problems: [KitAuditFinding]
+    /// SHA-256 over every file's path and SHA-256 (and every link).
+    var fingerprint: String
+}
+
+nonisolated struct KitLibrary: Equatable, Sendable {
+    let directory: URL
+
+    static let statsFileName = ".stats.json"
+
+    /// ~/Library/Application Support/elfhub/Kits.
+    static var defaultKitsDirectory: URL {
+        ElfHome.defaultElfhubDataDirectory.appendingPathComponent("Kits", isDirectory: true)
+    }
+
+    // MARK: Reading
+
+    /// Every kit with a KIT.md, sorted by name; hidden folders are skipped,
+    /// and so are commands whose COMMAND.md doesn't say a known kind.
+    func readKits() -> [Kit] {
+        let kitFolderURLs = (try? FileManager.default.contentsOfDirectory(
+            at: directory,
+            includingPropertiesForKeys: [.isDirectoryKey],
+            options: [.skipsHiddenFiles]
+        )) ?? []
+        return kitFolderURLs
+            .filter { KitCommandReference.isSlug($0.lastPathComponent) && Self.isDirectory($0) }
+            .compactMap { readKit(slug: $0.lastPathComponent) }
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    func readKit(slug kitSlug: String) -> Kit? {
+        guard KitCommandReference.isSlug(kitSlug) else { return nil }
+        let kitFolderURL = directory.appendingPathComponent(kitSlug, isDirectory: true)
+        guard let kitMarkdown = try? String(contentsOf: kitFolderURL.appendingPathComponent(Kit.fileName), encoding: .utf8) else {
+            return nil
+        }
+        return Kit.parse(slug: kitSlug, kitMarkdown: kitMarkdown, commands: readCommands(inKitFolder: kitFolderURL))
+    }
+
+    private func readCommands(inKitFolder kitFolderURL: URL) -> [KitCommand] {
+        let commandsFolderURL = kitFolderURL.appendingPathComponent(Kit.commandsFolderName, isDirectory: true)
+        let commandFolderURLs = (try? FileManager.default.contentsOfDirectory(
+            at: commandsFolderURL,
+            includingPropertiesForKeys: [.isDirectoryKey],
+            options: [.skipsHiddenFiles]
+        )) ?? []
+        return commandFolderURLs
+            .filter { KitCommandReference.isSlug($0.lastPathComponent) && Self.isDirectory($0) }
+            .compactMap { commandFolderURL in
+                guard let commandMarkdown = try? String(
+                    contentsOf: commandFolderURL.appendingPathComponent(KitCommand.fileName),
+                    encoding: .utf8
+                ) else { return nil }
+                return KitCommand.parse(slug: commandFolderURL.lastPathComponent, commandMarkdown: commandMarkdown)
+            }
+    }
+
+    /// The kit and command a reference names, or nil.
+    func command(_ commandReference: KitCommandReference) -> (kit: Kit, command: KitCommand)? {
+        guard let kit = readKit(slug: commandReference.kitSlug),
+              let command = kit.command(withSlug: commandReference.commandSlug) else { return nil }
+        return (kit, command)
+    }
+
+    /// The command's folder, where its run.sh runs.
+    func commandFolderURL(for commandReference: KitCommandReference) throws -> URL {
+        try resolvedURLInsideLibrary("\(commandReference.kitSlug)/\(Kit.commandsFolderName)/\(commandReference.commandSlug)")
+    }
+
+    // MARK: Paths
+
+    /// A path inside the Kits folder: relative, no "..", and still inside
+    /// once symlinks are resolved.
+    func resolvedURLInsideLibrary(_ relativePath: String) throws -> URL {
+        let trimmedPath = relativePath.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedPath.isEmpty, !trimmedPath.hasPrefix("/"), !trimmedPath.hasPrefix("~"),
+              !trimmedPath.split(separator: "/").contains("..") else {
+            throw KitLibraryError.pathOutsideLibrary(relativePath)
+        }
+        let candidateURL = directory.appendingPathComponent(trimmedPath)
+        let libraryPath = ElfHome.resolvedPath(of: directory)
+        let candidatePath = ElfHome.resolvedPath(of: candidateURL)
+        guard candidatePath == libraryPath || candidatePath.hasPrefix(libraryPath + "/") else {
+            throw KitLibraryError.pathOutsideLibrary(relativePath)
+        }
+        return candidateURL
+    }
+
+    // MARK: Built-in kits
+
+    /// Writes each built-in kit's files when they're missing or differ.
+    /// A folder with the same name whose KIT.md isn't a built-in one (the
+    /// user's own, or one they imported) is left alone, and so is one whose
+    /// KIT.md doesn't parse.
+    func installBuiltInKits(_ builtInKits: [BuiltInKit]) throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        for builtInKit in builtInKits {
+            let kitFolderURL = try resolvedURLInsideLibrary(builtInKit.slug)
+            let kitMarkdownURL = kitFolderURL.appendingPathComponent(Kit.fileName)
+            if FileManager.default.fileExists(atPath: kitMarkdownURL.path) {
+                guard let existingKitMarkdown = try? String(contentsOf: kitMarkdownURL, encoding: .utf8),
+                      Kit.parse(slug: builtInKit.slug, kitMarkdown: existingKitMarkdown, commands: []).source == .builtIn else {
+                    continue
+                }
+            }
+            for (relativePath, fileText) in builtInKit.files {
+                let fileURL = try resolvedURLInsideLibrary("\(builtInKit.slug)/\(relativePath)")
+                try Self.writeFileIfChanged(fileText, to: fileURL)
+            }
+        }
+    }
+
+    private static func writeFileIfChanged(_ fileText: String, to fileURL: URL) throws {
+        if let existingText = try? String(contentsOf: fileURL, encoding: .utf8), existingText == fileText { return }
+        try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try fileText.write(to: fileURL, atomically: true, encoding: .utf8)
+    }
+
+    // MARK: Run counts
+
+    func runStats(forKitSlug kitSlug: String) -> [String: KitCommandRunStats] {
+        guard let statsURL = try? resolvedURLInsideLibrary("\(kitSlug)/\(Self.statsFileName)"),
+              let statsData = try? Data(contentsOf: statsURL) else { return [:] }
+        return (try? Self.statsDecoder.decode([String: KitCommandRunStats].self, from: statsData)) ?? [:]
+    }
+
+    /// Counts one run of a command. A count that can't be written is lost,
+    /// never an error for the run.
+    func recordRun(of commandReference: KitCommandReference, succeeded: Bool, at runDate: Date = Date()) {
+        guard let statsURL = try? resolvedURLInsideLibrary("\(commandReference.kitSlug)/\(Self.statsFileName)") else { return }
+        var statsByCommandSlug = runStats(forKitSlug: commandReference.kitSlug)
+        var commandStats = statsByCommandSlug[commandReference.commandSlug] ?? KitCommandRunStats()
+        if succeeded {
+            commandStats.successfulRuns += 1
+        } else {
+            commandStats.failedRuns += 1
+        }
+        commandStats.lastRunDate = runDate
+        statsByCommandSlug[commandReference.commandSlug] = commandStats
+        guard let statsData = try? Self.statsEncoder.encode(statsByCommandSlug) else { return }
+        try? statsData.write(to: statsURL, options: .atomic)
+    }
+
+    /// Where a page command's page opens: in the background until a run
+    /// showed it loads only while shown (or confirmed the background works).
+    func pagePlacement(of commandReference: KitCommandReference) -> KitPagePlacement {
+        switch runStats(forKitSlug: commandReference.kitSlug)[commandReference.commandSlug]?.pagePlacementLesson {
+        case .needsShowing?: return .shownApart
+        case .worksInBackground?: return .backgroundConfirmed
+        case nil: return .background
+        }
+    }
+
+    /// Keeps (or, with nil, forgets) what a run showed about where the
+    /// command's page opens. Lives in .stats.json, outside the check's
+    /// fingerprint, so it never makes the kit need checking again.
+    func recordPagePlacementLesson(_ pagePlacementLesson: KitPagePlacementLesson?, of commandReference: KitCommandReference) {
+        guard let statsURL = try? resolvedURLInsideLibrary("\(commandReference.kitSlug)/\(Self.statsFileName)") else { return }
+        var statsByCommandSlug = runStats(forKitSlug: commandReference.kitSlug)
+        var commandStats = statsByCommandSlug[commandReference.commandSlug] ?? KitCommandRunStats()
+        guard commandStats.pagePlacementLesson != pagePlacementLesson else { return }
+        commandStats.pagePlacementLesson = pagePlacementLesson
+        statsByCommandSlug[commandReference.commandSlug] = commandStats
+        guard let statsData = try? Self.statsEncoder.encode(statsByCommandSlug) else { return }
+        try? statsData.write(to: statsURL, options: .atomic)
+    }
+
+    // MARK: Contents and trust
+
+    /// Every file in the kit's folder that its commands could use (hidden
+    /// ones too; not .stats.json, .audit.json, .official.json or Finder's .DS_Store), as
+    /// text for its check, and their fingerprint. A link, or a file that
+    /// isn't text, is a problem that fails the check.
+    func contents(ofKitSlug kitSlug: String) throws -> KitContents {
+        guard KitCommandReference.isSlug(kitSlug) else { throw KitLibraryError.pathOutsideLibrary(kitSlug) }
+        let kitFolderURL = try resolvedURLInsideLibrary(kitSlug)
+        guard Self.isDirectory(kitFolderURL) else { throw KitLibraryError.noSuchKit(kitSlug) }
+        guard let folderEnumerator = FileManager.default.enumerator(
+            at: kitFolderURL,
+            includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey, .isDirectoryKey],
+            options: []
+        ) else { throw KitLibraryError.noSuchKit(kitSlug) }
+        let kitFolderPath = kitFolderURL.standardizedFileURL.path
+        var fingerprintLines: [String] = []
+        var textFiles: [KitContents.TextFile] = []
+        var problems: [KitAuditFinding] = []
+        for case let itemURL as URL in folderEnumerator {
+            let itemPath = itemURL.standardizedFileURL.path
+            guard itemPath.hasPrefix(kitFolderPath + "/") else { continue }
+            let relativePath = String(itemPath.dropFirst(kitFolderPath.count + 1))
+            if relativePath == Self.statsFileName || relativePath == KitAuditRecord.fileName
+                || relativePath == Self.elfChangesFileName || relativePath == KitOfficialRecord.fileName
+                || itemURL.lastPathComponent == ".DS_Store" { continue }
+            // Earlier versions of repaired commands are kept, not run.
+            if relativePath == Self.versionsFolderName || relativePath.hasPrefix(Self.versionsFolderName + "/") {
+                folderEnumerator.skipDescendants()
+                continue
+            }
+            let resourceValues = try? itemURL.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .isDirectoryKey])
+            if resourceValues?.isSymbolicLink == true {
+                let linkDestination = (try? FileManager.default.destinationOfSymbolicLink(atPath: itemURL.path)) ?? ""
+                fingerprintLines.append("link\t\(relativePath)\t\(linkDestination)")
+                problems.append(KitAuditFinding(path: relativePath, lineNumber: 0, problem: "is a link, which kits can't have", blocksUse: true))
+                continue
+            }
+            if resourceValues?.isDirectory == true { continue }
+            guard resourceValues?.isRegularFile == true, let fileData = try? Data(contentsOf: itemURL) else {
+                fingerprintLines.append("other\t\(relativePath)")
+                problems.append(KitAuditFinding(path: relativePath, lineNumber: 0, problem: "can't be read", blocksUse: true))
+                continue
+            }
+            fingerprintLines.append("file\t\(relativePath)\t\(ElfImportValidator.sha256Hex(fileData))")
+            if let fileText = String(data: fileData, encoding: .utf8) {
+                textFiles.append(KitContents.TextFile(path: relativePath, text: fileText))
+            } else {
+                problems.append(KitAuditFinding(path: relativePath, lineNumber: 0, problem: "isn't text, so it can't be checked", blocksUse: true))
+            }
+        }
+        return KitContents(
+            textFiles: textFiles.sorted { $0.path < $1.path },
+            problems: problems,
+            fingerprint: Self.fingerprint(ofLines: fingerprintLines)
+        )
+    }
+
+    /// The fingerprint a built-in kit has when its files are as shipped.
+    static func fingerprint(ofBuiltInKit builtInKit: BuiltInKit) -> String {
+        fingerprint(ofLines: builtInKit.files.map { relativePath, fileText in
+            "file\t\(relativePath)\t\(ElfImportValidator.sha256Hex(Data(fileText.utf8)))"
+        })
+    }
+
+    /// The fingerprint `contents` would give a kit made of exactly these
+    /// files (path → SHA-256).
+    static func fingerprint(ofFileSHA256s fileSHA256s: [String: String]) -> String {
+        fingerprint(ofLines: fileSHA256s.map { filePath, fileSHA256 in "file\t\(filePath)\t\(fileSHA256)" })
+    }
+
+    private static func fingerprint(ofLines fingerprintLines: [String]) -> String {
+        ElfImportValidator.sha256Hex(Data(fingerprintLines.sorted().joined(separator: "\n").utf8))
+    }
+
+    /// Whether the kit's commands may run: a built-in kit exactly as
+    /// shipped, an official kit exactly as added from the registry, or one
+    /// whose saved check passed for its current files.
+    func trust(forKitSlug kitSlug: String, builtInKits: [BuiltInKit] = BuiltInKits.all) -> KitTrust {
+        guard let kitContents = try? contents(ofKitSlug: kitSlug) else { return .needsCheck }
+        if let builtInKit = builtInKits.first(where: { $0.slug == kitSlug }),
+           kitContents.problems.isEmpty,
+           kitContents.fingerprint == Self.fingerprint(ofBuiltInKit: builtInKit) {
+            return .elfhubsOwn
+        }
+        if let officialRecord = readOfficialRecord(forKitSlug: kitSlug),
+           kitContents.problems.isEmpty,
+           officialRecord.fingerprint == kitContents.fingerprint {
+            return .fromOfficialRegistry(officialRecord)
+        }
+        guard let auditRecord = readAuditRecord(forKitSlug: kitSlug),
+              auditRecord.fingerprint == kitContents.fingerprint else { return .needsCheck }
+        return auditRecord.verdict == .passed ? .passedCheck(auditRecord) : .failedCheck(auditRecord)
+    }
+
+    func readAuditRecord(forKitSlug kitSlug: String) -> KitAuditRecord? {
+        guard let auditURL = try? resolvedURLInsideLibrary("\(kitSlug)/\(KitAuditRecord.fileName)"),
+              let auditData = try? Data(contentsOf: auditURL) else { return nil }
+        return try? Self.statsDecoder.decode(KitAuditRecord.self, from: auditData)
+    }
+
+    func writeAuditRecord(_ auditRecord: KitAuditRecord, forKitSlug kitSlug: String) throws {
+        let auditURL = try resolvedURLInsideLibrary("\(kitSlug)/\(KitAuditRecord.fileName)")
+        try Self.statsEncoder.encode(auditRecord).write(to: auditURL, options: .atomic)
+    }
+
+    // MARK: Official kits
+
+    func readOfficialRecord(forKitSlug kitSlug: String) -> KitOfficialRecord? {
+        guard KitCommandReference.isSlug(kitSlug),
+              let recordURL = try? resolvedURLInsideLibrary("\(kitSlug)/\(KitOfficialRecord.fileName)"),
+              let recordData = try? Data(contentsOf: recordURL) else { return nil }
+        return try? Self.statsDecoder.decode(KitOfficialRecord.self, from: recordData)
+    }
+
+    func writeOfficialRecord(_ officialRecord: KitOfficialRecord, forKitSlug kitSlug: String) throws {
+        let recordURL = try resolvedURLInsideLibrary("\(kitSlug)/\(KitOfficialRecord.fileName)")
+        try Self.statsEncoder.encode(officialRecord).write(to: recordURL, options: .atomic)
+    }
+
+    /// The slug the registry kit was added as here ("linkedin", or
+    /// "linkedin-2" when another kit had the name), or nil.
+    func slugOfOfficialKit(registrySlug: String) -> String? {
+        let kitSlugs = ((try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? [])
+            .filter(KitCommandReference.isSlug)
+            .sorted()
+        return kitSlugs.first { kitSlug in readOfficialRecord(forKitSlug: kitSlug)?.registrySlug == registrySlug }
+    }
+
+    /// Adds an official kit's files as `kitSlug`, or puts them in place of
+    /// that kit's files when `replacingExistingKit` (an update): staged
+    /// first like an import, its run counts carried over, and the earlier
+    /// folder put back if the new one can't be moved in.
+    func installOfficialKit(
+        files kitFiles: [(path: String, data: Data)],
+        kitMarkdown: String,
+        asSlug kitSlug: String,
+        replacingExistingKit: Bool,
+        stagingDirectory: URL
+    ) throws {
+        guard replacingExistingKit else {
+            try installImportedKit(files: kitFiles, kitMarkdown: kitMarkdown, asSlug: kitSlug, stagingDirectory: stagingDirectory)
+            return
+        }
+        guard KitCommandReference.isSlug(kitSlug) else { throw KitLibraryError.pathOutsideLibrary(kitSlug) }
+        let fileManager = FileManager.default
+        let kitFolderURL = try resolvedURLInsideLibrary(kitSlug)
+        guard Self.isDirectory(kitFolderURL) else { throw KitLibraryError.noSuchKit(kitSlug) }
+        let stagedKitURL = try stagedKitFolder(files: kitFiles, kitMarkdown: kitMarkdown, stagingDirectory: stagingDirectory)
+        let earlierKitURL = stagingDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        var hasMovedIntoLibrary = false
+        defer {
+            if !hasMovedIntoLibrary { try? fileManager.removeItem(at: stagedKitURL) }
+        }
+        let earlierStatsURL = kitFolderURL.appendingPathComponent(Self.statsFileName)
+        if fileManager.fileExists(atPath: earlierStatsURL.path) {
+            try fileManager.copyItem(at: earlierStatsURL, to: stagedKitURL.appendingPathComponent(Self.statsFileName))
+        }
+        try fileManager.moveItem(at: kitFolderURL, to: earlierKitURL)
+        do {
+            try fileManager.moveItem(at: stagedKitURL, to: kitFolderURL)
+        } catch {
+            try? fileManager.moveItem(at: earlierKitURL, to: kitFolderURL)
+            throw error
+        }
+        hasMovedIntoLibrary = true
+        try? fileManager.removeItem(at: earlierKitURL)
+    }
+
+    // MARK: Commands Elfs save
+
+    /// Where a repaired command's earlier versions go:
+    /// .versions/<command>/<date>/.
+    static let versionsFolderName = ".versions"
+
+    /// Writes one command (its COMMAND.md, and its code file — run.sh, or
+    /// run.js for a page command — when it has code; a code file it doesn't
+    /// use any more is removed) and, when given, the kit's KIT.md — left as
+    /// it is otherwise, so an imported kit keeps its own.
+    func writeCommand(_ command: KitCommand, script: String?, kitMarkdown: String?, inKitSlug kitSlug: String) throws {
+        guard KitCommandReference.isSlug(kitSlug), KitCommandReference.isSlug(command.slug) else {
+            throw KitLibraryError.pathOutsideLibrary("\(kitSlug)/\(command.slug)")
+        }
+        let fileManager = FileManager.default
+        try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+        let kitFolderURL = try resolvedURLInsideLibrary(kitSlug)
+        try fileManager.createDirectory(at: kitFolderURL, withIntermediateDirectories: true)
+        if let kitMarkdown {
+            try kitMarkdown.write(to: kitFolderURL.appendingPathComponent(Kit.fileName), atomically: true, encoding: .utf8)
+        }
+        let commandFolderURL = try resolvedURLInsideLibrary("\(kitSlug)/\(Kit.commandsFolderName)/\(command.slug)")
+        try fileManager.createDirectory(at: commandFolderURL, withIntermediateDirectories: true)
+        try command.markdown.write(to: commandFolderURL.appendingPathComponent(KitCommand.fileName), atomically: true, encoding: .utf8)
+        let codeFileName = script == nil ? nil : (command.kind.codeFileName ?? KitCommand.scriptFileName)
+        for possibleCodeFileName in [KitCommand.scriptFileName, KitCommand.pageScriptFileName] {
+            let codeFileURL = commandFolderURL.appendingPathComponent(possibleCodeFileName)
+            if possibleCodeFileName == codeFileName, let script {
+                try script.write(to: codeFileURL, atomically: true, encoding: .utf8)
+            } else if fileManager.fileExists(atPath: codeFileURL.path) {
+                try fileManager.removeItem(at: codeFileURL)
+            }
+        }
+        // New code may load its page differently: where it opens is found out again.
+        if let commandReference = KitCommandReference(kitSlug: kitSlug, commandSlug: command.slug) {
+            recordPagePlacementLesson(nil, of: commandReference)
+        }
+    }
+
+    /// A command's code (run.sh, or run.js for a page command) as it is
+    /// now, or nil.
+    func readScript(of commandReference: KitCommandReference) -> String? {
+        guard let commandFolderURL = try? commandFolderURL(for: commandReference) else { return nil }
+        let codeFileName = command(commandReference)?.1.kind.codeFileName ?? KitCommand.scriptFileName
+        return try? String(contentsOf: commandFolderURL.appendingPathComponent(codeFileName), encoding: .utf8)
+    }
+
+    // MARK: What Elfs changed
+
+    /// What Elfs added to or changed in a kit, newest last (shown in
+    /// Settings › Kits); outside the fingerprint, and never exported.
+    static let elfChangesFileName = ".elf-changes.json"
+    static let maximumElfChangesKept = 20
+
+    func elfChanges(forKitSlug kitSlug: String) -> [KitElfChange] {
+        guard let changesURL = try? resolvedURLInsideLibrary("\(kitSlug)/\(Self.elfChangesFileName)"),
+              let changesData = try? Data(contentsOf: changesURL) else { return [] }
+        return (try? Self.statsDecoder.decode([KitElfChange].self, from: changesData)) ?? []
+    }
+
+    /// Notes one change; one that can't be written is lost, never an error.
+    func recordElfChange(_ changeSummary: String, forKitSlug kitSlug: String, at changeDate: Date = Date()) {
+        guard let changesURL = try? resolvedURLInsideLibrary("\(kitSlug)/\(Self.elfChangesFileName)") else { return }
+        let changes = Array((elfChanges(forKitSlug: kitSlug) + [KitElfChange(date: changeDate, summary: changeSummary)]).suffix(Self.maximumElfChangesKept))
+        guard let changesData = try? Self.statsEncoder.encode(changes) else { return }
+        try? changesData.write(to: changesURL, options: .atomic)
+    }
+
+    /// A copy of the kit's folder in `stagingDirectory`, to put back if a
+    /// change doesn't pass; nil when there's no such kit yet.
+    func backUpKit(slug kitSlug: String, into stagingDirectory: URL) throws -> URL? {
+        let kitFolderURL = try resolvedURLInsideLibrary(kitSlug)
+        guard FileManager.default.fileExists(atPath: kitFolderURL.path) else { return nil }
+        try FileManager.default.createDirectory(at: stagingDirectory, withIntermediateDirectories: true)
+        let backupURL = stagingDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.copyItem(at: kitFolderURL, to: backupURL)
+        return backupURL
+    }
+
+    /// Puts the kit back as it was: its folder replaced by the backup, or
+    /// removed when there was none (it was new).
+    func restoreKit(slug kitSlug: String, fromBackup backupURL: URL?) throws {
+        let kitFolderURL = try resolvedURLInsideLibrary(kitSlug)
+        if FileManager.default.fileExists(atPath: kitFolderURL.path) {
+            try FileManager.default.removeItem(at: kitFolderURL)
+        }
+        if let backupURL {
+            try FileManager.default.moveItem(at: backupURL, to: kitFolderURL)
+        }
+    }
+
+    /// Keeps the command as it was in the backup under
+    /// .versions/<command>/<date>/ (nothing when it wasn't there).
+    func keepEarlierVersion(ofCommandSlug commandSlug: String, inKitSlug kitSlug: String, fromBackup backupURL: URL, date: Date) throws {
+        let earlierCommandURL = backupURL
+            .appendingPathComponent(Kit.commandsFolderName, isDirectory: true)
+            .appendingPathComponent(commandSlug, isDirectory: true)
+        guard FileManager.default.fileExists(atPath: earlierCommandURL.path) else { return }
+        let versionName = date.formatted(.iso8601.year().month().day().time(includingFractionalSeconds: false))
+            .replacingOccurrences(of: ":", with: "-")
+        let versionURL = try resolvedURLInsideLibrary("\(kitSlug)/\(Self.versionsFolderName)/\(commandSlug)/\(versionName)")
+        try FileManager.default.createDirectory(at: versionURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if FileManager.default.fileExists(atPath: versionURL.path) {
+            try FileManager.default.removeItem(at: versionURL)
+        }
+        try FileManager.default.copyItem(at: earlierCommandURL, to: versionURL)
+    }
+
+    // MARK: Turning kits off
+
+    static let turnedOffFileName = ".turned-off.json"
+
+    /// Kits the user turned off in Settings › Kits: Elfs don't see them.
+    func turnedOffKitSlugs() -> Set<String> {
+        guard let turnedOffData = try? Data(contentsOf: directory.appendingPathComponent(Self.turnedOffFileName)),
+              let turnedOffSlugs = try? JSONDecoder().decode([String].self, from: turnedOffData) else { return [] }
+        return Set(turnedOffSlugs)
+    }
+
+    func setKit(_ kitSlug: String, turnedOn: Bool) throws {
+        var turnedOffSlugs = turnedOffKitSlugs()
+        if turnedOn {
+            turnedOffSlugs.remove(kitSlug)
+        } else {
+            turnedOffSlugs.insert(kitSlug)
+        }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try JSONEncoder().encode(turnedOffSlugs.sorted())
+            .write(to: directory.appendingPathComponent(Self.turnedOffFileName), options: .atomic)
+    }
+
+    /// The kits Elfs see: every kit the user hasn't turned off.
+    func readKitsInUse() -> [Kit] {
+        let turnedOffSlugs = turnedOffKitSlugs()
+        return readKits().filter { !turnedOffSlugs.contains($0.slug) }
+    }
+
+    // MARK: Official kits the user removed
+
+    static let removedOfficialKitsFileName = ".removed-official.json"
+
+    /// Registry slugs of official kits the user deleted: the daily update
+    /// doesn't add them again (Add in Settings › Kits does).
+    func officialKitsRemovedByUser() -> Set<String> {
+        guard let removedData = try? Data(contentsOf: directory.appendingPathComponent(Self.removedOfficialKitsFileName)),
+              let removedSlugs = try? JSONDecoder().decode([String].self, from: removedData) else { return [] }
+        return Set(removedSlugs)
+    }
+
+    func setOfficialKit(_ registrySlug: String, removedByUser: Bool) throws {
+        var removedSlugs = officialKitsRemovedByUser()
+        let wasRemoved = removedSlugs.contains(registrySlug)
+        guard wasRemoved != removedByUser else { return }
+        if removedByUser {
+            removedSlugs.insert(registrySlug)
+        } else {
+            removedSlugs.remove(registrySlug)
+        }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try JSONEncoder().encode(removedSlugs.sorted())
+            .write(to: directory.appendingPathComponent(Self.removedOfficialKitsFileName), options: .atomic)
+    }
+
+    // MARK: Deleting
+
+    /// Moves a kit's folder to the Trash (so a mistake can be undone in
+    /// Finder). Built-in kits can only be turned off: they come back at
+    /// launch. An official kit is remembered as removed, so the daily
+    /// update doesn't bring it back.
+    /// `trashItem` is the move itself; tests pass one that deletes their
+    /// throwaway folder instead of filling the user's Trash.
+    func moveKitToTrash(
+        slug kitSlug: String,
+        builtInKits: [BuiltInKit] = BuiltInKits.all,
+        trashItem: (URL) throws -> Void = { itemURL in try FileManager.default.trashItem(at: itemURL, resultingItemURL: nil) }
+    ) throws {
+        guard KitCommandReference.isSlug(kitSlug), !builtInKits.contains(where: { $0.slug == kitSlug }) else {
+            throw KitLibraryError.cannotDeleteBuiltInKit(kitSlug)
+        }
+        let officialRecord = readOfficialRecord(forKitSlug: kitSlug)
+        let kitFolderURL = try resolvedURLInsideLibrary(kitSlug)
+        try trashItem(kitFolderURL)
+        try? setKit(kitSlug, turnedOn: true)
+        if let officialRecord {
+            try? setOfficialKit(officialRecord.registrySlug, removedByUser: true)
+        }
+    }
+
+    // MARK: Sharing
+
+    /// The kit's files for a .kit: every visible, plain file (no hidden
+    /// ones, so never its run counts or check), as "kit/…" paths.
+    func filesForExport(kitSlug: String) throws -> [ElfArchiveFileToWrite] {
+        let kitFolderURL = try resolvedURLInsideLibrary(kitSlug)
+        guard FileManager.default.fileExists(atPath: kitFolderURL.appendingPathComponent(Kit.fileName).path),
+              let folderEnumerator = FileManager.default.enumerator(
+                  at: kitFolderURL,
+                  includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey],
+                  options: [.skipsHiddenFiles]
+              ) else { throw KitLibraryError.noSuchKit(kitSlug) }
+        let kitFolderPath = kitFolderURL.standardizedFileURL.path
+        var exportedFiles: [ElfArchiveFileToWrite] = []
+        for case let fileURL as URL in folderEnumerator {
+            let resourceValues = try? fileURL.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+            guard resourceValues?.isSymbolicLink != true, resourceValues?.isRegularFile == true else { continue }
+            let filePath = fileURL.standardizedFileURL.path
+            guard filePath.hasPrefix(kitFolderPath + "/") else { continue }
+            let relativePath = String(filePath.dropFirst(kitFolderPath.count + 1))
+            exportedFiles.append(ElfArchiveFileToWrite(path: KitPackage.kitFolderPrefix + relativePath, data: try Data(contentsOf: fileURL)))
+        }
+        return exportedFiles.sorted { $0.path < $1.path }
+    }
+
+    /// The kit's visible files (what it exports), by path inside its
+    /// folder.
+    func visibleFiles(ofKitSlug kitSlug: String) throws -> [String: Data] {
+        var visibleFiles: [String: Data] = [:]
+        for exportedFile in try filesForExport(kitSlug: kitSlug) {
+            visibleFiles[String(exportedFile.path.dropFirst(KitPackage.kitFolderPrefix.count))] = exportedFile.data
+        }
+        return visibleFiles
+    }
+
+    /// A slug no kit here has and no built-in kit uses: "linkedin",
+    /// else "linkedin-2", "linkedin-3"…
+    func uniqueSlug(startingFrom proposedSlug: String, builtInKits: [BuiltInKit] = BuiltInKits.all) -> String {
+        let baseSlug = KitCommandReference.isSlug(proposedSlug) ? String(proposedSlug.prefix(60)) : "kit"
+        let takenSlugs = Set(((try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []).map { $0.lowercased() })
+            .union(builtInKits.map(\.slug))
+        if !takenSlugs.contains(baseSlug) { return baseSlug }
+        for suffixNumber in 2...999 where !takenSlugs.contains("\(baseSlug)-\(suffixNumber)") {
+            return "\(baseSlug)-\(suffixNumber)"
+        }
+        return "kit-\(UUID().uuidString.prefix(8).lowercased())"
+    }
+
+    /// Adds an imported kit: its files are written into a staging folder
+    /// first (each path checked to stay inside it), its KIT.md replaced by
+    /// `kitMarkdown`, and the folder moved into the Kits folder as
+    /// `kitSlug` (which must be free).
+    func installImportedKit(
+        files kitFiles: [(path: String, data: Data)],
+        kitMarkdown: String,
+        asSlug kitSlug: String,
+        stagingDirectory: URL
+    ) throws {
+        guard KitCommandReference.isSlug(kitSlug) else { throw KitLibraryError.pathOutsideLibrary(kitSlug) }
+        let fileManager = FileManager.default
+        let stagedKitURL = try stagedKitFolder(files: kitFiles, kitMarkdown: kitMarkdown, stagingDirectory: stagingDirectory)
+        var hasMovedIntoLibrary = false
+        defer { if !hasMovedIntoLibrary { try? fileManager.removeItem(at: stagedKitURL) } }
+
+        try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+        let kitFolderURL = try resolvedURLInsideLibrary(kitSlug)
+        guard !fileManager.fileExists(atPath: kitFolderURL.path) else { throw KitLibraryError.kitAlreadyExists(kitSlug) }
+        try fileManager.moveItem(at: stagedKitURL, to: kitFolderURL)
+        hasMovedIntoLibrary = true
+    }
+
+    /// A new folder in `stagingDirectory` holding the kit's files (each
+    /// path checked to stay inside it) with `kitMarkdown` as its KIT.md.
+    private func stagedKitFolder(files kitFiles: [(path: String, data: Data)], kitMarkdown: String, stagingDirectory: URL) throws -> URL {
+        let fileManager = FileManager.default
+        let stagedKitURL = stagingDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try fileManager.createDirectory(at: stagedKitURL, withIntermediateDirectories: true)
+        do {
+            let stagingLibrary = KitLibrary(directory: stagedKitURL)
+            for kitFile in kitFiles where kitFile.path != Kit.fileName {
+                let destinationURL = try stagingLibrary.resolvedURLInsideLibrary(kitFile.path)
+                try fileManager.createDirectory(at: destinationURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+                // Written fresh: plain files, never executable (run.sh runs
+                // through /bin/sh).
+                try kitFile.data.write(to: destinationURL, options: .atomic)
+            }
+            try kitMarkdown.write(to: stagedKitURL.appendingPathComponent(Kit.fileName), atomically: true, encoding: .utf8)
+        } catch {
+            try? fileManager.removeItem(at: stagedKitURL)
+            throw error
+        }
+        return stagedKitURL
+    }
+
+    private static let statsEncoder: JSONEncoder = {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.dateEncodingStrategy = .iso8601
+        return encoder
+    }()
+
+    private static let statsDecoder: JSONDecoder = {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return decoder
+    }()
+
+    private static func isDirectory(_ url: URL) -> Bool {
+        (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
+    }
+}
+
+/// A kit shipped inside elfhub: its slug and files (paths relative to the
+/// kit's folder). Kept as text in code (BuiltInKits) because the app's
+/// resources are copied flat, so same-named files would collide.
+nonisolated struct BuiltInKit: Equatable, Sendable {
+    let slug: String
+    let files: [String: String]
+}

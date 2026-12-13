@@ -250,6 +250,25 @@ struct MainAppView: View {
         } message: {
             Text(companionManager.elfImportErrorMessage ?? "")
         }
+        // A .kit being added (from Finder or Settings › Kits).
+        .sheet(item: $companionManager.pendingKitImport) { pendingKitImport in
+            KitImportPreviewSheet(
+                importPreview: pendingKitImport.preview,
+                onImport: { companionManager.installPendingKitImport() },
+                onCancel: { companionManager.cancelPendingKitImport() }
+            )
+        }
+        .alert(
+            "Couldn't add that kit",
+            isPresented: Binding(
+                get: { companionManager.kitImportErrorMessage != nil },
+                set: { isPresented in if !isPresented { companionManager.dismissKitImportError() } }
+            )
+        ) {
+            Button("OK") { companionManager.dismissKitImportError() }
+        } message: {
+            Text(companionManager.kitImportErrorMessage ?? "")
+        }
         // An elf deleted in the hub or removed in Finder can't keep its page.
         .onReceive(elfManager.$elfs) { rosterElfs in
             mainAppNavigation.showMainElfIfElfIsGone(existingElfIdentifiers: Set(rosterElfs.map(\.id)))

@@ -82,6 +82,66 @@ struct ChatHistoryTests {
         #expect(conversation.messages.last?.fileChanges.count == 1)
     }
 
+    @Test func kitActivitiesAreKeptWithTheReplyUpdatedInPlaceAndClosedWhenItEnds() throws {
+        var conversation = ChatConversation()
+        let exchangeIdentifiers = conversation.appendExchange(userText: "what invitations are pending?", inputSource: .typed)
+        var kitActivity = SavedKitActivity(purpose: .run, title: "linkedin/pending-invitations", kindName: "Web page")
+        conversation.recordKitActivity(kitActivity, assistantMessageIdentifier: exchangeIdentifiers.assistantMessageIdentifier)
+        kitActivity.addProgressLine("opening the page")
+        conversation.recordKitActivity(kitActivity, assistantMessageIdentifier: exchangeIdentifiers.assistantMessageIdentifier)
+        let stillRunning = SavedKitActivity(purpose: .inspect, title: "www.linkedin.com")
+        conversation.recordKitActivity(stillRunning, assistantMessageIdentifier: exchangeIdentifiers.assistantMessageIdentifier)
+        kitActivity.finish(.done, result: "[\"Ada Lovelace\"]")
+        conversation.recordKitActivity(kitActivity, assistantMessageIdentifier: exchangeIdentifiers.assistantMessageIdentifier)
+        conversation.closeRunningKitActivities(assistantMessageIdentifier: exchangeIdentifiers.assistantMessageIdentifier, wasStoppedByUser: true, at: Date())
+
+        let decodedConversation = try JSONDecoder().decode(ChatConversation.self, from: JSONEncoder().encode(conversation))
+        let replyActivities = try #require(decodedConversation.messages.last?.kitActivities)
+        #expect(replyActivities.map(\.title) == ["linkedin/pending-invitations", "www.linkedin.com"])
+        #expect(replyActivities[0].status == .done)
+        #expect(replyActivities[0].progressLines == ["opening the page"])
+        #expect(replyActivities[0].resultPreview == "[\"Ada Lovelace\"]")
+        #expect(replyActivities[1].status == .stopped)
+        #expect(replyActivities[1].finishedAt != nil)
+
+        let savedMessageJSON = #"{"id":"6B1C5A3E-0000-4000-8000-000000000001","role":"assistant","text":"hi","createdAt":0}"#
+        #expect(try JSONDecoder().decode(StoredChatMessage.self, from: Data(savedMessageJSON.utf8)).kitActivities.isEmpty)
+        // A damaged list is dropped, never the message.
+        let damagedMessageJSON = #"{"id":"6B1C5A3E-0000-4000-8000-000000000001","role":"assistant","text":"hi","createdAt":0,"kitActivities":"oops"}"#
+        #expect(try JSONDecoder().decode(StoredChatMessage.self, from: Data(damagedMessageJSON.utf8)).kitActivities.isEmpty)
+    }
+
+    @Test func aKitActivityKeepsItsLatestProgressLinesAndAShortResult() {
+        var kitActivity = SavedKitActivity(purpose: .run, title: "tools/greet")
+        for lineNumber in 1...20 { kitActivity.addProgressLine("step \(lineNumber)") }
+        kitActivity.addProgressLine("step 20")
+        #expect(kitActivity.progressLines.count == SavedKitActivity.maximumProgressLines)
+        #expect(kitActivity.progressLines.last == "step 20")
+        kitActivity.finish(.failed, result: String(repeating: "y", count: 2_000))
+        #expect(kitActivity.resultPreview.count == SavedKitActivity.maximumResultPreviewCharacters)
+        #expect(KitActivityWording.statusWords(for: kitActivity) == "Didn't work")
+        kitActivity.wasHandedToScreenAgent = true
+        kitActivity.status = .done
+        #expect(KitActivityWording.statusWords(for: kitActivity) == "Done by the screen agent")
+    }
+
+    @Test func aTaskIsReportedByItsTitleOrTheFirstLineOfItsInstructionNeverItsCode() throws {
+        let repairTask = ElfTask(
+            elfIdentifier: "main",
+            instruction: "Repair the kit command linkedin/list.\nIts run.js now:\n<<<\nawait elfhub.sleep(2500);\n>>>",
+            kitRepairCommand: "linkedin/list",
+            title: "fix the LinkedIn kit's “list pending invitations”"
+        )
+        let report = ElfTaskReportText.report(for: repairTask, elfName: "Alfred")
+        #expect(report == "Alfred is working on “fix the LinkedIn kit's “list pending invitations””.")
+        #expect(!report.contains("elfhub.sleep"))
+        let untitledTask = ElfTask(elfIdentifier: "main", instruction: "Find flights\nwith these details: …")
+        #expect(untitledTask.displayTitle == "Find flights")
+        let roundTripped = try JSONDecoder().decode(ElfTask.self, from: JSONEncoder().encode(repairTask))
+        #expect(roundTripped.title == repairTask.title)
+        #expect(roundTripped.kitRepairCommand == "linkedin/list")
+    }
+
     @Test func oldChatsDecodeAsMain() throws {
         let savedMessageJSON = #"{"id":"6B1C5A3E-0000-4000-8000-000000000002","role":"assistant","text":"hi","createdAt":0}"#
         let decodedMessage = try JSONDecoder().decode(StoredChatMessage.self, from: Data(savedMessageJSON.utf8))

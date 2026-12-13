@@ -4,14 +4,14 @@
 
 One entry per source file: **file** (approximate line count) — purpose. The unit tests are listed in [tests.md](tests.md).
 
-- **`elfhubApp.swift`** (~210 lines) — App entry point; `application(_:open:)` hands double-clicked `.elf` files (type `com.elfhub.elf`,
+- **`elfhubApp.swift`** (~210 lines) — The app, started by `ElfhubEntryPoint`; `application(_:open:)` hands double-clicked `.elf` files (type `com.elfhub.elf`,
   declared in Info.plist) to `CompanionManager.requestElfImport`. `MainWindowPresenter` owns the AppKit main window hosting `MainAppView`
   (shown at launch and on Dock clicks; closing hides it); the only SwiftUI scene is an empty `Settings`, which carries the app menu's
   Settings… (⌘,, `OpenSettingsMenuItem`: opens the main window on Settings › Models, or just the window during onboarding) and Check for
   Updates… (`CheckForUpdatesMenuItem`, published app only); `@NSApplicationDelegateAdaptor` with `CompanionAppDelegate` creates
   `MenuBarPanelManager` and starts `CompanionManager`. `MainWindowPresenter` brings the main window forward from AppKit.
   `LaunchAtLoginSetting` handles opt-in launch at login (`SMAppService`).
-- **`CompanionManager.swift`** (~2285 lines) — Central state machine and router. Owns dictation, the push-to-talk shortcut setting, overlay
+- **`CompanionManager.swift`** (~2545 lines) — Central state machine and router. Owns dictation, the push-to-talk shortcut setting, overlay
   mounting, the event bus, the model store, chat store + shared `TextChatViewModel`, `OnDeviceModelAssistant`, `GuidedTutorialController`,
   speech output (`StreamingSpeechPlayer`), the speech-recognition choice, and onboarding completion; delegates each turn to
   `CompanionTurnPipeline`; sets up a background task's screen work (`screenAccessForBackgroundTask`: the worker hands it to the screen
@@ -25,7 +25,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `MainAppNavigation` (Back from Settings returns to the chat, tutorial or elf page; `showMainElfIfElfIsGone`), the sidebar (Elfs section +
   chat list + Tutorial row, or Settings categories) with `SidebarFooterButtons` (Support → `SupportSheet`, then Settings), `MainAppPage`
   (the shared fixed reading column) and the card modifier.
-- **`MainAppOnboardingViews.swift`** (~940 lines) — Eight-step onboarding (welcome → your Elf → model → voice → shortcut and permissions →
+- **`MainAppOnboardingViews.swift`** (~950 lines) — Eight-step onboarding (welcome → your Elf → model → voice → shortcut and permissions →
   dictate (the Dictate key and a box to try it in) → browser (the extension's Install list) → your data with the "Start the tutorial" checkbox), `NameYourElfCard`, the revoked-permissions checklist.
 - **`GuidedTutorialPane.swift`** (~140 lines) — The tutorial's page in the main window (steps, progress, the natural voice's download
   status).
@@ -56,11 +56,12 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `ElfAvatarColorPicker`, `NaturalVoiceDownloadStatusRow`.
 - **`ElfNamingPrompt.swift`** (~40 lines) — When to offer the one-time "Name your elf" card (`ElfNamingPrompt`) and the voice preview
   sentence in the elf's name (`ElfVoicePreview`).
-- **`MainAppSettingsViews.swift`** (~935 lines) — `SettingsCategory` (six pages, in order: General — startup, sounds, error reports, usage
+- **`MainAppSettingsViews.swift`** (~980 lines) — `SettingsCategory` (seven pages, in order: General — startup, sounds, error reports, usage
   and cost, updates, then Tutorial and setup last (Replay the tutorial, Redo onboarding…); Accounts (`AccountsSettingsContent`); Models;
   Tools & capabilities — acting on your screen (Take actions, every "Before acting" mode explained, `explainsEveryMode`, steps per task, the
   model for screen work (`ScreenAgentModelSettingsRow`), spoken stop, "Record screen agent runs" (`RunTraceRecordingSettingsRow`), the
-  browser extension (`BrowserExtensionSettingsRow`), the pending consent card), web search and the Elfs' reach; Controls —
+  browser extension (`BrowserExtensionSettingsRow`), the pending consent card), web search and the Elfs' reach; Kits
+  (`KitsSettingsContent`, KitsSettingsView.swift); Controls —
   input mode, keys, live captions, task reports; Privacy & permissions — macOS permissions, chats (incl. "Name chats automatically") and
   memory, screenshots (personal numbers, private websites, blocked apps), action log, run traces (`RunTraceStorageSettingsSection`:
   Replays… (`ComputerUseRunTraceListSheet`), space used, Show in Finder, Delete all traces…); delete buttons are red-labelled and set
@@ -304,7 +305,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   spot note in model coordinates).
 - **`SavedScreenGuidance.swift`** (~160 lines) — A reply's pointer and marks (`SavedScreenGuidance`) and the user's own drawing
   (`SavedUserInk`) saved as display-local vector data — never a second image — and rebuilt for the overlay's views.
-- **`TextChatView.swift`** (~1875 lines) — `TextChatViewModel` (active conversation, exchange recording for typed and voice turns,
+- **`TextChatView.swift`** (~2010 lines) — `TextChatViewModel` (active conversation, exchange recording for typed and voice turns,
   open/new/delete via `ChatConversationStore`), the chat UI (recent-chats menu in the compact window, model-setup banner in the main
   window), `ChatConversationSidebarList` (the main window's sidebar), spoken-question markers and collapsible saved-screenshot rows with the
   in-app viewer sheet.
@@ -516,7 +517,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ElfArchive.swift`** (~350 lines) — The zip writer and reader behind `.elf` files (Apple's Compression framework, raw DEFLATE, own
   CRC-32): store or deflate per file (never past 100:1, so an export always imports); the central directory is read and its layout checked
   before anything is extracted; size and CRC checked; zip64 and encryption not supported.
-- **`ElfPackage.swift`** (~240 lines) — `ElfPackageManifest` (format `com.elfhub.elf` version 2: the elf, every entry with size and SHA-256,
+- **`ElfPackage.swift`** (~290 lines) — `ElfPackageManifest` (format `com.elfhub.elf` version 2: the elf, every entry with size and SHA-256,
   totals) and `ElfImportValidator` (refuses damaged / encrypted / zip64 entries, >5,000 entries, >100 MB, >10 MB a file, >100:1 compression,
   unsafe or non-UTF-8 paths (control characters, a part starting or ending with a space), depth >12, names outside the layout (under `elf/`
   only elf.json, soul.md, user.md, skills/, files/), duplicates as the disk compares them (case-folded, one accent form), links, overlapping
@@ -601,15 +602,22 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   (the latest map's node only, the browser still in front, the front window's web area host and frame, the element still inside that
   web area, its role and name read as read_page reads them, a hit test at its centre — itself, inside it or its 2 nearest parents —,
   `AXScrollToVisible`, off the main thread).
-- **`BrowserExtensionFiles.swift`** (~660 lines) — `BrowserExtensionFiles`: `extensionIdentifier` (derived from the manifest's "key") and
+- **`BrowserExtensionFiles.swift`** (~1560 lines) — `BrowserExtensionFiles`: `extensionIdentifier` (derived from the manifest's "key") and
   the exact text of each file of the browser extension (`manifest.json`, `page_map.js`, `service_worker.js`) for Setup to write to disk.
-- **`browser-extension/`** (outside the app target; ~610 lines of plain JS) — the Manifest V3 Chromium extension: `service_worker.js`
-  (native messaging to `com.elfhub.browser_bridge`, ping / pageMap / scrollIntoView, 5 s per request, pageMap and scrollIntoView
-  only while its window is focused, setTimeout reconnect 1/2/5 s then a 30 s alarm, focus/tab reconnects at most once per 10 s),
+- **`browser-extension/`** (outside the app target; ~1,500 lines of plain JS) — the Manifest V3 Chromium extension (1.9.0): `service_worker.js`
+  (native messaging to `com.elfhub.browser_bridge`, ping / pageMap / scrollIntoView / runPageCode, 5 s per request but page code's
+  own time, pageMap, scrollIntoView and runPageCode only while its window is focused, except runPageCode / pageOutline in a tab it
+  opened for a kit command; openTab (background in a collapsed "elfhub" group, or shown apart in a small unfocused popup window) and
+  closeTab (only tabs it opened, with their own window, ids in
+  `chrome.storage.session`, a tab the user went to kept, leftovers closed after 10 minutes); `userScriptsAllowed` in hello and ping;
+  runPageCode: `chrome.userScripts.execute` in the world `elfhub-kit-commands` on the tab still on the host elfhub named, the code
+  wrapped with `elfhub` inputs and waits, a result holding a password field's text dropped; setTimeout reconnect 1/2/5 s then a 30 s alarm, focus/tab reconnects at most once per 10 s),
   `page_map.js` (read-only DOM walk in document order, each open shadow root where its host sits; writes only `data-elfhub-id`;
   never a password value; each element's
   `tagName`; a random `documentToken` per document in both answers; scrollIntoView finds only a unique id, scrolls only an element
   not already in view and on top and answers rect, isOnTop, wasScrolled, role, name and viewport), `README.md`.
+- **`BrowserExtensionReloader.swift`** (~75 lines) — `BrowserExtensionReloader`: Settings' Reload button (ask the extension to reload
+  itself from 1.6.0, else the Chrome kit's reload-extension, then wait for the shipped version to connect).
 - **`BrowserExtensionSetup.swift`** (~400 lines) — `BrowserExtensionSetup` (injectable home folder and socket path): `extensionFolder`,
   `nativeHostScriptPath`, `writeExtensionFiles`, `writeNativeHostScript` (`nativeHostScriptText`, quoted socket path, 0755),
   `writeNativeHostManifests` (installed browsers only, plus the browser Install was pressed for; a file already holding the same
@@ -618,10 +626,104 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `connectedExtensionNeedsReload`, `loadingStepTexts(for:)`; `BrowserExtensionBrowserStatus` (one installed browser and whether
   it's connected); `BrowserExtensionSetupStatus` (what the Settings row says, and `bridgeProblemText` when the bridge couldn't
   start); `BrowserExtensionSettingsRowState` (the Install list's state and button actions, `browserWaitingToLoad`).
-- **`BrowserExtensionBrowserList.swift`** (~235 lines) — the installed Chromium browsers with their icons, "Connected" + Manage or
-  Install (writes the files, copies the folder's path, opens the browser on its extensions page), that browser's two load steps and Copy path again until it
+- **`BrowserExtensionBrowserList.swift`** (~350 lines) — the installed Chromium browsers with their icons, "Connected" + Manage or
+  Install (writes the files, copies the folder's path, opens the browser on its extensions page) or, where supported, "Set up for me"
+  (runs the built-in `chrome/load-extension` kit command through `KitCommandRunner`) with its progress line, Stop and fallback reason, that browser's two load steps and Copy path again until it
   connects (or why the bridge couldn't start, after trying to start it again), the reload, failure and none-found notices. Shown
   in onboarding's Browser step and the Settings row.
+- **`Kit.swift`** (~370 lines) — kits' file format: `Kit` (KIT.md: name, description, `apps`, `sites`, version, author, `KitSource`,
+  format_version, notes, commands), `KitCommand` (COMMAND.md: `KitCommandKind` terminal / page / screen / agent / chain, `KitCommandInput`
+  with optional ones and their `ELFHUB_INPUT_` names, outputs, done_when, timeout ≤ 300 s, body, a chain's `runs:` as `KitChainStep`s
+  and any unreadable lines; `signatureForIndex`), `KitCommandReference` ("kit/command", slugs only), `KitCommandRunStats`; read and
+  written with the skill frontmatter.
+- **`KitLibrary.swift`** (~695 lines) — the Kits folder beside Elfs/ and the only code touching it: `readKits`, `readKitsInUse`, `readKit`,
+  `command(_:)`, `commandFolderURL`, `resolvedURLInsideLibrary`, `installBuiltInKits` (never over a kit that isn't built-in), run counts in
+  .stats.json, `contents` (`KitContents`: text files, problems, fingerprint), `trust` (`KitTrust`), the check in .audit.json, turning
+  kits off, `moveKitToTrash` (not built-ins), `filesForExport`, `uniqueSlug`, `installImportedKit` (through a staging folder),
+  `writeCommand`, `backUpKit` / `restoreKit`, `keepEarlierVersion` (.versions/); official kits' `.official.json`
+  (`readOfficialRecord` / `writeOfficialRecord`, `slugOfOfficialKit`, `installOfficialKit`, `visibleFiles`, `fingerprint(ofFileSHA256s:)`) and the deleted ones in .removed-official.json
+  (`officialKitsRemovedByUser`, `setOfficialKit(_:removedByUser:)`); `BuiltInKit`.
+- **`KitAudit.swift`** (~335 lines) — a kit's check: `KitAuditVerdict`, `KitAuditFinding`, `KitAuditRecord` (.audit.json), `KitTrust`,
+  `KitStaticChecks` (blocking and worth-a-look patterns over non-Markdown files; page code (.js) its own), `KitModelReview` (the review's instruction, request
+  with unforgeable file boundaries, verdict from its JSON), `KitModelReviewer`, `KitAuditor` (static checks, then the model; one check per
+  kit at a time; `KitAuditOutcome`).
+- **`KitRecording.swift`** (~600 lines) — Elfs' own commands from screen work: `KitRecordedTarget`, `KitRecordedStep` (from a performed
+  action and its receipt), `KitSaveInput` / `KitSaveRequest` (hand_to_screen_agent's `save_as`, a repair's request, the schema),
+  `KitCommandDraft`, `KitCommandWriter` (steps → screen command and run.sh, typed values as inputs, addresses without queries),
+  `KitShell` (quoting), `KitCommandPlacement` (which kit).
+- **`KitCommandSaver.swift`** (~590 lines) — `KitCommandSaver` (save into any kit but a built-in or official one with backup, check, optional trial run and
+  rollback; `saveScreenSteps` for save_as; `repair`, keeping the earlier version; a page command only noted), `KitSaveOutcome`, and
+  `SaveCommandTool` (`save_command`: terminal scripts and page code, `pageCommandSite`), `KitLearningSettings` ("Learn kit commands as
+  Elfs work", on by default) and `SaveScreenStepsTool` (`save_screen_steps`: the turn's finished sub-tasks saved after the fact as one
+  command).
+- **`KitPackage.swift`** (~255 lines) — the .kit file: `KitPackageManifest` (`com.elfhub.kit` version 1), `KitPackage` (layout, limits,
+  `packageData`, `readAndValidate` / `validate` on `ElfImportValidator.validatedFiles`, the .elf reasons said about a .kit),
+  `KitImportProblem`, `KitImportPreview` and `KitImporter` (preview under a free slug, marked third-party; install).
+- **`KitsSettingsView.swift`** (~515 lines) — Settings › Kits (`KitsSettingsContent`: every kit with its check, source, commands and run
+  counts; turn off, Check now, Export…, Publish…, Show in Finder, Delete…, Import a kit…; then `OfficialKitsSection`),
+  `KitSettingsText` (pure labels), and `KitImportPreviewSheet` (what a .kit would add).
+- **`KitRegistry.swift`** (~405 lines) — elfhub's official kit registry (unsigned): `KitRegistryEntry` / `KitRegistryIndex`
+  (index.json), `KitRegistryProblem`, `KitRegistryLocation` (the elfhub-kits repo, its upload page), `KitRegistryDownloading` /
+  `LiveKitRegistryDownloader`, `KitRegistryClient` (index, download checked against the entry's size and SHA-256),
+  `KitVerifiedRegistryPackage`, `KitOfficialRecord` (.official.json, with each added file's SHA-256), `KitOfficialInstallResult`,
+  `KitRegistryEntryStatus`, `KitVersionOrder`, `KitOfficialInstaller` (status, add or update through the merge).
+- **`KitOfficialMerge.swift`** (~180 lines) — how an update goes in without undoing the user's work: `KitOfficialMergePlan` and
+  `KitOfficialMerge` (pure: parts — a command's folder or a file —, the user's changed and added parts kept, the rest taking the new
+  version, new commands like the user's own left out by slug or name).
+- **`KitRegistryUpdater.swift`** (~190 lines) — the daily update of official kits: `KitRegistryUpdateSettings` (the switch, on by
+  default, and the last check's date), `KitRegistryUpdateReport`, `KitRegistryPlannedChange` / `KitRegistryUpdatePlanning` (once a day;
+  what to add or update, leaving out deleted and same-named kits; notes on what an update kept) and `KitRegistryUpdater` (the hourly
+  look, the check).
+- **`OfficialKitsSettingsView.swift`** (~275 lines) — Settings › Kits › Official kits (`OfficialKitsSection`: "Keep official kits up to
+  date" with Update now and the last check, Browse, each kit with Add, Update or Added, how to publish) and `OfficialKitsText` (pure
+  labels).
+- **`BuiltInKits.swift`** (~215 lines) — kits shipped as text: the Chrome kit and its `load-extension` screen command (KIT.md,
+  COMMAND.md, run.sh: open chrome://extensions, Developer mode by DOM id only when off, Load unpacked, the open panel, Go to Folder,
+  the path, Return twice, wait for the extension's connection, then try Allow User Scripts), `allow-user-scripts` (the extension's
+  details page, its `allow-user-scripts` row by DOM id, then `check browser-extension-user-scripts`) and `reload-extension` (Chrome's
+  Reload button, `dev-reload-button`).
+- **`KitTool.swift`** (~565 lines) — `KitsForTurn` (the kits and the tool maker per turn), `KitTool` (`kit`: run "kit/command" with
+  inputs, or list a kit; `show_page` for one page-command run with its page in front, once the user said yes; turned-off kits hidden; a check before an unchecked kit's first use; action mode for screen-acting kinds and
+  Accessibility for screen and agent; scripts and page code through the runner, agent briefs through the screen agent, chains in
+  order; failed screen and page commands handed to the screen agent, and an Elf-made command it then did by hand repaired; `screenAgentSubtask`), `KitsForTurn` (kits, tools, saver), and
+  `ElfPromptContext.kitsSection` (the prompt's index, 4,000 characters, and how to make commands).
+- **`KitCommandRunner.swift`** (~510 lines) — runs a command: `KitCommandRunner` (inputs checked, the kit's trust checked, page code to
+  `KitPageCodeRunner`, a session for screen steps, `/bin/sh run.sh` with a plain environment, timeout / Stop, result line or reason, stats, one action-log entry per run,
+  `recordRunWithoutScript` for agent and chain runs, `KitRunStarter`), `KitScriptLaunching` / `ProcessKitScriptLauncher` (the child
+  process and its whole process group ended on Stop or timeout, output taken only as it arrives and capped at 64 KB), `KitCommandResult`.
+- **`KitActivity.swift`** (~270 lines) — what Elfs did with kits during a reply: `SavedKitActivity` (run / save / inspect, status,
+  progress lines, result preview, handed to the screen agent; decoded field by field), `KitActivityReport` (keeps one and sends each
+  change), `KitActivityWording`, `KitActivityCard` (one line with a status badge, opened to its steps and result).
+- **`KitInspectPageTool.swift`** (~120 lines) — `InspectPageTool` (`inspect_page`: a page's outline for writing page code; action mode).
+- **`KitRepair.swift`** (~185 lines) — background repairs of kit commands: `KitRepairRequest`, `KitRepairQueue` (held until the request
+  is answered, one per command), `KitRepairInstruction` (the repair task's instruction with the code), `FixCommandTool` (`fix_command`),
+  `KitRepairWording`.
+- **`KitPageCodeRunner.swift`** (~1045 lines) — page commands' code in a web page: `KitPageBrowser`, `KitPageTab`, `KitPageConnection`,
+  `KitPagePlacement` / `KitPagePlacementLesson` / `KitPageOpening` (background tab, checked once shown apart, or shown apart; shown in
+  front only when the user said yes, `show_page`, and the app they were in brought back after),
+  `KitPageCodeChannel`
+  (the seam), `KitPageCodeRules` (pure: kit sites with subdomains and www., the `page:` address with URL-encoded inputs, which browser,
+  the result's text, the extension's details address), `KitPageCodeRunner` (sites and private checks, the browser brought forward, the
+  page opened and waited for, user scripts allowed, "runPageCode" within the time left, Stop; `inspectPage` and `KitPageInspection`
+  for the read-only "pageOutline"; `loadsWholePageFirst`; extension version checks; openTab / closeTab for a command's own tab and
+  the run once more shown apart with its lesson and the better of the two results), `KitCompletenessRules` (item counts, the
+  incomplete warning, the save's verdict), `LiveKitPageCodeChannel` (NSWorkspace
+  and `BrowserExtensionBridge`).
+- **`KitActProtocol.swift`** (~310 lines) — `elfhub act`'s steps (`KitActStep`, `KitElementLocator`, `KitNamedElement`, `KitActCheck`),
+  `KitActRequest` / `KitActResponse` (JSON), and `KitActArguments` (pure argument parsing with usage errors).
+- **`KitActCommandLine.swift`** (~115 lines) — the binary's `elfhub act` mode: token and socket from the environment, one framed
+  request and answer over the socket, exit codes 0–3.
+- **`KitActServer.swift`** (~320 lines) — the app's end: `KitRunStopSignal`, `KitActSession` (a run's token, deadline, Stop, progress,
+  failure, pointer to put back), `KitActSessionRegistering`, `KitActPeerRules` (only elfhub's own binary as this user; the wrapper
+  script's text), `KitActServer` (the socket via `BrowserExtensionSocketServer`, the KitRuntime/elfhub-act wrapper, sessions, steps to
+  the executor).
+- **`KitScreenActionExecutor.swift`** (~865 lines) — performs each step with the hard lines checked first: `KitScreenControlling` (the
+  seam), `KitFoundElement`, `KitScreenActionExecutor` (open, wait, state, click — real pointer clicks on web content after scrolling
+  and an on-top check, AXPress on native controls —, keys, type, checks, progress), `AccessibilityKitScreenController` (the real one:
+  elements by DOM id or role/title, the open panel and Go to Folder field, the extension's connection).
+- **`AccessibilityElementMatching.swift`** (~125 lines) — pure: `KitToggleState`, node and window facts, `find` (DOM id, else role and
+  title, breadth first within 60 levels / 8,000 nodes), `isFolderPickerWindow`, `toggleState(fromAccessibilityValue:)`.
+- **`ElfhubEntryPoint.swift`** (~30 lines) — `@main`: `elfhub act …` runs `KitActCommandLine` and exits; otherwise `elfhubApp.main()`.
 - **`BrowserExtensionSettingsRow.swift`** (~105 lines) — Settings › Tools & capabilities › Acting on your screen › "Browser
   extension": status badge, description, `BrowserExtensionBrowserList`, and once set up Show folder and Remove.
 - **`BrowserExtensionBridge.swift`** (~830 lines) — the app end of the extension's native messaging: `NativeMessageFraming` (pure:

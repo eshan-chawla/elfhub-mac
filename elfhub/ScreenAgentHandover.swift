@@ -110,6 +110,23 @@ final class ScreenWorkForTurn {
     private(set) var lastReport: ScreenAgentReport?
     /// Every sub-task's report, in order.
     private(set) var reports: [ScreenAgentReport] = []
+    /// The latest sub-task's steps as a kit command could repeat them —
+    /// set only when that sub-task reported itself done, else nil — for
+    /// saving it as a command (save_as) or repairing one. Memory only.
+    private(set) var lastFinishedSubtaskRecording: FinishedSubtaskRecording?
+    /// Every sub-task of this turn that reported itself done, in order, so
+    /// save_screen_steps can save a job after the fact (several sub-tasks
+    /// as one command). Memory only.
+    private(set) var finishedSubtaskRecordings: [FinishedSubtaskRecording] = []
+
+    struct FinishedSubtaskRecording {
+        /// Its place among the turn's sub-tasks, from 1.
+        var subtaskNumber = 0
+        let subtask: ScreenAgentSubtask
+        let recordedKitSteps: [KitRecordedStep]
+        /// The steps as the action log words them (typed text as a length).
+        let stepRecordLines: [String]
+    }
     /// The Mac sleeping, the screen locking or the user switching away that
     /// ended a sub-task, so the Elf's history says why it stopped.
     private(set) var screenUnavailabilityThatStoppedTheWork: ComputerUseScreenUnavailability?
@@ -203,6 +220,7 @@ final class ScreenWorkForTurn {
 
     /// Runs one sub-task, or says why it can't. Throws only on cancellation.
     func handOver(_ subtask: ScreenAgentSubtask, toolContext: ElfToolContext) async throws -> ElfToolOutcome {
+        lastFinishedSubtaskRecording = nil
         // Refusals come before anything is prepared or counted, so a
         // refused hand-over costs nothing.
         if isClosedForThisTurn {
@@ -302,6 +320,16 @@ final class ScreenWorkForTurn {
         }
         lastReport = report
         reports.append(report)
+        if report.ending == .reported, report.status == .done {
+            let finishedRecording = FinishedSubtaskRecording(
+                subtaskNumber: reports.count,
+                subtask: subtask,
+                recordedKitSteps: runResult.recordedKitSteps,
+                stepRecordLines: runResult.performedStepRecordLines
+            )
+            lastFinishedSubtaskRecording = finishedRecording
+            finishedSubtaskRecordings.append(finishedRecording)
+        }
         toolContext.influencedBy.insert(.screen)
         // The user's step leaves the Elf one more round to tell them what's
         // theirs to do; only the user stopping it ends the Elf's turn — and
@@ -461,12 +489,21 @@ struct HandToScreenAgentTool: ElfTool {
                 "task": ["type": "string", "description": "what to do, concretely"],
                 "context": ["type": "string", "description": "what you already know that helps: what the user wants, where things are, values to type"],
                 "done_when": ["type": "string", "description": "how it will know the sub-task is finished"],
+                "save_as": KitSaveRequest.saveAsSchema,
             ],
             "required": ["task"],
         ]
     )
 
     let screenWork: ScreenWorkForTurn
+    /// Saves the steps as a kit command when the Elf asks (save_as); nil
+    /// where kits aren't offered.
+    var commandSaver: KitCommandSaver? = nil
+    /// Where save_as's record goes, for the reply's card (nil: nowhere).
+    var reportKitActivity: ((SavedKitActivity) -> Void)? = nil
+    /// "Learn kit commands as Elfs work" (on by default): a finished job
+    /// that wasn't saved ends with a reminder to save it.
+    var learnsCommandsAutomatically = false
     let group = ElfToolGroup.screen
     let resultFeedsBackToModel = true
     var definition: LanguageModelToolDefinition { Self.toolDefinition }
@@ -477,7 +514,49 @@ struct HandToScreenAgentTool: ElfTool {
         guard let subtask = ScreenAgentSubtask(argumentsJSON: argumentsJSON) else {
             return .failure(Self.missingTaskReason)
         }
-        return try await screenWork.handOver(subtask, toolContext: context)
+        var handoverOutcome = try await screenWork.handOver(subtask, toolContext: context)
+        // save_as: the steps that did it become a kit command, once the
+        // agent reported it done and the kit passes its check.
+        let parsedArguments = (try? JSONSerialization.jsonObject(with: Data(argumentsJSON.utf8))) as? [String: Any]
+        guard let saveAsObject = parsedArguments?["save_as"] as? [String: Any],
+              let saveRequest = KitSaveRequest(saveAsObject: saveAsObject),
+              !handoverOutcome.endsTheRun else {
+            if let learningReminder = Self.learningReminder(
+                learnsCommandsAutomatically: learnsCommandsAutomatically && commandSaver != nil && !handoverOutcome.endsTheRun,
+                finishedRecording: screenWork.lastFinishedSubtaskRecording
+            ) {
+                handoverOutcome.resultText += "\n\n" + learningReminder
+            }
+            return handoverOutcome
+        }
+        guard let commandSaver else {
+            handoverOutcome.resultText += "\n\nNot saved as a kit command: kits aren't available here."
+            return handoverOutcome
+        }
+        let activityReport = KitActivityReport(
+            SavedKitActivity(purpose: .save, title: "“\(saveRequest.commandName)”", kindName: KitCommandKind.screen.displayName),
+            send: reportKitActivity
+        )
+        let saving = await commandSaver.saveScreenSteps(screenWork.lastFinishedSubtaskRecording, as: saveRequest)
+        try Task.checkCancellation()
+        // A chat note comes only with a saved command.
+        activityReport.finish(saving.chatNote == nil ? .failed : .done, result: saving.chatNote ?? saving.resultSentence)
+        handoverOutcome.resultText += "\n\n" + saving.resultSentence
+        if let chatNote = saving.chatNote { handoverOutcome.chatNotes.append(chatNote) }
+        return handoverOutcome
+    }
+}
+
+extension HandToScreenAgentTool {
+    /// The fewest steps a finished job takes to be worth saving.
+    static let minimumStepsWorthSaving = 2
+
+    /// With learning on, what the Elf reads after a job the screen agent
+    /// finished that wasn't saved: save it now, unless it's a one-off.
+    static func learningReminder(learnsCommandsAutomatically: Bool, finishedRecording: ScreenWorkForTurn.FinishedSubtaskRecording?) -> String? {
+        guard learnsCommandsAutomatically, let finishedRecording,
+              finishedRecording.recordedKitSteps.count >= minimumStepsWorthSaving else { return nil }
+        return "Learning is on, so you save jobs without being asked: if this one could come back (other values are fine — another file, person or text), save it now with \(SaveScreenStepsTool.toolName) (subtasks [\(finishedRecording.subtaskNumber)], with the numbers of earlier sub-tasks of the same job before it), a short name, a description and its inputs. Skip it only for a one-off fragment."
     }
 }
 
@@ -492,6 +571,10 @@ enum ScreenAgentProgress: Equatable {
     /// The whole record, after a sub-task started, after each step, and
     /// when a sub-task ended (or was stopped).
     case runChanged(SavedScreenAgentRun)
+    /// One kit activity's whole record (a command run, saved or a page
+    /// inspected), each time it changes. It rides the same channel since
+    /// it's kept with the same reply.
+    case kitActivityChanged(SavedKitActivity)
 }
 
 /// One request's screen work, kept with the reply (or the background task)

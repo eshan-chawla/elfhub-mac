@@ -265,8 +265,8 @@ One entry per test file, with what it covers.
 - `DesktopFirstTests` (chat storage, catalog, Ollama parsing, shortcut, tutorial)
 - `CursorScreenCaptureTests` (cursor-screen selection, prefetch reuse from the key-up display id)
 - `ChatHistoryTests` (a typed question after a quiet half hour starts a new chat unless reopened on purpose, the notice and the way back,
-  who answered, composer elf picker, file changes under replies, voice turns, quiet-period split, screenshot storage, saved marks, exchange
-  lookup)
+  who answered, composer elf picker, a task reported by its title never its code, file changes under replies, kit activities under replies (updated in place, closed when the reply
+  ends, older and damaged lists), voice turns, quiet-period split, screenshot storage, saved marks, exchange lookup)
 - `UserScreenInkTests` (stroke recording, ink into screenshot pixels and image, mark description, modifier safety net)
 - `MainAppNavigationTests` (Settings and Back, the Back row naming where it returns, elf pages and falling back to main when an elf is gone)
 - `ChatTitleTests` (when a chat gets a generated title, never over a renamed one, old chats load, the small request, cleaning answers,
@@ -285,8 +285,12 @@ One entry per test file, with what it covers.
 - `LanguageModelFallbackTests` (next-turn routing, the hour rule, switch decision, notices, screenshot fit)
 - `LanguageModelReliabilityTests` (retry policy, cache breakpoints, effort gating, image labels, stop reasons, stream errors)
 - `BrowserExtensionFilesTests` (browser-extension/ files equal their embedded copies with none missing or extra, the extension ID is
-  what Chrome derives from the manifest key, only the alarms / nativeMessaging / scripting / tabs permissions, no click or network
-  calls in the JS)
+  what Chrome derives from the manifest key, only the alarms / nativeMessaging / scripting / storage / tabGroups / tabs / userScripts
+  permissions, kit tabs opened in the background in a collapsed group or shown apart in a popup window focused only when elfhub asks
+  (`takesFocus`), never made active, and only tabs it opened ever closed (a window of its own kept only once the user went into it,
+  unless it was put in front on elfhub's asking), a list out of sight ended once it stops growing for 5 s, no click, event or network
+  calls in the JS but the list's own "Show more" press and the out-of-sight scroll events; page code only through one `userScripts.execute` in its own world, while the window is focused, and
+  a result holding a password field's text dropped)
 - `BrowserExtensionBridgeTests` (suites `NativeMessageFramingTests`: round trip, split chunks, two in one chunk, over 8 MB refused;
   `BrowserExtensionBridgePeerRulesTests`: nc + Chromium parent + same uid accepted, another executable, a non-browser or Safari parent,
   another uid refused; `ChromiumBrowserListTests`; `BrowserExtensionBridgeSocketTests` over a real socket in a short /tmp path with a fake
@@ -306,6 +310,76 @@ One entry per test file, with what it covers.
   extension needs reloading, the two steps' words naming the browser and its page, every browser's extensions page, only installed
   browsers listed in order, connected by bundle identifier, onboarding's Browser step between permissions and your data, and the
   bridge problem line for another elfhub, another start error, listening and not started)
+- `KitTests` (KIT.md and COMMAND.md read and written back, unknown kinds never read, optional inputs, the 300 s timeout cap, an unsaid
+  source is third-party, references are slugs and never paths; the library in a temp folder: kits with commands, what's skipped, paths
+  never leaving it through "..", "/", "~" or a symlink, built-in kits written and put back but never over a kit that isn't built-in,
+  run counts and proven after 3; the Chrome kit's command by DOM ids and Return; the kits' index right after the skills, empty kits
+  left out, its budget)
+- `KitActTests` (suites `KitActArgumentTests`: every step's arguments, the 30 s wait cap, wrong arguments refused, JSON round trip, no
+  token → nothing sent; `KitActPeerRuleTests`: only elfhub's own binary as this user, the wrapper's quoting;
+  `AccessibilityElementMatchingTests`: DOM id only by id, role and title ignoring case and edge spaces, toggle values, which windows
+  count as the open panel, the depth limit)
+- `KitScreenActionExecutorTests` (a fake screen: page elements clicked with the real pointer at their centre, never AXPress; covered
+  ones scrolled and checked again; native controls pressed; every hard line — another app in front, locked screen, no Accessibility,
+  private app, private website — stops a click before anything; never typing into a password field or under Secure Input; a private
+  website never opened; Stop and the run's time; unknown keys; waits ending on appearing, being gone or the limit, and cut short by
+  Stop; toggles read; the extension's connection waited for, and whether it may run page code; progress lines; open-app bringing an app forward unless it's private;
+  double, right and held-key clicks always the pointer, even on native controls; hover and drag; a window spot for an unnamed control)
+- `KitCommandRunnerTests` (real `/bin/sh` scripts in a temp Kits folder: inputs in the environment and the last line as the result,
+  a plain environment with the run's token and only the command's inputs, a failure's reason from the failing step first, the timeout,
+  Stop (nothing it started left running; every process a script started found), missing inputs / unrun kinds / unknown commands start nothing, screen commands need the step service, the action-log entry
+  and run counts; the `kit` tool: a run reported in a line, listing a kit, missing inputs, unknown kits and commands, action mode for
+  screen commands, a failure without the screen agent, a command's job as a screen-agent hand-over; an unchecked kit checked before
+  its first use with one chat note — and refused without an auditor, by the runner too —, a changed file needing a new check, a
+  failed check never run or re-reviewed, chains in order with `{input}` values and stopping at the first failure, never a chain in a
+  chain, an unreadable `runs:` line refusing the chain, turned-off kits hidden; a run reported for the reply's card while running and
+  when done; a page command's or declared output's whole result for the Elf, cut at 20,000 characters)
+- `KitPageCodeRunnerTests` (a fake channel: kit sites with subdomains but not lookalikes, `page:` inputs URL-encoded and only web
+  addresses, which browser, the result's text; code sent with its inputs, host and time to the tab in front on a kit site; nothing
+  sent for another site, a private site or app, no sites, no browser, a window the extension can't see, or user scripts off (naming
+  chrome/allow-user-scripts); a browser behind brought forward and the page opened first; a page off the kit's sites never opened; a
+  redirect off the site timing out; the extension's reasons passed on; Stop; through `KitCommandRunner` with the kit's check (an
+  unchecked kit's code never sent) and run counts; run.js on disk; page rules of the check; `save_command`'s page or site; the chrome
+  kit's allow-user-scripts by DOM id; inspecting: the page opened and its outline returned without running code, never a private
+  website before or after, the extension's reason passed on; whole lists: item counts, the incomplete warning, the whole-page run's
+  field and time, an older extension told to reload, a save refused when the whole page returns more; repairs: held until the request
+  is answered and never twice, the instruction with the code, fix_command queuing and counting the wrong answer, an incomplete list
+  repaired only while learning is on; only the code's own failures repaired; an unfinished list load making the run incomplete and
+  the save refused; loaders needing 1.6.0; the chrome kit's reload-extension; background tabs: a command's page opened in the
+  background and closed after, in front with the reason on the card without a page / with an older extension (1.6.0, 1.7.0) / with
+  several profiles, a connection given a moment to say its version, a tab that lands elsewhere closed with nothing run, a stopped
+  run's tab still closed, a list loaded out of sight checked once shown apart and the lesson kept (shown apart from then on, never
+  with the browser brought forward, or background confirmed; a re-save forgets it), a shown run out of sight too teaching nothing, a
+  failed shown run or one that got fewer leaving the background's result, a list unfinished out of sight not repaired and the Elf told
+  why, `show_page` (one run in the small window in front with the browser, the user's app brought back after, nothing learnt; only a
+  real true; an extension older than 1.9.0 told to reload with nothing opened), a save checked
+  out of sight refused as unknowable, an earlier "needsFront" read as nothing with the run counts kept, the completeness check and
+  inspect_page's load_all shown apart, an inspected address in a background tab)
+- `KitRecordingTests` (learning on by default and the switch read; the save reminder only while learning is on and for 2 steps or
+  more; save_screen_steps' sub-tasks by number, in order, joined, refused when unfinished; the prompt's wording per setting; a
+  clicked name that is an input's value found by that input; screen steps as kit steps — double, right and held-key clicks, hovers, drags onto an element or by an offset,
+  a window spot for an unnamed control —, scrolls dropped; each pointer step written as an `elfhub act` line that parses; an imported
+  kit improved with its KIT.md untouched and the change noted; a hand-written command keeping its script and its latest three
+  runs by hand as notes the screen agent reads; a recording written as a screen
+  command — typed values as inputs and never in the script, an input in an address, open-app and page checks between apps; nothing or
+  an unrepeatable step not written; addresses lose queries; save_as read; which kit — the Elf's for its site or app, never a built-in,
+  a new one by site or app; saving into a new Elf-made kit, a failed check restoring the kit exactly or removing a new one, earlier
+  versions kept out of the check, built-in kits never changed; a finished hand-over's steps saved, an unfinished one's not; a repair
+  rewriting a recorded command and never a built-in; save_command kept only when its first run works; the kits section's how-to)
+- `KitRegistryTests` (the index keeping only kits elfhub could add; an entry pointing only at its own .kit; a registry kit added as
+  official, trusted without a check, only its two files asked for; changed bytes, a wrong size, another version or a non-.kit refused
+  with nothing written; a changed file ending the trust; an update replacing files, keeping run counts and staying official; never
+  taking the user's own kit's name; a .kit file never official; the daily update adding new kits and updating added ones, leaving a
+  deleted kit and one named like the user's own alone, Add taking a kit off the deleted list, a command the user changed kept through
+  two updates while the rest and a new command go in (and the kit then checked like any other); the merge's rules part by part
+  (changed, added, deleted, dropped, new, like the user's own by slug or name, caught up with the new version, a first add); at
+  most once a day, only with the switch on, a failed check still counted, a clock set back; versions by number; Elfs leaving built-in
+  and official kits; the section's labels and report sentences)
+- `KitAuditAndPackageTests` (suites `KitAuditTests`: what blocks a kit and what only goes to the review, comments and Markdown not
+  scanned, the verdict read from the review's JSON and never from an unclear answer, the review's file boundaries, a blocking finding
+  failing without the model, nothing saved without a verdict, links and non-text files failing, a built-in kit trusted only as shipped,
+  built-ins turned off but never deleted; `KitPackageTests`: a .kit without run counts or check, an import renamed, marked third-party
+  and needing a check, built-in names never taken, a forged check / files outside kit/ / climbing paths refused, a .elf isn't a .kit)
 - `ExtensionBrowserPageSourceTests` (suites `ExtensionPageGeometryTests`: 100 % and 150 % zoom, non-zero origin;
   `ExtensionPageAddressMatchingTests`: fragment and host case ignored, another path / query / scheme or none differs, a long
   address compared as far as the extension sends it;

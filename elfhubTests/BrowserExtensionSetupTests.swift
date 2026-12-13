@@ -111,11 +111,14 @@ struct BrowserExtensionSetupTests {
         }
     }
 
-    @Test func theEmbeddedExtensionIsVersionOnePointTwoSoLoadedOnePointOneCopiesAreToldToReload() {
-        // 1.2.0 answers pageMap and scrollIntoView only while its window is focused.
-        #expect(BrowserExtensionSetup.embeddedExtensionVersion == "1.2.0")
+    @Test func theEmbeddedExtensionIsVersionOnePointNineSoLoadedOnePointEightCopiesAreToldToReload() {
+        // 1.3.0 runs kits' page commands; 1.4.0 outlines pages; 1.5.0 loads whole pages; 1.6.0 loads lists, not
+        // endless pages, and reloads itself when asked; 1.7.0 opens a command's page in a background tab and closes it;
+        // 1.8.0 shows a page that loads only on screen in a small window of its own instead of in front; 1.9.0 stops a
+        // list out of sight once it stops growing, and puts that window in front when the user said yes to seeing it.
+        #expect(BrowserExtensionSetup.embeddedExtensionVersion == "1.9.0")
         #expect(BrowserExtensionSetup.connectedExtensionNeedsReload(
-            connectedExtensionVersions: ["1.1.0"],
+            connectedExtensionVersions: ["1.8.0"],
             embeddedExtensionVersion: BrowserExtensionSetup.embeddedExtensionVersion
         ))
     }

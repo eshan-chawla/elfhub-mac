@@ -235,8 +235,8 @@ extension AccessibilityBrowserPageSource {
     /// element, something inside it, or one of its two nearest parents —
     /// what the click (snapped to the control there) would reach. Anything
     /// else there (a sticky header, a banner, a container clipping it) is
-    /// covering it.
-    nonisolated private static func isOnTop(_ element: AXUIElement, atCentreOf elementFrame: CGRect, applicationElement: AXUIElement) -> Bool {
+    /// covering it. Kit commands' clicks use it too (KitScreenActionExecutor).
+    nonisolated static func isOnTop(_ element: AXUIElement, atCentreOf elementFrame: CGRect, applicationElement: AXUIElement) -> Bool {
         var hitElement: AXUIElement?
         guard AXUIElementCopyElementAtPosition(applicationElement, Float(elementFrame.midX), Float(elementFrame.midY), &hitElement) == .success,
               let hitElement else { return false }

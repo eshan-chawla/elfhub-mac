@@ -118,6 +118,241 @@ final class CompanionManager: ObservableObject {
             .appendingPathComponent(ElfsFolderMigration.currentFolderName, isDirectory: true)
     }
 
+    /// The kits every Elf shares (KitLibrary): the real Kits folder, or a
+    /// throwaway one in the unit-test host.
+    let kitLibrary = KitLibrary(directory: CompanionManager.kitsDirectoryForThisProcess)
+
+    private static var kitsDirectoryForThisProcess: URL {
+        guard isRunningUnitTests else { return KitLibrary.defaultKitsDirectory }
+        return FileManager.default.temporaryDirectory
+            .appendingPathComponent("elfhub-test-host-kits-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("Kits", isDirectory: true)
+    }
+
+    /// Runs kit commands; screen steps go through KitActServer and page
+    /// code through the browser extension (neither in the unit-test host,
+    /// so no command acts there).
+    lazy var kitCommandRunner = KitCommandRunner(
+        library: kitLibrary,
+        sessionRegistry: CompanionManager.isRunningUnitTests ? nil : KitActServer.shared,
+        pageCodeRunner: CompanionManager.isRunningUnitTests ? nil : KitPageCodeRunner(channel: LiveKitPageCodeChannel(bridge: .shared))
+    )
+
+    /// Checks kits that aren't elfhub's own with the user's own language
+    /// model (never in the unit-test host, which makes no requests).
+    lazy var kitAuditor = KitAuditor(
+        library: kitLibrary,
+        modelReviewer: { [weak self] in
+            guard let self, !CompanionManager.isRunningUnitTests,
+                  let reviewConfiguration = self.providerConfigurationStore.configurationForNextTurn(),
+                  let reviewProvider = try? self.providerConfigurationStore.makeProvider(for: reviewConfiguration) else { return nil }
+            return KitModelReviewer(modelName: reviewConfiguration.model) { reviewRequest in
+                try await reviewProvider.streamResponse(reviewRequest, onStreamEvent: { _ in }).text
+            }
+        }
+    )
+
+    /// Bumped whenever kits are added, removed, turned off or checked, so
+    /// Settings › Kits reads the folder again.
+    @Published private(set) var kitLibraryRevision = 0
+
+    func noteKitLibraryChanged() {
+        kitLibraryRevision += 1
+    }
+
+    /// Kit commands to repair in the background once the request that
+    /// found them wanting is answered (KitRepair).
+    lazy var kitRepairQueue = KitRepairQueue(
+        startRepair: { [weak self] repairRequest in self?.startKitRepair(repairRequest) },
+        isRepairUnderway: { [weak self] commandReference in self?.elfTaskScheduler.isKitRepairUnderway(commandReference) ?? false }
+    )
+
+    /// A repair as a background task for the Elf that ran the command,
+    /// reporting into the chat it came from. Never in the unit-test host.
+    private func startKitRepair(_ repairRequest: KitRepairRequest) {
+        guard !CompanionManager.isRunningUnitTests,
+              let (kit, command) = kitLibrary.command(repairRequest.commandReference) else { return }
+        let repairingElfIdentifier = elfManager.elf(withIdentifier: repairRequest.elfIdentifier) != nil
+            ? repairRequest.elfIdentifier
+            : ElfManager.mainElfIdentifier
+        _ = try? elfTaskScheduler.enqueue(
+            elfIdentifier: repairingElfIdentifier,
+            instruction: KitRepairInstruction.text(
+                for: repairRequest,
+                command: command,
+                kit: kit,
+                currentCode: kitLibrary.readScript(of: repairRequest.commandReference)
+            ),
+            originConversationIdentifier: repairRequest.conversationIdentifier,
+            kitRepairCommand: repairRequest.commandReference.description,
+            title: KitRepairInstruction.title(command: command, kit: kit)
+        )
+    }
+
+    /// The kits and the `kit` tool for a turn or a background run: every
+    /// kit the user hasn't turned off.
+    func kitsForTurn() -> KitsForTurn {
+        let commandSaver = kitCommandSaver
+        let learnsCommandsAutomatically = KitLearningSettings.learnsCommandsAutomatically()
+        return KitsForTurn(
+            kits: kitLibrary.readKitsInUse(),
+            commandSaver: commandSaver,
+            learnsCommandsAutomatically: learnsCommandsAutomatically,
+            makeTools: { [weak self, kitLibrary] screenWork, reportKitActivity in
+                let runner = self?.kitCommandRunner ?? KitCommandRunner(library: kitLibrary, sessionRegistry: nil)
+                let isActionModeEnabled: () -> Bool = { [weak self] in self?.screenActionCoordinator.isActionModeEnabled ?? false }
+                let requestRepair: (KitRepairRequest) -> Bool = { [weak self] repairRequest in
+                    self?.kitRepairQueue.request(repairRequest) ?? false
+                }
+                return [
+                    KitTool(
+                        library: kitLibrary,
+                        runner: runner,
+                        auditor: self?.kitAuditor,
+                        commandSaver: commandSaver,
+                        learnsCommandsAutomatically: learnsCommandsAutomatically,
+                        isActionModeEnabled: isActionModeEnabled,
+                        hasAccessibilityPermission: { [weak self] in self?.hasAccessibilityPermission ?? false },
+                        screenWork: screenWork,
+                        reportKitActivity: reportKitActivity,
+                        requestRepair: requestRepair
+                    ),
+                    SaveCommandTool(saver: commandSaver, runner: runner, reportKitActivity: reportKitActivity),
+                    FixCommandTool(library: kitLibrary, requestRepair: requestRepair),
+                    InspectPageTool(
+                        pageCodeRunner: runner.pageCodeRunner,
+                        isActionModeEnabled: isActionModeEnabled,
+                        reportKitActivity: reportKitActivity
+                    ),
+                ]
+            }
+        )
+    }
+
+    /// Saves the commands Elfs make into their own kits (KitCommandSaver),
+    /// staging backups in a throwaway folder in the unit-test host.
+    lazy var kitCommandSaver = KitCommandSaver(
+        library: kitLibrary,
+        auditor: kitAuditor,
+        stagingDirectory: CompanionManager.isRunningUnitTests
+            ? kitLibrary.directory.deletingLastPathComponent().appendingPathComponent("Imports", isDirectory: true)
+            : ElfImporter.defaultImportsDirectory
+    )
+
+    // MARK: Official kits
+
+    /// elfhub's official kit registry on GitHub (KitRegistry), read once a
+    /// day while "Keep official kits up to date" is on and when the user
+    /// presses Update now, Browse, Add or Update in Settings › Kits. None in the
+    /// unit-test host, which makes no requests.
+    let kitRegistryClient: KitRegistryClient? = CompanionManager.isRunningUnitTests ? nil : KitRegistryClient()
+
+    /// Adds and updates official kits once a day while its switch is on
+    /// (started in start()). None in the unit-test host.
+    lazy var kitRegistryUpdater: KitRegistryUpdater? = kitRegistryClient.map { registryClient in
+        KitRegistryUpdater(
+            registryClient: registryClient,
+            library: kitLibrary,
+            installVerifiedPackage: { [weak self] verifiedPackage in
+                guard let self else { throw CancellationError() }
+                return try self.installOfficialKit(verifiedPackage)
+            }
+        )
+    }
+
+    /// Adds (or updates, keeping what the user changed) a registry kit
+    /// whose .kit matched its entry; it runs without a check while its
+    /// files stay as added.
+    @discardableResult
+    func installOfficialKit(_ verifiedPackage: KitVerifiedRegistryPackage) throws -> KitOfficialInstallResult {
+        let installResult = try KitOfficialInstaller.install(
+            verifiedPackage,
+            library: kitLibrary,
+            stagingDirectory: CompanionManager.isRunningUnitTests
+                ? kitLibrary.directory.deletingLastPathComponent().appendingPathComponent("Imports", isDirectory: true)
+                : ElfImporter.defaultImportsDirectory
+        )
+        noteKitLibraryChanged()
+        return installResult
+    }
+
+    // MARK: Importing .kit files
+
+    /// A .kit waiting for the user to look at what it would add.
+    struct PendingKitImport: Identifiable {
+        let id = UUID()
+        let preview: KitImportPreview
+    }
+
+    @Published var pendingKitImport: PendingKitImport?
+    /// Why the last .kit couldn't be read or added, for an alert.
+    @Published var kitImportErrorMessage: String?
+    private var queuedKitImportURLs: [URL] = []
+    private var isPreparingKitImport = false
+
+    /// Queues a .kit; each is read and checked off the main thread (writing
+    /// nothing) and what it would add shown in the main window, one at a time.
+    func requestKitImport(from packageURL: URL) {
+        queuedKitImportURLs.append(packageURL)
+        showNextKitImportIfReady()
+    }
+
+    private func showNextKitImportIfReady() {
+        guard isReadyForElfImports, pendingKitImport == nil, kitImportErrorMessage == nil, !isPreparingKitImport,
+              !queuedKitImportURLs.isEmpty else { return }
+        let packageURL = queuedKitImportURLs.removeFirst()
+        isPreparingKitImport = true
+        MainWindowPresenter.showMainWindow()
+        Task { @MainActor [weak self] in
+            let validationResult = await Task.detached(priority: .userInitiated) { () -> Result<KitValidatedPackage, Error> in
+                Result { try KitPackage.readAndValidate(packageURL: packageURL) }
+            }.value
+            guard let self else { return }
+            self.isPreparingKitImport = false
+            do {
+                self.pendingKitImport = PendingKitImport(preview: try KitImporter.preview(
+                    validatedPackage: try validationResult.get(),
+                    library: self.kitLibrary
+                ))
+            } catch {
+                self.kitImportErrorMessage = "\(packageURL.lastPathComponent): \(error.localizedDescription)"
+            }
+        }
+    }
+
+    func cancelPendingKitImport() {
+        pendingKitImport = nil
+        showNextKitImportIfReady()
+    }
+
+    func dismissKitImportError() {
+        kitImportErrorMessage = nil
+        showNextKitImportIfReady()
+    }
+
+    /// Adds the previewed kit, opens Settings › Kits, and checks it right
+    /// away (the user just chose to add it), so it's ready before an Elf
+    /// first reaches for it.
+    func installPendingKitImport() {
+        guard let pendingKitImport else { return }
+        self.pendingKitImport = nil
+        do {
+            let installedKitSlug = try KitImporter.install(pendingKitImport.preview, library: kitLibrary)
+            noteKitLibraryChanged()
+            if hasCompletedOnboarding {
+                requestedMainAppSection = .settings(.kits)
+            }
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                _ = await self.kitAuditor.check(kitSlug: installedKitSlug)
+                self.noteKitLibraryChanged()
+            }
+        } catch {
+            kitImportErrorMessage = "Couldn't add it: \(error.localizedDescription)"
+        }
+        showNextKitImportIfReady()
+    }
+
     /// Downloads and manages models that run on this Mac (Ollama, Apple speech).
     let onDeviceModelAssistant = OnDeviceModelAssistant()
 
@@ -168,7 +403,8 @@ final class CompanionManager: ObservableObject {
         screenAccessForWorker: { [weak self] workingElf, elfTask, _, screenWorkDeadline in
             guard let self else { return .unavailable(reason: "elfhub is closing.") }
             return await self.screenAccessForBackgroundTask(workingElf: workingElf, elfTask: elfTask, screenWorkDeadline: screenWorkDeadline)
-        }
+        },
+        kitsForTurnProvider: { [weak self] in self?.kitsForTurn() }
     )
 
     /// Fetches web pages for elfs (one shared ephemeral session).
@@ -249,7 +485,9 @@ final class CompanionManager: ObservableObject {
         mainElfStatusProvider: { [weak self] in self?.mainElfStatusUpdate() },
         onMainElfStatusDelivered: { [weak self] reportedTaskIdentifiers in
             self?.elfTaskScheduler.markReported(taskIdentifiers: reportedTaskIdentifiers)
-        }
+        },
+        kitsForTurnProvider: { [weak self] in self?.kitsForTurn() },
+        onTurnEnded: { [weak self] in self?.kitRepairQueue.startWaitingRepairs() }
     )
 
     // MARK: Importing .elf files
@@ -1199,7 +1437,11 @@ final class CompanionManager: ObservableObject {
             // At launch no import is in progress yet, so any staging folder
             // left in Imports/ is from one that never finished.
             Task.detached(priority: .utility) { ElfImporter.removeLeftoverStagingFolders() }
-            elfTaskScheduler.onTaskFinished = { [weak self] finishedTask in self?.reportBackgroundTask(finishedTask) }
+            elfTaskScheduler.onTaskFinished = { [weak self] finishedTask in
+                self?.reportBackgroundTask(finishedTask)
+                // Repairs a background task asked for start once it's done.
+                self?.kitRepairQueue.startWaitingRepairs()
+            }
             elfTaskScheduler.onTaskNeedsInput = { [weak self] askingTask in self?.reportBackgroundTask(askingTask) }
             elfTaskScheduler.onTaskRunFailedWithError = { [weak self] error in
                 self?.errorReportPresenter.offerReport(for: error, origin: .backgroundTask)
@@ -1213,10 +1455,25 @@ final class CompanionManager: ObservableObject {
             } catch {
                 print("⚠️ elfhub: the browser extension bridge couldn't start: \(error)")
             }
+            // The built-in kits, written (or refreshed) into the Kits folder,
+            // and the socket their screen steps reach elfhub through.
+            do {
+                try kitLibrary.installBuiltInKits(BuiltInKits.all)
+            } catch {
+                print("⚠️ elfhub: the built-in kits couldn't be installed: \(error)")
+            }
+            do {
+                try KitActServer.shared.start()
+            } catch {
+                print("⚠️ elfhub: the kit step service couldn't start: \(error)")
+            }
+            // Official kits added and updated once a day (a while after launch).
+            kitRegistryUpdater?.start()
         }
         // .elf files opened before elfhub finished starting.
         isReadyForElfImports = true
         showNextElfImportIfReady()
+        showNextKitImportIfReady()
         notepadPanelManager.startListening(to: companionEventBus)
         errorReportPresenter.currentSetupDescription = { [weak self] in
             guard let self else { return (nil, nil) }
@@ -1497,6 +1754,7 @@ final class CompanionManager: ObservableObject {
         escapeStopMonitor.stop()
         screenActionCoordinator.stopRunningActions(spokenReason: nil)
         BrowserExtensionBridge.shared.stop()
+        KitActServer.shared.stop()
 
         currentResponseTask?.cancel()
         currentResponseTask = nil

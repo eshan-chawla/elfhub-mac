@@ -106,6 +106,24 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
     /// What each run with the user's screen had the screen agent do, one
     /// record per run, saved as the work ran.
     var screenAgentRuns: [SavedScreenAgentRun]
+    /// "kit/command" when this task repairs a kit command (KitRepair): it
+    /// gets the kit tools without asking for the screen.
+    var kitRepairCommand: String?
+    /// A short name for reports and lists when the instruction is long or
+    /// holds things the user doesn't need to read (a repair's code).
+    var title: String?
+
+    /// What the user reads for this task: its title, else the instruction's
+    /// first line, at most 140 characters.
+    var displayTitle: String {
+        if let title, !title.isEmpty { return title }
+        let firstLine = instruction.components(separatedBy: .newlines).first?.trimmingCharacters(in: .whitespaces) ?? instruction
+        return firstLine.count > Self.maximumDisplayTitleCharacters
+            ? String(firstLine.prefix(Self.maximumDisplayTitleCharacters - 1)) + "…"
+            : firstLine
+    }
+
+    static let maximumDisplayTitleCharacters = 140
 
     init(
         id: UUID = UUID(),
@@ -115,6 +133,8 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
         conversationExcerpt: [ElfTaskConversationTurn] = [],
         originConversationIdentifier: UUID? = nil,
         wasAssignedByMainElf: Bool = false,
+        kitRepairCommand: String? = nil,
+        title: String? = nil,
         createdAt: Date = Date()
     ) {
         self.id = id
@@ -138,6 +158,8 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
         self.influencedBy = []
         self.wasAssignedByMainElf = wasAssignedByMainElf
         self.screenAgentRuns = []
+        self.kitRepairCommand = kitRepairCommand
+        self.title = title
     }
 
     /// Moves the task to a new status, or throws when that move isn't allowed.
@@ -161,7 +183,7 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case id, elfIdentifier, instruction, contextFromMain, conversationExcerpt, originConversationIdentifier, status
         case progressNotes, pendingQuestion, isWaitingForTheScreen, screenGrantedAt, answers, result, failureReason, budgetUsage
-        case reportedToUser, createdAt, usedResources, influencedBy, wasAssignedByMainElf, screenAgentRuns
+        case reportedToUser, createdAt, usedResources, influencedBy, wasAssignedByMainElf, screenAgentRuns, kitRepairCommand, title
     }
 
     /// Fields missing from older files get their defaults.
@@ -189,6 +211,8 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
         wasAssignedByMainElf = try container.decodeIfPresent(Bool.self, forKey: .wasAssignedByMainElf) ?? false
         // A damaged or unreadable record is dropped, never the task.
         screenAgentRuns = (try? container.decodeIfPresent([SavedScreenAgentRun].self, forKey: .screenAgentRuns)) ?? []
+        kitRepairCommand = try? container.decodeIfPresent(String.self, forKey: .kitRepairCommand)
+        title = try? container.decodeIfPresent(String.self, forKey: .title)
     }
 }
 

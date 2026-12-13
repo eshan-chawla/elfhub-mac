@@ -78,6 +78,8 @@ final class ElfTaskScheduler: ObservableObject {
     /// Sets up a run on the user's screen for a task the user let use it;
     /// the date is its screen work's deadline (`screenWorkDeadline`).
     private let screenAccessForWorker: (Elf, ElfTask, LanguageModelProvider, Date) async -> ElfWorkerScreenAccessOutcome
+    /// The kits, for a run the user let use the screen (KitTool).
+    private let kitsForTurnProvider: () -> KitsForTurn?
 
     /// What a task asks after the user stopped it on the screen.
     static let stoppedOnTheScreenQuestion = "you stopped me while i was using your screen. should i carry on another way, or leave it there?"
@@ -91,9 +93,11 @@ final class ElfTaskScheduler: ObservableObject {
         outsideToolsForElf: @escaping (Elf) -> [ElfTool] = { _ in [] },
         screenAccessForWorker: @escaping (Elf, ElfTask, LanguageModelProvider, Date) async -> ElfWorkerScreenAccessOutcome = { _, _, _, _ in
             .unavailable(reason: "the screen isn't available to background work here.")
-        }
+        },
+        kitsForTurnProvider: @escaping () -> KitsForTurn? = { nil }
     ) {
         self.screenAccessForWorker = screenAccessForWorker
+        self.kitsForTurnProvider = kitsForTurnProvider
         self.outsideToolsForElf = outsideToolsForElf
         self.elfManager = elfManager
         self.languageModelProviderForWorker = languageModelProviderForWorker
@@ -141,7 +145,9 @@ final class ElfTaskScheduler: ObservableObject {
         contextFromMain: String = "",
         conversationExcerpt: [ElfTaskConversationTurn] = [],
         originConversationIdentifier: UUID? = nil,
-        wasAssignedByMainElf: Bool = false
+        wasAssignedByMainElf: Bool = false,
+        kitRepairCommand: String? = nil,
+        title: String? = nil
     ) throws -> ElfTask {
         guard elfManager.elf(withIdentifier: elfIdentifier) != nil else { throw ElfManagerError.unknownElf(elfIdentifier) }
         let newTask = ElfTask(
@@ -150,11 +156,18 @@ final class ElfTaskScheduler: ObservableObject {
             contextFromMain: contextFromMain,
             conversationExcerpt: conversationExcerpt,
             originConversationIdentifier: originConversationIdentifier,
-            wasAssignedByMainElf: wasAssignedByMainElf
+            wasAssignedByMainElf: wasAssignedByMainElf,
+            kitRepairCommand: kitRepairCommand,
+            title: title
         )
         store(newTask)
         startTasksThatHaveRoom()
         return task(withIdentifier: newTask.id) ?? newTask
+    }
+
+    /// A task repairing this command is queued, running or waiting.
+    func isKitRepairUnderway(_ commandReference: KitCommandReference) -> Bool {
+        tasks.contains { $0.kitRepairCommand == commandReference.description && !$0.status.isFinished }
     }
 
     /// How long a yes to "may i use your screen?" lasts: the screen isn't
@@ -397,7 +410,7 @@ final class ElfTaskScheduler: ObservableObject {
         let taskInstruction = runningTask.instruction
         let workingElfHome = workingElf.home
         let workingElfIsMainElf = workingElf.isMainElf
-        let elfPromptContext = await Task.detached(priority: .utility) {
+        var elfPromptContext = await Task.detached(priority: .utility) {
             ElfPromptContext.reading(home: workingElfHome, role: .backgroundWorker(taskInstruction: taskInstruction), isMainElf: workingElfIsMainElf)
         }.value
         // A run with the screen gets time for every step and wait chosen in
@@ -431,6 +444,13 @@ final class ElfTaskScheduler: ObservableObject {
             }
         }
         defer { screenAccess?.finish() }
+        // Kit commands act on the screen, so a worker has them only in a run
+        // the user let use it — or one repairing a kit command, which
+        // reaches pages through the extension, never the screen agent.
+        let kitsForTurn = screenAccess == nil && runningTask.kitRepairCommand == nil ? nil : kitsForTurnProvider()
+        elfPromptContext.kits = kitsForTurn?.kits ?? []
+        elfPromptContext.offersKitTools = kitsForTurn != nil
+        elfPromptContext.learnsKitCommandsAutomatically = kitsForTurn?.learnsCommandsAutomatically ?? true
 
         let systemPrompt = (elfPromptContext.promptSections + [Self.workerInstructions]).joined(separator: "\n\n")
         // With the screen, the worker hands screen work to the screen agent
@@ -438,8 +458,17 @@ final class ElfTaskScheduler: ObservableObject {
         let workerToolRegistry = Self.workerToolRegistry(
             session: workerSession,
             outsideTools: outsideToolsForElf(workingElf)
-                + (screenAccess.map { [HandToScreenAgentTool(screenWork: $0.screenWork)] } ?? []),
-            mayRequestScreen: screenAccess == nil
+                + (screenAccess.map { [HandToScreenAgentTool(
+                    screenWork: $0.screenWork,
+                    commandSaver: kitsForTurn?.commandSaver,
+                    learnsCommandsAutomatically: kitsForTurn?.learnsCommandsAutomatically ?? false
+                )] } ?? [])
+                + CompanionTurnPipeline.saveScreenStepsTools(screenWork: screenAccess?.screenWork, commandSaver: kitsForTurn?.commandSaver, reportKitActivity: nil)
+                // A background task keeps no reply to show kit runs under.
+                + (kitsForTurn.map { $0.makeTools(screenAccess?.screenWork, nil) } ?? []),
+            // A repair reaches pages through its kit tools, which bring the
+            // browser forward themselves: it never asks for the screen.
+            mayRequestScreen: screenAccess == nil && runningTask.kitRepairCommand == nil
         )
         let turnEffectLedger = ElfTurnEffectLedger()
         let toolContext = ElfToolContext(

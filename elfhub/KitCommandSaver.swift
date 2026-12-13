@@ -1,0 +1,606 @@
+//
+//  KitCommandSaver.swift
+//  elfhub
+//
+//  Saving a command an Elf made, into one of the Elfs' own kits. Three
+//  ways a command gets made:
+//    • hand_to_screen_agent with save_as: the screen agent's steps, once it
+//      reported the job done (KitCommandWriter);
+//    • a repair: a command of an Elf-made kit failed, the screen agent did
+//      the job by hand, and its steps become the command's new version
+//      (the old one kept under .versions/);
+//    • save_command: a shell script (terminal kind) or page code (page kind,
+//      run.js) the Elf wrote;
+//    • save_screen_steps: steps the screen agent already did this turn, one
+//      or more finished sub-tasks as one command, saved after the fact.
+//  With "Learn kit commands as Elfs work" on (KitLearningSettings, the
+//  default), Elfs save reusable jobs without being asked, and a finished
+//  hand-over that wasn't saved reminds the Elf to.
+//  Each is saved only if the whole kit then passes its check (KitAuditor)
+//  and, for save_command, its first run works; otherwise the kit is put
+//  back exactly as it was (a backup copy in Imports/). Elfs improve any kit
+//  but elfhub's built-in ones (which elfhub keeps as shipped and refreshes
+//  at launch): their own, and imported ones too — an imported kit keeps
+//  its own KIT.md unless the command adds a site or app to it. A command
+//  someone wrote by hand isn't rewritten from one run's steps (its logic
+//  would be lost); what worked by hand is noted with it instead, for the
+//  screen agent next time. Each change is noted for Settings › Kits.
+//
+
+import Foundation
+
+enum KitSaveOutcome: Equatable {
+    case saved(reference: KitCommandReference, kitName: String, isNewKit: Bool, replacedEarlierVersion: Bool)
+    case notSaved(reason: String)
+}
+
+@MainActor
+final class KitCommandSaver {
+    private let library: KitLibrary
+    private let auditor: KitAuditor
+    private let stagingDirectory: URL
+    private let applicationName: (String) -> String
+    private let currentDate: () -> Date
+
+    init(
+        library: KitLibrary,
+        auditor: KitAuditor,
+        stagingDirectory: URL = ElfImporter.defaultImportsDirectory,
+        // Only ever called on the main actor (KitCommandPlacement.choose,
+        // from `save`).
+        applicationName: @escaping (String) -> String = { bundleIdentifier in
+            MainActor.assumeIsolated { ScreenCapturePrivacyBlocklist.displayName(forBundleIdentifier: bundleIdentifier) }
+        },
+        currentDate: @escaping () -> Date = Date.init
+    ) {
+        self.library = library
+        self.auditor = auditor
+        self.stagingDirectory = stagingDirectory
+        self.applicationName = applicationName
+        self.currentDate = currentDate
+    }
+
+    /// Saves the draft into its kit (`intoKitSlug`, or the one
+    /// KitCommandPlacement picks), checks the kit, runs `trialRun` when
+    /// given, and keeps it only if both work.
+    func save(
+        _ draft: KitCommandDraft,
+        request saveRequest: KitSaveRequest,
+        intoKitSlug fixedKitSlug: String? = nil,
+        changeSummary: String? = nil,
+        trialRun: ((KitCommandReference) async -> KitCommandResult)? = nil
+    ) async -> KitSaveOutcome {
+        let placement = fixedKitSlug.map { KitCommandPlacement(kitSlug: $0) } ?? KitCommandPlacement.choose(
+            saveRequest: saveRequest,
+            draft: draft,
+            kitsInUse: library.readKitsInUse(),
+            library: library,
+            applicationName: applicationName
+        )
+        var kit: Kit
+        let isNewKit: Bool
+        if let existingKit = library.readKit(slug: placement.kitSlug) {
+            if let reasonElfsDontChangeIt = existingKit.reasonElfsDontChangeIt {
+                return .notSaved(reason: reasonElfsDontChangeIt)
+            }
+            kit = existingKit
+            isNewKit = false
+        } else {
+            let newKitName = placement.newKitName ?? placement.kitSlug
+            kit = Kit(
+                slug: placement.kitSlug,
+                name: newKitName,
+                description: "Commands your Elfs made from their own work with \(newKitName).",
+                applicationBundleIdentifiers: [],
+                websiteHosts: [],
+                version: "1",
+                author: "your Elfs",
+                source: .madeByElf,
+                formatVersion: Kit.currentFormatVersion,
+                notes: "",
+                commands: []
+            )
+            isNewKit = true
+        }
+        let kitBeforeThisCommand = kit
+        for applicationBundleIdentifier in draft.applicationBundleIdentifiers where !kit.applicationBundleIdentifiers.contains(applicationBundleIdentifier) {
+            kit.applicationBundleIdentifiers.append(applicationBundleIdentifier)
+        }
+        for websiteHost in draft.websiteHosts where !kit.websiteHosts.contains(websiteHost) {
+            kit.websiteHosts.append(websiteHost)
+        }
+        // KIT.md is written only for a new kit or one that now covers a new
+        // site or app, so an imported kit's own description stays as it is.
+        let kitMarkdownToWrite = isNewKit || kit != kitBeforeThisCommand ? kit.markdown : nil
+        guard let commandReference = KitCommandReference(kitSlug: kit.slug, commandSlug: draft.command.slug) else {
+            return .notSaved(reason: "\(draft.command.slug) isn't a name a command can have.")
+        }
+        let replacesEarlierVersion = kit.command(withSlug: draft.command.slug) != nil
+
+        let backupURL: URL?
+        do {
+            backupURL = try library.backUpKit(slug: kit.slug, into: stagingDirectory)
+            try library.writeCommand(draft.command, script: draft.script, kitMarkdown: kitMarkdownToWrite, inKitSlug: kit.slug)
+        } catch {
+            return .notSaved(reason: "it couldn't be written: \(error.localizedDescription)")
+        }
+        func putBack(_ reason: String) -> KitSaveOutcome {
+            try? library.restoreKit(slug: kit.slug, fromBackup: backupURL)
+            return .notSaved(reason: reason)
+        }
+
+        switch await auditor.check(kitSlug: kit.slug) {
+        case let .recorded(auditRecord) where auditRecord.verdict == .passed:
+            break
+        case let .recorded(auditRecord):
+            return putBack("it didn't pass elfhub's check: \(auditRecord.reason)")
+        case let .couldNotCheck(reason):
+            return putBack("it couldn't be checked: \(reason)")
+        }
+        if let trialRun {
+            let trialResult = await trialRun(commandReference)
+            guard trialResult.outcome == .done else {
+                return putBack("its first run didn't work: \(trialResult.summary)")
+            }
+        }
+
+        if let backupURL {
+            if replacesEarlierVersion {
+                try? library.keepEarlierVersion(ofCommandSlug: draft.command.slug, inKitSlug: kit.slug, fromBackup: backupURL, date: currentDate())
+            }
+            try? FileManager.default.removeItem(at: backupURL)
+        }
+        library.recordElfChange(
+            changeSummary ?? (replacesEarlierVersion ? "replaced “\(draft.command.name)”" : "added “\(draft.command.name)”"),
+            forKitSlug: kit.slug,
+            at: currentDate()
+        )
+        return .saved(reference: commandReference, kitName: kit.name, isNewKit: isNewKit, replacedEarlierVersion: replacesEarlierVersion)
+    }
+
+    /// The finished sub-task's steps saved as `saveRequest` asks: the
+    /// sentence the hand-over's result gets, and the chat's note.
+    func saveScreenSteps(
+        _ recording: ScreenWorkForTurn.FinishedSubtaskRecording?,
+        as saveRequest: KitSaveRequest
+    ) async -> (resultSentence: String, chatNote: String?) {
+        guard let recording else {
+            return ("Not saved as a kit command: the screen agent didn't report it done.", nil)
+        }
+        switch KitCommandWriter.screenCommand(
+            from: recording.recordedKitSteps,
+            saveRequest: saveRequest,
+            doneWhen: recording.subtask.doneWhen,
+            stepRecordLines: recording.stepRecordLines,
+            recordedOn: currentDate()
+        ) {
+        case let .failure(writerProblem):
+            return ("Not saved as a kit command: \(writerProblem.reason)", nil)
+        case let .success(draft):
+            switch await save(draft, request: saveRequest) {
+            case let .saved(commandReference, kitName, _, replacedEarlierVersion):
+                return (
+                    "Saved as the kit command \(commandReference)\(replacedEarlierVersion ? " (replacing its earlier version)" : ""): next time, call kit with it instead of handing this over.",
+                    "added “\(draft.command.name)” to the \(kitName) kit"
+                )
+            case let .notSaved(reason):
+                return ("Not saved as a kit command: \(reason)", nil)
+            }
+        }
+    }
+
+    /// A failed screen or page command the screen agent then did by hand.
+    /// A screen command elfhub recorded is rewritten from the steps that
+    /// worked (the earlier version kept); one someone wrote by hand, and
+    /// any page command, keeps its code and gets what worked noted with it
+    /// (the latest few), which the screen agent reads when the command
+    /// next goes to it. Never a built-in kit's.
+    func repair(
+        _ command: KitCommand,
+        of kit: Kit,
+        inputsThisTime: [String: String],
+        failureReason: String,
+        recording: ScreenWorkForTurn.FinishedSubtaskRecording?
+    ) async -> (resultSentence: String, chatNote: String?)? {
+        guard !kit.source.isKeptAsPublished, command.kind == .screen || command.kind == .page, let recording,
+              let commandReference = KitCommandReference(kitSlug: kit.slug, commandSlug: command.slug) else { return nil }
+        let currentScript = library.readScript(of: commandReference) ?? ""
+        guard command.kind == .screen, currentScript.contains(KitCommandWriter.recordedScriptMarker) else {
+            return await noteWhatWorkedByHand(command, of: kit, script: currentScript, failureReason: failureReason, recording: recording)
+        }
+        guard case var .success(draft) = KitCommandWriter.screenCommand(
+            from: recording.recordedKitSteps,
+            saveRequest: KitSaveRequest(repairing: command, inputsThisTime: inputsThisTime),
+            doneWhen: command.doneWhen,
+            stepRecordLines: recording.stepRecordLines,
+            recordedOn: currentDate()
+        ) else { return nil }
+        draft.command.name = command.name
+        draft.command.description = command.description
+        switch await save(
+            draft,
+            request: KitSaveRequest(repairing: command, inputsThisTime: inputsThisTime),
+            intoKitSlug: kit.slug,
+            changeSummary: "repaired “\(command.name)” from steps that worked"
+        ) {
+        case let .saved(commandReference, kitName, _, _):
+            return ("\(commandReference) was rewritten from these steps (its earlier version is kept).", "repaired “\(command.name)” in the \(kitName) kit")
+        case let .notSaved(reason):
+            return ("\(kit.slug)/\(command.slug) wasn't rewritten: \(reason)", nil)
+        }
+    }
+
+    private func noteWhatWorkedByHand(
+        _ command: KitCommand,
+        of kit: Kit,
+        script: String,
+        failureReason: String,
+        recording: ScreenWorkForTurn.FinishedSubtaskRecording
+    ) async -> (resultSentence: String, chatNote: String?)? {
+        guard !recording.stepRecordLines.isEmpty else { return nil }
+        var notedCommand = command
+        notedCommand.body = KitCommandWriter.bodyWithHandRunNote(
+            command.body,
+            failureReason: failureReason,
+            stepRecordLines: recording.stepRecordLines,
+            date: currentDate()
+        )
+        let draft = KitCommandDraft(command: notedCommand, script: script.isEmpty ? nil : script, applicationBundleIdentifiers: [], websiteHosts: [])
+        switch await save(
+            draft,
+            request: KitSaveRequest(repairing: command, inputsThisTime: [:]),
+            intoKitSlug: kit.slug,
+            changeSummary: "noted how “\(command.name)” was done by hand"
+        ) {
+        case let .saved(commandReference, kitName, _, _):
+            return (
+                "\(commandReference) is written by hand, so its script was kept; what worked by hand is now noted with it for next time.",
+                "noted in the \(kitName) kit how “\(command.name)” was done by hand"
+            )
+        case let .notSaved(reason):
+            return ("what worked by hand wasn't noted with \(kit.slug)/\(command.slug): \(reason)", nil)
+        }
+    }
+}
+
+// MARK: - save_command
+
+/// Saves a shell script the Elf wrote as a terminal command, or JavaScript
+/// as a page command, in one of the Elfs' kits — kept only when it passes
+/// elfhub's check and its first run (with `test_inputs`) works.
+@MainActor
+struct SaveCommandTool: ElfTool {
+    static let toolName = "save_command"
+    static let maximumScriptCharacters = 32_000
+
+    static let toolDefinition = LanguageModelToolDefinition(
+        name: toolName,
+        description: "Save code as a command in a kit, so you and every other Elf can run it later with kit. elfhub checks it and runs it once with test_inputs; it's kept only if both work, and the result says why not. kind terminal (the default): a shell script (sh; osascript works inside it) for a job done with commands; inputs reach it as $ELFHUB_INPUT_<NAME> (\"file-name\" → $ELFHUB_INPUT_FILE_NAME) and its last line of output is its result. kind page: the body of an async JavaScript function run inside a web page on one site (the browser's tab, through elfhub's extension), for a job on a website — reading data off it or pressing its buttons; it reads elfhub.inputs[\"name\"], can use elfhub.find(selector), elfhub.findAll(selector), elfhub.text(element), await elfhub.waitFor(selector, ms), await elfhub.sleep(ms), and returns its result: text, or a list or object (sent back as JSON) — that's how it reads data; it can't make network requests or eval. A list must be loaded whole first, and only the list: await elfhub.waitFor(\"<one item's selector>\"), then const { items, complete, shownCount } = await elfhub.loadAll(\"<one item's selector>\", { total }) brings the list's last item into view and presses its own Show more until nothing more comes (pass total when the page shows the list's count) — never scroll the page to its end yourself: many pages load other things below for ever. Pick an item selector that matches only that list's items (inspect_page lists the page's lists with the label above each). elfhub runs a page command a second time with the page loaded first and doesn't keep it if that returns more or a list load didn't finish. Look at the page with inspect_page first to pick selectors. Give page (the address opened first; {input-name} stands for an input) or site (the host it runs on, for the page already open), and outputs when it returns data. The first run's result comes back to you. For steps on the screen, use hand_to_screen_agent's save_as instead.",
+        inputSchema: [
+            "type": "object",
+            "properties": [
+                "kit": ["type": "string", "description": "the kit it belongs in, by what it's about (\"Files\", \"GitHub\")"],
+                "command": ["type": "string", "description": "the command's name, a few words"],
+                "description": ["type": "string", "description": "what it does, in a sentence"],
+                "inputs": [
+                    "type": "array",
+                    "items": [
+                        "type": "object",
+                        "properties": ["name": ["type": "string"], "description": ["type": "string"]],
+                        "required": ["name"],
+                    ],
+                ],
+                "kind": ["type": "string", "enum": ["terminal", "page"], "description": "terminal (a shell script, the default) or page (JavaScript in a web page)"],
+                "script": ["type": "string", "description": "the run.sh (run with /bin/sh in the command's folder), or for a page command the JavaScript function body"],
+                "page": ["type": "string", "description": "page kind: the address it opens first, like https://www.example.com/search?q={query}"],
+                "site": ["type": "string", "description": "page kind without page: the site it runs on, like www.example.com"],
+                "outputs": ["type": "string", "description": "what it returns, when it returns data (\"the pending invitations: name, headline, profile link\")"],
+                "test_inputs": ["type": "object", "description": "the inputs for its first run", "additionalProperties": ["type": "string"]],
+            ],
+            "required": ["kit", "command", "description", "script"],
+        ]
+    )
+
+    let saver: KitCommandSaver
+    let runner: KitCommandRunner
+    /// Where the save's record goes, for the reply's card (nil: nowhere).
+    var reportKitActivity: ((SavedKitActivity) -> Void)? = nil
+
+    let group = ElfToolGroup.kits
+    let resultFeedsBackToModel = true
+    var definition: LanguageModelToolDefinition { Self.toolDefinition }
+
+    func isAvailable(for role: ElfPromptRole, configuration: ElfConfiguration) -> Bool { true }
+
+    func run(argumentsJSON: String, context: ElfToolContext) async throws -> ElfToolOutcome {
+        let parsedObject = (try? JSONSerialization.jsonObject(with: Data(argumentsJSON.utf8))) as? [String: Any] ?? [:]
+        let kitName = (parsedObject["kit"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let script = parsedObject["script"] as? String ?? ""
+        guard var saveRequest = KitSaveRequest(saveAsObject: parsedObject), !kitName.isEmpty else {
+            return .failure("say the kit and the command's name.")
+        }
+        guard !script.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return .failure("the script is empty.")
+        }
+        guard script.count <= Self.maximumScriptCharacters else {
+            return .failure("the script is over \(Self.maximumScriptCharacters) characters; keep a command short.")
+        }
+        saveRequest.kitName = kitName
+        let testInputs = KitTool.stringValues(of: parsedObject["test_inputs"])
+        let kindText = (parsedObject["kind"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+        let commandKind: KitCommandKind
+        switch kindText {
+        case "", "terminal": commandKind = .terminal
+        case "page": commandKind = .page
+        default: return .failure("kind is terminal or page.")
+        }
+        var pageAddress = ""
+        var websiteHosts: [String] = []
+        if commandKind == .page {
+            switch Self.pageCommandSite(page: parsedObject["page"] as? String, site: parsedObject["site"] as? String) {
+            case let .success(pageCommandSite):
+                pageAddress = pageCommandSite.pageAddress
+                websiteHosts = [pageCommandSite.host]
+            case let .failure(siteProblem):
+                return .failure(siteProblem.reason)
+            }
+        }
+        var command = KitCommand(
+            slug: ElfSkill.slug(forName: saveRequest.commandName, fallback: "command"),
+            name: KitCommandWriter.oneLine(saveRequest.commandName),
+            description: KitCommandWriter.oneLine(saveRequest.description),
+            kind: commandKind,
+            inputs: saveRequest.inputs.map { KitCommandInput(name: $0.name, description: $0.description) },
+            outputs: "",
+            doneWhen: "",
+            timeoutInSeconds: KitCommand.defaultTimeoutInSeconds,
+            body: "Written by an Elf."
+        )
+        command.pageAddress = pageAddress
+        command.outputs = KitCommandWriter.oneLine((parsedObject["outputs"] as? String) ?? "")
+        let draft = KitCommandDraft(
+            command: command,
+            script: script.hasSuffix("\n") ? script : script + "\n",
+            applicationBundleIdentifiers: [],
+            websiteHosts: websiteHosts
+        )
+        let elfName = context.elf.configuration.identity.name
+        let activityReport = KitActivityReport(
+            SavedKitActivity(purpose: .save, title: "“\(command.name)” in \(kitName)", kindName: commandKind.displayName),
+            send: reportKitActivity
+        )
+        /// The first run's result, kept for the Elf's answer.
+        final class TrialRunRecord {
+            var result: KitCommandResult?
+        }
+        let trialRunRecord = TrialRunRecord()
+        let saveOutcome = await saver.save(draft, request: saveRequest, trialRun: { commandReference in
+            activityReport.addProgressLine("checked; first run of \(commandReference)")
+            var trialResult = await runner.run(
+                commandReference,
+                inputs: testInputs,
+                startedBy: .elf(name: elfName),
+                onProgress: { progressLine in activityReport.addProgressLine(progressLine) }
+            )
+            // Page code must get all of a list, not what the page shows at
+            // first: a second run with the whole page loaded must not
+            // return more.
+            if commandKind == .page, trialResult.outcome == .done {
+                activityReport.addProgressLine("second run with the whole page loaded first, to check it gets everything")
+                let wholePageResult = await runner.run(
+                    commandReference,
+                    inputs: testInputs,
+                    startedBy: .elf(name: elfName),
+                    loadsWholePageFirst: true,
+                    onProgress: { progressLine in activityReport.addProgressLine(progressLine) }
+                )
+                trialResult = Self.completenessChecked(asLoaded: trialResult, wholePageLoaded: wholePageResult)
+            }
+            trialRunRecord.result = trialResult
+            return trialResult
+        })
+        try Task.checkCancellation()
+        switch saveOutcome {
+        case let .saved(commandReference, savedKitName, _, replacedEarlierVersion):
+            var resultText = "saved as \(commandReference)\(replacedEarlierVersion ? " (replacing its earlier version)" : "") — it passed the check and its first run worked. Run it with kit."
+            if let trialResult = trialRunRecord.result {
+                resultText += " Its first run returned:\n" + KitTool.resultForModel(of: draft.command, result: trialResult)
+            }
+            activityReport.finish(.done, result: trialRunRecord.result?.summary ?? "saved as \(commandReference)")
+            return ElfToolOutcome(
+                resultText: resultText,
+                chatNotes: ["added “\(command.name)” to the \(savedKitName) kit"]
+            )
+        case let .notSaved(reason):
+            activityReport.finish(.failed, result: reason)
+            return .failure("not saved: \(reason)")
+        }
+    }
+
+    /// The first run's result when the run with the whole page loaded
+    /// first agrees; else why the command isn't kept.
+    static func completenessChecked(asLoaded asLoadedResult: KitCommandResult, wholePageLoaded wholePageResult: KitCommandResult) -> KitCommandResult {
+        // A list that stopped while its page was out of sight says nothing
+        // about the code: the site loads more only on screen.
+        if (asLoadedResult.listLoadingProblem != nil && asLoadedResult.loadedWhileHidden)
+            || (wholePageResult.listLoadingProblem != nil && wholePageResult.loadedWhileHidden) {
+            return KitCommandResult(
+                outcome: .failed,
+                summary: "its page was out of sight while its list loaded (the small window elfhub shows it in was behind other windows), so the check couldn't tell whether the code gets everything: save it again."
+            )
+        }
+        if let listLoadingProblem = asLoadedResult.listLoadingProblem ?? wholePageResult.listLoadingProblem {
+            return KitCommandResult(
+                outcome: .failed,
+                summary: String("\(listLoadingProblem). Wait for the list's first item, then load it with elfhub.loadAll(<one item's selector>) (pass total when the page shows the count), and save it again.".prefix(KitCommandResult.maximumSummaryCharacters))
+            )
+        }
+        guard wholePageResult.outcome == .done else {
+            return KitCommandResult(
+                outcome: .failed,
+                summary: String("its second run, with the whole page loaded first, didn't work: \(wholePageResult.summary)".prefix(KitCommandResult.maximumSummaryCharacters))
+            )
+        }
+        switch KitCompletenessRules.verdict(asLoadedResultText: asLoadedResult.standardOutput, wholePageResultText: wholePageResult.standardOutput) {
+        case .complete:
+            return asLoadedResult
+        case let .returnsMore(asLoadedCount, wholePageCount):
+            return KitCommandResult(
+                outcome: .failed,
+                summary: String(KitCompletenessRules.returnsMoreReason(asLoaded: asLoadedCount, wholePageLoaded: wholePageCount).prefix(KitCommandResult.maximumSummaryCharacters))
+            )
+        }
+    }
+
+    struct PageCommandSiteProblem: Error, Equatable {
+        let reason: String
+    }
+
+    /// A page command's address (when given) and the host it runs on: the
+    /// address's host, else `site` (a bare host, or an address's host).
+    static func pageCommandSite(page: String?, site: String?) -> Result<(pageAddress: String, host: String), PageCommandSiteProblem> {
+        let trimmedPage = page?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !trimmedPage.isEmpty {
+            // Inputs aren't known yet, so each {name} is tried as plain text.
+            let probeAddress = trimmedPage.replacingOccurrences(of: #"\{[a-z0-9-]+\}"#, with: "x", options: .regularExpression)
+            guard let probeURL = KitPageCodeRules.resolvedPageAddress(probeAddress, inputs: [:]),
+                  let pageHost = probeURL.host?.lowercased(), !trimmedPage.lowercased().hasPrefix("http://{"),
+                  !trimmedPage.lowercased().hasPrefix("https://{") else {
+                return .failure(PageCommandSiteProblem(reason: "page must be an http or https address on one site (inputs only after the site, as {name})."))
+            }
+            return .success((trimmedPage, pageHost))
+        }
+        let trimmedSite = site?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+        let siteHost = URL(string: trimmedSite.contains("://") ? trimmedSite : "https://" + trimmedSite)?.host ?? ""
+        guard !siteHost.isEmpty, siteHost.contains("."), !siteHost.contains("{") else {
+            return .failure(PageCommandSiteProblem(reason: "a page command needs page (the address it opens) or site (the host it runs on)."))
+        }
+        return .success(("", siteHost))
+    }
+}
+
+// MARK: - Learning
+
+/// "Learn kit commands as Elfs work" (Settings › Kits), on unless the user
+/// turned it off. On: Elfs save jobs that could come back as kit commands
+/// without being asked, and repair the ones they recorded. Off: they save
+/// only when the user asks, and don't repair.
+nonisolated enum KitLearningSettings {
+    static let learnsCommandsAutomaticallyKey = "learnsKitCommandsAutomatically"
+
+    static func learnsCommandsAutomatically(userDefaults: UserDefaults = .standard) -> Bool {
+        userDefaults.object(forKey: learnsCommandsAutomaticallyKey) as? Bool ?? true
+    }
+}
+
+// MARK: - save_screen_steps
+
+/// Saves what the screen agent already did this turn as a screen command:
+/// the finished sub-tasks the Elf names, in order, as one command. For a
+/// job the Elf didn't mark with save_as, or one done in several hand-overs.
+@MainActor
+struct SaveScreenStepsTool: ElfTool {
+    static let toolName = "save_screen_steps"
+
+    static let toolDefinition = LanguageModelToolDefinition(
+        name: toolName,
+        description: "Save what the screen agent did in this turn as a kit command, so next time it's one kit call that elfhub replays without the screen agent. subtasks: the numbers of the sub-tasks that did the job, in the order they ran (each must have reported done; the latest finished one when left out) — several become one command. Name it for the job (\"upload to drive and share\"), not this time's values, and list as inputs the values that change, each with its value this time (typed text, an address, or the exact name of something clicked, like a file or a person). Kept only if it passes elfhub's check.",
+        inputSchema: [
+            "type": "object",
+            "properties": [
+                "subtasks": ["type": "array", "items": ["type": "integer"], "description": "sub-task numbers in this turn, in order"],
+                "command": ["type": "string", "description": "the command's name, a few words"],
+                "description": ["type": "string", "description": "what it does, in a sentence"],
+                "kit": ["type": "string", "description": "the kit it belongs in (\"Google Drive\"); left out, the kit for the site or app it worked in"],
+                "inputs": [
+                    "type": "array",
+                    "items": [
+                        "type": "object",
+                        "properties": [
+                            "name": ["type": "string"],
+                            "description": ["type": "string"],
+                            "value": ["type": "string", "description": "its value this time"],
+                        ],
+                        "required": ["name"],
+                    ],
+                ],
+            ],
+            "required": ["command", "description"],
+        ]
+    )
+
+    let screenWork: ScreenWorkForTurn
+    let commandSaver: KitCommandSaver
+    /// Where the save's record goes, for the reply's card (nil: nowhere).
+    var reportKitActivity: ((SavedKitActivity) -> Void)? = nil
+
+    let group = ElfToolGroup.kits
+    let resultFeedsBackToModel = true
+    var definition: LanguageModelToolDefinition { Self.toolDefinition }
+
+    func isAvailable(for role: ElfPromptRole, configuration: ElfConfiguration) -> Bool { true }
+
+    func run(argumentsJSON: String, context: ElfToolContext) async throws -> ElfToolOutcome {
+        let parsedObject = (try? JSONSerialization.jsonObject(with: Data(argumentsJSON.utf8))) as? [String: Any] ?? [:]
+        guard let saveRequest = KitSaveRequest(saveAsObject: parsedObject) else {
+            return .failure("say the command's name in command.")
+        }
+        let requestedNumbers = (parsedObject["subtasks"] as? [Any] ?? []).compactMap { ($0 as? NSNumber)?.intValue }
+        let chosenRecordings: [ScreenWorkForTurn.FinishedSubtaskRecording]
+        switch Self.chosenRecordings(requestedNumbers: requestedNumbers, finishedRecordings: screenWork.finishedSubtaskRecordings) {
+        case let .success(recordings): chosenRecordings = recordings
+        case let .failure(choiceProblem): return .failure(choiceProblem.reason)
+        }
+        let activityReport = KitActivityReport(
+            SavedKitActivity(purpose: .save, title: "“\(saveRequest.commandName)”", kindName: KitCommandKind.screen.displayName),
+            send: reportKitActivity
+        )
+        activityReport.addProgressLine("from sub-task" + (chosenRecordings.count == 1 ? " " : "s ") + chosenRecordings.map { String($0.subtaskNumber) }.joined(separator: ", "))
+        let saving = await commandSaver.saveScreenSteps(Self.combined(chosenRecordings), as: saveRequest)
+        try Task.checkCancellation()
+        // A chat note comes only with a saved command.
+        guard let chatNote = saving.chatNote else {
+            activityReport.finish(.failed, result: saving.resultSentence)
+            return .failure(saving.resultSentence)
+        }
+        activityReport.finish(.done, result: chatNote)
+        return ElfToolOutcome(resultText: saving.resultSentence, chatNotes: [chatNote])
+    }
+
+    struct RecordingChoiceProblem: Error, Equatable {
+        let reason: String
+    }
+
+    /// The finished sub-tasks by number, in the order given (the latest
+    /// when none is given); a number that isn't a finished one is refused.
+    static func chosenRecordings(
+        requestedNumbers: [Int],
+        finishedRecordings: [ScreenWorkForTurn.FinishedSubtaskRecording]
+    ) -> Result<[ScreenWorkForTurn.FinishedSubtaskRecording], RecordingChoiceProblem> {
+        guard let latestRecording = finishedRecordings.last else {
+            return .failure(RecordingChoiceProblem(reason: "no sub-task finished in this turn, so there are no steps to save. Hand the job over (with save_as) first."))
+        }
+        guard !requestedNumbers.isEmpty else { return .success([latestRecording]) }
+        var chosenRecordings: [ScreenWorkForTurn.FinishedSubtaskRecording] = []
+        for requestedNumber in requestedNumbers {
+            guard let matchingRecording = finishedRecordings.first(where: { $0.subtaskNumber == requestedNumber }) else {
+                let finishedNumbers = finishedRecordings.map { String($0.subtaskNumber) }.joined(separator: ", ")
+                return .failure(RecordingChoiceProblem(reason: "sub-task \(requestedNumber) didn't finish in this turn (finished: \(finishedNumbers))."))
+            }
+            chosenRecordings.append(matchingRecording)
+        }
+        return .success(chosenRecordings)
+    }
+
+    /// Several finished sub-tasks as one: their steps in order, the last
+    /// one's "done when".
+    static func combined(_ recordings: [ScreenWorkForTurn.FinishedSubtaskRecording]) -> ScreenWorkForTurn.FinishedSubtaskRecording? {
+        guard let lastRecording = recordings.last else { return nil }
+        return ScreenWorkForTurn.FinishedSubtaskRecording(
+            subtaskNumber: lastRecording.subtaskNumber,
+            subtask: lastRecording.subtask,
+            recordedKitSteps: recordings.flatMap(\.recordedKitSteps),
+            stepRecordLines: recordings.flatMap(\.stepRecordLines)
+        )
+    }
+}

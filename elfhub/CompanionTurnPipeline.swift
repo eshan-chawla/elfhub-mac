@@ -158,6 +158,11 @@ final class CompanionTurnPipeline {
     /// Whether the user wants spoken updates while screen work runs (the
     /// same settings section), read once per turn like the marks switch.
     private let speaksUpdatesWhileActing: () -> Bool
+    /// The kits and the `kit` tool, for Elfs whose model calls tools.
+    private let kitsForTurnProvider: () -> KitsForTurn?
+    /// The turn is over (answered, stopped or failed): kit repairs it asked
+    /// for start now, after the user's request.
+    private let onTurnEnded: () -> Void
 
     init(
         providerConfigurationStore: ProviderConfigurationStore,
@@ -171,8 +176,12 @@ final class CompanionTurnPipeline {
         mainElfStatusProvider: @escaping () -> ElfMainStatusUpdate? = { nil },
         onMainElfStatusDelivered: @escaping ([UUID]) -> Void = { _ in },
         showsMarksWhileActing: @escaping () -> Bool = { ComputerUseFeedbackSettings.showsMarksWhileActing() },
-        speaksUpdatesWhileActing: @escaping () -> Bool = { ComputerUseFeedbackSettings.speaksUpdatesWhileActing() }
+        speaksUpdatesWhileActing: @escaping () -> Bool = { ComputerUseFeedbackSettings.speaksUpdatesWhileActing() },
+        kitsForTurnProvider: @escaping () -> KitsForTurn? = { nil },
+        onTurnEnded: @escaping () -> Void = {}
     ) {
+        self.kitsForTurnProvider = kitsForTurnProvider
+        self.onTurnEnded = onTurnEnded
         self.providerConfigurationStore = providerConfigurationStore
         self.screenActionCoordinator = screenActionCoordinator
         self.companionEventBus = companionEventBus
@@ -240,6 +249,7 @@ final class CompanionTurnPipeline {
         onScreenAgentProgress: @escaping @MainActor (ScreenAgentProgress) -> Void = { _ in },
         onLanguageModelSwitched: @escaping @MainActor (LanguageModelSwitchNotice) -> Void = { _ in }
     ) async throws -> TurnResult {
+        defer { onTurnEnded() }
         let mainElf = elfForToolsProvider()
         let elfTurnSetup = Self.elfTurnSetup(speakingElf: speakingElf, mainElf: mainElf)
         let elfForTools = elfTurnSetup.elf
@@ -515,13 +525,28 @@ final class CompanionTurnPipeline {
             speaksUpdatesWhileActing: speaksUpdatesWhileActingForThisTurn,
             offersHandOverToScreenAgent: screenWork != nil
         ))
+        // Kits are run through a tool, so only an Elf whose model calls
+        // tools gets them.
+        let kitsForTurn = usesNativeGuidanceTools && elfToolContextForTurn != nil ? kitsForTurnProvider() : nil
+        // What kits do shows under the reply as it happens, like the
+        // screen agent's work.
+        let reportKitActivity: (SavedKitActivity) -> Void = { kitActivity in
+            onScreenAgentProgress(.kitActivityChanged(kitActivity))
+        }
         // The main elf also manages its elfs (tasks) and searches chats.
         let elfToolRegistry = ElfToolRegistry(
             tools: ElfFileTools.allTools
                 + (elfTurnSetup.role == .mainForeground ? mainElfManagerToolsProvider() : [])
                 + (elfToolContextForTurn.map(outsideToolsProvider) ?? [])
                 + (offersLookAtScreen ? screenLook.map { [LookAtScreenTool(screenLook: $0)] } ?? [] : [])
-                + (screenWork.map { [HandToScreenAgentTool(screenWork: $0)] } ?? [])
+                + (screenWork.map { [HandToScreenAgentTool(
+                    screenWork: $0,
+                    commandSaver: kitsForTurn?.commandSaver,
+                    reportKitActivity: reportKitActivity,
+                    learnsCommandsAutomatically: kitsForTurn?.learnsCommandsAutomatically ?? false
+                )] } ?? [])
+                + Self.saveScreenStepsTools(screenWork: screenWork, commandSaver: kitsForTurn?.commandSaver, reportKitActivity: reportKitActivity)
+                + (kitsForTurn.map { $0.makeTools(screenWork, reportKitActivity) } ?? [])
         )
         var screenCaptures = capturedScreenCaptures
 
@@ -608,6 +633,9 @@ final class CompanionTurnPipeline {
             elfPromptContext.preloadedNotes = ElfPromptBudget.preloadedNotes(home: elfToolContextForTurn.home)
         }
         elfPromptContext.looksAtScreenOnRequest = offersLookAtScreen
+        elfPromptContext.kits = kitsForTurn?.kits ?? []
+        elfPromptContext.offersKitTools = kitsForTurn != nil
+        elfPromptContext.learnsKitCommandsAutomatically = kitsForTurn?.learnsCommandsAutomatically ?? true
         let systemPrompt = CompanionPromptBuilder.systemPrompt(
             coordinateConvention: coordinateConvention,
             guidanceEncoding: usesNativeGuidanceTools ? .nativeTools : .textTags,
@@ -1139,6 +1167,17 @@ final class CompanionTurnPipeline {
     /// its model sees images and calls tools, and it has its tools (a
     /// foreground turn of the main or a side Elf; background workers never
     /// come through here).
+    /// save_screen_steps, for a turn that can hand work to the screen agent
+    /// and save kit commands.
+    static func saveScreenStepsTools(
+        screenWork: ScreenWorkForTurn?,
+        commandSaver: KitCommandSaver?,
+        reportKitActivity: ((SavedKitActivity) -> Void)?
+    ) -> [ElfTool] {
+        guard let screenWork, let commandSaver else { return [] }
+        return [SaveScreenStepsTool(screenWork: screenWork, commandSaver: commandSaver, reportKitActivity: reportKitActivity)]
+    }
+
     nonisolated static func offersLookAtScreen(
         modelSupportsVision: Bool,
         modelSupportsToolCalling: Bool,

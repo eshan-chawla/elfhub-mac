@@ -58,7 +58,7 @@ struct BrowserExtensionFilesTests {
     @Test func theManifestAsksForNoMorePermissionsThanItNeeds() throws {
         let manifest = try Self.manifestDictionary()
         #expect(manifest["manifest_version"] as? Int == 3)
-        #expect(Set(manifest["permissions"] as? [String] ?? []) == ["alarms", "nativeMessaging", "scripting", "tabs"])
+        #expect(Set(manifest["permissions"] as? [String] ?? []) == ["alarms", "nativeMessaging", "scripting", "storage", "tabGroups", "tabs", "userScripts"])
         #expect(manifest["host_permissions"] as? [String] == ["<all_urls>"])
         #expect(manifest["optional_permissions"] == nil)
         #expect(manifest["optional_host_permissions"] == nil)
@@ -70,9 +70,86 @@ struct BrowserExtensionFilesTests {
     @Test func theExtensionCodeNeverActsOrUsesTheNetwork() {
         let forbiddenCalls = [".click(", "dispatchEvent", ".submit(", "fetch(", "XMLHttpRequest", "WebSocket", "sendBeacon"]
         for (fileName, embeddedContents) in BrowserExtensionFiles.files where fileName.hasSuffix(".js") {
+            // The one press it makes: a page's own "Show more" / "Load more" button (never a link), while loading a
+            // whole page for a kit command's check, an outline the Elf asked for, or the command's own loadAll.
+            // The one event it sends: "scroll", while loading a list whose tab is out of sight, where Chrome holds
+            // the page's own scroll events back.
+            let contentsWithoutMoreButtonPresses = embeddedContents
+                .replacingOccurrences(of: "moreButton.click()", with: "")
+                .replacingOccurrences(of: "ancestor.dispatchEvent(new Event(\"scroll\"))", with: "")
+                .replacingOccurrences(of: "document.dispatchEvent(new Event(\"scroll\", { bubbles: true }))", with: "")
             for forbiddenCall in forbiddenCalls {
-                #expect(!embeddedContents.contains(forbiddenCall), "\(fileName) contains \(forbiddenCall)")
+                #expect(!contentsWithoutMoreButtonPresses.contains(forbiddenCall), "\(fileName) contains \(forbiddenCall)")
             }
         }
+        // loadAll moves only its list (its last item into view), never the page to its end; the page loader is bounded.
+        let serviceWorker = BrowserExtensionFiles.files["service_worker.js"] ?? ""
+        let loadAllCode = serviceWorker.components(separatedBy: "const loadAll = async").last?.components(separatedBy: "const scrollThroughPage").first ?? ""
+        #expect(loadAllCode.contains("lastItem.scrollIntoView({ block: \"end\" })"))
+        #expect(!loadAllCode.contains("scrollTo("))
+        #expect(!loadAllCode.contains("scrollTop ="))
+        #expect(BrowserExtensionFiles.files["page_map.js"]?.contains("const WHOLE_PAGE_MAXIMUM_SCREENS = 12;") == true)
+        // Reloading itself is what Settings' Reload button asks for.
+        #expect(serviceWorker.contains("if (request.type === \"reload\") {\n    setTimeout(() => chrome.runtime.reload(), 200);"))
+        // Those buttons are found by their words, never inside a link.
+        let pageMap = BrowserExtensionFiles.files["page_map.js"] ?? ""
+        #expect(pageMap.contains("const MORE_BUTTON_PATTERN = /^(show|load|view) more\\b/i;"))
+        #expect(pageMap.contains("!candidate.closest(\"a[href]\")"))
+    }
+
+    @Test func kitTabsTakeFocusOnlyWhenAskedAndOnlyTabsItOpenedAreEverClosed() throws {
+        let serviceWorker = try #require(BrowserExtensionFiles.files["service_worker.js"])
+        // In the background of the window last used, in a collapsed group…
+        #expect(serviceWorker.contains("chrome.tabs.create({ url: request.address, active: false, windowId: lastFocusedWindow.id })"))
+        #expect(serviceWorker.contains("collapsed: true"))
+        // …or shown in a small window of its own, which takes focus only when elfhub asks (the user said yes to seeing it).
+        #expect(serviceWorker.contains("const isShownApart = request.shownApart === true;"))
+        #expect(serviceWorker.contains("const takesFocus = isShownApart && request.takesFocus === true;"))
+        #expect(serviceWorker.contains("type: \"popup\",\n      focused: takesFocus,"))
+        #expect(serviceWorker.components(separatedBy: "focused: takesFocus").count == 2)
+        // Nothing it opens is made the active tab, and no other window is focused.
+        #expect(!serviceWorker.contains("chrome.tabs.update(") && !serviceWorker.contains("chrome.windows.update("))
+        #expect(!serviceWorker.contains("focused: true"))
+        #expect(!serviceWorker.contains("inFront"))
+        // The only tabs it closes are those it opened, and not one the user has gone to (unless its window was put in
+        // front on elfhub's asking, for the run).
+        #expect(serviceWorker.components(separatedBy: "chrome.tabs.remove(").count == 2)
+        #expect(serviceWorker.contains("async function closeOpenedTab(tabIdentifier) {\n  const openedTabsByIdentifier = await openedTabs();\n  if (!Object.prototype.hasOwnProperty.call(openedTabsByIdentifier, String(tabIdentifier))) return { closed: false };"))
+        #expect(serviceWorker.contains("const userWentToIt = !tookFocus && openedTab.active && (!isInWindowOfItsOwn || tabWindow.focused === true);"))
+        #expect(serviceWorker.contains("openedTabsByIdentifier[String(openedTab.id)] = { openedAt: Date.now(), tookFocus: takesFocus };"))
+        // A list loaded out of sight is reported, so elfhub can check it shown.
+        #expect(serviceWorker.contains("if (document.visibilityState === \"hidden\") loadedWhileHidden = true;"))
+    }
+
+    @Test func outOfSightAListThatStoppedGrowingEndsInsteadOfWaitingOutTheTime() throws {
+        let serviceWorker = try #require(BrowserExtensionFiles.files["service_worker.js"])
+        #expect(serviceWorker.contains("const HIDDEN_LIST_QUIET_MILLISECONDS = 5000;"))
+        #expect(serviceWorker.contains("if (document.visibilityState === \"hidden\" && nudgesWithoutGrowth >= 3\n        && Date.now() - quietSince >= Math.max(quietMilliseconds, ${HIDDEN_LIST_QUIET_MILLISECONDS})) {\n        return finish(false, \"it stopped growing while the page was out of sight\");"))
+    }
+
+    @Test func outOfSightTheListLoaderSendsOnlyScrollEvents() throws {
+        let serviceWorker = try #require(BrowserExtensionFiles.files["service_worker.js"])
+        #expect(serviceWorker.contains("const tellPageItScrolled = (element) => {\n    if (document.visibilityState !== \"hidden\") return;"))
+        #expect(serviceWorker.contains("ancestor.dispatchEvent(new Event(\"scroll\"))"))
+        #expect(serviceWorker.contains("document.dispatchEvent(new Event(\"scroll\", { bubbles: true }))"))
+        // No other event is made up.
+        #expect(serviceWorker.components(separatedBy: "new Event(").count == 3)
+        #expect(!serviceWorker.contains("new MouseEvent(") && !serviceWorker.contains("new KeyboardEvent(") && !serviceWorker.contains("new WheelEvent("))
+    }
+
+    @Test func pageCodeRunsOnlyThroughOneExecuteCallInItsOwnWorldAndNeverAsARegisteredScript() throws {
+        let serviceWorker = try #require(BrowserExtensionFiles.files["service_worker.js"])
+        #expect(serviceWorker.components(separatedBy: "chrome.userScripts.execute(").count == 2)
+        #expect(serviceWorker.contains("worldId: PAGE_CODE_WORLD_ID"))
+        #expect(!serviceWorker.contains("chrome.userScripts.register"))
+        #expect(!serviceWorker.contains("world: \"MAIN\""))
+        // Run (and outlined) only while the browser window is the one in front, like reading a page — except in a tab
+        // the extension itself opened for a kit command, which it names by id and checks against the tabs it opened.
+        #expect(serviceWorker.contains("const isInOwnBackgroundTab = (request.type === \"runPageCode\" || request.type === \"pageOutline\") && request.tabId !== undefined;\n  if (needsWindowInFront && !isInOwnBackgroundTab && !(await isBrowserWindowFocused()))"))
+        #expect(serviceWorker.contains("if (!Number.isInteger(tabIdentifier) || !(await isOpenedTab(tabIdentifier))) {\n    throw new Error(\"that tab wasn't opened by elfhub\");"))
+        // The outline is read through page_map.js, which never reads a field's value into it.
+        #expect(BrowserExtensionFiles.files["page_map.js"]?.contains("globalThis.elfhubReadPageOutline = readPageOutline;") == true)
+        // A result holding a password field's text never leaves the page.
+        #expect(serviceWorker.contains("its result held what's in a password field"))
     }
 }

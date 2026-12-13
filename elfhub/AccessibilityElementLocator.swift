@@ -46,6 +46,16 @@ struct AccessibilityElementFacts: Equatable, Sendable {
     /// app's UI). Accessibility actions there can report success without
     /// running the page's own event handlers, so elfhub uses real events.
     var isInsideWebContent: Bool = false
+    /// The web element's id (AXDOMIdentifier), which no language changes:
+    /// how a kit command recorded from this step finds it again.
+    var domIdentifier: String? = nil
+    /// The name a kit command finds it by (its title, else its
+    /// description — not the placeholder, as `title` may be), so a
+    /// recorded step matches what KitScreenActionExecutor looks for.
+    var nameForKitMatching: String? = nil
+    /// The frame of the window it's in: a control with no id or name is
+    /// found again by its spot in that window.
+    var windowFrameInCoreGraphicsGlobalCoordinates: CGRect? = nil
 }
 
 // MARK: - Locator
@@ -120,9 +130,11 @@ enum AccessibilityElementLocator {
 
         let role = stringAttribute(kAXRoleAttribute, of: element)
         let subrole = stringAttribute(kAXSubroleAttribute, of: element)
+        let titleAttribute = stringAttribute(kAXTitleAttribute, of: element)
+        let descriptionAttribute = stringAttribute(kAXDescriptionAttribute, of: element)
         let title = [
-            stringAttribute(kAXTitleAttribute, of: element),
-            stringAttribute(kAXDescriptionAttribute, of: element),
+            titleAttribute,
+            descriptionAttribute,
             stringAttribute(kAXPlaceholderValueAttribute, of: element)
         ]
             .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -143,8 +155,19 @@ enum AccessibilityElementLocator {
             isDefaultButton: isDefaultButtonOfItsWindow(element),
             owningApplicationBundleIdentifier: owningApplicationBundleIdentifier,
             webPageHost: webPageHost,
-            isInsideWebContent: enclosingWebArea != nil
+            isInsideWebContent: enclosingWebArea != nil,
+            domIdentifier: enclosingWebArea == nil ? nil : stringAttribute("AXDOMIdentifier", of: element).flatMap { $0.isEmpty ? nil : $0 },
+            nameForKitMatching: titleAttribute.flatMap { $0.isEmpty ? nil : $0 } ?? descriptionAttribute.flatMap { $0.isEmpty ? nil : $0 },
+            windowFrameInCoreGraphicsGlobalCoordinates: windowFrame(of: element)
         )
+    }
+
+    /// The frame of the window an element is in (its AXWindow), or nil.
+    nonisolated private static func windowFrame(of element: AXUIElement) -> CGRect? {
+        var windowValue: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, kAXWindowAttribute as CFString, &windowValue) == .success,
+              let windowValue, CFGetTypeID(windowValue) == AXUIElementGetTypeID() else { return nil }
+        return frameAttribute(of: windowValue as! AXUIElement)
     }
 
     // MARK: - Web content

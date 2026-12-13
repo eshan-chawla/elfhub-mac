@@ -48,7 +48,7 @@ enum ElfTaskTools {
     /// One line about a task, for list_tasks and check_task.
     static func summaryLine(for elfTask: ElfTask, elfManager: ElfManager) -> String {
         let elfName = elfIdentifierDisplayName(elfTask.elfIdentifier, elfManager: elfManager)
-        var summaryLine = "- task \(ElfStatusBlock.shortTaskIdentifier(elfTask.id)) · \(elfName) · \(elfTask.status.rawValue) · \"\(elfTask.instruction)\""
+        var summaryLine = "- task \(ElfStatusBlock.shortTaskIdentifier(elfTask.id)) · \(elfName) · \(elfTask.status.rawValue) · \"\(elfTask.displayTitle)\""
         if let pendingQuestion = elfTask.pendingQuestion { summaryLine += " · asks: " + pendingQuestion }
         if let resultSummary = elfTask.result?.summary { summaryLine += " · result: " + resultSummary }
         if let failureReason = elfTask.failureReason { summaryLine += " · couldn't finish: " + failureReason }

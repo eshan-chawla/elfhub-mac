@@ -394,6 +394,290 @@
     };
   }
 
+  // The page's structure as an outline, for an Elf writing a kit's page code: one line per element with
+  // what a CSS selector would use (tag#id.class), its role, labels and link, and its own text (never a
+  // field's value). A wrapper with nothing of its own and one child is shown as that child; a run of
+  // siblings alike is shown three times with how many more. Read only.
+  const OUTLINE_MAXIMUM_LINES = 1500;
+  const OUTLINE_MAXIMUM_CHARACTERS = 40000;
+  const OUTLINE_TEXT_LENGTH = 80;
+  const OUTLINE_MAXIMUM_DEPTH = 40;
+  const OUTLINE_REPEATS_SHOWN = 3;
+  const OUTLINE_SKIPPED_TAGS = new Set([
+    "script", "style", "noscript", "template", "svg", "link", "meta", "iframe", "canvas", "br", "hr", "head",
+  ]);
+  const OUTLINE_ATTRIBUTES = [
+    "role", "aria-label", "data-testid", "data-test-id", "data-control-name", "name", "type", "placeholder", "title", "alt",
+  ];
+
+  function outlineSelector(element) {
+    let selector = element.tagName.toLowerCase();
+    if (element.id && element.id.length <= 60) selector += "#" + CSS.escape(element.id);
+    const classNames = Array.from(element.classList).filter((className) => className.length <= 40).slice(0, 3);
+    for (const className of classNames) selector += "." + CSS.escape(className);
+    return selector;
+  }
+
+  function outlineAttributes(element) {
+    const parts = [];
+    for (const attributeName of OUTLINE_ATTRIBUTES) {
+      const attributeValue = collapseWhitespace(element.getAttribute(attributeName));
+      if (attributeValue) parts.push(attributeName + "=" + JSON.stringify(attributeValue.slice(0, OUTLINE_TEXT_LENGTH)));
+    }
+    const address = element.tagName.toLowerCase() === "a" ? absoluteWebAddress(element) : undefined;
+    if (address) {
+      const linkedAddress = new URL(address);
+      const shownAddress = linkedAddress.origin === location.origin ? linkedAddress.pathname : linkedAddress.origin + linkedAddress.pathname;
+      parts.push("href=" + JSON.stringify(shownAddress.slice(0, OUTLINE_TEXT_LENGTH)));
+    }
+    if (isPasswordLike(element)) parts.push("password field");
+    return parts.length > 0 ? " [" + parts.join(" ") + "]" : "";
+  }
+
+  function ownText(element) {
+    if (isMaskedByStyle(element)) return "";
+    let text = "";
+    for (const childNode of element.childNodes) {
+      if (childNode.nodeType === Node.TEXT_NODE) text += childNode.textContent + " ";
+    }
+    return shortened(text, OUTLINE_TEXT_LENGTH);
+  }
+
+  function childElementsForOutline(element) {
+    const children = element.shadowRoot ? Array.from(element.shadowRoot.children) : [];
+    children.push(...element.children);
+    return children.filter((child) => !OUTLINE_SKIPPED_TAGS.has(child.tagName.toLowerCase())
+      && getComputedStyle(child).display !== "none");
+  }
+
+  function outlineOf(rootElement) {
+    const lines = [];
+    let characterCount = 0;
+    let truncated = false;
+    const addLine = (line) => {
+      if (lines.length >= OUTLINE_MAXIMUM_LINES || characterCount + line.length > OUTLINE_MAXIMUM_CHARACTERS) {
+        truncated = true;
+        return;
+      }
+      lines.push(line);
+      characterCount += line.length + 1;
+    };
+    const visit = (element, depth) => {
+      if (truncated) return;
+      const children = childElementsForOutline(element);
+      const text = ownText(element);
+      const attributes = outlineAttributes(element);
+      const isPlainWrapper = depth > 0 && children.length === 1 && !text && !attributes && !element.id
+        && element.classList.length === 0 && !element.shadowRoot;
+      if (isPlainWrapper) {
+        visit(children[0], depth);
+        return;
+      }
+      addLine("  ".repeat(depth) + outlineSelector(element) + attributes + (text ? " " + JSON.stringify(text) : ""));
+      if (depth >= OUTLINE_MAXIMUM_DEPTH) return;
+      let childIndex = 0;
+      while (childIndex < children.length && !truncated) {
+        const signature = outlineSelector(children[childIndex]);
+        let runEndIndex = childIndex;
+        while (runEndIndex + 1 < children.length && outlineSelector(children[runEndIndex + 1]) === signature) runEndIndex += 1;
+        const runLength = runEndIndex - childIndex + 1;
+        const shownCount = Math.min(runLength, OUTLINE_REPEATS_SHOWN);
+        for (let shownIndex = 0; shownIndex < shownCount; shownIndex += 1) visit(children[childIndex + shownIndex], depth + 1);
+        if (runLength > shownCount) addLine("  ".repeat(depth + 1) + "(" + (runLength - shownCount) + " more " + signature + ")");
+        childIndex = runEndIndex + 1;
+      }
+    };
+    visit(rootElement, 0);
+    return { lines, truncated };
+  }
+
+  function firstElementMatching(rootNode, selector) {
+    const directMatch = rootNode.querySelector(selector);
+    if (directMatch) return directMatch;
+    for (const element of rootNode.querySelectorAll("*")) {
+      if (element.shadowRoot) {
+        const matchInShadow = firstElementMatching(element.shadowRoot, selector);
+        if (matchInShadow) return matchInShadow;
+      }
+    }
+    return null;
+  }
+
+  // Loading the whole page, for elfhub's completeness check on a kit's page code and for an outline of
+  // everything: scrolls the page and every area that scrolls to its end and presses "Show more" / "Load
+  // more" buttons (never links), until nothing new appears for a moment or the time runs out.
+  const MORE_BUTTON_PATTERN = /^(show|load|view) more\b/i;
+  const LOAD_QUIET_MILLISECONDS = 1500;
+  const LOAD_ROUND_MILLISECONDS = 450;
+
+  function scrollAreasWithMoreBelow() {
+    const scrollAreas = [];
+    let checkedCount = 0;
+    for (const element of document.querySelectorAll("*")) {
+      checkedCount += 1;
+      if (checkedCount > 6000) break;
+      if (element.clientHeight < 150) continue;
+      const overflowY = getComputedStyle(element).overflowY;
+      if ((overflowY === "auto" || overflowY === "scroll") && element.scrollHeight > element.clientHeight + 20) {
+        scrollAreas.push(element);
+      }
+    }
+    return scrollAreas;
+  }
+
+  function visibleMoreButtons() {
+    const moreButtons = [];
+    for (const rootNode of collectAllRoots(document, [])) {
+      for (const candidate of rootNode.querySelectorAll("button, [role=button]")) {
+        const label = collapseWhitespace(candidate.innerText || candidate.getAttribute("aria-label") || "");
+        if (MORE_BUTTON_PATTERN.test(label) && !candidate.disabled && !candidate.closest("a[href]") && isVisible(candidate)) {
+          moreButtons.push(candidate);
+        }
+      }
+    }
+    return moreButtons;
+  }
+
+  function pageSizeSignature() {
+    const documentElement = document.scrollingElement || document.documentElement;
+    let signature = documentElement.scrollHeight + ":" + document.getElementsByTagName("*").length;
+    for (const scrollArea of scrollAreasWithMoreBelow()) signature += ":" + scrollArea.scrollHeight;
+    return signature;
+  }
+
+  // A screen at a time, at most this many: an endless page (more keeps coming as it scrolls) is never
+  // scrolled for ever.
+  const WHOLE_PAGE_MAXIMUM_SCREENS = 12;
+
+  function isScrolledToTheEnd() {
+    const documentElement = document.scrollingElement || document.documentElement;
+    if (window.scrollY + window.innerHeight < documentElement.scrollHeight - 4) return false;
+    return scrollAreasWithMoreBelow().every((scrollArea) => scrollArea.scrollTop + scrollArea.clientHeight >= scrollArea.scrollHeight - 4);
+  }
+
+  async function loadWholePage(maximumMilliseconds) {
+    const deadline = Date.now() + Math.min(Math.max(Number(maximumMilliseconds) || 15000, 1000), 30000);
+    let lastSignature = "";
+    let quietSince = Date.now();
+    let screenCount = 0;
+    let pressedButtonCount = 0;
+    let grewInTheLastScreen = false;
+    while (Date.now() < deadline && screenCount < WHOLE_PAGE_MAXIMUM_SCREENS) {
+      const signature = pageSizeSignature();
+      grewInTheLastScreen = signature !== lastSignature;
+      if (grewInTheLastScreen) {
+        lastSignature = signature;
+        quietSince = Date.now();
+      } else if (Date.now() - quietSince >= LOAD_QUIET_MILLISECONDS && isScrolledToTheEnd()) {
+        return { complete: true, endless: false, screens: screenCount, pressedButtons: pressedButtonCount };
+      }
+      window.scrollBy(0, window.innerHeight);
+      for (const scrollArea of scrollAreasWithMoreBelow().slice(0, 2)) scrollArea.scrollTop += scrollArea.clientHeight;
+      for (const moreButton of visibleMoreButtons().slice(0, 3)) {
+        moreButton.click();
+        pressedButtonCount += 1;
+      }
+      screenCount += 1;
+      await new Promise((resolve) => setTimeout(resolve, LOAD_ROUND_MILLISECONDS));
+    }
+    // Still growing after every screen it may scroll: the page loads more for as long as it's scrolled.
+    return { complete: false, endless: grewInTheLastScreen || pageSizeSignature() !== lastSignature, screens: screenCount, pressedButtons: pressedButtonCount };
+  }
+
+  // The page's lists: runs of three or more siblings alike, each with the count the page shows just before it.
+  function nearestShownLabel(container) {
+    for (let ancestor = container, level = 0; ancestor && level < 4; ancestor = ancestor.parentElement, level += 1) {
+      const labels = Array.from(ancestor.querySelectorAll("[role=tab][aria-selected=true], h1, h2, h3, [role=heading]"))
+        .filter((label) => !container.contains(label) && (label.compareDocumentPosition(container) & Node.DOCUMENT_POSITION_FOLLOWING));
+      for (const label of labels.reverse()) {
+        const labelText = shortened(label.innerText || label.textContent, 60);
+        if (labelText && labelText.length <= 40) return labelText;
+      }
+    }
+    return "";
+  }
+
+  function listFacts() {
+    const foundLists = [];
+    let checkedCount = 0;
+    for (const parent of document.querySelectorAll("*")) {
+      checkedCount += 1;
+      if (checkedCount > 6000) break;
+      if (parent.children.length < 3 || OUTLINE_SKIPPED_TAGS.has(parent.tagName.toLowerCase())) continue;
+      const countsBySelector = new Map();
+      for (const child of parent.children) {
+        const childSelector = outlineSelector(child);
+        countsBySelector.set(childSelector, (countsBySelector.get(childSelector) || 0) + 1);
+      }
+      let largestRun = null;
+      for (const [childSelector, childCount] of countsBySelector) {
+        if (childCount >= 3 && (!largestRun || childCount > largestRun.count)) largestRun = { itemSelector: childSelector, count: childCount };
+      }
+      if (largestRun && isVisible(parent)) foundLists.push({ parent, ...largestRun });
+    }
+    foundLists.sort((first, second) => second.count - first.count);
+    return foundLists.slice(0, 4).map((foundList) => {
+      const label = nearestShownLabel(foundList.parent);
+      return "list: " + outlineSelector(foundList.parent) + " > " + foundList.itemSelector + " (" + foundList.count + " now"
+        + (label ? ", under " + JSON.stringify(label) : "") + ")";
+    });
+  }
+
+  // What an Elf writing page code needs to know beyond the elements: how far the page goes, what scrolls,
+  // which buttons load more, and the counts the page itself shows (a tab saying "Received 32").
+  function pageFacts() {
+    const facts = [];
+    const documentElement = document.scrollingElement || document.documentElement;
+    const screensTall = documentElement.scrollHeight / Math.max(window.innerHeight, 1);
+    facts.push("page: " + screensTall.toFixed(1) + " screens tall" + (window.scrollY > 0 ? ", scrolled " + (window.scrollY / Math.max(window.innerHeight, 1)).toFixed(1) + " screens down" : ""));
+    for (const scrollArea of scrollAreasWithMoreBelow().slice(0, 3)) {
+      const screensMore = (scrollArea.scrollHeight - scrollArea.scrollTop - scrollArea.clientHeight) / Math.max(scrollArea.clientHeight, 1);
+      facts.push("scroll area: " + outlineSelector(scrollArea) + " (" + screensMore.toFixed(1) + " more of its height below)");
+    }
+    for (const moreButton of visibleMoreButtons().slice(0, 3)) {
+      facts.push("loads more: " + outlineSelector(moreButton) + " " + JSON.stringify(shortened(moreButton.innerText || moreButton.getAttribute("aria-label"), OUTLINE_TEXT_LENGTH)));
+    }
+    const countTexts = [];
+    for (const rootNode of collectAllRoots(document, [])) {
+      for (const candidate of rootNode.querySelectorAll("h1, h2, h3, [role=tab], [role=heading], button, a")) {
+        const text = shortened(candidate.innerText || candidate.textContent, 60);
+        if (text && /\d/.test(text) && text.length <= 40 && isVisible(candidate) && !countTexts.includes(text)) countTexts.push(text);
+        if (countTexts.length >= 10) break;
+      }
+    }
+    if (countTexts.length > 0) facts.push("counts shown: " + countTexts.map((text) => JSON.stringify(text)).join(", "));
+    facts.push(...listFacts());
+    return facts;
+  }
+
+  async function readPageOutline(withinSelector, loadsWholePageFirst) {
+    const loading = loadsWholePageFirst ? await loadWholePage(15000) : null;
+    let rootElement = document.body;
+    if (withinSelector) {
+      try {
+        rootElement = firstElementMatching(document, withinSelector);
+      } catch (error) {
+        return { notFound: true };
+      }
+    }
+    if (!rootElement) {
+      return { notFound: true };
+    }
+    const outline = outlineOf(rootElement);
+    return {
+      url: location.href.slice(0, MAXIMUM_ADDRESS_LENGTH),
+      title: document.title.slice(0, MAXIMUM_NAME_LENGTH),
+      outline: pageFacts()
+        .concat(loading && loading.endless
+          ? ["endless: the page kept loading more for " + loading.screens + " screens; load a list by its items (elfhub.loadAll), never the page to its end"]
+          : [])
+        .join("\n") + "\n\n" + outline.lines.join("\n"),
+      truncated: outline.truncated,
+    };
+  }
+
   globalThis.elfhubReadPageMap = readPageMap;
   globalThis.elfhubScrollElementIntoView = scrollElementIntoView;
+  globalThis.elfhubReadPageOutline = readPageOutline;
+  globalThis.elfhubLoadWholePage = loadWholePage;
 })();

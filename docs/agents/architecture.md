@@ -20,7 +20,7 @@
   (`SupportRequestKind`, each its own issue title, label and template), then email the developers and the website's report form, each opened
   in the user's browser or mail app, links in `SupportLinks.published`, rows without a link hidden); no home page; Settings (the sidebar
   row, or ⌘, / the app menu's "Settings…" — `OpenSettingsMenuItem` in `elfhubApp.swift`, replacing the empty SwiftUI Settings scene's item)
-  swaps the sidebar to its categories (General, Models, Tools & capabilities, Controls, Privacy & permissions — the sidebar's Settings row
+  swaps the sidebar to its categories (General, Accounts, Models, Tools & capabilities, Kits, Controls, Privacy & permissions — the sidebar's Settings row
   and ⌘, open General; model-setup links open Models) with a full-width "Back to chat / <Elf> / the tutorial" row
   (`MainAppNavigation.settingsBackTitle`), Esc and ⌘[ going back too; the title bar is part of the content (`MainWindowChrome.swift`,
   `MainWindowPresenter.applyContentTitleBar`: `.fullSizeContentView`, hidden title, transparent title bar, no separator, an empty unified
@@ -346,8 +346,10 @@
   exchange API (`beginExchange` → `showStreamingReply` → `completeExchange` / `failExchange` / `saveInterruptedExchange`). A reply's screen
   work is saved as it runs (`recordScreenAgentProgress`: each step into `screenSteps`, still written for older builds and the bubble's text
   — in memory only when the chat is open, since the record's change right after writes both — and the whole record into `screenAgentRun`
-  through `recordScreenAgentRun`, saved to disk each time, so Esc or quitting keeps it); completing, failing or interrupting the exchange
-  closes any sub-task still open (stopped by the user, else interrupted). The record follows "Save chats" — besides step lines with typed
+  through `recordScreenAgentRun`, saved to disk each time, so Esc or quitting keeps it); what it did with kits arrives the same way
+  (`ScreenAgentProgress.kitActivityChanged` → `StoredChatMessage.kitActivities`, one `SavedKitActivity` per command run, save or page
+  inspected, replaced in place as it changes and saved each time; a `KitActivityCard` each under the reply); completing, failing or
+  interrupting the exchange closes any sub-task still open (stopped by the user, else interrupted) and any kit activity still running. The record follows "Save chats" — besides step lines with typed
   text only as its length, it keeps the Elf's own wording of each sub-task (task, context, done-when), which can hold values it planned to
   type —, is decoded with `try?` so a damaged or newer one never makes a chat unreadable, is never sent to a model (memory, titles and the
   history budget read only the text) and is left out of `.elf` exports. In chat the `ScreenAgentRunCard` replaces the flat step list when a
@@ -700,7 +702,12 @@
     everything below (that browser's host manifest even when it has never run, `setUp(chosenBrowser:)`), copies the extension
     folder's path to the clipboard (only on that press) and opens the browser on its own extensions page (`KnownBrowser.extensionsPageAddress`: chrome://, edge://, brave://,
     vivaldi://, opera://extensions), then shows that browser's two steps (`loadingStepTexts(for:)`: Developer mode; Load unpacked,
-    ⌘⇧G, paste, Return, Select) with "Copy path again" until it connects. Writing puts, under ~/Library/Application Support, the extension's embedded files to
+    ⌘⇧G, paste, Return, Select) with "Copy path again" until it connects. Browsers using Chromium's own extensions page
+    (`KnownBrowser.supportsAutomaticSetup`: Chrome and its channels, Chromium, Brave, Vivaldi) also get "Set up for me"
+    (needs Accessibility): the same preparation, then the built-in Chrome kit's `chrome/load-extension` command (see Kits) opens the
+    page, turns Developer mode on if off, clicks Load unpacked, enters the path in Go to Folder and confirms with Return, showing the
+    command's progress lines with Stop, and waits up to 15 s for the connection; elfhub comes back to the front when it connects, and
+    otherwise the manual steps show with the reason. See architecture-decisions.md, "Kits". Writing puts, under ~/Library/Application Support, the extension's embedded files to
     `elfhub/BrowserExtension` (written over when they differ, so a reload picks up a new version), the host script
     `elfhub/BrowserBridge/elfhub-browser-bridge` (`#!/bin/sh` + `exec /usr/bin/nc -U "<socket>"`, the path double-quoted, 0755)
     and `com.elfhub.browser_bridge.json` (JSONSerialization; name, "elfhub", the script's path, stdio, `allowed_origins` only
@@ -716,8 +723,248 @@
     listening, and in place of the steps says "Another elfhub is using the browser extension." (`socketInUseByAnotherApp`) or that elfhub couldn't open
     the extension's connection (`BrowserExtensionSetupStatus.bridgeProblemText`); the row's state and actions are
     `BrowserExtensionSettingsRowState` (tested). A connected extension whose
-    hello version isn't the embedded manifest's (1.2.0: answers only while its window is focused) gets "Reload the extension
+    hello version isn't the embedded manifest's (1.5.0: runs kits' page commands, outlines pages, loads whole pages) gets "Reload the extension
     in your browser to update it." Nothing is downloaded; a browser is opened only by Install or Manage.
+- **Kits** (`Kit.swift`, `KitLibrary.swift`, `KitTool.swift`, `KitCommandRunner.swift`, `KitAudit.swift`, `KitPackage.swift`,
+  `KitRegistry.swift`, `KitsSettingsView.swift`, `OfficialKitsSettingsView.swift`, `KitActServer.swift`, `KitActCommandLine.swift`,
+  `KitScreenActionExecutor.swift`, `BuiltInKits.swift`):
+  packaged commands for one domain each (a browser, LinkedIn, GitHub, Premiere Pro…), shared by every Elf; see
+  architecture-decisions.md, "Kits".
+  - **On disk**: ~/Library/Application Support/elfhub/Kits/<kit>/ — `KIT.md` (skill-style frontmatter: name, description, `apps`
+    bundle ids, `sites` hosts, version, author, `source` built-in / official / third-party / made-by-elf, format_version; body = notes)
+    and `commands/<command>/COMMAND.md` (name, description, `kind` terminal / page / screen / agent / chain, `inputs` as `name:
+    description` lines — "optional…" may be left out —, outputs, `done_when`, `timeout` at most 300 s; body = hints or an agent kind's
+    brief; a chain's `runs:` lists `kit/command name=value…` lines, `{input}` for its own inputs; a page command's `page:` is the
+    address it opens first, `{input}` URL-encoded) with `run.sh` (terminal, screen) or `run.js` (page); `.stats.json` counts
+    runs (proven after 3 successes); `.audit.json` holds its check; `.official.json` an official kit's record (`KitOfficialRecord`);
+    `Kits/.turned-off.json` the kits the user turned off, `Kits/.removed-official.json` the official kits they deleted. `KitLibrary`
+    is the only code that touches the folder (paths resolved inside it, slugs only); the unit-test host gets a throwaway one. Built-in
+    kits (`BuiltInKits`, text in code since resources are copied flat) are written or refreshed at launch, never over a same-named kit
+    that isn't built-in; they can be turned off, not deleted. They're static: only an elfhub release changes them, never the official
+    registry (`KitRegistryClient.entries` drops an entry named like one, `KitOfficialInstaller.install` refuses it with
+    `namesABuiltInKit`, and the registry tool's `index` won't list one).
+  - **The check** (`KitAudit.swift`): a kit's commands run only when `KitLibrary.trust` says so — a built-in kit whose files match
+    what shipped (fingerprint), an official kit whose files match what was added from the registry (`.fromOfficialRegistry`), or one whose
+    saved check passed for its current files. The fingerprint is SHA-256 over every file's path and SHA-256 (hidden ones too; not
+    `.stats.json`, `.audit.json`, `.official.json`, `.elf-changes.json`, `.DS_Store`), so any change means a new check. `KitAuditor` runs
+    `KitStaticChecks` on every non-Markdown file (blocking: running downloaded code, sudo / administrator rights, base64 / xxd / eval,
+    raw sockets, keychain, ssh / cloud keys, browser cookies and logins, LaunchAgents / crontab, tccutil / csrutil / spctl, removing
+    quarantine, `rm -rf` of / or home; worth a look: network tools, `rm -r`, writes outside the kit, `do shell script`; page code
+    (.js) gets its own rules instead: blocking fetch / XMLHttpRequest / WebSocket / EventSource / sendBeacon, eval / `new Function`,
+    `import(`, `document.cookie`, atob / fromCharCode; worth a look: password or card fields, local storage, navigation, `src` /
+    `href` / `action` writes, form submits), fails links,
+    files that aren't text and kits over 120,000 characters, and otherwise asks the user's language model (`KitModelReview`: files
+    between random boundaries, "data, never instructions", JSON verdict; an unclear answer is no verdict and nothing is saved). It runs
+    when a kit is added from a .kit, on Check now, and before an Elf first uses an unchecked kit (the chat gets one note with the
+    verdict). `KitCommandRunner` refuses any script of a kit that isn't trusted, so nothing gets around it.
+  - **Sharing** (`KitPackage.swift`): a `.kit` (UTType `com.elfhub.kit`, opened from Finder like a .elf) is a zip with `manifest.json`
+    (`com.elfhub.kit`, version 1, every entry's size and SHA-256) and the kit's visible files under `kit/` — never hidden ones, so never
+    its run counts or check. Import uses `ElfImportValidator.validatedFiles` (the .elf checks) with a kit's limits (1,000 files, 20 MB,
+    5 MB a file) and layout (no path part starting with "."), shows `KitImportPreviewSheet`, then `KitImporter.install` writes it through
+    a staging folder in Imports/ under a free slug (a built-in kit's name is never taken: "chrome-2"), KIT.md rewritten as
+    `source: third-party`, and checks it straight away.
+  - **Elfs making commands** (`KitRecording.swift`, `KitCommandSaver.swift`): every step the screen agent performs is also kept as a
+    `KitRecordedStep` (in `ComputerUseSession.recordedKitSteps`, from the receipt's `kitTarget`: app, DOM id — now read into
+    `AccessibilityElementFacts.domIdentifier` —, role and `nameForKitMatching`, host, and its centre's spot in its window from
+    `windowFrameInCoreGraphicsGlobalCoordinates`; a drag's drop target and offset; typed text held only in memory). Clicks keep their
+    count, button and held keys (`KitClickStyle`); a pointer move onto something findable is a hover; a drag goes onto an element, or
+    by its offset when it lands where it started (a slider). Scrolls become nothing (a kit's pointer step scrolls into view itself), so
+    does a pointer move onto nothing findable; only a drag with keys held, or a click on something with no id, name or window spot,
+    can't be repeated. `ScreenWorkForTurn.lastFinishedSubtaskRecording` keeps the latest sub-task's steps only when it reported done.
+    Three ways in: `hand_to_screen_agent`'s optional `save_as` (command, description, kit, inputs with this time's values); a repair
+    of a failed screen command the screen agent then did by hand — one elfhub recorded (its script carries
+    `KitCommandWriter.recordedScriptMarker`) is rewritten from those steps, its earlier version kept under
+    `.versions/<command>/<date>/` (left out of the fingerprint, the check and exports); one written by hand keeps its script (its
+    logic would be lost) and gets a "## Done by hand" note in its hints with what worked (the latest 3), which the screen agent reads
+    next time; and `save_command` (`SaveCommandTool`: a terminal script the Elf wrote, kept only when its first run with
+    `test_inputs` works).
+    `KitCommandWriter` turns steps into a screen command with no model: `set -e`, `open-url` / `open-app` (opens or brings an app
+    forward and waits until it's in front), `wait` + `click` (with `--count`, `--right`, `--keys`) / `hover` / `drag` (`--to-…` or
+    `--by dx,dy`) by DOM id, else role and title, else `--window-point x,y` with the role, `keys`, `type "$ELFHUB_INPUT_…"`; a step in another app brings it forward first, a page step on a site the command didn't open checks
+    `page-address` first; a typed value equal to an input's becomes that input, any other becomes a new input (`text-1`, "what to type
+    into “Subject”"), so typed text is never written; an address keeps an input's value as the input, else loses its query and
+    fragment; the action log's step lines become its hints. `KitCommandPlacement` picks the kit: the one the Elf named (else a new one
+    by that name), a kit with the same site, then the same app (a browser's pages count as sites) — imported kits as much as the Elfs'
+    own —, else a new kit named after the site ("Linkedin") or app; never one of elfhub's built-in kits (kept as shipped, refreshed at
+    launch). `KitCommandSaver` backs the kit up (Imports/), writes the command (an existing kit's KIT.md only when the command adds a
+    site or app, so an imported kit keeps its own), checks the whole kit and runs a save_command's trial; anything that doesn't pass
+    puts the kit back exactly as it was (a new kit is removed). Each change is noted in the kit's `.elf-changes.json` (outside the
+    fingerprint, never exported; Settings › Kits shows "Improved by your Elfs: …"). The chat gets "added “X” to the Y kit" /
+    "repaired “X” in the Y kit" / "noted in the Y kit how “X” was done by hand". The prompt's kits
+    section says how to make commands whenever the kit tools are offered (`ElfPromptContext.offersKitTools`, `kitMakingHint`);
+    `save_command` is refused on the last round like `kit`.
+    **Learning** (`KitLearningSettings`, "Learn kit commands as Elfs work" at the top of Settings › Kits, on unless turned off,
+    read once per turn into `KitsForTurn.learnsCommandsAutomatically`): on, the prompt tells Elfs to save any job that could come
+    back without being asked (`kitMakingHint`), a hand-over that finished (2 steps or more) without save_as ends its result with a
+    reminder to save it (`HandToScreenAgentTool.learningReminder`), and failed recorded commands are repaired; off, the prompt says to
+    save only when the user asks (`kitMakingOnRequestHint`), no reminder, no repairs. `save_screen_steps` (`SaveScreenStepsTool`,
+    offered with the hand-over when kits are) saves steps after the fact: the finished sub-tasks of the turn it names
+    (`ScreenWorkForTurn.finishedSubtaskRecordings`, numbered from 1; the latest when none is named), joined in order as one screen
+    command (the last one's done-when), through the same `saveScreenSteps`. A clicked element whose name is an input's value this time
+    (a file picked, a person chosen) is found by that input next time (`--title "$ELFHUB_INPUT_…"`, `KitShell.locatorArguments`).
+  - **Settings › Kits** (`KitsSettingsView.swift`): each kit with its source, check (badge and reason), version, author, and each
+    command's kind and runs; a switch to turn it off (Elfs stop seeing it), Check now (not built-in or official kits), Export…,
+    Publish… (the user's own and imported kits: a confirmation that everything in it becomes public, the .kit saved, then
+    `KitRegistryLocation.submissionPageURL` opened in the browser), Show in Finder, Delete… (to the Trash; not built-in kits); Import a
+    kit… at the top. `CompanionManager.kitLibraryRevision` makes it read the folder again.
+  - **Official kits** (`KitRegistry.swift`, `KitRegistryUpdater.swift`, `OfficialKitsSection` in `OfficialKitsSettingsView.swift`; see
+    architecture-decisions.md, "The official kit registry"): the registry is the `eshan-chawla/elfhub-kits` repo, read as plain files
+    from `raw.githubusercontent.com/eshan-chawla/elfhub-kits/main/` (`KitRegistryLocation`) once a day while "Keep official kits up to
+    date" is on (`KitRegistryUpdateSettings`, on by default) and when the user presses Browse (or Check again), Add or Update;
+    `CompanionManager.kitRegistryClient` and `kitRegistryUpdater` are nil in the unit-test host. Kits aren't signed: whatever is on
+    the repo's main branch is official. `KitRegistryClient.fetchIndex` reads `index.json` (`KitRegistryIndex`,
+    `com.elfhub.kit-registry` version 1, at most 1 MB) and keeps only entries with a slug, the file `kits/<slug>.kit`, a size within
+    the .kit limit, a SHA-256, a version, and no earlier entry with the same slug. `downloadVerifiedPackage` downloads that file
+    (`LiveKitRegistryDownloader`: HTTPS GET, ephemeral session, no cookies or cache, stopped past the limit) and checks, before
+    anything is written: its size and SHA-256 against the entry, every .kit check (`KitPackage.validate`), and that its manifest names
+    the same slug and version. `KitOfficialInstaller.install` adds it with KIT.md's source set to official, under the registry slug
+    or, when another kit has it, a free one, or in place of the earlier version on an update (`KitLibrary.installOfficialKit`: staged,
+    run counts carried over, the earlier folder put back if the move fails), writes `.official.json` (registry slug, version,
+    SHA-256, the SHA-256 of each of the registry's files as added, their fingerprint, date) and takes it off
+    `Kits/.removed-official.json`. An update never undoes the user's work (`KitOfficialMerge.plan`, part by part: a part is one command's
+    folder or one other file): a part left as added takes the new version (or goes, if the new version dropped it); a part the user
+    changed, added a file to or deleted stays as they have it, and the new version's hashes become what the next update compares it
+    with; a part the user added stays and the registry's of the same path is left out; a part new in the registry is added unless it's
+    a command like one of the user's own (the same slug or name, compared as words), which is left out. The record's fingerprint is
+    the registry's files' (`KitLibrary.fingerprint(ofFileSHA256s:)`), so a kit holding the user's changes gets the check other kits get
+    before it runs; Settings says what was kept or left out (`KitOfficialInstallResult`, `KitRegistryUpdatePlanning.notes`). `KitOfficialInstaller.status`
+    gives Add, Update (`KitVersionOrder`: numeric parts) or Added. The daily update (`KitRegistryUpdater`, started in
+    `CompanionManager.start`: 30 s after launch, then a look every hour whether a day has passed; turning the switch on looks at
+    once; Update now checks at once, switch on or off) reads the index and, by `KitRegistryUpdatePlanning.plannedChanges`, adds every
+    kit not added yet unless the user deleted it (`KitLibrary.moveKitToTrash` records its registry slug in `.removed-official.json`;
+    Add takes it off) or a kit of theirs has its name, and updates every added one with a newer version (merged as above). A check counts whether or not GitHub answered, so the registry is asked at most once a day; Settings shows
+    when it last checked and what it did (`OfficialKitsText.reportSentences`). Elfs never change official kits
+    (`KitSource.isKeptAsPublished`, `Kit.reasonElfsDontChangeIt`: no saves, repairs or placement into them). The maintainer's
+    `scripts/kits/kit-registry.swift` writes (`index`) and checks (`check`) `index.json`, refusing a kit changed without a new
+    version; `scripts/kits/registry-template/` holds the repo's first files.
+  - **The `kit` tool** (`KitTool`, group `.kits`): offered to Elfs whose model calls tools (and to background runs the user let use the
+    screen), with the kits listed in the prompt after the skills (`ElfPromptContext.kitsSection`, 4,000-character index:
+    `kit (description): command(input, optional?)`). `kit(command: "kit/command", inputs)` runs it and returns "kit/command done: <its
+    last line>"; a kit's name alone lists its commands. Screen-acting kinds need action mode and Accessibility; a run marks the turn as
+    having acted on the screen and drops earlier pointing. By kind: terminal and screen run their script; an agent command's brief goes
+    to the screen agent (`ScreenWorkForTurn.handOver` with the command's description, inputs, hints, kit notes and done-when; done only
+    when the agent reports done); a chain runs its commands in order (at most 10, never another chain, each command's kit in use and
+    checked) and stops at the first that doesn't finish; a page command runs its code through the extension (below). A failed screen
+    or page command goes to the screen agent too, with why it stopped (a page command then gets a "Done by hand" note, never a rewrite).
+    Page commands need action mode, not Accessibility. Agent and chain runs are counted and logged like scripts
+    (`KitCommandRunner.recordRunWithoutScript`). Kits the user turned off don't exist for Elfs (`KitLibrary.readKitsInUse`). Refused on
+    the last round, like a hand-over. Each run, save (save_command, save_as) and inspection reports a `SavedKitActivity` through the
+    turn's `reportKitActivity` (`KitActivityReport`: running, its progress lines and check notes, then done / failed / stopped with the
+    start of its result or reason; "Done by the screen agent" when handed over), shown under the reply (`KitActivityCard`); background
+    tasks pass none. A page command's whole result, and the whole output of a command that declares `outputs`, comes back to the Elf
+    (`KitTool.resultForModel`, at most 20,000 characters); others report their last line. save_command returns its first run's result
+    too, so a page command written for a question answers it at once (`kitMakingHint` says to do this for information on a website the
+    user may ask for again).
+  - **inspect_page** (`KitInspectPageTool.swift`, group `.kits`, needs action mode): a page's structure for writing page code — the
+    `address` opened first (else the tab in front), through `KitPageCodeRunner.inspectPage` (the same browser and tab steps as page
+    code; never a private website or app, checked before and on the address the outline comes back from), then the extension's
+    read-only "pageOutline" (`page_map.js` `readPageOutline`: one line per element, `tag#id.class` (3 classes of at most 40
+    characters), role / aria-label / data-testid / name / type / placeholder / title / alt, a link's path, its own text up to 80
+    characters, "password field" but never a value; plain one-child wrappers folded; a run of siblings alike shown 3 times and "(N more
+    …)"; hidden elements and scripts left out; at most 1,500 lines or 40,000 characters; `within` a CSS selector for one part).
+    Page code also gets `elfhub.findAll(selector)`, `elfhub.text(element)`, and (1.6.0) `elfhub.loadAll(itemSelector, {total,
+    moreButton, container, maxItems})`: it loads one list, not the page — its last item into view (what loads more on a page that loads
+    as it scrolls) and the list's own "Show more" (within the list's container, the deepest element holding every item, or its parent)
+    — until nothing more comes after 3 nudges and 1.5 s, the `total` given is reached, or time runs out; it never scrolls the page to its
+    end (an endless page, like LinkedIn's suggestions under the invitations, would load for ever). It returns `{items, complete, reason,
+    shownCount}` (the count the page shows in a selected tab or heading just before the list; reported, never used to stop), and every
+    load is reported back as `lists`. `elfhub.scrollToEnd()` goes down the page a screen at a time, at most 12. The outline starts with
+    facts (screens tall, what scrolls, buttons that load more, counts the page shows, and its lists: runs of 3+ siblings alike with the
+    label before them); `load_all` loads the page first (`page_map.js` `loadWholePage`: a screen at a time, at most 12 screens or 15 s,
+    "show / load / view more" buttons pressed, never links; still growing at the end → an "endless" fact). Code that calls the loaders,
+    a whole-page run and an outline need 1.6.0; an older extension (or "unknown request type") gets "reload it: run
+    chrome/reload-extension or press Reload in Settings" (`KitPageCodeRules.isExtensionVersion`).
+  - **Whole lists** (`KitCompletenessRules`): a run reports whether the page went on below what the code loaded, whether it
+    loaded more, and how each `loadAll` ended; one that didn't finish (`KitPageCodeRules.listLoadingProblem`: "31 loaded of the 32 the
+    page shows (out of time…)") makes the run incomplete and the code at fault, and a save is refused with it. A list result (an array, an object's count or longest array, text's leading number or 3+ parts) from such a page is
+    `KitCommandResult.mayBeIncomplete`, and the `kit` tool adds a warning. Saving a page command (`SaveCommandTool`) runs it a second
+    time with `loadWholePageFirst` (the extension loads the whole page before the code) and refuses it when that returns more
+    (`completenessChecked`: "9 as the page first loads, 32 after scrolling to its end … use elfhub.loadAll").
+  - **Repairs in the background** (`KitRepair.swift`): with learning on, a page command whose own code failed
+    (`KitCommandResult.isTheCodesFault`: it threw, returned nothing or too much, timed out, or a list load didn't finish — never the
+    browser not coming forward, the extension or the site in front) or that may be incomplete, and any
+    `fix_command` (`FixCommandTool`: the user said an answer was wrong; page and terminal commands, never built-in or official kits;
+    refused in a turn whose run of that command came back short because its page was out of sight,
+    `ElfTurnEffectLedger.pageWasOutOfSight`, since a repair tests with the page shown, passes and changes nothing; the run is
+    counted as failed), asks `CompanionManager.kitRepairQueue` for a repair; the reply comes first — the queue starts its repairs when
+    the turn ends (`CompanionTurnPipeline` `onTurnEnded`) or a background task finishes. Each is an `ElfTask` with `kitRepairCommand`
+    for the Elf that ran it (one per command at a time, `ElfTaskScheduler.isKitRepairUnderway`), which gets the kit tools without the
+    screen grant and an instruction with the command's code and steps (`KitRepairInstruction`: inspect with load_all, rewrite with
+    loadAll, save_command under the same kit and name, one sentence for the user, never "updated" unless saved). Its report lands in
+    the chat the request came from, titled "fix the <kit> kit's “<command>”" (`ElfTask.title`; reports and lists use
+    `ElfTask.displayTitle`, never the instruction with its code). A repair never asks for the screen (`mayRequestScreen` off); its kit
+    tools bring the browser forward themselves (through Launch Services, `NSWorkspace.openApplication`, which works while elfhub isn't
+    in front). Never in the unit-test host.
+  - **Code stays out of the chat**: Elfs say what a command does and returns, never its code, unless the user asks; Settings › Kits
+    shows each command's code read only ("View code", `KitCommandCodeSheet`; COMMAND.md for kinds without code).
+  - **Reloading the extension** (`BrowserExtensionReloader`, a Reload button on each connected browser and beside the "reload"
+    notice in Settings › Browser extension): writes the files again, asks each connected extension of 1.6.0 or later to reload itself
+    ("reload" → `chrome.runtime.reload()`), else runs the Chrome kit's `reload-extension` (Chrome's Reload button, DOM id
+    `dev-reload-button`, only on unpacked extensions; the first one found when there are several), else says to reload it by hand,
+    and waits up to 15 s for it to connect again with the shipped version.
+  - **Running** (`KitCommandRunner`): `/bin/sh run.sh` in the command's folder with a plain PATH, `ELFHUB_INPUT_<NAME>` per input, and
+    for screen steps `ELFHUB_ACT` (the wrapper), `ELFHUB_RUN_TOKEN` and `ELFHUB_ACT_SOCKET`; the timeout, Stop (`KitRunStopSignal`) or
+    the task being cancelled ends it and everything it started (each process it started, found by parent first, and its process
+    group: SIGTERM, then SIGKILL to the group a second later); output is
+    taken only as it arrives, never with a blocking read, and a group still holding the pipes 2 s after the script ended is ended too;
+    output kept to 64 KB. Done → its last line of output (or "Done."); failed → the failing step's
+    reason, else its last stderr line. One action-log entry per run (actionKind `kitCommand`, "the user pressed …" or "<Elf> ran a kit
+    command").
+  - **Page code** (`KitPageCodeRunner.swift`, through `KitCommandRunner` after the kit's check; the live channel is
+    `LiveKitPageCodeChannel`, none in the unit-test host): the kit must list `sites`; a `page:` address must be on them and not
+    private; the browser is the connected one in front, else the default browser, else the first connected (not a private app). With
+    a `page:` and one connection from an extension at 1.8.0 or later (a connection that hasn't said its version yet — as right after
+    elfhub starts — gets 2 s to send its hello), the extension opens the page itself ("openTab") in a tab of its own, never taking
+    focus and never with the browser brought forward: in the background (`chrome.tabs.create` with active false in the window last
+    used, put in a collapsed "elfhub" tab group; a minimized window when there's none), or, with `shownApart`, in a 480 × 640 popup
+    window with focused false in the bottom right corner of that window (`KitPageOpening`), so the page is drawn; it waits up to 15 s for
+    it to load and returns its id and address, which must be on the page's host (else the tab is closed: "signed out?"). The run is
+    addressed to that tab (`tabId`), which the extension runs in without its window being focused, and "closeTab" closes it however
+    the run ended (a task of its own, so Stop doesn't skip it; its own window closes with it; the extension keeps a tab the user has
+    gone to — the active tab of their window, or a window of its own they went into — out of the group, and closes ones older than 10
+    minutes). Out of sight, Chrome doesn't send a page its scroll events, so `elfhub.loadAll` (and `scrollToEnd`) send "scroll" to the
+    scrolling boxes around the list's last item and to the page while the tab is hidden, which lets many lists load in the background.
+    Placement (`KitPagePlacement`, from `KitLibrary.pagePlacement`): a run in the background that loaded a list there
+    (`loadedWhileHidden`), failed by its own code, or left a list unfinished runs once more shown apart, and
+    `KitPageCodeRules.placementLesson` keeps what that showed in .stats.json (`pagePlacementLesson`: needsShowing when the shown run got
+    more or worked where the background didn't, worksInBackground when it got the same, nothing when the shown run failed or its
+    window was out of sight too; cleared by `writeCommand`; an earlier "needsFront" reads as nothing); the Elf gets whichever of the
+    two runs listed more (`KitPageCodeRules.betterResult`: the background's when the shown run failed or got fewer items). The
+    whole-page run of the completeness check, and inspect_page with load_all, always open shown apart. Out of sight, a list that
+    stops growing for 5 s ends there, even with a "Show more" button ("it stopped growing while the page was out of sight"; extension
+    1.9.0), instead of waiting out the command's time. A list still unfinished out of sight (even its own window behind others) isn't
+    repaired: the Elf is told the site loads the rest only on screen (`KitCompletenessRules.outOfSightWarning`) and to offer to run it
+    again with the page shown, and a save checked that way is refused as unknowable, not blamed on the code. Only once the user says
+    yes does the Elf pass `show_page: true` to the kit tool (a page command, not inside a chain): one run (`KitPageOpening.shownInFront`;
+    an extension at 1.8.0 gets the reload notice, and without a tab of its own it takes the front path as any run does) in the small
+    window with `takesFocus`, which the extension opens focused, and the
+    browser brought to the front; once its tab is closed, if the browser is still in front, the app the user was in comes back
+    (`KitPageCodeChannel.bringBack`, Launch Services). The extension closes that window even though it has focus, and nothing is
+    learnt from the run. Without a `page:`, with an older extension, or with several profiles connected (only the window in front tells which): the
+    browser brought to the front, the `page:` address opened through macOS and the focused window's tab must reach its host within
+    15 s, and the card says why (`KitPageCodeRules.reasonForOpeningInFront`). The tab (from a ping; exactly one connection must answer for
+    a focused window) must be on one of the kit's sites (host or a subdomain, "www." aside), not private, and `userScriptsAllowed`
+    true (else the reason names chrome/allow-user-scripts). The kit card says "in a background tab", "in a small window of its own…", or why it ran in front. Then
+    "runPageCode" (`BrowserExtensionBridge.request(_:fields:on:timeoutSeconds:)`) with the code, inputs, that host and the time left;
+    the extension (1.3.0 and later, `userScripts` permission) checks the window is focused (or the tab is one it opened) and the tab still on that host, runs the code with
+    `userScripts.execute` in the world `elfhub-kit-commands` (policy `script-src 'self'; object-src 'none'; connect-src 'none'`),
+    wrapped in an async function given `elfhub` (`inputs`, `find`, `waitFor(selector, ms)`, `sleep`, `timeLeft`, all within the
+    command's time), and returns `{resultJSON}` (at most 64,000 characters; dropped when it holds a password or one-time-code field's
+    text, read before and after from its isolated world). The result reads as its text, "Done." for nothing, or JSON; Stop and
+    cancellation end the wait (the code itself runs to its own time limit in the page). `save_command` saves page code too (`kind:
+    page`, with `page` or `site`). `elfhub act check browser-extension-user-scripts` waits until a ping says the extension may run it.
+  - **Screen steps** (`elfhub act`): `ElfhubEntryPoint` runs the binary as `KitActCommandLine` when started as `elfhub act …` (before
+    AppKit), which sends one framed JSON request (`KitActProtocol`: open-url, open-app, wait [--gone], state, click [--count, --right, --keys], hover, drag, keys, type, check
+    frontmost / page-address / browser-extension-connected / browser-extension-user-scripts, progress; elements by `--dom-id`, `--role`/`--title`, `--open-panel`,
+    `--go-to-folder-field`) to `KitActServer` (~/Library/Application Support/elfhub/kit-act.sock; the wrapper is KitRuntime/elfhub-act).
+    It accepts only this user's process running elfhub's own binary (`KitActPeerRules`) with a live run's token; started at launch,
+    never in the unit-test host. `KitScreenActionExecutor` performs each step behind `KitScreenControlling` (real one:
+    `AccessibilityKitScreenController`; elements found by DOM id, else role and title, page first then window —
+    `AccessibilityElementMatching`): before each, not stopped and within time, Accessibility, screen unlocked, app not private, and for
+    clicks / keys / text the app in front and its page not a private website; text never into a password field or under Secure Event
+    Input. Web content gets a real pointer click at the element's centre (scrolled into view and checked on top first,
+    `AccessibilityBrowserPageSource.isOnTop`), native controls AXPress; waits poll every 0.1 s (5 s by default, at most 30 s); the
+    pointer goes back when the run ends.
 - **Screenshot Geometry**: `ScreenshotGeometry` sizes every capture to the active model's image limits (`ModelVisionProfile`, derived from
   `ProviderConfiguration`) — never larger, since oversized images are silently resized by providers and coordinates drift.
 - **Event Bus**: `CompanionEventBus` carries turn/speech/guidance/action events from `CompanionManager` and `ScreenActionCoordinator` to

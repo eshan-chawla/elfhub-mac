@@ -1,0 +1,541 @@
+//
+//  KitCommandRunnerTests.swift
+//  elfhubTests
+//
+//  Running kit commands: small /bin/sh scripts in a throwaway Kits folder
+//  (inputs in the environment, the result line, failures, the timeout,
+//  Stop, the run's session and its action-log entry), and the `kit` tool
+//  an Elf calls (listing, missing inputs, action mode, results). Screen
+//  steps go to a fake session registry; nothing acts on the screen.
+//
+
+import Foundation
+import Testing
+@testable import elfhub
+
+/// Hands out sessions without a socket and remembers them.
+@MainActor
+private final class FakeKitSessionRegistry: KitActSessionRegistering {
+    var isAvailable = true
+    var failureToReportForNextSession: String?
+    private(set) var begunReferences: [KitCommandReference] = []
+    private(set) var endedTokens: [String] = []
+    private var sessionsByToken: [String: KitActSession] = [:]
+
+    func beginSession(
+        for commandReference: KitCommandReference,
+        deadline: Date,
+        stopSignal: KitRunStopSignal,
+        onProgress: @escaping (String) -> Void
+    ) -> KitActSessionTicket? {
+        guard isAvailable else { return nil }
+        begunReferences.append(commandReference)
+        let token = "token-\(begunReferences.count)"
+        let session = KitActSession(token: token, commandReference: commandReference, deadline: deadline, stopSignal: stopSignal, onProgress: onProgress)
+        session.lastStepFailure = failureToReportForNextSession
+        sessionsByToken[token] = session
+        return KitActSessionTicket(token: token, socketPath: "/tmp/not-a-socket", actCommandPath: "/usr/bin/false")
+    }
+
+    func endSession(token: String) -> KitActSession? {
+        endedTokens.append(token)
+        return sessionsByToken.removeValue(forKey: token)
+    }
+}
+
+@MainActor
+struct KitCommandRunnerTests {
+
+    private struct Fixture {
+        let library: KitLibrary
+        let registry: FakeKitSessionRegistry
+        let runner: KitCommandRunner
+        let auditEntries: () -> [ComputerUseAuditEntry]
+        let cleanUp: () -> Void
+    }
+
+    private static func makeFixture() -> Fixture {
+        let rootURL = FileManager.default.temporaryDirectory.appendingPathComponent("kit-runs-\(UUID().uuidString)", isDirectory: true)
+        let library = KitLibrary(directory: rootURL.appendingPathComponent("Kits", isDirectory: true))
+        let registry = FakeKitSessionRegistry()
+        var recordedEntries: [ComputerUseAuditEntry] = []
+        let runner = KitCommandRunner(library: library, sessionRegistry: registry, recordAuditEntry: { recordedEntries.append($0) })
+        return Fixture(
+            library: library, registry: registry, runner: runner,
+            auditEntries: { recordedEntries },
+            cleanUp: { try? FileManager.default.removeItem(at: rootURL) }
+        )
+    }
+
+    /// A kit "tools" with one command and its run.sh.
+    private static func addCommand(
+        _ commandSlug: String,
+        kind: KitCommandKind = .terminal,
+        inputs: String = "",
+        timeout: Int = 10,
+        script: String,
+        isChecked: Bool = true,
+        to library: KitLibrary
+    ) throws -> KitCommandReference {
+        let commandFolderURL = library.directory.appendingPathComponent("tools/commands/\(commandSlug)", isDirectory: true)
+        try FileManager.default.createDirectory(at: commandFolderURL, withIntermediateDirectories: true)
+        try "---\nname: Tools\nsource: made-by-elf\n---\n".write(
+            to: library.directory.appendingPathComponent("tools/KIT.md"), atomically: true, encoding: .utf8
+        )
+        let inputsLine = inputs.isEmpty ? "" : "inputs: |\n" + inputs.components(separatedBy: "\n").map { "  " + $0 }.joined(separator: "\n") + "\n"
+        try "---\nname: \(commandSlug)\ndescription: does \(commandSlug)\nkind: \(kind.rawValue)\n\(inputsLine)timeout: \(timeout)\n---\n".write(
+            to: commandFolderURL.appendingPathComponent(KitCommand.fileName), atomically: true, encoding: .utf8
+        )
+        try script.write(to: commandFolderURL.appendingPathComponent(KitCommand.scriptFileName), atomically: true, encoding: .utf8)
+        if isChecked { try markChecked(kitSlug: "tools", in: library) }
+        return try #require(KitCommandReference(kitSlug: "tools", commandSlug: commandSlug))
+    }
+
+    /// Saves a passed check for the kit's files as they are now.
+    static func markChecked(kitSlug: String, in library: KitLibrary, verdict: KitAuditVerdict = .passed) throws {
+        try library.writeAuditRecord(KitAuditRecord(
+            verdict: verdict,
+            reason: verdict == .passed ? "It does what it says." : "It reads cookies.",
+            fingerprint: try library.contents(ofKitSlug: kitSlug).fingerprint,
+            auditor: "tests",
+            date: Date(timeIntervalSince1970: 0),
+            findings: []
+        ), forKitSlug: kitSlug)
+    }
+
+    /// Whether a process whose command line matches is running (pgrep),
+    /// after giving a just-ended one a moment to go.
+    private static func isProcessRunning(matching commandLine: String) async -> Bool {
+        try? await Task.sleep(nanoseconds: 500_000_000)
+        let pgrepProcess = Process()
+        pgrepProcess.executableURL = URL(fileURLWithPath: "/usr/bin/pgrep")
+        pgrepProcess.arguments = ["-f", commandLine]
+        pgrepProcess.standardOutput = FileHandle.nullDevice
+        pgrepProcess.standardError = FileHandle.nullDevice
+        guard (try? pgrepProcess.run()) != nil else { return false }
+        pgrepProcess.waitUntilExit()
+        return pgrepProcess.terminationStatus == 0
+    }
+
+    // MARK: Running
+
+    @Test func aCommandGetsItsInputsAndReportsItsLastLine() async throws {
+        let fixture = Self.makeFixture()
+        defer { fixture.cleanUp() }
+        let reference = try Self.addCommand(
+            "greet",
+            inputs: "name: who to greet\nmood: optional how",
+            script: "echo starting\necho \"hello $ELFHUB_INPUT_NAME from $(basename \"$PWD\") with ${ELFHUB_INPUT_MOOD:-no mood}\"\n",
+            to: fixture.library
+        )
+        let result = await fixture.runner.run(reference, inputs: ["name": "Ada Lovelace"], startedBy: .elf(name: "Juniper"))
+        #expect(result.outcome == .done)
+        #expect(result.summary == "hello Ada Lovelace from greet with no mood")
+        #expect(fixture.registry.endedTokens == ["token-1"])
+
+        let auditEntry = try #require(fixture.auditEntries().first)
+        #expect(auditEntry.actionKind == "kitCommand")
+        #expect(auditEntry.actionSummary == "ran the kit command tools/greet")
+        #expect(auditEntry.consentDecision == "Juniper ran a kit command")
+        #expect(auditEntry.outcome == .performed)
+        #expect(fixture.library.runStats(forKitSlug: "tools")["greet"]?.successfulRuns == 1)
+    }
+
+    @Test func theScriptGetsAPlainEnvironmentWithTheRunsToken() throws {
+        let command = KitCommand(
+            slug: "x", name: "x", description: "", kind: .screen,
+            inputs: [KitCommandInput(name: "folder", description: "")], outputs: "", doneWhen: "", timeoutInSeconds: 60, body: ""
+        )
+        let ticket = KitActSessionTicket(token: "secret", socketPath: "/tmp/kit-act.sock", actCommandPath: "/tmp/elfhub-act")
+        let environment = KitCommandRunner.environment(for: command, inputs: ["folder": "/a b", "stray": "ignored"], sessionTicket: ticket)
+        #expect(environment["PATH"] == KitCommandRunner.scriptSearchPath)
+        #expect(environment["ELFHUB_ACT"] == "/tmp/elfhub-act")
+        #expect(environment["ELFHUB_RUN_TOKEN"] == "secret")
+        #expect(environment["ELFHUB_ACT_SOCKET"] == "/tmp/kit-act.sock")
+        #expect(environment["ELFHUB_INPUT_FOLDER"] == "/a b")
+        // Only the command's own inputs reach the script.
+        #expect(environment["ELFHUB_INPUT_STRAY"] == nil)
+    }
+
+    @Test func aFailedCommandSaysWhyWithTheStepThatFailedFirst() async throws {
+        let fixture = Self.makeFixture()
+        defer { fixture.cleanUp() }
+        let reference = try Self.addCommand("fail", script: "echo working\necho \"elfhub act: the folder picker didn't appear within 10 s.\" >&2\nexit 1\n", to: fixture.library)
+        let result = await fixture.runner.run(reference, inputs: [:], startedBy: .userPress(buttonTitle: "Set up for me"))
+        #expect(result.outcome == .failed)
+        #expect(result.summary == "the folder picker didn't appear within 10 s.")
+        #expect(fixture.auditEntries().first?.outcome == .notPerformed)
+        #expect(fixture.auditEntries().first?.consentDecision == "the user pressed Set up for me")
+
+        fixture.registry.failureToReportForNextSession = "the element with id devMode is covered or off screen."
+        let resultWithStepFailure = await fixture.runner.run(reference, inputs: [:], startedBy: .elf(name: "Juniper"))
+        #expect(resultWithStepFailure.summary == "the element with id devMode is covered or off screen.")
+        #expect(fixture.library.runStats(forKitSlug: "tools")["fail"]?.failedRuns == 2)
+    }
+
+    @Test func aCommandThatRunsTooLongIsEnded() async throws {
+        let fixture = Self.makeFixture()
+        defer { fixture.cleanUp() }
+        let reference = try Self.addCommand("slow", timeout: 1, script: "sleep 61\necho never\n", to: fixture.library)
+        let startDate = Date()
+        let result = await fixture.runner.run(reference, inputs: [:], startedBy: .elf(name: "Juniper"))
+        #expect(result.outcome == .failed)
+        #expect(result.summary == "tools/slow took longer than 1 s.")
+        // Well before the sleep would have ended (the limit leaves room for
+        // a busy test run), and nothing the script started is left running.
+        #expect(Date().timeIntervalSince(startDate) < 30)
+        #expect(await !Self.isProcessRunning(matching: "sleep 61"))
+    }
+
+    @Test func everyProcessAScriptStartedIsFound() async throws {
+        let shellProcess = Process()
+        shellProcess.executableURL = URL(fileURLWithPath: "/bin/sh")
+        shellProcess.arguments = ["-c", "sleep 64 & sleep 65; wait"]
+        try shellProcess.run()
+        defer {
+            for startedProcessIdentifier in ProcessKitScriptLauncher.descendantProcessIdentifiers(of: shellProcess.processIdentifier) {
+                kill(startedProcessIdentifier, SIGKILL)
+            }
+            shellProcess.terminate()
+        }
+        try await Task.sleep(nanoseconds: 300_000_000)
+        #expect(ProcessKitScriptLauncher.descendantProcessIdentifiers(of: shellProcess.processIdentifier).count == 2)
+        #expect(ProcessKitScriptLauncher.descendantProcessIdentifiers(of: 0x7FFF_FFF0).isEmpty)
+    }
+
+    @Test func stopEndsARunningCommand() async throws {
+        let fixture = Self.makeFixture()
+        defer { fixture.cleanUp() }
+        let reference = try Self.addCommand("waits", timeout: 90, script: "sleep 62\necho never\n", to: fixture.library)
+        let stopSignal = KitRunStopSignal()
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            stopSignal.stop()
+        }
+        let startDate = Date()
+        let result = await fixture.runner.run(reference, inputs: [:], startedBy: .elf(name: "Juniper"), stopSignal: stopSignal)
+        #expect(result.outcome == .stopped)
+        #expect(Date().timeIntervalSince(startDate) < 30)
+        #expect(await !Self.isProcessRunning(matching: "sleep 62"))
+        #expect(fixture.auditEntries().first?.outcome == .stoppedByUser)
+    }
+
+    @Test func nothingRunsWithoutItsInputsItsScriptOrAKindThisVersionRuns() async throws {
+        let fixture = Self.makeFixture()
+        defer { fixture.cleanUp() }
+        let needsFolder = try Self.addCommand("needs-folder", inputs: "folder: where", script: "echo ran\n", to: fixture.library)
+        let missingInput = await fixture.runner.run(needsFolder, inputs: ["folder": "  "], startedBy: .elf(name: "Juniper"))
+        #expect(missingInput == KitCommandResult(outcome: .failed, summary: "tools/needs-folder needs folder."))
+
+        let agentCommand = try Self.addCommand("by-agent", kind: .agent, script: "echo ran\n", to: fixture.library)
+        let agentResult = await fixture.runner.run(agentCommand, inputs: [:], startedBy: .elf(name: "Juniper"))
+        #expect(agentResult.summary == "tools/by-agent has no script to run (its kind is agent).")
+
+        let unknownCommand = try #require(KitCommandReference("tools/nothing"))
+        #expect(await fixture.runner.run(unknownCommand, inputs: [:], startedBy: .elf(name: "Juniper")).outcome == .failed)
+        // None of them started a session.
+        #expect(fixture.registry.begunReferences.isEmpty)
+    }
+
+    @Test func aScreenCommandNeedsTheStepService() async throws {
+        let fixture = Self.makeFixture()
+        defer { fixture.cleanUp() }
+        fixture.registry.isAvailable = false
+        let screenCommand = try Self.addCommand("click-it", kind: .screen, script: "echo ran\n", to: fixture.library)
+        let result = await fixture.runner.run(screenCommand, inputs: [:], startedBy: .elf(name: "Juniper"))
+        #expect(result == KitCommandResult(outcome: .failed, summary: "elfhub's screen steps aren't available right now."))
+    }
+
+    // MARK: The kit tool
+
+    private static func makeToolContext() throws -> (toolContext: ElfToolContext, cleanUp: () -> Void) {
+        let home = ElfHome(directory: FileManager.default.temporaryDirectory.appendingPathComponent("elf-\(UUID().uuidString)", isDirectory: true))
+        try home.createIfNeeded()
+        var configuration = home.readConfiguration()
+        configuration.identity.name = "Juniper"
+        let toolContext = ElfToolContext(
+            elf: Elf(id: "main", home: home, configuration: configuration),
+            changeLog: ElfChangeLog(home: home),
+            origin: .turn(conversationIdentifier: nil),
+            userUtterance: "set it up",
+            turnEffectLedger: ElfTurnEffectLedger()
+        )
+        return (toolContext, { try? FileManager.default.removeItem(at: home.directory) })
+    }
+
+    private static func kitTool(_ fixture: Fixture, actionModeOn: Bool = true, auditor: KitAuditor? = nil) -> KitTool {
+        KitTool(
+            library: fixture.library,
+            runner: fixture.runner,
+            auditor: auditor,
+            isActionModeEnabled: { actionModeOn },
+            hasAccessibilityPermission: { true },
+            screenWork: nil
+        )
+    }
+
+    @Test func theKitToolRunsACommandAndReportsItInALine() async throws {
+        let fixture = Self.makeFixture()
+        defer { fixture.cleanUp() }
+        let (toolContext, cleanUpContext) = try Self.makeToolContext()
+        defer { cleanUpContext() }
+        _ = try Self.addCommand("greet", inputs: "name: who", script: "echo \"hi $ELFHUB_INPUT_NAME\"\n", to: fixture.library)
+
+        let outcome = try await Self.kitTool(fixture).run(
+            argumentsJSON: #"{"command":"tools/greet","inputs":{"name":"Ada"}}"#,
+            context: toolContext
+        )
+        #expect(!outcome.isFailure)
+        #expect(outcome.resultText == "tools/greet done: hi Ada")
+        #expect(outcome.chatNotes == ["ran tools/greet"])
+        // A terminal command didn't touch the screen.
+        #expect(!toolContext.turnEffectLedger.didActOnScreen)
+        #expect(!outcome.invalidatesEarlierGuidance)
+    }
+
+    @Test func aKitRunShowsUnderTheReplyWhileItRunsAndWhenItEnds() async throws {
+        let fixture = Self.makeFixture()
+        defer { fixture.cleanUp() }
+        let (toolContext, cleanUpContext) = try Self.makeToolContext()
+        defer { cleanUpContext() }
+        _ = try Self.addCommand("greet", inputs: "name: who", script: "echo \"hi $ELFHUB_INPUT_NAME\"\n", to: fixture.library)
+        var reportedActivities: [SavedKitActivity] = []
+        var tool = Self.kitTool(fixture)
+        tool.reportKitActivity = { reportedActivities.append($0) }
+
+        _ = try await tool.run(argumentsJSON: #"{"command":"tools/greet","inputs":{"name":"Ada"}}"#, context: toolContext)
+        let firstReport = try #require(reportedActivities.first)
+        let lastReport = try #require(reportedActivities.last)
+        #expect(firstReport.status == .running)
+        #expect(firstReport.title == "tools/greet")
+        #expect(lastReport.id == firstReport.id)
+        #expect(lastReport.status == .done)
+        #expect(lastReport.resultPreview == "tools/greet done: hi Ada")
+        #expect(lastReport.finishedAt != nil)
+        #expect(KitActivityWording.headerText(for: lastReport).hasPrefix("Ran tools/greet · Terminal"))
+    }
+
+    @Test func aCommandThatDeclaresOutputsGivesTheElfAllOfItsOutput() async throws {
+        let listingCommand = KitCommand(
+            slug: "list", name: "list", description: "", kind: .terminal, inputs: [],
+            outputs: "the files", doneWhen: "", timeoutInSeconds: 10, body: ""
+        )
+        var plainCommand = listingCommand
+        plainCommand.outputs = ""
+        let result = KitCommandResult(outcome: .done, summary: "c.txt", standardOutput: "a.txt\nb.txt\nc.txt\n")
+        #expect(KitTool.resultForModel(of: listingCommand, result: result) == "a.txt\nb.txt\nc.txt")
+        #expect(KitTool.resultForModel(of: plainCommand, result: result) == "c.txt")
+        var pageCommand = plainCommand
+        pageCommand.kind = .page
+        let longResult = KitCommandResult(outcome: .done, summary: "x", standardOutput: String(repeating: "x", count: 25_000))
+        let cutResult = KitTool.resultForModel(of: pageCommand, result: longResult)
+        #expect(cutResult.hasPrefix(String(repeating: "x", count: KitTool.maximumResultCharactersForModel)))
+        #expect(cutResult.hasSuffix("(cut at 20000 characters)"))
+    }
+
+    @Test func theKitToolListsAKitAndExplainsWhatsMissing() async throws {
+        let fixture = Self.makeFixture()
+        defer { fixture.cleanUp() }
+        let (toolContext, cleanUpContext) = try Self.makeToolContext()
+        defer { cleanUpContext() }
+        _ = try Self.addCommand("greet", inputs: "name: who", script: "echo hi\n", to: fixture.library)
+        let kitTool = Self.kitTool(fixture)
+
+        let listing = try await kitTool.run(argumentsJSON: #"{"command":"tools"}"#, context: toolContext)
+        #expect(listing.resultText.contains("- tools/greet(name): does greet"))
+
+        let missingInput = try await kitTool.run(argumentsJSON: #"{"command":"tools/greet"}"#, context: toolContext)
+        #expect(missingInput.isFailure)
+        #expect(missingInput.resultText == "tools/greet needs name in inputs.")
+
+        let unknownKit = try await kitTool.run(argumentsJSON: #"{"command":"photoshop"}"#, context: toolContext)
+        #expect(unknownKit.resultText == "there's no kit called photoshop. your kits: tools.")
+
+        let unknownCommand = try await kitTool.run(argumentsJSON: #"{"command":"tools/fly"}"#, context: toolContext)
+        #expect(unknownCommand.resultText.hasSuffix("commands: tools/greet."))
+        // Nothing ran.
+        #expect(fixture.auditEntries().isEmpty)
+    }
+
+    @Test func aScreenCommandNeedsActionModeWhenAnElfRunsIt() async throws {
+        let fixture = Self.makeFixture()
+        defer { fixture.cleanUp() }
+        let (toolContext, cleanUpContext) = try Self.makeToolContext()
+        defer { cleanUpContext() }
+        _ = try Self.addCommand("click-it", kind: .screen, script: "echo clicked\n", to: fixture.library)
+
+        let refused = try await Self.kitTool(fixture, actionModeOn: false).run(argumentsJSON: #"{"command":"tools/click-it"}"#, context: toolContext)
+        #expect(refused.isFailure)
+        #expect(refused.resultText.contains("action mode is off"))
+        #expect(fixture.auditEntries().isEmpty)
+
+        let done = try await Self.kitTool(fixture).run(argumentsJSON: #"{"command":"tools/click-it"}"#, context: toolContext)
+        #expect(done.resultText == "tools/click-it done: clicked")
+        #expect(done.invalidatesEarlierGuidance)
+        #expect(toolContext.turnEffectLedger.didActOnScreen)
+    }
+
+    @Test func aFailedCommandWithoutTheScreenAgentIsReportedAsFailed() async throws {
+        let fixture = Self.makeFixture()
+        defer { fixture.cleanUp() }
+        let (toolContext, cleanUpContext) = try Self.makeToolContext()
+        defer { cleanUpContext() }
+        _ = try Self.addCommand("broken", kind: .screen, script: "echo \"elfhub act: couldn't find the element with id x.\" >&2\nexit 1\n", to: fixture.library)
+        let outcome = try await Self.kitTool(fixture).run(argumentsJSON: #"{"command":"tools/broken"}"#, context: toolContext)
+        #expect(outcome.isFailure)
+        #expect(outcome.resultText == "tools/broken didn't work: couldn't find the element with id x.")
+    }
+
+    @Test func aCommandsJobBecomesAScreenAgentHandOver() throws {
+        let command = try #require(KitCommand.parse(slug: "load-extension", commandMarkdown: BuiltInKits.chromeLoadExtensionCommandMarkdown))
+        let kit = Kit.parse(slug: "chrome", kitMarkdown: BuiltInKits.chromeKitMarkdown, commands: [command])
+        let subtask = KitTool.screenAgentSubtask(
+            for: command, of: kit,
+            inputs: ["folder": "/Users/someone/Library/Application Support/elfhub/BrowserExtension"],
+            whyHandedOver: "the folder picker didn't appear within 10 s."
+        )
+        #expect(subtask.task == command.description)
+        #expect(subtask.doneWhen == "the extension connects to elfhub from that browser")
+        #expect(subtask.contextFromElf.contains("folder: /Users/someone/Library/Application Support/elfhub/BrowserExtension"))
+        #expect(subtask.contextFromElf.contains("the packaged command stopped here: the folder picker didn't appear within 10 s."))
+    }
+
+    // MARK: Checks, chains and turned-off kits
+
+    private static func passingReviewer(answer: String = #"{"verdict":"pass","reason":"It greets people."}"#) -> () -> KitModelReviewer? {
+        { KitModelReviewer(modelName: "test model") { _ in answer } }
+    }
+
+    @Test func aKitThatWasNeverCheckedIsCheckedBeforeItsFirstUse() async throws {
+        let fixture = Self.makeFixture()
+        defer { fixture.cleanUp() }
+        let (toolContext, cleanUpContext) = try Self.makeToolContext()
+        defer { cleanUpContext() }
+        _ = try Self.addCommand("greet", script: "echo hi\n", isChecked: false, to: fixture.library)
+
+        // Without anything to check it with, nothing runs.
+        let refused = try await Self.kitTool(fixture).run(argumentsJSON: #"{"command":"tools/greet"}"#, context: toolContext)
+        #expect(refused.isFailure)
+        #expect(refused.resultText.contains("needs a check before its first use"))
+        // The runner itself refuses too: no path around the check.
+        let reference = try #require(KitCommandReference("tools/greet"))
+        let directRun = await fixture.runner.run(reference, inputs: [:], startedBy: .elf(name: "Juniper"))
+        #expect(directRun.outcome == .failed)
+        #expect(directRun.summary.contains("hasn't been checked"))
+
+        let auditor = KitAuditor(library: fixture.library, modelReviewer: Self.passingReviewer())
+        let done = try await Self.kitTool(fixture, auditor: auditor).run(argumentsJSON: #"{"command":"tools/greet"}"#, context: toolContext)
+        #expect(done.resultText == "tools/greet done: hi")
+        #expect(done.chatNotes == ["checked the Tools kit before its first use: it passed", "ran tools/greet"])
+        #expect(fixture.library.readAuditRecord(forKitSlug: "tools")?.auditor == "automatic checks and test model")
+
+        // Changing a file means a new check.
+        let scriptURL = fixture.library.directory.appendingPathComponent("tools/commands/greet/run.sh")
+        try "echo changed\n".write(to: scriptURL, atomically: true, encoding: .utf8)
+        #expect(fixture.library.trust(forKitSlug: "tools") == .needsCheck)
+    }
+
+    @Test func aKitThatDidntPassItsCheckNeverRuns() async throws {
+        let fixture = Self.makeFixture()
+        defer { fixture.cleanUp() }
+        let (toolContext, cleanUpContext) = try Self.makeToolContext()
+        defer { cleanUpContext() }
+        _ = try Self.addCommand("greet", script: "echo hi\n", isChecked: false, to: fixture.library)
+        let failingAuditor = KitAuditor(
+            library: fixture.library,
+            modelReviewer: Self.passingReviewer(answer: #"{"verdict":"fail","reason":"It sends your files away."}"#)
+        )
+        let refused = try await Self.kitTool(fixture, auditor: failingAuditor).run(argumentsJSON: #"{"command":"tools/greet"}"#, context: toolContext)
+        #expect(refused.isFailure)
+        #expect(refused.resultText.contains("didn't pass its check (It sends your files away.)"))
+        #expect(refused.chatNotes == ["checked the Tools kit before its first use: it didn't pass — It sends your files away."])
+        #expect(fixture.auditEntries().isEmpty)
+
+        // The verdict stays until the files change: no second review.
+        var reviewCount = 0
+        let countingAuditor = KitAuditor(library: fixture.library, modelReviewer: {
+            KitModelReviewer(modelName: "test model") { _ in
+                reviewCount += 1
+                return #"{"verdict":"pass","reason":"fine"}"#
+            }
+        })
+        let refusedAgain = try await Self.kitTool(fixture, auditor: countingAuditor).run(argumentsJSON: #"{"command":"tools/greet"}"#, context: toolContext)
+        #expect(refusedAgain.isFailure)
+        #expect(reviewCount == 0)
+    }
+
+    @Test func aChainRunsItsCommandsInOrderAndStopsAtTheFirstThatFails() async throws {
+        let fixture = Self.makeFixture()
+        defer { fixture.cleanUp() }
+        let (toolContext, cleanUpContext) = try Self.makeToolContext()
+        defer { cleanUpContext() }
+        _ = try Self.addCommand("greet", inputs: "name: who", script: "echo \"hi $ELFHUB_INPUT_NAME\"\n", to: fixture.library)
+        _ = try Self.addCommand("shout", inputs: "words: what", script: "echo \"$ELFHUB_INPUT_WORDS!\"\n", to: fixture.library)
+        _ = try Self.addCommand("fail", script: "echo nope >&2\nexit 1\n", to: fixture.library)
+        try Self.addChain("welcome", runs: ["tools/greet", "tools/shout words={name}-twice"], inputs: "name: who", to: fixture.library)
+        try Self.addChain("broken", runs: ["tools/greet name=Ada", "tools/fail", "tools/shout words=never"], to: fixture.library)
+        try Self.addChain("nested", runs: ["tools/welcome"], to: fixture.library)
+        try Self.markChecked(kitSlug: "tools", in: fixture.library)
+        let kitTool = Self.kitTool(fixture)
+
+        let done = try await kitTool.run(argumentsJSON: #"{"command":"tools/welcome","inputs":{"name":"Ada"}}"#, context: toolContext)
+        #expect(!done.isFailure)
+        #expect(done.resultText == "tools/welcome done (2 commands):\n1. tools/greet done: hi Ada\n2. tools/shout done: Ada-twice!")
+        #expect(fixture.library.runStats(forKitSlug: "tools")["welcome"]?.successfulRuns == 1)
+
+        let stopped = try await kitTool.run(argumentsJSON: #"{"command":"tools/broken"}"#, context: toolContext)
+        #expect(stopped.isFailure)
+        #expect(stopped.resultText.contains("tools/broken stopped at command 2 of 3 (tools/fail)"))
+        #expect(fixture.library.runStats(forKitSlug: "tools")["shout"]?.successfulRuns == 1)
+        #expect(fixture.library.runStats(forKitSlug: "tools")["broken"]?.failedRuns == 1)
+
+        let nested = try await kitTool.run(argumentsJSON: #"{"command":"tools/nested","inputs":{"name":"Ada"}}"#, context: toolContext)
+        #expect(nested.isFailure)
+        #expect(nested.resultText.contains("a chain can't run another chain"))
+    }
+
+    @Test func aChainWithALineThatIsntAStepNeverRuns() async throws {
+        let fixture = Self.makeFixture()
+        defer { fixture.cleanUp() }
+        let (toolContext, cleanUpContext) = try Self.makeToolContext()
+        defer { cleanUpContext() }
+        _ = try Self.addCommand("greet", script: "echo hi\n", to: fixture.library)
+        try Self.addChain("sloppy", runs: ["tools/greet", "then do the rest by hand"], to: fixture.library)
+        try Self.markChecked(kitSlug: "tools", in: fixture.library)
+        let outcome = try await Self.kitTool(fixture).run(argumentsJSON: #"{"command":"tools/sloppy"}"#, context: toolContext)
+        #expect(outcome.isFailure)
+        #expect(outcome.resultText.contains("isn't readable"))
+        #expect(fixture.auditEntries().isEmpty)
+    }
+
+    @Test func aKitTheUserTurnedOffDoesntExistForElfs() async throws {
+        let fixture = Self.makeFixture()
+        defer { fixture.cleanUp() }
+        let (toolContext, cleanUpContext) = try Self.makeToolContext()
+        defer { cleanUpContext() }
+        _ = try Self.addCommand("greet", script: "echo hi\n", to: fixture.library)
+        try fixture.library.setKit("tools", turnedOn: false)
+        #expect(fixture.library.readKitsInUse().isEmpty)
+        #expect(fixture.library.readKits().map(\.slug) == ["tools"])
+
+        let refused = try await Self.kitTool(fixture).run(argumentsJSON: #"{"command":"tools/greet"}"#, context: toolContext)
+        #expect(refused.isFailure)
+        #expect(refused.resultText.hasPrefix("there's no command tools/greet."))
+        let listing = try await Self.kitTool(fixture).run(argumentsJSON: #"{"command":"tools"}"#, context: toolContext)
+        #expect(listing.isFailure)
+
+        try fixture.library.setKit("tools", turnedOn: true)
+        #expect(fixture.library.readKitsInUse().map(\.slug) == ["tools"])
+    }
+
+    /// A chain command (no script) in the "tools" kit.
+    private static func addChain(_ commandSlug: String, runs runsLines: [String], inputs: String = "", to library: KitLibrary) throws {
+        let commandFolderURL = library.directory.appendingPathComponent("tools/commands/\(commandSlug)", isDirectory: true)
+        try FileManager.default.createDirectory(at: commandFolderURL, withIntermediateDirectories: true)
+        let inputsLine = inputs.isEmpty ? "" : "inputs: |\n" + inputs.components(separatedBy: "\n").map { "  " + $0 }.joined(separator: "\n") + "\n"
+        let runsBlock = "runs: |\n" + runsLines.map { "  " + $0 }.joined(separator: "\n") + "\n"
+        try "---\nname: \(commandSlug)\ndescription: does \(commandSlug)\nkind: chain\n\(inputsLine)\(runsBlock)---\n".write(
+            to: commandFolderURL.appendingPathComponent(KitCommand.fileName), atomically: true, encoding: .utf8
+        )
+    }
+}

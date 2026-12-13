@@ -1,0 +1,183 @@
+//
+//  KitActTests.swift
+//  elfhubTests
+//
+//  `elfhub act`: its arguments as requests, who the socket lets in, the
+//  wrapper script, and how elements are matched in an Accessibility tree
+//  (AccessibilityElementMatching, on plain values). No socket, app or
+//  Accessibility is touched.
+//
+
+import Foundation
+import Testing
+@testable import elfhub
+
+struct KitActArgumentTests {
+
+    private static func request(_ arguments: [String]) throws -> KitActRequest {
+        try KitActArguments.request(from: arguments, token: "token")
+    }
+
+    @Test func eachStepReadsItsArguments() throws {
+        let clickRequest = try Self.request(["click", "--app", "com.google.Chrome", "--dom-id", "devMode"])
+        #expect(clickRequest.step == .click)
+        #expect(clickRequest.applicationBundleIdentifier == "com.google.Chrome")
+        #expect(clickRequest.locator == KitElementLocator(domIdentifier: "devMode"))
+        #expect(clickRequest.token == "token")
+
+        let waitRequest = try Self.request(["wait", "--app", "com.google.Chrome", "--open-panel", "--gone", "--timeout", "7"])
+        #expect(waitRequest.locator?.namedElement == .openPanel)
+        #expect(waitRequest.waitsUntilGone)
+        #expect(waitRequest.timeoutInSeconds == 7)
+
+        let typeRequest = try Self.request(["type", "--app", "com.google.Chrome", "/Users/someone/My Folder"])
+        #expect(typeRequest.text == "/Users/someone/My Folder")
+
+        let checkRequest = try Self.request(["check", "page-address", "--app", "com.google.Chrome", "--prefix", "chrome://extensions"])
+        #expect(checkRequest.check == .pageAddress)
+        #expect(checkRequest.addressPrefix == "chrome://extensions")
+
+        let progressRequest = try Self.request(["progress", "Turning", "on", "Developer", "mode…"])
+        #expect(progressRequest.text == "Turning on Developer mode…")
+
+        let roleRequest = try Self.request(["state", "--app", "com.apple.systempreferences", "--role", "AXCheckBox", "--title", "Wi-Fi"])
+        #expect(roleRequest.locator == KitElementLocator(role: "AXCheckBox", title: "Wi-Fi"))
+    }
+
+    @Test func aWaitIsNeverLongerThanTheLongestWait() throws {
+        let waitRequest = try Self.request(["wait", "--app", "a.b", "--dom-id", "x", "--timeout", "600"])
+        #expect(waitRequest.timeoutInSeconds == KitActRequest.maximumWaitInSeconds)
+    }
+
+    @Test func wrongArgumentsAreRefusedWithAReason() {
+        let refusedArgumentLists: [[String]] = [
+            [],
+            ["teleport"],
+            ["click", "--dom-id", "devMode"],                       // no app
+            ["click", "--app", "a.b"],                              // no element
+            ["click", "--app", "a.b", "--open-panel"],              // the picker can only be waited for
+            ["keys", "--app", "a.b"],                               // no combo
+            ["type", "--app", "a.b", "two", "values"],              // unquoted text
+            ["check", "everything", "--app", "a.b"],
+            ["check", "page-address", "--app", "a.b"],              // no prefix
+            ["wait", "--app", "a.b", "--dom-id", "x", "--timeout", "soon"],
+            ["click", "--app", "a.b", "--dom-id", "x", "--force"],
+            ["progress"],
+        ]
+        for refusedArguments in refusedArgumentLists {
+            #expect(throws: KitActArguments.UsageError.self) { try Self.request(refusedArguments) }
+        }
+    }
+
+    @Test func requestsAndResponsesTravelAsJSON() throws {
+        let request = try Self.request(["wait", "--app", "a.b", "--go-to-folder-field", "--timeout", "3"])
+        let decodedRequest = try JSONDecoder().decode(KitActRequest.self, from: JSONEncoder().encode(request))
+        #expect(decodedRequest == request)
+        let response = KitActResponse(ok: true, value: "on", error: nil)
+        #expect(try JSONDecoder().decode(KitActResponse.self, from: JSONEncoder().encode(response)) == response)
+    }
+
+    @Test func withoutARunsTokenNothingIsSent() {
+        #expect(KitActCommandLine.run(arguments: ["progress", "hi"], environment: [:]) == KitActCommandLine.exitCodeUnreachable)
+    }
+}
+
+struct KitActPeerRuleTests {
+    private static func facts(executablePath: String?, userIdentifier: uid_t? = 501) -> BridgePeerFacts {
+        BridgePeerFacts(
+            peerUserIdentifier: userIdentifier,
+            ourUserIdentifier: 501,
+            peerExecutablePath: executablePath,
+            parentProcessIdentifier: 42,
+            parentBundleIdentifier: nil,
+            parentApplicationName: nil
+        )
+    }
+
+    @Test func onlyElfhubsOwnBinaryRunByThisUserIsLetIn() {
+        let appExecutablePath = "/Applications/elfhub.app/Contents/MacOS/elfhub"
+        #expect(KitActPeerRules.acceptance(for: Self.facts(executablePath: appExecutablePath), appExecutablePath: appExecutablePath) != nil)
+        #expect(KitActPeerRules.acceptance(for: Self.facts(executablePath: "/usr/bin/nc"), appExecutablePath: appExecutablePath) == nil)
+        #expect(KitActPeerRules.acceptance(for: Self.facts(executablePath: nil), appExecutablePath: appExecutablePath) == nil)
+        #expect(KitActPeerRules.acceptance(for: Self.facts(executablePath: appExecutablePath, userIdentifier: 502), appExecutablePath: appExecutablePath) == nil)
+        #expect(KitActPeerRules.acceptance(for: Self.facts(executablePath: appExecutablePath, userIdentifier: nil), appExecutablePath: appExecutablePath) == nil)
+    }
+
+    @Test func theWrapperScriptQuotesTheBinarysPath() {
+        let wrapperText = KitActPeerRules.wrapperScriptText(appExecutablePath: "/Users/a \"b\"/$HOME/`x`/elfhub.app/Contents/MacOS/elfhub")
+        #expect(wrapperText == "#!/bin/sh\nexec \"/Users/a \\\"b\\\"/\\$HOME/\\`x\\`/elfhub.app/Contents/MacOS/elfhub\" act \"$@\"\n")
+    }
+}
+
+struct AccessibilityElementMatchingTests {
+
+    /// A plain tree standing in for the Accessibility tree.
+    private final class TreeNode {
+        let name: String
+        let facts: AccessibilityElementMatching.NodeFacts
+        var children: [TreeNode]
+
+        init(_ name: String, role: String? = nil, domIdentifier: String? = nil, title: String? = nil, children: [TreeNode] = []) {
+            self.name = name
+            self.facts = AccessibilityElementMatching.NodeFacts(role: role, domIdentifier: domIdentifier, title: title)
+            self.children = children
+        }
+    }
+
+    private static func find(_ locator: KitElementLocator, under rootNode: TreeNode) -> String? {
+        AccessibilityElementMatching.find(locator, under: rootNode, children: \.children, facts: \.facts)?.name
+    }
+
+    @Test func aDomIdIsMatchedOnlyByItsId() {
+        let tree = TreeNode("root", children: [
+            TreeNode("titled", role: "AXButton", title: "Developer mode"),
+            TreeNode("toolbar", children: [TreeNode("toggle", role: "AXCheckBox", domIdentifier: "devMode")]),
+        ])
+        #expect(Self.find(KitElementLocator(domIdentifier: "devMode"), under: tree) == "toggle")
+        #expect(Self.find(KitElementLocator(domIdentifier: "missing"), under: tree) == nil)
+    }
+
+    @Test func aRoleAndTitleMatchIgnoresCaseAndEdgeSpaces() {
+        let tree = TreeNode("root", children: [
+            TreeNode("text", role: "AXStaticText", title: "Select"),
+            TreeNode("button", role: "AXButton", title: "  select "),
+        ])
+        #expect(Self.find(KitElementLocator(role: "AXButton", title: "Select"), under: tree) == "button")
+        #expect(Self.find(KitElementLocator(title: "Select"), under: tree) == "text")
+        #expect(Self.find(KitElementLocator(role: "AXButton"), under: tree) == "button")
+        #expect(Self.find(KitElementLocator(role: "AXCheckBox", title: "Select"), under: tree) == nil)
+        // A locator with nothing in it matches nothing.
+        #expect(Self.find(KitElementLocator(), under: tree) == nil)
+    }
+
+    @Test func aToggleValueIsReadAsANumberABooleanOrText() {
+        #expect(AccessibilityElementMatching.toggleState(fromAccessibilityValue: NSNumber(value: 1)) == .on)
+        #expect(AccessibilityElementMatching.toggleState(fromAccessibilityValue: NSNumber(value: 0)) == .off)
+        #expect(AccessibilityElementMatching.toggleState(fromAccessibilityValue: true) == .on)
+        #expect(AccessibilityElementMatching.toggleState(fromAccessibilityValue: " On ") == .on)
+        #expect(AccessibilityElementMatching.toggleState(fromAccessibilityValue: "false") == .off)
+        #expect(AccessibilityElementMatching.toggleState(fromAccessibilityValue: "maybe") == nil)
+        #expect(AccessibilityElementMatching.toggleState(fromAccessibilityValue: nil) == nil)
+    }
+
+    @Test func theOpenPanelIsAnySheetDialogOrModalWindowOtherThanThePagesOwn() {
+        typealias WindowFacts = AccessibilityElementMatching.WindowFacts
+        #expect(AccessibilityElementMatching.isFolderPickerWindow(WindowFacts(role: "AXSheet")))
+        #expect(AccessibilityElementMatching.isFolderPickerWindow(WindowFacts(role: "AXWindow", subrole: "AXDialog")))
+        #expect(AccessibilityElementMatching.isFolderPickerWindow(WindowFacts(role: "AXWindow", subrole: "AXSystemDialog")))
+        #expect(AccessibilityElementMatching.isFolderPickerWindow(WindowFacts(role: "AXWindow", subrole: "AXStandardWindow", isModal: true)))
+        #expect(AccessibilityElementMatching.isFolderPickerWindow(WindowFacts(role: "AXWindow", hasDefaultButton: true)))
+        #expect(!AccessibilityElementMatching.isFolderPickerWindow(WindowFacts(role: "AXWindow", subrole: "AXStandardWindow")))
+        #expect(!AccessibilityElementMatching.isFolderPickerWindow(
+            WindowFacts(role: "AXWindow", subrole: "AXDialog", isModal: true, hasDefaultButton: true, isPageWindow: true)
+        ))
+    }
+
+    @Test func nothingDeeperThanTheLimitIsLookedAt() {
+        var deepestNode = TreeNode("deep", domIdentifier: "devMode")
+        for level in 0..<(AccessibilityElementMatching.maximumDepth + 1) {
+            deepestNode = TreeNode("level-\(level)", children: [deepestNode])
+        }
+        #expect(Self.find(KitElementLocator(domIdentifier: "devMode"), under: deepestNode) == nil)
+    }
+}

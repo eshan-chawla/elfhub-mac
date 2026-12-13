@@ -1,6 +1,9 @@
 // elfhub browser extension: service worker.
 // Talks only to elfhub's native messaging host. It reads the page in front and scrolls an element
-// into view; it never clicks, types, submits, navigates or makes network requests.
+// into view; on its own it never clicks, types, submits, navigates or makes network requests.
+// The one thing that changes a page is a kit's page command: code elfhub checked and sends with
+// "runPageCode", run once in the tab in front (on the site elfhub names) through chrome.userScripts,
+// in a world of its own. Its result never carries what a password field holds.
 
 const NATIVE_HOST_NAME = "com.elfhub.browser_bridge";
 const REQUEST_TIMEOUT_MILLISECONDS = 5000;
@@ -15,6 +18,38 @@ const CONNECTION_PROVEN_AFTER_MILLISECONDS = 10000;
 // Focus and tab changes come in bursts; while elfhub isn't there each would start the host again, so they
 // reconnect at most once per this interval (the retries and the alarm are not limited by it).
 const BROWSER_EVENT_RECONNECT_INTERVAL_MILLISECONDS = 10000;
+
+// A kit's page command (runPageCode). Its own world keeps it apart from the page's scripts and from
+// page_map.js; its policy allows no eval and (where Chrome applies it) no requests.
+const PAGE_CODE_WORLD_ID = "elfhub-kit-commands";
+const PAGE_CODE_WORLD_POLICY = "script-src 'self'; object-src 'none'; connect-src 'none'";
+const PAGE_CODE_MAXIMUM_CHARACTERS = 200000;
+const PAGE_CODE_MAXIMUM_RESULT_CHARACTERS = 64000;
+const PAGE_CODE_MAXIMUM_MILLISECONDS = 300000;
+// Room for the injection itself, on top of the command's own time.
+const PAGE_CODE_INJECTION_MARGIN_MILLISECONDS = 2000;
+// The most loading the whole page first may take (elfhub's completeness check, an outline of everything).
+const WHOLE_PAGE_LOAD_MILLISECONDS = 15000;
+// Shorter text in a password field is never looked for in a result (it would match ordinary words).
+const PASSWORD_VALUE_MINIMUM_LENGTH = 4;
+// A kit command's page opens in a tab the user doesn't have to look at: in the background, in a collapsed "elfhub" tab
+// group, closed when the command is done. Only tabs opened this way are run in while their window isn't in front, and
+// only they are ever closed by this extension.
+const BACKGROUND_TAB_GROUP_TITLE = "elfhub";
+const OPENED_TABS_STORAGE_KEY = "elfhubOpenedTabs";
+const BACKGROUND_TAB_LOAD_MILLISECONDS = 15000;
+// A page that loads its list only while it's on screen (Chrome barely draws a tab out of sight) is shown instead in a
+// small window of its own, in a corner of the window last used: it doesn't take focus or touch the user's tabs, and it
+// closes with its tab. Only when the user said yes to seeing the page (elfhub's "takesFocus") does that window come in
+// front for the run; it still closes after.
+const SHOWN_APART_WINDOW_WIDTH = 480;
+const SHOWN_APART_WINDOW_HEIGHT = 640;
+const SHOWN_APART_WINDOW_MARGIN = 24;
+// A tab elfhub didn't close (it quit while a command ran) is closed once it is this old.
+const OPENED_TAB_MAXIMUM_AGE_MILLISECONDS = 600000;
+// Out of sight, a list that stopped growing for this long won't grow (the page loads more only while it's drawn), so
+// loadAll stops there instead of waiting out the command's time.
+const HIDDEN_LIST_QUIET_MILLISECONDS = 5000;
 
 let nativePort = null;
 let reconnectAttemptCount = 0;
@@ -87,6 +122,17 @@ async function isBrowserWindowFocused() {
   }
 }
 
+// Whether the browser lets this extension run user scripts: "Allow User Scripts" on its details page
+// (Chrome 138 and later), or Developer mode before that. chrome.userScripts is missing, or throws, when not.
+function areUserScriptsAllowed() {
+  try {
+    chrome.userScripts.getScripts().catch(() => {});
+    return typeof chrome.userScripts.execute === "function";
+  } catch (error) {
+    return false;
+  }
+}
+
 async function sendHello(port) {
   const browserWindowFocused = await isBrowserWindowFocused();
   try {
@@ -94,6 +140,7 @@ async function sendHello(port) {
       type: "hello",
       extensionVersion: chrome.runtime.getManifest().version,
       browserWindowFocused,
+      userScriptsAllowed: areUserScriptsAllowed(),
     });
   } catch (error) {
     // The port closed meanwhile; onDisconnect schedules the reconnect.
@@ -109,17 +156,200 @@ function isReadableWebAddress(address) {
   return typeof address === "string" && /^https?:\/\//i.test(address);
 }
 
+// The tabs this extension opened in the background, by id, with when each was opened (and whether its window was put
+// in front because elfhub asked). Kept in session storage so a service worker that was suspended still knows them; a
+// tab that isn't here is never closed or run in unseen.
+async function openedTabs() {
+  try {
+    const stored = await chrome.storage.session.get(OPENED_TABS_STORAGE_KEY);
+    const openedTabsByIdentifier = stored && stored[OPENED_TABS_STORAGE_KEY];
+    return openedTabsByIdentifier && typeof openedTabsByIdentifier === "object" ? openedTabsByIdentifier : {};
+  } catch (error) {
+    return {};
+  }
+}
+
+async function saveOpenedTabs(openedTabsByIdentifier) {
+  try {
+    await chrome.storage.session.set({ [OPENED_TABS_STORAGE_KEY]: openedTabsByIdentifier });
+  } catch (error) {
+    // Not saved: that tab is then never closed by this extension, nor run in while its window isn't in front.
+  }
+}
+
+async function isOpenedTab(tabIdentifier) {
+  return Object.prototype.hasOwnProperty.call(await openedTabs(), String(tabIdentifier));
+}
+
+// When the tab was opened (an older entry is just that time) and whether its window was put in front on purpose.
+function openedTabRecord(storedValue) {
+  if (storedValue && typeof storedValue === "object") {
+    return { openedAt: Number(storedValue.openedAt), tookFocus: storedValue.tookFocus === true };
+  }
+  return { openedAt: Number(storedValue), tookFocus: false };
+}
+
+async function forgetOpenedTab(tabIdentifier) {
+  const openedTabsByIdentifier = await openedTabs();
+  if (!Object.prototype.hasOwnProperty.call(openedTabsByIdentifier, String(tabIdentifier))) return;
+  delete openedTabsByIdentifier[String(tabIdentifier)];
+  await saveOpenedTabs(openedTabsByIdentifier);
+}
+
+// Closes a tab this extension opened (its own small window goes with it), unless the user has gone to it: then it is
+// theirs, taken out of the group. A tab in the user's window is theirs once it's the active one; the tab of a window of
+// its own is always active there, so it is theirs only once they went into that window — except a window put in front
+// because elfhub asked (the user said yes to seeing the page for the run), which closes when the run is done.
+async function closeOpenedTab(tabIdentifier) {
+  const openedTabsByIdentifier = await openedTabs();
+  if (!Object.prototype.hasOwnProperty.call(openedTabsByIdentifier, String(tabIdentifier))) return { closed: false };
+  const tookFocus = openedTabRecord(openedTabsByIdentifier[String(tabIdentifier)]).tookFocus;
+  await forgetOpenedTab(tabIdentifier);
+  const openedTab = await chrome.tabs.get(tabIdentifier).catch(() => null);
+  if (!openedTab) return { closed: false };
+  const tabWindow = await chrome.windows.get(openedTab.windowId).catch(() => null);
+  const isInWindowOfItsOwn = tabWindow !== null && tabWindow.type === "popup";
+  const userWentToIt = !tookFocus && openedTab.active && (!isInWindowOfItsOwn || tabWindow.focused === true);
+  if (userWentToIt) {
+    await chrome.tabs.ungroup(tabIdentifier).catch(() => {});
+    return { closed: false, keptForUser: true };
+  }
+  await chrome.tabs.remove(tabIdentifier).catch(() => {});
+  return { closed: true };
+}
+
+async function closeStaleOpenedTabs() {
+  const openedTabsByIdentifier = await openedTabs();
+  for (const [tabIdentifier, storedValue] of Object.entries(openedTabsByIdentifier)) {
+    if (Date.now() - openedTabRecord(storedValue).openedAt > OPENED_TAB_MAXIMUM_AGE_MILLISECONDS) {
+      await closeOpenedTab(Number(tabIdentifier));
+    }
+  }
+}
+
+// The collapsed "elfhub" group of the tab's window (made when there's none), so the tab stays out of the way.
+async function putInElfhubTabGroup(openedTab) {
+  try {
+    const existingGroups = await chrome.tabGroups.query({ windowId: openedTab.windowId, title: BACKGROUND_TAB_GROUP_TITLE });
+    const groupIdentifier = existingGroups.length > 0
+      ? await chrome.tabs.group({ tabIds: [openedTab.id], groupId: existingGroups[0].id })
+      : await chrome.tabs.group({ tabIds: [openedTab.id], createProperties: { windowId: openedTab.windowId } });
+    await chrome.tabGroups.update(groupIdentifier, { title: BACKGROUND_TAB_GROUP_TITLE, color: "grey", collapsed: true });
+  } catch (error) {
+    // No tab groups here (an older browser): the tab still stays in the background.
+  }
+}
+
+// Where a window of its own goes: the bottom right corner of the window last used, so it's on screen (a window out of
+// sight is drawn no more than a hidden tab) without covering what the user is looking at.
+function shownApartWindowBounds(lastFocusedWindow) {
+  const bounds = { width: SHOWN_APART_WINDOW_WIDTH, height: SHOWN_APART_WINDOW_HEIGHT };
+  if (lastFocusedWindow && Number.isFinite(lastFocusedWindow.left) && Number.isFinite(lastFocusedWindow.width)
+    && Number.isFinite(lastFocusedWindow.top) && Number.isFinite(lastFocusedWindow.height)) {
+    bounds.left = Math.max(lastFocusedWindow.left, lastFocusedWindow.left + lastFocusedWindow.width - SHOWN_APART_WINDOW_WIDTH - SHOWN_APART_WINDOW_MARGIN);
+    bounds.top = Math.max(lastFocusedWindow.top, lastFocusedWindow.top + lastFocusedWindow.height - SHOWN_APART_WINDOW_HEIGHT - SHOWN_APART_WINDOW_MARGIN);
+  }
+  return bounds;
+}
+
+// Opens a kit command's page in a tab of its own: in the background of the window last used (a new window kept in the
+// Dock when there is none) or, when elfhub asks for it shown apart (a page that loads its list only while it's on
+// screen), in a small window of its own. That window takes focus only when elfhub asks (takesFocus: the user said yes
+// to seeing the page); nothing else does. Waits for the page to load and says where it ended up. elfhub checks that
+// address before running anything there, and asks for the tab to be closed when the command is done.
+async function openKitTab(request) {
+  if (!isReadableWebAddress(request.address)) {
+    throw new Error("no web address given");
+  }
+  await closeStaleOpenedTabs();
+  let lastFocusedWindow = null;
+  try {
+    const candidateWindow = await chrome.windows.getLastFocused({ windowTypes: ["normal"] });
+    if (candidateWindow && candidateWindow.id !== undefined && !candidateWindow.incognito) {
+      lastFocusedWindow = candidateWindow;
+    }
+  } catch (error) {
+    lastFocusedWindow = null;
+  }
+  const isShownApart = request.shownApart === true;
+  const takesFocus = isShownApart && request.takesFocus === true;
+  let openedTab = null;
+  if (isShownApart) {
+    const createdWindow = await chrome.windows.create({
+      url: request.address,
+      type: "popup",
+      focused: takesFocus,
+      ...shownApartWindowBounds(lastFocusedWindow),
+    });
+    openedTab = createdWindow && createdWindow.tabs ? createdWindow.tabs[0] : null;
+  } else if (lastFocusedWindow !== null) {
+    openedTab = await chrome.tabs.create({ url: request.address, active: false, windowId: lastFocusedWindow.id });
+  } else {
+    const createdWindow = await chrome.windows.create({ url: request.address, focused: false, state: "minimized" });
+    openedTab = createdWindow && createdWindow.tabs ? createdWindow.tabs[0] : null;
+  }
+  if (!openedTab || openedTab.id === undefined) {
+    throw new Error("the page didn't open");
+  }
+  const openedTabsByIdentifier = await openedTabs();
+  openedTabsByIdentifier[String(openedTab.id)] = { openedAt: Date.now(), tookFocus: takesFocus };
+  await saveOpenedTabs(openedTabsByIdentifier);
+  try {
+    if (!isShownApart && lastFocusedWindow !== null) {
+      await putInElfhubTabGroup(openedTab);
+    }
+    const loadDeadline = Date.now() + BACKGROUND_TAB_LOAD_MILLISECONDS;
+    let loadingTab = openedTab;
+    while (Date.now() < loadDeadline) {
+      loadingTab = await chrome.tabs.get(openedTab.id).catch(() => null);
+      if (!loadingTab) {
+        throw new Error("the page's tab was closed");
+      }
+      if (loadingTab.status === "complete" && isReadableWebAddress(loadingTab.url)) break;
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    return {
+      tabId: openedTab.id,
+      url: loadingTab.url || loadingTab.pendingUrl || "",
+      userScriptsAllowed: areUserScriptsAllowed(),
+    };
+  } catch (error) {
+    await closeOpenedTab(openedTab.id);
+    throw error;
+  }
+}
+
+// The tab a request reads or runs in: one this extension opened for a kit command (named by its id), else the active
+// tab of the focused window.
+async function requestedTab(request) {
+  if (request.tabId === undefined) {
+    return await activeTabOfLastFocusedWindow();
+  }
+  const tabIdentifier = Number(request.tabId);
+  if (!Number.isInteger(tabIdentifier) || !(await isOpenedTab(tabIdentifier))) {
+    throw new Error("that tab wasn't opened by elfhub");
+  }
+  const openedTab = await chrome.tabs.get(tabIdentifier).catch(() => null);
+  if (!openedTab) {
+    throw new Error("elfhub's tab was closed");
+  }
+  return openedTab;
+}
+
 // Page Map: injects page_map.js (once per page load it defines functions in the extension's isolated
 // world on globalThis), then calls one of them with a second executeScript. Main frame only.
 async function runInActiveTab(functionToCall, functionArguments) {
-  const activeTab = await activeTabOfLastFocusedWindow();
-  if (!activeTab || activeTab.id === undefined) {
+  return await runInTab(await activeTabOfLastFocusedWindow(), functionToCall, functionArguments);
+}
+
+async function runInTab(chosenTab, functionToCall, functionArguments) {
+  if (!chosenTab || chosenTab.id === undefined) {
     throw new Error("no active tab");
   }
-  if (!isReadableWebAddress(activeTab.url)) {
+  if (!isReadableWebAddress(chosenTab.url)) {
     throw new Error("this page cannot be read (only http and https pages)");
   }
-  const target = { tabId: activeTab.id, allFrames: false };
+  const target = { tabId: chosenTab.id, allFrames: false };
   await chrome.scripting.executeScript({ target, files: ["page_map.js"] });
   const injectionResults = await chrome.scripting.executeScript({
     target,
@@ -141,18 +371,393 @@ function scrollElementIntoViewInPage(elementId) {
   return globalThis.elfhubScrollElementIntoView(elementId);
 }
 
+function readPageOutlineInPage(withinSelector, loadsWholePageFirst) {
+  return globalThis.elfhubReadPageOutline(withinSelector, loadsWholePageFirst);
+}
+
+function loadWholePageInPage(maximumMilliseconds) {
+  return globalThis.elfhubLoadWholePage(maximumMilliseconds);
+}
+
+// Runs inside the page (the extension's isolated world, not the command's): what password and
+// one-time-code fields hold now, so a command's result can be checked for it.
+function readPasswordFieldValuesInPage(minimumLength) {
+  const secretAutocompletePattern = /cc-|one-time-code|current-password|new-password/i;
+  const values = [];
+  const visit = (rootNode) => {
+    for (const element of rootNode.querySelectorAll("*")) {
+      if (element.shadowRoot) visit(element.shadowRoot);
+      if (values.length >= 50) return;
+      const tagName = element.tagName.toLowerCase();
+      if (tagName !== "input" && tagName !== "textarea") continue;
+      const isPassword = (tagName === "input" && (element.getAttribute("type") || "").toLowerCase() === "password")
+        || secretAutocompletePattern.test(element.getAttribute("autocomplete") || "");
+      if (isPassword && typeof element.value === "string" && element.value.length >= minimumLength) {
+        values.push(element.value);
+      }
+    }
+  };
+  visit(document);
+  return values;
+}
+
+async function passwordFieldValues(target) {
+  try {
+    const injectionResults = await chrome.scripting.executeScript({
+      target,
+      func: readPasswordFieldValuesInPage,
+      args: [PASSWORD_VALUE_MINIMUM_LENGTH],
+    });
+    return injectionResults && injectionResults[0] && Array.isArray(injectionResults[0].result) ? injectionResults[0].result : [];
+  } catch (error) {
+    return [];
+  }
+}
+
+function pageCodeMilliseconds(request) {
+  const requestedMilliseconds = Number(request.timeoutMilliseconds);
+  if (!Number.isFinite(requestedMilliseconds) || requestedMilliseconds <= 0) {
+    return 60000;
+  }
+  return Math.min(requestedMilliseconds, PAGE_CODE_MAXIMUM_MILLISECONDS);
+}
+
+// The command's code inside a function that hands it `elfhub` (its inputs, waits that keep to its time,
+// and loadAll / scrollToEnd for lists that load as they scroll) and returns its result as JSON text, or
+// why it failed — and whether the page went on below what the code loaded, so elfhub can say a list may
+// be incomplete.
+function wrappedPageCode(code, inputs, timeoutMilliseconds) {
+  return `(async () => {
+  const stringify = JSON.stringify;
+  const deadline = Date.now() + ${timeoutMilliseconds};
+  const outOfTime = () => new Error("out of time");
+  let loadedMore = false;
+  // A tab out of sight is barely drawn, so a list that loads as it scrolls may not grow there: elfhub runs such a
+  // command once more with its page shown (in a small window of its own) to see whether it gets more.
+  let loadedWhileHidden = false;
+  // Out of sight, Chrome doesn't send a page its scroll events, which is what many lists wait for to load more: after
+  // scrolling, they are sent to the scrolling boxes around the element and to the page. Nothing else is sent.
+  const tellPageItScrolled = (element) => {
+    if (document.visibilityState !== "hidden") return;
+    for (let ancestor = element ? element.parentElement : null; ancestor; ancestor = ancestor.parentElement) {
+      if (ancestor.scrollHeight > ancestor.clientHeight) ancestor.dispatchEvent(new Event("scroll"));
+    }
+    document.dispatchEvent(new Event("scroll", { bubbles: true }));
+  };
+  const collectAll = (rootNode, selector, matches) => {
+    matches.push(...rootNode.querySelectorAll(selector));
+    for (const element of rootNode.querySelectorAll("*")) {
+      if (element.shadowRoot) collectAll(element.shadowRoot, selector, matches);
+    }
+    return matches;
+  };
+  const moreButtonNear = (container, moreButtonSelector) => {
+    // The list's own "Show more": inside it or right around it, never elsewhere on the page.
+    const searchRoot = container.parentElement || container;
+    if (moreButtonSelector) {
+      const chosenButton = searchRoot.querySelector(moreButtonSelector);
+      return chosenButton && !chosenButton.disabled ? chosenButton : null;
+    }
+    for (const candidate of searchRoot.querySelectorAll("button, [role=button]")) {
+      const label = (candidate.innerText || candidate.getAttribute("aria-label") || "").replace(/\\s+/g, " ").trim();
+      if (/^(show|load|view) more\\b/i.test(label) && !candidate.disabled && !candidate.closest("a[href]") && candidate.offsetParent !== null) {
+        return candidate;
+      }
+    }
+    return null;
+  };
+  const pageContinuesBelow = () => {
+    const documentElement = document.scrollingElement || document.documentElement;
+    if (documentElement.scrollHeight - (window.scrollY + window.innerHeight) > window.innerHeight * 0.5) return true;
+    let checkedCount = 0;
+    for (const element of document.querySelectorAll("*")) {
+      checkedCount += 1;
+      if (checkedCount > 6000) break;
+      if (element.clientHeight < 200) continue;
+      const overflowY = getComputedStyle(element).overflowY;
+      if ((overflowY === "auto" || overflowY === "scroll")
+        && element.scrollHeight - element.scrollTop - element.clientHeight > element.clientHeight * 0.5) return true;
+    }
+    return false;
+  };
+  // The deepest element holding every item: the list itself.
+  const listContainerOf = (items) => {
+    if (items.length === 0) return null;
+    let container = items[0].parentElement;
+    while (container && !items.every((item) => container.contains(item))) container = container.parentElement;
+    return container;
+  };
+  // The count the page shows for the list, from a selected tab or a heading just before it ("Received (32)"):
+  // reported with the list, never used to stop loading unless the code passes it as total.
+  const shownCountFor = (container) => {
+    for (let ancestor = container, level = 0; ancestor && level < 4; ancestor = ancestor.parentElement, level += 1) {
+      const labels = Array.from(ancestor.querySelectorAll("[role=tab][aria-selected=true], h1, h2, h3, [role=heading]"))
+        .filter((label) => !container.contains(label) && (label.compareDocumentPosition(container) & Node.DOCUMENT_POSITION_FOLLOWING));
+      for (const label of labels.reverse()) {
+        const labelText = (label.innerText || "").replace(/\\s+/g, " ").trim();
+        const numberMatch = labelText.length <= 40 ? labelText.match(/(\\d[\\d,]*)/) : null;
+        if (numberMatch) return Number(numberMatch[1].replace(/,/g, ""));
+      }
+    }
+    return null;
+  };
+  // What each loadAll found, so elfhub can tell whether every list was loaded whole.
+  const listOutcomes = [];
+  // Loads one list, not the page: brings its last item into view (what loads more on a page that loads as you
+  // scroll) and presses the list's own "Show more", until nothing more comes after a few nudges, the total
+  // given is reached, or time runs out. It never scrolls the page to its end, which on an endless page would
+  // load other things forever.
+  const loadAll = async (itemSelector, options) => {
+    const settings = options || {};
+    loadedMore = true;
+    if (document.visibilityState === "hidden") loadedWhileHidden = true;
+    const maximumItems = settings.maxItems || 2000;
+    const quietMilliseconds = settings.quietMilliseconds || 1500;
+    const wantedTotal = Number(settings.total) || 0;
+    let items = collectAll(document, itemSelector, []);
+    let lastCount = -1;
+    let quietSince = Date.now();
+    let nudgesWithoutGrowth = 0;
+    const finish = (complete, reason) => {
+      const container = listContainerOf(items);
+      const shownCount = container ? shownCountFor(container) : null;
+      listOutcomes.push({ count: items.length, complete, reason, shownCount });
+      return { items, complete, reason, shownCount };
+    };
+    while (true) {
+      items = collectAll(document, itemSelector, []);
+      if (items.length !== lastCount) {
+        lastCount = items.length;
+        quietSince = Date.now();
+        nudgesWithoutGrowth = 0;
+      }
+      if (wantedTotal > 0 && items.length >= wantedTotal) return finish(true, "reached the total");
+      if (items.length >= maximumItems) return finish(false, "stopped at maxItems");
+      const container = settings.container ? document.querySelector(settings.container) : listContainerOf(items);
+      const moreButton = container ? moreButtonNear(container, settings.moreButton) : null;
+      const isQuiet = Date.now() - quietSince >= quietMilliseconds;
+      if (isQuiet && items.length === 0) return finish(false, "nothing matched " + itemSelector);
+      if (isQuiet && nudgesWithoutGrowth >= 3 && !moreButton) return finish(true, "nothing more came after its last item");
+      // Out of sight the page may load no more however long it waits (even with a "Show more" button): stop, say so.
+      if (document.visibilityState === "hidden" && nudgesWithoutGrowth >= 3
+        && Date.now() - quietSince >= Math.max(quietMilliseconds, ${HIDDEN_LIST_QUIET_MILLISECONDS})) {
+        return finish(false, "it stopped growing while the page was out of sight");
+      }
+      if (Date.now() >= deadline - 1000) return finish(false, "out of time while the list still grew");
+      const lastItem = items[items.length - 1];
+      if (lastItem) {
+        lastItem.scrollIntoView({ block: "end" });
+        tellPageItScrolled(lastItem);
+      }
+      if (moreButton) moreButton.click();
+      nudgesWithoutGrowth += 1;
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+  };
+  // The page itself, a screen at a time, at most maxScreens (12): for a page whose content all loads as it
+  // scrolls. A list is better loaded with loadAll.
+  const scrollThroughPage = async (options) => {
+    loadedMore = true;
+    if (document.visibilityState === "hidden") loadedWhileHidden = true;
+    const maximumScreens = (options && options.maxScreens) || 12;
+    let lastHeight = -1;
+    let roundsAtTheEnd = 0;
+    for (let screenCount = 0; screenCount < maximumScreens && Date.now() < deadline - 1000; screenCount += 1) {
+      const documentElement = document.scrollingElement || document.documentElement;
+      window.scrollBy(0, window.innerHeight);
+      tellPageItScrolled(null);
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      const isAtTheEnd = window.scrollY + window.innerHeight >= documentElement.scrollHeight - 4;
+      roundsAtTheEnd = isAtTheEnd && documentElement.scrollHeight === lastHeight ? roundsAtTheEnd + 1 : 0;
+      lastHeight = documentElement.scrollHeight;
+      if (roundsAtTheEnd >= 2) return { complete: true };
+    }
+    return { complete: false, reason: "the page kept going" };
+  };
+  const findDeep = (rootNode, selector) => {
+    const direct = rootNode.querySelector(selector);
+    if (direct) return direct;
+    for (const element of rootNode.querySelectorAll("*")) {
+      if (element.shadowRoot) {
+        const insideShadow = findDeep(element.shadowRoot, selector);
+        if (insideShadow) return insideShadow;
+      }
+    }
+    return null;
+  };
+  const elfhub = Object.freeze({
+    inputs: Object.freeze(${JSON.stringify(inputs)}),
+    timeLeft: () => Math.max(0, deadline - Date.now()),
+    sleep: (milliseconds) => new Promise((resolve, reject) => {
+      if (Date.now() + milliseconds > deadline) { reject(outOfTime()); return; }
+      setTimeout(resolve, milliseconds);
+    }),
+    find: (selector) => findDeep(document, selector),
+    findAll: (selector) => {
+      const matches = [];
+      const collect = (rootNode) => {
+        matches.push(...rootNode.querySelectorAll(selector));
+        for (const element of rootNode.querySelectorAll("*")) {
+          if (element.shadowRoot) collect(element.shadowRoot);
+        }
+      };
+      collect(document);
+      return matches;
+    },
+    text: (element) => (element ? (element.innerText || element.textContent || "") : "").replace(/\\s+/g, " ").trim(),
+    loadAll,
+    scrollToEnd: scrollThroughPage,
+    waitFor: async (selector, timeoutMilliseconds) => {
+      const waitDeadline = Math.min(deadline, Date.now() + (timeoutMilliseconds || 10000));
+      while (true) {
+        const element = findDeep(document, selector);
+        if (element) return element;
+        if (Date.now() >= waitDeadline) throw new Error(selector + " didn't appear");
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+    },
+  });
+  try {
+    const value = await (async (elfhub) => {
+${code}
+    })(elfhub);
+    return {
+      ok: true,
+      json: stringify(value === undefined ? null : value),
+      loadedMore,
+      loadedWhileHidden,
+      continuesBelow: pageContinuesBelow(),
+      lists: listOutcomes,
+    };
+  } catch (error) {
+    return { ok: false, error: String((error && error.message) || error).slice(0, 300) };
+  }
+})()`;
+}
+
+async function runPageCode(request) {
+  if (typeof request.code !== "string" || request.code.length === 0 || request.code.length > PAGE_CODE_MAXIMUM_CHARACTERS) {
+    throw new Error("no page code, or more than this extension runs");
+  }
+  if (typeof request.expectedHost !== "string" || request.expectedHost.length === 0) {
+    throw new Error("no site given");
+  }
+  const inputs = {};
+  for (const [inputName, inputValue] of Object.entries(request.inputs || {})) {
+    if (typeof inputValue === "string") inputs[inputName] = inputValue;
+  }
+  if (!areUserScriptsAllowed()) {
+    throw new Error("user scripts are off");
+  }
+  const chosenTab = await requestedTab(request);
+  if (!chosenTab || chosenTab.id === undefined || !isReadableWebAddress(chosenTab.url)) {
+    throw new Error("the tab in front isn't a web page");
+  }
+  // elfhub chose the site from the tab it saw; the tab must still be on it.
+  if (new URL(chosenTab.url).hostname.toLowerCase() !== request.expectedHost.toLowerCase()) {
+    throw new Error("the tab in front is on another site now");
+  }
+  const target = { tabId: chosenTab.id, allFrames: false };
+  // elfhub's completeness check runs the code a second time with everything the page loads as it
+  // scrolls already loaded.
+  if (request.loadWholePageFirst === true) {
+    await runInTab(chosenTab, loadWholePageInPage, [WHOLE_PAGE_LOAD_MILLISECONDS]);
+  }
+  const passwordValuesBefore = await passwordFieldValues(target);
+  await chrome.userScripts.configureWorld({
+    worldId: PAGE_CODE_WORLD_ID,
+    csp: PAGE_CODE_WORLD_POLICY,
+    messaging: false,
+  });
+  const injectionResults = await chrome.userScripts.execute({
+    target,
+    worldId: PAGE_CODE_WORLD_ID,
+    js: [{ code: wrappedPageCode(request.code, inputs, pageCodeMilliseconds(request)) }],
+  });
+  const injectionResult = injectionResults && injectionResults[0];
+  if (!injectionResult) {
+    throw new Error("the page returned nothing");
+  }
+  if (injectionResult.error) {
+    throw new Error("the page code failed: " + String(injectionResult.error));
+  }
+  const codeOutcome = injectionResult.result;
+  if (!codeOutcome || typeof codeOutcome !== "object") {
+    throw new Error("the page code returned nothing (it may have a syntax error)");
+  }
+  if (codeOutcome.ok !== true) {
+    throw new Error("the page code failed: " + String(codeOutcome.error || "no reason given"));
+  }
+  const resultJSON = typeof codeOutcome.json === "string" ? codeOutcome.json : "null";
+  if (resultJSON.length > PAGE_CODE_MAXIMUM_RESULT_CHARACTERS) {
+    throw new Error("its result is longer than " + PAGE_CODE_MAXIMUM_RESULT_CHARACTERS + " characters");
+  }
+  // The code may have filled a password field in; what any of them held before or holds now never leaves.
+  const passwordValuesAfter = await passwordFieldValues(target);
+  for (const passwordValue of passwordValuesBefore.concat(passwordValuesAfter)) {
+    if (resultJSON.includes(passwordValue) || resultJSON.includes(JSON.stringify(passwordValue).slice(1, -1))) {
+      throw new Error("its result held what's in a password field, so it was dropped");
+    }
+  }
+  const tabAfterRun = await chrome.tabs.get(chosenTab.id).catch(() => null);
+  return {
+    resultJSON,
+    url: tabAfterRun && tabAfterRun.url ? tabAfterRun.url : chosenTab.url,
+    loadedMore: codeOutcome.loadedMore === true,
+    loadedWhileHidden: codeOutcome.loadedWhileHidden === true,
+    continuesBelow: codeOutcome.continuesBelow === true,
+    lists: Array.isArray(codeOutcome.lists) ? codeOutcome.lists.slice(0, 20) : [],
+  };
+}
+
 async function answerRequest(request) {
   if (request.type === "ping") {
     const activeTab = await activeTabOfLastFocusedWindow();
     return {
       browserWindowFocused: await isBrowserWindowFocused(),
       url: activeTab && activeTab.url ? activeTab.url : "",
+      userScriptsAllowed: areUserScriptsAllowed(),
     };
   }
-  // A page is read or scrolled only while its browser window is the one the user is in, so nothing can
-  // read pages in the background while the user works in another app or a window this extension can't see.
-  if ((request.type === "pageMap" || request.type === "scrollIntoView") && !(await isBrowserWindowFocused())) {
+  // The user's Reload button in elfhub: the extension reloads itself (its new files take effect) and reconnects.
+  if (request.type === "reload") {
+    setTimeout(() => chrome.runtime.reload(), 200);
+    return { reloading: true };
+  }
+  // A kit command's page, in a tab of its own (in the background, or shown in a small window of its own when elfhub
+  // asks; never taking focus); and closing that tab when the command is done.
+  if (request.type === "openTab") {
+    return await openKitTab(request);
+  }
+  if (request.type === "closeTab") {
+    return await closeOpenedTab(Number(request.tabId));
+  }
+  // A page is read, scrolled or run in only while its browser window is the one the user is in, so nothing
+  // can reach pages in the background while the user works in another app or a window this extension can't see.
+  // The one exception: a tab this extension opened for a kit command (named by its id, which requestedTab checks),
+  // so a command can run in the background without taking over the screen.
+  const needsWindowInFront = request.type === "pageMap" || request.type === "scrollIntoView" || request.type === "runPageCode"
+    || request.type === "pageOutline";
+  const isInOwnBackgroundTab = (request.type === "runPageCode" || request.type === "pageOutline") && request.tabId !== undefined;
+  if (needsWindowInFront && !isInOwnBackgroundTab && !(await isBrowserWindowFocused())) {
     throw new Error("browser window not in front");
+  }
+  if (request.type === "runPageCode") {
+    return await runPageCode(request);
+  }
+  // Read only, like pageMap: the structure an Elf needs to write a kit's page code.
+  if (request.type === "pageOutline") {
+    const chosenTab = await requestedTab(request);
+    if (chosenTab && isReadableWebAddress(chosenTab.url) && typeof request.expectedHost === "string"
+      && new URL(chosenTab.url).hostname.toLowerCase() !== request.expectedHost.toLowerCase()) {
+      throw new Error("the tab in front is on another site now");
+    }
+    const withinSelector = typeof request.within === "string" ? request.within.slice(0, 500) : "";
+    const outlineResult = await runInTab(chosenTab, readPageOutlineInPage, [withinSelector, request.loadAll === true]);
+    if (outlineResult.notFound) {
+      throw new Error("nothing on the page matches " + withinSelector);
+    }
+    return outlineResult;
   }
   if (request.type === "pageMap") {
     return await runInActiveTab(readPageMapInPage, []);
@@ -178,9 +783,19 @@ async function handleRequest(port, request) {
     if (!request || typeof request !== "object") {
       throw new Error("bad request");
     }
+    // Page code gets the command's own time; everything else is quick.
+    let requestTimeoutMilliseconds = REQUEST_TIMEOUT_MILLISECONDS;
+    if (request.type === "runPageCode") {
+      requestTimeoutMilliseconds = pageCodeMilliseconds(request) + PAGE_CODE_INJECTION_MARGIN_MILLISECONDS
+        + (request.loadWholePageFirst === true ? WHOLE_PAGE_LOAD_MILLISECONDS : 0);
+    } else if (request.type === "pageOutline") {
+      requestTimeoutMilliseconds = REQUEST_TIMEOUT_MILLISECONDS + (request.loadAll === true ? WHOLE_PAGE_LOAD_MILLISECONDS : 0);
+    } else if (request.type === "openTab") {
+      requestTimeoutMilliseconds = REQUEST_TIMEOUT_MILLISECONDS + BACKGROUND_TAB_LOAD_MILLISECONDS;
+    }
     let timeoutIdentifier;
     const timeoutPromise = new Promise((_, reject) => {
-      timeoutIdentifier = setTimeout(() => reject(new Error("timed out")), REQUEST_TIMEOUT_MILLISECONDS);
+      timeoutIdentifier = setTimeout(() => reject(new Error("timed out")), requestTimeoutMilliseconds);
     });
     try {
       const payload = await Promise.race([answerRequest(request), timeoutPromise]);
@@ -209,6 +824,9 @@ chrome.alarms.onAlarm.addListener((alarm) => {
 });
 chrome.windows.onFocusChanged.addListener(connectToElfhubAfterBrowserEvent);
 chrome.tabs.onActivated.addListener(connectToElfhubAfterBrowserEvent);
+chrome.tabs.onRemoved.addListener((tabIdentifier) => {
+  forgetOpenedTab(tabIdentifier);
+});
 chrome.alarms.get(RECONNECT_ALARM_NAME).then((existingAlarm) => {
   if (!existingAlarm) {
     chrome.alarms.create(RECONNECT_ALARM_NAME, { periodInMinutes: RECONNECT_ALARM_PERIOD_MINUTES });

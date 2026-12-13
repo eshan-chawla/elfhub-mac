@@ -15,7 +15,7 @@ import AppKit
 import ServiceManagement
 import SwiftUI
 
-@main
+/// Started by ElfhubEntryPoint (which first checks for `elfhub act`).
 struct elfhubApp: App {
     @NSApplicationDelegateAdaptor(CompanionAppDelegate.self) var appDelegate
 
@@ -91,11 +91,16 @@ final class CompanionAppDelegate: NSObject, NSApplicationDelegate {
         MainWindowPresenter.showMainWindow()
     }
 
-    /// A .elf double-clicked in Finder (or dropped on the Dock icon): its
-    /// preview opens in the main window — after setup, or over onboarding.
+    /// A .elf or .kit double-clicked in Finder (or dropped on the Dock
+    /// icon): its preview opens in the main window — after setup, or over
+    /// onboarding.
     func application(_ application: NSApplication, open urls: [URL]) {
-        for packageURL in urls where packageURL.pathExtension.lowercased() == "elf" {
-            companionManager.requestElfImport(from: packageURL)
+        for packageURL in urls {
+            switch packageURL.pathExtension.lowercased() {
+            case "elf": companionManager.requestElfImport(from: packageURL)
+            case KitPackage.fileExtension: companionManager.requestKitImport(from: packageURL)
+            default: continue
+            }
         }
     }
 

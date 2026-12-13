@@ -18,6 +18,19 @@ Draws the one-colour igloo glyph (22 × 22 pt, the tallest that fits the menu ba
 
 The icon artwork is all rights reserved, not AGPL — see `brand/LICENSE.md`.
 
+## `kits/kit-registry.swift` — Index the official kit registry
+
+```bash
+swift scripts/kits/kit-registry.swift index <elfhub-kits repo>   # after reviewing kits: rewrites index.json
+swift scripts/kits/kit-registry.swift check <elfhub-kits repo>   # before pushing
+```
+
+elfhub's official kits live in their own repo (`eshan-chawla/elfhub-kits`): `index.json` plus one `kits/<slug>.kit` per
+kit. elfhub reads it once a day while "Keep official kits up to date" is on (the default) and adds or updates the kits it
+lists, checking each against the size and SHA-256 in `index.json`. Kits aren't signed, so what's on `main` reaches every
+elfhub within a day: review before adding. `index` refuses a kit that changed without a new version, since elfhub updates
+by version. `kits/registry-template/` holds the repo's first files and its README, which describes publishing and review.
+
 ## `release.sh` — Ship a new version of elfhub
 
 Automates the full release pipeline: build → sign → DMG → notarize → Sparkle signature + appcast → GitHub Release.

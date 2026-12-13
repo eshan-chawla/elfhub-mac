@@ -1,0 +1,544 @@
+//
+//  KitCommandRunner.swift
+//  elfhub
+//
+//  Runs one kit command: a page command's run.js inside a web page
+//  (KitPageCodeRunner), or its run.sh, as `/bin/sh run.sh` in the command's
+//  folder (an exported kit loses the file's execute bit), with
+//    ELFHUB_ACT          the `elfhub act` wrapper, for screen steps
+//    ELFHUB_RUN_TOKEN    the run's token, so those steps are accepted
+//    ELFHUB_ACT_SOCKET   where to send them
+//    ELFHUB_INPUT_<NAME> each input ("folder" → ELFHUB_INPUT_FOLDER)
+//  and a plain PATH. The command's timeout (COMMAND.md, at most 5 minutes)
+//  ends it, and so do Stop and the task being cancelled. Output is kept up
+//  to 64 KB. A run that worked reports its last line of output (or
+//  "Done."); one that didn't reports why: the step that failed
+//  (KitActSession.lastStepFailure), else its last line of errors.
+//
+//  Every run is one action-log entry, and is counted in the kit's
+//  .stats.json. A script runs only when its kit is elfhub's own as shipped
+//  or passed its check for its current files (KitLibrary.trust) — checked
+//  here, where every script starts. Whether a run may start at all (action
+//  mode, who asked) is decided by the caller: the `kit` tool for an Elf, or
+//  the user's own button for a built-in command ("Set up for me").
+//
+
+import Foundation
+
+nonisolated enum KitCommandOutcome: String, Equatable, Sendable {
+    case done
+    case failed
+    case stopped
+}
+
+nonisolated struct KitCommandResult: Equatable, Sendable {
+    var outcome: KitCommandOutcome
+    /// One or two lines for whoever asked: the command's last line of
+    /// output, or why it didn't work. At most 600 characters.
+    var summary: String
+    var standardOutput: String = ""
+    /// A page command's list came from a page that went on below what its
+    /// code loaded (KitCompletenessRules.mayBeIncomplete).
+    var mayBeIncomplete = false
+    /// It failed because of its own code (it threw, ran out of time, a
+    /// list never finished loading) — not the browser, the extension or
+    /// the page in front — so rewriting it could help.
+    var isTheCodesFault = false
+    /// How a list it loaded with elfhub.loadAll fell short, when one did.
+    var listLoadingProblem: String? = nil
+    /// A page command ran in a tab opened in the background.
+    var ranInBackgroundTab = false
+    /// It loaded a list (or scrolled) while its tab was out of sight,
+    /// where a page that loads as it scrolls may not load more.
+    var loadedWhileHidden = false
+    /// What a run with the page shown apart after one in the background showed about
+    /// where the command's page should open from now on.
+    var pagePlacementLesson: KitPagePlacementLesson? = nil
+
+    static let maximumSummaryCharacters = 600
+}
+
+/// Who started a run, for the action log.
+nonisolated enum KitRunStarter: Equatable, Sendable {
+    /// The user's own press on a button that runs a built-in command.
+    case userPress(buttonTitle: String)
+    /// An Elf, through the `kit` tool.
+    case elf(name: String)
+
+    var consentDecisionText: String {
+        switch self {
+        case let .userPress(buttonTitle): return "the user pressed \(buttonTitle)"
+        case let .elf(name): return "\(name) ran a kit command"
+        }
+    }
+}
+
+// MARK: - Starting the script
+
+nonisolated struct KitScriptExit: Equatable, Sendable {
+    var exitStatus: Int32
+    var standardOutput: String
+    var standardError: String
+    var didTimeOut = false
+    var wasStopped = false
+}
+
+@MainActor
+protocol KitScriptLaunching {
+    func run(
+        scriptURL: URL,
+        workingDirectoryURL: URL,
+        environment: [String: String],
+        timeoutInSeconds: Int,
+        stopSignal: KitRunStopSignal
+    ) async -> KitScriptExit
+}
+
+/// Runs the script with /bin/sh as a child process.
+@MainActor
+final class ProcessKitScriptLauncher: KitScriptLaunching {
+    static let maximumCapturedBytes = 64 * 1024
+
+    /// Nonisolated so it can be a default argument.
+    nonisolated init() {}
+
+    func run(
+        scriptURL: URL,
+        workingDirectoryURL: URL,
+        environment: [String: String],
+        timeoutInSeconds: Int,
+        stopSignal: KitRunStopSignal
+    ) async -> KitScriptExit {
+        let scriptProcess = Process()
+        scriptProcess.executableURL = URL(fileURLWithPath: "/bin/sh")
+        scriptProcess.arguments = [scriptURL.path]
+        scriptProcess.currentDirectoryURL = workingDirectoryURL
+        scriptProcess.environment = environment
+        scriptProcess.standardInput = FileHandle.nullDevice
+        let standardOutputCollector = CappedOutputCollector(maximumBytes: Self.maximumCapturedBytes)
+        let standardErrorCollector = CappedOutputCollector(maximumBytes: Self.maximumCapturedBytes)
+        let standardOutputPipe = Pipe()
+        let standardErrorPipe = Pipe()
+        scriptProcess.standardOutput = standardOutputPipe
+        scriptProcess.standardError = standardErrorPipe
+        // Output is only ever taken as it arrives, never with a blocking
+        // read: a command the script left running could hold a pipe open
+        // for as long as it likes, and the run must not wait on it.
+        for (outputPipe, outputCollector) in [(standardOutputPipe, standardOutputCollector), (standardErrorPipe, standardErrorCollector)] {
+            outputPipe.fileHandleForReading.readabilityHandler = { readHandle in
+                let availableData = readHandle.availableData
+                if availableData.isEmpty {
+                    // The end of the pipe: every process writing to it is gone.
+                    readHandle.readabilityHandler = nil
+                    outputCollector.markEndOfFile()
+                } else {
+                    outputCollector.append(availableData)
+                }
+            }
+        }
+
+        let runFlags = ScriptRunFlags()
+        let exitStatus: Int32 = await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Int32, Never>) in
+                scriptProcess.terminationHandler = { finishedProcess in
+                    continuation.resume(returning: finishedProcess.terminationStatus)
+                }
+                do {
+                    try scriptProcess.run()
+                } catch {
+                    scriptProcess.terminationHandler = nil
+                    runFlags.couldNotStart = true
+                    standardErrorCollector.append(Data("couldn't start the command: \(error.localizedDescription)".utf8))
+                    continuation.resume(returning: -1)
+                    return
+                }
+                stopSignal.onStop {
+                    runFlags.wasStopped = true
+                    if scriptProcess.isRunning { Self.endProcessGroup(of: scriptProcess) }
+                }
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: UInt64(timeoutInSeconds) * 1_000_000_000)
+                    if scriptProcess.isRunning {
+                        runFlags.didTimeOut = true
+                        Self.endProcessGroup(of: scriptProcess)
+                    }
+                }
+            }
+        } onCancel: {
+            Task { @MainActor in stopSignal.stop() }
+        }
+
+        // What's still in the pipes arrives through the handlers. When
+        // something the script started still holds them open after a short
+        // while, its whole group is ended too: a command runs and reports
+        // back, it leaves nothing behind.
+        if !runFlags.couldNotStart, !(await Self.waitForEndOfOutput(standardOutputCollector, standardErrorCollector)) {
+            Self.endProcessGroup(of: scriptProcess)
+            _ = await Self.waitForEndOfOutput(standardOutputCollector, standardErrorCollector)
+        }
+        standardOutputPipe.fileHandleForReading.readabilityHandler = nil
+        standardErrorPipe.fileHandleForReading.readabilityHandler = nil
+        return KitScriptExit(
+            exitStatus: exitStatus,
+            standardOutput: standardOutputCollector.text,
+            standardError: standardErrorCollector.text,
+            didTimeOut: runFlags.didTimeOut,
+            wasStopped: runFlags.wasStopped
+        )
+    }
+
+    /// Ends the script and everything it started. Process starts it as the
+    /// leader of its own process group, so the group gets the signal; and
+    /// since a command can leave the group (or the group may not have been
+    /// made), every process it started is found first, by parent, and
+    /// ended too. Whatever ignores the polite signal in the group is
+    /// killed a second later.
+    private static func endProcessGroup(of scriptProcess: Process) {
+        let scriptProcessIdentifier = scriptProcess.processIdentifier
+        guard scriptProcessIdentifier > 0 else { return }
+        // Found before anything ends: once the script is gone, what it
+        // started no longer has it as its parent.
+        let startedProcessIdentifiers = descendantProcessIdentifiers(of: scriptProcessIdentifier)
+        kill(-scriptProcessIdentifier, SIGTERM)
+        for startedProcessIdentifier in startedProcessIdentifiers {
+            kill(startedProcessIdentifier, SIGTERM)
+        }
+        kill(scriptProcessIdentifier, SIGTERM)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+            kill(-scriptProcessIdentifier, SIGKILL)
+        }
+    }
+
+    /// Every process below `parentProcessIdentifier` (children, their
+    /// children…), at most 256.
+    static func descendantProcessIdentifiers(of parentProcessIdentifier: pid_t) -> [pid_t] {
+        var descendantIdentifiers: [pid_t] = []
+        var parentsToVisit = [parentProcessIdentifier]
+        while let visitedParent = parentsToVisit.popLast(), descendantIdentifiers.count < 256 {
+            let childCount = proc_listchildpids(visitedParent, nil, 0)
+            guard childCount > 0 else { continue }
+            var childIdentifiers = [pid_t](repeating: 0, count: Int(childCount) + 16)
+            let filledCount = childIdentifiers.withUnsafeMutableBytes { childBuffer in
+                proc_listchildpids(visitedParent, childBuffer.baseAddress, Int32(childBuffer.count))
+            }
+            guard filledCount > 0 else { continue }
+            for childIdentifier in childIdentifiers.prefix(Int(filledCount)) where childIdentifier > 0 && !descendantIdentifiers.contains(childIdentifier) {
+                descendantIdentifiers.append(childIdentifier)
+                parentsToVisit.append(childIdentifier)
+            }
+        }
+        return descendantIdentifiers
+    }
+
+    /// Waits (without blocking) until both pipes reached their end, for
+    /// at most `maximumSeconds`; false when one is still open.
+    private static func waitForEndOfOutput(
+        _ standardOutputCollector: CappedOutputCollector,
+        _ standardErrorCollector: CappedOutputCollector,
+        maximumSeconds: Double = 2
+    ) async -> Bool {
+        let waitDeadline = Date().addingTimeInterval(maximumSeconds)
+        while !(standardOutputCollector.isAtEndOfFile && standardErrorCollector.isAtEndOfFile) {
+            guard Date() < waitDeadline else { return false }
+            try? await Task.sleep(nanoseconds: 20_000_000)
+        }
+        return true
+    }
+
+    /// What ended the script, set from the stop and timeout handlers.
+    @MainActor
+    private final class ScriptRunFlags {
+        var didTimeOut = false
+        var wasStopped = false
+        var couldNotStart = false
+    }
+}
+
+/// Bytes from a pipe, kept up to a cap; appended to from the pipe's queue.
+nonisolated final class CappedOutputCollector: @unchecked Sendable {
+    private let maximumBytes: Int
+    private var collectedData = Data()
+    private var hasReachedEndOfFile = false
+    private let lock = NSLock()
+
+    init(maximumBytes: Int) {
+        self.maximumBytes = maximumBytes
+    }
+
+    func markEndOfFile() {
+        lock.lock()
+        defer { lock.unlock() }
+        hasReachedEndOfFile = true
+    }
+
+    var isAtEndOfFile: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return hasReachedEndOfFile
+    }
+
+    func append(_ data: Data) {
+        lock.lock()
+        defer { lock.unlock() }
+        let bytesLeft = maximumBytes - collectedData.count
+        guard bytesLeft > 0, !data.isEmpty else { return }
+        collectedData.append(data.prefix(bytesLeft))
+    }
+
+    var text: String {
+        lock.lock()
+        defer { lock.unlock() }
+        return String(decoding: collectedData, as: UTF8.self)
+    }
+}
+
+// MARK: - The runner
+
+@MainActor
+final class KitCommandRunner {
+    private let library: KitLibrary
+    private let sessionRegistry: KitActSessionRegistering?
+    private let scriptLauncher: KitScriptLaunching
+    /// Runs page commands' code through the browser extension (nil: page
+    /// commands can't run, as in the unit-test host unless a test gives one).
+    /// inspect_page reaches pages through it too.
+    let pageCodeRunner: KitPageCodeRunner?
+    private let recordAuditEntry: @MainActor (ComputerUseAuditEntry) -> Void
+    private let currentDate: () -> Date
+
+    /// The PATH a script gets: the system's own tools only.
+    static let scriptSearchPath = "/usr/bin:/bin:/usr/sbin:/sbin"
+
+    init(
+        library: KitLibrary,
+        sessionRegistry: KitActSessionRegistering?,
+        scriptLauncher: KitScriptLaunching = ProcessKitScriptLauncher(),
+        pageCodeRunner: KitPageCodeRunner? = nil,
+        recordAuditEntry: @escaping @MainActor (ComputerUseAuditEntry) -> Void = { ComputerUseAuditLog.shared.record($0) },
+        currentDate: @escaping () -> Date = Date.init
+    ) {
+        self.library = library
+        self.sessionRegistry = sessionRegistry
+        self.scriptLauncher = scriptLauncher
+        self.pageCodeRunner = pageCodeRunner
+        self.recordAuditEntry = recordAuditEntry
+        self.currentDate = currentDate
+    }
+
+    func run(
+        _ commandReference: KitCommandReference,
+        inputs: [String: String],
+        startedBy runStarter: KitRunStarter,
+        stopSignal: KitRunStopSignal = KitRunStopSignal(),
+        loadsWholePageFirst: Bool = false,
+        showsPageInFront: Bool = false,
+        onProgress: @escaping (String) -> Void = { _ in }
+    ) async -> KitCommandResult {
+        let result = await runCommand(
+            commandReference, inputs: inputs, loadsWholePageFirst: loadsWholePageFirst, showsPageInFront: showsPageInFront,
+            stopSignal: stopSignal, onProgress: onProgress
+        )
+        library.recordRun(of: commandReference, succeeded: result.outcome == .done, at: currentDate())
+        recordAuditEntry(Self.auditEntry(for: commandReference, result: result, startedBy: runStarter, date: currentDate()))
+        return result
+    }
+
+    private func runCommand(
+        _ commandReference: KitCommandReference,
+        inputs: [String: String],
+        loadsWholePageFirst: Bool,
+        showsPageInFront: Bool,
+        stopSignal: KitRunStopSignal,
+        onProgress: @escaping (String) -> Void
+    ) async -> KitCommandResult {
+        guard let (kit, command) = library.command(commandReference) else {
+            return Self.failed("there's no command \(commandReference).")
+        }
+        guard command.kind.runsScript || command.kind == .page else {
+            return Self.failed("\(commandReference) has no script to run (its kind is \(command.kind.rawValue)).")
+        }
+        // The one place a script starts, so no path around the check.
+        if let reasonItCantRun = Self.reasonItCantRun(trust: library.trust(forKitSlug: commandReference.kitSlug), kitSlug: commandReference.kitSlug) {
+            return Self.failed(reasonItCantRun)
+        }
+        let missingInputNames = Self.missingInputNames(of: command, given: inputs)
+        guard missingInputNames.isEmpty else {
+            return Self.failed("\(commandReference) needs \(missingInputNames.joined(separator: ", ")).")
+        }
+        if command.kind == .page {
+            guard let pageCode = library.readScript(of: commandReference),
+                  !pageCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                return Self.failed("\(commandReference) has no \(KitCommand.pageScriptFileName).")
+            }
+            guard let pageCodeRunner else {
+                return Self.failed("page commands can't run here.")
+            }
+            if stopSignal.isStopRequested {
+                return KitCommandResult(outcome: .stopped, summary: "stopped.")
+            }
+            let pageResult = await pageCodeRunner.run(
+                code: pageCode,
+                of: command,
+                in: kit,
+                reference: commandReference,
+                inputs: inputs,
+                loadsWholePageFirst: loadsWholePageFirst,
+                placement: library.pagePlacement(of: commandReference),
+                showsPageInFront: showsPageInFront,
+                stopSignal: stopSignal,
+                onProgress: onProgress
+            )
+            if let pagePlacementLesson = pageResult.pagePlacementLesson {
+                library.recordPagePlacementLesson(pagePlacementLesson, of: commandReference)
+            }
+            return pageResult
+        }
+        guard let commandFolderURL = try? library.commandFolderURL(for: commandReference) else {
+            return Self.failed("there's no command \(commandReference).")
+        }
+        let scriptURL = commandFolderURL.appendingPathComponent(KitCommand.scriptFileName)
+        guard FileManager.default.fileExists(atPath: scriptURL.path) else {
+            return Self.failed("\(commandReference) has no \(KitCommand.scriptFileName).")
+        }
+        if stopSignal.isStopRequested {
+            return KitCommandResult(outcome: .stopped, summary: "stopped.")
+        }
+
+        let deadline = currentDate().addingTimeInterval(TimeInterval(command.timeoutInSeconds))
+        let sessionTicket = sessionRegistry?.beginSession(
+            for: commandReference,
+            deadline: deadline,
+            stopSignal: stopSignal,
+            onProgress: onProgress
+        )
+        if command.kind == .screen, sessionTicket == nil {
+            return Self.failed("elfhub's screen steps aren't available right now.")
+        }
+
+        let scriptExit = await scriptLauncher.run(
+            scriptURL: scriptURL,
+            workingDirectoryURL: commandFolderURL,
+            environment: Self.environment(for: command, inputs: inputs, sessionTicket: sessionTicket),
+            timeoutInSeconds: command.timeoutInSeconds,
+            stopSignal: stopSignal
+        )
+        let endedSession = sessionTicket.flatMap { sessionRegistry?.endSession(token: $0.token) }
+
+        if scriptExit.wasStopped || stopSignal.isStopRequested {
+            return KitCommandResult(outcome: .stopped, summary: "stopped.", standardOutput: scriptExit.standardOutput)
+        }
+        if scriptExit.didTimeOut {
+            return Self.failed("\(commandReference) took longer than \(command.timeoutInSeconds) s.", standardOutput: scriptExit.standardOutput)
+        }
+        guard scriptExit.exitStatus == 0 else {
+            let failureReason = endedSession?.lastStepFailure
+                ?? Self.lastLine(of: scriptExit.standardError).map(Self.withoutActPrefix)
+                ?? "it ended with status \(scriptExit.exitStatus)."
+            return Self.failed(failureReason, standardOutput: scriptExit.standardOutput)
+        }
+        let doneSummary = Self.lastLine(of: scriptExit.standardOutput) ?? "Done."
+        return KitCommandResult(
+            outcome: .done,
+            summary: String(doneSummary.prefix(KitCommandResult.maximumSummaryCharacters)),
+            standardOutput: scriptExit.standardOutput
+        )
+    }
+
+    /// Counts and logs a run that wasn't a script (an agent's brief done by
+    /// the screen agent, a chain), as a script's run is.
+    func recordRunWithoutScript(
+        of commandReference: KitCommandReference,
+        result: KitCommandResult,
+        startedBy runStarter: KitRunStarter
+    ) {
+        library.recordRun(of: commandReference, succeeded: result.outcome == .done, at: currentDate())
+        recordAuditEntry(Self.auditEntry(for: commandReference, result: result, startedBy: runStarter, date: currentDate()))
+    }
+
+    // MARK: Pure helpers
+
+    /// Why a kit's commands can't run (never checked, or didn't pass), or
+    /// nil when they can.
+    static func reasonItCantRun(trust: KitTrust, kitSlug: String) -> String? {
+        switch trust {
+        case .elfhubsOwn, .fromOfficialRegistry, .passedCheck:
+            return nil
+        case .needsCheck:
+            return "the \(kitSlug) kit hasn't been checked since it was added or changed, so its commands can't run yet."
+        case let .failedCheck(auditRecord):
+            return "the \(kitSlug) kit didn't pass its check (\(auditRecord.reason)), so its commands can't run."
+        }
+    }
+
+    static func missingInputNames(of command: KitCommand, given inputs: [String: String]) -> [String] {
+        command.inputs
+            .filter { !$0.isOptional }
+            .filter { (inputs[$0.name]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "").isEmpty }
+            .map(\.name)
+    }
+
+    static func environment(for command: KitCommand, inputs: [String: String], sessionTicket: KitActSessionTicket?) -> [String: String] {
+        var environment: [String: String] = [
+            "PATH": scriptSearchPath,
+            "HOME": NSHomeDirectory(),
+            "LANG": "en_US.UTF-8",
+            "TMPDIR": NSTemporaryDirectory(),
+        ]
+        if let sessionTicket {
+            environment["ELFHUB_ACT"] = sessionTicket.actCommandPath
+            environment[KitActCommandLine.tokenEnvironmentVariable] = sessionTicket.token
+            environment[KitActCommandLine.socketEnvironmentVariable] = sessionTicket.socketPath
+        }
+        for commandInput in command.inputs {
+            if let inputValue = inputs[commandInput.name] {
+                environment[commandInput.environmentVariableName] = inputValue
+            }
+        }
+        return environment
+    }
+
+    static func lastLine(of text: String) -> String? {
+        text.components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .last { !$0.isEmpty }
+    }
+
+    private static func withoutActPrefix(_ line: String) -> String {
+        line.hasPrefix("elfhub act: ") ? String(line.dropFirst("elfhub act: ".count)) : line
+    }
+
+    private static func failed(_ reason: String, standardOutput: String = "") -> KitCommandResult {
+        KitCommandResult(
+            outcome: .failed,
+            summary: String(reason.prefix(KitCommandResult.maximumSummaryCharacters)),
+            standardOutput: standardOutput
+        )
+    }
+
+    static func auditEntry(
+        for commandReference: KitCommandReference,
+        result: KitCommandResult,
+        startedBy runStarter: KitRunStarter,
+        date: Date
+    ) -> ComputerUseAuditEntry {
+        let auditOutcome: ComputerUseAuditOutcome
+        switch result.outcome {
+        case .done: auditOutcome = .performed
+        case .failed: auditOutcome = .notPerformed
+        case .stopped: auditOutcome = .stoppedByUser
+        }
+        return ComputerUseAuditEntry(
+            date: date,
+            actionKind: "kitCommand",
+            actionSummary: "ran the kit command \(commandReference)",
+            targetRole: nil,
+            targetTitle: nil,
+            targetApplicationBundleIdentifier: nil,
+            webPageHost: nil,
+            frontmostApplicationBundleIdentifier: nil,
+            consentDecision: runStarter.consentDecisionText,
+            approvalProvenance: nil,
+            outcome: auditOutcome
+        )
+    }
+}

@@ -138,6 +138,9 @@ final class ComputerUseSession: ComputerUseStepExecutor {
     private(set) var screenUnavailabilityThatEndedTheRun: ComputerUseScreenUnavailability?
     /// The app each performed step worked in (nil when unknown), in order.
     private(set) var performedStepApplicationBundleIdentifiers: [String?] = []
+    /// The performed steps as a kit command could repeat them (KitRecording),
+    /// typed text included — kept only in memory, for saving a command.
+    private(set) var recordedKitSteps: [KitRecordedStep] = []
     /// Click targets held back as changed; the same click asked again after
     /// the fresh screenshot goes through (something there keeps moving —
     /// a video, a terminal — and the model has now seen it).
@@ -549,6 +552,7 @@ final class ComputerUseSession: ComputerUseStepExecutor {
             onStepPerformed(PerformedComputerUseStep(historyDescription: historyDescription, recordLine: recordLine))
             recordActionStep(recordLine: recordLine, outcome: .performed)
             performedStepApplicationBundleIdentifiers.append(receipt.applicationBundleIdentifier)
+            recordedKitSteps.append(contentsOf: KitRecordedStep.steps(for: action, repeatCount: repeatCount, receipt: receipt))
             round.needsFreshScreenshot = true
             round.results.append((toolCall, receipt.textForModel(repeatCount: repeatCount), nil, false))
         case let .notPerformed(reason):

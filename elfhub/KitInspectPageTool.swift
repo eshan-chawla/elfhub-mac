@@ -1,0 +1,109 @@
+//
+//  KitInspectPageTool.swift
+//  elfhub
+//
+//  inspect_page: how a web page in the user's browser is built, as an
+//  outline of CSS selectors with roles, labels, link paths and each
+//  element's own text (the extension's read-only "pageOutline"), so an Elf
+//  can write a page command that reads data off that page or acts on it —
+//  the first time a question like "what invitations are pending on
+//  LinkedIn?" comes up; the command answers it from then on.
+//
+//  It opens the address it's given (in the browser in front, else the
+//  default one) in a background tab that's closed after — with load_all,
+//  which scrolls the page, in a small window of its own that doesn't take
+//  focus, closed after too — or reads the tab in front, through
+//  KitPageCodeRunner's browser steps: never a private website or app. It
+//  opens pages in the user's browser, so it needs action mode, like
+//  running a page command. Shown under the reply as a kit activity.
+//
+
+import Foundation
+
+@MainActor
+struct InspectPageTool: ElfTool {
+    static let toolName = "inspect_page"
+
+    static let toolDefinition = LanguageModelToolDefinition(
+        name: toolName,
+        description: "See how a web page in the user's browser is built, to write a page command (save_command kind page) that reads data off it or acts on it: an outline of its elements as CSS selectors (tag#id.class) with roles, labels, link paths and their own text; a run of items alike shows three of them and how many more. Pass address to open that page first, in a background tab that's closed after (where they're signed in); leave it out for the tab in front. Pass within (a CSS selector) to outline only that part, for a big page, and load_all true to scroll the page to its end and press its Show more buttons first (for a list, so you see everything and how more loads). It starts with facts: how tall the page is, what scrolls, what loads more, and the counts the page shows. It only reads what's there; it needs action mode, since it opens pages in the user's browser.",
+        inputSchema: [
+            "type": "object",
+            "properties": [
+                "address": ["type": "string", "description": "the page to open first, like https://www.linkedin.com/mynetwork/invitation-manager/"],
+                "within": ["type": "string", "description": "optional CSS selector of the part to outline"],
+                "load_all": ["type": "boolean", "description": "load the whole page first (scrolling it and pressing Show more)"],
+            ],
+        ]
+    )
+
+    /// Reaches pages through the extension (nil: it can't here).
+    let pageCodeRunner: KitPageCodeRunner?
+    let isActionModeEnabled: () -> Bool
+    /// Where the inspection's record goes, for the reply's card.
+    var reportKitActivity: ((SavedKitActivity) -> Void)? = nil
+
+    let group = ElfToolGroup.kits
+    let resultFeedsBackToModel = true
+    var definition: LanguageModelToolDefinition { Self.toolDefinition }
+
+    func isAvailable(for role: ElfPromptRole, configuration: ElfConfiguration) -> Bool { true }
+
+    func run(argumentsJSON: String, context: ElfToolContext) async throws -> ElfToolOutcome {
+        let parsedObject = (try? JSONSerialization.jsonObject(with: Data(argumentsJSON.utf8))) as? [String: Any] ?? [:]
+        let addressText = (parsedObject["address"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let withinSelector = (parsedObject["within"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let loadsWholePageFirst = parsedObject["load_all"] as? Bool == true
+        guard isActionModeEnabled() else {
+            return .failure("inspect_page opens pages in the user's browser, and action mode is off: tell the user, who can turn it on.")
+        }
+        guard let pageCodeRunner else {
+            return .failure("pages can't be inspected here.")
+        }
+        var pageToOpen: URL?
+        if !addressText.isEmpty {
+            guard let pageURL = KitPageCodeRules.resolvedPageAddress(addressText, inputs: [:]) else {
+                return .failure("address must be an http or https address.")
+            }
+            pageToOpen = pageURL
+        }
+
+        let activityReport = KitActivityReport(
+            SavedKitActivity(purpose: .inspect, title: pageToOpen?.host ?? "the page in front"),
+            send: reportKitActivity
+        )
+        let stopSignal = KitRunStopSignal()
+        let inspection = await withTaskCancellationHandler {
+            await pageCodeRunner.inspectPage(
+                opening: pageToOpen,
+                within: withinSelector.isEmpty ? nil : withinSelector,
+                loadsWholePageFirst: loadsWholePageFirst,
+                stopSignal: stopSignal
+            )
+        } onCancel: {
+            Task { @MainActor in stopSignal.stop() }
+        }
+        try Task.checkCancellation()
+        // The browser came forward (and may show another page) either way.
+        context.turnEffectLedger.didActOnScreen = true
+
+        switch inspection {
+        case let .outline(host, address, title, outlineText, wasCut):
+            let lineCount = outlineText.isEmpty ? 0 : outlineText.components(separatedBy: "\n").count
+            activityReport.finish(.done, result: "\(lineCount) lines of \(host)\(wasCut ? " (cut short)" : "")")
+            var resultText = "the page \(address)\(title.isEmpty ? "" : " (“\(title)”)") as an outline"
+            if !withinSelector.isEmpty { resultText += " within \(withinSelector)" }
+            resultText += ":\n" + outlineText
+            if wasCut {
+                resultText += "\n… (cut short: pass within, a selector from above, to see one part whole)"
+            }
+            return ElfToolOutcome(resultText: resultText, invalidatesEarlierGuidance: true)
+        case let .failed(reason):
+            activityReport.finish(.failed, result: reason)
+            return ElfToolOutcome(resultText: reason, isFailure: true, invalidatesEarlierGuidance: true)
+        case .stopped:
+            activityReport.finish(.stopped, result: "")
+            return .failure("inspecting the page was stopped.")
+        }
+    }
+}
