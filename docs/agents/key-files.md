@@ -459,6 +459,10 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   pending question, answers, result, budget use, reported), `ElfTaskStatusMachine` (queued → running → needsInput ⇄ queued → done / failed /
   cancelled), `ElfTaskOrigin` (`.chat`, or `.schedule(identifier:revision:)` for a run a schedule queued; `ElfTask.origin` loads as `.chat` when
   missing or unreadable), `ElfTaskStore` (`.elfhub/tasks/<id>.json`, never exported; running tasks requeued at launch).
+- **`ElfNotifications.swift`** (~150 lines) — `ElfNotificationRoute` (chat or an Elf's Work tab, round-tripped through `userInfo`),
+  `ElfNotification`, `ElfNotificationPosting`, `UserNotificationCenterPoster` (the only code on `UNUserNotificationCenter`, never in `init`;
+  permission asked once, clicks to `onOpen`), `SilentNotificationPoster` (unit-test host) and `ElfNotificationPolicy` (a scheduled task's
+  result; a question only while elfhub isn't in front).
 - **`ElfScheduleRunner.swift`** (~400 lines) — `ElfScheduleRunner` (`@MainActor`, owned by `CompanionManager` from Task 2.4; published `schedules` and
   `lastRunRecordByScheduleIdentifier`): the pure `plan` (fire the first missed time late, list the rest as skipped, skip while a run goes),
   `secondsUntilNextLook` (1…60 s), `lookNow` (guarded against running twice; next time saved before `fire`), add / update / pause / delete /

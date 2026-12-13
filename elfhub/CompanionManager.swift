@@ -595,6 +595,9 @@ final class CompanionManager: ObservableObject {
         case .failed: CompanionEarcon.failed.play()
         default: CompanionEarcon.needsConfirmation.play()
         }
+        if let notification = ElfNotificationPolicy.notification(forTaskReport: reportedTask, elfName: elfName, isAppActive: NSApp.isActive) {
+            notificationPoster.post(notification)
+        }
         textChatViewModel.appendTaskReport(
             reportText,
             elfIdentifier: reportedTask.elfIdentifier,
@@ -717,6 +720,38 @@ final class CompanionManager: ObservableObject {
     /// The main-window section another surface (e.g. the menu bar panel)
     /// asked to show; MainAppView switches to it and clears the request.
     @Published var requestedMainAppSection: MainAppSection?
+
+    /// An Elf whose page, on its Work tab, a notification click asked for;
+    /// MainAppView opens it and clears the request.
+    @Published var requestedElfWorkPage: String?
+
+    /// Never the real notification center in the unit-test host.
+    lazy var notificationPoster: ElfNotificationPosting = Self.makeNotificationPoster(isRunningUnitTests: Self.isRunningUnitTests)
+
+    static func makeNotificationPoster(isRunningUnitTests: Bool) -> ElfNotificationPosting {
+        isRunningUnitTests ? SilentNotificationPoster() : UserNotificationCenterPoster()
+    }
+
+    /// A click on a notification: a chat route opens that chat (the route
+    /// carries no Elf, so when the chat is gone the chat section opens as
+    /// it was); an Elf's result or question opens its Work tab (or, when the
+    /// Elf is gone, the chat section).
+    func openNotificationRoute(_ route: ElfNotificationRoute) {
+        switch route {
+        case .chat(let conversationIdentifier):
+            if chatConversationStore.conversation(withIdentifier: conversationIdentifier) != nil {
+                textChatViewModel.openConversation(withIdentifier: conversationIdentifier)
+            }
+            showMainWindow(section: .chat)
+        case .elfWork(let elfIdentifier):
+            if elfManager.elf(withIdentifier: elfIdentifier) != nil {
+                requestedElfWorkPage = elfIdentifier
+                MainWindowPresenter.showMainWindow()
+            } else {
+                showMainWindow(section: .chat)
+            }
+        }
+    }
 
     /// The current setup, as an exported elf remembers it. Never includes keys.
     func preferredModelsForElfExport() -> ElfConfiguration.PreferredModels {
@@ -1434,6 +1469,10 @@ final class CompanionManager: ObservableObject {
         // Unit tests run inside the app: never pick up (and run, or fail)
         // the user's real background tasks there.
         if !Self.isRunningUnitTests {
+            if let userNotificationCenterPoster = notificationPoster as? UserNotificationCenterPoster {
+                userNotificationCenterPoster.onOpen = { [weak self] route in self?.openNotificationRoute(route) }
+                userNotificationCenterPoster.startHandlingClicks()
+            }
             // At launch no import is in progress yet, so any staging folder
             // left in Imports/ is from one that never finished.
             Task.detached(priority: .utility) { ElfImporter.removeLeftoverStagingFolders() }

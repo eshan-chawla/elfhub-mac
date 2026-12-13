@@ -220,6 +220,9 @@ One entry per test file, with what it covers.
   budgets, cancel, no screen/task tools for workers, non-tool elf on main's model)
 - `ElfScheduleTests` (daily time kept across spring forward and fall back, skipped and repeated times, weekdays, once, weekly on a leap day,
   store round trip beside a run log and a stray file, run log kept to 100 with a damaged line skipped, delete, never exported, older files load)
+- `ElfNotificationTests` (a route round trip through `userInfo`; a scheduled result posted, an ordinary or cancelled one not; a question only
+  while elfhub isn't in front; the test host gets the silent poster)
+- `RecordingNotificationPoster` (test double, not a suite: keeps `postedNotifications` and `permissionRequestCount`)
 - `ElfScheduleRunnerTests` (what `plan` does after downtime, within 90 s, while a run goes, paused and future; the next look within a minute; a
   once schedule forgotten after a week; a look fires once late and logs the missed ones with the next time saved first; two looks at once fire
   once; Run now leaves the next time alone and does nothing while active; edits, pausing and deleting; a copied Elf folder's schedules; the loop

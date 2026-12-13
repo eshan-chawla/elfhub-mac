@@ -211,6 +211,11 @@ struct MainAppView: View {
             mainAppNavigation.open(requestedMainAppSection)
             companionManager.requestedMainAppSection = nil
         }
+        .onReceive(companionManager.$requestedElfWorkPage) { requestedElfWorkPage in
+            guard let requestedElfWorkPage else { return }
+            openElfPage(requestedElfWorkPage, on: .work)
+            companionManager.requestedElfWorkPage = nil
+        }
         // A message typed in the main elf's chat to a side elf: its page
         // (on its chat) is where the question and the reply are.
         .onReceive(chatViewModel.$elfThreadToShowForTypedMessage) { elfThreadToShow in

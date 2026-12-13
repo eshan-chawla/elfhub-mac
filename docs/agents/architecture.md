@@ -304,7 +304,10 @@
   `ScreenAgentRunCard` per run). The main elf manages tasks (`ElfTaskTools`) and hears about them through `ElfStatusBlock`. A finished task
   (or one asking a question) is reported by `CompanionManager.reportBackgroundTask`: a sound and a pill line, a "Task" bubble in the chat it
   came from (`StoredChatMessage.kind = .taskReport`), and spoken by the main elf when the user is idle (`ElfTaskReportPlanner`; Settings ›
-  Controls "Say when background work is done"). Elfs with the web on use `ElfWebTools` and, for folders the user granted, `ElfFolderTools`
+  Controls "Say when background work is done"), and, through `ElfNotificationPolicy` and `ElfNotificationPosting` (a macOS notification), when
+  it came from a schedule (done or failed) or asks a question while elfhub isn't in front; a click opens the chat or the Elf's Work tab
+  (`CompanionManager.openNotificationRoute`, `requestedElfWorkPage`); permission is asked only when the first schedule is saved (Task 2.4).
+  Elfs with the web on use `ElfWebTools` and, for folders the user granted, `ElfFolderTools`
   Outside text in tool results (fetch_page, web_search, kit output, inspect_page, read_file except `skills/` and `soul.md`, read_user_file)
   comes back inside `UntrustedContentFence`: a random `<content-xxxxxxxx>` fence, labelled content, not instructions; headers stay outside.
   (see the Key Files rows). A `.elf` double-clicked in Finder (`com.elfhub.elf`, declared in Info.plist;
