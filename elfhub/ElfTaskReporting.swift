@@ -205,7 +205,7 @@ extension ElfStatusBlock {
                 }
                 newsLines.append(finishedLine)
             case .failed:
-                newsLines.append("- \(elfName) couldn't finish \"\(finishedTask.displayTitle)\": \(finishedTask.failureReason ?? "it stopped.")")
+                newsLines.append("- \(elfName) couldn't finish \"\(finishedTask.displayTitle)\": \(quoted(finishedTask.failureReason ?? "it stopped."))")
             default:
                 continue
             }

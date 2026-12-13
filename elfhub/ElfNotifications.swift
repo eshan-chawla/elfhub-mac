@@ -129,7 +129,7 @@ nonisolated enum ElfNotificationPolicy {
             return ElfNotification(
                 identifier: "task-\(elfTask.id.uuidString)-\(resultName)",
                 title: elfTask.displayTitle,
-                body: ElfTaskReportText.report(for: elfTask, elfName: elfName),
+                body: notificationBody(forTaskReport: elfTask, elfName: elfName),
                 route: route
             )
         case .needsInput:
@@ -137,11 +137,26 @@ nonisolated enum ElfNotificationPolicy {
             return ElfNotification(
                 identifier: "task-\(elfTask.id.uuidString)-question",
                 title: "\(elfName) has a question",
-                body: ElfTaskReportText.report(for: elfTask, elfName: elfName),
+                body: notificationBody(forTaskReport: elfTask, elfName: elfName),
                 route: route
             )
         case .queued, .running, .cancelled:
             return nil
         }
+    }
+
+    /// Notification Center stores bodies and may show them on the lock screen,
+    /// so the model's words go out masked and short. The full report stays in
+    /// the chat and on the task card.
+    static let maximumBodyCharacters = 400
+
+    private static func notificationBody(forTaskReport elfTask: ElfTask, elfName: String) -> String {
+        let fullReportText = ElfTaskReportText.report(for: elfTask, elfName: elfName)
+        let redactedBody = ErrorReportRedactor.redactedPrefix(
+            fullReportText, keepingCharacters: maximumBodyCharacters, redactingCharacters: 4_000
+        )
+        // redactedPrefix cuts at the character count; the source was longer if it could have produced more.
+        let wasCut = fullReportText.count > maximumBodyCharacters
+        return wasCut ? redactedBody + "…" : redactedBody
     }
 }
