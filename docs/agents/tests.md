@@ -212,8 +212,8 @@ One entry per test file, with what it covers.
   saved to disk as it changes and closed when the exchange is interrupted, completed or failed, exports drop it and the step list, recorded
   steps naming role, app and site while the report keeps the short ones, a step kept in memory until the record change after it writes both,
   a task's runs upserted by id and closed as interrupted when requeued)
-- `ElfTaskSchedulerTests` (one per elf and three overall, a full run with summary and files, ask and answer, budgets, cancel, no screen/task
-  tools for workers, non-tool elf on main's model)
+- `ElfTaskSchedulerTests` (one per elf and three overall, a full run with summary and files, a long summary kept whole, ask and answer,
+  budgets, cancel, no screen/task tools for workers, non-tool elf on main's model)
 - `ElfTaskTests` (status moves, store round trip, requeue at launch, never exported, older files load)
 - `ScreenAgentHandoverTests` (a hand-over returns the report and marks the turn screen-influenced, steps shared across sub-tasks, a
   hand-over refused once the request's time is used up or past its deadline, a sub-task past the deadline ending out of steps, hand-overs

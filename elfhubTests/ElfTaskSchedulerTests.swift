@@ -77,6 +77,23 @@ struct ElfTaskSchedulerTests {
         #expect(ElfTaskStore(home: juniperHome).tasks().first?.status == .done)
     }
 
+    @Test func aLongSummaryIsKeptWhole() async throws {
+        // Longer than the old 500-character cut, which stopped a report
+        // mid-word and lost its verdict.
+        let longSummary = Array(repeating: "TAP flies direct on the 3rd, and the fare holds through the weekend if you book before Friday evening.", count: 12)
+            .joined(separator: " ")
+        #expect(longSummary.count > 1_000)
+        let (scheduler, _, _, cleanUp) = try makeScheduler(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([finishCall(longSummary)]),
+        ])
+        defer { cleanUp() }
+        let elfTask = try scheduler.enqueue(elfIdentifier: "juniper", instruction: "find flights to Lisbon")
+        await scheduler.waitUntilIdle()
+        let finishedTask = try #require(scheduler.tasks.first { $0.id == elfTask.id })
+        #expect(finishedTask.status == .done)
+        #expect(finishedTask.result?.summary == longSummary)
+    }
+
     @Test func aNarratingRoundIsNudgedToFinish() async throws {
         let (scheduler, provider, _, cleanUp) = try makeScheduler(scriptedResponses: [
             ScriptedLanguageModelProvider.reply("Sure! I'll start by looking up flights."),

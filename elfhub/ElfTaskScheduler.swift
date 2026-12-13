@@ -770,7 +770,6 @@ private struct RequestScreenTool: WorkerOnlyTool {
 }
 
 private struct FinishTaskTool: WorkerOnlyTool {
-    static let maximumSummaryLength = 500
     let session: ElfWorkerSession
     let group = ElfToolGroup.worker
     let resultFeedsBackToModel = true
@@ -794,11 +793,7 @@ private struct FinishTaskTool: WorkerOnlyTool {
             return .failure("give a short summary.")
         }
         let filePaths = (parsedArguments["files"] as? [String] ?? []).filter { !$0.isEmpty }
-        // It's spoken: a few sentences at most.
-        let spokenSummary = summary.count > Self.maximumSummaryLength
-            ? String(summary.prefix(Self.maximumSummaryLength)).trimmingCharacters(in: .whitespaces) + "…"
-            : summary
-        session.result = ElfTaskResult(summary: spokenSummary, filePaths: filePaths)
+        session.result = ElfTaskResult(summary: summary, filePaths: filePaths)
         return ElfToolOutcome(resultText: "finished.", endsTheRun: true)
     }
 }
