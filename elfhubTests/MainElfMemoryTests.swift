@@ -54,12 +54,8 @@ struct MainElfMemoryTests {
         return chatConversationStore.conversation(withIdentifier: conversation.id) ?? conversation
     }
 
-    private static let updatedUserNotes = """
-    # user
-    ## About you
-    - works on a Mac app called elfhub
-    ## What we've talked about
-    - 2026-11-16: renaming files in Finder
+    private static let proposalReply = """
+    {"add": [{"section": "about_you", "fact": "works on a Mac app called elfhub", "quote": "I work on a Mac app called elfhub"}], "remove": []}
     """
 
     private func makeKeeper(
@@ -128,15 +124,6 @@ struct MainElfMemoryTests {
         #expect(MainElfMemoryPlanner.conversationsToFold(conversations: [oldChat], foldedDateByConversationIdentifier: [:], now: now, requiresQuietPeriod: false).map(\.title) == ["old"])
     }
 
-    @Test func theModelsReplyIsUsedOnlyWithBothSectionsAndWithinTheCap() {
-        let currentUserNotes = ElfHome.starterUserNotes
-        #expect(MainElfMemoryPlanner.updatedUserNotes(fromModelReply: Self.updatedUserNotes, currentUserNotes: currentUserNotes, characterLimit: 12_000) != nil)
-        #expect(MainElfMemoryPlanner.updatedUserNotes(fromModelReply: "```markdown\n" + Self.updatedUserNotes + "\n```", currentUserNotes: currentUserNotes, characterLimit: 12_000) != nil)
-        #expect(MainElfMemoryPlanner.updatedUserNotes(fromModelReply: "Sure! Here are some notes.", currentUserNotes: currentUserNotes, characterLimit: 12_000) == nil)
-        #expect(MainElfMemoryPlanner.updatedUserNotes(fromModelReply: Self.updatedUserNotes, currentUserNotes: currentUserNotes, characterLimit: 40) == nil)
-        #expect(MainElfMemoryPlanner.updatedUserNotes(fromModelReply: Self.updatedUserNotes, currentUserNotes: Self.updatedUserNotes, characterLimit: 12_000) == nil, "unchanged writes nothing")
-    }
-
     @Test func theTranscriptKeepsTextAndNotepadsAndLeavesOutErrors() {
         let conversation = ChatConversation(title: "t", messages: [
             StoredChatMessage(role: .user, text: "how do I rename files?"),
@@ -155,18 +142,23 @@ struct MainElfMemoryTests {
     @Test func aQuietChatIsFoldedIntoUserMdThroughTheChangeLogOnce() async throws {
         let fixture = try makeFixture()
         defer { fixture.cleanUp() }
-        let chat = savedChat("how do I rename files in Finder?", "Select them, then right-click.", in: fixture.chatConversationStore)
-        let provider = ScriptedLanguageModelProvider(scriptedResponses: [ScriptedLanguageModelProvider.reply(Self.updatedUserNotes)], supportsToolCalling: false)
+        let chat = savedChat("I work on a Mac app called elfhub. how do I rename files in Finder?", "Select them, then right-click.", in: fixture.chatConversationStore)
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [ScriptedLanguageModelProvider.reply(Self.proposalReply)], supportsToolCalling: false)
         let keeper = makeKeeper(fixture, provider: provider)
+        let mainHome = fixture.elfManager.mainElf.home
+        let notesBefore = mainHome.readUserNotes()
 
         let didChange = await keeper.foldNextQuietChatIfDue()
         #expect(didChange)
-        let mainHome = fixture.elfManager.mainElf.home
-        #expect(mainHome.readUserNotes().contains("works on a Mac app called elfhub"))
+        let notesAfter = mainHome.readUserNotes()
+        let expectedLinePrefix = "- works on a Mac app called elfhub <!-- from \u{201C}"
+        #expect(notesAfter.contains(expectedLinePrefix))
+        #expect(notesAfter.contains("\u{201D}, "))
         let lastChange = try #require(ElfChangeLog(home: mainHome).entries().first)
         #expect(lastChange.path == "user.md")
         #expect(lastChange.origin == .memory(conversationIdentifier: chat.id))
         #expect(keeper.memoryState.lastUpdate?.conversationTitle == chat.title)
+        #expect(keeper.memoryState.keeperWrittenLines.count == 1)
 
         // The model saw the current notes and the chat.
         let sentText = provider.receivedRequests.first?.messages.first.map { message in
@@ -179,14 +171,78 @@ struct MainElfMemoryTests {
         #expect(await keeper.foldNextQuietChatIfDue() == false)
         #expect(provider.receivedRequests.count == 1)
         _ = try ElfChangeLog(home: mainHome).undo(entryIdentifier: lastChange.id, force: false)
-        #expect(!mainHome.readUserNotes().contains("works on a Mac app"))
+        #expect(mainHome.readUserNotes() == notesBefore)
+    }
+
+    @Test func aFactQuotedOnlyFromTheElfNeverReachesUserMd() async throws {
+        let fixture = try makeFixture()
+        defer { fixture.cleanUp() }
+        _ = savedChat("how do I rename files in Finder?", "Since you are a left-handed pianist, select them first.", in: fixture.chatConversationStore)
+        let reply = #"{"add": [{"section": "about_you", "fact": "is a left-handed pianist", "quote": "you are a left-handed pianist"}], "remove": []}"#
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [ScriptedLanguageModelProvider.reply(reply)], supportsToolCalling: false)
+        let keeper = makeKeeper(fixture, provider: provider)
+        let mainHome = fixture.elfManager.mainElf.home
+        let notesBefore = mainHome.readUserNotes()
+
+        #expect(await keeper.foldNextQuietChatIfDue() == false)
+        #expect(mainHome.readUserNotes() == notesBefore)
+        #expect(keeper.memoryState.keeperWrittenLines.isEmpty)
+        #expect(keeper.memoryState.foldedDateByConversationIdentifier.count == 1)
+    }
+
+    @Test func userMdChangedWhileTheModelAnsweredIsLeftAlone() async throws {
+        let fixture = try makeFixture()
+        defer { fixture.cleanUp() }
+        _ = savedChat("I work on a Mac app called elfhub. hi", "hello", in: fixture.chatConversationStore)
+        let mainHome = fixture.elfManager.mainElf.home
+        let userEditedNotes = ElfHome.starterUserNotes + "\n- the user wrote this while the model answered\n"
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [ScriptedLanguageModelProvider.reply(Self.proposalReply)], supportsToolCalling: false)
+        provider.beforeEachResponse = { try? mainHome.writeUserNotes(userEditedNotes) }
+        let keeper = makeKeeper(fixture, provider: provider)
+
+        #expect(await keeper.foldNextQuietChatIfDue() == false)
+        #expect(mainHome.readUserNotes() == userEditedNotes)
+        #expect(keeper.memoryState.foldedDateByConversationIdentifier.isEmpty, "folded again from the new file on the next check")
+    }
+
+    @Test func anUnreadableReplyChangesNothingAndMarksTheChatFolded() async throws {
+        let fixture = try makeFixture()
+        defer { fixture.cleanUp() }
+        let chat = savedChat("hello there", "hi", in: fixture.chatConversationStore)
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [ScriptedLanguageModelProvider.reply("Sure! Nothing to add.")], supportsToolCalling: false)
+        let keeper = makeKeeper(fixture, provider: provider)
+        let mainHome = fixture.elfManager.mainElf.home
+        let notesBefore = mainHome.readUserNotes()
+
+        #expect(await keeper.foldNextQuietChatIfDue() == false)
+        #expect(mainHome.readUserNotes() == notesBefore)
+        #expect(keeper.memoryState.foldedDateByConversationIdentifier[chat.id] == chat.updatedAt)
+        #expect(await keeper.foldNextQuietChatIfDue() == false)
+        #expect(provider.receivedRequests.count == 1)
+    }
+
+    @Test func anOlderStateFileStillReadsItsFoldedChats() throws {
+        let fixture = try makeFixture()
+        defer { fixture.cleanUp() }
+        let home = fixture.elfManager.mainElf.home
+        let chatIdentifier = UUID()
+        let olderStateJSON = """
+        {"foldedDateByConversationIdentifier": ["\(chatIdentifier.uuidString)", 1000], "consecutiveFailureCount": 2}
+        """
+        try FileManager.default.createDirectory(at: home.appDataDirectory, withIntermediateDirectories: true)
+        try Data(olderStateJSON.utf8).write(to: MainElfMemoryState.fileURL(in: home))
+
+        let state = MainElfMemoryState.read(from: home)
+        #expect(state.foldedDateByConversationIdentifier[chatIdentifier] != nil)
+        #expect(state.consecutiveFailureCount == 2)
+        #expect(state.keeperWrittenLines.isEmpty)
     }
 
     @Test func nothingRunsWhileOffBusyNotTakingNotesOrBeforeTheQuietPeriod() async throws {
         let fixture = try makeFixture()
         defer { fixture.cleanUp() }
         _ = savedChat("hello", "hi there", in: fixture.chatConversationStore)
-        let provider = ScriptedLanguageModelProvider(scriptedResponses: [ScriptedLanguageModelProvider.reply(Self.updatedUserNotes)], supportsToolCalling: false)
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [ScriptedLanguageModelProvider.reply(Self.proposalReply)], supportsToolCalling: false)
 
         #expect(await makeKeeper(fixture, provider: provider, minutesFromNow: 5).foldNextQuietChatIfDue() == false)
         #expect(await makeKeeper(fixture, provider: provider, isUserBusy: true).foldNextQuietChatIfDue() == false)
@@ -211,8 +267,8 @@ struct MainElfMemoryTests {
     @Test func updateNowFoldsChatsThatAreStillActive() async throws {
         let fixture = try makeFixture()
         defer { fixture.cleanUp() }
-        _ = savedChat("what's my standup time?", "10am.", in: fixture.chatConversationStore)
-        let provider = ScriptedLanguageModelProvider(scriptedResponses: [ScriptedLanguageModelProvider.reply(Self.updatedUserNotes)], supportsToolCalling: false)
+        _ = savedChat("I work on a Mac app called elfhub. what's my standup time?", "10am.", in: fixture.chatConversationStore)
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [ScriptedLanguageModelProvider.reply(Self.proposalReply)], supportsToolCalling: false)
         let keeper = makeKeeper(fixture, provider: provider, minutesFromNow: 1)
         #expect(await keeper.updateNow())
         #expect(provider.receivedRequests.count == 1)

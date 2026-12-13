@@ -127,3 +127,194 @@ nonisolated enum MainElfMemoryChangeValidator {
             .joined(separator: " ")
     }
 }
+
+// MARK: - Writing the checked changes into user.md
+
+/// Where a line the keeper wrote came from, kept per Mac (never in user.md's
+/// text beyond the short comment) so the memory card can show it.
+nonisolated struct MainElfMemoryLineRecord: Codable, Equatable, Sendable {
+    let conversationTitle: String?
+    let date: Date
+    let quote: String
+}
+
+/// Applies validated additions and removals to user.md. It only adds lines,
+/// each with a comment saying where it came from, and removes only a line it
+/// wrote itself (its hash is in `keeperWrittenLines`) that nobody has changed
+/// since: lines the user or the Elf wrote are never the keeper's to remove.
+nonisolated enum MainElfMemoryEditor {
+    /// The most lines of its own the keeper leaves under "What we've talked about".
+    static let talkedAboutKeptKeeperLineCount = 40
+
+    /// `<!-- from “Trip plans”, 2026-12-12 -->`, or `<!-- from a chat, … -->`
+    /// when the chat has no title of its own.
+    static func sourceComment(conversationTitle: String?, date: Date, timeZone: TimeZone = .current) -> String {
+        let dateFormatter = DateFormatter()
+        dateFormatter.locale = Locale(identifier: "en_US_POSIX")
+        dateFormatter.calendar = Calendar(identifier: .gregorian)
+        dateFormatter.timeZone = timeZone
+        dateFormatter.dateFormat = "yyyy-MM-dd"
+        let dateText = dateFormatter.string(from: date)
+
+        let safeTitle = lineSafeText(conversationTitle ?? "")
+        let hasRealTitle = !safeTitle.isEmpty && safeTitle != ChatConversation.untitledConversationTitle
+        if hasRealTitle {
+            return "<!-- from \u{201C}\(safeTitle)\u{201D}, \(dateText) -->"
+        }
+        return "<!-- from a chat, \(dateText) -->"
+    }
+
+    /// The notes with the changes applied, and the keeper's records to save;
+    /// nil when nothing would change or the additions can't fit.
+    static func applying(
+        _ changes: MainElfMemoryProposal,
+        to userNotes: String,
+        conversationTitle: String?,
+        date: Date,
+        keeperWrittenLines: [String: MainElfMemoryLineRecord],
+        characterLimit: Int,
+        timeZone: TimeZone = .current
+    ) -> (userNotes: String, keeperWrittenLines: [String: MainElfMemoryLineRecord])? {
+        var noteLines = userNotes.components(separatedBy: "\n")
+        var records = keeperWrittenLines
+        let aboutYouHeading = MainElfMemoryPlanner.aboutYouHeading
+        let talkedAboutHeading = MainElfMemoryPlanner.talkedAboutHeading
+
+        // 1. Both headings must exist.
+        if headingIndex(of: talkedAboutHeading, in: noteLines) == nil {
+            removeTrailingBlankLines(from: &noteLines)
+            noteLines.append(contentsOf: ["", talkedAboutHeading, ""])
+        }
+        if headingIndex(of: aboutYouHeading, in: noteLines) == nil {
+            if let talkedAboutIndex = headingIndex(of: talkedAboutHeading, in: noteLines) {
+                noteLines.insert(contentsOf: [aboutYouHeading, ""], at: talkedAboutIndex)
+            } else {
+                noteLines.append(contentsOf: ["", aboutYouHeading, ""])
+            }
+        }
+
+        // 2. Removals: only a keeper-written line that is still exactly as written.
+        for removal in changes.removals {
+            let normalizedRemovedFact = normalizedFact(lineSafeText(removal.fact))
+            guard let lineIndex = noteLines.firstIndex(where: { noteLine in
+                let trimmedLine = noteLine.trimmingCharacters(in: .whitespaces)
+                guard trimmedLine.hasPrefix("- "), records[lineHash(trimmedLine)] != nil else { return false }
+                return normalizedFact(textWithoutComment(of: trimmedLine)) == normalizedRemovedFact
+            }) else { continue }
+            records[lineHash(noteLines[lineIndex].trimmingCharacters(in: .whitespaces))] = nil
+            noteLines.remove(at: lineIndex)
+        }
+
+        // 3. Additions, each with its source comment and a record.
+        let comment = sourceComment(conversationTitle: conversationTitle, date: date, timeZone: timeZone)
+        var addedLines: [(section: MainElfMemorySection, line: String)] = []
+        for addition in changes.additions {
+            let safeFact = lineSafeText(addition.fact)
+            guard !safeFact.isEmpty else { continue }
+            let newLine = "- \(safeFact) \(comment)"
+            records[lineHash(newLine)] = MainElfMemoryLineRecord(conversationTitle: conversationTitle, date: date, quote: addition.quote)
+            addedLines.append((addition.section, newLine))
+            insert(newLine, into: addition.section, of: &noteLines)
+        }
+
+        // 4. Keep only the newest 40 of the keeper's own talked-about lines.
+        while let bottomLineIndex = talkedAboutKeeperLineIndices(in: noteLines, records: records).last,
+              talkedAboutKeeperLineIndices(in: noteLines, records: records).count > talkedAboutKeptKeeperLineCount {
+            noteLines.remove(at: bottomLineIndex)
+        }
+
+        // 5. Over the limit: take back the newest additions, talked-about first.
+        func joinedNotes() -> String {
+            var lines = noteLines
+            removeTrailingBlankLines(from: &lines)
+            return lines.joined(separator: "\n") + "\n"
+        }
+        let removalOrder = addedLines.filter { $0.section == .talkedAbout }.reversed()
+            + addedLines.filter { $0.section == .aboutYou }.reversed()
+        var remainingRemovalOrder = Array(removalOrder).makeIterator()
+        while joinedNotes().count > characterLimit {
+            guard let lineToTakeBack = remainingRemovalOrder.next() else { return nil }
+            if let lineIndex = noteLines.firstIndex(of: lineToTakeBack.line) {
+                noteLines.remove(at: lineIndex)
+                records[lineHash(lineToTakeBack.line)] = nil
+            }
+        }
+
+        // 6. Records only for lines still in the file.
+        let remainingLineHashes = Set(noteLines.map { lineHash($0.trimmingCharacters(in: .whitespaces)) })
+        records = records.filter { remainingLineHashes.contains($0.key) }
+
+        let updatedUserNotes = joinedNotes()
+        let notesUnchanged = updatedUserNotes.trimmingCharacters(in: .whitespacesAndNewlines)
+            == userNotes.trimmingCharacters(in: .whitespacesAndNewlines)
+        if notesUnchanged { return nil }
+        return (updatedUserNotes, records)
+    }
+
+    // MARK: - Helpers
+
+    /// A fact or title as it may sit in a line with an HTML comment: no "--"
+    /// (which ends or breaks a comment) and no angle brackets, on one line.
+    private static func lineSafeText(_ text: String) -> String {
+        text.split(whereSeparator: \.isNewline).joined(separator: " ")
+            .replacingOccurrences(of: "--", with: "\u{2014}")
+            .replacingOccurrences(of: "<", with: "")
+            .replacingOccurrences(of: ">", with: "")
+            .trimmingCharacters(in: .whitespaces)
+    }
+
+    private static func lineHash(_ trimmedLine: String) -> String {
+        ElfChangeLog.sha256(of: Data(trimmedLine.utf8))
+    }
+
+    private static func normalizedFact(_ text: String) -> String {
+        text.lowercased().split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
+
+    /// A list line's text without its "- " and its trailing source comment.
+    private static func textWithoutComment(of trimmedLine: String) -> String {
+        var text = String(trimmedLine.dropFirst(2))
+        if text.hasSuffix("-->"), let commentStart = text.range(of: "<!--", options: .backwards) {
+            text = String(text[..<commentStart.lowerBound])
+        }
+        return text.trimmingCharacters(in: .whitespaces)
+    }
+
+    private static func headingIndex(of heading: String, in noteLines: [String]) -> Int? {
+        noteLines.firstIndex { $0.trimmingCharacters(in: .whitespaces) == heading }
+    }
+
+    private static func removeTrailingBlankLines(from noteLines: inout [String]) {
+        while let lastLine = noteLines.last, lastLine.trimmingCharacters(in: .whitespaces).isEmpty {
+            noteLines.removeLast()
+        }
+    }
+
+    /// The lines after a heading up to the next heading, as indices.
+    private static func sectionLineRange(of heading: String, in noteLines: [String]) -> Range<Int>? {
+        guard let headingLineIndex = headingIndex(of: heading, in: noteLines) else { return nil }
+        let firstLineIndex = headingLineIndex + 1
+        let endLineIndex = noteLines[firstLineIndex...].firstIndex { $0.hasPrefix("#") } ?? noteLines.count
+        return firstLineIndex..<endLineIndex
+    }
+
+    private static func insert(_ newLine: String, into section: MainElfMemorySection, of noteLines: inout [String]) {
+        switch section {
+        case .talkedAbout:
+            guard let range = sectionLineRange(of: MainElfMemoryPlanner.talkedAboutHeading, in: noteLines) else { return }
+            noteLines.insert(newLine, at: range.lowerBound)
+        case .aboutYou:
+            guard let range = sectionLineRange(of: MainElfMemoryPlanner.aboutYouHeading, in: noteLines) else { return }
+            let lastFilledLineIndex = range.last { !noteLines[$0].trimmingCharacters(in: .whitespaces).isEmpty }
+            noteLines.insert(newLine, at: (lastFilledLineIndex ?? range.lowerBound - 1) + 1)
+        }
+    }
+
+    private static func talkedAboutKeeperLineIndices(
+        in noteLines: [String],
+        records: [String: MainElfMemoryLineRecord]
+    ) -> [Int] {
+        guard let range = sectionLineRange(of: MainElfMemoryPlanner.talkedAboutHeading, in: noteLines) else { return [] }
+        return range.filter { records[lineHash(noteLines[$0].trimmingCharacters(in: .whitespaces))] != nil }
+    }
+}

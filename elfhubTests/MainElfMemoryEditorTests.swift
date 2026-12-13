@@ -1,0 +1,133 @@
+//
+//  MainElfMemoryEditorTests.swift
+//  elfhubTests
+//
+//  What the memory keeper writes into user.md: checked additions with their
+//  source comment, removals only of lines it wrote and nobody changed, the
+//  40-line cap on "What we've talked about" and the character limit.
+//
+
+import Foundation
+import Testing
+@testable import elfhub
+
+struct MainElfMemoryEditorTests {
+
+    private static let timeZone = TimeZone(identifier: "UTC")!
+    private static let chatDate = Date(timeIntervalSince1970: 1_797_076_800) // 2026-12-12 in UTC
+    private static let aboutYouHeading = "## About you"
+    private static let talkedAboutHeading = "## What we've talked about"
+
+    private func hash(of line: String) -> String {
+        ElfChangeLog.sha256(of: Data(line.utf8))
+    }
+
+    private func addition(_ section: MainElfMemorySection, _ fact: String, quote: String = "i always want aisle seats") -> MainElfMemoryProposal {
+        MainElfMemoryProposal(additions: [.init(section: section, fact: fact, quote: quote)], removals: [])
+    }
+
+    private func apply(
+        _ proposal: MainElfMemoryProposal,
+        to userNotes: String,
+        records: [String: MainElfMemoryLineRecord] = [:],
+        title: String? = "Trip plans",
+        characterLimit: Int = 12_000
+    ) -> (userNotes: String, keeperWrittenLines: [String: MainElfMemoryLineRecord])? {
+        MainElfMemoryEditor.applying(
+            proposal,
+            to: userNotes,
+            conversationTitle: title,
+            date: Self.chatDate,
+            keeperWrittenLines: records,
+            characterLimit: characterLimit,
+            timeZone: Self.timeZone
+        )
+    }
+
+    private func record(_ quote: String = "q") -> MainElfMemoryLineRecord {
+        MainElfMemoryLineRecord(conversationTitle: nil, date: Self.chatDate, quote: quote)
+    }
+
+    @Test func anAdditionIsWrittenWithItsSourceComment() throws {
+        let result = try #require(apply(addition(.aboutYou, "prefers aisle seats"), to: ElfHome.starterUserNotes))
+        let expectedLine = "- prefers aisle seats <!-- from \u{201C}Trip plans\u{201D}, 2026-12-12 -->"
+        #expect(result.userNotes.contains("## About you\n\(expectedLine)\n"))
+        let record = try #require(result.keeperWrittenLines[hash(of: expectedLine)])
+        #expect(record.conversationTitle == "Trip plans")
+        #expect(record.quote == "i always want aisle seats")
+    }
+
+    @Test func theCommentSaysAChatWhenThereIsNoRealTitle() {
+        #expect(MainElfMemoryEditor.sourceComment(conversationTitle: nil, date: Self.chatDate, timeZone: Self.timeZone) == "<!-- from a chat, 2026-12-12 -->")
+        #expect(MainElfMemoryEditor.sourceComment(conversationTitle: ChatConversation.untitledConversationTitle, date: Self.chatDate, timeZone: Self.timeZone) == "<!-- from a chat, 2026-12-12 -->")
+    }
+
+    @Test func aTitleCannotBreakOutOfTheComment() throws {
+        let comment = MainElfMemoryEditor.sourceComment(conversationTitle: "Trip --> <b>x</b>", date: Self.chatDate, timeZone: Self.timeZone)
+        #expect(comment.hasPrefix("<!-- from "))
+        #expect(comment.hasSuffix(", 2026-12-12 -->"))
+        let inner = comment.dropFirst(4).dropLast(3)
+        #expect(!inner.contains("--"))
+        #expect(!inner.contains("<") && !inner.contains(">"))
+        let result = try #require(apply(addition(.aboutYou, "likes trains"), to: ElfHome.starterUserNotes, title: "Trip --> <b>x</b>"))
+        #expect(!result.userNotes.contains("<b>"))
+    }
+
+    @Test func theKeeperNeverRemovesALineItDidNotWrite() {
+        let notes = "# user\n\n\(Self.aboutYouHeading)\n- prefers aisle seats\n\n\(Self.talkedAboutHeading)\n"
+        let removal = MainElfMemoryProposal(additions: [], removals: [.init(fact: "prefers aisle seats", quote: "i like window seats")])
+        #expect(apply(removal, to: notes) == nil)
+    }
+
+    @Test func aKeeperLineItWroteIsRemovedWhenItsFactMatches() throws {
+        let keeperLine = "- prefers aisle seats <!-- from a chat, 2026-12-01 -->"
+        let notes = "# user\n\n\(Self.aboutYouHeading)\n\(keeperLine)\n\n\(Self.talkedAboutHeading)\n"
+        let removal = MainElfMemoryProposal(additions: [], removals: [.init(fact: "prefers aisle seats", quote: "i like window seats")])
+        let result = try #require(apply(removal, to: notes, records: [hash(of: keeperLine): record()]))
+        #expect(!result.userNotes.contains("aisle"))
+        #expect(result.keeperWrittenLines.isEmpty)
+    }
+
+    @Test func aKeeperLineTheUserEditedIsNoLongerTheKeepers() {
+        let originalLine = "- prefers aisle seats <!-- from a chat, 2026-12-01 -->"
+        let editedLine = "- prefers aisle seats on long flights <!-- from a chat, 2026-12-01 -->"
+        let notes = "# user\n\n\(Self.aboutYouHeading)\n\(editedLine)\n\n\(Self.talkedAboutHeading)\n"
+        let removal = MainElfMemoryProposal(additions: [], removals: [.init(fact: "prefers aisle seats on long flights", quote: "i like window seats")])
+        #expect(apply(removal, to: notes, records: [hash(of: originalLine): record()]) == nil)
+    }
+
+    @Test func talkedAboutKeepsTheNewest40OfTheKeepersLines() throws {
+        var records: [String: MainElfMemoryLineRecord] = [:]
+        var talkedAboutLines: [String] = ["- legacy one", "- legacy two"]
+        for index in 1...41 {
+            let keeperLine = "- chat \(index) <!-- from a chat, 2026-11-01 -->"
+            records[hash(of: keeperLine)] = record()
+            talkedAboutLines.append(keeperLine)
+        }
+        let notes = "# user\n\n\(Self.aboutYouHeading)\n\n\(Self.talkedAboutHeading)\n" + talkedAboutLines.joined(separator: "\n") + "\n"
+        let result = try #require(apply(addition(.talkedAbout, "newest chat"), to: notes, records: records))
+        let talkedAboutPart = try #require(result.userNotes.components(separatedBy: Self.talkedAboutHeading).last)
+        let keeperLineCount = talkedAboutPart.components(separatedBy: "\n").filter { $0.contains("<!-- from") }.count
+        #expect(keeperLineCount == 40)
+        #expect(talkedAboutPart.contains("- legacy one") && talkedAboutPart.contains("- legacy two"))
+        #expect(talkedAboutPart.contains("newest chat"))
+        #expect(!talkedAboutPart.contains("- chat 41 "), "the bottom-most (oldest) keeper lines go")
+        #expect(result.keeperWrittenLines.count == 40)
+    }
+
+    @Test func anAdditionThatWouldPassTheLimitIsLeftOut() {
+        let limit = ElfHome.starterUserNotes.count + 10
+        #expect(apply(addition(.aboutYou, "prefers aisle seats"), to: ElfHome.starterUserNotes, characterLimit: limit) == nil)
+    }
+
+    @Test func missingHeadingsAreAddedBack() throws {
+        let result = try #require(apply(addition(.talkedAbout, "planned a trip"), to: "# user\n\nloose text\n"))
+        #expect(result.userNotes.contains(Self.aboutYouHeading))
+        #expect(result.userNotes.contains(Self.talkedAboutHeading))
+        #expect(result.userNotes.contains("loose text"))
+        #expect(result.userNotes.contains("- planned a trip"))
+        let aboutYouPosition = try #require(result.userNotes.range(of: Self.aboutYouHeading))
+        let talkedAboutPosition = try #require(result.userNotes.range(of: Self.talkedAboutHeading))
+        #expect(aboutYouPosition.lowerBound < talkedAboutPosition.lowerBound)
+    }
+}

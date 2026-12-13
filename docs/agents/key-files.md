@@ -29,13 +29,14 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   dictate (the Dictate key and a box to try it in) → browser (the extension's Install list) → your data with the "Start the tutorial" checkbox), `NameYourElfCard`, the revoked-permissions checklist.
 - **`GuidedTutorialPane.swift`** (~140 lines) — The tutorial's page in the main window (steps, progress, the natural voice's download
   status).
-- **`MainElfMemory.swift`** (~300 lines) — The main Elf's memory: `MainElfMemorySettings` (on by default), `MainElfMemoryState` (per Mac),
-  `MainElfMemoryPlanner` (pure: which quiet chats to fold, the transcript, the request, reading the model's updated user.md) and
-  `MainElfMemoryKeeper` (the timer and the change-log write).
-- **`MainElfMemoryChanges.swift`** (~120 lines) — What the memory keeper may change in user.md, checked in code (not yet used by the keeper):
+- **`MainElfMemory.swift`** (~380 lines) — The main Elf's memory: `MainElfMemorySettings` (on by default), `MainElfMemoryState` (per Mac),
+  `MainElfMemoryPlanner` (pure: which quiet chats to fold, the transcript, the request that asks for quoted additions) and
+  `MainElfMemoryKeeper` (the timer, the checks and the change-log write).
+- **`MainElfMemoryChanges.swift`** (~320 lines) — What the memory keeper may change in user.md, checked in code:
   `MainElfMemorySection`, `MainElfMemoryProposal` (the model's quoted additions and removals, read leniently from its JSON) and
   `MainElfMemoryChangeValidator` (a quote must be in the user's own messages, never the Elf's replies; a fact is one line under 300
-  characters, not already in user.md, and holds no key, card/health number, email or phone number).
+  characters, not already in user.md, and holds no key, card/health number, email or phone number), `MainElfMemoryLineRecord` and `MainElfMemoryEditor` (writes additions with
+  their source comment, removes only lines the keeper wrote and nobody changed, the 40-line cap and the character limit).
 - **`ErrorReporting.swift`** (~400 lines) — Error reports, pure: `ErrorReportSettings`, `ErrorReportEligibility` (which errors are offered,
   once-per-launch signature), `ErrorReportRedactor` (keys, tokens, secret fields, emails, names, home folders, addresses, phone and personal
   numbers, blobs; the Keychain's secrets by value), `ErrorReportStackTrace` + `SwiftSymbolDemangler`, `ErrorReportContext`,

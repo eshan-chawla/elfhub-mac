@@ -319,12 +319,21 @@
   per Elf by `ElfHome.createIfNeeded`; old `.elf` files' `profile.md` imports as `user.md`; 12,000 characters). For the main Elf it is also
   a memory: `MainElfMemoryKeeper` (owned by `CompanionManager`, started outside the test host) checks every 5 minutes for a main-Elf chat
   that has been quiet for 30 minutes and changed since it was last folded in (`MainElfMemoryPlanner.conversationsToFold`, oldest first),
-  sends the current `user.md` and that chat's text (no screenshots, notepads as text, newest 16,000 characters) to the main model once, and
-  writes the returned file — it must keep `## About you` and `## What we've talked about` and stay under the cap — through `ElfChangeLog`
+  sends the current `user.md` and that chat's text (no screenshots, notepads as text, newest 16,000 characters; the Elf's own lines marked
+  as context only) to the main model once. The model replies with JSON of lines to add and remove, each with a quote
+  (`MainElfMemoryProposal`); code keeps a change only if the quote is found in the user's own messages of that chat, never the Elf's, and
+  neither the fact nor the quote holds a key, card, health or insurance number, email or phone number (`MainElfMemoryChangeValidator`). An
+  unreadable reply changes nothing and the chat counts as folded. `MainElfMemoryEditor` only adds lines — `- fact <!-- from “Chat title”,
+  yyyy-MM-dd -->`, about you at the end of its section, talked about first — and removes only a line the keeper wrote that nobody has
+  changed since: it records each line it writes by SHA-256 in `MainElfMemoryState.keeperWrittenLines` (title, date, quote), and lines
+  the user or the Elf wrote are never its to remove. It keeps at most 40 of its own lines under `## What we've talked about` (the bottom-most
+  go), puts both headings back if missing, leaves out additions that would pass the 12,000-character cap, and skips the write when
+  `user.md` changed while the model answered. The write goes through `ElfChangeLog`
   with `Origin.memory(conversationIdentifier:)` (listed with Undo). It waits while the user is talking, listening, a reply is streaming or
   actions run; it needs the setting (`MainElfMemorySettings`, "Build a memory from your chats", on by default, shown in onboarding's last
   step and Settings › Privacy) and the main Elf's "takes notes"; "Update memory now" folds every unfolded chat (up to ten). Per-Mac state
-  (`MainElfMemoryState`: when each chat was folded, the last update, failures in a row) is in `.elfhub/memory-state.json`, never exported.
+  (`MainElfMemoryState`: when each chat was folded, the last update, failures in a row, `keeperWrittenLines`; every field optional when
+  read, so an older file keeps its folded dates) is in `.elfhub/memory-state.json`, never exported.
   This and chat titles (`ChatTitleGenerator`, below) are the only background requests elfhub makes without being asked in the moment, and
   they only go to the model the user chose.
 - **Watches** (`ElfScheduleWatch.swift`, run by `LiveElfScheduleFiring`): a schedule of kind `.watch` checks a text file in a granted

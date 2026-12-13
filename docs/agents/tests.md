@@ -58,9 +58,13 @@ One entry per test file, with what it covers.
   showsPagesBeforeSetupForSnapshots:)`), the menu bar panel, the notepad and the status pill, the "Screen agent" card folded and open
   (with Replay), a run trace's replay on a click step and a drag step and Settings' list of replays (`computerUseRunReplay`, from a
   throwaway store with drawn screens), in light and dark — only when `TEST_RUNNER_ELFHUB_SNAPSHOT_DIR` is set)
-- `MainElfMemoryTests` (only quiet, unfolded main chats, oldest first; both sections and the cap required; transcript keeps text and
-  notepads, drops errors; folded once through the change log and undoable; nothing while off, busy, not taking notes or too soon; on by
-  default; Update now)
+- `MainElfMemoryTests` (only quiet, unfolded main chats, oldest first; transcript keeps text and notepads, drops errors; a quoted
+  addition folded once through the change log with its source comment and undoable; a fact quoted only from the Elf never written; user.md
+  changed while the model answered left alone; an unreadable reply changes nothing; an older state file keeps its folded chats; nothing
+  while off, busy, not taking notes or too soon; on by default; Update now)
+- `MainElfMemoryEditorTests` (an addition with its source comment and recorded hash; a title can't break out of the comment; the keeper
+  removes only a line it wrote and nobody edited; 40 keeper lines kept in talked about with legacy lines untouched; the character limit;
+  missing headings added back)
 - `MainElfMemoryChangeValidatorTests` (a quote only in the Elf's reply refused; matching ignores case, spacing and curly apostrophes; card,
   email, phone and keys refused while web addresses and "basic stretching" pass; fact under 300 characters and one line; short quote;
   duplicate of user.md; removals need a user quote; JSON read in a code fence or with text around; transcript marks the Elf's lines)
