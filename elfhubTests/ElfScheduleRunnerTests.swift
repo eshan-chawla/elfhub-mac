@@ -490,7 +490,9 @@ private final class FakeClock {
         try fixture.runner.add(Self.makeSchedule(nextDueAt: Self.newYorkDate(2027, 3, 15, 8, 0)))
 
         fixture.runner.start()
-        while recordedIntervals.isEmpty { await Task.yield() }
+        let waitDeadline = Date().addingTimeInterval(5)
+        while recordedIntervals.isEmpty, Date() < waitDeadline { await Task.yield() }
+        #expect(!recordedIntervals.isEmpty, "the runner never reached its second sleep within 5 seconds")
 
         #expect(fixture.firing.firedCalls.count == 1)
         #expect(recordedIntervals.count == 1)
@@ -514,9 +516,10 @@ private final class FakeClock {
 
         fixture.clock.currentDate = Self.newYorkDate(2027, 3, 15, 8, 5)
         fixture.notificationCenter.post(name: NSWorkspace.didWakeNotification, object: nil)
-        for _ in 0..<500 where fixture.firing.firedCalls.isEmpty { await Task.yield() }
+        let waitDeadline = Date().addingTimeInterval(5)
+        while fixture.firing.firedCalls.isEmpty, Date() < waitDeadline { await Task.yield() }
 
-        #expect(fixture.firing.firedCalls.count == 1)
+        #expect(fixture.firing.firedCalls.count == 1, "the wake did not make the runner look again within 5 seconds")
         fixture.runner.stop()
     }
 }

@@ -92,11 +92,16 @@ nonisolated struct ElfSchedule: Codable, Equatable, Identifiable, Sendable {
     }
 }
 
-/// Works out the next due moment. It walks day by day instead of using
-/// `Calendar.nextDate(after:matching:)`, which can land on the second 01:30 of
-/// a fall-back day and so run a daily schedule twice.
+/// Works out the next due moment. It walks day by day and asks
+/// `Calendar.nextDate(after:matching:)` once per day, only for the first match
+/// of the time of day within that day, never across a day boundary. Asked once
+/// across days, it can land on the second 01:30 of a fall-back day and so run a
+/// daily schedule twice.
 nonisolated enum ElfSchedulePlanner {
-    /// How many days ahead to look; a weekly schedule needs at most 8.
+    /// How many days ahead to look. The walk starts at the beginning of today,
+    /// so a weekly schedule whose time has passed today is found by day 8 at the
+    /// latest (today plus 7); the rest is margin so a skipped or repeated day
+    /// around a clock change can never push the answer out of range.
     private static let daysToLookAhead = 15
 
     static func nextDueDate(after date: Date, timing: ElfScheduleTiming, timeZone: TimeZone) -> Date? {
