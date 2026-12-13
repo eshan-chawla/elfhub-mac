@@ -73,6 +73,29 @@ struct MainElfMemoryEditorTests {
         #expect(!result.userNotes.contains("<b>"))
     }
 
+    @Test func aFileAlreadyOverTheLimitStillLetsARemovalThroughButNotAnAddition() throws {
+        let writtenLine = "- likes trains <!-- from \u{201C}Trip plans\u{201D}, 2026-12-11 -->"
+        let filler = String(repeating: "x", count: 300)
+        let notes = "# user\n\n\(Self.aboutYouHeading)\n\(writtenLine)\n\n\(Self.talkedAboutHeading)\n- \(filler)\n"
+        let limitBelowTheFile = notes.count - 100
+        let records = [hash(of: writtenLine): record()]
+
+        let removal = MainElfMemoryProposal(additions: [], removals: [.init(fact: "likes trains", quote: "i do not like trains")])
+        let afterRemoval = try #require(apply(removal, to: notes, records: records, characterLimit: limitBelowTheFile))
+        #expect(!afterRemoval.userNotes.contains("likes trains"))
+
+        #expect(apply(addition(.aboutYou, "prefers aisle seats"), to: notes, records: records, characterLimit: limitBelowTheFile) == nil)
+    }
+
+    @Test func aFileWithWindowsLineEndingsKeepsItsHeadingsAndGetsNoDuplicates() throws {
+        let notes = "# user\r\n\r\n\(Self.aboutYouHeading)\r\n- works on elfhub\r\n\r\n\(Self.talkedAboutHeading)\r\n"
+        let result = try #require(apply(addition(.aboutYou, "prefers aisle seats"), to: notes))
+        #expect(result.userNotes.components(separatedBy: Self.aboutYouHeading).count == 2)
+        #expect(result.userNotes.components(separatedBy: Self.talkedAboutHeading).count == 2)
+        #expect(!result.userNotes.contains("\r"))
+        #expect(result.userNotes.contains("- prefers aisle seats"))
+    }
+
     @Test func theKeeperNeverRemovesALineItDidNotWrite() {
         let notes = "# user\n\n\(Self.aboutYouHeading)\n- prefers aisle seats\n\n\(Self.talkedAboutHeading)\n"
         let removal = MainElfMemoryProposal(additions: [], removals: [.init(fact: "prefers aisle seats", quote: "i like window seats")])

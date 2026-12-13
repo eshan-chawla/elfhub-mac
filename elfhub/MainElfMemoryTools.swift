@@ -133,8 +133,8 @@ private struct RememberTool: ElfTool {
             || MainElfMemoryChangeValidator.holdsSomethingMemoryNeverKeeps(quote) {
             return .failure("that looks like a key, a card or health number, an email or a phone number, which memory never keeps.")
         }
-        guard !fact.isEmpty else { return .failure("give the fact as one short line.") }
-        guard fact.count < MainElfMemoryChangeValidator.maximumFactCharacters, !fact.contains(where: \.isNewline) else {
+        guard !fact.isEmpty, !fact.contains(where: \.isNewline) else { return .failure("give the fact as one short line.") }
+        guard fact.count < MainElfMemoryChangeValidator.maximumFactCharacters else {
             return .failure("keep the fact under \(MainElfMemoryChangeValidator.maximumFactCharacters) characters.")
         }
 

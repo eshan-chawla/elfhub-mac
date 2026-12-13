@@ -87,6 +87,19 @@ import Testing
         #expect(ledger.recordedFileChanges.count == 1)
     }
 
+    @Test func aShortFactWithANewlineIsToldToBeOneLineNotShortened() async throws {
+        let fixture = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.elfsDirectory) }
+        let context = fixture.context(userUtterance: "remember that I prefer aisle seats")
+        let outcome = try await fixture.run("remember", ["fact": "prefers\naisle seats", "quote": "I prefer aisle seats"], context)
+        #expect(outcome.isFailure)
+        #expect(outcome.resultText == "give the fact as one short line.")
+
+        let longFact = String(repeating: "a", count: MainElfMemoryChangeValidator.maximumFactCharacters)
+        let longOutcome = try await fixture.run("remember", ["fact": longFact, "quote": "I prefer aisle seats"], context)
+        #expect(longOutcome.resultText == "keep the fact under \(MainElfMemoryChangeValidator.maximumFactCharacters) characters.")
+    }
+
     @Test func rememberingTheSameFactTwiceWritesOnce() async throws {
         let fixture = try makeFixture()
         defer { try? FileManager.default.removeItem(at: fixture.elfsDirectory) }

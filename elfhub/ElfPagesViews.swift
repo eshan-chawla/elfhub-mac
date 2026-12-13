@@ -623,7 +623,9 @@ nonisolated struct UserNotesSections: Equatable {
     init(userNotesText: String) {
         enum CurrentSection { case other, aboutYou, talkedAbout }
         var currentSection = CurrentSection.other
-        for rawLine in userNotesText.split(separator: "\n", omittingEmptySubsequences: true) {
+        // Swift reads "\r\n" as one Character, so a Windows-style file would never split on "\n".
+        let normalizedUserNotesText = userNotesText.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+        for rawLine in normalizedUserNotesText.split(separator: "\n", omittingEmptySubsequences: true) {
             let trimmedLine = rawLine.trimmingCharacters(in: .whitespaces)
             if trimmedLine.hasPrefix("#") {
                 switch trimmedLine {

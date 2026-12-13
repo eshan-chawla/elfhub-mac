@@ -48,6 +48,12 @@ struct ElfPagesTests {
         #expect(folderGroups.map(\.folderPath).contains("files/trips"))
     }
 
+    @Test func userMdWithWindowsLineEndingsSplitsIntoItsLines() {
+        let sections = UserNotesSections(userNotesText: "# user\r\n## About you\r\n- works on elfhub\r\n- likes short answers\r\n## What we've talked about\r\n- renaming files\r\n")
+        #expect(sections.aboutYouLines.map(\.text) == ["works on elfhub", "likes short answers"])
+        #expect(sections.talkedAboutLines.map(\.text) == ["renaming files"])
+    }
+
     @Test func userMdSplitsIntoTheMemorySections() {
         let sections = UserNotesSections(userNotesText: """
         # user

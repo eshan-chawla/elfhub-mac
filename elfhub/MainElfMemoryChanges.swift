@@ -199,6 +199,8 @@ nonisolated enum MainElfMemoryEditor {
         characterLimit: Int,
         timeZone: TimeZone = .current
     ) -> (userNotes: String, keeperWrittenLines: [String: MainElfMemoryLineRecord])? {
+        // Windows line endings would leave a "\r" on every line, so headings wouldn't match and would be added again.
+        let userNotes = userNotes.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
         var noteLines = userNotes.components(separatedBy: "\n")
         var records = keeperWrittenLines
         let aboutYouHeading = MainElfMemoryPlanner.aboutYouHeading
@@ -247,7 +249,10 @@ nonisolated enum MainElfMemoryEditor {
             noteLines.remove(at: bottomLineIndex)
         }
 
-        // 5. Over the limit: take back the newest additions, talked-about first.
+        // 5. Over the limit: take back the newest additions, talked-about first. A file that was already
+        // longer than the limit (edited outside the app) may stay as long as it is, so removals still go
+        // through; only a write that makes it longer is refused.
+        let allowedCharacterCount = max(characterLimit, userNotes.count)
         func joinedNotes() -> String {
             var lines = noteLines
             removeTrailingBlankLines(from: &lines)
@@ -256,7 +261,7 @@ nonisolated enum MainElfMemoryEditor {
         let removalOrder = addedLines.filter { $0.section == .talkedAbout }.reversed()
             + addedLines.filter { $0.section == .aboutYou }.reversed()
         var remainingRemovalOrder = Array(removalOrder).makeIterator()
-        while joinedNotes().count > characterLimit {
+        while joinedNotes().count > allowedCharacterCount {
             guard let lineToTakeBack = remainingRemovalOrder.next() else { return nil }
             if let lineIndex = noteLines.firstIndex(of: lineToTakeBack.line) {
                 noteLines.remove(at: lineIndex)
