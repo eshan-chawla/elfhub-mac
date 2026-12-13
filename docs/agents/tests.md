@@ -61,6 +61,9 @@ One entry per test file, with what it covers.
 - `MainElfMemoryTests` (only quiet, unfolded main chats, oldest first; both sections and the cap required; transcript keeps text and
   notepads, drops errors; folded once through the change log and undoable; nothing while off, busy, not taking notes or too soon; on by
   default; Update now)
+- `MainElfMemoryChangeValidatorTests` (a quote only in the Elf's reply refused; matching ignores case, spacing and curly apostrophes; card,
+  email, phone and keys refused while web addresses and "basic stretching" pass; fact under 300 characters and one line; short quote;
+  duplicate of user.md; removals need a user quote; JSON read in a code fence or with text around; transcript marks the Elf's lines)
 - `UserNotesRenameTests` (profile.md becomes user.md once; empty sections count as no notes; old files import)
 - `ElfPagesTests` (the files list skips the app's data and links out, folders grouped with the Elf's own files first, user.md split into
   memory sections, older tasks weren't handed out by main)
