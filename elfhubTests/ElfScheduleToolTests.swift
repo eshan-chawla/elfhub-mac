@@ -352,6 +352,43 @@ private final class DoubleScheduleFiring: ElfScheduleFiring {
         #expect(!emailOutcome.isFailure)
     }
 
+    @Test func ordinaryRemindersWithBasicOrWebAddressesAreAllowed() {
+        for text in [
+            "every morning remind me to do basic stretching",
+            "finish the basic training module tomorrow",
+            "every morning summarise https://www.nytimes.com/2026/12/13/world/europe/some-article.html",
+            "every morning summarise https://docs.google.com/document/d/1A2b3C4d5E6f7G8h9I0jKlMnOpQrStUvWxYz/edit",
+        ] {
+            #expect(!ElfScheduleTextCheck.holdsASecretOrPersonalNumber(text), "\(text)")
+        }
+    }
+
+    @Test func secretsAndPersonalNumbersAreStillRefused() {
+        for text in [
+            "use sk-ant-api03-abcdefghijklmnopqrstuvwx to log in",
+            "remind me the password: hunter22",
+            "remind me to pay with 4111 1111 1111 1111",
+            "use Authorization: Bearer abcDEF1234567890ghiJKL",
+        ] {
+            #expect(ElfScheduleTextCheck.holdsASecretOrPersonalNumber(text), "\(text)")
+        }
+    }
+
+    @Test func twoOneTimeRemindersInOneTurnStayTwo() async throws {
+        let fixture = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.elfsDirectory) }
+        let ledger = ElfTurnEffectLedger()
+        let utterance = "remind me to call Sam in 10 minutes and again in an hour"
+        for minutes in [10, 60] {
+            let arguments: [String: Any] = [
+                "action": "create", "kind": "reminder", "title": "Call Sam", "text": "call Sam", "repeat": "once", "in_minutes": minutes,
+            ]
+            let outcome = try await fixture.run(fixture.tool(), arguments, fixture.context(userUtterance: utterance, ledger: ledger))
+            #expect(!outcome.isFailure)
+        }
+        #expect(ElfScheduleStore(home: fixture.elfManager.mainElf.home).schedules().count == 2)
+    }
+
     // MARK: The user's words
 
     @Test func theUsersWordsThatAskForASchedule() {
@@ -374,7 +411,11 @@ private final class DoubleScheduleFiring: ElfScheduleFiring {
         #expect(!ElfScheduleRequest.userWordsAllow(.pause, userUtterance: "ok"))
         #expect(ElfScheduleRequest.userWordsAllow(.resume, userUtterance: "turn it back on"))
         #expect(ElfScheduleRequest.userWordsAllow(.delete, userUtterance: "cancel that reminder"))
-        #expect(!ElfScheduleRequest.userWordsAllow(.delete, userUtterance: "don't delete it"))
+        for utterance in ["No, cancel it", "Never mind, cancel that reminder", "can't you just delete it?"] {
+            #expect(ElfScheduleRequest.userWordsAllow(.delete, userUtterance: utterance), "\(utterance)")
+        }
+        #expect(ElfScheduleRequest.userWordsAllow(.pause, userUtterance: "no no, turn it off"))
+        #expect(!ElfScheduleRequest.userWordsAllow(.delete, userUtterance: "ok"))
         #expect(ElfScheduleRequest.userWordsAllow(.runNow, userUtterance: "test it now"))
         #expect(ElfScheduleRequest.userWordsAllow(.list, userUtterance: "ok"))
     }

@@ -67,22 +67,18 @@ nonisolated enum ElfScheduleRequest {
         switch action {
         case .create: return userAskedForSchedule(userUtterance: userUtterance)
         case .list: return true
-        case .pause: return containsUnnegatedVerb(from: pauseVerbs, in: userUtterance)
-        case .resume: return containsUnnegatedVerb(from: resumeVerbs, in: userUtterance)
-        case .delete: return containsUnnegatedVerb(from: deleteVerbs, in: userUtterance)
-        case .runNow: return containsUnnegatedVerb(from: runNowVerbs, in: userUtterance)
+        case .pause: return containsVerb(from: pauseVerbs, in: userUtterance)
+        case .resume: return containsVerb(from: resumeVerbs, in: userUtterance)
+        case .delete: return containsVerb(from: deleteVerbs, in: userUtterance)
+        case .runNow: return containsVerb(from: runNowVerbs, in: userUtterance)
         }
     }
 
-    /// "don't delete it" is no request to delete.
-    private static func containsUnnegatedVerb(from verbs: Set<String>, in userUtterance: String) -> Bool {
-        let utteranceWords = UtteranceWords.words(in: userUtterance)
-        for (wordIndex, utteranceWord) in utteranceWords.enumerated() where verbs.contains(utteranceWord) {
-            let negationWindowStart = max(0, wordIndex - ConsentPolicy.negationReachInWords)
-            let isNegated = utteranceWords[negationWindowStart..<wordIndex].contains { ConsentPolicy.negationWords.contains($0) }
-            if !isNegated { return true }
-        }
-        return false
+    /// Only whether the user asked for this kind of change at all; the model
+    /// picks the action and says it back. A negation check would refuse
+    /// "no, cancel it" and "never mind, cancel that reminder".
+    private static func containsVerb(from verbs: Set<String>, in userUtterance: String) -> Bool {
+        UtteranceWords.words(in: userUtterance).contains { verbs.contains($0) }
     }
 }
 
@@ -246,10 +242,25 @@ nonisolated enum ElfScheduleDescription {
 /// card, health or insurance number. Emails and phone numbers pass: the
 /// redactor replaces phone numbers with their own marker (before it looks for
 /// personal numbers), which isn't checked here, because a reminder to call a
-/// number is normal.
+/// number is normal. Web addresses are ignored (their paths look like opaque
+/// tokens to the redactor), and the redactor's Bearer/Basic rule counts only
+/// for a real credential, not "do basic stretching".
 nonisolated enum ElfScheduleTextCheck {
+
+    /// A Bearer or Basic word followed by one token-like word: no spaces,
+    /// 16 or more characters, letters mixed with digits.
+    private static let bearerOrBasicCredentialPattern =
+        #"(?i)\b(?:bearer|basic)\s+(?=[A-Za-z0-9._~+/=-]*\d)(?=[A-Za-z0-9._~+/=-]*[A-Za-z])[A-Za-z0-9._~+/=-]{16,}"#
+
     static func holdsASecretOrPersonalNumber(_ text: String) -> Bool {
-        let redactedText = ErrorReportRedactor.redacted(text)
+        let textWithoutWebAddresses = text.replacingOccurrences(of: #"(?i)https?://\S+"#, with: " ", options: .regularExpression)
+        if textWithoutWebAddresses.range(of: bearerOrBasicCredentialPattern, options: .regularExpression) != nil { return true }
+        // A comma after the word keeps the redactor's own Bearer/Basic rule
+        // (any word of 8+ characters) from matching ordinary sentences.
+        let textForRedactor = textWithoutWebAddresses.replacingOccurrences(
+            of: #"(?i)\b(bearer|basic)\s+"#, with: "$1, ", options: .regularExpression
+        )
+        let redactedText = ErrorReportRedactor.redacted(textForRedactor)
         let refusedMarkers = [
             ErrorReportRedactor.Replacement.key,
             ErrorReportRedactor.Replacement.token,
@@ -381,7 +392,14 @@ struct ScheduleTool: ElfTool {
 
         // A turn restarted on the fallback model makes the schedule once.
         let timingWords = ElfScheduleDescription.timingWords(timing)
-        let creationKey = "\(owningElf.id)|\(isReminder ? "reminder" : "task")|\(title)|\(timingWords)".lowercased()
+        // The raw timing arguments are in the key, so two one-time reminders
+        // in a turn ("in 10 minutes and again in an hour") stay two. Never the
+        // resolved date: in_minutes resolves again after a restart.
+        let rawTimingArguments = [
+            arguments.string("repeat") ?? "", arguments.string("day") ?? "", arguments.string("time") ?? "",
+            arguments.integer("in_minutes").map(String.init) ?? "",
+        ].joined(separator: "|")
+        let creationKey = "\(owningElf.id)|\(isReminder ? "reminder" : "task")|\(title)|\(timingWords)|\(rawTimingArguments)".lowercased()
         if let alreadyCreatedIdentifier = context.turnEffectLedger.createdScheduleIdentifier(forKey: creationKey),
            let alreadyCreatedSchedule = scheduleRunner.schedule(withIdentifier: alreadyCreatedIdentifier) {
             return createdOutcome(for: alreadyCreatedSchedule)

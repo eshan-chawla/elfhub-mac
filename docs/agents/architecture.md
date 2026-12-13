@@ -346,12 +346,12 @@
   foreground turns (main and side) through `CompanionTurnPipeline`'s `foregroundOnlyToolsProvider`, never `outsideTools(for:)`, which workers
   share, so a background task or a scheduled run never has it. It refuses outside a `.turn` origin and unless the user's own words ask
   (`ElfScheduleRequest`, like `SkillSaveRequest`: create needs a reminder or schedule phrase or a time, pause/resume/delete/run_now their verbs,
-  none of them negated; list needs nothing). Only the main Elf may name another Elf for a task (stored in that Elf's folder; the schema's `elf`
+  list needs nothing). Only the main Elf may name another Elf for a task (stored in that Elf's folder; the schema's `elf`
   exists only for it); reminders belong to the Elf talking; a side Elf lists and changes only its own. Times are resolved in code
   (`ElfScheduleTimingArguments`: `day` today, tomorrow, a weekday or `YYYY-MM-DD`, `time` `HH:MM`, or `in_minutes`, in the Mac's current zone at
   creation) and echoed back in fixed en_US_POSIX words (`ElfScheduleDescription`). A schedule is refused, not redacted, when its title, text,
   instruction or the user's sentence holds a key, token, secret field or card, health or insurance number (`ElfScheduleTextCheck`, via
-  `ErrorReportRedactor`); emails and phone numbers pass. `ElfTurnEffectLedger` keeps a fallback restart from making it twice. A request to a
+  `ErrorReportRedactor`); emails, phone numbers and web addresses pass, and Bearer/Basic counts only for a token-like word. `ElfTurnEffectLedger` keeps a fallback restart from making it twice. A request to a
   side Elf that asks outright for a reminder or a repeat is `.quick` in `ElfTaskClassifier.shortcutKind`, so it reaches the foreground turn.
 - **Error reports** (`ErrorReporting.swift`, `ErrorReportPanel.swift`): when a voice turn, a typed chat or a background task run fails
   (`CompanionManager`'s voice catch, `TextChatViewModel`'s typed catch, `ElfTaskScheduler.onTaskRunFailedWithError`),
