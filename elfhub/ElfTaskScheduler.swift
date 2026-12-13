@@ -551,23 +551,8 @@ final class ElfTaskScheduler: ObservableObject {
         let maximumRounds = Self.maximumWorkerRounds
             + (screenAccess.map { ScreenWorkForTurn.maximumHandovers(totalStepsForRequest: $0.screenWork.stepsLeftForRequest) } ?? 0)
         let runDeadline = screenAccess == nil ? runDeadlineWithoutScreen : runDeadlineWithScreen
-        // This run's input tokens and cost, added to the task when the run
-        // ends (the task is re-read from storage after the loop).
-        var runInputTokens = 0
-        var runEstimatedCostInUSD: Double?
-        var runUsedChatGPTPlan = false
-        func addRunUsage(to budgetUsage: inout ElfTaskBudgetUsage) {
-            budgetUsage.inputTokens += runInputTokens
-            if let runEstimatedCostInUSD {
-                budgetUsage.estimatedCostInUSD = (budgetUsage.estimatedCostInUSD ?? 0) + runEstimatedCostInUSD
-            }
-            if runUsedChatGPTPlan {
-                budgetUsage.ranOnChatGPTPlan = true
-            }
-        }
-
         do {
-            let loopResult = try await ElfAgentLoop.run(
+            _ = try await ElfAgentLoop.run(
                 initialRequest: initialRequest,
                 languageModelProvider: languageModelProvider,
                 toolRegistry: workerToolRegistry,
@@ -582,27 +567,35 @@ final class ElfTaskScheduler: ObservableObject {
                 computerUseExecutor: nil,
                 onReplyTextDelta: { _ in },
                 onModelRoundEnded: { _ in },
-                onModelRoundUsage: { roundUsage in
-                    guard let roundUsage else { return }
-                    // Priced the way Settings › General › Usage and cost prices
-                    // it. A plan round has no price and an unknown one has none
-                    // to give: neither adds dollars.
+                onModelRoundUsage: { roundUsage, roundPricing in
+                    // Counted as each round lands (even one that ran over the
+                    // budget, a cancelled one, or one before a quit), so the
+                    // task's numbers always match its journal.
                     var roundEstimatedCostInUSD: Double?
-                    if let pricedProvider = languageModelProvider as? UsageRecordingLanguageModelProvider {
-                        let roundPricing = pricedProvider.pricing(of: roundUsage)
-                        switch roundPricing.source {
-                        case .chatGPTPlan:
-                            runUsedChatGPTPlan = true
-                        case .unknown:
-                            break
-                        case .priceList, .reportedByProvider, .onThisMac:
-                            roundEstimatedCostInUSD = roundPricing.costInDollars
+                    if var budgetedTask = task(withIdentifier: taskIdentifier) {
+                        budgetedTask.budgetUsage.rounds += 1
+                        if let roundUsage {
+                            budgetedTask.budgetUsage.inputTokens += roundUsage.totalInputTokens
+                            budgetedTask.budgetUsage.outputTokens += roundUsage.outputTokens
                         }
+                        // A plan or local round has no dollars; an unknown
+                        // price has none to give.
+                        switch roundPricing?.source {
+                        case .chatGPTPlan:
+                            budgetedTask.budgetUsage.ranOnChatGPTPlan = true
+                        case .onThisMac:
+                            budgetedTask.budgetUsage.ranOnThisMac = true
+                        case .priceList, .reportedByProvider, .unknown:
+                            if let pricedDollars = roundPricing?.costInDollars {
+                                roundEstimatedCostInUSD = pricedDollars
+                                budgetedTask.budgetUsage.estimatedCostInUSD = (budgetedTask.budgetUsage.estimatedCostInUSD ?? 0) + pricedDollars
+                            }
+                        case nil:
+                            break
+                        }
+                        store(budgetedTask)
                     }
-                    runInputTokens += roundUsage.totalInputTokens
-                    if let roundEstimatedCostInUSD {
-                        runEstimatedCostInUSD = (runEstimatedCostInUSD ?? 0) + roundEstimatedCostInUSD
-                    }
+                    guard let roundUsage else { return }
                     try? taskJournal?.append(.usage(
                         inputTokens: roundUsage.totalInputTokens,
                         outputTokens: roundUsage.outputTokens,
@@ -619,9 +612,6 @@ final class ElfTaskScheduler: ObservableObject {
             )
             runningTask = task(withIdentifier: taskIdentifier) ?? runningTask
             runningTask.progressNotes = workerSession.progressNotes
-            runningTask.budgetUsage.rounds += loopResult.roundsUsed
-            runningTask.budgetUsage.outputTokens += loopResult.outputTokensUsed
-            addRunUsage(to: &runningTask.budgetUsage)
             // Stop pressed while the last round's tools ran: it's stopped.
             if taskIdentifiersBeingCancelled.remove(taskIdentifier) != nil {
                 runEndReason = .stopped
@@ -668,7 +658,6 @@ final class ElfTaskScheduler: ObservableObject {
         } catch {
             runningTask = task(withIdentifier: taskIdentifier) ?? runningTask
             runningTask.progressNotes = workerSession.progressNotes
-            addRunUsage(to: &runningTask.budgetUsage)
             if taskIdentifiersBeingCancelled.remove(taskIdentifier) != nil {
                 runEndReason = .stopped
                 finish(&runningTask, as: .cancelled, failureReason: nil)

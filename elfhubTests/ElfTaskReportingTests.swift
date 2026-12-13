@@ -197,6 +197,23 @@ struct ElfTaskReportingTests {
         #expect(ElfTaskBudgetLine.text(for: budgetedTask) == "1 round so far · 50 of 80,000 output tokens · under $0.01")
     }
 
+    @Test func budgetLineOnAModelOnThisMac() {
+        var budgetedTask = makeTaskWithBudget()
+        budgetedTask.budgetUsage.ranOnThisMac = true
+        #expect(ElfTaskBudgetLine.text(for: budgetedTask) == "12 rounds so far · 31,200 of 80,000 output tokens · free · on this Mac")
+        budgetedTask.budgetUsage.estimatedCostInUSD = 0.3
+        #expect(ElfTaskBudgetLine.text(for: budgetedTask).hasSuffix("about $0.30"))
+    }
+
+    @Test func openIsOfferedOnlyForDocumentTypes() {
+        for allowedFileName in ["notes.md", "a.txt", "table.csv", "pic.png", "paper.pdf", "page.html"] {
+            #expect(ElfTaskFileOpening.mayOfferOpen(forFileNamed: allowedFileName), "\(allowedFileName) should offer Open")
+        }
+        for refusedFileName in ["run.command", "run.sh", "x.terminal", "x.webloc", "x.inetloc", "x.fileloc", "Tool.app", "noextension"] {
+            #expect(!ElfTaskFileOpening.mayOfferOpen(forFileNamed: refusedFileName), "\(refusedFileName) should not offer Open")
+        }
+    }
+
     private func journalEntry(_ event: ElfTaskJournalEvent) -> ElfTaskJournalEntry {
         ElfTaskJournalEntry(date: Date(timeIntervalSince1970: 0), event: event)
     }

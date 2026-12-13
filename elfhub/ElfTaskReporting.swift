@@ -12,6 +12,7 @@
 //
 
 import Foundation
+import UniformTypeIdentifiers
 
 nonisolated enum ElfTaskReportDelivery: Equatable, Sendable {
     /// Earcon, pill, and the main elf says it now.
@@ -74,8 +75,24 @@ nonisolated enum ElfTaskBudgetLine {
             lineParts.append("on your ChatGPT plan")
         } else if let estimatedCostInUSD = budgetUsage.estimatedCostInUSD {
             lineParts.append(costText(estimatedCostInUSD: estimatedCostInUSD))
+        } else if budgetUsage.ranOnThisMac {
+            lineParts.append("free · on this Mac")
         }
         return lineParts.joined(separator: " · ")
+    }
+}
+
+/// Which listed files get an "Open" button. An Elf steered by a web page
+/// could list a file that does something when opened (a script, a .terminal
+/// or .webloc, an app), and Elf-written files carry no quarantine flag, so
+/// only document types are offered; the rest only show in Finder.
+nonisolated enum ElfTaskFileOpening {
+    private static let documentTypes: [UTType] = [.text, .image, .pdf, .audiovisualContent, .spreadsheet, .presentation]
+
+    static func mayOfferOpen(forFileNamed fileName: String) -> Bool {
+        guard let fileType = UTType(filenameExtension: (fileName as NSString).pathExtension) else { return false }
+        guard !fileType.conforms(to: .script), !fileType.conforms(to: .executable) else { return false }
+        return documentTypes.contains { fileType.conforms(to: $0) }
     }
 }
 

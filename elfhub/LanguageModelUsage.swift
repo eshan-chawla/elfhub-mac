@@ -453,6 +453,23 @@ final class LanguageModelUsageLedger: ObservableObject {
         )
     }
 
+    /// `pricing` as Settings › Usage and cost shows it: a request with no
+    /// known price takes the price the user set for its model, when any.
+    func requestPricing(
+        of usage: LanguageModelUsage,
+        webSearchCount: Int,
+        configuration: ProviderConfiguration,
+        userPricesByModelKey: [String: LanguageModelTokenPrices]
+    ) -> LanguageModelRequestPricing {
+        let pricedRequest = pricing(of: usage, webSearchCount: webSearchCount, configuration: configuration)
+        guard pricedRequest.source == .unknown else {
+            return LanguageModelRequestPricing(costInDollars: pricedRequest.costInDollars, source: pricedRequest.source)
+        }
+        let modelKey = Self.modelKey(kind: configuration.kind, presetIdentifier: configuration.presetIdentifier, model: configuration.model)
+        let userPrices = userPricesByModelKey[modelKey]
+        return LanguageModelRequestPricing(costInDollars: userPrices?.cost(of: usage), source: .unknown)
+    }
+
     /// Adds one response to today's totals for its model and kind.
     func record(
         usage: LanguageModelUsage?,
@@ -538,29 +555,37 @@ final class LanguageModelUsageLedger: ObservableObject {
 
 // MARK: - Recording every request
 
+/// What one response cost: dollars from the price list, the provider, or a
+/// price the user set; nil dollars when no price is known.
+struct LanguageModelRequestPricing: Equatable {
+    var costInDollars: Double?
+    var source: LanguageModelPricingSource
+}
+
 /// Wraps a provider so each response's tokens go into the ledger. Behaves
 /// exactly like the provider it wraps; a failed request records nothing.
 final class UsageRecordingLanguageModelProvider: LanguageModelProvider {
     let wrappedProvider: LanguageModelProvider
     private let configuration: ProviderConfiguration
     private let usageLedger: LanguageModelUsageLedger
+    private let userPricesByModelKey: () -> [String: LanguageModelTokenPrices]
 
-    init(wrapping wrappedProvider: LanguageModelProvider, configuration: ProviderConfiguration, usageLedger: LanguageModelUsageLedger) {
+    init(
+        wrapping wrappedProvider: LanguageModelProvider,
+        configuration: ProviderConfiguration,
+        usageLedger: LanguageModelUsageLedger,
+        userPricesByModelKey: @escaping () -> [String: LanguageModelTokenPrices] = { LanguageModelUserPrices.all() }
+    ) {
         self.wrappedProvider = wrappedProvider
         self.configuration = configuration
         self.usageLedger = usageLedger
+        self.userPricesByModelKey = userPricesByModelKey
     }
 
     var displayName: String { wrappedProvider.displayName }
     var capabilities: LanguageModelCapabilities { wrappedProvider.capabilities }
     var supportsProviderWebSearch: Bool { wrappedProvider.supportsProviderWebSearch }
     var supportsAnthropicComputerToolset: Bool { wrappedProvider.supportsAnthropicComputerToolset }
-
-    /// What a request of this usage cost on this provider, priced the way
-    /// the ledger prices it (a background task keeps the same number).
-    func pricing(of usage: LanguageModelUsage) -> (costInDollars: Double, source: LanguageModelPricingSource) {
-        usageLedger.pricing(of: usage, webSearchCount: 0, configuration: configuration)
-    }
 
     func streamResponse(
         _ request: LanguageModelRequest,
@@ -573,6 +598,15 @@ final class UsageRecordingLanguageModelProvider: LanguageModelProvider {
             configuration: configuration,
             category: request.usageCategory
         )
-        return response
+        var pricedResponse = response
+        if let responseUsage = response.usage {
+            pricedResponse.pricedRequest = usageLedger.requestPricing(
+                of: responseUsage,
+                webSearchCount: response.providerWebSearchCount,
+                configuration: configuration,
+                userPricesByModelKey: userPricesByModelKey()
+            )
+        }
+        return pricedResponse
     }
 }

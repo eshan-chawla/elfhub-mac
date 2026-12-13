@@ -198,7 +198,7 @@ enum ElfAgentLoop {
         onModelRoundEnded: @MainActor (_ calledToolNames: [String]) -> Void,
         /// Told each round's token use (nil when the service gave none), so a
         /// background task's journal can keep it round by round.
-        onModelRoundUsage: @MainActor (_ usage: LanguageModelUsage?) -> Void = { _ in },
+        onModelRoundUsage: @MainActor (_ usage: LanguageModelUsage?, _ pricing: LanguageModelRequestPricing?) -> Void = { _, _ in },
         /// Told each tool result recorded in a round, by tool name.
         onToolFinished: @MainActor (_ toolName: String, _ toolOutcome: ElfToolOutcome) -> Void = { _, _ in }
     ) async throws -> ElfAgentLoopResult {
@@ -301,7 +301,7 @@ enum ElfAgentLoop {
                 throw error
             }
             // The round was billed whatever happens next (a cancel, the budget).
-            onModelRoundUsage(roundResponse.usage)
+            onModelRoundUsage(roundResponse.usage, roundResponse.pricedRequest)
             // From here on, any way out of the round first stops the steps
             // that started while the reply arrived (they run in their own
             // tasks, which the turn's cancellation doesn't reach by itself).

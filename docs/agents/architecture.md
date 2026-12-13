@@ -281,10 +281,14 @@
   effect it had made. A resumed run's first message ends with `ElfTaskResumeBrief` (read before the run's own `runStarted`): the fenced
   "Earlier runs:" lines, and outside the fence a "stopped unexpectedly after: …, check whether that happened" sentence after a cut-off effect.
   A task row's "Details" (opened: the journal is read once) shows `ElfTaskBudgetLine` ("12 rounds so far · 31,200 of 80,000 output
-  tokens · about $0.14"; rounds and tokens are totals across runs; cost priced like the usage ledger by
-  `UsageRecordingLanguageModelProvider.pricing(of:)`, added per round into `budgetUsage.inputTokens` / `estimatedCostInUSD`, left out
-  when no price is known, "on your ChatGPT plan" once a round ran on the plan), `ElfTaskRunSummary` lines (each run's end reason and
-  outside effects) and the notes; each listed file has Open and Show in Finder, resolved only through `ElfHome`.
+  tokens · about $0.14"; rounds, tokens and cost are totals across runs, added as each model round lands in `onModelRoundUsage`, even a
+  round that ran over the budget or before a quit, and saved with the task, so they match the journal; the output-token limit counts
+  those same per-round tokens; cost is priced by `UsageRecordingLanguageModelProvider` as the usage ledger prices the response, web
+  searches and the user's own prices included, and handed through `LanguageModelResponse.pricedRequest`; left out when no price is
+  known, "on your ChatGPT plan" once a round ran on the plan, "free · on this Mac" when only local rounds ran), `ElfTaskRunSummary`
+  lines (each run's end reason and outside effects) and the notes; each listed file has Show in Finder, and Open only for document
+  types (`ElfTaskFileOpening`: text, image, PDF, audio/video, spreadsheet, presentation, never scripts, .terminal, .webloc or apps),
+  resolved only through `ElfHome`.
   A background task that needs the screen calls `request_screen`: it waits with
   "Juniper needs your screen for a moment, to …", and a yes in the user's own words (main's `answer_task` passes them on; its own wording
   never counts) within 5 minutes lets its next run hand screen work to the screen agent like a foreground Elf (`hand_to_screen_agent` with a

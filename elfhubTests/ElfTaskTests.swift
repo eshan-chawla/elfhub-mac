@@ -105,6 +105,7 @@ struct ElfTaskTests {
         #expect(decodedTask.budgetUsage.inputTokens == 0)
         #expect(decodedTask.budgetUsage.estimatedCostInUSD == nil)
         #expect(decodedTask.budgetUsage.ranOnChatGPTPlan == false)
+        #expect(decodedTask.budgetUsage.ranOnThisMac == false)
     }
 
     @Test func newBudgetFieldsSurviveASaveAndLoad() throws {
@@ -112,6 +113,7 @@ struct ElfTaskTests {
         budgetUsage.inputTokens = 1_200
         budgetUsage.estimatedCostInUSD = 0.14
         budgetUsage.ranOnChatGPTPlan = true
+        budgetUsage.ranOnThisMac = true
         let decodedBudgetUsage = try JSONDecoder().decode(ElfTaskBudgetUsage.self, from: JSONEncoder().encode(budgetUsage))
         #expect(decodedBudgetUsage == budgetUsage)
     }

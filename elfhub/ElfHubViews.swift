@@ -779,8 +779,10 @@ struct ElfTaskRow: View {
                                 .truncationMode(.middle)
                             Spacer()
                             if let fileURL = elfTaskScheduler.fileURL(forTask: elfTask, homeRelativePath: filePath) {
-                                Button("Open") { NSWorkspace.shared.open(fileURL) }
-                                    .dsSecondaryButtonStyle(size: .small)
+                                if ElfTaskFileOpening.mayOfferOpen(forFileNamed: fileURL.lastPathComponent) {
+                                    Button("Open") { NSWorkspace.shared.open(fileURL) }
+                                        .dsSecondaryButtonStyle(size: .small)
+                                }
                                 Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([fileURL]) }
                                     .dsSecondaryButtonStyle(size: .small)
                             }

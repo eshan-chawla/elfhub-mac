@@ -294,6 +294,9 @@ struct LanguageModelResponse {
     /// addresses they found.
     var providerWebSearchCount = 0
     var providerWebSearchResultURLs: [URL] = []
+    /// What this response cost, set by the usage-recording wrapper with the
+    /// same pricing the usage ledger uses; nil when nothing priced it.
+    var pricedRequest: LanguageModelRequestPricing? = nil
 
 }
 

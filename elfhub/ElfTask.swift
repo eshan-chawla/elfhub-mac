@@ -60,7 +60,7 @@ nonisolated struct ElfTaskResult: Codable, Equatable, Sendable {
 }
 
 nonisolated struct ElfTaskBudgetUsage: Codable, Equatable, Sendable {
-    /// Model rounds across every run of the task (not per run).
+    /// Every model round billed, across every run of the task (not per run).
     var rounds = 0
     var inputTokens = 0
     var outputTokens = 0
@@ -70,6 +70,8 @@ nonisolated struct ElfTaskBudgetUsage: Codable, Equatable, Sendable {
     /// True once a round ran on the user's ChatGPT plan, which has no
     /// per-request price.
     var ranOnChatGPTPlan = false
+    /// True once a round ran on a model on this Mac, which costs nothing.
+    var ranOnThisMac = false
     var startedAt: Date?
 
     init() {}
@@ -82,6 +84,7 @@ nonisolated struct ElfTaskBudgetUsage: Codable, Equatable, Sendable {
         outputTokens = try container.decodeIfPresent(Int.self, forKey: .outputTokens) ?? 0
         estimatedCostInUSD = try container.decodeIfPresent(Double.self, forKey: .estimatedCostInUSD)
         ranOnChatGPTPlan = try container.decodeIfPresent(Bool.self, forKey: .ranOnChatGPTPlan) ?? false
+        ranOnThisMac = try container.decodeIfPresent(Bool.self, forKey: .ranOnThisMac) ?? false
         startedAt = try container.decodeIfPresent(Date.self, forKey: .startedAt)
     }
 }
