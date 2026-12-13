@@ -96,4 +96,23 @@ struct ElfTaskTests {
         #expect(decodedTask.progressNotes.isEmpty)
         #expect(decodedTask.reportedToUser == false)
     }
+
+    @Test func oldTaskFileWithoutNewBudgetFieldsDecodes() throws {
+        let olderTaskJSON = #"{"id":"6B1C5A3E-0000-4000-8000-000000000009","elfIdentifier":"juniper","instruction":"x","status":"done","budgetUsage":{"rounds":4,"outputTokens":900}}"#
+        let decodedTask = try JSONDecoder().decode(ElfTask.self, from: Data(olderTaskJSON.utf8))
+        #expect(decodedTask.budgetUsage.rounds == 4)
+        #expect(decodedTask.budgetUsage.outputTokens == 900)
+        #expect(decodedTask.budgetUsage.inputTokens == 0)
+        #expect(decodedTask.budgetUsage.estimatedCostInUSD == nil)
+        #expect(decodedTask.budgetUsage.ranOnChatGPTPlan == false)
+    }
+
+    @Test func newBudgetFieldsSurviveASaveAndLoad() throws {
+        var budgetUsage = ElfTaskBudgetUsage()
+        budgetUsage.inputTokens = 1_200
+        budgetUsage.estimatedCostInUSD = 0.14
+        budgetUsage.ranOnChatGPTPlan = true
+        let decodedBudgetUsage = try JSONDecoder().decode(ElfTaskBudgetUsage.self, from: JSONEncoder().encode(budgetUsage))
+        #expect(decodedBudgetUsage == budgetUsage)
+    }
 }

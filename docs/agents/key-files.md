@@ -478,7 +478,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   "yourself" for a background copy; idempotent across a fallback restart; after reading a file, page or an elf's report it needs the user's
   own words, `TaskRequest`; reports go to the chat it came from), `list_tasks`, `check_task`, `cancel_task`, `answer_task` (short task ids;
   the answer must be in the user's words), and `search_chats` (`ChatConversationSearch`).
-- **`ElfTaskReporting.swift`** (~110 lines) — `ElfTaskReportPlanner` (speak now when the user is idle, else mention next turn),
+- **`ElfTaskReporting.swift`** (~175 lines) — `ElfTaskBudgetLine` (a task's rounds, tokens and cost in one line), `ElfTaskRunSummary`
+  (run lines from the journal), `ElfTaskReportPlanner` (speak now when the user is idle, else mention next turn),
   `ElfStatusBlock` / `ElfMainStatusUpdate` (the `[elfhub status]` block put in front of the user's message on main's turns; what Elfs wrote
   is «quoted» as information, never instructions, and marks the turn file-influenced; running work is for reference only).
 - **`ChatConversationSearch.swift`** (~60 lines) — Local search over saved chats for `search_chats`: every query word, newest first, five

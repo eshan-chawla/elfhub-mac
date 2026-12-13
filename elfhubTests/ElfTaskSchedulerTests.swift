@@ -312,6 +312,48 @@ struct ElfTaskSchedulerTests {
         return ElfTaskJournal(store: ElfTaskStore(home: juniperHome), taskIdentifier: elfTaskIdentifier).entries().map(\.event)
     }
 
+    /// A scheduler whose model is priced the way the usage ledger prices it.
+    private func runOneRoundTask(on configuration: ProviderConfiguration) async throws -> (elfTask: ElfTask, events: [ElfTaskJournalEvent]) {
+        var finishResponse = ScriptedLanguageModelProvider.toolCalls([finishCall("done.")])
+        finishResponse.usage = LanguageModelUsage(inputTokens: 2_000, outputTokens: 500)
+        let elfsDirectory = FileManager.default.temporaryDirectory.appendingPathComponent("elfs-\(UUID().uuidString)", isDirectory: true)
+        let usageDirectory = FileManager.default.temporaryDirectory.appendingPathComponent("usage-\(UUID().uuidString)", isDirectory: true)
+        defer {
+            try? FileManager.default.removeItem(at: elfsDirectory)
+            try? FileManager.default.removeItem(at: usageDirectory)
+        }
+        let elfManager = ElfManager(elfsDirectory: elfsDirectory, deletedFolderDisposal: .removePermanently)
+        try elfManager.createElf(identity: .init(name: "Juniper"))
+        let pricedProvider = UsageRecordingLanguageModelProvider(
+            wrapping: ScriptedLanguageModelProvider(scriptedResponses: [finishResponse]),
+            configuration: configuration,
+            usageLedger: LanguageModelUsageLedger(storageDirectoryURL: usageDirectory)
+        )
+        let scheduler = ElfTaskScheduler(elfManager: elfManager, languageModelProviderForWorker: { _ in pricedProvider })
+        let elfTask = try scheduler.enqueue(elfIdentifier: "juniper", instruction: "find flights")
+        await scheduler.waitUntilIdle()
+        let finishedTask = try #require(scheduler.tasks.first { $0.id == elfTask.id })
+        return (finishedTask, try journalEvents(of: elfTask.id, elfManager: elfManager))
+    }
+
+    @Test func aPricedModelsRoundsAddUpInTheTaskAndTheJournal() async throws {
+        let pricedConfiguration = ProviderConfiguration(kind: .anthropic, displayName: "Opus", baseURL: "https://api.anthropic.com", model: "claude-opus-5-5", supportsVision: true, presetIdentifier: "anthropic")
+        let (finishedTask, events) = try await runOneRoundTask(on: pricedConfiguration)
+        let taskCost = try #require(finishedTask.budgetUsage.estimatedCostInUSD)
+        #expect(taskCost > 0)
+        #expect(finishedTask.budgetUsage.inputTokens == 2_000)
+        #expect(finishedTask.budgetUsage.ranOnChatGPTPlan == false)
+        #expect(events.contains(.usage(inputTokens: 2_000, outputTokens: 500, estimatedCostInUSD: taskCost)))
+    }
+
+    @Test func aChatGPTPlanRunIsMarkedAndHasNoDollars() async throws {
+        let planConfiguration = ProviderConfiguration(kind: .chatGPTPlan, displayName: "ChatGPT", baseURL: "", model: "gpt-5", supportsVision: true, presetIdentifier: nil)
+        let (finishedTask, events) = try await runOneRoundTask(on: planConfiguration)
+        #expect(finishedTask.budgetUsage.ranOnChatGPTPlan)
+        #expect(finishedTask.budgetUsage.estimatedCostInUSD == nil)
+        #expect(events.contains(.usage(inputTokens: 2_000, outputTokens: 500, estimatedCostInUSD: nil)))
+    }
+
     @Test func runWritesStartToolsUsageAndEnd() async throws {
         var progressResponse = ScriptedLanguageModelProvider.toolCalls([ScriptedLanguageModelProvider.toolCall("report_progress", ["note": "found TAP"])])
         progressResponse.usage = LanguageModelUsage(inputTokens: 10, outputTokens: 5)

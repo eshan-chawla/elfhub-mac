@@ -436,6 +436,23 @@ final class LanguageModelUsageLedger: ObservableObject {
         return String(format: "%04d-%02d-%02d", dateComponents.year ?? 0, dateComponents.month ?? 0, dateComponents.day ?? 0)
     }
 
+    /// What one request cost and how that was decided, from the price list.
+    func pricing(
+        of usage: LanguageModelUsage,
+        webSearchCount: Int,
+        configuration: ProviderConfiguration
+    ) -> (costInDollars: Double, source: LanguageModelPricingSource) {
+        LanguageModelPricing.cost(
+            of: usage,
+            webSearchCount: webSearchCount,
+            kind: configuration.kind,
+            presetIdentifier: configuration.presetIdentifier,
+            baseURL: configuration.baseURL,
+            model: configuration.model,
+            priceList: priceList
+        )
+    }
+
     /// Adds one response to today's totals for its model and kind.
     func record(
         usage: LanguageModelUsage?,
@@ -445,15 +462,7 @@ final class LanguageModelUsageLedger: ObservableObject {
         date: Date = Date()
     ) {
         let reportedUsage = usage ?? LanguageModelUsage()
-        let pricedRequest = LanguageModelPricing.cost(
-            of: reportedUsage,
-            webSearchCount: webSearchCount,
-            kind: configuration.kind,
-            presetIdentifier: configuration.presetIdentifier,
-            baseURL: configuration.baseURL,
-            model: configuration.model,
-            priceList: priceList
-        )
+        let pricedRequest = pricing(of: reportedUsage, webSearchCount: webSearchCount, configuration: configuration)
         var requestTotals = LanguageModelUsageTotals()
         requestTotals.requests = 1
         requestTotals.requestsWithoutTokenCounts = usage == nil ? 1 : 0
@@ -546,6 +555,12 @@ final class UsageRecordingLanguageModelProvider: LanguageModelProvider {
     var capabilities: LanguageModelCapabilities { wrappedProvider.capabilities }
     var supportsProviderWebSearch: Bool { wrappedProvider.supportsProviderWebSearch }
     var supportsAnthropicComputerToolset: Bool { wrappedProvider.supportsAnthropicComputerToolset }
+
+    /// What a request of this usage cost on this provider, priced the way
+    /// the ledger prices it (a background task keeps the same number).
+    func pricing(of usage: LanguageModelUsage) -> (costInDollars: Double, source: LanguageModelPricingSource) {
+        usageLedger.pricing(of: usage, webSearchCount: 0, configuration: configuration)
+    }
 
     func streamResponse(
         _ request: LanguageModelRequest,

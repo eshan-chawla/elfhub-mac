@@ -44,6 +44,80 @@ nonisolated enum ElfTaskReportText {
     }
 }
 
+/// One line on what a task has used so far, for its Details.
+nonisolated enum ElfTaskBudgetLine {
+    // Fixed locale so the grouping reads the same on every Mac (and in tests).
+    private static func groupedNumberText(_ number: Int) -> String {
+        let numberFormatter = NumberFormatter()
+        numberFormatter.locale = Locale(identifier: "en_US_POSIX")
+        numberFormatter.numberStyle = .decimal
+        numberFormatter.usesGroupingSeparator = true
+        numberFormatter.groupingSeparator = ","
+        numberFormatter.groupingSize = 3
+        return numberFormatter.string(from: NSNumber(value: number)) ?? String(number)
+    }
+
+    private static func costText(estimatedCostInUSD: Double) -> String {
+        guard estimatedCostInUSD >= 0.005 else { return "under $0.01" }
+        return "about $" + String(format: "%.2f", locale: Locale(identifier: "en_US_POSIX"), estimatedCostInUSD)
+    }
+
+    /// `budgetUsage.rounds` adds up every run's rounds, so it reads "so far"
+    /// (the 25-round limit is per run). Output tokens are the task's total
+    /// limit. The cost is left out when no price is known.
+    static func text(for elfTask: ElfTask) -> String {
+        let budgetUsage = elfTask.budgetUsage
+        let roundsText = "\(groupedNumberText(budgetUsage.rounds)) \(budgetUsage.rounds == 1 ? "round" : "rounds") so far"
+        let outputTokensText = "\(groupedNumberText(budgetUsage.outputTokens)) of \(groupedNumberText(ElfTaskScheduler.maximumOutputTokensPerTask)) output tokens"
+        var lineParts = [roundsText, outputTokensText]
+        if budgetUsage.ranOnChatGPTPlan {
+            lineParts.append("on your ChatGPT plan")
+        } else if let estimatedCostInUSD = budgetUsage.estimatedCostInUSD {
+            lineParts.append(costText(estimatedCostInUSD: estimatedCostInUSD))
+        }
+        return lineParts.joined(separator: " · ")
+    }
+}
+
+/// The runs of a task, one line each with how it ended, and what each did
+/// outside elfhub's folders, from the task's journal.
+nonisolated enum ElfTaskRunSummary {
+    static func endReasonText(_ endReason: ElfTaskRunEndReason) -> String {
+        switch endReason {
+        case .finished: return "finished"
+        case .askedAQuestion: return "asked you a question"
+        case .outOfBudget: return "ran out of time or room"
+        case .stopped: return "stopped"
+        case let .failed(failureText): return "failed: \(failureText)"
+        case .interrupted: return "cut off (elfhub quit)"
+        }
+    }
+
+    static func lines(from entries: [ElfTaskJournalEntry]) -> [String] {
+        var runLines: [String] = []
+        // Where the current run's "Run n: …" line sits, so its end can be filled in.
+        var currentRunLineIndex: Int?
+        var currentRunNumber = 0
+        for journalEntry in entries {
+            switch journalEntry.event {
+            case let .runStarted(runNumber):
+                currentRunNumber = runNumber
+                runLines.append("Run \(runNumber): running")
+                currentRunLineIndex = runLines.count - 1
+            case let .runEnded(endReason):
+                if let currentRunLineIndex {
+                    runLines[currentRunLineIndex] = "Run \(currentRunNumber): \(endReasonText(endReason))"
+                }
+            case let .outsideEffect(_, summary):
+                runLines.append("  · \(summary)")
+            default:
+                break
+            }
+        }
+        return runLines
+    }
+}
+
 nonisolated enum ElfTaskReportPlanner {
     static func plan(
         isVoiceIdle: Bool,

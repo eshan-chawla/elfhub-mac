@@ -551,6 +551,20 @@ final class ElfTaskScheduler: ObservableObject {
         let maximumRounds = Self.maximumWorkerRounds
             + (screenAccess.map { ScreenWorkForTurn.maximumHandovers(totalStepsForRequest: $0.screenWork.stepsLeftForRequest) } ?? 0)
         let runDeadline = screenAccess == nil ? runDeadlineWithoutScreen : runDeadlineWithScreen
+        // This run's input tokens and cost, added to the task when the run
+        // ends (the task is re-read from storage after the loop).
+        var runInputTokens = 0
+        var runEstimatedCostInUSD: Double?
+        var runUsedChatGPTPlan = false
+        func addRunUsage(to budgetUsage: inout ElfTaskBudgetUsage) {
+            budgetUsage.inputTokens += runInputTokens
+            if let runEstimatedCostInUSD {
+                budgetUsage.estimatedCostInUSD = (budgetUsage.estimatedCostInUSD ?? 0) + runEstimatedCostInUSD
+            }
+            if runUsedChatGPTPlan {
+                budgetUsage.ranOnChatGPTPlan = true
+            }
+        }
 
         do {
             let loopResult = try await ElfAgentLoop.run(
@@ -570,10 +584,29 @@ final class ElfTaskScheduler: ObservableObject {
                 onModelRoundEnded: { _ in },
                 onModelRoundUsage: { roundUsage in
                     guard let roundUsage else { return }
+                    // Priced the way Settings › General › Usage and cost prices
+                    // it. A plan round has no price and an unknown one has none
+                    // to give: neither adds dollars.
+                    var roundEstimatedCostInUSD: Double?
+                    if let pricedProvider = languageModelProvider as? UsageRecordingLanguageModelProvider {
+                        let roundPricing = pricedProvider.pricing(of: roundUsage)
+                        switch roundPricing.source {
+                        case .chatGPTPlan:
+                            runUsedChatGPTPlan = true
+                        case .unknown:
+                            break
+                        case .priceList, .reportedByProvider, .onThisMac:
+                            roundEstimatedCostInUSD = roundPricing.costInDollars
+                        }
+                    }
+                    runInputTokens += roundUsage.totalInputTokens
+                    if let roundEstimatedCostInUSD {
+                        runEstimatedCostInUSD = (runEstimatedCostInUSD ?? 0) + roundEstimatedCostInUSD
+                    }
                     try? taskJournal?.append(.usage(
                         inputTokens: roundUsage.totalInputTokens,
                         outputTokens: roundUsage.outputTokens,
-                        estimatedCostInUSD: nil
+                        estimatedCostInUSD: roundEstimatedCostInUSD
                     ))
                 },
                 onToolFinished: { toolName, toolOutcome in
@@ -588,6 +621,7 @@ final class ElfTaskScheduler: ObservableObject {
             runningTask.progressNotes = workerSession.progressNotes
             runningTask.budgetUsage.rounds += loopResult.roundsUsed
             runningTask.budgetUsage.outputTokens += loopResult.outputTokensUsed
+            addRunUsage(to: &runningTask.budgetUsage)
             // Stop pressed while the last round's tools ran: it's stopped.
             if taskIdentifiersBeingCancelled.remove(taskIdentifier) != nil {
                 runEndReason = .stopped
@@ -634,6 +668,7 @@ final class ElfTaskScheduler: ObservableObject {
         } catch {
             runningTask = task(withIdentifier: taskIdentifier) ?? runningTask
             runningTask.progressNotes = workerSession.progressNotes
+            addRunUsage(to: &runningTask.budgetUsage)
             if taskIdentifiersBeingCancelled.remove(taskIdentifier) != nil {
                 runEndReason = .stopped
                 finish(&runningTask, as: .cancelled, failureReason: nil)
@@ -734,6 +769,18 @@ final class ElfTaskScheduler: ObservableObject {
         guard !forgottenTaskIdentifiers.contains(journaledTask.id),
               let taskElf = elfManager.elf(withIdentifier: journaledTask.elfIdentifier) else { return nil }
         return ElfTaskJournal(store: ElfTaskStore(home: taskElf.home), taskIdentifier: journaledTask.id)
+    }
+
+    /// The journal's entries for the task's Details (empty when it has none).
+    func journalEntries(forTask journaledTask: ElfTask) -> [ElfTaskJournalEntry] {
+        journal(forTask: journaledTask)?.entries() ?? []
+    }
+
+    /// A file a task lists, found only inside its Elf's folder (nil when the
+    /// path leaves it or the Elf is gone).
+    func fileURL(forTask elfTask: ElfTask, homeRelativePath: String) -> URL? {
+        guard let taskElf = elfManager.elf(withIdentifier: elfTask.elfIdentifier) else { return nil }
+        return try? taskElf.home.resolvedURLForElfTool(homeRelativePath, access: .read)
     }
 
     // MARK: Storage

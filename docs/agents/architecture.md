@@ -273,13 +273,18 @@
   in the foreground (step by step when action mode is on). Each task keeps a journal of its runs beside it (`ElfTaskJournal`,
   `.elfhub/tasks/<id>.events.jsonl`, append-only, summaries redacted and cut to 200 characters, removed with the task, never exported).
   The scheduler journals each run: `runStarted` (numbered by the earlier starts), one `toolFinished` per tool result (`ElfAgentLoop`'s
-  `onToolFinished`), one `usage` per model round, even one that ran over the budget (`onModelRoundUsage`; cost not yet filled), `outsideEffect` for each kit command
+  `onToolFinished`), one `usage` per model round, even one that ran over the budget (`onModelRoundUsage`, with the round's estimated cost when its price is known), `outsideEffect` for each kit command
   (`ElfTurnEffectLedger.recordKitCommandStarted`), each file change (the ledger's `onFileChanged`) and a hand-over that acted
   (journalled once per sub-task from the run's `onRunChanged` at its first step that isn't a wait, so a quit mid-hand-over still leaves it), `questionAsked`, `answerReceived`, `screenGranted`, and a `runEnded` reason
   on every way out. Writes use `try?`: a failed entry never fails a run. A run cut off by a quit has no `runEnded`; relaunch
   (`requeueInterruptedTasks`, for a task of any status) closes it with `.interrupted`, and `ElfTaskJournal.lastRunWasCutOffAfterAnEffect` then returns the
   effect it had made. A resumed run's first message ends with `ElfTaskResumeBrief` (read before the run's own `runStarted`): the fenced
   "Earlier runs:" lines, and outside the fence a "stopped unexpectedly after: …, check whether that happened" sentence after a cut-off effect.
+  A task row's "Details" (opened: the journal is read once) shows `ElfTaskBudgetLine` ("12 rounds so far · 31,200 of 80,000 output
+  tokens · about $0.14"; rounds and tokens are totals across runs; cost priced like the usage ledger by
+  `UsageRecordingLanguageModelProvider.pricing(of:)`, added per round into `budgetUsage.inputTokens` / `estimatedCostInUSD`, left out
+  when no price is known, "on your ChatGPT plan" once a round ran on the plan), `ElfTaskRunSummary` lines (each run's end reason and
+  outside effects) and the notes; each listed file has Open and Show in Finder, resolved only through `ElfHome`.
   A background task that needs the screen calls `request_screen`: it waits with
   "Juniper needs your screen for a moment, to …", and a yes in the user's own words (main's `answer_task` passes them on; its own wording
   never counts) within 5 minutes lets its next run hand screen work to the screen agent like a foreground Elf (`hand_to_screen_agent` with a

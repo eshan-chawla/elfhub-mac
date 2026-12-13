@@ -201,7 +201,7 @@ One entry per test file, with what it covers.
 - `ElfTaskResumeBriefTests` (no earlier run gives nil, lines listed by run, the cut-off sentence, older lines counted past 60)
 - `ElfTaskToolTests` (assign by name, alias or yourself, unknown elf, no double assignment on restart, check/answer/cancel by short id,
   search chats, only main has them, task tags, roster)
-- `ElfTaskReportingTests` (when to report, status block, chat search, classifier shortcuts and lenient reading)
+- `ElfTaskReportingTests` (when to report, budget line, run lines, status block, chat search, classifier shortcuts and lenient reading)
 - `ElfImporterTests` (export then import, unique names, switches reset, model matching, chats under new ids, preview writes nothing)
 - `ElfPackageTests` (manifest, every refusal)
 - `ElfArchiveTests` (CRC, listing, round trips with macOS's ditto, damaged data)
@@ -218,7 +218,7 @@ One entry per test file, with what it covers.
   a task's runs upserted by id and closed as interrupted when requeued)
 - `ElfTaskSchedulerTests` (one per elf and three overall, a full run with summary and files, a long summary kept whole, ask and answer,
   budgets, cancel, no screen/task tools for workers, non-tool elf on main's model)
-- `ElfTaskTests` (status moves, store round trip, requeue at launch, never exported, older files load)
+- `ElfTaskTests` (status moves, store round trip, requeue at launch, never exported, older files load, new budget fields default)
 - `ScreenAgentHandoverTests` (a hand-over returns the report and marks the turn screen-influenced, steps shared across sub-tasks, a
   hand-over refused once the request's time is used up or past its deadline, a sub-task past the deadline ending out of steps, hand-overs
   counted with the cap's own refusal and hand-overs left in each report, a hand-over stopped by Esc still cleans up the run, nothing more

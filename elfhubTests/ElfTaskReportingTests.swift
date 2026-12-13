@@ -164,4 +164,72 @@ struct ElfTaskReportingTests {
         #expect(ElfTaskClassifier.shortcutKind(for: "look into this error") != .long)
         #expect(ElfTaskClassifier.shortcutKind(for: "is the draft ready?") != .long)
     }
+
+    // MARK: Budget line and run lines
+
+    private func makeTaskWithBudget(rounds: Int = 12, outputTokens: Int = 31_200) -> ElfTask {
+        var budgetedTask = ElfTask(elfIdentifier: "juniper", instruction: "find flights")
+        budgetedTask.budgetUsage.rounds = rounds
+        budgetedTask.budgetUsage.outputTokens = outputTokens
+        return budgetedTask
+    }
+
+    @Test func budgetLineWithKnownPrice() {
+        var budgetedTask = makeTaskWithBudget()
+        budgetedTask.budgetUsage.estimatedCostInUSD = 0.1449
+        #expect(ElfTaskBudgetLine.text(for: budgetedTask) == "12 rounds so far · 31,200 of 80,000 output tokens · about $0.14")
+    }
+
+    @Test func budgetLineWithoutPriceOmitsCost() {
+        let budgetedTask = makeTaskWithBudget()
+        #expect(ElfTaskBudgetLine.text(for: budgetedTask) == "12 rounds so far · 31,200 of 80,000 output tokens")
+    }
+
+    @Test func budgetLineOnChatGPTPlan() {
+        var budgetedTask = makeTaskWithBudget()
+        budgetedTask.budgetUsage.ranOnChatGPTPlan = true
+        #expect(ElfTaskBudgetLine.text(for: budgetedTask) == "12 rounds so far · 31,200 of 80,000 output tokens · on your ChatGPT plan")
+    }
+
+    @Test func budgetLineUnderOneCent() {
+        var budgetedTask = makeTaskWithBudget(rounds: 1, outputTokens: 50)
+        budgetedTask.budgetUsage.estimatedCostInUSD = 0.002
+        #expect(ElfTaskBudgetLine.text(for: budgetedTask) == "1 round so far · 50 of 80,000 output tokens · under $0.01")
+    }
+
+    private func journalEntry(_ event: ElfTaskJournalEvent) -> ElfTaskJournalEntry {
+        ElfTaskJournalEntry(date: Date(timeIntervalSince1970: 0), event: event)
+    }
+
+    @Test func runLinesListEachRunWithItsEndReasonAndEffects() {
+        let entries = [
+            journalEntry(.runStarted(runNumber: 1)),
+            journalEntry(.outsideEffect(kind: .fileChange, summary: "wrote files/flights.md")),
+            journalEntry(.runEnded(reason: .askedAQuestion)),
+            journalEntry(.runStarted(runNumber: 2)),
+            journalEntry(.runEnded(reason: .failed("no network"))),
+            journalEntry(.runStarted(runNumber: 3)),
+        ]
+        #expect(ElfTaskRunSummary.lines(from: entries) == [
+            "Run 1: asked you a question",
+            "  · wrote files/flights.md",
+            "Run 2: failed: no network",
+            "Run 3: running",
+        ])
+    }
+
+    @Test func runLinesNameEveryEndReason() {
+        let endReasonsAndWords: [(ElfTaskRunEndReason, String)] = [
+            (.finished, "finished"), (.outOfBudget, "ran out of time or room"),
+            (.stopped, "stopped"), (.interrupted, "cut off (elfhub quit)"),
+        ]
+        for (endReason, endReasonWords) in endReasonsAndWords {
+            let entries = [journalEntry(.runStarted(runNumber: 1)), journalEntry(.runEnded(reason: endReason))]
+            #expect(ElfTaskRunSummary.lines(from: entries) == ["Run 1: \(endReasonWords)"])
+        }
+    }
+
+    @Test func runLinesAreEmptyWithoutAJournal() {
+        #expect(ElfTaskRunSummary.lines(from: []).isEmpty)
+    }
 }
