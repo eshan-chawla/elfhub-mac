@@ -409,6 +409,19 @@ struct ComputerUseRunTraceTests {
         #expect(imageData(of: trace.steps.first?.afterImageFileName, in: trace, store: store) == TraceRecordingFakeScreen.maskedImageData(frameNumber: 1))
     }
 
+    @Test func aStepStoppedWhileFiringIsRecordedAsSuch() async throws {
+        let store = makeThrowawayStore()
+        defer { store.deleteAllTraces() }
+        let screen = TraceRecordingFakeScreen()
+        screen.scriptedOutcomes = [.stoppedWhileFiring]
+        let (session, recorder) = makeRecordedSession(screen: screen, store: store)
+        _ = await session.runStep([toolsetCall("a", "type", #"{"text":"hunter2"}"#)])
+        await recorder.finish(ending: .stoppedByUser, endingReason: nil)
+        let trace = try #require(store.loadTrace(withIdentifier: recorder.trace.id))
+        #expect(trace.steps.map(\.outcome) == [.stoppedWhileFiring])
+        #expect(trace.steps.first?.recordLine == "type 7 characters")
+    }
+
     @Test func typedTextIsOnlyALength() async throws {
         let store = makeThrowawayStore()
         defer { store.deleteAllTraces() }

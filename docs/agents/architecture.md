@@ -565,8 +565,10 @@
   already acted (`mayRestartTurnOnFallbackModel`, `ElfTurnEffectLedger.didActOnScreen` set even when the turn throws). Esc and takeover are
   watched for the whole Elf turn while it may hand over. A stop before a step's events is "Not executed: the user stopped this."
   (`.stoppedByUser`); one that lands while the step is being done or right after is `.stoppedWhileFiring` (action log and run trace
-  outcome of the same name), told to the model as `ComputerUseSession.stoppedWhileFiringResultText` ("it may have happened. Look before
-  doing it again."). Models without tool calling only point and annotate.
+  outcome of the same name). The round ends, so the model learns it from `ComputerUseSession.stepStoppedWhileFiring` (typed text only as
+  its length): the screen agent's report to the Elf adds "the step being done when they stopped may have happened: …", and the next
+  turn's history adds "(the user stopped you while you were doing: … — it may have happened; look before doing it again)"
+  (`stoppedWhileFiringResultText` is the result text it would get were the round to continue). Models without tool calling only point and annotate.
 - **Awake during a run, safe when it sleeps anyway** (`ComputerUseWakeGuard.swift`): `beginComputerUseRun` holds one IOKit assertion
   (`kIOPMAssertionTypePreventUserIdleDisplaySleep`, "elfhub is working on your screen" — no display or idle system sleep) for the whole run,
   foreground or background — steps, waits, approval cards, the model's thinking — and `finishComputerUseRun` releases it (a newer begin

@@ -136,6 +136,9 @@ final class ComputerUseSession: ComputerUseStepExecutor {
     /// The step the run stopped at because the user said no or didn't
     /// answer the approval in time; nil when it ended any other way.
     private(set) var stepLeftWaitingForApproval: String?
+    /// The step being done when the user's stop landed, so it may have
+    /// happened (typed text only as its length); nil when no stop landed mid-step.
+    private(set) var stepStoppedWhileFiring: String?
     /// Set when the run ended because the Mac slept, the screen locked or
     /// the user switched away (the ending is then the user's step).
     private(set) var screenUnavailabilityThatEndedTheRun: ComputerUseScreenUnavailability?
@@ -580,6 +583,11 @@ final class ComputerUseSession: ComputerUseStepExecutor {
             round.results.append((toolCall, "Not executed: the user stopped this.", nil, true))
             recordActionStep(recordLine: recordLineWithoutTypedText, outcome: .stoppedByUser)
         case .stoppedWhileFiring:
+            if case let .type(typedText) = action.withoutModifierKeys {
+                stepStoppedWhileFiring = "type \(typedText.count) characters"
+            } else {
+                stepStoppedWhileFiring = action.humanReadableDescription
+            }
             round.ending = .stopNow(spokenReason: nil)
             round.results.append((toolCall, Self.stoppedWhileFiringResultText, nil, true))
             recordActionStep(recordLine: recordLineWithoutTypedText, outcome: .stoppedWhileFiring)

@@ -634,6 +634,7 @@ struct ComputerUseSessionTests {
         for (endingOutcome, expectedSpokenReason) in [
             (ComputerUseActionOutcome.declinedByUser, String?.none),
             (.stoppedByUser, nil),
+            (.stoppedWhileFiring, nil),
             (.handedToUser(reason: "that's a password field, so please fill it in yourself."), "that's a password field, so please fill it in yourself."),
         ] {
             let screen = FakeComputerUseScreen()
@@ -658,7 +659,7 @@ struct ComputerUseSessionTests {
         #expect(stepResult.ending == .stopNow(spokenReason: nil))
     }
 
-    @Test func stopDuringPerformIsReportedAsMayHaveHappened() async {
+    @Test func aStepStoppedWhileFiringGoesBackAsMayHaveHappenedAndEndsTheRun() async {
         let screen = FakeComputerUseScreen()
         screen.scriptedOutcomes = [.stoppedWhileFiring]
         let session = makeSession(screen: screen)
@@ -666,12 +667,37 @@ struct ComputerUseSessionTests {
             toolsetCall("a", "type", #"{"text":"secret plans"}"#),
             toolsetCall("b", "key", #"{"text":"return"}"#),
         ])
-        let firstResultText = computerResults(stepResult).first?.resultText
-        #expect(firstResultText == ComputerUseSession.stoppedWhileFiringResultText)
-        #expect(firstResultText?.contains("Not executed") == false)
+        let results = computerResults(stepResult)
+        #expect(results.first?.resultText == ComputerUseSession.stoppedWhileFiringResultText)
+        #expect(results.first?.resultText.contains("Not executed") == false)
+        #expect(results.last?.resultText.contains("Not executed") == true)
+        #expect(screen.performedActions.isEmpty, "the second call never ran")
         #expect(stepResult.ending == .stopNow(spokenReason: nil))
         #expect(session.hasEnded)
         #expect(session.stepLeftWaitingForApproval == nil)
+        #expect(session.stepStoppedWhileFiring == "type 12 characters", "typed text only as its length")
+        #expect(session.stepStoppedWhileFiring?.contains("secret") == false)
+    }
+
+    @Test func aReportAndTheNextTurnsHistoryNameTheStepThatMayHaveHappened() {
+        var report = ScreenAgentReport(
+            status: .couldNot, update: "", findings: "", performedStepDescriptions: [], ending: .stoppedByUser, stepsLeftForRequest: 5
+        )
+        #expect(!report.textForElf.contains("may have happened"))
+        report.stepStoppedWhileFiring = "type 12 characters"
+        #expect(report.textForElf.contains("the user stopped it."))
+        #expect(report.textForElf.contains("the step being done when they stopped may have happened: type 12 characters. look before doing it again."))
+
+        let historyText = CompanionTurnPipeline.assistantTextForHistory(
+            spokenText: "done.",
+            notepad: nil,
+            fileChanges: [],
+            screenStepDescriptions: ["click here"],
+            screenStepStoppedWhileFiring: "type 12 characters"
+        )
+        #expect(historyText.contains("(on the screen you did: click here)"))
+        #expect(historyText.contains("(the user stopped you while you were doing: type 12 characters — it may have happened; look before doing it again)"))
+        #expect(!historyText.contains("(you stopped before:"))
     }
 
     /// A run stopped at an unanswered approval used to leave nothing in the

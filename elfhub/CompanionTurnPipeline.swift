@@ -834,6 +834,7 @@ final class CompanionTurnPipeline {
             fileChanges: turnFileChanges,
             screenStepDescriptions: screenWork?.performedStepDescriptions ?? [],
             screenStepLeftWaitingForApproval: screenWork?.stepLeftWaitingForApproval,
+            screenStepStoppedWhileFiring: screenWork?.stepStoppedWhileFiring,
             screenWorkStoppedBecause: screenWork?.screenUnavailabilityThatStoppedTheWork
         )
         if let elfToolContextForTurn, !turnFileChanges.isEmpty {
@@ -967,6 +968,8 @@ final class CompanionTurnPipeline {
         fileChanges: [ElfChangeLogEntry],
         screenStepDescriptions: [String] = [],
         screenStepLeftWaitingForApproval: String? = nil,
+        /// The step the user's stop landed on while it was being done.
+        screenStepStoppedWhileFiring: String? = nil,
         /// The Mac sleeping, locking or switching user that stopped the
         /// screen work, so the note says why instead of "didn't okay it".
         screenWorkStoppedBecause screenUnavailability: ComputerUseScreenUnavailability? = nil
@@ -995,6 +998,12 @@ final class CompanionTurnPipeline {
             assistantTextForHistory += "\n\n(the screen work stopped while waiting: "
                 + Self.reasonWithoutClosingPeriod(screenUnavailability)
                 + "; carry on if they ask, looking at the screen again first.)"
+        }
+        // A step the user stopped while it was being done: it may have
+        // happened, so the next turn looks before doing it again.
+        if let screenStepStoppedWhileFiring {
+            assistantTextForHistory += "\n\n(the user stopped you while you were doing: " + screenStepStoppedWhileFiring
+                + " — it may have happened; look before doing it again)"
         }
         return assistantTextForHistory
     }
