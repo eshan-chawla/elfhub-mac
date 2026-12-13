@@ -458,6 +458,11 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ElfTask.swift`** (~230 lines) — Background tasks: `ElfTask` (elf, instruction, context from main, chat excerpt, status, progress notes,
   pending question, answers, result, budget use, reported), `ElfTaskStatusMachine` (queued → running → needsInput ⇄ queued → done / failed /
   cancelled), `ElfTaskStore` (`.elfhub/tasks/<id>.json`, never exported; running tasks requeued at launch).
+- **`ElfSchedule.swift`** (~240 lines) — Schedules: `ElfScheduleTiming` (once, daily, weekdays, weekly), `ElfScheduleKind` (reminder, task),
+  `ElfSchedule` (older files load with `isPaused` false, `revision` 1), `ElfSchedulePlanner.nextDueDate` (walks days in the schedule's time zone,
+  so 8:00 stays 8:00 across daylight-saving changes; a skipped time runs after the gap, a repeated one once), run records
+  (`ElfScheduleRunOutcome`, `ElfScheduleSkipReason`) and `ElfScheduleStore` (`.elfhub/schedules/<id>.json` plus `<id>.runs.jsonl`, newest 100
+  kept; never exported).
 - **`ElfTaskJournal.swift`** (~120 lines) — `ElfTaskJournal`: an append-only record of what each run of a background task did, as JSON Lines
   in `.elfhub/tasks/<id>.events.jsonl` (`ElfTaskJournalEvent`, `ElfTaskEffectKind`, `ElfTaskRunEndReason`); summaries are redacted with
   `ErrorReportRedactor` (no Keychain reads) and cut to 200 characters; undecodable lines are skipped; deleted with its task.
