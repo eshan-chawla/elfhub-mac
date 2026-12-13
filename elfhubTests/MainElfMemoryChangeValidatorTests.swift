@@ -109,6 +109,20 @@ struct MainElfMemoryChangeValidatorTests {
         #expect(keptAdditions.count == 1)
     }
 
+    @Test func accentedAndNonLatinFactsAreMatchedAsWholeWords() {
+        #expect(MainElfMemoryChangeValidator.containsAsWholeWords("café", in: "- loves café au lait"))
+        #expect(!MainElfMemoryChangeValidator.containsAsWholeWords("caf", in: "- loves café au lait"))
+        #expect(MainElfMemoryChangeValidator.containsAsWholeWords("любит зелёный чай", in: "- любит зелёный чай <!-- from a chat -->"))
+        #expect(MainElfMemoryChangeValidator.containsAsWholeWords("喜欢绿茶", in: "- 喜欢绿茶"))
+        let keptAdditions = validatedAdditions(
+            fact: "喜欢绿茶",
+            quote: "我喜欢绿茶",
+            usersOwnMessages: ["我喜欢绿茶"],
+            currentUserNotes: "## About you\n- 喜欢绿茶\n"
+        )
+        #expect(keptAdditions.isEmpty)
+    }
+
     @Test func aValidFactKeepsItsSection() {
         let proposal = additionProposal(fact: "planned a Lisbon trip for May", quote: "going to Lisbon", section: .talkedAbout)
         let validatedProposal = MainElfMemoryChangeValidator.validated(

@@ -114,7 +114,23 @@ nonisolated enum MainElfMemoryChangeValidator {
     /// whole words of the text ("tea" is not in "team", "likes cilantro" is
     /// not in "dislikes cilantro"). Case, curly quotes and spacing are ignored.
     static func containsAsWholeWords(_ phrase: String, in text: String) -> Bool {
-        UtteranceWords.firstIndex(ofPhrase: normalized(phrase), in: UtteranceWords.words(in: normalized(text))) != nil
+        let phraseWords = words(in: normalized(phrase))
+        let textWords = words(in: normalized(text))
+        guard !phraseWords.isEmpty, textWords.count >= phraseWords.count else { return false }
+        return (0...(textWords.count - phraseWords.count)).contains { startIndex in
+            Array(textWords[startIndex..<(startIndex + phraseWords.count)]) == phraseWords
+        }
+    }
+
+    /// Words by the system's word breaks, so accents ("café"), apostrophes
+    /// ("i'm") and scripts without ASCII letters (Cyrillic, Chinese, Arabic)
+    /// all work; `UtteranceWords` only knows a-z and is for English wording.
+    private static func words(in normalizedText: String) -> [String] {
+        var foundWords: [String] = []
+        normalizedText.enumerateSubstrings(in: normalizedText.startIndex..., options: .byWords) { word, _, _, _ in
+            if let word { foundWords.append(word) }
+        }
+        return foundWords
     }
 
     private static func factIsAcceptable(_ fact: String) -> Bool {

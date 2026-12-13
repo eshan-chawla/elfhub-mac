@@ -223,6 +223,27 @@ import Testing
         #expect(fixture.mainHome.readUserNotes().contains("- likes cilantro <!--"))
     }
 
+    @Test func rememberingACyrillicFactTwiceIsADuplicateNoOp() async throws {
+        let fixture = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.elfsDirectory) }
+        try fixture.writeUserNotes("## About you\n\n- любит зелёный чай\n\n")
+        let outcome = try await fixture.run(
+            "remember", ["fact": "любит зелёный чай", "quote": "я люблю зелёный чай"],
+            fixture.context(userUtterance: "remember: я люблю зелёный чай")
+        )
+        #expect(outcome.resultText == "remembered: любит зелёный чай")
+        #expect(outcome.fileChanges.isEmpty)
+    }
+
+    @Test func forgetMatchesANonLatinPhrase() async throws {
+        let fixture = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.elfsDirectory) }
+        try fixture.writeUserNotes("## About you\n\n- любит зелёный чай\n- likes tea\n\n")
+        let outcome = try await fixture.run("forget", ["about": "зелёный чай"], fixture.context(userUtterance: "forget зелёный чай"))
+        #expect(outcome.resultText == "forgot: любит зелёный чай")
+        #expect(fixture.mainHome.readUserNotes().contains("- likes tea"))
+    }
+
     @Test func forgetSaysWhenNothingMatches() async throws {
         let fixture = try makeFixture()
         defer { try? FileManager.default.removeItem(at: fixture.elfsDirectory) }
