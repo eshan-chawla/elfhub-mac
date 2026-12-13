@@ -336,7 +336,12 @@
   fired): a repeat due meanwhile is logged `.previousRunStillGoing`. "Run now" (`runNow`) fires once, logs `.ranNow` and leaves `nextDueAt`
   alone, returning nil while a run is active. An edit bumps `revision` and re-plans from now; pausing, editing and deleting cancel a queued run
   of the schedule (a working one goes on); resuming re-plans from now, so what came due while paused is neither run nor logged. A one-time
-  schedule that ran is forgotten 7 days after its time.
+  schedule that ran is forgotten 7 days after its time. Firing (`LiveElfScheduleFiring`, `ElfScheduleFiring.swift`): a reminder posts its
+  notification and calls `CompanionManager.presentReminder` (earcon, pill line, spoken when idle even with spoken task reports off; no chat
+  bubble, no model call); a task is queued with `ElfTaskScheduler.enqueue(origin: .schedule)`. The task scheduler asks the runner's start gate
+  (`scheduledTaskMayStart`) for each queued scheduled task before starting any: a schedule that is gone, edited (other `revision`) or paused
+  cancels the run (never reported) and logs `.scheduleChangedBeforeStart` or `.pausedBeforeStart`; pausing or editing also logs that when it
+  cancels a queued run. The first saved schedule asks for notification permission (`add`); launch never does.
 - **Error reports** (`ErrorReporting.swift`, `ErrorReportPanel.swift`): when a voice turn, a typed chat or a background task run fails
   (`CompanionManager`'s voice catch, `TextChatViewModel`'s typed catch, `ElfTaskScheduler.onTaskRunFailedWithError`),
   `ErrorReportPresenter.offerReport` offers to file it — only errors that look like elfhub's bug (`ErrorReportEligibility`: a request the

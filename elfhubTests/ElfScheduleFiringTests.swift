@@ -1,0 +1,244 @@
+//
+//  ElfScheduleFiringTests.swift
+//  elfhubTests
+//
+//  Firing a due schedule: a reminder is spoken and notified with no model
+//  call; a scheduled task becomes a background task of its Elf, and starts
+//  only while its schedule still matches (not paused, same revision). Throwaway
+//  folders, a scripted model and a recording poster; nothing real is touched.
+//
+
+import Foundation
+import Testing
+@testable import elfhub
+
+@MainActor
+@Suite struct ElfScheduleFiringTests {
+
+    private static let toronto = TimeZone(identifier: "America/Toronto")!
+    private static let britishLocale = Locale(identifier: "en_GB")
+
+    private final class ScreenAccessCounter {
+        var requestCount = 0
+    }
+
+    @MainActor
+    private struct Fixture {
+        let runner: ElfScheduleRunner
+        let firing: LiveElfScheduleFiring
+        let elfTaskScheduler: ElfTaskScheduler
+        let elfManager: ElfManager
+        let provider: ScriptedLanguageModelProvider
+        let poster: RecordingNotificationPoster
+        let screenAccessCounter: ScreenAccessCounter
+        let announcements: AnnouncementBox
+        let cleanUp: () -> Void
+
+        func store() -> ElfScheduleStore { ElfScheduleStore(home: elfManager.elf(withIdentifier: "juniper")!.home) }
+    }
+
+    @MainActor
+    private final class AnnouncementBox {
+        var announcements: [ElfReminderAnnouncement] = []
+        weak var runner: ElfScheduleRunner?
+    }
+
+    private func finishCall() -> LanguageModelResponse {
+        ScriptedLanguageModelProvider.toolCalls([
+            ScriptedLanguageModelProvider.toolCall("finish_task", ["summary": "Checked.", "files": [String]()]),
+        ])
+    }
+
+    private func makeFixture(scriptedResponses: [LanguageModelResponse] = [], now: Date = Date()) throws -> Fixture {
+        let elfsDirectory = FileManager.default.temporaryDirectory.appendingPathComponent("elfs-\(UUID().uuidString)", isDirectory: true)
+        let elfManager = ElfManager(elfsDirectory: elfsDirectory, deletedFolderDisposal: .removePermanently)
+        try elfManager.createElf(identity: .init(name: "Juniper"))
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: scriptedResponses)
+        let screenAccessCounter = ScreenAccessCounter()
+        let announcementBox = AnnouncementBox()
+        let poster = RecordingNotificationPoster()
+        // The gate reaches the runner at call time, as CompanionManager's does.
+        let elfTaskScheduler = ElfTaskScheduler(
+            elfManager: elfManager,
+            languageModelProviderForWorker: { _ in provider },
+            screenAccessForWorker: { _, _, _, _ in
+                screenAccessCounter.requestCount += 1
+                return .unavailable(reason: "no screen in tests")
+            },
+            scheduledTaskMayStart: { [announcementBox] elfTask in announcementBox.runner?.scheduledTaskMayStart(elfTask) ?? false }
+        )
+        let firing = LiveElfScheduleFiring(
+            elfManager: elfManager,
+            elfTaskScheduler: elfTaskScheduler,
+            notificationPoster: poster,
+            presentReminder: { announcementBox.announcements.append($0) },
+            locale: Self.britishLocale
+        )
+        let runner = ElfScheduleRunner(
+            elfManager: elfManager,
+            elfTaskScheduler: elfTaskScheduler,
+            firing: firing,
+            notificationPoster: poster,
+            now: { now },
+            sleeper: { _ in },
+            workspaceNotificationCenter: NotificationCenter()
+        )
+        announcementBox.runner = runner
+        return Fixture(
+            runner: runner, firing: firing, elfTaskScheduler: elfTaskScheduler, elfManager: elfManager, provider: provider,
+            poster: poster, screenAccessCounter: screenAccessCounter, announcements: announcementBox,
+            cleanUp: { try? FileManager.default.removeItem(at: elfsDirectory) }
+        )
+    }
+
+    private func makeSchedule(kind: ElfScheduleKind, conversationIdentifier: UUID? = nil) -> ElfSchedule {
+        ElfSchedule(
+            elfIdentifier: "juniper",
+            title: "Morning check",
+            instruction: "check the weather",
+            kind: kind,
+            timing: .daily(hour: 15, minute: 0),
+            timeZoneIdentifier: Self.toronto.identifier,
+            createdFromUserWords: "every day at 3pm",
+            createdAt: Date(timeIntervalSince1970: 1_700_000_000),
+            originConversationIdentifier: conversationIdentifier
+        )
+    }
+
+    private func torontoDate(hour: Int, minute: Int = 0) -> Date {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = Self.toronto
+        return calendar.date(from: DateComponents(year: 2027, month: 3, day: 15, hour: hour, minute: minute))!
+    }
+
+    @Test func aReminderSpeaksAndNotifiesWithoutAModelCall() async throws {
+        let fixture = try makeFixture()
+        defer { fixture.cleanUp() }
+        let schedule = makeSchedule(kind: .reminder(text: "call Sam"))
+        let result = await fixture.firing.fire(schedule, dueAt: torontoDate(hour: 15), secondsLate: nil)
+        #expect(result == .reminderDelivered)
+        #expect(fixture.announcements.announcements.map(\.spokenLine) == ["Reminder from Juniper: call Sam"])
+        #expect(fixture.poster.postedNotifications.count == 1)
+        #expect(fixture.poster.postedNotifications.first?.title == "Reminder from Juniper")
+        #expect(fixture.provider.receivedRequests.isEmpty)
+    }
+
+    @Test func aLateReminderSaysWhenItWasDue() async throws {
+        let fixture = try makeFixture()
+        defer { fixture.cleanUp() }
+        let schedule = makeSchedule(kind: .reminder(text: "call Sam"))
+        _ = await fixture.firing.fire(schedule, dueAt: torontoDate(hour: 15), secondsLate: 3_600)
+        #expect(fixture.announcements.announcements.first?.spokenLine.hasSuffix(" (it was due at 15:00)") == true)
+        #expect(fixture.poster.postedNotifications.first?.body == "call Sam (it was due at 15:00)")
+    }
+
+    @Test func theMainElfsReminderNeedsNoName() {
+        let spokenLine = ElfReminderText.spokenLine(
+            reminderText: "call Sam", elfName: "Main", isMainElf: true, dueAt: nil, secondsLate: nil,
+            timeZone: Self.toronto, locale: Self.britishLocale
+        )
+        #expect(spokenLine == "Reminder: call Sam")
+    }
+
+    @Test func aScheduledTaskRunsAsABackgroundTaskOfItsElf() async throws {
+        let fixture = try makeFixture(scriptedResponses: [finishCall()])
+        defer { fixture.cleanUp() }
+        let conversationIdentifier = UUID()
+        let schedule = makeSchedule(kind: .task, conversationIdentifier: conversationIdentifier)
+        try fixture.runner.add(schedule)
+        let result = await fixture.firing.fire(schedule, dueAt: torontoDate(hour: 15), secondsLate: nil)
+        guard case .taskStarted(let taskIdentifier) = result else {
+            Issue.record("expected taskStarted, got \(result)")
+            return
+        }
+        await fixture.elfTaskScheduler.waitUntilIdle()
+        let scheduledTask = try #require(fixture.elfTaskScheduler.task(withIdentifier: taskIdentifier))
+        #expect(scheduledTask.origin == .schedule(identifier: schedule.id, revision: 1))
+        #expect(scheduledTask.title == schedule.title)
+        #expect(scheduledTask.instruction == schedule.instruction)
+        #expect(scheduledTask.originConversationIdentifier == conversationIdentifier)
+        #expect(scheduledTask.status == .done)
+    }
+
+    @Test func aRunWhoseScheduleChangedBeforeItStartedIsNotStarted() async throws {
+        let fixture = try makeFixture(scriptedResponses: [finishCall()])
+        defer { fixture.cleanUp() }
+        var schedule = makeSchedule(kind: .task)
+        try fixture.runner.add(schedule)
+        // Saved on disk as revision 2 while the run carries revision 1.
+        schedule.revision = 2
+        try fixture.store().save(schedule)
+        var finishedTasks: [ElfTask] = []
+        fixture.elfTaskScheduler.onTaskFinished = { finishedTasks.append($0) }
+        let queuedRun = try fixture.elfTaskScheduler.enqueue(
+            elfIdentifier: "juniper", instruction: schedule.instruction, title: schedule.title,
+            origin: .schedule(identifier: schedule.id, revision: 1)
+        )
+        await fixture.elfTaskScheduler.waitUntilIdle()
+        #expect(fixture.elfTaskScheduler.task(withIdentifier: queuedRun.id)?.status == .cancelled)
+        #expect(finishedTasks.map(\.id) == [queuedRun.id])
+        #expect(fixture.provider.receivedRequests.isEmpty)
+        #expect(fixture.store().runRecords(scheduleIdentifier: schedule.id).last?.outcome == .skipped(.scheduleChangedBeforeStart))
+    }
+
+    @Test func pausingCancelsAQueuedRun() async throws {
+        let fixture = try makeFixture(scriptedResponses: [finishCall(), finishCall()])
+        defer { fixture.cleanUp() }
+        fixture.provider.responseDelayInSeconds = 2
+        let schedule = makeSchedule(kind: .task)
+        try fixture.runner.add(schedule)
+        // Juniper's first task holds its slot while the scheduled one waits.
+        _ = try fixture.elfTaskScheduler.enqueue(elfIdentifier: "juniper", instruction: "write a note")
+        let result = await fixture.firing.fire(schedule, dueAt: nil, secondsLate: nil)
+        guard case .taskStarted(let taskIdentifier) = result else {
+            Issue.record("expected taskStarted, got \(result)")
+            return
+        }
+        #expect(fixture.elfTaskScheduler.task(withIdentifier: taskIdentifier)?.status == .queued)
+        try fixture.runner.setPaused(true, scheduleIdentifier: schedule.id)
+        #expect(fixture.elfTaskScheduler.task(withIdentifier: taskIdentifier)?.status == .cancelled)
+        #expect(fixture.store().runRecords(scheduleIdentifier: schedule.id).last?.outcome == .skipped(.pausedBeforeStart))
+        await fixture.elfTaskScheduler.waitUntilIdle()
+        #expect(fixture.provider.receivedRequests.count == 1)
+    }
+
+    @Test func aScheduledTaskGetsNoScreenWithoutRequestScreen() async throws {
+        let fixture = try makeFixture(scriptedResponses: [finishCall()])
+        defer { fixture.cleanUp() }
+        let schedule = makeSchedule(kind: .task)
+        try fixture.runner.add(schedule)
+        _ = await fixture.firing.fire(schedule, dueAt: nil, secondsLate: nil)
+        await fixture.elfTaskScheduler.waitUntilIdle()
+        let toolNames = Set(try #require(fixture.provider.receivedRequests.first).tools.map(\.name))
+        #expect(fixture.screenAccessCounter.requestCount == 0)
+        #expect(toolNames.contains("request_screen"))
+        #expect(!toolNames.contains("hand_to_screen_agent"))
+    }
+
+    @Test func theFirstSavedScheduleAsksForNotificationsAndLaunchDoesNot() async throws {
+        let fixture = try makeFixture()
+        defer { fixture.cleanUp() }
+        await fixture.runner.lookNow()
+        #expect(fixture.poster.permissionRequestCount == 0)
+        try fixture.runner.add(makeSchedule(kind: .task))
+        #expect(fixture.poster.permissionRequestCount == 1)
+    }
+
+    @Test func aRunRequeuedAtLaunchCountsAsActive() async throws {
+        let dueDate = torontoDate(hour: 15)
+        let fixture = try makeFixture(scriptedResponses: [finishCall()], now: dueDate.addingTimeInterval(5))
+        defer { fixture.cleanUp() }
+        fixture.provider.responseDelayInSeconds = 2
+        var schedule = makeSchedule(kind: .task)
+        schedule.nextDueAt = dueDate
+        try fixture.runner.add(schedule)
+        var runningScheduledTask = ElfTask(elfIdentifier: "juniper", instruction: schedule.instruction, title: schedule.title, origin: .schedule(identifier: schedule.id, revision: 1))
+        runningScheduledTask.status = .running
+        try ElfTaskStore(home: fixture.elfManager.elf(withIdentifier: "juniper")!.home).save(runningScheduledTask)
+        fixture.elfTaskScheduler.loadTasksAndResumeInterruptedOnes()
+        await fixture.runner.lookNow()
+        #expect(fixture.store().runRecords(scheduleIdentifier: schedule.id).last?.outcome == .skipped(.previousRunStillGoing))
+        #expect(fixture.elfTaskScheduler.tasks.count == 1)
+        await fixture.elfTaskScheduler.cancelAndForgetTasks(forElfIdentifier: "juniper")
+    }
+}

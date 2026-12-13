@@ -80,6 +80,10 @@ final class ElfTaskScheduler: ObservableObject {
     private let screenAccessForWorker: (Elf, ElfTask, LanguageModelProvider, Date) async -> ElfWorkerScreenAccessOutcome
     /// The kits, for a run the user let use the screen (KitTool).
     private let kitsForTurnProvider: () -> KitsForTurn?
+    /// Asked for each queued task a schedule made, just before it could start:
+    /// false when the schedule was paused, edited or deleted since (the task
+    /// is then cancelled, never run).
+    private let scheduledTaskMayStart: (ElfTask) -> Bool
 
     /// What a task asks after the user stopped it on the screen.
     static let stoppedOnTheScreenQuestion = "you stopped me while i was using your screen. should i carry on another way, or leave it there?"
@@ -94,8 +98,10 @@ final class ElfTaskScheduler: ObservableObject {
         screenAccessForWorker: @escaping (Elf, ElfTask, LanguageModelProvider, Date) async -> ElfWorkerScreenAccessOutcome = { _, _, _, _ in
             .unavailable(reason: "the screen isn't available to background work here.")
         },
-        kitsForTurnProvider: @escaping () -> KitsForTurn? = { nil }
+        kitsForTurnProvider: @escaping () -> KitsForTurn? = { nil },
+        scheduledTaskMayStart: @escaping (ElfTask) -> Bool = { _ in true }
     ) {
+        self.scheduledTaskMayStart = scheduledTaskMayStart
         self.screenAccessForWorker = screenAccessForWorker
         self.kitsForTurnProvider = kitsForTurnProvider
         self.outsideToolsForElf = outsideToolsForElf
@@ -341,6 +347,11 @@ final class ElfTaskScheduler: ObservableObject {
     }
 
     private func startTasksThatHaveRoom() {
+        // A run that waited queued may belong to a schedule that has changed.
+        let queuedScheduledTasksToRefuse = tasks.filter { $0.status == .queued && $0.scheduleIdentifier != nil && !scheduledTaskMayStart($0) }
+        for refusedTask in queuedScheduledTasksToRefuse {
+            cancel(taskIdentifier: refusedTask.id)
+        }
         let startableTasks = Self.tasksToStart(
             queuedTasks: tasks.filter { $0.status == .queued },
             runningTasks: tasks.filter { $0.status == .running },

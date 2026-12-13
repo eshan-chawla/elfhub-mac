@@ -58,6 +58,7 @@ final class ElfScheduleRunner: ObservableObject {
     private let elfManager: ElfManager
     private let elfTaskScheduler: ElfTaskScheduler
     private let firing: ElfScheduleFiring
+    private let notificationPoster: ElfNotificationPosting
     private let now: () -> Date
     private let sleeper: (TimeInterval) async -> Void
     private let workspaceNotificationCenter: NotificationCenter
@@ -79,6 +80,7 @@ final class ElfScheduleRunner: ObservableObject {
         elfManager: ElfManager,
         elfTaskScheduler: ElfTaskScheduler,
         firing: ElfScheduleFiring,
+        notificationPoster: ElfNotificationPosting,
         now: @escaping () -> Date = Date.init,
         sleeper: @escaping (TimeInterval) async -> Void = ElfScheduleRunner.sleepWithTaskSleep,
         workspaceNotificationCenter: NotificationCenter = NSWorkspace.shared.notificationCenter
@@ -86,6 +88,7 @@ final class ElfScheduleRunner: ObservableObject {
         self.elfManager = elfManager
         self.elfTaskScheduler = elfTaskScheduler
         self.firing = firing
+        self.notificationPoster = notificationPoster
         self.now = now
         self.sleeper = sleeper
         self.workspaceNotificationCenter = workspaceNotificationCenter
@@ -191,6 +194,9 @@ final class ElfScheduleRunner: ObservableObject {
             addedSchedule.nextDueAt = ElfSchedulePlanner.nextDueDate(after: now(), timing: addedSchedule.timing, timeZone: addedSchedule.timeZone)
         }
         try save(addedSchedule)
+        // The first saved schedule is when results start arriving unasked;
+        // asking at launch would be a prompt before the user wanted anything.
+        notificationPoster.requestPermissionIfNotYetAsked()
         reload()
     }
 
@@ -202,7 +208,7 @@ final class ElfScheduleRunner: ObservableObject {
             ? nil
             : ElfSchedulePlanner.nextDueDate(after: now(), timing: updatedSchedule.timing, timeZone: updatedSchedule.timeZone)
         try save(updatedSchedule)
-        cancelQueuedRuns(ofScheduleIdentifier: updatedSchedule.id)
+        cancelQueuedRuns(ofScheduleIdentifier: updatedSchedule.id, recordingReason: .scheduleChangedBeforeStart)
         reload()
     }
 
@@ -217,14 +223,14 @@ final class ElfScheduleRunner: ObservableObject {
             : ElfSchedulePlanner.nextDueDate(after: now(), timing: changedSchedule.timing, timeZone: changedSchedule.timeZone)
         try save(changedSchedule)
         if isPaused {
-            cancelQueuedRuns(ofScheduleIdentifier: scheduleIdentifier)
+            cancelQueuedRuns(ofScheduleIdentifier: scheduleIdentifier, recordingReason: .pausedBeforeStart)
         }
         reload()
     }
 
     func delete(scheduleIdentifier: UUID) {
         guard let deletedSchedule = schedule(withIdentifier: scheduleIdentifier) else { return }
-        cancelQueuedRuns(ofScheduleIdentifier: scheduleIdentifier)
+        cancelQueuedRuns(ofScheduleIdentifier: scheduleIdentifier, recordingReason: nil)
         if let scheduleElf = elfManager.elf(withIdentifier: deletedSchedule.elfIdentifier) {
             ElfScheduleStore(home: scheduleElf.home).delete(scheduleIdentifier: scheduleIdentifier)
         }
@@ -233,11 +239,39 @@ final class ElfScheduleRunner: ObservableObject {
 
     /// A run already working goes on (Stop on its row ends it); one still
     /// waiting its turn would start under a schedule that is gone or changed.
-    private func cancelQueuedRuns(ofScheduleIdentifier scheduleIdentifier: UUID) {
+    /// `recordingReason` is nil for a delete, which removes the run log too.
+    private func cancelQueuedRuns(ofScheduleIdentifier scheduleIdentifier: UUID, recordingReason: ElfScheduleSkipReason?) {
         let queuedRuns = elfTaskScheduler.tasks.filter { $0.scheduleIdentifier == scheduleIdentifier && $0.status == .queued }
         for queuedRun in queuedRuns {
             elfTaskScheduler.cancel(taskIdentifier: queuedRun.id)
+            if let recordingReason, let cancelledSchedule = schedule(withIdentifier: scheduleIdentifier) {
+                appendRunRecord(
+                    makeRunRecord(for: cancelledSchedule, dueAt: nil, outcome: .skipped(recordingReason), recordedAt: now(), taskIdentifier: queuedRun.id),
+                    to: cancelledSchedule
+                )
+            }
         }
+    }
+
+    /// The start gate the task scheduler asks for each run a schedule queued.
+    /// It reads the schedule from disk, so an edit or pause made a moment ago
+    /// is seen even before the runner reloads. A refusal is written to the run log.
+    func scheduledTaskMayStart(_ elfTask: ElfTask) -> Bool {
+        guard case .schedule(let scheduleIdentifier, let queuedRevision) = elfTask.origin else { return true }
+        let storedSchedule = elfManager.elf(withIdentifier: elfTask.elfIdentifier).flatMap { taskElf in
+            ElfScheduleStore(home: taskElf.home).schedules().first { $0.id == scheduleIdentifier }
+        }
+        guard let storedSchedule, storedSchedule.revision == queuedRevision else {
+            if let storedSchedule {
+                appendRunRecord(makeRunRecord(for: storedSchedule, dueAt: nil, outcome: .skipped(.scheduleChangedBeforeStart), recordedAt: now(), taskIdentifier: elfTask.id), to: storedSchedule)
+            }
+            return false
+        }
+        if storedSchedule.isPaused {
+            appendRunRecord(makeRunRecord(for: storedSchedule, dueAt: nil, outcome: .skipped(.pausedBeforeStart), recordedAt: now(), taskIdentifier: elfTask.id), to: storedSchedule)
+            return false
+        }
+        return true
     }
 
     private func save(_ schedule: ElfSchedule) throws {

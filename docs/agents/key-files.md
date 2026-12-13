@@ -463,11 +463,14 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `ElfNotification`, `ElfNotificationPosting`, `UserNotificationCenterPoster` (the only code on `UNUserNotificationCenter`, never in `init`;
   permission asked once, clicks to `onOpen`), `SilentNotificationPoster` (unit-test host) and `ElfNotificationPolicy` (a scheduled task's
   result; a question only while elfhub isn't in front).
-- **`ElfScheduleRunner.swift`** (~400 lines) — `ElfScheduleRunner` (`@MainActor`, owned by `CompanionManager` from Task 2.4; published `schedules` and
+- **`ElfScheduleRunner.swift`** (~450 lines) — `ElfScheduleRunner` (`@MainActor`, owned by `CompanionManager`; published `schedules` and
   `lastRunRecordByScheduleIdentifier`): the pure `plan` (fire the first missed time late, list the rest as skipped, skip while a run goes),
   `secondsUntilNextLook` (1…60 s), `lookNow` (guarded against running twice; next time saved before `fire`), add / update / pause / delete /
   `runNow`, and `start()`/`stop()` (a launch wait, then look and sleep; looks on wake through an injected `NotificationCenter`). Also
   `ElfScheduleFiring` (what a due schedule does), `ElfScheduleFiringResult` and `ElfScheduleDecision`.
+- **`ElfScheduleFiring.swift`** (~140 lines) — `LiveElfScheduleFiring` (a reminder: notification plus `presentReminder`, never a model; a task:
+  `ElfTaskScheduler.enqueue` with the schedule's origin and revision), `ElfReminderAnnouncement` and `ElfReminderText` (the spoken line and
+  notification, with " (it was due at 15:00)" when late).
 - **`ElfSchedule.swift`** (~240 lines) — Schedules: `ElfScheduleTiming` (once, daily, weekdays, weekly), `ElfScheduleKind` (reminder, task),
   `ElfSchedule` (older files load with `isPaused` false, `revision` 1), `ElfSchedulePlanner.nextDueDate` (walks days in the schedule's time zone,
   so 8:00 stays 8:00 across daylight-saving changes; a skipped time runs after the gap, a repeated one once), run records

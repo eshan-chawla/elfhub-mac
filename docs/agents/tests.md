@@ -227,6 +227,9 @@ One entry per test file, with what it covers.
   once schedule forgotten after a week; a look fires once late and logs the missed ones with the next time saved first; two looks at once fire
   once; Run now leaves the next time alone and does nothing while active; edits, pausing and deleting; a copied Elf folder's schedules; the loop
   and a look on wake, on throwaway folders with a fake clock and double)
+- `ElfScheduleFiringTests` (a reminder spoken and notified with no model call, late suffix, a task queued as its Elf's background task, a run
+  whose schedule changed or was paused is cancelled and logged, no screen without request_screen, permission asked on the first save only, a
+  run requeued at launch counts as active)
 - `ElfTaskTests` (status moves, store round trip, requeue at launch, never exported, older files load, new budget fields default, a task without
   an origin is from a chat)
 - `ScreenAgentHandoverTests` (a hand-over returns the report and marks the turn screen-influenced, steps shared across sub-tasks, a

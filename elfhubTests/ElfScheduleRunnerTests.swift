@@ -105,6 +105,7 @@ private final class FakeClock {
             elfManager: elfManager,
             elfTaskScheduler: elfTaskScheduler,
             firing: firing,
+            notificationPoster: RecordingNotificationPoster(),
             now: { clock.currentDate },
             sleeper: sleeper,
             workspaceNotificationCenter: notificationCenter
