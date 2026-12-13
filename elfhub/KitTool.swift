@@ -198,7 +198,9 @@ struct KitTool: ElfTool {
             return try await performChain(command, reference: commandReference, inputs: inputs, activityReport: activityReport, context: context)
 
         case .agent:
-            // An agent command is a brief for the screen agent.
+            // An agent command is a brief for the screen agent. Set before
+            // it runs: a stopped or failed run may have done part of its work.
+            context.turnEffectLedger.didRunKitCommand = true
             activityReport.markHandedToScreenAgent()
             var commandRun = try await handOverToScreenAgent(command, of: kit, reference: commandReference, inputs: inputs, whyHandedOver: nil, context: context)
             runner.recordRunWithoutScript(
@@ -210,6 +212,8 @@ struct KitTool: ElfTool {
             return commandRun
 
         case .terminal, .screen, .page:
+            // Set before the run so a failed or stopped one counts too.
+            context.turnEffectLedger.didRunKitCommand = true
             let result = await runner.run(
                 commandReference,
                 inputs: inputs,

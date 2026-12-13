@@ -331,7 +331,10 @@ final class CompanionTurnPipeline {
             let fallbackConfiguration = providerConfigurationStore.fallbackConfiguration
             // Steps already taken on the screen aren't taken again by
             // another model from the first screenshot.
-            guard Self.mayRestartTurnOnFallbackModel(didActOnScreen: turnEffectLedger.didActOnScreen),
+            guard Self.mayRestartTurnOnFallbackModel(
+                didActOnScreen: turnEffectLedger.didActOnScreen,
+                didRunKitCommand: turnEffectLedger.didRunKitCommand
+            ),
                   let fallbackConfigurationForThisTurn = Self.fallbackConfiguration(
                 afterFailure: error,
                 of: turnConfiguration,
@@ -1243,9 +1246,10 @@ final class CompanionTurnPipeline {
 
     /// Whether a turn whose model failed may start over on the fallback
     /// model: not once it acted on the screen — replaying from the first
-    /// screenshot would redo steps (type again, flip a switch back).
-    nonisolated static func mayRestartTurnOnFallbackModel(didActOnScreen: Bool) -> Bool {
-        !didActOnScreen
+    /// screenshot would redo steps (type again, flip a switch back) — nor
+    /// once it ran a kit command, which may have sent or posted something.
+    nonisolated static func mayRestartTurnOnFallbackModel(didActOnScreen: Bool, didRunKitCommand: Bool) -> Bool {
+        !didActOnScreen && !didRunKitCommand
     }
 
     /// Whether this turn's Elf may hand screen work to the screen agent:

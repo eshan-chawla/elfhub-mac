@@ -139,6 +139,11 @@ final class ElfTurnEffectLedger {
     /// Whether this turn already acted on the screen (a multi-step run), so
     /// a fallback restart mustn't run the steps again.
     var didActOnScreen = false
+    /// Whether this turn already ran a kit command of any kind (a terminal
+    /// command can send or post anything), counted from the moment it
+    /// starts so a failed or stopped run counts too: a fallback restart
+    /// mustn't run it again.
+    var didRunKitCommand = false
     /// Page commands ("linkedin/list-pending-invitations") whose list came
     /// back short this turn because their page was out of sight while it
     /// loaded: fix_command leaves them alone, since no change to the code

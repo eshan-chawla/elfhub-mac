@@ -562,7 +562,7 @@
   `allowedEverythingWithoutAsking`); a run's conversation only ever grows — nothing is trimmed or edited between rounds, since Claude 5
   models reject changed history; Esc is watched for the whole run (`isComputerUseRunActive`), touching the mouse or keyboard after a step
   ends it before the next, a newer turn stops it before its next event, and a ChatGPT-plan fallback never replays a turn whose screen agent
-  already acted (`mayRestartTurnOnFallbackModel`, `ElfTurnEffectLedger.didActOnScreen` set even when the turn throws). Esc and takeover are
+  already acted (`mayRestartTurnOnFallbackModel`, `ElfTurnEffectLedger.didActOnScreen` set even when the turn throws; `didRunKitCommand` likewise for any kit command). Esc and takeover are
   watched for the whole Elf turn while it may hand over. A stop before a step's events is "Not executed: the user stopped this."
   (`.stoppedByUser`); one that lands while the step is being done or right after is `.stoppedWhileFiring` (action log and run trace
   outcome of the same name). The round ends, so the model learns it from `ComputerUseSession.stepStoppedWhileFiring` (typed text only as
