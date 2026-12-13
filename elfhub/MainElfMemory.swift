@@ -113,18 +113,27 @@ nonisolated enum MainElfMemoryPlanner {
     ) -> [ChatConversation] {
         conversations
             .filter { conversation in
+                let lastExchangeDate = lastExchangeDate(of: conversation)
                 guard conversation.elfIdentifier == nil else { return false }
                 let hasQuestion = conversation.messages.contains { $0.role == .user && !$0.text.isEmpty }
                 let hasAnswer = conversation.messages.contains { $0.role == .assistant && !$0.isError && !$0.text.isEmpty }
                 guard hasQuestion, hasAnswer else { return false }
-                if requiresQuietPeriod && now.timeIntervalSince(conversation.updatedAt) < quietPeriod { return false }
-                if requiresQuietPeriod && now.timeIntervalSince(conversation.updatedAt) > maximumConversationAgeForAutomaticFolding { return false }
-                if let foldedDate = foldedDateByConversationIdentifier[conversation.id], foldedDate >= conversation.updatedAt {
+                if requiresQuietPeriod && now.timeIntervalSince(lastExchangeDate) < quietPeriod { return false }
+                if requiresQuietPeriod && now.timeIntervalSince(lastExchangeDate) > maximumConversationAgeForAutomaticFolding { return false }
+                if let foldedDate = foldedDateByConversationIdentifier[conversation.id], foldedDate >= lastExchangeDate {
                     return false
                 }
                 return true
             }
-            .sorted { $0.updatedAt < $1.updatedAt }
+            .sorted { lastExchangeDate(of: $0) < lastExchangeDate(of: $1) }
+    }
+
+    /// When the chat last had a message other than a background task's report.
+    /// A scheduled run appends a report and so moves `updatedAt` (the sidebar
+    /// order) every time it fires; dating the chat by that would fold the same
+    /// words into memory again on every run and keep the chat from ever aging out.
+    static func lastExchangeDate(of conversation: ChatConversation) -> Date {
+        conversation.messages.last(where: { $0.kind != .taskReport })?.createdAt ?? conversation.updatedAt
     }
 
     /// The chat as plain lines ("user: …" / "Juniper: …"), notepads included

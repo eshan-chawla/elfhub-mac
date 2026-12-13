@@ -76,27 +76,26 @@ struct MainElfMemoryTests {
 
     // MARK: - Choosing chats
 
+    /// A chat whose messages and `updatedAt` are all dated `date`, since the planner dates a chat by its last message.
+    private func chat(titled title: String, lastMessageDate date: Date) -> ChatConversation {
+        var conversation = ChatConversation(id: UUID(), title: title, messages: [
+            StoredChatMessage(role: .user, text: "hi", createdAt: date),
+            StoredChatMessage(role: .assistant, text: "hello", createdAt: date),
+        ])
+        conversation.updatedAt = date
+        return conversation
+    }
+
     @Test func onlyQuietUnfoldedChatsOfTheMainElfAreFoldedOldestFirst() throws {
         let now = Date()
-        let olderQuiet = ChatConversation(id: UUID(), title: "older", messages: [
-            StoredChatMessage(role: .user, text: "hi"), StoredChatMessage(role: .assistant, text: "hello"),
-        ])
-        var olderQuietDated = olderQuiet
-        olderQuietDated.updatedAt = now.addingTimeInterval(-3 * 3600)
-        var newerQuiet = olderQuiet
-        newerQuiet = ChatConversation(id: UUID(), title: "newer", messages: olderQuiet.messages)
-        newerQuiet.updatedAt = now.addingTimeInterval(-2 * 3600)
-        var stillActive = ChatConversation(id: UUID(), title: "active", messages: olderQuiet.messages)
-        stillActive.updatedAt = now.addingTimeInterval(-5 * 60)
-        var sideElfThread = ChatConversation(id: UUID(), title: "wren", messages: olderQuiet.messages)
+        let olderQuietDated = chat(titled: "older", lastMessageDate: now.addingTimeInterval(-3 * 3600))
+        let newerQuiet = chat(titled: "newer", lastMessageDate: now.addingTimeInterval(-2 * 3600))
+        let stillActive = chat(titled: "active", lastMessageDate: now.addingTimeInterval(-5 * 60))
+        var sideElfThread = chat(titled: "wren", lastMessageDate: now.addingTimeInterval(-3 * 3600))
         sideElfThread.elfIdentifier = "wren"
-        sideElfThread.updatedAt = now.addingTimeInterval(-3 * 3600)
-        var onlyAnError = ChatConversation(id: UUID(), title: "error", messages: [
-            StoredChatMessage(role: .user, text: "hi"), StoredChatMessage(role: .assistant, text: "failed", isError: true),
-        ])
-        onlyAnError.updatedAt = now.addingTimeInterval(-3 * 3600)
-        var alreadyFolded = ChatConversation(id: UUID(), title: "folded", messages: olderQuiet.messages)
-        alreadyFolded.updatedAt = now.addingTimeInterval(-3 * 3600)
+        var onlyAnError = chat(titled: "error", lastMessageDate: now.addingTimeInterval(-3 * 3600))
+        onlyAnError.messages[1].isError = true
+        let alreadyFolded = chat(titled: "folded", lastMessageDate: now.addingTimeInterval(-3 * 3600))
 
         let chosen = MainElfMemoryPlanner.conversationsToFold(
             conversations: [newerQuiet, stillActive, sideElfThread, onlyAnError, alreadyFolded, olderQuietDated],
@@ -116,12 +115,38 @@ struct MainElfMemoryTests {
 
     @Test func chatsOlderThanTwoWeeksAreLeftToUpdateNow() {
         let now = Date()
-        var oldChat = ChatConversation(id: UUID(), title: "old", messages: [
-            StoredChatMessage(role: .user, text: "hi"), StoredChatMessage(role: .assistant, text: "hello"),
-        ])
-        oldChat.updatedAt = now.addingTimeInterval(-30 * 24 * 3600)
+        let oldChat = chat(titled: "old", lastMessageDate: now.addingTimeInterval(-30 * 24 * 3600))
         #expect(MainElfMemoryPlanner.conversationsToFold(conversations: [oldChat], foldedDateByConversationIdentifier: [:], now: now).isEmpty)
         #expect(MainElfMemoryPlanner.conversationsToFold(conversations: [oldChat], foldedDateByConversationIdentifier: [:], now: now, requiresQuietPeriod: false).map(\.title) == ["old"])
+    }
+
+    @Test func aTaskReportDoesNotMakeAFoldedChatDueAgainButANewMessageDoes() {
+        let now = Date()
+        var foldedChat = chat(titled: "folded", lastMessageDate: now.addingTimeInterval(-3 * 3600))
+        let foldedDate = foldedChat.updatedAt
+        // A scheduled run files its report into the chat an hour ago, which moves updatedAt.
+        foldedChat.messages.append(StoredChatMessage(
+            role: .assistant, text: "Juniper finished: done.", createdAt: now.addingTimeInterval(-3600), kind: .taskReport, taskIdentifier: UUID()
+        ))
+        foldedChat.updatedAt = now.addingTimeInterval(-3600)
+        #expect(MainElfMemoryPlanner.conversationsToFold(
+            conversations: [foldedChat], foldedDateByConversationIdentifier: [foldedChat.id: foldedDate], now: now
+        ).isEmpty)
+
+        foldedChat.messages.append(StoredChatMessage(role: .user, text: "one more thing", createdAt: now.addingTimeInterval(-2 * 3600)))
+        foldedChat.messages.append(StoredChatMessage(role: .assistant, text: "sure", createdAt: now.addingTimeInterval(-2 * 3600 + 10)))
+        foldedChat.updatedAt = now.addingTimeInterval(-3600)
+        #expect(MainElfMemoryPlanner.conversationsToFold(
+            conversations: [foldedChat], foldedDateByConversationIdentifier: [foldedChat.id: foldedDate], now: now
+        ).count == 1)
+    }
+
+    @Test func aChatWhoseOnlyRecentActivityIsTaskReportsStillAgesOut() {
+        let now = Date()
+        var oldChat = chat(titled: "old", lastMessageDate: now.addingTimeInterval(-30 * 24 * 3600))
+        oldChat.messages.append(StoredChatMessage(role: .assistant, text: "report", createdAt: now.addingTimeInterval(-3600), kind: .taskReport))
+        oldChat.updatedAt = now.addingTimeInterval(-3600)
+        #expect(MainElfMemoryPlanner.conversationsToFold(conversations: [oldChat], foldedDateByConversationIdentifier: [:], now: now).isEmpty)
     }
 
     @Test func theTranscriptKeepsTextAndNotepadsAndLeavesOutErrors() {
