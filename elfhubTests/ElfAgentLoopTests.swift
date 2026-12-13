@@ -641,6 +641,35 @@ struct ElfAgentLoopTests {
         #expect(handoverResult.resultText == ScreenshotReturningTestTool.resultText)
     }
 
+    @Test func everyToolResultOfARoundIsReportedToOnToolFinished() async throws {
+        let (toolContext, home) = try makeToolContext(userUtterance: "open Settings")
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let screenshotTool = ScreenshotReturningTestTool(invalidatesEarlierGuidance: false)
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([
+                pointCall("not a tool result"),
+                ScriptedLanguageModelProvider.toolCall("list_files", [:]),
+                ScriptedLanguageModelProvider.toolCall(ScreenshotReturningTestTool.toolName, [:]),
+                ScriptedLanguageModelProvider.toolCall("no_such_tool", [:]),
+            ]),
+            ScriptedLanguageModelProvider.reply("done."),
+        ])
+        var finishedTools: [(toolName: String, isFailure: Bool)] = []
+        _ = try await ElfAgentLoop.run(
+            initialRequest: LanguageModelRequest(systemPrompt: "you're an elf", userText: "go", tools: []),
+            languageModelProvider: provider,
+            toolRegistry: ElfToolRegistry(tools: ElfFileTools.allTools + [screenshotTool]),
+            toolContext: toolContext,
+            guidanceToolNames: GuidanceToolDefinitions.toolNames,
+            maximumRounds: 5,
+            onReplyTextDelta: { _ in },
+            onModelRoundEnded: { _ in },
+            onToolFinished: { toolName, toolOutcome in finishedTools.append((toolName, toolOutcome.isFailure)) }
+        )
+        #expect(finishedTools.map(\.toolName) == ["list_files", ScreenshotReturningTestTool.toolName, "no_such_tool"])
+        #expect(finishedTools.map(\.isFailure) == [false, false, true])
+    }
+
     @Test func anInvalidatingOutcomeClearsEarlierAndSameRoundGuidance() async throws {
         let (toolContext, home) = try makeToolContext(userUtterance: "open Settings")
         defer { try? FileManager.default.removeItem(at: home.directory) }

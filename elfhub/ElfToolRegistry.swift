@@ -144,6 +144,9 @@ final class ElfTurnEffectLedger {
     /// starts so a failed or stopped run counts too: a fallback restart
     /// mustn't run it again.
     var didRunKitCommand = false
+    /// Hears each kit command as it starts ("linkedin/list-pending-invitations"),
+    /// for a background task's journal.
+    var onKitCommandStarted: ((String) -> Void)?
     /// Page commands ("linkedin/list-pending-invitations") whose list came
     /// back short this turn because their page was out of sight while it
     /// loaded: fix_command leaves them alone, since no change to the code
@@ -155,6 +158,11 @@ final class ElfTurnEffectLedger {
     /// with Esc still shows (and can undo) what it already saved.
     init(onFileChanged: @escaping (ElfChangeLogEntry) -> Void = { _ in }) {
         self.onFileChanged = onFileChanged
+    }
+
+    func recordKitCommandStarted(_ commandName: String) {
+        didRunKitCommand = true
+        onKitCommandStarted?(commandName)
     }
 
     func recordFileChange(_ fileChange: ElfChangeLogEntry) {

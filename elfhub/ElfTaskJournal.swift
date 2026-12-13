@@ -41,6 +41,7 @@ nonisolated struct ElfTaskJournalEntry: Codable, Equatable, Sendable {
     let event: ElfTaskJournalEvent
 }
 
+// One writer per task is assumed: the scheduler runs one run per task at a time.
 nonisolated struct ElfTaskJournal {
     static let maximumSummaryLength = 200
 
@@ -80,9 +81,19 @@ nonisolated struct ElfTaskJournal {
                 throw CocoaError(.fileWriteUnknown)
             }
         }
-        let journalHandle = try FileHandle(forWritingTo: journalURL)
+        let journalHandle = try FileHandle(forUpdating: journalURL)
         defer { try? journalHandle.close() }
-        try journalHandle.seekToEnd()
+        let endOffset = try journalHandle.seekToEnd()
+        if endOffset > 0 {
+            // A crash mid-write leaves a fragment with no newline: start a
+            // fresh line so the new entry isn't glued onto it.
+            try journalHandle.seek(toOffset: endOffset - 1)
+            let lastByte = try journalHandle.read(upToCount: 1)
+            if lastByte != Data([0x0A]) {
+                lineData.insert(0x0A, at: 0)
+            }
+            try journalHandle.seekToEnd()
+        }
         try journalHandle.write(contentsOf: lineData)
     }
 
@@ -92,6 +103,38 @@ nonisolated struct ElfTaskJournal {
         return journalData
             .split(separator: 0x0A, omittingEmptySubsequences: true)
             .compactMap { lineData in try? Self.jsonDecoder.decode(ElfTaskJournalEntry.self, from: Data(lineData)) }
+    }
+
+    /// The last outside effect of the latest run (the entries after the last
+    /// `runStarted`) when that run has no `runEnded` or ended `.interrupted`:
+    /// what a run cut off by a quit did before it stopped. Otherwise nil.
+    static func lastRunWasCutOffAfterAnEffect(entries: [ElfTaskJournalEntry]) -> ElfTaskJournalEntry? {
+        guard let latestRunStartIndex = entries.lastIndex(where: { journalEntry in
+            if case .runStarted = journalEntry.event { return true }
+            return false
+        }) else { return nil }
+        let latestRunEntries = entries[latestRunStartIndex...]
+        let latestRunEnding = latestRunEntries.compactMap { journalEntry -> ElfTaskRunEndReason? in
+            if case .runEnded(let endReason) = journalEntry.event { return endReason }
+            return nil
+        }.last
+        guard latestRunEnding == nil || latestRunEnding == .interrupted else { return nil }
+        return latestRunEntries.last { journalEntry in
+            if case .outsideEffect = journalEntry.event { return true }
+            return false
+        }
+    }
+
+    /// Whether the latest run started and never ended.
+    static func latestRunIsOpen(entries: [ElfTaskJournalEntry]) -> Bool {
+        for journalEntry in entries.reversed() {
+            switch journalEntry.event {
+            case .runEnded: return false
+            case .runStarted: return true
+            default: continue
+            }
+        }
+        return false
     }
 
     /// Redacts first, then cuts, so a cut can't leave half a key behind.

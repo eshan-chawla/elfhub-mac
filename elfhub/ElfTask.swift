@@ -285,6 +285,11 @@ nonisolated struct ElfTaskStore {
                 interruptedTask.screenAgentRuns[runIndex].closeOpenSubtasks(as: .interrupted, at: Date())
             }
             try save(interruptedTask)
+            // The run's journal never says how it ended; a relaunch closes it.
+            let interruptedTaskJournal = ElfTaskJournal(store: self, taskIdentifier: interruptedTask.id)
+            if ElfTaskJournal.latestRunIsOpen(entries: interruptedTaskJournal.entries()) {
+                try? interruptedTaskJournal.append(.runEnded(reason: .interrupted))
+            }
             requeuedTasks.append(interruptedTask)
         }
         return requeuedTasks

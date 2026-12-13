@@ -195,7 +195,12 @@ enum ElfAgentLoop {
         onReplyTextDelta: @escaping @MainActor @Sendable (String) -> Void,
         /// Told the names of the tools the round called (empty when it only
         /// talked), so speech can tell a round that handed screen work over.
-        onModelRoundEnded: @MainActor (_ calledToolNames: [String]) -> Void
+        onModelRoundEnded: @MainActor (_ calledToolNames: [String]) -> Void,
+        /// Told each round's token use (nil when the service gave none), so a
+        /// background task's journal can keep it round by round.
+        onModelRoundUsage: @MainActor (_ usage: LanguageModelUsage?) -> Void = { _ in },
+        /// Told each tool result recorded in a round, by tool name.
+        onToolFinished: @MainActor (_ toolName: String, _ toolOutcome: ElfToolOutcome) -> Void = { _, _ in }
     ) async throws -> ElfAgentLoopResult {
         var messages = initialRequest.messages
         var roundReplyTexts: [String] = []
@@ -309,6 +314,7 @@ enum ElfAgentLoop {
                 throw ElfAgentLoopError.budgetExceeded
             }
             onModelRoundEnded(roundResponse.toolCalls.map(\.toolName))
+            onModelRoundUsage(roundResponse.usage)
 
             // A search the model ran itself is using the web: its results
             // may be opened with fetch_page, what it writes next carries the
@@ -411,6 +417,7 @@ enum ElfAgentLoop {
                     toolOutcome = .failure("there's no tool called \(toolCall.toolName).")
                 }
                 toolOutcomes.append(toolOutcome)
+                onToolFinished(toolCall.toolName, toolOutcome)
                 roundToolResults.append(ElfToolFailureStreak.ToolResult(
                     toolName: toolCall.toolName,
                     failed: toolOutcome.isFailure,

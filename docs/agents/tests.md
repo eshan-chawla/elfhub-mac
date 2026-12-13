@@ -196,7 +196,8 @@ One entry per test file, with what it covers.
   deleted Elfs' chats, imported chats merged)
 - `ElfWebToolTests` (fetch policy, private addresses, page text, fetch_page only where led, non-text and redirects refused, web defaults per
   elf, web-or-folders)
-- `ElfTaskJournalTests` (events read back in order, a damaged line skipped, summaries redacted and cut to 200, journal deleted with its task)
+- `ElfTaskJournalTests` (events read back in order, a damaged line skipped, summaries redacted and cut to 200, journal deleted with its task, a partial line kept apart from the next entry, a cut-off run's last effect, relaunch
+  marking open runs interrupted)
 - `ElfTaskToolTests` (assign by name, alias or yourself, unknown elf, no double assignment on restart, check/answer/cancel by short id,
   search chats, only main has them, task tags, roster)
 - `ElfTaskReportingTests` (when to report, status block, chat search, classifier shortcuts and lenient reading)

@@ -85,4 +85,58 @@ struct ElfTaskJournalTests {
         #expect(!FileManager.default.fileExists(atPath: store.journalURL(taskIdentifier: elfTask.id).path))
         #expect(store.tasks().isEmpty)
     }
+
+    private func entry(_ event: ElfTaskJournalEvent) -> ElfTaskJournalEntry {
+        ElfTaskJournalEntry(date: Date(), event: event)
+    }
+
+    @Test func appendAfterAPartialLineKeepsTheNewEntry() throws {
+        let (store, cleanUp) = try makeTemporaryStore()
+        defer { cleanUp() }
+        let taskIdentifier = UUID()
+        try FileManager.default.createDirectory(at: store.tasksDirectory, withIntermediateDirectories: true)
+        try Data("{\"date\":\"2026-12-1".utf8).write(to: store.journalURL(taskIdentifier: taskIdentifier))
+        let journal = ElfTaskJournal(store: store, taskIdentifier: taskIdentifier)
+        try journal.append(.runStarted(runNumber: 1))
+        #expect(journal.entries().map(\.event) == [.runStarted(runNumber: 1)])
+    }
+
+    @Test func cutOffRunReturnsItsLastEffect() {
+        let effectEntry = entry(.outsideEffect(kind: .kitCommand, summary: "ran x"))
+        let cutOffEntries = [entry(.runStarted(runNumber: 1)), effectEntry]
+        #expect(ElfTaskJournal.lastRunWasCutOffAfterAnEffect(entries: cutOffEntries) == effectEntry)
+        #expect(ElfTaskJournal.lastRunWasCutOffAfterAnEffect(entries: cutOffEntries + [entry(.runEnded(reason: .interrupted))]) == effectEntry)
+        #expect(ElfTaskJournal.lastRunWasCutOffAfterAnEffect(entries: cutOffEntries + [entry(.runEnded(reason: .finished))]) == nil)
+        #expect(ElfTaskJournal.lastRunWasCutOffAfterAnEffect(entries: [entry(.runStarted(runNumber: 1))]) == nil)
+        // Only the latest run counts.
+        #expect(ElfTaskJournal.lastRunWasCutOffAfterAnEffect(entries: cutOffEntries + [entry(.runEnded(reason: .askedAQuestion)), entry(.runStarted(runNumber: 2))]) == nil)
+    }
+
+    @Test func relaunchMarksCutOffRunAsInterrupted() throws {
+        let (store, cleanUp) = try makeTemporaryStore()
+        defer { cleanUp() }
+        var runningTask = ElfTask(elfIdentifier: "juniper", instruction: "x")
+        try runningTask.move(to: .running)
+        try store.save(runningTask)
+        let journal = ElfTaskJournal(store: store, taskIdentifier: runningTask.id)
+        try journal.append(.runStarted(runNumber: 1))
+        try journal.append(.outsideEffect(kind: .screenWork, summary: "screen work"))
+        _ = try store.requeueInterruptedTasks()
+        #expect(journal.entries().last?.event == .runEnded(reason: .interrupted))
+        let effectEntry = try #require(ElfTaskJournal.lastRunWasCutOffAfterAnEffect(entries: journal.entries()))
+        #expect(effectEntry.event == .outsideEffect(kind: .screenWork, summary: "screen work"))
+    }
+
+    @Test func relaunchClosesAnOpenRunWithoutEffects() throws {
+        let (store, cleanUp) = try makeTemporaryStore()
+        defer { cleanUp() }
+        var runningTask = ElfTask(elfIdentifier: "juniper", instruction: "x")
+        try runningTask.move(to: .running)
+        try store.save(runningTask)
+        let journal = ElfTaskJournal(store: store, taskIdentifier: runningTask.id)
+        try journal.append(.runStarted(runNumber: 1))
+        _ = try store.requeueInterruptedTasks()
+        #expect(journal.entries().last?.event == .runEnded(reason: .interrupted))
+        #expect(ElfTaskJournal.lastRunWasCutOffAfterAnEffect(entries: journal.entries()) == nil)
+    }
 }
