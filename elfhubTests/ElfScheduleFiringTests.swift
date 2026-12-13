@@ -241,4 +241,68 @@ import Testing
         #expect(fixture.elfTaskScheduler.tasks.count == 1)
         await fixture.elfTaskScheduler.cancelAndForgetTasks(forElfIdentifier: "juniper")
     }
+
+    @Test func aRunThatAskedAQuestionGoesOnAfterTheScheduleWasPaused() async throws {
+        let fixture = try makeFixture(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([ScriptedLanguageModelProvider.toolCall("ask_user", ["question": "which month?"])]),
+            finishCall(),
+        ])
+        defer { fixture.cleanUp() }
+        let schedule = makeSchedule(kind: .task)
+        try fixture.runner.add(schedule)
+        guard case .taskStarted(let taskIdentifier) = await fixture.firing.fire(schedule, dueAt: nil, secondsLate: nil) else {
+            Issue.record("expected taskStarted")
+            return
+        }
+        await fixture.elfTaskScheduler.waitUntilIdle()
+        #expect(fixture.elfTaskScheduler.task(withIdentifier: taskIdentifier)?.status == .needsInput)
+        try fixture.runner.setPaused(true, scheduleIdentifier: schedule.id)
+        try fixture.elfTaskScheduler.answer(taskIdentifier: taskIdentifier, answer: "May")
+        await fixture.elfTaskScheduler.waitUntilIdle()
+        #expect(fixture.elfTaskScheduler.task(withIdentifier: taskIdentifier)?.status == .done)
+        #expect(!fixture.store().runRecords(scheduleIdentifier: schedule.id).contains { $0.outcome == .skipped(.pausedBeforeStart) })
+    }
+
+    @Test func aRunStartedBeforeARelaunchGoesOnAfterTheScheduleWasEdited() async throws {
+        let fixture = try makeFixture(scriptedResponses: [finishCall()])
+        defer { fixture.cleanUp() }
+        var schedule = makeSchedule(kind: .task)
+        try fixture.runner.add(schedule)
+        schedule.revision = 2
+        try fixture.store().save(schedule)
+        var interruptedTask = ElfTask(elfIdentifier: "juniper", instruction: schedule.instruction, title: schedule.title, origin: .schedule(identifier: schedule.id, revision: 1))
+        interruptedTask.status = .running
+        interruptedTask.budgetUsage.startedAt = Date()
+        try ElfTaskStore(home: fixture.elfManager.elf(withIdentifier: "juniper")!.home).save(interruptedTask)
+        fixture.elfTaskScheduler.loadTasksAndResumeInterruptedOnes()
+        await fixture.elfTaskScheduler.waitUntilIdle()
+        #expect(fixture.elfTaskScheduler.task(withIdentifier: interruptedTask.id)?.status == .done)
+    }
+
+    @Test func runNowOnAPausedTaskScheduleRunsOnceAndLeavesItPaused() async throws {
+        let fixture = try makeFixture(scriptedResponses: [finishCall()])
+        defer { fixture.cleanUp() }
+        let schedule = makeSchedule(kind: .task)
+        try fixture.runner.add(schedule)
+        try fixture.runner.setPaused(true, scheduleIdentifier: schedule.id)
+        let runRecord = try #require(await fixture.runner.runNow(scheduleIdentifier: schedule.id))
+        await fixture.elfTaskScheduler.waitUntilIdle()
+        #expect(runRecord.outcome == .ranNow)
+        let taskIdentifier = try #require(runRecord.taskIdentifier)
+        #expect(fixture.elfTaskScheduler.task(withIdentifier: taskIdentifier)?.status == .done)
+        #expect(fixture.store().runRecords(scheduleIdentifier: schedule.id).map(\.outcome) == [.ranNow])
+        let storedSchedule = try #require(fixture.store().schedules().first)
+        #expect(storedSchedule.isPaused && storedSchedule.nextDueAt == nil)
+    }
+
+    @Test func runNowOnAPausedReminderDeliversIt() async throws {
+        let fixture = try makeFixture()
+        defer { fixture.cleanUp() }
+        let schedule = makeSchedule(kind: .reminder(text: "call Sam"))
+        try fixture.runner.add(schedule)
+        try fixture.runner.setPaused(true, scheduleIdentifier: schedule.id)
+        let runRecord = await fixture.runner.runNow(scheduleIdentifier: schedule.id)
+        #expect(runRecord?.outcome == .ranNow)
+        #expect(fixture.announcements.announcements.count == 1)
+    }
 }

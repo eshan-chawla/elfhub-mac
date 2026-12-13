@@ -70,6 +70,10 @@ final class ElfScheduleRunner: ObservableObject {
     /// returns, so they count as active, which keeps Run now and a look from
     /// firing the same schedule twice.
     private var scheduleIdentifiersBeingFired: Set<UUID> = []
+    /// Schedules whose Run now is firing, and the tasks it queued that haven't
+    /// passed the start gate yet: pause stops due times, not the user's one-off.
+    private var scheduleIdentifiersBeingRunNow: Set<UUID> = []
+    private var runNowTaskIdentifiersNotYetStarted: Set<UUID> = []
 
     nonisolated static func sleepWithTaskSleep(_ seconds: TimeInterval) async {
         try? await Task.sleep(for: .seconds(seconds))
@@ -267,6 +271,12 @@ final class ElfScheduleRunner: ObservableObject {
             }
             return false
         }
+        let isUsersRunNow = scheduleIdentifiersBeingRunNow.contains(scheduleIdentifier)
+            || runNowTaskIdentifiersNotYetStarted.contains(elfTask.id)
+        if isUsersRunNow {
+            runNowTaskIdentifiersNotYetStarted.remove(elfTask.id)
+            return true
+        }
         if storedSchedule.isPaused {
             appendRunRecord(makeRunRecord(for: storedSchedule, dueAt: nil, outcome: .skipped(.pausedBeforeStart), recordedAt: now(), taskIdentifier: elfTask.id), to: storedSchedule)
             return false
@@ -404,8 +414,14 @@ final class ElfScheduleRunner: ObservableObject {
               !activeScheduleIdentifiers().union(scheduleIdentifiersBeingFired).contains(scheduleIdentifier)
         else { return nil }
         scheduleIdentifiersBeingFired.insert(scheduleIdentifier)
+        scheduleIdentifiersBeingRunNow.insert(scheduleIdentifier)
         let firingResult = await firing.fire(schedule, dueAt: nil, secondsLate: nil)
+        scheduleIdentifiersBeingRunNow.remove(scheduleIdentifier)
         scheduleIdentifiersBeingFired.remove(scheduleIdentifier)
+        if case .taskStarted(let taskIdentifier) = firingResult,
+           elfTaskScheduler.task(withIdentifier: taskIdentifier)?.status == .queued {
+            runNowTaskIdentifiersNotYetStarted.insert(taskIdentifier)
+        }
         let runRecord = makeFiredRunRecord(for: schedule, dueAt: nil, firedOutcome: .ranNow, firingResult: firingResult)
         appendRunRecord(runRecord, to: schedule)
         return runRecord

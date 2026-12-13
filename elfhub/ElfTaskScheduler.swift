@@ -348,7 +348,11 @@ final class ElfTaskScheduler: ObservableObject {
 
     private func startTasksThatHaveRoom() {
         // A run that waited queued may belong to a schedule that has changed.
-        let queuedScheduledTasksToRefuse = tasks.filter { $0.status == .queued && $0.scheduleIdentifier != nil && !scheduledTaskMayStart($0) }
+        let queuedScheduledTasksToRefuse = tasks.filter {
+            // Only a run that never started: one requeued after a question was
+            // answered, or after a relaunch, has started and goes on.
+            $0.status == .queued && $0.scheduleIdentifier != nil && $0.budgetUsage.startedAt == nil && !scheduledTaskMayStart($0)
+        }
         for refusedTask in queuedScheduledTasksToRefuse {
             cancel(taskIdentifier: refusedTask.id)
         }
