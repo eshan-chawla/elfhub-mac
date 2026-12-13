@@ -563,7 +563,10 @@
   models reject changed history; Esc is watched for the whole run (`isComputerUseRunActive`), touching the mouse or keyboard after a step
   ends it before the next, a newer turn stops it before its next event, and a ChatGPT-plan fallback never replays a turn whose screen agent
   already acted (`mayRestartTurnOnFallbackModel`, `ElfTurnEffectLedger.didActOnScreen` set even when the turn throws). Esc and takeover are
-  watched for the whole Elf turn while it may hand over. Models without tool calling only point and annotate.
+  watched for the whole Elf turn while it may hand over. A stop before a step's events is "Not executed: the user stopped this."
+  (`.stoppedByUser`); one that lands while the step is being done or right after is `.stoppedWhileFiring` (action log and run trace
+  outcome of the same name), told to the model as `ComputerUseSession.stoppedWhileFiringResultText` ("it may have happened. Look before
+  doing it again."). Models without tool calling only point and annotate.
 - **Awake during a run, safe when it sleeps anyway** (`ComputerUseWakeGuard.swift`): `beginComputerUseRun` holds one IOKit assertion
   (`kIOPMAssertionTypePreventUserIdleDisplaySleep`, "elfhub is working on your screen" — no display or idle system sleep) for the whole run,
   foreground or background — steps, waits, approval cards, the model's thinking — and `finishComputerUseRun` releases it (a newer begin

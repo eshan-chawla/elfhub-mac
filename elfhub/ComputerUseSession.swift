@@ -109,6 +109,9 @@ extension ComputerUseScreen {
 final class ComputerUseSession: ComputerUseStepExecutor {
 
     static let notExecutedAfterFailureText = "Not executed: an earlier computer action in this turn failed."
+    /// A stop that landed while the step was being done: unlike "Not executed",
+    /// the click may have landed or the text be half typed.
+    static let stoppedWhileFiringResultText = "Stopped by the user while this step was being done: it may have happened. Look before doing it again."
     static let notExecutedAfterRunEndedText = "Not executed: this run on the screen has ended."
     /// Told to the model when the guard ends the run (in the last result and
     /// in the system prompt of its final round).
@@ -576,6 +579,10 @@ final class ComputerUseSession: ComputerUseStepExecutor {
             round.ending = .stopNow(spokenReason: nil)
             round.results.append((toolCall, "Not executed: the user stopped this.", nil, true))
             recordActionStep(recordLine: recordLineWithoutTypedText, outcome: .stoppedByUser)
+        case .stoppedWhileFiring:
+            round.ending = .stopNow(spokenReason: nil)
+            round.results.append((toolCall, Self.stoppedWhileFiringResultText, nil, true))
+            recordActionStep(recordLine: recordLineWithoutTypedText, outcome: .stoppedWhileFiring)
         case let .handedToUser(reason):
             if let lastScreenUnavailability {
                 // Refused because the Mac slept or locked: once it's

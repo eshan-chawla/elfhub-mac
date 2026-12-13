@@ -121,6 +121,9 @@ enum ComputerUseActionOutcome: Equatable {
     case declinedByUser
     /// Esc, the user grabbing the mouse or keyboard, or a newer turn: the run ends.
     case stoppedByUser
+    /// The same stop, but it came while the step was already being done (or
+    /// right after): the click may have landed or the text be half typed.
+    case stoppedWhileFiring
     /// The user's own step (a password, a private app), or acting isn't
     /// possible right now: the run ends and the reason is said.
     case handedToUser(reason: String)
@@ -128,7 +131,7 @@ enum ComputerUseActionOutcome: Equatable {
     var endsTheRun: Bool {
         switch self {
         case .performed, .notPerformed: return false
-        case .declinedByUser, .stoppedByUser, .handedToUser: return true
+        case .declinedByUser, .stoppedByUser, .stoppedWhileFiring, .handedToUser: return true
         }
     }
 }
@@ -1440,8 +1443,10 @@ final class ScreenActionCoordinator: ObservableObject {
             return (.handedToUser(reason: screenUnavailability.reason), nil)
         }
         if isStopRequested {
-            recordAuditEntry(for: resolvedAction, approvalProvenance: approvalProvenance, outcome: .stoppedByUser)
-            return (.stoppedByUser, nil)
+            // The stop landed after the events may already have been posted,
+            // so the model is told it may have happened, never "not executed".
+            recordAuditEntry(for: resolvedAction, approvalProvenance: approvalProvenance, outcome: .stoppedWhileFiring)
+            return (.stoppedWhileFiring, nil)
         }
         recordAuditEntry(
             for: resolvedAction,

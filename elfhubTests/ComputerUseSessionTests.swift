@@ -649,6 +649,31 @@ struct ComputerUseSessionTests {
         }
     }
 
+    @Test func stopBeforePerformStaysNotExecuted() async {
+        let screen = FakeComputerUseScreen()
+        screen.scriptedOutcomes = [.stoppedByUser]
+        let session = makeSession(screen: screen)
+        let stepResult = await session.runStep([toolsetCall("a", "left_click", #"{"coordinate":[100,200]}"#)])
+        #expect(computerResults(stepResult).first?.resultText == "Not executed: the user stopped this.")
+        #expect(stepResult.ending == .stopNow(spokenReason: nil))
+    }
+
+    @Test func stopDuringPerformIsReportedAsMayHaveHappened() async {
+        let screen = FakeComputerUseScreen()
+        screen.scriptedOutcomes = [.stoppedWhileFiring]
+        let session = makeSession(screen: screen)
+        let stepResult = await session.runStep([
+            toolsetCall("a", "type", #"{"text":"secret plans"}"#),
+            toolsetCall("b", "key", #"{"text":"return"}"#),
+        ])
+        let firstResultText = computerResults(stepResult).first?.resultText
+        #expect(firstResultText == ComputerUseSession.stoppedWhileFiringResultText)
+        #expect(firstResultText?.contains("Not executed") == false)
+        #expect(stepResult.ending == .stopNow(spokenReason: nil))
+        #expect(session.hasEnded)
+        #expect(session.stepLeftWaitingForApproval == nil)
+    }
+
     /// A run stopped at an unanswered approval used to leave nothing in the
     /// history, so a later "continue" had nothing to go on.
     @Test func aStepLeftWaitingForTheUsersOkayIsRememberedForContinue() async {
