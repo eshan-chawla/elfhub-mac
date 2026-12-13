@@ -247,6 +247,21 @@ struct ElfScheduleWatchTests {
         #expect(keptText.count == 20_000)
     }
 
+    @Test func aKeyInProseOnOneLongLineIsMaskedWhereverItSitsAroundAPieceBoundary() {
+        let key = "sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789ABCDEF"
+        for keyStartOffset in [900, 960, 980, 990, 995, 999, 1_000] {
+            // Words with single spaces, so the only cut points are spaces, on one 1,500-character line.
+            var line = String(repeating: "word ", count: 300)
+            line.replaceSubrange(
+                line.index(line.startIndex, offsetBy: keyStartOffset)..<line.index(line.startIndex, offsetBy: keyStartOffset + key.count),
+                with: key
+            )
+            let keptText = ErrorReportRedactor.redactedPrefix(line, keepingCharacters: 1_400, redactingCharacters: 4_000)
+            #expect(!keptText.contains("abcdef"), "key starting at \(keyStartOffset) survived")
+            #expect(!keptText.contains("sk-ant"), "key starting at \(keyStartOffset) survived")
+        }
+    }
+
     @Test func hostileTextIsRedactedQuicklyInTheWatchAndJournalPaths() {
         let hostileText = String(repeating: "a-", count: 1_000_000)
         let startedAt = Date()

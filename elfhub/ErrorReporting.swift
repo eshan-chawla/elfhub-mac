@@ -451,7 +451,7 @@ extension ErrorReportRedactor {
     /// should exceed `keepingCharacters` so a key at the keep boundary is seen
     /// whole. Pieces end only after a line break, because a secret field ("password: x"),
     /// a bearer token and a spaced card number each sit on one line and so are never
-    /// split; a line longer than a piece is cut anywhere (hostile or minified text).
+    /// split; a line longer than a piece is cut after its last space, and anywhere only when it has none (hostile or minified text).
     /// The redact-before-cut order is kept.
     nonisolated static func redactedPrefix(_ text: String, keepingCharacters: Int, redactingCharacters: Int) -> String {
         let boundedText = text.prefix(redactingCharacters)
@@ -461,9 +461,14 @@ extension ErrorReportRedactor {
             let windowEnd = boundedText.index(pieceStart, offsetBy: redactionPieceCharacterCount, limitedBy: boundedText.endIndex)
                 ?? boundedText.endIndex
             var pieceEnd = windowEnd
-            if windowEnd < boundedText.endIndex,
-               let lastWhitespaceIndex = boundedText[pieceStart..<windowEnd].lastIndex(where: \.isNewline) {
-                pieceEnd = boundedText.index(after: lastWhitespaceIndex)
+            if windowEnd < boundedText.endIndex {
+                if let lastLineBreakIndex = boundedText[pieceStart..<windowEnd].lastIndex(where: \.isNewline) {
+                    pieceEnd = boundedText.index(after: lastLineBreakIndex)
+                } else if let lastWhitespaceIndex = boundedText[pieceStart..<windowEnd].lastIndex(where: \.isWhitespace) {
+                    // No line break: cut after a space so a key crossing the cut isn't split into
+                    // two halves that are each too short to match a pattern.
+                    pieceEnd = boundedText.index(after: lastWhitespaceIndex)
+                }
             }
             redactedText += redacted(String(boundedText[pieceStart..<pieceEnd]))
             pieceStart = pieceEnd
