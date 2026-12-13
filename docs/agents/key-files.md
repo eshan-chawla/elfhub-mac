@@ -37,6 +37,9 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `MainElfMemoryChangeValidator` (a quote must be in the user's own messages, never the Elf's replies; a fact is one line under 300
   characters, not already in user.md, and holds no key, card/health number, email or phone number), `MainElfMemoryLineRecord` and `MainElfMemoryEditor` (writes additions with
   their source comment, removes only lines the keeper wrote and nobody changed, the 40-line cap and the character limit).
+- **`MainElfMemoryTools.swift`** (~260 lines) — The main Elf's `remember` and `forget` tools (group memory, main Elf in the user's turn only):
+  `MainElfMemoryRequest` (whole-word remember and forget wording), `MainElfMemoryForgetting` (which list lines `about` matches, at most 5)
+  and the two tools, which write user.md through `ElfChangeLog` using the validator and editor above.
 - **`ErrorReporting.swift`** (~400 lines) — Error reports, pure: `ErrorReportSettings`, `ErrorReportEligibility` (which errors are offered,
   once-per-launch signature), `ErrorReportRedactor` (keys, tokens, secret fields, emails, names, home folders, addresses, phone and personal
   numbers, blobs; the Keychain's secrets by value), `ErrorReportStackTrace` + `SwiftSymbolDemangler`, `ErrorReportContext`,

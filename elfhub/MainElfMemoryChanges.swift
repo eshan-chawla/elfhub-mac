@@ -271,7 +271,7 @@ nonisolated enum MainElfMemoryEditor {
 
     /// A list line's (or a model's copy of it) text without its leading "- "
     /// and its trailing source comment.
-    private static func textWithoutComment(of lineText: String) -> String {
+    static func textWithoutComment(of lineText: String) -> String {
         var text = lineText.trimmingCharacters(in: .whitespaces)
         if text.hasPrefix("- ") { text = String(text.dropFirst(2)) }
         if text.hasSuffix("-->"), let commentStart = text.range(of: "<!--", options: .backwards) {

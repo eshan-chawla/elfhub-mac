@@ -65,6 +65,10 @@ One entry per test file, with what it covers.
 - `MainElfMemoryEditorTests` (an addition with its source comment and recorded hash; a title can't break out of the comment; the keeper
   removes only a line it wrote and nobody edited; 40 keeper lines kept in talked about with legacy lines untouched; the character limit;
   missing headings added back)
+- `MainElfMemoryToolTests` (remember writes a quoted, sourced line through the change log and ledger; the same fact twice writes once; quote
+  not in this message, no remember word, notes off and a card number refused; forget removes matching lines, including the user's, says
+  which and undoes; words the user didn't say, no match and more than 5 matches; tools only for the main Elf answering the user, never a
+  task; whole-word matching)
 - `MainElfMemoryChangeValidatorTests` (a quote only in the Elf's reply refused; matching ignores case, spacing and curly apostrophes; card,
   email, phone and keys refused while web addresses and "basic stretching" pass; fact under 300 characters and one line; short quote;
   duplicate of user.md; removals need a user quote; JSON read in a code fence or with text around; transcript marks the Elf's lines)

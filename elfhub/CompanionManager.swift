@@ -492,6 +492,10 @@ final class CompanionManager: ObservableObject {
                 elfManager: self.elfManager,
                 scheduler: self.elfTaskScheduler,
                 savedConversationsProvider: { [weak self] in self?.chatConversationStore.conversations ?? [] }
+            ) + MainElfMemoryTools.tools(
+                conversationTitleProvider: { [weak self] conversationIdentifier in
+                    self?.chatConversationStore.conversations.first { $0.id == conversationIdentifier }?.title
+                }
             )
         },
         outsideToolsProvider: { [weak self] elf in self?.outsideTools(for: elf) ?? [] },
