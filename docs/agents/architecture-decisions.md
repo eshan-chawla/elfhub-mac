@@ -109,6 +109,31 @@ unit-testable `ScreenActionParsing`; how much consent each action needs is decid
 `click_element` (click element N of the latest read_page list) resolves to an ordinary click at the element's centre, performed through
 the same step path as the model's own clicks, so consent, snapping, the audit record and the trace are unchanged — it adds no way to act.
 
+**Dictation**: the Dictate key (`FocusedFieldDictationController`, `FocusedFieldTextInserter`) is the one place elfhub types into another
+app outside the consent gate, and it can be, because the words are the user's own, typed where the user already is, on the user's own
+key: no Elf chooses what or where. So the gate's question ("did the user ask elfhub to do this?") is answered by the key press itself.
+What stays: only the app in front when the take began (a different app in front at the end means nothing is typed and the words wait
+in the menu bar panel for Copy); never a password field, Secure Event Input, a privacy-blocked app (password managers are where secrets
+are typed) or a locked screen; never Return or Tab, so a dictated line break can never send a chat message (the Accessibility insert
+and paste keep line breaks as text; the typing path turns them into spaces); the only other key is ⌘V when the user turned on Paste,
+with the clipboard written as a current-host, transient, concealed promise and put back afterwards unless something else was copied
+meanwhile; something that isn't a text field is only ever pasted into, never typed into, since typed letters can be an app's
+single-key shortcuts. Private websites are allowed: no screenshot is taken and nothing on the screen is read but the field's role and
+at most 50 characters before the caret (for spacing; never from a secure field). Each take is one action-log entry (`actionKind`
+"dictate") with the length and how it went in, never the words; the words are kept only in memory (the last take, for Copy). An Elf's
+turn and a Dictate take never run together (`BuddyDictationManager.isDictationInProgress` covers both), and a take never touches the
+Elf's voice state, held screenshot or chat (`currentTakePurpose`). The pure `DictationInsertionPlanner` holds every one of these
+decisions so they're tested without Accessibility.
+
+Typing as you speak types only text the speech service committed, since a word still being heard can change and elfhub never takes
+typed keys back: no Backspace ever, so a stray key can't delete the user's own text. Its one correction is at key-up, swapping its own
+words for the cleaned text in a single Accessibility step, and only while the field still holds them exactly as typed. Spoken
+snippets expand after cleanup rather than before it: the model sees only the phrase, so a saved address or sign-off is typed exactly as
+saved and never leaves the Mac in a cleanup request. A stream that fails mid-take is caught by a recording of the take held in memory
+rather than by reconnecting: a reconnect loses what was said while it happens, and the recording goes once, at key-up, to the same
+service and key the user chose (no other endpoint). Learn from my corrections reads only the field it just typed into, briefly, and is
+off by default, because reading what the user types next is a different thing from typing for them.
+
 **Browser extension**: it only reads pages and scrolls an element into view; it never clicks, types or makes network requests, elfhub
 never asks it for a private website, and it talks only to elfhub's bridge (native messaging over a local socket). Why this shape: an
 extension that only reads keeps every click on the one path that has consent (`click_element` → an ordinary click through

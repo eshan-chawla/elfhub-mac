@@ -171,9 +171,11 @@ final class OnDeviceModelTranscriptionSession: BuddyStreamingTranscriptionSessio
     }
 
     func requestFinalTranscript() {
+        let resamplerTailAudioData = audioPCM16Converter.flushRemainingAudio() ?? Data()
         stateQueue.async {
             guard !self.hasRequestedFinalTranscript, !self.isCancelled else { return }
             self.hasRequestedFinalTranscript = true
+            self.bufferedPCM16AudioData.append(resamplerTailAudioData)
             let bufferedPCM16AudioData = self.bufferedPCM16AudioData
             self.transcriptionTask = Task { [weak self] in
                 await self?.transcribeBufferedAudio(bufferedPCM16AudioData)
@@ -191,12 +193,20 @@ final class OnDeviceModelTranscriptionSession: BuddyStreamingTranscriptionSessio
 
     private func transcribeBufferedAudio(_ bufferedPCM16AudioData: Data) async {
         guard !Task.isCancelled, !stateQueue.sync(execute: { isCancelled }) else { return }
-        guard !bufferedPCM16AudioData.isEmpty else {
+        // Off the main actor: a long take is a lot of samples to look at.
+        let recordingSampleRate = Self.recordingSampleRate
+        let audiblePieces = await Task.detached(priority: .userInitiated) {
+            Self.audiblePieces(ofPCM16Audio: bufferedPCM16AudioData, sampleRate: recordingSampleRate)
+        }.value
+        // A silent take never reaches the model: Whisper-style models make
+        // up words for silence (OnDeviceTranscriptionGuards.swift).
+        guard !audiblePieces.isEmpty else {
+            guard !stateQueue.sync(execute: { isCancelled }) else { return }
             onFinalTranscriptReady("")
             return
         }
         do {
-            let transcriptText = try await transcribe(bufferedPCM16AudioData, Self.recordingSampleRate)
+            let transcriptText = try await transcribeInPieces(audiblePieces)
             guard !stateQueue.sync(execute: { isCancelled }) else { return }
             if !transcriptText.isEmpty {
                 onTranscriptUpdate(transcriptText)
@@ -206,5 +216,48 @@ final class OnDeviceModelTranscriptionSession: BuddyStreamingTranscriptionSessio
             guard !stateQueue.sync(execute: { isCancelled }) else { return }
             onError(error)
         }
+    }
+
+    /// The take cut at pauses into pieces of at most 15 s (one piece for a
+    /// shorter take), leaving out silent pieces.
+    nonisolated private static func audiblePieces(ofPCM16Audio recordedPCM16AudioData: Data, sampleRate: Int) -> [Data] {
+        let recordedSamples = OnDeviceVoiceAudioConversion.floatSamples(fromPCM16Data: recordedPCM16AudioData)
+        let bytesPerSample = MemoryLayout<Int16>.size
+        return PauseAwareAudioSplitter.segmentRanges(of: recordedSamples, sampleRate: sampleRate)
+            .map { segmentRange in
+                recordedPCM16AudioData.subdata(
+                    in: (segmentRange.lowerBound * bytesPerSample)..<(segmentRange.upperBound * bytesPerSample)
+                )
+            }
+            .filter { pieceAudioData in
+                !pieceAudioData.isEmpty && !AudioSilenceGate.isSilent(pcm16MonoAudio: pieceAudioData, sampleRate: sampleRate)
+            }
+    }
+
+    /// Each piece decoded in turn, the words joined in order.
+    private func transcribeInPieces(_ audiblePieces: [Data]) async throws -> String {
+        var pieceTranscripts: [String] = []
+        for pieceAudioData in audiblePieces {
+            try Task.checkCancellation()
+            let pieceTranscript = try await transcribeOnePiece(pieceAudioData)
+            if !pieceTranscript.isEmpty {
+                pieceTranscripts.append(pieceTranscript)
+            }
+        }
+        return pieceTranscripts.joined(separator: " ")
+    }
+
+    /// An empty answer to audible speech is tried once more: these models
+    /// now and then decode nothing on the first pass.
+    private func transcribeOnePiece(_ pieceAudioData: Data) async throws -> String {
+        let firstTranscript = OnDeviceTranscriptGuards.cleanedTranscript(
+            try await transcribe(pieceAudioData, Self.recordingSampleRate)
+        )
+        guard firstTranscript.isEmpty else { return firstTranscript }
+        try Task.checkCancellation()
+        print("[On-device speech] ⚠️ No words for audible speech; trying once more")
+        return OnDeviceTranscriptGuards.cleanedTranscript(
+            try await transcribe(pieceAudioData, Self.recordingSampleRate)
+        )
     }
 }

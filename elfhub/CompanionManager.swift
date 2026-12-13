@@ -70,6 +70,12 @@ final class CompanionManager: ObservableObject {
 
     let buddyDictationManager = BuddyDictationManager()
     let globalPushToTalkShortcutMonitor = GlobalPushToTalkShortcutMonitor()
+    /// The Dictate key: the user's words typed into the field they're in,
+    /// in any app (FocusedFieldDictationController.swift).
+    lazy var focusedFieldDictationController = FocusedFieldDictationController(
+        buddyDictationManager: buddyDictationManager,
+        companionEventBus: companionEventBus
+    )
     let overlayWindowManager = OverlayWindowManager()
     /// The floating notepad elfhub writes explanations into while it speaks.
     let notepadPanelManager = NotepadPanelManager()
@@ -567,6 +573,7 @@ final class CompanionManager: ObservableObject {
         // Switching to text-only mid-recording: stop any in-progress dictation
         // immediately so no mic session outlives the mode that started it.
         if !mode.isVoiceInputEnabled {
+            focusedFieldDictationController.cancelTake()
             buddyDictationManager.cancelCurrentDictation()
             if voiceState == .listening || voiceState == .processing {
                 voiceState = .idle
@@ -910,6 +917,8 @@ final class CompanionManager: ObservableObject {
     func setPushToTalkShortcutOption(_ newShortcutOption: BuddyPushToTalkShortcut.ShortcutOption) {
         BuddyPushToTalkShortcut.setCurrentShortcutOption(newShortcutOption)
         pushToTalkShortcutOption = newShortcutOption
+        // The Dictate key never shares keys with push-to-talk.
+        focusedFieldDictationController.pushToTalkShortcutChanged(to: newShortcutOption)
     }
 
     // MARK: - Speech Recognition Choice
@@ -929,6 +938,16 @@ final class CompanionManager: ObservableObject {
             OnDeviceVoiceModelLayers.shared.prepareActiveModel(kind: .speechToText)
         } else {
             OnDeviceVoiceModelLayers.shared.unloadModel(kind: .speechToText)
+        }
+    }
+
+    /// With Apple's on-device recognition chosen (macOS 26+), its model for
+    /// the user's language is downloaded now rather than on the first press.
+    func prepareAppleSpeechRecognitionModelIfChosen() {
+        // The unit-test host (which renders onboarding) never downloads.
+        guard transcriptionProviderChoice == .appleOnDevice, !Self.isRunningUnitTests else { return }
+        if #available(macOS 26, *) {
+            SpeechAnalyzerTranscriptionProvider.prepareModelInBackground()
         }
     }
 
@@ -965,6 +984,8 @@ final class CompanionManager: ObservableObject {
     private var inFlightResponseIdentifier: UUID?
 
     private var shortcutTransitionCancellable: AnyCancellable?
+    private var dictationShortcutEventCancellable: AnyCancellable?
+    private var dictationShortcutOptionCancellable: AnyCancellable?
     private var voiceStateCancellable: AnyCancellable?
     private var dictationErrorCancellable: AnyCancellable?
     private var audioPowerCancellable: AnyCancellable?
@@ -1160,6 +1181,9 @@ final class CompanionManager: ObservableObject {
         if speechOutputMode == .onDeviceModel {
             OnDeviceVoiceModelLayers.shared.prepareActiveModel(kind: .textToSpeech)
         }
+        if hasCompletedOnboarding && !Self.isRunningUnitTests {
+            prepareAppleSpeechRecognitionModelIfChosen()
+        }
         refreshAllPermissions()
         print("🔑 elfhub start — accessibility: \(hasAccessibilityPermission), screen: \(hasScreenRecordingPermission), mic: \(hasMicrophonePermission), screenContent: \(hasScreenContentPermission), onboarded: \(hasCompletedOnboarding)")
         startPermissionPolling()
@@ -1217,6 +1241,12 @@ final class CompanionManager: ObservableObject {
             screenActionApprovalPanelManager.startShowingApprovals()
         }
         bindProviderConfigurationStore()
+        // OpenAI retires its older transcription models on 26 Feb 2027: a
+        // saved one moves to gpt-transcribe before the provider is made
+        // (never in the test host, which must not touch the user's settings).
+        if !Self.isRunningUnitTests {
+            WhisperTranscriptionSettings.migrateRetiredOpenAIModelIfNeeded()
+        }
         applyTranscriptionProviderChoice()
         Task {
             await onDeviceModelAssistant.refresh()
@@ -1316,9 +1346,10 @@ final class CompanionManager: ObservableObject {
         hasVisibleGuidance: Bool,
         voiceState: CompanionVoiceState,
         isChatReplyStreaming: Bool,
-        isComputerUseRunActive: Bool = false
+        isComputerUseRunActive: Bool = false,
+        isDictationTakeActive: Bool = false
     ) -> Bool {
-        hasVisibleGuidance || voiceState != .idle || isChatReplyStreaming || isComputerUseRunActive
+        hasVisibleGuidance || voiceState != .idle || isChatReplyStreaming || isComputerUseRunActive || isDictationTakeActive
     }
 
     /// While elfhub is busy or showing guidance, Esc stops everything (see
@@ -1369,13 +1400,19 @@ final class CompanionManager: ObservableObject {
         // A multi-step run keeps Esc watched between steps too, while the
         // model thinks and nothing is speaking or pointing.
         escapeStopActivationCancellable = hasVisibleGuidancePublisher
-            .combineLatest($voiceState, textChatViewModel.$isResponding, screenActionCoordinator.$isComputerUseRunActive)
-            .map { hasVisibleGuidance, voiceState, isChatReplyStreaming, isComputerUseRunActive in
-                Self.shouldListenForEscape(
+            .combineLatest(
+                $voiceState,
+                textChatViewModel.$isResponding,
+                screenActionCoordinator.$isComputerUseRunActive.combineLatest(focusedFieldDictationController.$isTakeActive)
+            )
+            .map { hasVisibleGuidance, voiceState, isChatReplyStreaming, runAndDictationActivity in
+                let (isComputerUseRunActive, isDictationTakeActive) = runAndDictationActivity
+                return Self.shouldListenForEscape(
                     hasVisibleGuidance: hasVisibleGuidance,
                     voiceState: voiceState,
                     isChatReplyStreaming: isChatReplyStreaming,
-                    isComputerUseRunActive: isComputerUseRunActive
+                    isComputerUseRunActive: isComputerUseRunActive,
+                    isDictationTakeActive: isDictationTakeActive
                 )
             }
             .removeDuplicates()
@@ -1418,6 +1455,8 @@ final class CompanionManager: ObservableObject {
         // does nothing, because the dictation session is already gone.
         pendingKeyboardShortcutStartTask?.cancel()
         pendingKeyboardShortcutStartTask = nil
+        // A Dictate take is thrown away, and typing it stops.
+        focusedFieldDictationController.cancelTakeOnEscape()
         heldVoiceScreenCapture.drop()
         if userScreenInkRecorder.isRecording {
             userScreenInkRecorder.stopRecording()
@@ -1450,6 +1489,7 @@ final class CompanionManager: ObservableObject {
 
     func stop() {
         globalPushToTalkShortcutMonitor.stop()
+        focusedFieldDictationController.cancelTake()
         userScreenInkRecorder.stopRecording()
         buddyDictationManager.cancelCurrentDictation()
         overlayWindowManager.unmountOverlay()
@@ -1461,6 +1501,7 @@ final class CompanionManager: ObservableObject {
         currentResponseTask?.cancel()
         currentResponseTask = nil
         shortcutTransitionCancellable?.cancel()
+        dictationShortcutEventCancellable?.cancel()
         voiceStateCancellable?.cancel()
         dictationErrorCancellable?.cancel()
         audioPowerCancellable?.cancel()
@@ -1596,6 +1637,9 @@ final class CompanionManager: ObservableObject {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] isRecording, isFinalizing, isPreparing in
                 guard let self else { return }
+                // A Dictate take types into a field; it's no turn, so the
+                // Elf's voice state, pill and held screenshot stay as they are.
+                guard self.buddyDictationManager.currentTakePurpose == .elfTurn else { return }
                 // Dictation ended without a transcript (nothing said, a quick
                 // tap, an error): the key-up screenshot belongs to no turn. A
                 // transcript takes it before this arrives (this is delivered
@@ -1611,6 +1655,11 @@ final class CompanionManager: ObservableObject {
 
                 if isFinalizing {
                     self.voiceState = .processing
+                    // Until the words are in (a long upload can take a while)
+                    // the pill says so; the turn's own start says "thinking".
+                    if self.buddyDictationManager.isFinalizingTranscript {
+                        self.companionEventBus.emit(.transcribingStarted)
+                    }
                 } else if isRecording {
                     self.voiceState = .listening
                 } else if isPreparing {
@@ -1636,6 +1685,97 @@ final class CompanionManager: ObservableObject {
             .sink { [weak self] transition in
                 self?.handleShortcutTransition(transition)
             }
+        dictationShortcutEventCancellable = globalPushToTalkShortcutMonitor
+            .dictationShortcutEventPublisher
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] dictationKeyEvent in
+                guard let self else { return }
+                // Like push-to-talk: a tap left over from voice mode never
+                // starts a take in text-only mode.
+                guard self.interactionInputMode.isVoiceInputEnabled || dictationKeyEvent != .pressed else { return }
+                self.focusedFieldDictationController.handle(dictationKeyEvent)
+            }
+        wireFocusedFieldDictationController()
+    }
+
+    /// What a Dictate take needs from the rest of elfhub: when it may start,
+    /// quieting the Elf, and cleanup with the user's model.
+    private func wireFocusedFieldDictationController() {
+        // Views that read the Dictate key through this manager (the push-to-
+        // talk picker, the menu bar panel's instructions) follow it.
+        dictationShortcutOptionCancellable = focusedFieldDictationController.$dictationShortcutOption
+            .dropFirst()
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+        focusedFieldDictationController.currentPushToTalkShortcutOption = { [weak self] in
+            self?.pushToTalkShortcutOption ?? BuddyPushToTalkShortcut.currentShortcutOption
+        }
+        focusedFieldDictationController.reasonDictationCannotStart = { [weak self] in
+            guard let self else { return nil }
+            if self.screenActionCoordinator.isComputerUseRunActive {
+                return "an Elf is using the screen. dictate when it's done, or press esc"
+            }
+            return nil
+        }
+        focusedFieldDictationController.isElfUsingThePill = { [weak self] in
+            guard let self else { return false }
+            return self.voiceState != .idle
+                || self.streamingSpeechPlayer.isSpeaking
+                || self.screenActionCoordinator.isComputerUseRunActive
+        }
+        focusedFieldDictationController.prepareForTake = { [weak self] in
+            guard let self else { return }
+            // The microphone would hear the Elf. A reply still being written
+            // carries on in its chat; only the voice stops.
+            let wasSpeaking = self.streamingSpeechPlayer.isSpeaking
+            self.stopSpeech()
+            if wasSpeaking {
+                self.companionEventBus.emit(.speechFinished)
+            }
+            self.spokenStopListener.stopListening()
+        }
+        // Cleanup goes to the user's own chosen model, or the model on this
+        // Mac they picked for it, only when they turned it on; never from the
+        // unit-test host.
+        focusedFieldDictationController.cleanUpTranscript = { [weak self] rawTranscript, dictationTarget in
+            guard let self, !Self.isRunningUnitTests else {
+                return DictationCleanupResult(
+                    textToInsert: rawTranscript,
+                    noteForThePill: "no language model to clean up with. typed as heard"
+                )
+            }
+            let runsOnThisMac = self.focusedFieldDictationController.cleanupModelChoice == .modelOnThisMac
+            let cleanupConfiguration: ProviderConfiguration?
+            if runsOnThisMac {
+                cleanupConfiguration = self.focusedFieldDictationController.cleanupOllamaModelName
+                    .map { DictationCleanupOnThisMac.providerConfiguration(ollamaModelName: $0) }
+            } else {
+                cleanupConfiguration = self.providerConfigurationStore.configurationForNextTurn()
+            }
+            guard let cleanupConfiguration,
+                  let cleanupLanguageModelProvider = try? self.providerConfigurationStore.makeProvider(for: cleanupConfiguration) else {
+                return DictationCleanupResult(
+                    textToInsert: rawTranscript,
+                    noteForThePill: runsOnThisMac
+                        ? "no model on this Mac picked for cleanup. typed as heard"
+                        : "no language model to clean up with. typed as heard"
+                )
+            }
+            // Snippet phrases are listed so the model keeps them as said:
+            // they're expanded after cleanup (DictationSnippets.swift).
+            return await DictationTranscriptCleaner.cleanUp(
+                rawTranscript: rawTranscript,
+                userWords: TranscriptionVocabularyStore.shared.userWords + DictationSnippetStore.shared.triggers,
+                toneCategory: DictationToneCategory.category(for: dictationTarget),
+                languageModelProvider: cleanupLanguageModelProvider,
+                runsOnThisMac: runsOnThisMac
+            )
+        }
+        focusedFieldDictationController.warmUpCleanupModel = { [weak self] in
+            guard let self, !Self.isRunningUnitTests,
+                  self.focusedFieldDictationController.cleanupModelChoice == .modelOnThisMac,
+                  let ollamaModelName = self.focusedFieldDictationController.cleanupOllamaModelName else { return }
+            DictationCleanupOnThisMac.warmUp(ollamaModelName: ollamaModelName)
+        }
     }
 
     /// Injects the side effects the screen-action coordinator can't own itself:
@@ -1766,15 +1906,25 @@ final class CompanionManager: ObservableObject {
             // A screenshot left from an earlier press isn't this request's.
             heldVoiceScreenCapture.drop()
 
+            // The last thing said to the Elf gives speech recognition context
+            // for names (ElevenLabs' previous_text). Only something spoken:
+            // the speech service already heard it, so nothing new leaves.
+            if let lastSpokenUserMessage = textChatViewModel.messages.last(where: { $0.role == .user }),
+               lastSpokenUserMessage.inputSource == .spoken {
+                buddyDictationManager.provideTextBeforeSpeechForCurrentTake(lastSpokenUserMessage.text)
+            }
+
             pendingKeyboardShortcutStartTask?.cancel()
             pendingKeyboardShortcutStartTask = Task {
                 await buddyDictationManager.startPushToTalkFromKeyboardShortcut(
                     currentDraftText: "",
-                    updateDraftText: { _ in
-                        // Partial transcripts are hidden (waveform-only UI)
-                    },
+                    updateDraftText: { _ in },
                     submitDraftText: { [weak self] finalTranscript in
                         self?.handleFinalTranscript(finalTranscript)
+                    },
+                    // What's heard so far shows under the pill's waveform.
+                    onHeardTextUpdate: { [weak self] heardText in
+                        self?.companionEventBus.emit(.heardTextUpdated(heardText))
                     }
                 )
             }
@@ -1782,8 +1932,12 @@ final class CompanionManager: ObservableObject {
             // Cancel the pending start task in case the user released the shortcut
             // before the async startPushToTalk had a chance to begin recording.
             // Without this, a quick press-and-release drops the release event and
-            // leaves the waveform overlay stuck on screen indefinitely.
-            pendingKeyboardShortcutStartTask?.cancel()
+            // leaves the waveform overlay stuck on screen indefinitely. Once the
+            // microphone is on, the start carries on instead: what it caught
+            // while speech recognition connected is still transcribed.
+            if !buddyDictationManager.hasMicrophoneStartedForCurrentTake {
+                pendingKeyboardShortcutStartTask?.cancel()
+            }
             pendingKeyboardShortcutStartTask = nil
             turnLatencyTimeline.startTurn(trigger: .pushToTalkReleased)
             let pushToTalkWasRecording = buddyDictationManager.isDictationInProgress
@@ -1863,6 +2017,11 @@ final class CompanionManager: ObservableObject {
         pendingUserInkStrokes = []
 
         currentResponseTask = Task {
+            // Still .processing from the wait for the transcript: say the
+            // turn has started anyway, so the pill moves on from "transcribing".
+            if voiceState == .processing {
+                companionEventBus.emit(.processingStarted)
+            }
             voiceState = .processing
             var streamingReplyPresenter = StreamingReplyPresenter(
                 companionEventBus: companionEventBus,

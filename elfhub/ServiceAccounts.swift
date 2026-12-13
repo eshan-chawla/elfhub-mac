@@ -252,12 +252,14 @@ enum ServiceAccountSlot: Hashable, CaseIterable {
     case assemblyAITranscription
     case whisperTranscription
     case elevenLabsTranscription
+    /// OpenAI live speech recognition (gpt-live-transcribe).
+    case openAILiveTranscription
     case elevenLabsVoice
     case openAICompatibleVoice
     case webSearch(WebSearchServicePreset)
 
     static var allCases: [ServiceAccountSlot] {
-        [.assemblyAITranscription, .whisperTranscription, .elevenLabsTranscription, .elevenLabsVoice, .openAICompatibleVoice]
+        [.assemblyAITranscription, .whisperTranscription, .elevenLabsTranscription, .openAILiveTranscription, .elevenLabsVoice, .openAICompatibleVoice]
             + WebSearchServicePreset.allCases
                 .filter { ServiceAccountProvider.provider(for: $0) != nil }
                 .map { ServiceAccountSlot.webSearch($0) }
@@ -268,6 +270,7 @@ enum ServiceAccountSlot: Hashable, CaseIterable {
         case .assemblyAITranscription: return "assemblyAITranscription"
         case .whisperTranscription: return "whisperTranscription"
         case .elevenLabsTranscription: return "elevenLabsTranscription"
+        case .openAILiveTranscription: return "openAILiveTranscription"
         case .elevenLabsVoice: return "elevenLabsVoice"
         case .openAICompatibleVoice: return "openAICompatibleVoice"
         case .webSearch(let preset): return "webSearch." + preset.rawValue
@@ -280,6 +283,7 @@ enum ServiceAccountSlot: Hashable, CaseIterable {
         case .assemblyAITranscription: return "AssemblyAI speech recognition"
         case .whisperTranscription: return "Whisper speech recognition"
         case .elevenLabsTranscription: return "Scribe speech recognition"
+        case .openAILiveTranscription: return "OpenAI live speech recognition"
         case .elevenLabsVoice: return "ElevenLabs voice"
         case .openAICompatibleVoice: return "Voice"
         case .webSearch: return "Web search"
@@ -294,7 +298,7 @@ enum ServiceAccountSlot: Hashable, CaseIterable {
         case .elevenLabsVoice: return ServiceSecretAccount.elevenLabs.keychainAccountName
         case .openAICompatibleVoice: return ServiceSecretAccount.openAICompatibleSpeech.keychainAccountName
         case .webSearch(let preset): return WebSearchSettings.keychainAccountName(for: preset)
-        case .elevenLabsTranscription: return nil
+        case .elevenLabsTranscription, .openAILiveTranscription: return nil
         }
     }
 
@@ -304,6 +308,7 @@ enum ServiceAccountSlot: Hashable, CaseIterable {
         switch self {
         case .assemblyAITranscription: return ServiceAccountKind(provider: .assemblyAI)
         case .elevenLabsTranscription, .elevenLabsVoice: return ServiceAccountKind(provider: .elevenLabs)
+        case .openAILiveTranscription: return ServiceAccountKind(provider: .openAI)
         case .whisperTranscription: return ServiceAccountKind.forBaseURL(WhisperTranscriptionSettings.baseURL)
         case .openAICompatibleVoice: return ServiceAccountKind.forBaseURL(OpenAICompatibleSpeechSettings.baseURL)
         case .webSearch(let preset):

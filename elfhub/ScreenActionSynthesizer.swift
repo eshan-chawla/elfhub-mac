@@ -64,6 +64,12 @@ enum ScreenActionSynthesizer {
         event.post(tap: .cghidEventTap)
     }
 
+    /// Posts a keyboard event as elfhub's own, so elfhub's own event taps
+    /// never take it for the user's key (dictation's ⌘V paste).
+    static func postTaggedKeyboardEvent(_ event: CGEvent) {
+        postTaggedEvent(event)
+    }
+
     /// Presses these modifier keys (real key presses, so apps that watch
     /// the keys see them), runs `pointerAction` with every mouse event
     /// carrying them, then lets go — always, even when stopped halfway.

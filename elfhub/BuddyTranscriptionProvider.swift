@@ -19,6 +19,24 @@ protocol BuddyStreamingTranscriptionSession: AnyObject {
     func appendAudioBuffer(_ audioBuffer: AVAudioPCMBuffer)
     func requestFinalTranscript()
     func cancel()
+    /// Text that comes just before what's about to be said (the text before
+    /// the caret when dictating), for services that take it as context.
+    /// Given before the first audio; most services don't use it.
+    func provideTextBeforeSpeech(_ textBeforeSpeech: String)
+}
+
+extension BuddyStreamingTranscriptionSession {
+    func provideTextBeforeSpeech(_ textBeforeSpeech: String) {}
+}
+
+/// What a take asks of its speech-to-text session, decided before it
+/// connects (some services take it in the connection's address).
+struct TranscriptionSessionOptions: Equatable {
+    /// Type as I speak: commit words at pauses while the user is still
+    /// talking, and hand them over through `onCommittedTextUpdate`.
+    var commitsTextWhileSpeaking = false
+    /// A Dictate take (typed into the user's field), not an Elf turn.
+    var isFocusedFieldDictation = false
 }
 
 protocol BuddyTranscriptionProvider {
@@ -26,6 +44,10 @@ protocol BuddyTranscriptionProvider {
     var requiresSpeechRecognitionPermission: Bool { get }
     var isConfigured: Bool { get }
     var unavailableExplanation: String? { get }
+    /// Whether the service hands over words it won't change any more while
+    /// the user is still talking (needed for Type as I speak). Services that
+    /// only answer at the end say no, and their takes type when let go.
+    var canCommitTextWhileSpeaking: Bool { get }
 
     func startStreamingSession(
         keyterms: [String],
@@ -33,6 +55,39 @@ protocol BuddyTranscriptionProvider {
         onFinalTranscriptReady: @escaping (String) -> Void,
         onError: @escaping (Error) -> Void
     ) async throws -> any BuddyStreamingTranscriptionSession
+
+    /// The same, with the take's options. `onCommittedTextUpdate` gets the
+    /// whole committed text so far, each time more of it is committed.
+    func startStreamingSession(
+        keyterms: [String],
+        options: TranscriptionSessionOptions,
+        onTranscriptUpdate: @escaping (String) -> Void,
+        onCommittedTextUpdate: @escaping (String) -> Void,
+        onFinalTranscriptReady: @escaping (String) -> Void,
+        onError: @escaping (Error) -> Void
+    ) async throws -> any BuddyStreamingTranscriptionSession
+}
+
+extension BuddyTranscriptionProvider {
+    var canCommitTextWhileSpeaking: Bool { false }
+
+    /// Services that commit only at the end ignore the options and never
+    /// report committed text.
+    func startStreamingSession(
+        keyterms: [String],
+        options: TranscriptionSessionOptions,
+        onTranscriptUpdate: @escaping (String) -> Void,
+        onCommittedTextUpdate: @escaping (String) -> Void,
+        onFinalTranscriptReady: @escaping (String) -> Void,
+        onError: @escaping (Error) -> Void
+    ) async throws -> any BuddyStreamingTranscriptionSession {
+        try await startStreamingSession(
+            keyterms: keyterms,
+            onTranscriptUpdate: onTranscriptUpdate,
+            onFinalTranscriptReady: onFinalTranscriptReady,
+            onError: onError
+        )
+    }
 }
 
 // MARK: - Runtime choice
@@ -46,6 +101,8 @@ enum TranscriptionProviderChoice: String, CaseIterable, Identifiable {
     case onDeviceModel
     /// ElevenLabs Scribe (realtime), with the same key as the ElevenLabs voice.
     case elevenLabsScribe
+    /// OpenAI's gpt-live-transcribe over the Realtime API, with the OpenAI key.
+    case openAILive
 
     var id: String { rawValue }
 
@@ -56,6 +113,7 @@ enum TranscriptionProviderChoice: String, CaseIterable, Identifiable {
         case .openAICompatibleWhisper: return "Whisper / OpenAI-compatible"
         case .onDeviceModel: return "On-device model"
         case .elevenLabsScribe: return "ElevenLabs Scribe"
+        case .openAILive: return "OpenAI live"
         }
     }
 
@@ -72,6 +130,8 @@ enum TranscriptionProviderChoice: String, CaseIterable, Identifiable {
             return "A speech model you download (Whisper, Parakeet and others) runs on this Mac. Private, and works offline."
         case .elevenLabsScribe:
             return "Fast streaming recognition with your ElevenLabs key, the same one the ElevenLabs voice uses."
+        case .openAILive:
+            return "OpenAI's live recognition (gpt-live-transcribe) with your OpenAI key: words appear while you speak."
         }
     }
 
@@ -104,7 +164,9 @@ enum WhisperTranscriptionEndpointPreset: String, CaseIterable, Identifiable {
 
     var modelName: String {
         switch self {
-        case .openAI: return "gpt-4o-transcribe"
+        // OpenAI shuts down gpt-4o-transcribe, gpt-4o-mini-transcribe and
+        // whisper-1 on 26 Feb 2027; gpt-transcribe replaces them for files.
+        case .openAI: return "gpt-transcribe"
         case .groq: return "whisper-large-v3-turbo"
         case .localFasterWhisper: return "Systran/faster-whisper-small"
         }
@@ -149,6 +211,56 @@ enum WhisperTranscriptionSettings {
         UserDefaults.standard.removeObject(forKey: baseURLKey)
         UserDefaults.standard.removeObject(forKey: modelKey)
     }
+
+    // MARK: Retired OpenAI models
+
+    /// OpenAI's transcription models that shut down on 26 Feb 2027
+    /// (gpt-4o-mini-transcribe-2025-03-20 already on 20 Jan 2027), matched
+    /// by prefix so dated snapshots ("…-2025-12-15") count too.
+    static let retiredOpenAIModelNamePrefixes = [
+        "whisper-1",
+        "gpt-4o-transcribe",
+        "gpt-4o-mini-transcribe",
+    ]
+
+    static let retiredOpenAIModelReplacement = "gpt-transcribe"
+
+    private static let migratedRetiredModelNameKey = "whisperTranscriptionMigratedRetiredModelName"
+
+    /// The model to move a saved choice to, or nil to keep it: only OpenAI's
+    /// own retired models on OpenAI's own address (Groq and local servers
+    /// keep their names, whatever they are). Pure, so it can be tested.
+    static func replacementForRetiredOpenAIModel(baseURL: String, modelName: String) -> String? {
+        guard let baseURLHost = URL(string: baseURL.trimmingCharacters(in: .whitespacesAndNewlines))?.host?.lowercased(),
+              baseURLHost == "api.openai.com" else { return nil }
+        let normalizedModelName = modelName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let isRetired = retiredOpenAIModelNamePrefixes.contains { retiredPrefix in
+            normalizedModelName == retiredPrefix || normalizedModelName.hasPrefix(retiredPrefix + "-")
+        }
+        return isRetired ? retiredOpenAIModelReplacement : nil
+    }
+
+    /// Moves a saved retired OpenAI model to gpt-transcribe, once, and
+    /// remembers the old name so Settings can say why it changed. Run at
+    /// launch, before the speech-to-text provider is made.
+    static func migrateRetiredOpenAIModelIfNeeded() {
+        guard let savedModelName = UserDefaults.standard.string(forKey: modelKey),
+              let replacementModelName = replacementForRetiredOpenAIModel(baseURL: baseURL, modelName: savedModelName) else {
+            return
+        }
+        UserDefaults.standard.set(replacementModelName, forKey: modelKey)
+        UserDefaults.standard.set(savedModelName, forKey: migratedRetiredModelNameKey)
+    }
+
+    /// The retired model a saved choice was moved away from, until the user
+    /// dismisses the note in Settings › Models.
+    static var migratedRetiredModelName: String? {
+        UserDefaults.standard.string(forKey: migratedRetiredModelNameKey)
+    }
+
+    static func dismissRetiredModelMigrationNote() {
+        UserDefaults.standard.removeObject(forKey: migratedRetiredModelNameKey)
+    }
 }
 
 enum BuddyTranscriptionProviderFactory {
@@ -175,6 +287,8 @@ enum BuddyTranscriptionProviderFactory {
             )
         case .elevenLabsScribe:
             return ElevenLabsScribeTranscriptionProvider(apiKey: ServiceAccountStore.shared.key(for: .elevenLabsTranscription))
+        case .openAILive:
+            return OpenAILiveTranscriptionProvider(apiKey: ServiceAccountStore.shared.key(for: .openAILiveTranscription))
         case .onDeviceModel:
             // Until a speech model is downloaded and chosen, Apple's
             // on-device recognition listens (choosing one reloads this).
@@ -283,8 +397,13 @@ enum SpeechRecognitionLanguageSettings {
     ) -> String {
         let chosenLanguageName = chosenLanguageCode.map { SpeechRecognitionLanguage(languageCode: $0).displayName }
         switch transcriptionProviderChoice {
-        case .elevenLabsScribe, .openAICompatibleWhisper:
-            let serviceName = transcriptionProviderChoice == .elevenLabsScribe ? "ElevenLabs Scribe" : "Whisper"
+        case .elevenLabsScribe, .openAICompatibleWhisper, .openAILive:
+            let serviceName: String
+            switch transcriptionProviderChoice {
+            case .elevenLabsScribe: serviceName = "ElevenLabs Scribe"
+            case .openAILive: serviceName = "OpenAI live"
+            default: serviceName = "Whisper"
+            }
             if let chosenLanguageName {
                 return "\(serviceName) listens for \(chosenLanguageName) only."
             }
@@ -298,7 +417,7 @@ enum SpeechRecognitionLanguageSettings {
             }
             return "Apple's recognition listens for your Mac's language, \(macLanguageName)."
         case .assemblyAI, .onDeviceModel:
-            return "\(transcriptionProviderChoice.displayLabel) picks the language itself; this setting applies to ElevenLabs Scribe, Whisper and Apple's recognition."
+            return "\(transcriptionProviderChoice.displayLabel) picks the language itself; this setting applies to ElevenLabs Scribe, OpenAI, Whisper and Apple's recognition."
         }
     }
 }

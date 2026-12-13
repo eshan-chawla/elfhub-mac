@@ -580,6 +580,7 @@ enum ServiceAccountRemovalFallback {
         switch activeChoice {
         case .assemblyAI: slotInUse = .assemblyAITranscription
         case .elevenLabsScribe: slotInUse = .elevenLabsTranscription
+        case .openAILive: slotInUse = .openAILiveTranscription
         case .openAICompatibleWhisper:
             guard !LocalModelServerPreset.isLocalBaseURL(WhisperTranscriptionSettings.baseURL) else { return nil }
             slotInUse = .whisperTranscription

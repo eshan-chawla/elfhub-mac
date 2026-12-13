@@ -1,0 +1,324 @@
+//
+//  RecordingFallbackTranscription.swift
+//  elfhub
+//
+//  A streaming take that can't lose what was said. While the stream runs,
+//  the take's audio is also kept in memory (16 kHz 16-bit mono, up to ten
+//  minutes; `TakeRecording`). When the stream fails, can't start, or
+//  answers nothing to clearly audible speech, the recording is sent once to
+//  the same service's file endpoint at key-up, with the same key: ElevenLabs
+//  Scribe's batch scribe_v3, or OpenAI's gpt-transcribe for OpenAI live. A
+//  take can also be recording-only from the start (ElevenLabs batch for
+//  dictation). The recording is never written to disk and is let go when
+//  the take ends.
+//
+
+import AVFoundation
+import Foundation
+
+/// The callbacks a speech-to-text session reports through.
+struct TranscriptionStreamCallbacks {
+    let onTranscriptUpdate: (String) -> Void
+    let onCommittedTextUpdate: (String) -> Void
+    let onFinalTranscriptReady: (String) -> Void
+    let onError: (Error) -> Void
+}
+
+/// The take's audio, and how much of it was audible. Pure.
+nonisolated struct TakeRecording {
+    static let sampleRate = 16_000
+    /// Ten minutes: about 19 MB. A longer take isn't kept.
+    static let defaultMaximumSeconds: Double = 600
+    /// A 100 ms window this loud (root mean square, 0…1) counts as audible.
+    static let audibleRootMeanSquare: Float = 0.01
+    private static let windowByteCount = sampleRate * 2 / 10
+
+    let maximumSeconds: Double
+    private(set) var pcm16AudioData = Data()
+    private(set) var durationSeconds: Double = 0
+    private(set) var audibleSeconds: Double = 0
+    private(set) var isTooLongToKeep = false
+    /// Audio not yet making a whole 100 ms window.
+    private var partialWindowData = Data()
+
+    init(maximumSeconds: Double = defaultMaximumSeconds) {
+        self.maximumSeconds = maximumSeconds
+    }
+
+    mutating func append(_ pcm16Data: Data) {
+        guard !pcm16Data.isEmpty else { return }
+        durationSeconds += Double(pcm16Data.count) / Double(Self.sampleRate * 2)
+        guard !isTooLongToKeep else { return }
+        guard durationSeconds <= maximumSeconds else {
+            isTooLongToKeep = true
+            pcm16AudioData = Data()
+            partialWindowData = Data()
+            return
+        }
+        pcm16AudioData.append(pcm16Data)
+        partialWindowData.append(pcm16Data)
+        while partialWindowData.count >= Self.windowByteCount {
+            let windowData = partialWindowData.prefix(Self.windowByteCount)
+            partialWindowData = Data(partialWindowData.dropFirst(Self.windowByteCount))
+            if AudioSilenceGate.peakRootMeanSquare(ofPCM16MonoAudio: Data(windowData), sampleRate: Self.sampleRate)
+                >= Self.audibleRootMeanSquare {
+                audibleSeconds += 0.1
+            }
+        }
+    }
+}
+
+/// When the recording is worth transcribing. Pure.
+nonisolated enum RecordingFallbackDecision {
+    enum StreamOutcome {
+        /// The stream failed or never started.
+        case streamFailed
+        /// The stream answered with no words.
+        case answeredNothing
+    }
+
+    /// After a failure, any real speech is worth sending.
+    static let minimumAudibleSecondsAfterFailure: Double = 0.5
+    /// An empty answer to a short sound is believed; to two seconds of
+    /// speech it isn't.
+    static let minimumAudibleSecondsAfterEmptyAnswer: Double = 2
+
+    static func shouldTranscribeRecording(after streamOutcome: StreamOutcome, recording: TakeRecording) -> Bool {
+        guard !recording.isTooLongToKeep else { return false }
+        switch streamOutcome {
+        case .streamFailed:
+            return recording.audibleSeconds >= minimumAudibleSecondsAfterFailure - 0.001
+        case .answeredNothing:
+            return recording.audibleSeconds >= minimumAudibleSecondsAfterEmptyAnswer - 0.001
+        }
+    }
+}
+
+/// A stream with the take's recording behind it (see the file comment).
+final class RecordingFallbackTranscriptionSession: BuddyStreamingTranscriptionSession {
+    typealias RecordingTranscriber = (_ pcm16AudioData: Data) async throws -> String
+
+    /// Starts the stream (unless `startsStream` is false) and returns at
+    /// once if it can't: the take then goes on recording.
+    static func start(
+        serviceName: String,
+        startsStream: Bool,
+        startStream: (_ callbacks: TranscriptionStreamCallbacks) async throws -> any BuddyStreamingTranscriptionSession,
+        transcribeRecording: @escaping RecordingTranscriber,
+        recordingWaitSeconds: @escaping (_ audioDurationSeconds: TimeInterval) -> TimeInterval,
+        callbacks: TranscriptionStreamCallbacks
+    ) async -> RecordingFallbackTranscriptionSession {
+        let session = RecordingFallbackTranscriptionSession(
+            serviceName: serviceName,
+            transcribeRecording: transcribeRecording,
+            recordingWaitSeconds: recordingWaitSeconds,
+            callbacks: callbacks
+        )
+        guard startsStream else { return session }
+        do {
+            let streamSession = try await startStream(TranscriptionStreamCallbacks(
+                onTranscriptUpdate: { [weak session] transcriptText in session?.streamTranscriptUpdated(transcriptText) },
+                onCommittedTextUpdate: { [weak session] committedText in session?.streamCommittedTextUpdated(committedText) },
+                onFinalTranscriptReady: { [weak session] transcriptText in session?.streamAnswered(transcriptText) },
+                onError: { [weak session] error in session?.streamFailed(error) }
+            ))
+            session.attach(streamSession)
+        } catch {
+            print("[\(serviceName)] ⚠️ The stream couldn't start (\(error.localizedDescription)); the recording will be transcribed at the end")
+            session.streamFailed(error)
+        }
+        return session
+    }
+
+    private let serviceName: String
+    private let transcribeRecording: RecordingTranscriber
+    private let recordingWaitSeconds: (TimeInterval) -> TimeInterval
+    private let callbacks: TranscriptionStreamCallbacks
+    private let audioPCM16Converter = BuddyPCM16AudioConverter(targetSampleRate: Double(TakeRecording.sampleRate))
+    private let stateQueue = DispatchQueue(label: "com.elfhub.recording-fallback.state")
+
+    /// `stateQueue` only.
+    private var recording = TakeRecording()
+    private var streamSession: (any BuddyStreamingTranscriptionSession)?
+    private var hasStreamFailed = false
+    private var streamError: Error?
+    private var hasRequestedFinalTranscript = false
+    private var hasFinished = false
+    private var recordingTranscriptionTask: Task<Void, Never>?
+
+    private init(
+        serviceName: String,
+        transcribeRecording: @escaping RecordingTranscriber,
+        recordingWaitSeconds: @escaping (TimeInterval) -> TimeInterval,
+        callbacks: TranscriptionStreamCallbacks
+    ) {
+        self.serviceName = serviceName
+        self.transcribeRecording = transcribeRecording
+        self.recordingWaitSeconds = recordingWaitSeconds
+        self.callbacks = callbacks
+    }
+
+    private func attach(_ streamSession: any BuddyStreamingTranscriptionSession) {
+        stateQueue.sync {
+            if hasStreamFailed || hasFinished {
+                streamSession.cancel()
+            } else {
+                self.streamSession = streamSession
+            }
+        }
+    }
+
+    // MARK: BuddyStreamingTranscriptionSession
+
+    /// The stream's own wait, plus time to transcribe the recording if it
+    /// comes to that.
+    var finalTranscriptFallbackDelaySeconds: TimeInterval {
+        stateQueue.sync {
+            let recordingWait = recordingWaitSeconds(recording.durationSeconds)
+            guard let streamSession, !hasStreamFailed else { return recordingWait }
+            let streamWait = streamSession.finalTranscriptFallbackDelaySeconds
+            return recording.isTooLongToKeep ? streamWait : streamWait + recordingWait
+        }
+    }
+
+    func appendAudioBuffer(_ audioBuffer: AVAudioPCMBuffer) {
+        let pcm16AudioData = audioPCM16Converter.convertToPCM16Data(from: audioBuffer) ?? Data()
+        let streamSessionForBuffer: (any BuddyStreamingTranscriptionSession)? = stateQueue.sync {
+            recording.append(pcm16AudioData)
+            return hasStreamFailed ? nil : streamSession
+        }
+        streamSessionForBuffer?.appendAudioBuffer(audioBuffer)
+    }
+
+    func provideTextBeforeSpeech(_ textBeforeSpeech: String) {
+        let streamSessionForText = stateQueue.sync { streamSession }
+        streamSessionForText?.provideTextBeforeSpeech(textBeforeSpeech)
+    }
+
+    func requestFinalTranscript() {
+        let resamplerTailAudioData = audioPCM16Converter.flushRemainingAudio() ?? Data()
+        stateQueue.async {
+            guard !self.hasRequestedFinalTranscript, !self.hasFinished else { return }
+            self.hasRequestedFinalTranscript = true
+            self.recording.append(resamplerTailAudioData)
+            if let streamSession = self.streamSession, !self.hasStreamFailed {
+                streamSession.requestFinalTranscript()
+            } else {
+                self.finishWithoutTheStream()
+            }
+        }
+    }
+
+    func cancel() {
+        stateQueue.async {
+            self.hasFinished = true
+            self.streamSession?.cancel()
+            self.streamSession = nil
+            self.recordingTranscriptionTask?.cancel()
+            self.recording = TakeRecording()
+        }
+    }
+
+    // MARK: The stream's reports
+
+    private func streamTranscriptUpdated(_ transcriptText: String) {
+        stateQueue.async {
+            guard !self.hasFinished, !self.hasStreamFailed else { return }
+            self.callbacks.onTranscriptUpdate(transcriptText)
+        }
+    }
+
+    private func streamCommittedTextUpdated(_ committedText: String) {
+        stateQueue.async {
+            guard !self.hasFinished, !self.hasStreamFailed else { return }
+            self.callbacks.onCommittedTextUpdate(committedText)
+        }
+    }
+
+    private func streamAnswered(_ transcriptText: String) {
+        stateQueue.async {
+            guard !self.hasFinished, !self.hasStreamFailed else { return }
+            let trimmedTranscriptText = transcriptText.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmedTranscriptText.isEmpty,
+               RecordingFallbackDecision.shouldTranscribeRecording(after: .answeredNothing, recording: self.recording) {
+                print("[\(self.serviceName)] ⚠️ No words for \(String(format: "%.1f", self.recording.audibleSeconds)) s of speech; transcribing the recording")
+                self.hasStreamFailed = true
+                self.startTranscribingRecording()
+                return
+            }
+            self.hasFinished = true
+            self.callbacks.onFinalTranscriptReady(transcriptText)
+        }
+    }
+
+    private func streamFailed(_ error: Error) {
+        stateQueue.async {
+            guard !self.hasFinished, !self.hasStreamFailed else { return }
+            guard !self.recording.isTooLongToKeep else {
+                self.hasFinished = true
+                self.callbacks.onError(error)
+                return
+            }
+            // Keep recording: the take is transcribed from the recording
+            // once the user lets go.
+            self.hasStreamFailed = true
+            self.streamError = error
+            self.streamSession?.cancel()
+            self.streamSession = nil
+            if self.hasRequestedFinalTranscript {
+                self.finishWithoutTheStream()
+            }
+        }
+    }
+
+    // MARK: Transcribing the recording
+
+    /// Call only on `stateQueue`, once the take has ended.
+    private func finishWithoutTheStream() {
+        if RecordingFallbackDecision.shouldTranscribeRecording(after: .streamFailed, recording: recording) {
+            startTranscribingRecording()
+            return
+        }
+        hasFinished = true
+        if let streamError, recording.isTooLongToKeep {
+            callbacks.onError(streamError)
+        } else {
+            // Nothing audible was said: there's nothing to lose.
+            callbacks.onFinalTranscriptReady("")
+        }
+    }
+
+    /// Call only on `stateQueue`.
+    private func startTranscribingRecording() {
+        guard recordingTranscriptionTask == nil else { return }
+        let recordedPCM16AudioData = recording.pcm16AudioData
+        let transcribeRecording = self.transcribeRecording
+        recordingTranscriptionTask = Task { [weak self] in
+            do {
+                let transcriptText = try await transcribeRecording(recordedPCM16AudioData)
+                self?.recordingTranscribed(.success(transcriptText))
+            } catch {
+                guard !Task.isCancelled else { return }
+                self?.recordingTranscribed(.failure(error))
+            }
+        }
+    }
+
+    private func recordingTranscribed(_ result: Result<String, Error>) {
+        stateQueue.async {
+            guard !self.hasFinished else { return }
+            self.hasFinished = true
+            self.recording = TakeRecording()
+            switch result {
+            case let .success(transcriptText):
+                if !transcriptText.isEmpty {
+                    self.callbacks.onTranscriptUpdate(transcriptText)
+                }
+                self.callbacks.onFinalTranscriptReady(transcriptText)
+            case let .failure(error):
+                print("[\(self.serviceName)] ❌ Transcribing the recording failed: \(error.localizedDescription)")
+                self.callbacks.onError(error)
+            }
+        }
+    }
+}

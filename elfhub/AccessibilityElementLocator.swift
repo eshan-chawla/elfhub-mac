@@ -384,6 +384,280 @@ enum GlobalCoordinateSpaceConversion {
     }
 }
 
+// MARK: - Focused text field (dictation)
+
+/// What dictation needs to know about the field the user is typing in.
+struct FocusedTextFieldContext: Equatable, Sendable {
+    let elementFacts: AccessibilityElementFacts
+    /// True when the caret position can be read and set: a sign the element
+    /// takes text even when its role isn't one of the usual text roles
+    /// (web pages' editable areas).
+    let isSelectedTextRangeSettable: Bool
+    /// Up to the requested number of characters before the caret; nil for a
+    /// password field, or when the app doesn't say.
+    let textBeforeCaret: String?
+}
+
+extension AccessibilityElementLocator {
+    /// Slower apps (Electron, browsers) answer within this; it runs off the
+    /// main thread, at the start and end of a dictation only.
+    nonisolated private static let focusedTextFieldMessagingTimeoutInSeconds: Float = 0.25
+
+    /// The focused element and the text just before its caret, read off the
+    /// main thread. Nil when nothing is focused, or the focus is in elfhub
+    /// itself (never read through Accessibility: it would wait on the main
+    /// thread).
+    static func focusedTextFieldContext(maximumCharactersBeforeCaret: Int) async -> FocusedTextFieldContext? {
+        await Task.detached(priority: .userInitiated) {
+            lookUpFocusedTextFieldContextSynchronously(maximumCharactersBeforeCaret: maximumCharactersBeforeCaret)
+        }.value
+    }
+
+    nonisolated private static func lookUpFocusedTextFieldContextSynchronously(maximumCharactersBeforeCaret: Int) -> FocusedTextFieldContext? {
+        guard AXIsProcessTrusted() else { return nil }
+        let systemWideElement = AXUIElementCreateSystemWide()
+        AXUIElementSetMessagingTimeout(systemWideElement, focusedTextFieldMessagingTimeoutInSeconds)
+
+        var focusedElementValue: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(systemWideElement, kAXFocusedUIElementAttribute as CFString, &focusedElementValue) == .success,
+              let focusedElementValue,
+              CFGetTypeID(focusedElementValue) == AXUIElementGetTypeID() else { return nil }
+        let focusedElement = focusedElementValue as! AXUIElement
+        guard let elementFacts = makeElementFacts(for: focusedElement) else { return nil }
+        AXUIElementSetMessagingTimeout(focusedElement, focusedTextFieldMessagingTimeoutInSeconds)
+
+        var isSelectedTextRangeSettable: DarwinBoolean = false
+        let settableCheckResult = AXUIElementIsAttributeSettable(
+            focusedElement,
+            kAXSelectedTextRangeAttribute as CFString,
+            &isSelectedTextRangeSettable
+        )
+
+        // Never read anything out of a password field.
+        let textBeforeCaret = elementFacts.isSecureTextField
+            ? nil
+            : readTextBeforeCaret(of: focusedElement, maximumCharacterCount: maximumCharactersBeforeCaret)
+
+        return FocusedTextFieldContext(
+            elementFacts: elementFacts,
+            isSelectedTextRangeSettable: settableCheckResult == .success && isSelectedTextRangeSettable.boolValue,
+            textBeforeCaret: textBeforeCaret
+        )
+    }
+
+    /// The text between (caret − maximumCharacterCount) and the caret. Asks
+    /// for just that range when the app supports it, else cuts it from the
+    /// whole value. Accessibility ranges count UTF-16 units.
+    nonisolated private static func readTextBeforeCaret(of element: AXUIElement, maximumCharacterCount: Int) -> String? {
+        var selectedRangeValue: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, &selectedRangeValue) == .success,
+              let selectedRangeValue,
+              CFGetTypeID(selectedRangeValue) == AXValueGetTypeID() else { return nil }
+        var selectedRange = CFRange()
+        guard AXValueGetValue(selectedRangeValue as! AXValue, .cfRange, &selectedRange) else { return nil }
+
+        let caretLocation = selectedRange.location
+        guard caretLocation > 0 else { return "" }
+        let startLocation = max(0, caretLocation - maximumCharacterCount)
+        var requestedRange = CFRange(location: startLocation, length: caretLocation - startLocation)
+
+        if let requestedRangeValue = AXValueCreate(.cfRange, &requestedRange) {
+            var rangeTextValue: CFTypeRef?
+            if AXUIElementCopyParameterizedAttributeValue(
+                element,
+                kAXStringForRangeParameterizedAttribute as CFString,
+                requestedRangeValue,
+                &rangeTextValue
+            ) == .success, let rangeText = rangeTextValue as? String {
+                return rangeText
+            }
+        }
+
+        guard let wholeValue = stringAttribute(kAXValueAttribute, of: element) else { return nil }
+        let wholeValueAsNSString = wholeValue as NSString
+        guard caretLocation <= wholeValueAsNSString.length else { return nil }
+        return wholeValueAsNSString.substring(with: NSRange(location: startLocation, length: caretLocation - startLocation))
+    }
+}
+
+// MARK: - Live typing (Type as I speak)
+
+/// A focused element kept between reads, so the next read can tell whether
+/// focus is still on the same one. Accessibility elements are thread-safe
+/// handles; this only carries one across tasks.
+final class AccessibilityElementReference: @unchecked Sendable {
+    let element: AXUIElement
+
+    init(element: AXUIElement) {
+        self.element = element
+    }
+}
+
+/// The focused field as Type as I speak reads it before each addition.
+struct LiveTypingFieldReading: Sendable {
+    let elementReference: AccessibilityElementReference
+    let elementFacts: AccessibilityElementFacts
+    /// The focus is on the element given to compare with.
+    let isSameElement: Bool
+    let caretLocation: Int?
+    let selectionLength: Int
+    let isSelectedTextRangeSettable: Bool
+    /// Up to the requested characters before the caret; nil for a
+    /// password field, or when the app doesn't say.
+    let textBeforeCaret: String?
+}
+
+extension AccessibilityElementLocator {
+    /// Reads the focused element off the main thread: its facts, caret and
+    /// selection, and whether it's `comparedElement`.
+    static func liveTypingFieldReading(
+        comparedWith comparedElement: AccessibilityElementReference?,
+        maximumCharactersBeforeCaret: Int
+    ) async -> LiveTypingFieldReading? {
+        await Task.detached(priority: .userInitiated) {
+            readLiveTypingFieldSynchronously(
+                comparedWith: comparedElement,
+                maximumCharactersBeforeCaret: maximumCharactersBeforeCaret
+            )
+        }.value
+    }
+
+    nonisolated private static func readLiveTypingFieldSynchronously(
+        comparedWith comparedElement: AccessibilityElementReference?,
+        maximumCharactersBeforeCaret: Int
+    ) -> LiveTypingFieldReading? {
+        guard AXIsProcessTrusted() else { return nil }
+        let systemWideElement = AXUIElementCreateSystemWide()
+        AXUIElementSetMessagingTimeout(systemWideElement, focusedTextFieldMessagingTimeoutInSeconds)
+        var focusedElementValue: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(systemWideElement, kAXFocusedUIElementAttribute as CFString, &focusedElementValue) == .success,
+              let focusedElementValue,
+              CFGetTypeID(focusedElementValue) == AXUIElementGetTypeID() else { return nil }
+        let focusedElement = focusedElementValue as! AXUIElement
+        AXUIElementSetMessagingTimeout(focusedElement, focusedTextFieldMessagingTimeoutInSeconds)
+        guard let elementFacts = makeElementFacts(for: focusedElement) else { return nil }
+
+        var isSelectedTextRangeSettable: DarwinBoolean = false
+        let settableCheckResult = AXUIElementIsAttributeSettable(
+            focusedElement,
+            kAXSelectedTextRangeAttribute as CFString,
+            &isSelectedTextRangeSettable
+        )
+        let selectedRange = selectedTextRange(of: focusedElement)
+        let textBeforeCaret = elementFacts.isSecureTextField
+            ? nil
+            : readTextBeforeCaret(of: focusedElement, maximumCharacterCount: maximumCharactersBeforeCaret)
+
+        return LiveTypingFieldReading(
+            elementReference: AccessibilityElementReference(element: focusedElement),
+            elementFacts: elementFacts,
+            isSameElement: comparedElement.map { CFEqual($0.element, focusedElement) } ?? false,
+            caretLocation: selectedRange.map { $0.location },
+            selectionLength: selectedRange.map { $0.length } ?? 0,
+            isSelectedTextRangeSettable: settableCheckResult == .success && isSelectedTextRangeSettable.boolValue,
+            textBeforeCaret: textBeforeCaret
+        )
+    }
+
+    nonisolated private static func selectedTextRange(of element: AXUIElement) -> CFRange? {
+        var selectedRangeValue: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, &selectedRangeValue) == .success,
+              let selectedRangeValue,
+              CFGetTypeID(selectedRangeValue) == AXValueGetTypeID() else { return nil }
+        var selectedRange = CFRange()
+        guard AXValueGetValue(selectedRangeValue as! AXValue, .cfRange, &selectedRange) else { return nil }
+        return selectedRange
+    }
+
+    /// The element's text in `range` (UTF-16), for checking that typed words
+    /// are still exactly as typed. Nil for a password field.
+    static func text(inRange range: NSRange, of elementReference: AccessibilityElementReference) async -> String? {
+        await Task.detached(priority: .userInitiated) {
+            readTextSynchronously(inRange: range, of: elementReference.element)
+        }.value
+    }
+
+    nonisolated private static func readTextSynchronously(inRange range: NSRange, of element: AXUIElement) -> String? {
+        guard AXIsProcessTrusted(),
+              copyStringAttributeValue(kAXSubroleAttribute, of: element) != (kAXSecureTextFieldSubrole as String) else { return nil }
+        var requestedRange = CFRange(location: range.location, length: range.length)
+        if let requestedRangeValue = AXValueCreate(.cfRange, &requestedRange) {
+            var rangeTextValue: CFTypeRef?
+            if AXUIElementCopyParameterizedAttributeValue(
+                element,
+                kAXStringForRangeParameterizedAttribute as CFString,
+                requestedRangeValue,
+                &rangeTextValue
+            ) == .success, let rangeText = rangeTextValue as? String {
+                return rangeText
+            }
+        }
+        guard let wholeValue = copyStringAttributeValue(kAXValueAttribute, of: element) else { return nil }
+        let wholeValueAsNSString = wholeValue as NSString
+        guard range.location + range.length <= wholeValueAsNSString.length else { return nil }
+        return wholeValueAsNSString.substring(with: range)
+    }
+
+    /// Selects `range` in the element and puts `text` in its place in one
+    /// step (no keys pressed), then checks the field now holds `text` there.
+    /// False — having changed nothing it could detect — otherwise. Only for
+    /// native text fields: web content can accept this without its page
+    /// noticing.
+    static func replaceText(
+        inRange range: NSRange,
+        of elementReference: AccessibilityElementReference,
+        with text: String
+    ) async -> Bool {
+        await Task.detached(priority: .userInitiated) {
+            replaceTextSynchronously(inRange: range, of: elementReference.element, with: text)
+        }.value
+    }
+
+    nonisolated private static func replaceTextSynchronously(inRange range: NSRange, of element: AXUIElement, with text: String) -> Bool {
+        guard AXIsProcessTrusted(),
+              copyStringAttributeValue(kAXSubroleAttribute, of: element) != (kAXSecureTextFieldSubrole as String) else { return false }
+        AXUIElementSetMessagingTimeout(element, focusedTextFieldMessagingTimeoutInSeconds)
+        var requestedRange = CFRange(location: range.location, length: range.length)
+        guard let requestedRangeValue = AXValueCreate(.cfRange, &requestedRange),
+              AXUIElementSetAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, requestedRangeValue) == .success,
+              AXUIElementSetAttributeValue(element, kAXSelectedTextAttribute as CFString, text as CFString) == .success else {
+            return false
+        }
+        let replacedRange = NSRange(location: range.location, length: (text as NSString).length)
+        return readTextSynchronously(inRange: replacedRange, of: element) == text
+    }
+
+    /// The element's whole text, for Learn from my corrections; nil for a
+    /// password field, a field longer than `maximumCharacterCount` (not
+    /// copied at all), or one that's gone.
+    static func fieldText(of elementReference: AccessibilityElementReference, maximumCharacterCount: Int) async -> String? {
+        await Task.detached(priority: .utility) {
+            readFieldTextSynchronously(of: elementReference.element, maximumCharacterCount: maximumCharacterCount)
+        }.value
+    }
+
+    nonisolated private static func readFieldTextSynchronously(of element: AXUIElement, maximumCharacterCount: Int) -> String? {
+        guard AXIsProcessTrusted(),
+              copyStringAttributeValue(kAXSubroleAttribute, of: element) != (kAXSecureTextFieldSubrole as String) else { return nil }
+        AXUIElementSetMessagingTimeout(element, focusedTextFieldMessagingTimeoutInSeconds)
+        var characterCountValue: CFTypeRef?
+        if AXUIElementCopyAttributeValue(element, kAXNumberOfCharactersAttribute as CFString, &characterCountValue) == .success,
+           let characterCount = characterCountValue as? Int,
+           characterCount > maximumCharacterCount {
+            return nil
+        }
+        guard let fieldText = copyStringAttributeValue(kAXValueAttribute, of: element),
+              fieldText.count <= maximumCharacterCount else { return nil }
+        return fieldText
+    }
+
+    nonisolated private static func copyStringAttributeValue(_ attributeName: String, of element: AXUIElement) -> String? {
+        var attributeValue: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, attributeName as CFString, &attributeValue) == .success else { return nil }
+        return attributeValue as? String
+    }
+}
+
 // MARK: - Accessibility Actions
 
 /// Acts on native controls through Accessibility instead of synthetic mouse

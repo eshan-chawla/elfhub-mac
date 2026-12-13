@@ -251,6 +251,7 @@ struct SpeechToTextSetupState: Equatable {
     var hasSavedWhisperEndpoint: Bool
     var hasDownloadedSpeechModel: Bool
     var isElevenLabsScribeSetUp: Bool = false
+    var isOpenAILiveSetUp: Bool = false
     /// Services with a saved key, so their tiles say "key saved".
     var providersWithSavedKeys: Set<ServiceAccountProvider> = []
 }
@@ -260,6 +261,7 @@ enum SpeechToTextAddChoice: String, CaseIterable, Identifiable {
     case assemblyAI
     case elevenLabsScribe
     case openAIWhisper
+    case openAILive
     case groqWhisper
     case localWhisperServer
     case onDeviceModel
@@ -268,7 +270,7 @@ enum SpeechToTextAddChoice: String, CaseIterable, Identifiable {
 
     var group: ModelProviderAddGroup {
         switch self {
-        case .assemblyAI, .elevenLabsScribe, .openAIWhisper, .groqWhisper: return .cloud
+        case .assemblyAI, .elevenLabsScribe, .openAIWhisper, .openAILive, .groqWhisper: return .cloud
         case .localWhisperServer, .onDeviceModel: return .onThisMac
         }
     }
@@ -278,6 +280,7 @@ enum SpeechToTextAddChoice: String, CaseIterable, Identifiable {
         case .assemblyAI: return "AssemblyAI"
         case .elevenLabsScribe: return "ElevenLabs Scribe"
         case .openAIWhisper: return "OpenAI"
+        case .openAILive: return "OpenAI live"
         case .groqWhisper: return "Groq"
         case .localWhisperServer: return "Whisper server"
         case .onDeviceModel: return "Download a speech model"
@@ -288,6 +291,7 @@ enum SpeechToTextAddChoice: String, CaseIterable, Identifiable {
         switch self {
         case .assemblyAI: return .assemblyAI
         case .elevenLabsScribe: return .elevenLabsScribe
+        case .openAILive: return .openAILive
         case .openAIWhisper, .groqWhisper, .localWhisperServer: return .openAICompatibleWhisper
         case .onDeviceModel: return .onDeviceModel
         }
@@ -298,7 +302,7 @@ enum SpeechToTextAddChoice: String, CaseIterable, Identifiable {
         case .openAIWhisper: return .openAI
         case .groqWhisper: return .groq
         case .localWhisperServer: return .localFasterWhisper
-        case .assemblyAI, .elevenLabsScribe, .onDeviceModel: return nil
+        case .assemblyAI, .elevenLabsScribe, .openAILive, .onDeviceModel: return nil
         }
     }
 
@@ -307,7 +311,7 @@ enum SpeechToTextAddChoice: String, CaseIterable, Identifiable {
         switch self {
         case .assemblyAI: return .assemblyAI
         case .elevenLabsScribe: return .elevenLabs
-        case .openAIWhisper: return .openAI
+        case .openAIWhisper, .openAILive: return .openAI
         case .groqWhisper: return .groq
         case .localWhisperServer, .onDeviceModel: return nil
         }
@@ -328,6 +332,9 @@ enum SpeechToTextProviderList {
         }
         if isWhisperEndpointSetUp(setupState) || setupState.activeChoice == .openAICompatibleWhisper {
             shownChoices.append(.openAICompatibleWhisper)
+        }
+        if setupState.isOpenAILiveSetUp || setupState.activeChoice == .openAILive {
+            shownChoices.append(.openAILive)
         }
         if setupState.hasDownloadedSpeechModel || setupState.activeChoice == .onDeviceModel {
             shownChoices.append(.onDeviceModel)
@@ -365,13 +372,14 @@ enum SpeechToTextProviderList {
         case .appleOnDevice: return "Apple speech recognition"
         case .assemblyAI: return "AssemblyAI"
         case .elevenLabsScribe: return "ElevenLabs Scribe"
+        case .openAILive: return "OpenAI live"
         case .openAICompatibleWhisper: return whisperTitle(baseURL: whisperBaseURL)
         case .onDeviceModel: return "Downloaded speech model"
         }
     }
 
     static func canRemove(_ choice: TranscriptionProviderChoice) -> Bool {
-        choice == .assemblyAI || choice == .elevenLabsScribe || choice == .openAICompatibleWhisper
+        choice == .assemblyAI || choice == .elevenLabsScribe || choice == .openAICompatibleWhisper || choice == .openAILive
     }
 
     /// Removing the recognition in use switches to Apple's.

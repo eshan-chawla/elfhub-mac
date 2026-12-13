@@ -19,14 +19,17 @@
 //       natural voice (Kokoro), downloaded in the background when the user
 //       moves on with its box ticked (OnboardingNaturalVoice).
 //    5. Shortcut and permissions.
-//    6. Browser — elfhub's extension, installed into each Chromium browser
+//    6. Dictate — the Dictate key (right Option by default) that types the user's
+//       words into any app, hold or tap, macOS's fn-key warning, and a box
+//       to try it in. Optional: "Turn off Dictate", or Continue.
+//    7. Browser — elfhub's extension, installed into each Chromium browser
 //       on this Mac with one Install per browser (BrowserExtensionBrowserList,
 //       also in Settings); optional, Continue works either way.
-//    7. Your data on this Mac (saving chats, screenshots, the action log)
+//    8. Your data on this Mac (saving chats, screenshots, the action log)
 //       and the "Start tutorial" checkbox (checked by default).
 //  If permissions are revoked later, only the checklist returns. Settings ›
 //  General › "Redo onboarding…" (CompanionManager.redoOnboarding) shows all
-//  seven steps again, each filled in from the current settings.
+//  eight steps again, each filled in from the current settings.
 //
 
 import AppKit
@@ -35,7 +38,7 @@ import SwiftUI
 // MARK: - Onboarding Pane
 
 /// Pre-ready detail pane.
-/// - Fresh install: the seven steps above, then Finish.
+/// - Fresh install: the eight steps above, then Finish.
 /// - Permissions revoked after onboarding: the permission checklist only.
 struct OnboardingPane: View {
     @ObservedObject var companionManager: CompanionManager
@@ -48,6 +51,7 @@ struct OnboardingPane: View {
         case model
         case voice
         case shortcutAndPermissions
+        case dictation
         case browser
         case yourData
 
@@ -59,6 +63,7 @@ struct OnboardingPane: View {
             case .model: return "Model"
             case .voice: return "Voice"
             case .shortcutAndPermissions: return "Shortcut and permissions"
+            case .dictation: return "Dictate"
             case .browser: return "Browser"
             case .yourData: return "Your data"
             }
@@ -87,7 +92,10 @@ struct OnboardingPane: View {
     @State private var isShowingHearingChoices = false
     @State private var isShowingOtherVoices = false
 
-    // Step 6.
+    // Step 6: the box to try the Dictate key in.
+    @State private var dictationTryItText = ""
+
+    // Step 7.
     @State private var browserExtensionRowState = BrowserExtensionSettingsRowState()
     private let browserExtensionSetup = BrowserExtensionSetup()
 
@@ -132,6 +140,8 @@ struct OnboardingPane: View {
                         voiceStep
                     case .shortcutAndPermissions:
                         shortcutAndPermissionsStep
+                    case .dictation:
+                        dictationStep
                     case .browser:
                         browserStep
                     case .yourData:
@@ -628,7 +638,82 @@ struct OnboardingPane: View {
         }
     }
 
-    // MARK: Step 6 — browser
+    // MARK: Step 6 — dictate
+
+    private var dictationStep: some View {
+        let focusedFieldDictationController = companionManager.focusedFieldDictationController
+        let dictationKeyText = (focusedFieldDictationController.dictationShortcutOption ?? DictationSettings.defaultShortcutOption).displayText
+        return VStack(alignment: .leading, spacing: 20) {
+            OnboardingStepHeading(
+                title: "Dictate into any app",
+                explanation: "Hold \(dictationKeyText), talk, and let go: your words appear wherever you're typing, in any app. No Elf is involved and nothing on your screen is seen — only your words go to your speech-to-text."
+            )
+
+            if companionManager.interactionInputMode.isVoiceInputEnabled {
+                VStack(alignment: .leading, spacing: 10) {
+                    LayerFieldLabel(text: "Your Dictate key")
+                    OnboardingDictationControls(
+                        companionManager: companionManager,
+                        focusedFieldDictationController: focusedFieldDictationController
+                    )
+                }
+                .mainAppCard()
+
+                if focusedFieldDictationController.dictationShortcutOption != nil {
+                    VStack(alignment: .leading, spacing: 10) {
+                        LayerFieldLabel(text: "Try it")
+                        ZStack(alignment: .topLeading) {
+                            TextEditor(text: $dictationTryItText)
+                                .font(DS.Typography.interface(size: 14))
+                                .foregroundColor(DS.Colors.textPrimary)
+                                .scrollContentBackground(.hidden)
+                                .frame(minHeight: 90, maxHeight: 140)
+                            if dictationTryItText.isEmpty {
+                                Text("Click here, hold \(dictationKeyText) and say something.")
+                                    .font(DS.Typography.interface(size: 14))
+                                    .foregroundColor(DS.Colors.textTertiary)
+                                    .padding(.leading, 5)
+                                    .allowsHitTesting(false)
+                            }
+                        }
+                        .padding(8)
+                        .background(
+                            RoundedRectangle(cornerRadius: DS.CornerRadius.medium, style: .continuous)
+                                .strokeBorder(DS.Colors.borderStrong, lineWidth: 1)
+                        )
+                    }
+                    .mainAppCard()
+                }
+            } else {
+                Text("Dictation uses your voice, and you chose to type only. Turn on voice in the step before to use it, or later in Settings › Controls.")
+                    .font(DS.Typography.small)
+                    .foregroundColor(DS.Colors.textTertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .mainAppCard()
+            }
+
+            stepFooter(
+                primaryTitle: "Continue",
+                isPrimaryEnabled: true,
+                hintWhenDisabled: nil,
+                secondaryActionTitle: companionManager.interactionInputMode.isVoiceInputEnabled
+                    && focusedFieldDictationController.dictationShortcutOption != nil ? "Turn off Dictate" : nil,
+                secondaryAction: {
+                    focusedFieldDictationController.setDictationShortcutOption(nil)
+                    goForward()
+                },
+                primaryAction: goForward
+            )
+        }
+        .onAppear {
+            // So the first try in the box doesn't wait for Apple's model.
+            if companionManager.interactionInputMode.isVoiceInputEnabled {
+                companionManager.prepareAppleSpeechRecognitionModelIfChosen()
+            }
+        }
+    }
+
+    // MARK: Step 7 — browser
 
     private var browserStep: some View {
         VStack(alignment: .leading, spacing: 20) {
@@ -656,7 +741,7 @@ struct OnboardingPane: View {
         }
     }
 
-    // MARK: Step 7 — your data
+    // MARK: Step 8 — your data
 
     private var yourDataStep: some View {
         VStack(alignment: .leading, spacing: 20) {
@@ -847,7 +932,7 @@ struct OnboardingDataOnThisMacCard: View {
             SettingsToggleRow(
                 iconName: "list.bullet.rectangle",
                 title: "Keep a log of actions",
-                detail: "Records each click, keypress and scroll elfhub takes or is stopped from taking — the control it landed on, why it asked or didn't, and who approved it. Kept only on this Mac; typed text is never written to it.",
+                detail: "Records each click, keypress, scroll and dictation elfhub takes or is stopped from taking — the control it landed on, why it asked or didn't, and who approved it. Kept only on this Mac; typed and dictated text is never written to it.",
                 isOn: Binding(
                     get: { computerUseAuditLog.isLoggingEnabled },
                     set: { computerUseAuditLog.setLoggingEnabled($0) }

@@ -190,7 +190,8 @@ struct ScreenGuidanceOverlayView: View {
                 if isStatusPillOnThisScreen {
                     CompanionStatusPillView(
                         statusPillPhase: overlayModel.statusPillPhase,
-                        audioPowerLevel: overlayModel.audioPowerLevel
+                        audioPowerLevel: overlayModel.audioPowerLevel,
+                        heardText: overlayModel.heardText
                     )
                     .transition(.opacity.combined(with: .offset(y: -6)))
                 }

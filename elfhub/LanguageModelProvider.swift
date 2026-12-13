@@ -259,6 +259,8 @@ enum LanguageModelUsageCategory: String, Codable, CaseIterable, Identifiable {
     case backgroundTask
     /// The main Elf's memory folding chats into user.md.
     case memory
+    /// Cleaning up Dictate takes before they're typed.
+    case dictation
     /// Anything else (deciding whether a request is a task, …).
     case other
 
@@ -270,6 +272,7 @@ enum LanguageModelUsageCategory: String, Codable, CaseIterable, Identifiable {
         case .screenWork: return "Screen work"
         case .backgroundTask: return "Background tasks"
         case .memory: return "Memory"
+        case .dictation: return "Dictation"
         case .other: return "Other"
         }
     }

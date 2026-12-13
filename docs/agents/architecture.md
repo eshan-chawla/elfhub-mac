@@ -48,11 +48,13 @@
   `OnboardingNaturalVoice`, Kokoro 82M with its box ticked and a short voice list; when the user moves on with it ticked,
   `CompanionManager.startNaturalVoiceDownload` downloads it in the background and switches the voice to it once ready unless the user
   changed the voice meanwhile; `NaturalVoiceDownloadStatusRow` follows it on the later steps and in the tutorial) → 5 Shortcut and
-  permissions → 6 Browser (optional: `BrowserExtensionBrowserList`, one Install per Chromium browser on this Mac — see Browser pages
-  › Setup; Continue works either way) → 7 Your data (`OnboardingDataOnThisMacCard`: save chats (on), save screenshots (off), action log (on), the same settings as
+  permissions → 6 Dictate (`OnboardingDictationControls`: the Dictate key, hold or tap, the fn-key warning, and a `TextEditor` to try it in
+  — elfhub's own text view, so the in-app insert path; "Turn off Dictate" or Continue; a note instead in text-only mode) → 7 Browser
+  (optional: `BrowserExtensionBrowserList`, one Install per Chromium browser on this Mac — see Browser pages
+  › Setup; Continue works either way) → 8 Your data (`OnboardingDataOnThisMacCard`: save chats (on), save screenshots (off), action log (on), the same settings as
   Settings › Privacy & permissions — and a "Start the tutorial" checkbox checked by default) →
   `CompanionManager.completeOnboarding(startTutorial:)`. Settings › General › "Redo onboarding…" (`CompanionManager.redoOnboarding`, after a
-  confirmation, for testing) shows all seven steps again from the welcome, as a new user sees them; nothing is reset, so each step opens
+  confirmation, for testing) shows all eight steps again from the welcome, as a new user sees them; nothing is reset, so each step opens
   filled in with the current Elf, models, voices, shortcut and data choices, and Finish marks onboarding done again (the overlay is
   unmounted meanwhile). The step is remembered (`OnboardingPane.resumeStepDefaultsKey`, cleared at Finish), so Screen Recording's "Quit &
   reopen" (`WindowPositionManager.quitAndReopenApp`) picks up where setup was. Each step has a brand step marker (`OnboardingStepMarker`), a
@@ -76,7 +78,7 @@
   `prompt_tokens_details.cached_tokens` / DeepSeek's `prompt_cache_hit_tokens` and OpenRouter's `cost` —, the Responses API and Gemini's
   `usageMetadata` subtract their cached part); `ProviderConfigurationStore.makeProvider(for:)` wraps every provider it builds in
   `UsageRecordingLanguageModelProvider`, which adds each response to `LanguageModelUsageLedger` (daily totals per model and
-  `LanguageModelUsageCategory` — chats, screen work (the screen agent's requests), background tasks, memory, other — from
+  `LanguageModelUsageCategory` — chats, screen work (the screen agent's requests), background tasks, memory, dictation, other — from
   `LanguageModelRequest.usageCategory`; `~/Library/Application Support/elfhub/Usage/language-model-usage.json`, counts only, saved 2 s after
   a burst, a throwaway folder in the test host), priced when recorded by `LanguageModelPricing`: the bundled, dated
   `LanguageModelPrices.json` (Anthropic direct only, OpenAI, Gemini; cache-write and cache-read rates, long-prompt rate cards, Claude's web
@@ -147,8 +149,16 @@
 - **Speech-to-Text**: runtime-switchable `TranscriptionProviderChoice` — on-device Apple (`SpeechAnalyzerTranscriptionProvider` on macOS
   26+, `AppleSpeechTranscriptionProvider` before; the default), AssemblyAI with your key, ElevenLabs Scribe with your ElevenLabs key
   (`ElevenLabsScribeTranscriptionProvider`: the realtime websocket, `scribe_v2_realtime`, 16 kHz PCM in base64 chunks, manual commit when
-  push-to-talk ends, the Elfs' names as keyterms), or any OpenAI-compatible `/audio/transcriptions` endpoint
-  (`WhisperTranscriptionEndpointPreset`: OpenAI, Groq, local faster-whisper). "Language you speak" under the layer's list
+  push-to-talk ends, the Elfs' names as keyterms), OpenAI live with an OpenAI key (`OpenAILiveTranscriptionProvider`: the realtime
+  transcription socket, `gpt-live-transcribe`, 24 kHz PCM, no server turn detection, so `OpenAILiveCommitScheduler` commits at a 0.6 s
+  pause after 1 s of speech or at 30 s; refused vocabulary or language is retried once without it), or any OpenAI-compatible
+  `/audio/transcriptions` endpoint (`WhisperTranscriptionEndpointPreset`: OpenAI, Groq, local faster-whisper; OpenAI's own transcribe
+  models answer with `stream=true`, so the pill shows words while the upload is transcribed, `OpenAITranscriptionStreaming`).
+  ElevenLabs Scribe and OpenAI live keep the take's 16 kHz audio in memory (`TakeRecording`, ≤ 10 minutes, never on disk): when the
+  stream fails, can't start, or answers nothing to over 2 s of audible speech, `RecordingFallbackTranscriptionSession` sends the
+  recording once at key-up to the same service's file endpoint with the same key (Scribe's batch `scribe_v3`,
+  `ElevenLabsScribeBatchTranscriber`; OpenAI's gpt-transcribe). "Dictate with Scribe v3" in the Scribe row's editor (off by default)
+  sends Dictate takes typed when let go only that way: one upload, no live words, billed once. "Language you speak" under the layer's list
   (`SpeechRecognitionLanguagePicker`, `SpeechRecognitionLanguageSettings`: Automatic by default, or one ISO 639-1 language, read at each
   recording's start) fixes the language for Scribe (`language_code`), Whisper endpoints (`language`; Automatic sends none, so they detect
   it) and Apple's recognition (the chosen language's locale in the user's region, else its main region, else the Mac's language); AssemblyAI
@@ -208,7 +218,10 @@
   into `~/Library/Application Support/elfhub/VoiceModels` in the engine's `mlx-audio/<owner>_<name>` layout, delete, active model and voice
   per layer), `OnDeviceVoiceModelRuntime` (actor: one job at a time — loads, unloads and inference take turns, so a preload and a recording
   never load a model twice or share the GPU; loads each layer's model once with `TTS.loadModel` / `STT.loadModel`, sentence → WAV,
-  push-to-talk PCM → text). Wired in as "On-device model" in both layers (`TranscriptionProviderChoice.onDeviceModel`,
+  push-to-talk PCM → text; `OnDeviceModelTranscriptionSession` never hands the model a silent take, treats `[BLANK_AUDIO]` as no words,
+  tries an empty answer to speech once more, and cuts takes over 15 s at the quietest pause before each limit,
+  `PauseAwareAudioSplitter` in `OnDeviceTranscriptionGuards.swift`). Wired in as "On-device model" in both layers
+  (`TranscriptionProviderChoice.onDeviceModel`,
   `SpeechOutputMode.onDeviceModel`, and an elf's own voice `ElfSpeechChoice.onDeviceModel`) through `OnDeviceVoiceModelLayers` (one shared
   store and engine; preloads the chosen models at launch and when chosen; a voice that isn't ready falls back to Apple's on-device voice)
   and `OnDeviceVoiceModelSection` (Settings › Models and onboarding: this Mac's chip and memory, recommended models with the best fit first,
@@ -383,7 +396,62 @@
   the notepad to the model's history (the window is never in screenshots); chat saves it on the reply (`StoredChatMessage.notepad`, also
   from interrupted replies) and shows it whole as `SavedNotepadCard`.
 - **Voice Input**: Push-to-talk via `AVAudioEngine` + pluggable transcription-provider layer. System-wide keyboard shortcut via listen-only
-  CGEvent tap; the shortcut (`BuddyPushToTalkShortcut.ShortcutOption`) is user-selectable and persisted.
+  CGEvent tap; the shortcut (`BuddyPushToTalkShortcut.ShortcutOption`) is user-selectable and persisted. What's heard so far shows under
+  the pill's waveform (`CompanionEvent.heardTextUpdated`, the newest six words dimmer, `HeardTextDisplay`), whatever the captions setting.
+  **Microphone first**: `BuddyDictationManager.startRecognitionSession` starts the microphone before the speech service connects; what's
+  heard meanwhile waits in `CaptureFirstAudioBuffer` (copies, ≤ 30 s) and goes in first, in order, once the session attaches, so the
+  first word isn't lost. A take let go while connecting is still transcribed once connected (15 s at most); Esc or a slip before the
+  microphone is on throws it away. At key-up each streaming service also gets the resampler's tail (`flushRemainingAudio`). Apple's
+  on-device model is downloaded ahead of time when it's the chosen layer (at launch and on onboarding's Dictate step). Uploads: a take
+  whose loudest 100 ms is near silence isn't sent (`AudioSilenceGate`); `api.openai.com` gets AAC in M4A at 32 kbps, other servers WAV
+  (`TranscriptionAudioUpload`). ElevenLabs Scribe: v3 Live by default (v2 Realtime in the Scribe row's editor); long takes are committed
+  at the first 0.2 s pause after 20 s, or at 30 s (`ScribeCommitScheduler`), and the answer at key-up waits for every commit; the first
+  chunk carries `previous_text` (≤ 50 characters): the text before the caret when dictating, the last spoken message to the Elf for
+  push-to-talk (only text the speech service already heard). Each session may take that context (`provideTextBeforeSpeech`); only
+  Scribe uses it. A Dictate take is timed on its own `CompanionTurnLatencyTimeline`.
+- **Dictation (the Dictate key)**: a second shortcut on the same tap (`DictationSettings`: right Option by default, only the right-hand
+  key, read from the event's side bit, `requiredSideSpecificFlagMask`; fn, any held-keys preset, or Off;
+  `GlobalPushToTalkShortcutMonitor` reports `dictationShortcutEventPublisher`; `ShortcutPressArbiter`: whichever shortcut is pressed first
+  wins until both are let go, push-to-talk wins a tie; keys that contain each other conflict, `ShortcutOption.conflicts(with:)`, except
+  that right Option doesn't clash with a shortcut pressed with the left Option, like push-to-talk's ctrl + option; and each
+  picker disables the other's) that types the user's own words into the field they're in, in any app — no Elf, no screenshot, no chat.
+  `DictationKeyGesture` (pure): hold to talk (a press under 0.3 s is a slip), or tap to start and tap to stop (a quick tap goes
+  hands-free, a long hold still works as hold); another key while it's held (fn + arrow) throws the take away, as does Esc; 10 minutes
+  at most. `FocusedFieldDictationController` (owned by `CompanionManager`): refuses while an Elf acts on the screen; stops the Elf's voice;
+  notes the app in front and its focused field (`DictationTarget`, `AccessibilityElementLocator.focusedTextFieldContext`: role, whether
+  the caret can be set, ≤ 50 characters before it, never from a secure field) and asks Chromium/Electron apps to build their
+  Accessibility tree; records through `BuddyDictationManager.startFocusedFieldDictation` (same speech-to-text as push-to-talk;
+  `currentTakePurpose` keeps it out of the Elf's voice state); shows the pill after 150 ms (`dictating`, in the user's blue, "tap fn to
+  stop" when hands-free, then "transcribing", "cleaning up", "typing", and the result). `FocusedFieldTextInserter` with the pure
+  `DictationInsertionPlanner`: refuses (keeping the words for Copy) under Secure Event Input, in a password field or privacy-blocked app,
+  with the screen locked, or when another app is in front; elfhub's own window gets `NSTextView.insertText` directly; native text fields
+  try the Accessibility insert (value checked to change), then paste if on (`ClipboardPasteInserter`), then typing
+  (`ScreenActionSynthesizer.typeText`, line breaks as spaces, after the modifiers are let go); web areas skip the Accessibility insert;
+  something that isn't a text field is only pasted into (with Paste on). `DictationSpacing` puts a space before the words after a letter
+  or punctuation. One action-log entry per take ("dictate", length only). The menu bar panel's `LastDictationRow` shows the last take
+  (memory only) with Copy; Settings › Controls › "Dictate into any app" (`DictationSettingsRows`) has the key, hold or tap, the fn-key
+  warning (`GlobeKeySystemSetting` reads macOS's "Press 🌐 key to"; elfhub never changes it), cleanup and Paste (both off by default).
+  Before typing, a take that is only the expected words recited over silence is dropped and a recited last sentence cut
+  (`TranscriptionEchoFilter`). Cleanup (`DictationTranscriptCleaner`, "Clean up before typing", when on) sends the words, the user's
+  "Words to recognize" and snippet phrases, and a tone for the kind of app (`DictationToneCategory`) to the user's own chosen model, or
+  the Ollama model on this Mac picked under "Clean up with" (`DictationCleanupModelChoice`, `DictationCleanupOnThisMac`: Ollama's
+  OpenAI-compatible API on localhost, warmed at key-down with an empty generate and `keep_alive` at most every 30 s, 15 s + 1 s per 20
+  words to answer), in one foreground request (counted as "Dictation" in Usage and cost, never from the unit-test host); a doubtful
+  answer types the words as heard with a note in the pill. "Words to recognize" (Settings › Models › Speech-to-text,
+  `TranscriptionVocabularyStore`, on this Mac only) go first in every speech service's keyterms, for push-to-talk too. **Spoken
+  snippets** (`DictationSnippetStore`, `dictation-snippets.json` beside the words, ≤ 100): a phrase said while dictating is typed as its
+  saved text; the phrases follow the user's words in a Dictate take's keyterms; `DictationSnippetExpander` expands after cleanup (one
+  pass, whole words, any case, a comma or hyphen between words, longer phrases first), and the words as heard if cleanup lost a phrase;
+  Elf turns never expand them. **When to type** (`DictationTypingTiming`): when you let go (the default), or as you speak — services
+  that commit text while speaking (`canCommitTextWhileSpeaking`: Apple's SpeechAnalyzer, AssemblyAI, ElevenLabs Scribe committing at
+  every pause, OpenAI live) report it through `TranscriptionSessionOptions.commitsTextWhileSpeaking`; `FocusedFieldLiveTyper` types each
+  addition (`DictationTypingLedger`, pure: what's typed, what's new, when to stop) after checking the same app and field are in front
+  with the caret right after its own words (`AccessibilityElementLocator.liveTypingFieldReading`), waits while a modifier is held, and
+  at key-up swaps its words for the cleaned and expanded text in one Accessibility step while they're untouched (never Backspace).
+  **Learn from my corrections** (off by default, `DictationCorrectionWatcher`): for 30 s after a take is typed, that field is read every
+  0.5 s (never elfhub, a privacy-blocked app, a secure field, a private website, a field over 10,240 characters or a locked screen);
+  `DictationCorrectionLearner` (ported from OpenWhispr's correctionLearner.js) finds the words the user fixed and adds them to Words to
+  recognize, with a note in the pill when no Elf is using it.
 - **Point · Annotate · Act**: An Elf embeds `[POINT:...]` and annotation (`[HIGHLIGHT|CIRCLE|ARROW|UNDERLINE|NOTE:...]`) tags, or calls
   `point_at` / `annotate`. `TagGuidanceDecoder` turns them into `ScreenGuidanceCommand`s; `ScreenGuidanceCoordinateNormalizer` converts the
   model's coordinate convention (pixels / 0–999 / 0–1000) to screenshot pixels; `ScreenGuidancePlacement` maps them to screen points and
@@ -698,7 +766,9 @@
   `Package.resolved` is committed. Building needs Xcode's Metal Toolchain (`xcodebuild -downloadComponent MetalToolchain`) for MLX's GPU
   kernels. Add no other packages without asking.
 - **License**: AGPL-3.0 (`LICENSE`). Parts of the code come from Clicky (MIT, Copyright (c) 2026 Farza): keep the third-party section in
-  `NOTICE`, `LICENSES/clicky-MIT.txt`, and `elfhub/ThirdPartyNotices.txt`; the bundled fonts (Fraunces, JetBrains Mono 2.304, all SIL OFL
+  `NOTICE`, `LICENSES/clicky-MIT.txt`, and `elfhub/ThirdPartyNotices.txt`; likewise OpenWhispr (MIT, Copyright (c) 2024 OpenWhispr Team:
+  the dictation cleanup prompt's design and checks, the recited-words filter, the clipboard restore timing, when Scribe commits long
+  takes) in `NOTICE`, `LICENSES/openwhispr-MIT.txt` and `elfhub/ThirdPartyNotices.txt`; the bundled fonts (Fraunces, JetBrains Mono 2.304, all SIL OFL
   1.1, unmodified) are listed in both notices with their texts in `LICENSES/*-OFL.txt`; the Swift packages' licenses are in `LICENSES/` and
   listed in the same two notices — update them when a package is added or bumped (bundled into the app's Resources by the synchronized
   `elfhub` folder) — never remove them. The app icon is NOT AGPL: the igloo artwork (`brand/`, `AppIcon.appiconset`, `MenuBarIcon.imageset`)

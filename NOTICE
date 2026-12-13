@@ -46,6 +46,28 @@ The MIT-licensed portions remain available under the MIT License; elfhub as
 a whole, including all changes and additions, is distributed under the
 GNU Affero General Public License v3.0.
 
+OpenWhispr
+----------
+Parts of elfhub's dictation are based on OpenWhispr
+(https://github.com/OpenWhispr/openwhispr), Copyright (c) 2024 OpenWhispr
+Team, used under the MIT License. The full license text is in
+LICENSES/openwhispr-MIT.txt.
+
+Files that contain code or designs from OpenWhispr, in whole or in part:
+  elfhub/DictationTranscriptCleaner.swift (the cleanup prompt's design and
+    the checks on its answer)
+  elfhub/TranscriptionVocabulary.swift (the recited word-list filter)
+  elfhub/ClipboardPasteInserter.swift (the clipboard's restore timing)
+  elfhub/ElevenLabsScribeTranscriptionProvider.swift (when long takes commit)
+  elfhub/DictationCorrectionLearner.swift (which corrected words are learned)
+  elfhub/ElevenLabsScribeBatchTranscription.swift (how Scribe's batch answers
+    for silence and refused keyterms are read)
+  elfhub/OnDeviceTranscriptionGuards.swift (cutting long takes at pauses, from
+    parakeetSegmentation.js)
+
+The MIT-licensed portions remain available under the MIT License; elfhub as
+a whole is distributed under the GNU Affero General Public License v3.0.
+
 Sparkle
 -------
 elfhub embeds the Sparkle update framework 2.10.1

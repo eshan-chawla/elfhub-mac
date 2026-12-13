@@ -34,11 +34,15 @@ struct OnDeviceVoiceModelLayerTests {
         #expect(ElfSpeechChoice.choice(for: localSettings, isMainElf: false) == .onDeviceModel(voiceIdentifier: "af_bella"))
     }
 
-    private func silentBuffer(seconds: Double, sampleRate: Double = 48_000) -> AVAudioPCMBuffer {
+    /// A 220 Hz tone: a silent take never reaches the model.
+    private func speechLikeBuffer(seconds: Double, sampleRate: Double = 48_000) -> AVAudioPCMBuffer {
         let format = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1)!
         let frameCount = AVAudioFrameCount(seconds * sampleRate)
         let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frameCount)!
         buffer.frameLength = frameCount
+        for sampleIndex in 0..<Int(frameCount) {
+            buffer.floatChannelData![0][sampleIndex] = Float(0.3 * sin(Double(sampleIndex) * 2 * .pi * 220 / sampleRate))
+        }
         return buffer
     }
 
@@ -56,7 +60,7 @@ struct OnDeviceVoiceModelLayerTests {
             onFinalTranscriptReady: { finalTranscripts.append($0) },
             onError: { _ in }
         )
-        session.appendAudioBuffer(silentBuffer(seconds: 0.5))
+        session.appendAudioBuffer(speechLikeBuffer(seconds: 0.5))
         session.requestFinalTranscript()
         for _ in 0..<50 where finalTranscripts.isEmpty {
             try await Task.sleep(nanoseconds: 20_000_000)

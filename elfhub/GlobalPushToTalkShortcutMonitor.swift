@@ -6,14 +6,53 @@
 //  background. Uses a listen-only CGEvent tap so modifier-only shortcuts like
 //  ctrl + option behave more like a real system-wide voice tool.
 //
+//  The same tap watches the Dictate key (DictationSettings): whichever of
+//  the two is pressed first wins until both are let go
+//  (`ShortcutPressArbiter`), and another key pressed while the Dictate key
+//  is held is reported, so fn + arrow stays a shortcut, not a dictation.
+//
 
 import AppKit
 import Combine
 import CoreGraphics
 import Foundation
 
+/// Decides which shortcut a key event presses when both are watched. Pure,
+/// so it can be tested.
+enum ShortcutPressArbiter {
+    struct ResolvedTransitions: Equatable {
+        let pushToTalkTransition: BuddyPushToTalkShortcut.ShortcutTransition
+        let dictationTransition: BuddyPushToTalkShortcut.ShortcutTransition
+    }
+
+    /// A press only counts while the other shortcut isn't held; if one key
+    /// completes both at once, push-to-talk wins (as before Dictate
+    /// existed). A release only ever comes for a press that counted.
+    static func resolve(
+        pushToTalkTransition: BuddyPushToTalkShortcut.ShortcutTransition,
+        dictationTransition: BuddyPushToTalkShortcut.ShortcutTransition,
+        isPushToTalkPressed: Bool,
+        isDictationPressed: Bool
+    ) -> ResolvedTransitions {
+        var resolvedPushToTalkTransition = pushToTalkTransition
+        var resolvedDictationTransition = dictationTransition
+        if resolvedPushToTalkTransition == .pressed && isDictationPressed {
+            resolvedPushToTalkTransition = .none
+        }
+        if resolvedDictationTransition == .pressed && (isPushToTalkPressed || resolvedPushToTalkTransition == .pressed) {
+            resolvedDictationTransition = .none
+        }
+        return ResolvedTransitions(
+            pushToTalkTransition: resolvedPushToTalkTransition,
+            dictationTransition: resolvedDictationTransition
+        )
+    }
+}
+
 final class GlobalPushToTalkShortcutMonitor: ObservableObject {
     let shortcutTransitionPublisher = PassthroughSubject<BuddyPushToTalkShortcut.ShortcutTransition, Never>()
+    /// The Dictate key: pressed, released, or another key pressed while it's held.
+    let dictationShortcutEventPublisher = PassthroughSubject<DictationKeyGesture.KeyEvent, Never>()
 
     private var globalEventTap: CFMachPort?
     private var globalEventTapRunLoopSource: CFRunLoopSource?
@@ -22,6 +61,8 @@ final class GlobalPushToTalkShortcutMonitor: ObservableObject {
     /// Published so the overlay can hide immediately on key release without
     /// waiting for the async dictation state pipeline to catch up.
     @Published private(set) var isShortcutCurrentlyPressed = false
+    /// The Dictate key's pressed state, kept apart from push-to-talk's.
+    private var isDictationShortcutCurrentlyPressed = false
 
     deinit {
         stop()
@@ -85,6 +126,7 @@ final class GlobalPushToTalkShortcutMonitor: ObservableObject {
 
     func stop() {
         isShortcutCurrentlyPressed = false
+        isDictationShortcutCurrentlyPressed = false
 
         if let globalEventTapRunLoopSource {
             CFRunLoopRemoveSource(CFRunLoopGetMain(), globalEventTapRunLoopSource, .commonModes)
@@ -115,14 +157,29 @@ final class GlobalPushToTalkShortcutMonitor: ObservableObject {
         }
 
         let eventKeyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
-        let shortcutTransition = BuddyPushToTalkShortcut.shortcutTransition(
+        let pushToTalkTransition = BuddyPushToTalkShortcut.shortcutTransition(
             for: eventType,
             keyCode: eventKeyCode,
             modifierFlagsRawValue: event.flags.rawValue,
             wasShortcutPreviouslyPressed: isShortcutCurrentlyPressed
         )
+        let dictationTransition = DictationSettings.currentShortcutOption.map { dictationShortcutOption in
+            BuddyPushToTalkShortcut.shortcutTransition(
+                for: eventType,
+                keyCode: eventKeyCode,
+                modifierFlagsRawValue: event.flags.rawValue,
+                wasShortcutPreviouslyPressed: isDictationShortcutCurrentlyPressed,
+                shortcutOption: dictationShortcutOption
+            )
+        } ?? (isDictationShortcutCurrentlyPressed ? .released : .none)
+        let resolvedTransitions = ShortcutPressArbiter.resolve(
+            pushToTalkTransition: pushToTalkTransition,
+            dictationTransition: dictationTransition,
+            isPushToTalkPressed: isShortcutCurrentlyPressed,
+            isDictationPressed: isDictationShortcutCurrentlyPressed
+        )
 
-        switch shortcutTransition {
+        switch resolvedTransitions.pushToTalkTransition {
         case .none:
             break
         case .pressed:
@@ -131,6 +188,21 @@ final class GlobalPushToTalkShortcutMonitor: ObservableObject {
         case .released:
             isShortcutCurrentlyPressed = false
             shortcutTransitionPublisher.send(.released)
+        }
+
+        switch resolvedTransitions.dictationTransition {
+        case .pressed:
+            isDictationShortcutCurrentlyPressed = true
+            dictationShortcutEventPublisher.send(.pressed)
+        case .released:
+            isDictationShortcutCurrentlyPressed = false
+            dictationShortcutEventPublisher.send(.released)
+        case .none:
+            // Any other key while the Dictate key (held keys only) is down
+            // means a shortcut like fn + arrow, not dictation.
+            if eventType == .keyDown && isDictationShortcutCurrentlyPressed {
+                dictationShortcutEventPublisher.send(.otherKeyPressedWhileHeld)
+            }
         }
 
         return Unmanaged.passUnretained(event)

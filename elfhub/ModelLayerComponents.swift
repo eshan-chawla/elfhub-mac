@@ -137,6 +137,169 @@ struct SpeechRecognitionLanguagePicker: View {
     }
 }
 
+/// "Words to recognize": the user's own names and terms, one per line, sent
+/// first to the speech service (and listed for dictation cleanup). Kept on
+/// this Mac only. Applies from the next recording.
+struct TranscriptionVocabularyRow: View {
+    @ObservedObject private var transcriptionVocabularyStore = TranscriptionVocabularyStore.shared
+    @State private var isEditing = false
+    @State private var editorText = ""
+
+    private var summaryText: String {
+        let userWords = transcriptionVocabularyStore.userWords
+        guard !userWords.isEmpty else {
+            return "Names and terms speech recognition should get right, like your colleagues' names or product words."
+        }
+        let shownWords = userWords.prefix(4).joined(separator: ", ")
+        return userWords.count > 4 ? "\(shownWords) and \(userWords.count - 4) more" : shownWords
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top, spacing: 12) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Words to recognize")
+                        .font(DS.Typography.interface(size: 13, weight: .medium))
+                        .foregroundColor(DS.Colors.textPrimary)
+                    Text(summaryText)
+                        .font(DS.Typography.interface(size: 11))
+                        .foregroundColor(DS.Colors.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                Spacer(minLength: 8)
+
+                if !isEditing {
+                    Button(transcriptionVocabularyStore.userWords.isEmpty ? "Add words" : "Edit") {
+                        editorText = transcriptionVocabularyStore.editorText
+                        isEditing = true
+                    }
+                    .dsSecondaryButtonStyle(size: .small)
+                    .pointerCursor()
+                }
+            }
+
+            if isEditing {
+                VStack(alignment: .leading, spacing: 6) {
+                    ZStack(alignment: .topLeading) {
+                        TextEditor(text: $editorText)
+                            .font(DS.Typography.interface(size: 13))
+                            .foregroundColor(DS.Colors.textPrimary)
+                            .scrollContentBackground(.hidden)
+                            .frame(minHeight: 90, maxHeight: 160)
+                        if editorText.isEmpty {
+                            Text("One per line, for example:\nJuniper\nKubernetes")
+                                .font(DS.Typography.interface(size: 13))
+                                .foregroundColor(DS.Colors.textTertiary)
+                                .padding(.leading, 5)
+                                .allowsHitTesting(false)
+                        }
+                    }
+                    .padding(8)
+                    .background(
+                        RoundedRectangle(cornerRadius: DS.CornerRadius.medium, style: .continuous)
+                            .strokeBorder(DS.Colors.borderStrong, lineWidth: 1)
+                    )
+
+                    HStack(spacing: 8) {
+                        Text("Up to \(TranscriptionVocabularyStore.maximumWordCount), each under 50 characters. Saved on this Mac only.")
+                            .font(DS.Typography.interface(size: 11))
+                            .foregroundColor(DS.Colors.textTertiary)
+                        Spacer(minLength: 8)
+                        Button("Cancel") {
+                            isEditing = false
+                        }
+                        .dsGhostButtonStyle(size: .small)
+                        .pointerCursor()
+                        Button("Save") {
+                            transcriptionVocabularyStore.setUserWords(fromLines: editorText)
+                            isEditing = false
+                        }
+                        .dsPrimaryButtonStyle(size: .small)
+                        .pointerCursor()
+                    }
+                }
+            }
+        }
+        .padding(.top, 4)
+    }
+}
+
+/// Which Scribe model streams the words (v3 Live by default), in the
+/// ElevenLabs Scribe row's editor. Read at each recording's start.
+struct ElevenLabsScribeModelPicker: View {
+    @State private var chosenModel = ElevenLabsScribeProtocol.chosenModel
+    @State private var isBatchUsedForDictation = ElevenLabsScribeBatch.isUsedForDictation
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            LayerFieldLabel(text: "Model")
+            Picker("", selection: Binding(
+                get: { chosenModel },
+                set: { newModel in
+                    chosenModel = newModel
+                    ElevenLabsScribeProtocol.chosenModel = newModel
+                }
+            )) {
+                ForEach(ElevenLabsScribeProtocol.Model.allCases) { scribeModel in
+                    Text(scribeModel == ElevenLabsScribeProtocol.defaultModel
+                         ? "\(scribeModel.displayText) (default)"
+                         : scribeModel.displayText)
+                        .tag(scribeModel)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+            .fixedSize()
+            .pointerCursor()
+
+            // Dictate takes typed when let go can use the batch model: one
+            // upload at key-up, no live words (ElevenLabsScribeBatchTranscription.swift).
+            Toggle(isOn: Binding(
+                get: { isBatchUsedForDictation },
+                set: { isEnabled in
+                    isBatchUsedForDictation = isEnabled
+                    ElevenLabsScribeBatch.isUsedForDictation = isEnabled
+                }
+            )) {
+                Text("Dictate with Scribe v3")
+                    .font(DS.Typography.interface(size: 12, weight: .medium))
+                    .foregroundColor(DS.Colors.textSecondary)
+            }
+            .tint(DS.Colors.controlTint)
+            .pointerCursor()
+            Text("Takes typed when you let go of the Dictate key go to ElevenLabs once, as a recording, to its most accurate model. No live words while you speak. Talking to an Elf stays live.")
+                .font(DS.Typography.interface(size: 10))
+                .foregroundColor(DS.Colors.textTertiary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+/// Says once that a saved OpenAI model OpenAI is shutting down was moved to
+/// gpt-transcribe, until the user dismisses it.
+struct RetiredTranscriptionModelNote: View {
+    @State private var migratedRetiredModelName = WhisperTranscriptionSettings.migratedRetiredModelName
+
+    var body: some View {
+        if let migratedRetiredModelName {
+            HStack(alignment: .top, spacing: 8) {
+                Text("OpenAI shuts down \(migratedRetiredModelName) on 26 February 2027, so speech recognition now uses \(WhisperTranscriptionSettings.retiredOpenAIModelReplacement).")
+                    .font(DS.Typography.interface(size: 11))
+                    .foregroundColor(DS.Colors.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 8)
+                Button("OK") {
+                    WhisperTranscriptionSettings.dismissRetiredModelMigrationNote()
+                    self.migratedRetiredModelName = nil
+                }
+                .dsGhostButtonStyle(size: .small)
+                .pointerCursor()
+            }
+        }
+    }
+}
+
 struct SpeechToTextLayerSection: View {
     @ObservedObject var companionManager: CompanionManager
     @ObservedObject var onDeviceModelAssistant: OnDeviceModelAssistant
@@ -171,6 +334,8 @@ struct SpeechToTextLayerSection: View {
                     ModelProviderAddButton(title: "Add speech recognition") { isShowingAddPicker = true }
                 }
                 SpeechRecognitionLanguagePicker(activeTranscriptionProviderChoice: companionManager.transcriptionProviderChoice)
+                TranscriptionVocabularyRow()
+                RetiredTranscriptionModelNote()
             }
 
             if let transcriptionUnavailableExplanation = companionManager.transcriptionUnavailableExplanation {
@@ -210,6 +375,7 @@ struct SpeechToTextLayerSection: View {
             hasSavedWhisperEndpoint: WhisperTranscriptionSettings.hasSavedEndpoint,
             hasDownloadedSpeechModel: !onDeviceVoiceModelStore.installedModels(ofKind: .speechToText).isEmpty,
             isElevenLabsScribeSetUp: serviceAccountStore.isSetUp(.elevenLabsTranscription),
+            isOpenAILiveSetUp: serviceAccountStore.isSetUp(.openAILiveTranscription),
             providersWithSavedKeys: Set(serviceAccountStore.accounts.map(\.provider))
         )
     }
@@ -243,6 +409,8 @@ struct SpeechToTextLayerSection: View {
             return "Cloud · fast streaming recognition"
         case .elevenLabsScribe:
             return "Cloud · streaming, with your ElevenLabs key"
+        case .openAILive:
+            return "Cloud · live, with your OpenAI key"
         case .openAICompatibleWhisper:
             let whereItRuns = LocalModelServerPreset.isLocalBaseURL(WhisperTranscriptionSettings.baseURL) ? "on this Mac" : "cloud"
             return "\(WhisperTranscriptionSettings.modelName) · \(whereItRuns)"
@@ -264,6 +432,8 @@ struct SpeechToTextLayerSection: View {
             return serviceAccountStore.key(for: .assemblyAITranscription) != nil ? nil : "needs key"
         case .elevenLabsScribe:
             return serviceAccountStore.key(for: .elevenLabsTranscription) != nil ? nil : "needs key"
+        case .openAILive:
+            return serviceAccountStore.key(for: .openAILiveTranscription) != nil ? nil : "needs key"
         case .openAICompatibleWhisper:
             return LocalModelServerPreset.isLocalBaseURL(WhisperTranscriptionSettings.baseURL) || setupState.hasWhisperKey ? nil : "needs key"
         case .onDeviceModel:
@@ -349,6 +519,16 @@ struct SpeechToTextLayerSection: View {
                         companionManager.applyTranscriptionProviderChoice()
                     }
                 )
+                ElevenLabsScribeModelPicker()
+            case .openAILive:
+                AccountKeyPicker(
+                    kind: ServiceAccountKind(provider: .openAI),
+                    chosenAccountIdentifier: serviceAccountStore.chosenAccountIdentifier(for: .openAILiveTranscription),
+                    onChooseAccount: { chosenAccountIdentifier in
+                        serviceAccountStore.chooseAccount(chosenAccountIdentifier, for: .openAILiveTranscription)
+                        companionManager.applyTranscriptionProviderChoice()
+                    }
+                )
             case .openAICompatibleWhisper:
                 whisperEndpointFields
             case .onDeviceModel:
@@ -379,6 +559,7 @@ struct SpeechToTextLayerSection: View {
         switch transcriptionProviderChoice {
         case .assemblyAI: return .assemblyAITranscription
         case .elevenLabsScribe: return .elevenLabsTranscription
+        case .openAILive: return .openAILiveTranscription
         case .openAICompatibleWhisper: return .whisperTranscription
         case .appleOnDevice, .onDeviceModel: return nil
         }
@@ -397,6 +578,8 @@ struct SpeechToTextLayerSection: View {
             serviceAccountStore.clearSetUp(.assemblyAITranscription)
         case .elevenLabsScribe:
             serviceAccountStore.clearSetUp(.elevenLabsTranscription)
+        case .openAILive:
+            serviceAccountStore.clearSetUp(.openAILiveTranscription)
         case .openAICompatibleWhisper:
             serviceAccountStore.clearSetUp(.whisperTranscription)
             WhisperTranscriptionSettings.resetEndpoint()
@@ -1270,10 +1453,17 @@ struct PushToTalkShortcutPicker: View {
                 set: { companionManager.setPushToTalkShortcutOption($0) }
             )) {
                 ForEach(BuddyPushToTalkShortcut.ShortcutOption.allCases) { shortcutOption in
-                    Text(shortcutOption == BuddyPushToTalkShortcut.defaultShortcutOption
+                    // The Dictate key's keys (or keys that contain them, or
+                    // that they contain) can't also be push-to-talk.
+                    let isUsedByDictation = companionManager.focusedFieldDictationController.dictationShortcutOption
+                        .map { shortcutOption.conflicts(with: $0) } ?? false
+                    Text(isUsedByDictation
+                         ? "\(shortcutOption.displayText) (dictate)"
+                         : shortcutOption == BuddyPushToTalkShortcut.defaultShortcutOption
                          ? "\(shortcutOption.displayText) (default)"
                          : shortcutOption.displayText)
                         .tag(shortcutOption)
+                        .disabled(isUsedByDictation)
                 }
             }
             .labelsHidden()

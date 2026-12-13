@@ -12,6 +12,42 @@ One entry per test file, with what it covers.
 - `ScreenAnnotationParsingTests`
 - `ConsentPolicyTests`
 - `EscapeStopTests` (when the Esc tap runs)
+- `DictationShortcutTests` (right Option by default and matched only by the right-hand key, the fn preset, matching an explicit shortcut,
+  which keys conflict (right Option not with ctrl + option), the Dictate key moving off push-to-talk's, held keys only with right Option
+  then fn first, whichever shortcut is pressed first winning, the fn-key warning)
+- `DictationKeyGestureTests` (hold to talk, slips, tap to start and stop, a long hold in tap mode, another key while held, Esc, the
+  10-minute cap, a take ended elsewhere)
+- `FocusedFieldTextInserterTests` (the hard lines — password fields, secure input, private apps, a locked screen, another app in front —
+  elfhub's own window, the insert → paste → type order, web areas, non-text targets only pasted into, private websites allowed, no Return
+  or Tab typed, spacing, the paste fallback's restore timing and change count, heard text split, the pill's dictation states, a take
+  typed as it was said still one action-log entry)
+- `DictationTypingLedgerTests` (Type as I speak: only newly committed words typed, spacing around commits, a revised earlier commit stops
+  it, a moved caret or field and the hard lines stop it, keys wait while a modifier is held, line breaks as spaces, the rest at key-up,
+  the swap to the cleaned text only while untouched, when you let go by default)
+- `CommittedTranscriptTests` (Scribe commits at each pause after speech when typing as you speak, never on silence alone or after a short
+  word, not early otherwise; AssemblyAI's formatted turns once and in order)
+- `DictationCorrectionLearnerTests` (a fixed name learned, punctuation left off, known words, rewrites, short, unrelated and everyday
+  words left out, the same fix learned once, the edit found in a long field; the watch: settle, 30 s, unreadable or too-long fields;
+  learned words saved in a throwaway folder; off by default)
+- `DictationCleanupOnThisMacTests` (the user's language model by default, Ollama on localhost without vision or tools, the warm-up
+  request with `keep_alive`, at most once every 30 s per model, longer to answer on this Mac)
+- `DictationSnippetTests` (a phrase typed as its text in any case, punctuation between its words, whole words only, the longer phrase
+  first, the text typed literally, after cleanup or the words as heard when cleanup lost a phrase, saving in a throwaway folder)
+- `TranscriptionVocabularyTests` (each service's keyterm budget, the 1,000-character example, blanks and repeats, OpenAI's removed
+  characters, the Whisper prompt's order and limit; "Words to recognize" parsed and saved in a throwaway folder; a recited list dropped
+  in either order, real speech and one multi-word term kept, a recited last sentence cut but not after an abbreviation)
+- `DictationTranscriptCleanerTests` (the fixed instructions first and unchanging, words → tone → transcript in tags → the rule, low effort
+  and the "Dictation" usage line, room and time growing with the take, tone by app or web host, and each answer check)
+- `OpenAITranscriptionRequestTests` (the `gpt-transcribe` preset, both request bodies, no language or keyterms, moving retired OpenAI
+  models, the wait for long takes; `stream=true` only for OpenAI's own transcribe models, and reading the streamed events)
+- `OpenAILiveTranscriptionTests` (the transcription socket and its `session.update`, no words or language sent when there are none,
+  keywords cut to what OpenAI takes, audio as base64 in 24 kHz chunks, server messages, items in the order said, a failed item skipped,
+  commits at a pause after speech or a long stretch, never on silence alone, the choice with the OpenAI key)
+- `RecordingFallbackTranscriptionTests` (audible seconds counted, a take over the limit not kept; a failed, unstarted or empty stream
+  transcribed from the recording, a stream's answer used as it is, a recording-only take; Scribe's batch request, answers and refused
+  keyterms, and which takes use it)
+- `OnDeviceTranscriptionGuardTests` (`[BLANK_AUDIO]` is no words, a short take whole, long takes cut inside their pauses or at the limit,
+  a silent take never decoded, an empty answer tried once more and a second believed)
 - `AppUpdateTests` (which builds update, feed override, shipped Sparkle settings)
 - `AppBrandingTests` (igloo menu bar template icon)
 - `OnboardingV2Tests` (suggested names pass the rules and route without a pause, Suggest another, the natural voice offer and switch rules)
@@ -61,8 +97,12 @@ One entry per test file, with what it covers.
   Apple's, older saved models, saving a model saves the account and removing it keeps the key)
 - `SharedUserNotesTests` (only the main Elf has user.md, side Elfs read it in their prompt and with read_file but can't write it, tag models
   told the same, only the main Elf's export carries it, imports leave it out)
-- `ElevenLabsScribeTests` (the realtime address and keyterms, the chosen language sent or left to detection, the language setting and
-  Apple's locale for it, audio chunks and the committing one, reading answers, the missing-key message)
+- `ElevenLabsScribeTests` (the realtime address and keyterms within the budget, the chosen language sent or left to detection, the
+  language setting and Apple's locale for it, audio in chunks of at least 100 ms, the committing chunk ending in silence, advisory
+  warnings, reading answers, the missing-key message; v3 Live by default and v2 as a choice, a long take committed at a pause after 20 s
+  or at 30 s, `previous_text` cut to the end of what came before and sent only when given)
+- `SpeechCaptureTests` (audio heard while connecting goes in first, in order, as copies, at most 30 s; sessions that ignore the text
+  before speech; the resampler's tail at the end of a take; a silent take never uploaded; M4A for OpenAI and WAV for other servers)
 - `ProviderAccountBalanceTests` (which models have a balance to read, one account per key, each service's request, reading OpenRouter /
   DeepSeek / ElevenLabs answers, errors, never from the test host)
 - `LanguageModelUsageTests` (each provider's counts with cached input apart, OpenRouter's cost, only known servers asked, the bundled price
@@ -236,7 +276,7 @@ One entry per test file, with what it covers.
 - `ScreenActionApprovalTests` (when a step asks in each mode, allow-everything asks only a background task's first step and is never saved,
   a minute to answer, where the popup sits)
 - `ScreenActionExecutionTests` (strict/layout-aware key combos, approved-target matching, confirmation verbs, AX channel choice)
-- `ComputerUseAuditLogTests` (round trip, no typed text, off/delete, latency timeline)
+- `ComputerUseAuditLogTests` (round trip, no typed text, off/delete, latency timeline, a Dictate take's own milestones)
 - `ChatGPTPlanSignInTests` (PKCE, authorize URL, callback checks, token bodies, credentials, ID-token validation)
 - `ChatGPTPlanAccountTests` (full sign-in through a simulated browser, consent re-prompt, renewal once for two callers, terminal vs
   temporary refresh errors, sign-out, loopback listener)

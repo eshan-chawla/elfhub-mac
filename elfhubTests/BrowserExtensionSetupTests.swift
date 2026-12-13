@@ -535,8 +535,10 @@ struct BrowserExtensionSetupStatusTests {
         ])
     }
 
-    @Test func onboardingAsksForTheExtensionAfterPermissionsAndBeforeYourData() {
-        #expect(OnboardingPane.OnboardingStep.shortcutAndPermissions.next == .browser)
+    @Test func onboardingAsksForTheExtensionAfterDictateAndBeforeYourData() {
+        #expect(OnboardingPane.OnboardingStep.shortcutAndPermissions.next == .dictation)
+        #expect(OnboardingPane.OnboardingStep.dictation.next == .browser)
+        #expect(OnboardingPane.OnboardingStep.dictation.title == "Dictate")
         #expect(OnboardingPane.OnboardingStep.browser.next == .yourData)
         #expect(OnboardingPane.OnboardingStep.browser.title == "Browser")
     }
