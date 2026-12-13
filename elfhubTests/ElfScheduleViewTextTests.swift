@@ -137,4 +137,46 @@ import Testing
             return
         }
     }
+
+    // MARK: Watches
+
+    private static func watchSchedule(target: ElfScheduleWatch.Target, notifiesOnlyWhenChanged: Bool = true) -> ElfSchedule {
+        var watchSchedule = schedule(timing: .daily(hour: 8, minute: 0))
+        watchSchedule.kind = .watch(ElfScheduleWatch(target: target, notifiesOnlyWhenChanged: notifiesOnlyWhenChanged))
+        return watchSchedule
+    }
+
+    @Test func aWatchsLastRunSaysCheckedNoChange() {
+        let sameDay = Self.torontoDate(2026, 12, 14, 18, 0)
+        let nextDay = Self.torontoDate(2026, 12, 15, 9, 0)
+        func line(_ outcome: ElfScheduleRunOutcome, now: Date) -> String {
+            ElfScheduleRowText.lastRunLine(for: Self.runRecord(outcome), timeZone: Self.toronto, locale: Self.britishLocale, now: now)
+        }
+        #expect(line(.checkedNoChange, now: sameDay) == "Checked 08:00, no change")
+        let earlierDayLine = line(.checkedNoChange, now: nextDay)
+        #expect(earlierDayLine.hasPrefix("Checked ") && earlierDayLine.hasSuffix(", 08:00, no change") && earlierDayLine.contains("14"))
+        let failedLine = line(.checkFailed(reason: "no text file there"), now: sameDay)
+        #expect(failedLine.hasPrefix("Couldn't check ") && failedLine.hasSuffix(", 08:00: no text file there"))
+    }
+
+    @Test func aWatchsTimingLineNamesTheFileOrTheHost() {
+        let fileWatch = Self.watchSchedule(target: .file(grantedFolderPath: "/Users/x/Documents", relativePath: "reports/report.csv"))
+        #expect(ElfScheduleRowText.timingLine(for: fileWatch, locale: Self.britishLocale).hasPrefix("Checks report.csv · Every day at 08:00"))
+        let pageWatch = Self.watchSchedule(target: .page(url: URL(string: "https://example.com/status")!))
+        #expect(ElfScheduleRowText.timingLine(for: pageWatch, locale: Self.britishLocale).hasPrefix("Checks example.com · Every day at 08:00"))
+    }
+
+    @Test func editingTheNotifySettingKeepsTheWatch() throws {
+        let target = ElfScheduleWatch.Target.page(url: URL(string: "https://example.com/status")!)
+        let original = Self.watchSchedule(target: target, notifiesOnlyWhenChanged: true)
+        var draft = ElfScheduleEditDraft(schedule: original)
+        #expect(draft.isWatch)
+        #expect(draft.notifiesOnlyWhenChanged)
+        draft.notifiesOnlyWhenChanged = false
+        draft.text = "tell me the price"
+        let edited = try draft.applied(to: original, now: Self.torontoDate(2026, 12, 14, 12, 0)).get()
+        #expect(edited.kind == .watch(ElfScheduleWatch(target: target, notifiesOnlyWhenChanged: false)))
+        #expect(edited.instruction == "tell me the price")
+        #expect(!ElfScheduleEditDraft(schedule: Self.schedule(timing: .daily(hour: 8, minute: 0))).isWatch)
+    }
 }

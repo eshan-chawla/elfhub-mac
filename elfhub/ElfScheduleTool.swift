@@ -515,7 +515,6 @@ struct ScheduleTool: ElfTool {
         guard !listedSchedules.isEmpty else { return ElfToolOutcome(resultText: "no schedules.") }
         let lines = listedSchedules.map { schedule -> String in
             let kindWord: String
-            // Task 3.3 owns the final wording for watches.
             switch schedule.kind {
             case .reminder: kindWord = "reminder"
             case .task: kindWord = "task"

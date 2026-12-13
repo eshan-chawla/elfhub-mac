@@ -165,7 +165,18 @@ final class LiveElfScheduleFiring: ElfScheduleFiring {
         let decision = ElfScheduleWatchPlanner.decision(
             currentToken: reading.token, state: watchState, previousRunTaskStatus: previousRunTaskStatus
         )
-        guard case .callModel(let reason) = decision else { return .checkedNoChange }
+        guard case .callModel(let reason) = decision else {
+            if !watch.notifiesOnlyWhenChanged {
+                // One per check: a repeated identifier would replace the earlier notice instead of adding one.
+                notificationPoster.post(ElfNotification(
+                    identifier: "watch-\(schedule.id.uuidString)-\(Int(now().timeIntervalSince1970))",
+                    title: schedule.title,
+                    body: "Checked: no change.",
+                    route: .elfWork(elfIdentifier: schedule.elfIdentifier)
+                ))
+            }
+            return .checkedNoChange
+        }
 
         let runNote = ElfScheduleWatchNote.text(
             target: watch.target, reason: reason, previousText: watchState.baselineText, currentText: reading.text,

@@ -64,7 +64,20 @@ nonisolated enum ElfScheduleRowText {
         if timeZone.identifier != TimeZone.current.identifier {
             timingLine += " (\(schedule.timeZoneIdentifier) time)"
         }
+        if case .watch(let watch) = schedule.kind {
+            return "Checks \(watchedThingName(of: watch.target)) · \(timingLine)"
+        }
         return timingLine
+    }
+
+    /// The file's name or the page's host: enough to tell watches apart without showing a whole path or address.
+    private static func watchedThingName(of target: ElfScheduleWatch.Target) -> String {
+        switch target {
+        case .file(_, let relativePath):
+            return (relativePath as NSString).lastPathComponent
+        case .page(let url):
+            return url.host ?? url.absoluteString
+        }
     }
 
     static func nextLine(for schedule: ElfSchedule, isRunning: Bool, locale: Locale) -> String {
@@ -74,15 +87,22 @@ nonisolated enum ElfScheduleRowText {
         return "Next \(dateAndTimeText(nextDueAt, timeZone: schedule.timeZone, locale: locale))"
     }
 
-    static func lastRunLine(for runRecord: ElfScheduleRunRecord, timeZone: TimeZone, locale: Locale) -> String {
+    static func lastRunLine(for runRecord: ElfScheduleRunRecord, timeZone: TimeZone, locale: Locale, now: Date = Date()) -> String {
         let whenText = dateAndTimeText(runRecord.dueAt ?? runRecord.recordedAt, timeZone: timeZone, locale: locale)
         switch runRecord.outcome {
         case .ranNow:
             return "Run now \(dateAndTimeText(runRecord.recordedAt, timeZone: timeZone, locale: locale))"
         case .checkedNoChange:
-            return "\(whenText) · checked, nothing changed"
+            // A check made today needs no date; an older one does, so a quiet watch's age is clear.
+            let checkedAt = runRecord.dueAt ?? runRecord.recordedAt
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = timeZone
+            if calendar.isDate(checkedAt, inSameDayAs: now) {
+                return "Checked \(timeText(checkedAt, timeZone: timeZone, locale: locale)), no change"
+            }
+            return "Checked \(whenText), no change"
         case .checkFailed(let reason):
-            return "\(whenText) · couldn't check: \(reason)"
+            return "Couldn't check \(whenText): \(reason)"
         case .firedOnTime:
             return "\(whenText) · on time"
         case .firedLate(let secondsLate):
@@ -139,9 +159,19 @@ nonisolated struct ElfScheduleEditDraft: Equatable {
     var onceDay: Date
     var hour: Int
     var minute: Int
+    /// Only a watch has this; editing it never changes what is watched.
+    let isWatch: Bool
+    var notifiesOnlyWhenChanged: Bool
 
     init(schedule: ElfSchedule) {
         title = schedule.title
+        if case .watch(let watch) = schedule.kind {
+            isWatch = true
+            notifiesOnlyWhenChanged = watch.notifiesOnlyWhenChanged
+        } else {
+            isWatch = false
+            notifiesOnlyWhenChanged = true
+        }
         isReminder = { if case .reminder = schedule.kind { return true } else { return false } }()
         if case .reminder(let reminderText) = schedule.kind {
             text = reminderText
@@ -210,6 +240,10 @@ nonisolated struct ElfScheduleEditDraft: Equatable {
         editedSchedule.instruction = trimmedText
         if isReminder {
             editedSchedule.kind = .reminder(text: trimmedText)
+        }
+        if case .watch(var editedWatch) = schedule.kind {
+            editedWatch.notifiesOnlyWhenChanged = notifiesOnlyWhenChanged
+            editedSchedule.kind = .watch(editedWatch)
         }
         editedSchedule.timing = editedTiming
         return .success(editedSchedule)
@@ -317,7 +351,6 @@ struct ElfScheduleRow: View {
                     .font(DS.Typography.interface(size: 13, weight: .medium))
                     .foregroundColor(DS.Colors.textPrimary)
                     .lineLimit(1)
-                // Task 3.3 owns the final wording for watches.
                 DSStatusBadge(text: kindBadgeText, tone: .neutral)
                 if schedule.isPaused {
                     DSStatusBadge(text: "Paused", tone: .neutral)
@@ -343,7 +376,7 @@ struct ElfScheduleRow: View {
                     .foregroundColor(DS.Colors.textSecondary)
             }
             if let lastRunRecord {
-                Text("Last run: \(ElfScheduleRowText.lastRunLine(for: lastRunRecord, timeZone: schedule.timeZone, locale: .current))")
+                Text("Last run: \(ElfScheduleRowText.lastRunLine(for: lastRunRecord, timeZone: schedule.timeZone, locale: .current, now: Date()))")
                     .font(DS.Typography.interface(size: 11))
                     .foregroundColor(DS.Colors.textTertiary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -459,6 +492,17 @@ struct ElfScheduleEditSheet: View {
                 TextField(draft.isReminder ? "Reminder" : "What to do", text: $draft.text, axis: .vertical)
                     .lineLimit(2...5)
                     .textFieldStyle(.roundedBorder)
+            }
+            if draft.isWatch {
+                VStack(alignment: .leading, spacing: 6) {
+                    LayerFieldLabel(text: "Notify me")
+                    Picker("Notify me", selection: $draft.notifiesOnlyWhenChanged) {
+                        Text("Only when it changes").tag(true)
+                        Text("After every check").tag(false)
+                    }
+                    .labelsHidden()
+                    .pointerCursor()
+                }
             }
             VStack(alignment: .leading, spacing: 6) {
                 LayerFieldLabel(text: "Repeat")

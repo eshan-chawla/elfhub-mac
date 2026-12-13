@@ -224,7 +224,8 @@ One entry per test file, with what it covers.
   file token and redaction and 20,000 cut, removed grant fails the check, page read through fetch_page's path, watch state and schedule round trip)
 - `ElfScheduleWatchRunTests` (the same token makes no model call, no task and no post; the first run, a change and an unfinished previous run
   call the model; both texts fenced in `scheduledRunNote` while `instruction` stays the schedule's; links in watched text open nothing; the
-  baseline moves only when the run ends done; an unreadable file is `.checkFailed`; a deleted schedule leaves no state file)
+  baseline moves only when the run ends done; an unreadable file is `.checkFailed`; a deleted schedule leaves no state file; a no-change
+  check posts "Checked: no change." only with notify "After every check")
 - `ElfNotificationTests` (a route round trip through `userInfo`; a scheduled result posted, an ordinary or cancelled one not; a question only
   while elfhub isn't in front; the test host gets the silent poster)
 - `RecordingNotificationPoster` (test double, not a suite: keeps `postedNotifications` and `permissionRequestCount`)
@@ -233,7 +234,8 @@ One entry per test file, with what it covers.
   once; Run now leaves the next time alone and does nothing while active; edits, pausing and deleting; a copied Elf folder's schedules; the loop
   and a look on wake, on throwaway folders with a fake clock and double)
 - `ElfScheduleViewTextTests` (the Scheduled card's timing, next, last-run and lateness lines in en_GB with the Toronto zone, and the edit draft
-  keeping a schedule's identity, replanning, and refusing a once in the past)
+  keeping a schedule's identity, replanning, and refusing a once in the past; a watch's timing line, "Checked … no change" lines and
+  the notify choice keeping the watch)
 - `ElfScheduleToolTests` (a reminder made from the user's words, none from other words or outside a turn, never a worker's tool, times resolved
   across the clock change, past times refused, weekly and weekday handling, the main Elf scheduling for another Elf and side Elfs only for
   themselves, pause/resume/delete/run now and their verbs, a fallback restart making it once, keys and card numbers refused, phone numbers and

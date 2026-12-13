@@ -380,6 +380,34 @@ import Testing
         #expect(fixture.elfTaskScheduler.tasks.isEmpty)
     }
 
+    @Test func aNoChangeCheckNotifiesOnlyWhenAskedForEveryCheck() async throws {
+        let fixture = try makeFixture()
+        defer { fixture.cleanUp() }
+        try fixture.writeWatchedFile("one")
+        let quietSchedule = try fixture.addFileWatch()
+        let baselineState = ElfScheduleWatchState(baselineToken: try await fixture.currentFileToken(), baselineText: "one")
+        try fixture.store.saveWatchState(baselineState, scheduleIdentifier: quietSchedule.id)
+        #expect(await fixture.firing.fire(quietSchedule, dueAt: nil, secondsLate: nil) == .checkedNoChange)
+        #expect(fixture.poster.postedNotifications.isEmpty)
+
+        var chattySchedule = quietSchedule
+        chattySchedule.kind = .watch(ElfScheduleWatch(
+            target: .file(grantedFolderPath: fixture.sharedFolder.path, relativePath: "notes.txt"), notifiesOnlyWhenChanged: false
+        ))
+        #expect(await fixture.firing.fire(chattySchedule, dueAt: nil, secondsLate: nil) == .checkedNoChange)
+        let postedNotification = try #require(fixture.poster.postedNotifications.first)
+        #expect(fixture.poster.postedNotifications.count == 1)
+        #expect(postedNotification.title == "Notes watch")
+        #expect(postedNotification.body == "Checked: no change.")
+        #expect(postedNotification.route == .elfWork(elfIdentifier: "juniper"))
+        #expect(postedNotification.identifier == "watch-\(chattySchedule.id.uuidString)-\(Int(Self.checkTime.timeIntervalSince1970))")
+
+        // A failed check posts nothing, even when asked for every check.
+        try fixture.elfHome.writeFolderGrants([])
+        _ = await fixture.firing.fire(chattySchedule, dueAt: nil, secondsLate: nil)
+        #expect(fixture.poster.postedNotifications.count == 1)
+    }
+
     @Test func theRunnerRecordsNoChangeAndFailedChecks() async throws {
         let fixture = try makeFixture()
         defer { fixture.cleanUp() }
