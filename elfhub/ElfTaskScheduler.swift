@@ -154,7 +154,8 @@ final class ElfTaskScheduler: ObservableObject {
         wasAssignedByMainElf: Bool = false,
         kitRepairCommand: String? = nil,
         title: String? = nil,
-        origin: ElfTaskOrigin = .chat
+        origin: ElfTaskOrigin = .chat,
+        scheduledRunNote: String? = nil
     ) throws -> ElfTask {
         guard elfManager.elf(withIdentifier: elfIdentifier) != nil else { throw ElfManagerError.unknownElf(elfIdentifier) }
         let newTask = ElfTask(
@@ -166,7 +167,8 @@ final class ElfTaskScheduler: ObservableObject {
             wasAssignedByMainElf: wasAssignedByMainElf,
             kitRepairCommand: kitRepairCommand,
             title: title,
-            origin: origin
+            origin: origin,
+            scheduledRunNote: scheduledRunNote
         )
         store(newTask)
         startTasksThatHaveRoom()
@@ -736,6 +738,9 @@ final class ElfTaskScheduler: ObservableObject {
     static func workerUserText(for elfTask: ElfTask, earlierRunEntries: [ElfTaskJournalEntry] = []) -> String {
         // The task itself is in the system prompt (the worker's identity).
         var userTextParts = ["work on your task now."]
+        if let scheduledRunNote = elfTask.scheduledRunNote, !scheduledRunNote.isEmpty {
+            userTextParts.append(scheduledRunNote)
+        }
         let trimmedContext = elfTask.contextFromMain.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmedContext.isEmpty {
             userTextParts.append("what the main Elf passed along: " + trimmedContext)

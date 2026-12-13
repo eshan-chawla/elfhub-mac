@@ -18,6 +18,10 @@ import Foundation
 nonisolated enum ElfScheduleFiringResult: Equatable, Sendable {
     case reminderDelivered
     case taskStarted(taskIdentifier: UUID)
+    /// A watch's file or page is as it was, so nothing ran.
+    case checkedNoChange
+    /// A watch couldn't read its file or page, so nothing ran.
+    case checkFailed(reason: String)
     case couldNotStart(reason: String)
 }
 
@@ -287,6 +291,31 @@ final class ElfScheduleRunner: ObservableObject {
         return true
     }
 
+    /// Moves a watch's pending reading to its baseline when the run it started
+    /// finished done; a run that failed or was stopped leaves the baseline, so
+    /// the next check runs the change again. Nothing is written for a schedule
+    /// that is gone, so a deleted watch never leaves its state file behind.
+    func noteTaskFinished(_ elfTask: ElfTask) {
+        guard case .schedule(let scheduleIdentifier, _) = elfTask.origin,
+              let taskElf = elfManager.elf(withIdentifier: elfTask.elfIdentifier)
+        else { return }
+        let elfScheduleStore = ElfScheduleStore(home: taskElf.home)
+        guard let storedSchedule = elfScheduleStore.schedules().first(where: { $0.id == scheduleIdentifier }),
+              case .watch = storedSchedule.kind
+        else { return }
+        var watchState = elfScheduleStore.watchState(scheduleIdentifier: scheduleIdentifier)
+        guard watchState.pendingTaskIdentifier == elfTask.id else { return }
+        if elfTask.status == .done {
+            watchState.baselineToken = watchState.pendingToken
+            watchState.baselineText = watchState.pendingText
+            watchState.baselineCheckedAt = now()
+        }
+        watchState.pendingToken = nil
+        watchState.pendingText = nil
+        watchState.pendingTaskIdentifier = nil
+        try? elfScheduleStore.saveWatchState(watchState, scheduleIdentifier: scheduleIdentifier)
+    }
+
     private func save(_ schedule: ElfSchedule) throws {
         guard let scheduleElf = elfManager.elf(withIdentifier: schedule.elfIdentifier) else {
             throw ElfManagerError.unknownElf(schedule.elfIdentifier)
@@ -405,6 +434,10 @@ final class ElfScheduleRunner: ObservableObject {
             return makeRunRecord(for: schedule, dueAt: dueAt, outcome: firedOutcome, recordedAt: now())
         case .taskStarted(let taskIdentifier):
             return makeRunRecord(for: schedule, dueAt: dueAt, outcome: firedOutcome, recordedAt: now(), taskIdentifier: taskIdentifier)
+        case .checkedNoChange:
+            return makeRunRecord(for: schedule, dueAt: dueAt, outcome: .checkedNoChange, recordedAt: now())
+        case .checkFailed(let reason):
+            return makeRunRecord(for: schedule, dueAt: dueAt, outcome: .checkFailed(reason: reason), recordedAt: now())
         case .couldNotStart(let reason):
             return makeRunRecord(for: schedule, dueAt: dueAt, outcome: .skipped(.couldNotStart(reason: reason)), recordedAt: now())
         }

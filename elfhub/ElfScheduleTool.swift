@@ -217,6 +217,11 @@ nonisolated enum ElfScheduleDescription {
         }
     }
 
+    /// "Sunday 14 March 2027 at 08:00"
+    static func dateAndClockText(_ date: Date, timeZone: TimeZone) -> String {
+        formatter("EEEE d MMMM yyyy 'at' HH:mm", timeZone: timeZone).string(from: date)
+    }
+
     /// "Sunday 14 March 2027 at 15:00 (America/Toronto)"
     static func nextRunText(_ date: Date, timeZone: TimeZone) -> String {
         let dateFormatter = formatter("EEEE d MMMM yyyy 'at' HH:mm", timeZone: timeZone)
@@ -298,7 +303,7 @@ struct ScheduleTool: ElfTool {
     var definition: LanguageModelToolDefinition {
         var properties: [String: Any] = [
             "action": ["type": "string", "enum": ["create", "list", "pause", "resume", "delete", "run_now"]],
-            "kind": ["type": "string", "enum": ["reminder", "task"], "description": "for create"],
+            "kind": ["type": "string", "enum": ["reminder", "task", "watch"], "description": "for create"],
             "title": ["type": "string", "description": "a short name, like \"Morning summary\""],
             "text": ["type": "string", "description": "a reminder's words, said and shown at the time"],
             "instruction": ["type": "string", "description": "a task's work, as you'd tell it to yourself in the background"],
@@ -306,6 +311,9 @@ struct ScheduleTool: ElfTool {
             "day": ["type": "string", "description": "once: today, tomorrow, a weekday or YYYY-MM-DD; weekly: the weekday"],
             "time": ["type": "string", "description": "HH:MM, 24-hour, the user's time"],
             "in_minutes": ["type": "integer", "description": "instead of day and time, for once: minutes from now"],
+            "file": ["type": "string", "description": "for a watch: the full path of a file in a folder the user shared"],
+            "url": ["type": "string", "description": "for a watch: the address of a page the user gave"],
+            "notify": ["type": "string", "enum": ["changes", "every_check"], "description": "for a watch: default changes"],
             "schedule": ["type": "string", "description": "the schedule's id, from list"],
         ]
         if isForMainElf {
@@ -313,7 +321,7 @@ struct ScheduleTool: ElfTool {
         }
         return LanguageModelToolDefinition(
             name: "schedule",
-            description: "Make or change the user's reminders and schedules, only when the user asks in their own words. create: a reminder (kind \"reminder\": text said and shown at the time, no work) or scheduled work (kind \"task\": you do the instruction in the background at that time). repeat: once, daily, weekdays or weekly. time is HH:MM, 24-hour, the user's time; for once, day is today, tomorrow, a weekday or YYYY-MM-DD, or give in_minutes instead; for weekly, day is the weekday. list shows them with their ids; pause, resume, delete and run_now take the id. Use this, not assign_task, for anything at a later time or on a repeat. Say back when it will run.",
+            description: "Make or change the user's reminders and schedules, only when the user asks in their own words. create: a reminder (kind \"reminder\": text said and shown at the time, no work) or scheduled work (kind \"task\": you do the instruction in the background at that time). repeat: once, daily, weekdays or weekly. time is HH:MM, 24-hour, the user's time; for once, day is today, tomorrow, a weekday or YYYY-MM-DD, or give in_minutes instead; for weekly, day is the weekday. list shows them with their ids; pause, resume, delete and run_now take the id. Use this, not assign_task, for anything at a later time or on a repeat. Say back when it will run. kind \"watch\": check a file in a folder the user shared (file) or a page whose address they gave (url) at the schedule's times, and do the instruction only when it changed. if they gave no time, pick daily at 09:00 and say so.",
             inputSchema: ["type": "object", "properties": properties, "required": ["action"]]
         )
     }
@@ -352,10 +360,12 @@ struct ScheduleTool: ElfTool {
         let taskInstruction = arguments.string("instruction")?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         guard !title.isEmpty else { return .failure("give the schedule a short title.") }
         let isReminder: Bool
+        let isWatch: Bool
         switch arguments.string("kind")?.lowercased() {
-        case "reminder": isReminder = true
-        case "task": isReminder = false
-        default: return .failure("kind is reminder or task.")
+        case "reminder": (isReminder, isWatch) = (true, false)
+        case "task": (isReminder, isWatch) = (false, false)
+        case "watch": (isReminder, isWatch) = (false, true)
+        default: return .failure("kind is reminder, task or watch.")
         }
         if isReminder, reminderText.isEmpty { return .failure("a reminder needs its text.") }
         if !isReminder, taskInstruction.isEmpty { return .failure("a task needs its instruction.") }
@@ -390,6 +400,33 @@ struct ScheduleTool: ElfTool {
             owningElf = namedElf
         }
 
+        var watch: ElfScheduleWatch?
+        if isWatch {
+            let notifyText = arguments.string("notify")?.lowercased() ?? "changes"
+            guard notifyText == "changes" || notifyText == "every_check" else { return .failure("notify is changes or every_check.") }
+            let filePath = arguments.string("file")?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let pageAddress = arguments.string("url")?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            guard filePath.isEmpty != pageAddress.isEmpty else { return .failure("a watch needs either a file or a url, not both.") }
+            let watchTarget: Result<ElfScheduleWatch.Target, ElfScheduleWatchProblem>
+            if filePath.isEmpty {
+                watchTarget = ElfScheduleWatchTargets.pageTarget(
+                    forAddress: pageAddress,
+                    userUtterance: context.userUtterance,
+                    isWebOn: owningElf.home.readConfiguration().capabilities.isWebEnabled(isMainElf: owningElf.id == ElfManager.mainElfIdentifier)
+                )
+            } else {
+                watchTarget = ElfScheduleWatchTargets.fileTarget(
+                    forPath: filePath, grants: owningElf.home.readFolderGrants(), elfHome: owningElf.home
+                )
+            }
+            switch watchTarget {
+            case .success(let acceptedTarget):
+                watch = ElfScheduleWatch(target: acceptedTarget, notifiesOnlyWhenChanged: notifyText == "changes")
+            case .failure(let problem):
+                return .failure(problem.modelText)
+            }
+        }
+
         // A turn restarted on the fallback model makes the schedule once.
         let timingWords = ElfScheduleDescription.timingWords(timing)
         // The raw timing arguments are in the key, so two one-time reminders
@@ -399,7 +436,7 @@ struct ScheduleTool: ElfTool {
             arguments.string("repeat") ?? "", arguments.string("day") ?? "", arguments.string("time") ?? "",
             arguments.integer("in_minutes").map(String.init) ?? "",
         ].joined(separator: "|")
-        let creationKey = "\(owningElf.id)|\(isReminder ? "reminder" : "task")|\(title)|\(timingWords)|\(rawTimingArguments)".lowercased()
+        let creationKey = "\(owningElf.id)|\(isReminder ? "reminder" : (isWatch ? "watch" : "task"))|\(title)|\(timingWords)|\(rawTimingArguments)".lowercased()
         if let alreadyCreatedIdentifier = context.turnEffectLedger.createdScheduleIdentifier(forKey: creationKey),
            let alreadyCreatedSchedule = scheduleRunner.schedule(withIdentifier: alreadyCreatedIdentifier) {
             return createdOutcome(for: alreadyCreatedSchedule)
@@ -409,7 +446,7 @@ struct ScheduleTool: ElfTool {
             elfIdentifier: owningElf.id,
             title: title,
             instruction: isReminder ? reminderText : taskInstruction,
-            kind: isReminder ? .reminder(text: reminderText) : .task,
+            kind: isReminder ? .reminder(text: reminderText) : (watch.map { .watch($0) } ?? .task),
             timing: timing,
             timeZoneIdentifier: currentTimeZone.identifier,
             createdFromUserWords: context.userUtterance,

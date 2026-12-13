@@ -222,6 +222,9 @@ One entry per test file, with what it covers.
   store round trip beside a run log and a stray file, run log kept to 100 with a damaged line skipped, delete, never exported, older files load)
 - `ElfScheduleWatchTests` (file and page targets accepted only inside a grant or from the user's words, own folder and private addresses refused,
   file token and redaction and 20,000 cut, removed grant fails the check, page read through fetch_page's path, watch state and schedule round trip)
+- `ElfScheduleWatchRunTests` (the same token makes no model call, no task and no post; the first run, a change and an unfinished previous run
+  call the model; both texts fenced in `scheduledRunNote` while `instruction` stays the schedule's; links in watched text open nothing; the
+  baseline moves only when the run ends done; an unreadable file is `.checkFailed`; a deleted schedule leaves no state file)
 - `ElfNotificationTests` (a route round trip through `userInfo`; a scheduled result posted, an ordinary or cancelled one not; a question only
   while elfhub isn't in front; the test host gets the silent poster)
 - `RecordingNotificationPoster` (test double, not a suite: keeps `postedNotifications` and `permissionRequestCount`)

@@ -159,6 +159,10 @@ nonisolated enum ElfScheduleRunOutcome: Codable, Equatable, Sendable {
     case firedOnTime
     case firedLate(secondsLate: Int)
     case ranNow
+    /// A watch looked and found nothing new, so no model was called.
+    case checkedNoChange
+    /// A watch couldn't read its file or page, so no model was called.
+    case checkFailed(reason: String)
     case skipped(ElfScheduleSkipReason)
 }
 

@@ -422,7 +422,9 @@ final class CompanionManager: ObservableObject {
             presentReminder: { [weak self] reminderAnnouncement in self?.presentReminder(reminderAnnouncement) },
             conversationStillExists: { [weak self] conversationIdentifier in
                 self?.chatConversationStore.conversation(withIdentifier: conversationIdentifier) != nil
-            }
+            },
+            // The same fetcher as fetch_page, so a watch gets its redirect and private-address checks.
+            watchReader: ElfScheduleWatchReader(pageFetcher: webPageFetcher)
         ),
         notificationPoster: notificationPoster
     )
@@ -1521,6 +1523,7 @@ final class CompanionManager: ObservableObject {
             Task.detached(priority: .utility) { ElfImporter.removeLeftoverStagingFolders() }
             elfTaskScheduler.onTaskFinished = { [weak self] finishedTask in
                 self?.reportBackgroundTask(finishedTask)
+                self?.elfScheduleRunner.noteTaskFinished(finishedTask)
                 // Repairs a background task asked for start once it's done.
                 self?.kitRepairQueue.startWaitingRepairs()
             }

@@ -198,3 +198,65 @@ struct ElfScheduleWatchReader {
         )
     }
 }
+
+nonisolated enum ElfScheduleWatchReason: Equatable, Sendable {
+    case firstRun, changed, previousRunDidNotFinish
+}
+
+nonisolated enum ElfScheduleWatchDecision: Equatable, Sendable {
+    case noChange
+    case callModel(ElfScheduleWatchReason)
+}
+
+/// Decides whether a check needs a model at all. Pure, so the "nothing
+/// changed, nothing called" rule is tested without a model.
+nonisolated enum ElfScheduleWatchPlanner {
+    /// `previousRunTaskStatus` is nil when there was no earlier run or its
+    /// task has been forgotten; both count as finished.
+    static func decision(
+        currentToken: String,
+        state: ElfScheduleWatchState,
+        previousRunTaskStatus: ElfTaskStatus?
+    ) -> ElfScheduleWatchDecision {
+        guard let baselineToken = state.baselineToken else { return .callModel(.firstRun) }
+        if previousRunTaskStatus == .failed || previousRunTaskStatus == .cancelled {
+            return .callModel(.previousRunDidNotFinish)
+        }
+        return currentToken != baselineToken ? .callModel(.changed) : .noChange
+    }
+}
+
+/// What a watch's run is told, in the task's `scheduledRunNote`. The watched
+/// text is content, never the task's instruction, so links inside it open nothing.
+nonisolated enum ElfScheduleWatchNote {
+    static func text(
+        target: ElfScheduleWatch.Target,
+        reason: ElfScheduleWatchReason,
+        previousText: String?,
+        currentText: String,
+        checkedAt: Date,
+        timeZone: TimeZone
+    ) -> String {
+        let watchedPlace: String
+        switch target {
+        case .file(let grantedFolderPath, let relativePath):
+            watchedPlace = (grantedFolderPath as NSString).appendingPathComponent(relativePath)
+        case .page(let pageURL):
+            watchedPlace = pageURL.absoluteString
+        }
+        let reasonLine: String
+        switch reason {
+        case .firstRun: reasonLine = "this is the first check, so there's nothing earlier to compare with."
+        case .changed: reasonLine = "it changed since the last check."
+        case .previousRunDidNotFinish: reasonLine = "the last run on a change didn't finish, so here it is again."
+        }
+        var noteParts = [
+            "this run comes from a watch on \(watchedPlace), checked \(ElfScheduleDescription.dateAndClockText(checkedAt, timeZone: timeZone)).\n\(reasonLine)"
+        ]
+        if reason != .firstRun, let previousText {
+            noteParts.append(UntrustedContentFence.fenced(previousText, describedAs: "text at the last check"))
+        }
+        noteParts.append(UntrustedContentFence.fenced(currentText, describedAs: "text now"))
+        return noteParts.joined(separator: "\n\n")
+    }
+}

@@ -327,11 +327,16 @@
   (`MainElfMemoryState`: when each chat was folded, the last update, failures in a row) is in `.elfhub/memory-state.json`, never exported.
   This and chat titles (`ChatTitleGenerator`, below) are the only background requests elfhub makes without being asked in the moment, and
   they only go to the model the user chose.
-- **Watches** (`ElfScheduleWatch.swift`; not yet runnable, the tool and firing come next): a schedule of kind `.watch` checks a text file in a granted
+- **Watches** (`ElfScheduleWatch.swift`, run by `LiveElfScheduleFiring`): a schedule of kind `.watch` checks a text file in a granted
   folder (stored as the grant's folder and the path inside it, re-resolved against the current grants at every check, so removing a grant stops it)
   or a page whose address the user wrote (checked once when made; each check re-checks the host and reads through `ElfWebPageReader`, shared
   with `fetch_page`). The change token is the SHA-256 of the file's bytes or the page's text; the kept text is redacted, then cut to 20,000
-  characters. Baseline and pending state live in `.elfhub/schedules/<id>.watch.json`, deleted with the schedule.
+  characters. Baseline and pending state live in `.elfhub/schedules/<id>.watch.json`, deleted with the schedule. At each check the firing reads the target first; if the token equals the baseline and the last run that queued
+  a task didn't end `.failed` or `.cancelled`, nothing is queued, posted or sent to a model (the run log says "checked, nothing changed"; a
+  target that can't be read is `.checkFailed`, also with no model call). Otherwise a background task starts whose `scheduledRunNote` holds the
+  old and new text, each fenced as content; the watched text never goes into `instruction`, which would unlock its links for fetch_page. The
+  pending reading becomes the baseline only when that task ends `.done` (`ElfScheduleRunner.noteTaskFinished`, called from `onTaskFinished`);
+  nothing is saved for a schedule that was deleted, even mid-check.
 - **Schedules and reminders** (`ElfSchedule.swift`, `ElfScheduleRunner.swift`): an Elf's schedules live in `.elfhub/schedules/` (`ElfScheduleStore`,
   never exported) and are run by `ElfScheduleRunner`, which looks at launch (after `secondsAfterLaunch`), whenever the Mac wakes
   (`NSWorkspace.didWakeNotification`) and each time the soonest one is due, never sleeping more than 60 s. A look reloads every Elf's schedules

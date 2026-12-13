@@ -73,6 +73,8 @@ final class LiveElfScheduleFiring: ElfScheduleFiring {
     private let presentReminder: (ElfReminderAnnouncement) -> Void
     private let conversationStillExists: (UUID) -> Bool
     private let locale: Locale
+    private let watchReader: ElfScheduleWatchReader?
+    private let now: () -> Date
 
     /// `conversationStillExists` lets a reminder's notification open the chat
     /// it was made in; without it a click opens the Elf's page.
@@ -82,7 +84,9 @@ final class LiveElfScheduleFiring: ElfScheduleFiring {
         notificationPoster: ElfNotificationPosting,
         presentReminder: @escaping (ElfReminderAnnouncement) -> Void,
         conversationStillExists: @escaping (UUID) -> Bool = { _ in false },
-        locale: Locale = .autoupdatingCurrent
+        locale: Locale = .autoupdatingCurrent,
+        watchReader: ElfScheduleWatchReader? = nil,
+        now: @escaping () -> Date = Date.init
     ) {
         self.elfManager = elfManager
         self.elfTaskScheduler = elfTaskScheduler
@@ -90,6 +94,8 @@ final class LiveElfScheduleFiring: ElfScheduleFiring {
         self.presentReminder = presentReminder
         self.conversationStillExists = conversationStillExists
         self.locale = locale
+        self.watchReader = watchReader
+        self.now = now
     }
 
     func fire(_ schedule: ElfSchedule, dueAt: Date?, secondsLate: TimeInterval?) async -> ElfScheduleFiringResult {
@@ -114,9 +120,8 @@ final class LiveElfScheduleFiring: ElfScheduleFiring {
             notificationPoster.post(announcement.notification)
             presentReminder(announcement)
             return .reminderDelivered
-        case .watch:
-            // Compile-only placeholder: Task 3.2 replaces it with the real check and run.
-            return .couldNotStart(reason: "watches aren't supported yet")
+        case .watch(let watch):
+            return await fireWatch(schedule, watch: watch)
         case .task:
             do {
                 let queuedTask = try elfTaskScheduler.enqueue(
@@ -130,6 +135,60 @@ final class LiveElfScheduleFiring: ElfScheduleFiring {
             } catch {
                 return .couldNotStart(reason: error.localizedDescription)
             }
+        }
+    }
+
+    /// Reads the file or page first. A model is called only when it differs
+    /// from what the last finished run saw (or there was no earlier run, or the
+    /// last run didn't finish); otherwise nothing is queued and nothing posted.
+    private func fireWatch(_ schedule: ElfSchedule, watch: ElfScheduleWatch) async -> ElfScheduleFiringResult {
+        guard let watchElf = elfManager.elf(withIdentifier: schedule.elfIdentifier) else {
+            return .couldNotStart(reason: "the Elf for this schedule is gone")
+        }
+        guard let watchReader else { return .couldNotStart(reason: "watches aren't set up") }
+        let reading: ElfScheduleWatchReading
+        switch await watchReader.read(watch.target, elf: watchElf) {
+        case .success(let readReading): reading = readReading
+        case .failure(let problem): return .checkFailed(reason: problem.modelText)
+        }
+
+        // The read took time: a schedule deleted meanwhile must leave no state file behind.
+        let elfScheduleStore = ElfScheduleStore(home: watchElf.home)
+        guard elfScheduleStore.schedules().contains(where: { $0.id == schedule.id }) else {
+            return .couldNotStart(reason: "the schedule was deleted")
+        }
+        var watchState = elfScheduleStore.watchState(scheduleIdentifier: schedule.id)
+        // The task a pending reading waits on, else the last run that queued a task.
+        let previousRunTaskIdentifier = watchState.pendingTaskIdentifier
+            ?? elfScheduleStore.runRecords(scheduleIdentifier: schedule.id).last(where: { $0.taskIdentifier != nil })?.taskIdentifier
+        let previousRunTaskStatus = previousRunTaskIdentifier.flatMap { elfTaskScheduler.task(withIdentifier: $0)?.status }
+        let decision = ElfScheduleWatchPlanner.decision(
+            currentToken: reading.token, state: watchState, previousRunTaskStatus: previousRunTaskStatus
+        )
+        guard case .callModel(let reason) = decision else { return .checkedNoChange }
+
+        let runNote = ElfScheduleWatchNote.text(
+            target: watch.target, reason: reason, previousText: watchState.baselineText, currentText: reading.text,
+            checkedAt: now(), timeZone: schedule.timeZone
+        )
+        do {
+            let queuedTask = try elfTaskScheduler.enqueue(
+                elfIdentifier: schedule.elfIdentifier,
+                // Never the watched text: an instruction counts as the user's own words.
+                instruction: schedule.instruction,
+                originConversationIdentifier: schedule.originConversationIdentifier,
+                title: schedule.title,
+                origin: .schedule(identifier: schedule.id, revision: schedule.revision),
+                scheduledRunNote: runNote
+            )
+            // No suspension since the enqueue, so the run can't have finished yet.
+            watchState.pendingToken = reading.token
+            watchState.pendingText = reading.text
+            watchState.pendingTaskIdentifier = queuedTask.id
+            try? elfScheduleStore.saveWatchState(watchState, scheduleIdentifier: schedule.id)
+            return .taskStarted(taskIdentifier: queuedTask.id)
+        } catch {
+            return .couldNotStart(reason: error.localizedDescription)
         }
     }
 }

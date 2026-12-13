@@ -455,7 +455,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `invalidatesEarlierGuidance`; "couldn't capture the screen: …" when it fails, "couldn't look: <reason>" when the screen is locked.
 - **`ElfScreenHolder.swift`** (~40 lines) — Which elf holds the screen (may point, annotate, act): whoever the user is talking to; one at a
   time; Esc returns it to main (`CompanionManager.elfScreenHolder`, `.screenHolderChanged` → the pill says "Juniper is acting: …").
-- **`ElfTask.swift`** (~230 lines) — Background tasks: `ElfTask` (elf, instruction, context from main, chat excerpt, status, progress notes,
+- **`ElfTask.swift`** (~240 lines) — Background tasks: `ElfTask` (elf, instruction, context from main, chat excerpt, `scheduledRunNote` (what a
+  schedule adds to its run, such as a watch's fenced texts; never the instruction), status, progress notes,
   pending question, answers, result, budget use, reported), `ElfTaskStatusMachine` (queued → running → needsInput ⇄ queued → done / failed /
   cancelled), `ElfTaskOrigin` (`.chat`, or `.schedule(identifier:revision:)` for a run a schedule queued; `ElfTask.origin` loads as `.chat` when
   missing or unreadable), `ElfTaskStore` (`.elfhub/tasks/<id>.json`, never exported; running tasks requeued at launch).
@@ -468,20 +469,21 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `secondsUntilNextLook` (1…60 s), `lookNow` (guarded against running twice; next time saved before `fire`), add / update / pause / delete /
   `runNow`, and `start()`/`stop()` (a launch wait, then look and sleep; looks on wake through an injected `NotificationCenter`). Also
   `ElfScheduleFiring` (what a due schedule does), `ElfScheduleFiringResult` and `ElfScheduleDecision`.
-- **`ElfScheduleTool.swift`** (~420 lines) — `ScheduleTool` (the `schedule` tool: create, list, pause, resume, delete, run_now; foreground turns
+- **`ElfScheduleTool.swift`** (~500 lines) — `ScheduleTool` (the `schedule` tool: create (reminder, task or watch on a `file` or `url`), list, pause, resume, delete, run_now; foreground turns
   only, from the user's own words), `ElfScheduleToolAction`, `ElfScheduleRequest` (do the user's words ask), `ElfScheduleTimingArguments` and
   `ElfScheduleTimingProblem` (day, time, in_minutes resolved in code), `ElfScheduleDescription` (fixed en_US_POSIX wording) and
   `ElfScheduleTextCheck` (refuses secrets and card, health, insurance numbers).
 - **`ElfScheduleViews.swift`** (~330 lines) — The Scheduled card on an Elf's page: `ElfSchedulesSection` (only that Elf's own schedules; footer
   with "Open at login…"), `ElfScheduleRow` (kind badge, On switch, next and last-run lines, Run now, Edit, Delete with confirmation, the last run's
   task), `ElfScheduleEditSheet`, and the pure `ElfScheduleRowText` (timing, next, last-run and lateness wording) and `ElfScheduleEditDraft`.
-- **`ElfScheduleFiring.swift`** (~140 lines) — `LiveElfScheduleFiring` (a reminder: notification plus `presentReminder`, never a model; a task:
-  `ElfTaskScheduler.enqueue` with the schedule's origin and revision), `ElfReminderAnnouncement` and `ElfReminderText` (the spoken line and
+- **`ElfScheduleFiring.swift`** (~200 lines) — `LiveElfScheduleFiring` (a reminder: notification plus `presentReminder`, never a model; a task:
+  `ElfTaskScheduler.enqueue` with the schedule's origin and revision; a watch: reads its target, then `.checkedNoChange` / `.checkFailed`
+  with no model, or a task whose `scheduledRunNote` holds the fenced texts and whose pending reading is saved), `ElfReminderAnnouncement` and `ElfReminderText` (the spoken line and
   notification, with " (it was due at 15:00)" when late).
-- **`ElfSchedule.swift`** (~240 lines) — Schedules: `ElfScheduleTiming` (once, daily, weekdays, weekly), `ElfScheduleKind` (reminder, task),
+- **`ElfSchedule.swift`** (~240 lines) — Schedules: `ElfScheduleTiming` (once, daily, weekdays, weekly), `ElfScheduleKind` (reminder, task, watch),
   `ElfSchedule` (older files load with `isPaused` false, `revision` 1), `ElfSchedulePlanner.nextDueDate` (walks days in the schedule's time zone,
   so 8:00 stays 8:00 across daylight-saving changes; a skipped time runs after the gap, a repeated one once), run records
-  (`ElfScheduleRunOutcome`, `ElfScheduleSkipReason`) and `ElfScheduleStore` (`.elfhub/schedules/<id>.json` plus `<id>.runs.jsonl`, newest 100
+  (`ElfScheduleRunOutcome` incl. `checkedNoChange` and `checkFailed`, `ElfScheduleSkipReason`) and `ElfScheduleStore` (`.elfhub/schedules/<id>.json` plus `<id>.runs.jsonl`, newest 100
   kept; never exported).
 - **`ElfTaskJournal.swift`** (~120 lines) — `ElfTaskJournal`: an append-only record of what each run of a background task did, as JSON Lines
   in `.elfhub/tasks/<id>.events.jsonl` (`ElfTaskJournalEvent`, `ElfTaskEffectKind`, `ElfTaskRunEndReason`); summaries are redacted with
@@ -516,11 +518,12 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`WebPageTextExtractor.swift`** (~200 lines) — A web page as plain text in one linear pass (no regex over the page, so hostile HTML can't
   stall it; run off the main thread): scripts, styles and other invisible parts dropped, entities decoded, cells kept apart, title and
   resolved links.
-- **`ElfScheduleWatch.swift`** (~220 lines) — watches: `ElfScheduleWatch` (target: a file as granted folder + relative path, or an https page
+- **`ElfScheduleWatch.swift`** (~290 lines) — watches: `ElfScheduleWatch` (target: a file as granted folder + relative path, or an https page
   address; notify-only-when-changed), `ElfScheduleWatchState` (baseline and pending token/text, kept in `<id>.watch.json`),
   `ElfScheduleWatchTargets` (accepts a file only inside a granted folder and outside the Elf's own folder, a page only if the user wrote
   its address and it isn't private), `ElfScheduleWatchReader` (re-resolves the grants at every check; token is the SHA-256 of the file's
-  bytes or the page's text; kept text redacted, then cut to 20,000) and `ElfScheduleWatchProblem`.
+  bytes or the page's text; kept text redacted, then cut to 20,000) and `ElfScheduleWatchProblem`, `ElfScheduleWatchPlanner` (pure: no baseline is the first run; a failed or stopped previous run runs
+  again; a different token is a change; else no change) and `ElfScheduleWatchNote` (the model-facing note with both texts fenced).
 - **`ElfWebTools.swift`** (~290 lines) — `ElfWebPageReader` (the fetch, redirect check, type check and extraction shared by `fetch_page`
   and page watches), `fetch_page` (through the policy; always over https; the web switch read at the moment of use;
   redirects into the user's network refused; ATS plus the certificate check guard against DNS rebinding; text pages only, 20,000 characters

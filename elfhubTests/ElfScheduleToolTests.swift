@@ -115,6 +115,53 @@ private final class DoubleScheduleFiring: ElfScheduleFiring {
         #expect(outcome.resultText.hasPrefix("scheduled “Call Sam” (once), next "))
     }
 
+    private func makeSharedFolder(for fixture: Fixture, fileText: String) throws -> URL {
+        let sharedFolder = fixture.elfsDirectory.deletingLastPathComponent().appendingPathComponent("shared-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: sharedFolder, withIntermediateDirectories: true)
+        try Data(fileText.utf8).write(to: sharedFolder.appendingPathComponent("notes.txt"))
+        try fixture.elfManager.mainElf.home.writeFolderGrants([ElfFolderGrant(path: sharedFolder.path, allowsWriting: false)])
+        return sharedFolder
+    }
+
+    @Test func aWatchIsMadeFromASharedFileOrAGivenPage() async throws {
+        let fixture = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.elfsDirectory) }
+        let sharedFolder = try makeSharedFolder(for: fixture, fileText: "todo")
+        defer { try? FileManager.default.removeItem(at: sharedFolder) }
+        let fileOutcome = try await fixture.run(fixture.tool(), [
+            "action": "create", "kind": "watch", "title": "Notes", "instruction": "tell me what's new",
+            "file": sharedFolder.appendingPathComponent("notes.txt").path, "repeat": "daily", "time": "09:00",
+        ], fixture.context(userUtterance: "every day at 9 watch my notes file"))
+        #expect(!fileOutcome.isFailure)
+        var mainElfConfiguration = fixture.elfManager.mainElf.home.readConfiguration()
+        mainElfConfiguration.capabilities.webEnabled = true
+        try fixture.elfManager.mainElf.home.writeConfiguration(mainElfConfiguration)
+        let pageOutcome = try await fixture.run(fixture.tool(), [
+            "action": "create", "kind": "watch", "title": "Price", "instruction": "tell me the price", "notify": "every_check",
+            "url": "https://example.com/price", "repeat": "daily", "time": "09:00",
+        ], fixture.context(userUtterance: "every day at 9 check https://example.com/price"))
+        #expect(!pageOutcome.isFailure)
+        let storedKinds = ElfScheduleStore(home: fixture.elfManager.mainElf.home).schedules().map(\.kind)
+        #expect(storedKinds.contains(.watch(ElfScheduleWatch(
+            target: .file(grantedFolderPath: sharedFolder.path, relativePath: "notes.txt"), notifiesOnlyWhenChanged: true
+        ))))
+        #expect(storedKinds.contains(.watch(ElfScheduleWatch(
+            target: .page(url: URL(string: "https://example.com/price")!), notifiesOnlyWhenChanged: false
+        ))))
+    }
+
+    @Test func aWatchOnAFileOutsideTheSharedFoldersIsRefused() async throws {
+        let fixture = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.elfsDirectory) }
+        let outcome = try await fixture.run(fixture.tool(), [
+            "action": "create", "kind": "watch", "title": "Notes", "instruction": "tell me what's new",
+            "file": "/etc/hosts", "repeat": "daily", "time": "09:00",
+        ], fixture.context(userUtterance: "every day at 9 watch /etc/hosts"))
+        #expect(outcome.isFailure)
+        #expect(outcome.resultText == ElfFolderTools.notGrantedMessage)
+        #expect(ElfScheduleStore(home: fixture.elfManager.mainElf.home).schedules().isEmpty)
+    }
+
     @Test func tomorrowAt3IsNineteenHundredUTCAcrossTheClockChange() {
         let result = ElfScheduleTimingArguments.timing(
             repeatText: "once", dayText: "tomorrow", timeText: "15:00", inMinutes: nil, now: Self.now, timeZone: Self.toronto

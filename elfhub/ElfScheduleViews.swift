@@ -79,6 +79,10 @@ nonisolated enum ElfScheduleRowText {
         switch runRecord.outcome {
         case .ranNow:
             return "Run now \(dateAndTimeText(runRecord.recordedAt, timeZone: timeZone, locale: locale))"
+        case .checkedNoChange:
+            return "\(whenText) · checked, nothing changed"
+        case .checkFailed(let reason):
+            return "\(whenText) · couldn't check: \(reason)"
         case .firedOnTime:
             return "\(whenText) · on time"
         case .firedLate(let secondsLate):
@@ -299,7 +303,7 @@ struct ElfScheduleRow: View {
     private var nextLineText: String? {
         if schedule.nextDueAt == nil, !schedule.isPaused, !isRunning {
             switch lastRunRecord?.outcome {
-            case .firedOnTime, .firedLate, .ranNow: break
+            case .firedOnTime, .firedLate, .ranNow, .checkedNoChange, .checkFailed: break
             default: return nil
             }
         }
