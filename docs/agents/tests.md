@@ -70,7 +70,7 @@ One entry per test file, with what it covers.
   duplicate of user.md; removals need a user quote; JSON read in a code fence or with text around; transcript marks the Elf's lines)
 - `UserNotesRenameTests` (profile.md becomes user.md once; empty sections count as no notes; old files import)
 - `ElfPagesTests` (the files list skips the app's data and links out, folders grouped with the Elf's own files first, user.md split into
-  memory sections, older tasks weren't handed out by main)
+  memory sections, source comments hidden and shown on hover with or without the keeper's record, older tasks weren't handed out by main)
 - `ErrorReportingTests` (which errors are offered and only once, the setting, the user's stored keys by value and JSON secrets, key and
   token shapes, header and field values, names, emails, home folders, addresses, phone and personal numbers, useful text left alone
   including the real 400, elfhub-only demangled frames, the issue's sections and title, nothing personal in it, the new-issue link and

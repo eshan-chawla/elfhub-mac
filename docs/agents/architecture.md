@@ -328,7 +328,10 @@
   changed since: it records each line it writes by SHA-256 in `MainElfMemoryState.keeperWrittenLines` (title, date, quote), and lines
   the user or the Elf wrote are never its to remove. It keeps at most 40 of its own lines under `## What we've talked about` (the bottom-most
   go), puts both headings back if missing, leaves out additions that would pass the 12,000-character cap, and skips the write when
-  `user.md` changed while the model answered. The write goes through `ElfChangeLog`
+  `user.md` changed while the model answered. The memory card (`UserNotesSections` → `UserNotesLine`) hides a trailing source comment and shows
+  it as a tooltip on the line (`MainElfCaptainPage.hoverText`): with the keeper's record (found by `MainElfMemoryEditor.lineHash` of the line as
+  written) `From “Title”, <abbreviated date> — you said “quote”`, else just the comment (`From “Title”, 2026-12-12`), else none (an edited
+  line loses its record). The write goes through `ElfChangeLog`
   with `Origin.memory(conversationIdentifier:)` (listed with Undo). It waits while the user is talking, listening, a reply is streaming or
   actions run; it needs the setting (`MainElfMemorySettings`, "Build a memory from your chats", on by default, shown in onboarding's last
   step and Settings › Privacy) and the main Elf's "takes notes"; "Update memory now" folds every unfolded chat (up to ten). Per-Mac state

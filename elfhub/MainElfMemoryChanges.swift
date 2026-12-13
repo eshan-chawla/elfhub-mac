@@ -265,7 +265,7 @@ nonisolated enum MainElfMemoryEditor {
             .trimmingCharacters(in: .whitespaces)
     }
 
-    private static func lineHash(_ trimmedLine: String) -> String {
+    static func lineHash(_ trimmedLine: String) -> String {
         ElfChangeLog.sha256(of: Data(trimmedLine.utf8))
     }
 
