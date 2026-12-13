@@ -482,6 +482,86 @@ struct ElfAgentLoopTests {
         #expect(provider.receivedRequests.isEmpty)
     }
 
+    // MARK: - The same tool failing round after round
+
+    private func failedResult(_ toolName: String, _ failureText: String = "nope") -> ElfToolFailureStreak.ToolResult {
+        ElfToolFailureStreak.ToolResult(toolName: toolName, failed: true, failureText: failureText)
+    }
+
+    private func succeededResult(_ toolName: String) -> ElfToolFailureStreak.ToolResult {
+        ElfToolFailureStreak.ToolResult(toolName: toolName, failed: false, failureText: "")
+    }
+
+    @Test func thirdFailureInARowOfOneToolStops() {
+        var streak = ElfToolFailureStreak()
+        #expect(streak.recordRound([failedResult("read_file", "first")]) == nil)
+        #expect(streak.recordRound([failedResult("read_file", "second")]) == nil)
+        let stopReason = streak.recordRound([failedResult("read_file", "third")])
+        #expect(stopReason == "read_file failed \(ElfToolFailureStreak.maximumConsecutiveFailures) times in a row: third")
+    }
+
+    @Test func successResetsTheStreak() {
+        var streak = ElfToolFailureStreak()
+        #expect(streak.recordRound([failedResult("read_file")]) == nil)
+        #expect(streak.recordRound([failedResult("read_file")]) == nil)
+        #expect(streak.recordRound([succeededResult("read_file")]) == nil)
+        #expect(streak.recordRound([failedResult("read_file")]) == nil)
+        #expect(streak.recordRound([failedResult("read_file")]) == nil)
+    }
+
+    @Test func failuresOfDifferentToolsDontAddUp() {
+        var streak = ElfToolFailureStreak()
+        #expect(streak.recordRound([failedResult("read_file")]) == nil)
+        #expect(streak.recordRound([failedResult("write_file")]) == nil)
+        #expect(streak.recordRound([failedResult("list_files")]) == nil)
+        #expect(streak.recordRound([failedResult("read_file")]) == nil)
+    }
+
+    @Test func severalFailuresInOneRoundCountOnce() {
+        var streak = ElfToolFailureStreak()
+        let threeFailedReadsInOneRound = [failedResult("read_file"), failedResult("read_file"), failedResult("read_file")]
+        #expect(streak.recordRound(threeFailedReadsInOneRound) == nil)
+        #expect(streak.recordRound([succeededResult("read_file")]) == nil)
+    }
+
+    @Test func oneSuccessAmongFailuresInARoundResetsThatTool() {
+        var streak = ElfToolFailureStreak()
+        #expect(streak.recordRound([failedResult("read_file")]) == nil)
+        #expect(streak.recordRound([failedResult("read_file")]) == nil)
+        #expect(streak.recordRound([failedResult("read_file"), succeededResult("read_file")]) == nil)
+        #expect(streak.recordRound([failedResult("read_file")]) == nil)
+    }
+
+    @Test func aToolNotCalledInARoundKeepsItsCount() {
+        var streak = ElfToolFailureStreak()
+        #expect(streak.recordRound([failedResult("read_file")]) == nil)
+        #expect(streak.recordRound([failedResult("list_files")]) == nil)
+        #expect(streak.recordRound([failedResult("read_file")]) == nil)
+        #expect(streak.recordRound([failedResult("read_file")]) != nil)
+    }
+
+    @Test func aToolFailingInThreeRoundsInARowStopsTheRunLongBeforeTheRoundCap() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let badReadCall = { ScriptedLanguageModelProvider.toolCall("read_file", ["path": "no-such-file.md"]) }
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: (0..<10).map { _ in
+            ScriptedLanguageModelProvider.toolCalls([badReadCall()])
+        })
+        var thrownError: ElfAgentLoopError?
+        do {
+            _ = try await runLoop(provider: provider, toolContext: toolContext, maximumRounds: 25)
+        } catch let loopError as ElfAgentLoopError {
+            thrownError = loopError
+        }
+        guard case let .sameToolKeptFailing(reason)? = thrownError else {
+            Issue.record("expected sameToolKeptFailing, got \(String(describing: thrownError))")
+            return
+        }
+        #expect(reason.hasPrefix("read_file failed \(ElfToolFailureStreak.maximumConsecutiveFailures) times in a row: "))
+        #expect(thrownError?.errorDescription == reason)
+        #expect(provider.receivedRequests.count == ElfToolFailureStreak.maximumConsecutiveFailures)
+    }
+
     @Test func aToolThatEndsTheRunStopsTheLoop() async throws {
         let (toolContext, home) = try makeToolContext()
         defer { try? FileManager.default.removeItem(at: home.directory) }

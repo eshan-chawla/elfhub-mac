@@ -128,6 +128,8 @@
   (`GuidanceToolDefinitions.toolDefinitions()`, `ToolCallGuidanceDecoder`) — never an acting tool; with action mode on they also get
   `hand_to_screen_agent` (see Point · Annotate · Act); others use text tags (`TagGuidanceDecoder`) and only point and annotate. Models with
   tool calling also get the elf's own tools (`ElfFileTools`); `ElfAgentLoop` runs them and feeds results back over up to three rounds;
+  a tool that fails in three rounds in a row (`ElfToolFailureStreak`, counted per round) stops the run with
+  `ElfAgentLoopError.sameToolKeptFailing` (a task fails with its reason; no error-report offer);
   guidance calls are answered "shown" and a tools-only reply is asked once more, replaying the assistant turn verbatim (Claude thinking
   blocks preserved via `anthropicRawBlock`). Each round's held-back speech is flushed (`StreamingReplyPresenter.markEndOfModelRound`,
   told the round's called tool names by `onModelRoundEnded(calledToolNames)`);

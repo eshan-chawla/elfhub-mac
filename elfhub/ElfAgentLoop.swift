@@ -38,11 +38,53 @@ struct ElfAgentLoopBudget {
 
 enum ElfAgentLoopError: LocalizedError, Equatable {
     case budgetExceeded
+    /// One tool failed in several rounds in a row; the reason names the tool
+    /// and says what its last failure was.
+    case sameToolKeptFailing(reason: String)
 
     var errorDescription: String? {
         switch self {
         case .budgetExceeded: return "it ran out of time or room for this task"
+        case let .sameToolKeptFailing(reason): return reason
         }
+    }
+}
+
+/// Counts, per tool, the rounds in a row in which it failed, so a model that
+/// keeps sending a tool bad arguments can't use up every round of a run (the
+/// screen agent has the same stop for its steps: ComputerUseLoopGuard).
+/// Counted per round, not per call: a round that reads three candidate paths
+/// in parallel and misses all three is one failure.
+nonisolated struct ElfToolFailureStreak {
+    static let maximumConsecutiveFailures = 3
+
+    struct ToolResult {
+        let toolName: String
+        let failed: Bool
+        let failureText: String
+    }
+
+    private var consecutiveFailedRoundsByToolName: [String: Int] = [:]
+
+    /// Records one round's tool results. A tool scores a failure when it was
+    /// called and every call to it failed; one success resets its count;
+    /// tools not called keep theirs. Returns why the run should stop, or nil.
+    mutating func recordRound(_ toolResults: [ToolResult]) -> String? {
+        var stopReason: String?
+        for toolName in Set(toolResults.map(\.toolName)).sorted() {
+            let resultsOfThisTool = toolResults.filter { $0.toolName == toolName }
+            guard resultsOfThisTool.allSatisfy(\.failed) else {
+                consecutiveFailedRoundsByToolName[toolName] = 0
+                continue
+            }
+            let failedRoundsInARow = (consecutiveFailedRoundsByToolName[toolName] ?? 0) + 1
+            consecutiveFailedRoundsByToolName[toolName] = failedRoundsInARow
+            if failedRoundsInARow >= Self.maximumConsecutiveFailures, stopReason == nil,
+               let lastFailureText = resultsOfThisTool.last?.failureText {
+                stopReason = "\(toolName) failed \(Self.maximumConsecutiveFailures) times in a row: \(lastFailureText)"
+            }
+        }
+        return stopReason
     }
 }
 
@@ -165,6 +207,7 @@ enum ElfAgentLoop {
         var screenCallsNotCarriedOut = 0
         var screenStepFailedInEndingRound = false
         var guidanceWasInvalidated = false
+        var toolFailureStreak = ElfToolFailureStreak()
         // Set when a run on the screen was stopped by its guard: from then on
         // the model only sums up, without acting.
         var isComputerUseSummaryRound = false
@@ -320,6 +363,7 @@ enum ElfAgentLoop {
             var aToolEndedTheRun = false
             var skippedFinalHandoverWasSaid = false
             var roundChangedTheScreen = false
+            var roundToolResults: [ElfToolFailureStreak.ToolResult] = []
             for toolCall in roundResponse.toolCalls where !computerUseToolCallIdentifiers.contains(toolCall.toolCallIdentifier) {
                 if guidanceToolNames.contains(toolCall.toolName) {
                     // Pointing made blind isn't drawn; the Elf gets a round
@@ -367,6 +411,11 @@ enum ElfAgentLoop {
                     toolOutcome = .failure("there's no tool called \(toolCall.toolName).")
                 }
                 toolOutcomes.append(toolOutcome)
+                roundToolResults.append(ElfToolFailureStreak.ToolResult(
+                    toolName: toolCall.toolName,
+                    failed: toolOutcome.isFailure,
+                    failureText: toolOutcome.resultText
+                ))
                 aToolEndedTheRun = aToolEndedTheRun || toolOutcome.endsTheRun
                 roundChangedTheScreen = roundChangedTheScreen || toolOutcome.invalidatesEarlierGuidance
                 if toolOutcome.isFailure || calledTool?.resultFeedsBackToModel == true {
@@ -391,6 +440,15 @@ enum ElfAgentLoop {
                         resultText: toolOutcome.resultText
                     ))
                 }
+            }
+            // The same tool failing round after round: stop instead of using
+            // every round. Not on the last round (it ends anyway, and its
+            // skipped hand-overs are failures the model didn't cause) or when
+            // a tool ended the run.
+            if !aToolEndedTheRun, !isFinalRound,
+               let toolKeptFailingReason = toolFailureStreak.recordRound(roundToolResults) {
+                await streamedRound.stopStartedSteps()
+                throw ElfAgentLoopError.sameToolKeptFailing(reason: toolKeptFailingReason)
             }
             // The screen changed: every pointer and mark so far was made
             // against an old screenshot. Earlier rounds were already told
