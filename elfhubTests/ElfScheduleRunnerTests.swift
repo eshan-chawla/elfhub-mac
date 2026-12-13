@@ -347,23 +347,118 @@ private final class FakeClock {
         #expect(fixture.store().schedules().first?.nextDueAt == Self.newYorkDate(2027, 3, 19))
     }
 
-    @Test func pausingEditingAndDeletingCancelAQueuedRunOfThatSchedule() throws {
+    @Test func pausingEditingAndDeletingCancelQueuedRunsButNotWorkingOnes() async throws {
         let fixture = try makeFixture(now: Self.newYorkDate(2027, 3, 15, 7, 0))
         defer { fixture.cleanUp() }
-        let schedule = Self.makeSchedule(nextDueAt: Self.newYorkDate(2027, 3, 16))
-        try fixture.runner.add(schedule)
-        // Juniper's first task runs; the scheduled one waits queued behind it.
+        let juniperSchedule = Self.makeSchedule(nextDueAt: Self.newYorkDate(2027, 3, 16))
+        try fixture.runner.add(juniperSchedule)
+        // Juniper's first task works; the scheduled ones wait queued behind it.
         _ = try fixture.elfTaskScheduler.enqueue(elfIdentifier: "juniper", instruction: "other work")
-        let queuedScheduledTask = try fixture.elfTaskScheduler.enqueue(
-            elfIdentifier: "juniper", instruction: "check the weather", origin: .schedule(identifier: schedule.id, revision: 1)
-        )
-        #expect(queuedScheduledTask.status == .queued)
+        func enqueueScheduledRun(of schedule: ElfSchedule) throws -> ElfTask {
+            try fixture.elfTaskScheduler.enqueue(
+                elfIdentifier: schedule.elfIdentifier, instruction: "check the weather", origin: .schedule(identifier: schedule.id, revision: 1)
+            )
+        }
+        func status(of task: ElfTask) -> ElfTaskStatus? { fixture.elfTaskScheduler.task(withIdentifier: task.id)?.status }
 
-        try fixture.runner.setPaused(true, scheduleIdentifier: schedule.id)
+        let queuedRunBeforePause = try enqueueScheduledRun(of: juniperSchedule)
+        #expect(queuedRunBeforePause.status == .queued)
+        try fixture.runner.setPaused(true, scheduleIdentifier: juniperSchedule.id)
+        #expect(status(of: queuedRunBeforePause) == .cancelled)
 
-        #expect(fixture.elfTaskScheduler.task(withIdentifier: queuedScheduledTask.id)?.status == .cancelled)
-        fixture.runner.delete(scheduleIdentifier: schedule.id)
+        let queuedRunBeforeEdit = try enqueueScheduledRun(of: juniperSchedule)
+        try fixture.runner.update(try #require(fixture.runner.schedule(withIdentifier: juniperSchedule.id)))
+        #expect(status(of: queuedRunBeforeEdit) == .cancelled)
+
+        let queuedRunBeforeDelete = try enqueueScheduledRun(of: juniperSchedule)
+        fixture.runner.delete(scheduleIdentifier: juniperSchedule.id)
+        #expect(status(of: queuedRunBeforeDelete) == .cancelled)
         #expect(fixture.store().schedules().isEmpty)
+
+        // A run that is already working goes on through pause, edit and delete.
+        let atlasSchedule = Self.makeSchedule(elfIdentifier: "atlas", nextDueAt: Self.newYorkDate(2027, 3, 16))
+        try fixture.runner.add(atlasSchedule)
+        let workingRun = try enqueueScheduledRun(of: atlasSchedule)
+        #expect(workingRun.status == .running)
+        try fixture.runner.setPaused(true, scheduleIdentifier: atlasSchedule.id)
+        #expect(status(of: workingRun) == .running)
+        try fixture.runner.update(try #require(fixture.runner.schedule(withIdentifier: atlasSchedule.id)))
+        #expect(status(of: workingRun) == .running)
+        fixture.runner.delete(scheduleIdentifier: atlasSchedule.id)
+        #expect(status(of: workingRun) == .running)
+
+        await fixture.elfTaskScheduler.waitUntilIdle()
+    }
+
+    // MARK: A schedule changed while an earlier one fires
+
+    private enum ChangeDuringEarlierFiring { case delete, pause, edit, runNow }
+
+    /// Two schedules are due in one look. While the first fires, the user changes the second.
+    private func lookWhileChangingTheSecondScheduleDuring(
+        _ change: ChangeDuringEarlierFiring
+    ) async throws -> (fixture: Fixture, first: ElfSchedule, second: ElfSchedule) {
+        let fixture = try makeFixture(now: Self.newYorkDate(2027, 3, 18, 10))
+        let firstSchedule = Self.makeSchedule(timing: .daily(hour: 8, minute: 0), nextDueAt: Self.newYorkDate(2027, 3, 18, 8, 0))
+        let secondSchedule = Self.makeSchedule(timing: .daily(hour: 8, minute: 30), nextDueAt: Self.newYorkDate(2027, 3, 18, 8, 30))
+        try fixture.runner.add(firstSchedule)
+        try fixture.runner.add(secondSchedule)
+        var hasChangedTheSecondSchedule = false
+        fixture.firing.onFire = { firedSchedule in
+            guard firedSchedule.id == firstSchedule.id, !hasChangedTheSecondSchedule else { return }
+            hasChangedTheSecondSchedule = true
+            switch change {
+            case .delete:
+                fixture.runner.delete(scheduleIdentifier: secondSchedule.id)
+            case .pause:
+                try? fixture.runner.setPaused(true, scheduleIdentifier: secondSchedule.id)
+            case .edit:
+                var editedSchedule = secondSchedule
+                editedSchedule.timing = .daily(hour: 18, minute: 30)
+                try? fixture.runner.update(editedSchedule)
+            case .runNow:
+                Task { _ = await fixture.runner.runNow(scheduleIdentifier: secondSchedule.id) }
+            }
+        }
+        await fixture.runner.lookNow()
+        // Lets a Run now that was started during the first firing finish.
+        for _ in 0..<20 { await Task.yield() }
+        return (fixture, firstSchedule, secondSchedule)
+    }
+
+    @Test func aScheduleDeletedWhileAnEarlierOneFiresIsNotBroughtBack() async throws {
+        let (fixture, firstSchedule, secondSchedule) = try await lookWhileChangingTheSecondScheduleDuring(.delete)
+        defer { fixture.cleanUp() }
+        #expect(fixture.firing.firedCalls.map(\.scheduleIdentifier) == [firstSchedule.id])
+        #expect(fixture.store().schedules().map(\.id) == [firstSchedule.id])
+        #expect(fixture.store().runRecords(scheduleIdentifier: secondSchedule.id).isEmpty)
+    }
+
+    @Test func aSchedulePausedWhileAnEarlierOneFiresStaysPausedAndDoesNotFire() async throws {
+        let (fixture, firstSchedule, secondSchedule) = try await lookWhileChangingTheSecondScheduleDuring(.pause)
+        defer { fixture.cleanUp() }
+        #expect(fixture.firing.firedCalls.map(\.scheduleIdentifier) == [firstSchedule.id])
+        let savedSecondSchedule = try #require(fixture.store().schedules().first { $0.id == secondSchedule.id })
+        #expect(savedSecondSchedule.isPaused)
+        #expect(savedSecondSchedule.nextDueAt == nil)
+    }
+
+    @Test func aScheduleEditedWhileAnEarlierOneFiresKeepsItsEdit() async throws {
+        let (fixture, firstSchedule, secondSchedule) = try await lookWhileChangingTheSecondScheduleDuring(.edit)
+        defer { fixture.cleanUp() }
+        #expect(fixture.firing.firedCalls.map(\.scheduleIdentifier) == [firstSchedule.id])
+        let savedSecondSchedule = try #require(fixture.store().schedules().first { $0.id == secondSchedule.id })
+        #expect(savedSecondSchedule.revision == 2)
+        #expect(savedSecondSchedule.timing == .daily(hour: 18, minute: 30))
+        #expect(savedSecondSchedule.nextDueAt == Self.newYorkDate(2027, 3, 18, 18, 30))
+    }
+
+    @Test func aScheduleRunNowWhileAnEarlierOneFiresFiresOnlyOnce() async throws {
+        let (fixture, firstSchedule, secondSchedule) = try await lookWhileChangingTheSecondScheduleDuring(.runNow)
+        defer { fixture.cleanUp() }
+        let firedIdentifiers = fixture.firing.firedCalls.map(\.scheduleIdentifier)
+        #expect(firedIdentifiers.filter { $0 == firstSchedule.id }.count == 1)
+        #expect(firedIdentifiers.filter { $0 == secondSchedule.id }.count == 1)
     }
 
     @Test func shortIdentifiersFindASchedule() throws {

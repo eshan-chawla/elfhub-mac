@@ -269,17 +269,31 @@ final class ElfScheduleRunner: ObservableObject {
             delete(scheduleIdentifier: finishedSchedule.id)
         }
 
-        let decisionByScheduleIdentifier = Self.plan(
+        let firstDecisionByScheduleIdentifier = Self.plan(
             now: lookDate,
             schedules: schedules,
             activeScheduleIdentifiers: activeScheduleIdentifiers().union(scheduleIdentifiersBeingFired)
         )
-        let schedulesToAct = schedules.filter { decisionByScheduleIdentifier[$0.id] != .wait }.sorted { firstSchedule, secondSchedule in
-            (firstSchedule.nextDueAt ?? .distantPast) < (secondSchedule.nextDueAt ?? .distantPast)
-        }
-        for schedule in schedulesToAct {
-            guard let decision = decisionByScheduleIdentifier[schedule.id] else { continue }
-            await apply(decision, to: schedule, lookDate: lookDate)
+        let scheduleIdentifiersToAct = schedules
+            .filter { firstDecisionByScheduleIdentifier[$0.id] != .wait }
+            .sorted { firstSchedule, secondSchedule in
+                (firstSchedule.nextDueAt ?? .distantPast) < (secondSchedule.nextDueAt ?? .distantPast)
+            }
+            .map(\.id)
+        for scheduleIdentifier in scheduleIdentifiersToAct {
+            // An earlier schedule's firing suspended this look, and the user may
+            // have deleted, paused or edited this one, or pressed Run now on it,
+            // meanwhile. So it is read and planned again just before it acts,
+            // never saved from the copy taken before the wait.
+            reload()
+            guard let freshSchedule = schedule(withIdentifier: scheduleIdentifier),
+                  let freshDecision = Self.plan(
+                    now: lookDate,
+                    schedules: [freshSchedule],
+                    activeScheduleIdentifiers: activeScheduleIdentifiers().union(scheduleIdentifiersBeingFired)
+                  )[scheduleIdentifier]
+            else { continue }
+            await apply(freshDecision, to: freshSchedule, lookDate: lookDate)
         }
     }
 
