@@ -93,7 +93,7 @@ struct InspectPageTool: ElfTool {
             activityReport.finish(.done, result: "\(lineCount) lines of \(host)\(wasCut ? " (cut short)" : "")")
             var resultText = "the page \(address)\(title.isEmpty ? "" : " (“\(title)”)") as an outline"
             if !withinSelector.isEmpty { resultText += " within \(withinSelector)" }
-            resultText += ":\n" + outlineText
+            resultText += ":\n" + UntrustedContentFence.fenced(outlineText, describedAs: "page outline")
             if wasCut {
                 resultText += "\n… (cut short: pass within, a selector from above, to see one part whole)"
             }

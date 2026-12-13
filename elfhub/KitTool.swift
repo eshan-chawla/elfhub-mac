@@ -461,8 +461,12 @@ struct KitTool: ElfTool {
         let fullOutput = result.standardOutput.trimmingCharacters(in: .whitespacesAndNewlines)
         let returnsData = command.kind == .page || !command.outputs.isEmpty
         guard returnsData, !fullOutput.isEmpty, fullOutput != result.summary else { return result.summary }
-        guard fullOutput.count > maximumResultCharactersForModel else { return fullOutput }
-        return String(fullOutput.prefix(maximumResultCharactersForModel)) + "\n… (cut at \(maximumResultCharactersForModel) characters)"
+        guard fullOutput.count > maximumResultCharactersForModel else {
+            return UntrustedContentFence.fenced(fullOutput, describedAs: "the command's output")
+        }
+        // The cut note is elfhub's own words, so it stays outside the fence.
+        let fencedOutput = UntrustedContentFence.fenced(String(fullOutput.prefix(maximumResultCharactersForModel)), describedAs: "the command's output")
+        return fencedOutput + "\n… (cut at \(maximumResultCharactersForModel) characters)"
     }
 
     static func parsedArguments(_ argumentsJSON: String) -> (command: String, inputs: [String: String], showsPage: Bool) {

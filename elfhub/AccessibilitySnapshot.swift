@@ -269,7 +269,7 @@ enum AccessibilitySnapshotFormatter {
 
     /// A marker no screen text can know in advance.
     static func makeFenceMarker() -> String {
-        String(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(8)).lowercased()
+        UntrustedContentFence.makeMarker()
     }
 
     /// How the controls list begins.

@@ -196,7 +196,7 @@ private struct ReadUserFileTool: UserFolderTool {
         let requestedPage = min(max(arguments.integer("page") ?? 1, 1), pageCount)
         let pageText = String(fileText.dropFirst((requestedPage - 1) * ElfFolderTools.readPageCharacterCount).prefix(ElfFolderTools.readPageCharacterCount))
         let header = pageCount > 1 ? "\(fileURL.path) (page \(requestedPage) of \(pageCount)):" : "\(fileURL.path):"
-        return ElfToolOutcome(resultText: header + "\n" + pageText)
+        return ElfToolOutcome(resultText: header + "\n" + UntrustedContentFence.fenced(pageText, describedAs: "file contents"))
     }
 }
 

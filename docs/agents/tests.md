@@ -124,6 +124,7 @@ One entry per test file, with what it covers.
 - `SensitiveIdentifierTests` (cards with checksum, SSN/SIN/health card, labelled values, everyday numbers left alone, box conversion, a card
   number blacked out through real text recognition)
 - `PrivateWebsiteTests` (sites and subdomains, look-alikes, patient portals by name, acting there is the user's step)
+- `UntrustedContentFenceTests` (matching markers, an 8-hex random marker, text that can't close the fence)
 - `AccessibilitySnapshotTests` (rows in the model's coordinates, fenced screen text, no password values, only this screen and useful roles,
   row cap, a megabyte-long label or value cut before it's cleaned and formatted in well under a second)
 - `AccessibilitySnapshotWalkTests` (browser page walked first and deeper, once, largest web area is the page, non-browsers keep the window

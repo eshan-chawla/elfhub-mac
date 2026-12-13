@@ -129,7 +129,7 @@ private struct FetchPageTool: ElfTool {
         let shownText = String(pageText.dropFirst((requestedPage - 1) * ElfWebTools.maximumPageTextCharacters).prefix(ElfWebTools.maximumPageTextCharacters))
         var header = (pageTitle.isEmpty ? "" : pageTitle + "\n") + (fetchedPage.finalURL ?? httpsPageURL).absoluteString
         if pageCount > 1 { header += " (part \(requestedPage) of \(pageCount))" }
-        return ElfToolOutcome(resultText: header + "\n\n" + shownText)
+        return ElfToolOutcome(resultText: header + "\n\n" + UntrustedContentFence.fenced(shownText, describedAs: "text of the web page"))
     }
 }
 
@@ -164,7 +164,7 @@ private struct WebSearchTool: ElfTool, ModelsOwnSearchStandIn {
         let resultLines = searchResults.enumerated().map { resultIndex, searchResult in
             "\(resultIndex + 1). \(searchResult.title)\n   \(searchResult.url.absoluteString)\n   \(searchResult.snippet)"
         }
-        return ElfToolOutcome(resultText: resultLines.joined(separator: "\n"))
+        return ElfToolOutcome(resultText: UntrustedContentFence.fenced(resultLines.joined(separator: "\n"), describedAs: "search results"))
     }
 }
 
