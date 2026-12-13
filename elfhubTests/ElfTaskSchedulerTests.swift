@@ -393,4 +393,47 @@ struct ElfTaskSchedulerTests {
         #expect(events.filter { $0 == .usage(inputTokens: 0, outputTokens: 600, estimatedCostInUSD: nil) }.count == 2)
         #expect(events.last == .runEnded(reason: .outOfBudget))
     }
+
+    private func lastRequestUserText(_ provider: ScriptedLanguageModelProvider) -> String {
+        provider.receivedRequests.last?.messages.last?.content.compactMap { contentBlock -> String? in
+            if case let .text(text) = contentBlock { return text }
+            return nil
+        }.joined() ?? ""
+    }
+
+    @Test func aResumedRunIsToldWhatEarlierRunsDid() async throws {
+        let (scheduler, provider, _, cleanUp) = try makeScheduler(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([ScriptedLanguageModelProvider.toolCall("report_progress", ["note": "found TAP"])]),
+            ScriptedLanguageModelProvider.toolCalls([ScriptedLanguageModelProvider.toolCall("ask_user", ["question": "which month?"])]),
+            ScriptedLanguageModelProvider.toolCalls([finishCall("May works.")]),
+        ])
+        defer { cleanUp() }
+        let elfTask = try scheduler.enqueue(elfIdentifier: "juniper", instruction: "find flights")
+        await scheduler.waitUntilIdle()
+        #expect(!lastRequestUserText(provider).contains("Earlier runs:"))
+        try scheduler.answer(taskIdentifier: elfTask.id, answer: "May")
+        await scheduler.waitUntilIdle()
+        let resumedText = lastRequestUserText(provider)
+        #expect(resumedText.contains("Earlier runs:"))
+        #expect(resumedText.contains("run 1: report_progress — ok"))
+        #expect(!resumedText.contains("stopped unexpectedly"))
+    }
+
+    @Test func aResumedRunAfterACutOffEffectIsToldToCheckFirst() async throws {
+        let (scheduler, provider, elfManager, cleanUp) = try makeScheduler(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([ScriptedLanguageModelProvider.toolCall("ask_user", ["question": "which month?"])]),
+            ScriptedLanguageModelProvider.toolCalls([finishCall("May works.")]),
+        ])
+        defer { cleanUp() }
+        let elfTask = try scheduler.enqueue(elfIdentifier: "juniper", instruction: "find flights")
+        await scheduler.waitUntilIdle()
+        // A second run that did something and was then cut off by a quit.
+        let juniperHome = try #require(elfManager.elf(withIdentifier: "juniper")).home
+        let taskJournal = ElfTaskJournal(store: ElfTaskStore(home: juniperHome), taskIdentifier: elfTask.id)
+        try taskJournal.append(.runStarted(runNumber: 2))
+        try taskJournal.append(.outsideEffect(kind: .kitCommand, summary: "ran linkedin/send"))
+        try scheduler.answer(taskIdentifier: elfTask.id, answer: "May")
+        await scheduler.waitUntilIdle()
+        #expect(lastRequestUserText(provider).contains("Your last run stopped unexpectedly after: ran linkedin/send. Check whether that happened before doing it again."))
+    }
 }

@@ -461,6 +461,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ElfTaskJournal.swift`** (~120 lines) — `ElfTaskJournal`: an append-only record of what each run of a background task did, as JSON Lines
   in `.elfhub/tasks/<id>.events.jsonl` (`ElfTaskJournalEvent`, `ElfTaskEffectKind`, `ElfTaskRunEndReason`); summaries are redacted with
   `ErrorReportRedactor` (no Keychain reads) and cut to 200 characters; undecodable lines are skipped; deleted with its task.
+- **`ElfTaskResumeBrief.swift`** (~60 lines) — `ElfTaskResumeBrief.make(from:)`: the fenced "Earlier runs:" block (one line per tool or outside effect, newest 60,
+  older counted) a resumed task is given from its journal, plus the check-first sentence after a run cut off by an effect; nil with no earlier run.
 - **`ElfTaskScheduler.swift`** (~745 lines) — Runs background tasks (`ElfTaskScheduler`, owned by `CompanionManager`): one per elf, three in
   all; each run is `ElfAgentLoop` as `.backgroundWorker` with the elf's file/skill tools plus `ElfWorkerTools` (`report_progress`,
   `ask_user`, `request_screen`, `finish_task`; no pointing or task tools; a run the user said yes to the screen for gets

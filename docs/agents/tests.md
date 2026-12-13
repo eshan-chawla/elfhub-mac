@@ -198,6 +198,7 @@ One entry per test file, with what it covers.
   elf, web-or-folders)
 - `ElfTaskJournalTests` (events read back in order, a damaged line skipped, summaries redacted and cut to 200, journal deleted with its task, a partial line kept apart from the next entry, a cut-off run's last effect, relaunch
   marking open runs interrupted)
+- `ElfTaskResumeBriefTests` (no earlier run gives nil, lines listed by run, the cut-off sentence, older lines counted past 60)
 - `ElfTaskToolTests` (assign by name, alias or yourself, unknown elf, no double assignment on restart, check/answer/cancel by short id,
   search chats, only main has them, task tags, roster)
 - `ElfTaskReportingTests` (when to report, status block, chat search, classifier shortcuts and lenient reading)

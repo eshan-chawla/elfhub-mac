@@ -399,7 +399,10 @@ final class ElfTaskScheduler: ObservableObject {
         }
 
         let taskJournal = journal(forTask: runningTask)
-        let earlierRunCount = (taskJournal?.entries() ?? []).filter { journalEntry in
+        // Taken before this run's own start is appended, so the resume brief
+        // covers only earlier runs.
+        let earlierRunEntries = taskJournal?.entries() ?? []
+        let earlierRunCount = earlierRunEntries.filter { journalEntry in
             if case .runStarted = journalEntry.event { return true }
             return false
         }.count
@@ -525,7 +528,7 @@ final class ElfTaskScheduler: ObservableObject {
                 try? ElfChangeLog(home: workingElf.home).prune(now: Date())
             }
         }
-        var workerUserText = Self.workerUserText(for: runningTask)
+        var workerUserText = Self.workerUserText(for: runningTask, earlierRunEntries: earlierRunEntries)
         if screenAccess != nil {
             workerUserText += "\n\n" + Self.screenGrantedNote
         } else if let screenUnavailableReason {
@@ -689,7 +692,7 @@ final class ElfTaskScheduler: ObservableObject {
     }
 
     /// What the worker is told when its run starts (or resumes).
-    static func workerUserText(for elfTask: ElfTask) -> String {
+    static func workerUserText(for elfTask: ElfTask, earlierRunEntries: [ElfTaskJournalEntry] = []) -> String {
         // The task itself is in the system prompt (the worker's identity).
         var userTextParts = ["work on your task now."]
         let trimmedContext = elfTask.contextFromMain.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -701,6 +704,9 @@ final class ElfTaskScheduler: ObservableObject {
         }
         if !elfTask.answers.isEmpty {
             userTextParts.append("the user's answers to your questions:\n" + elfTask.answers.map { "- " + $0 }.joined(separator: "\n"))
+        }
+        if let resumeBrief = ElfTaskResumeBrief.make(from: earlierRunEntries) {
+            userTextParts.append(resumeBrief)
         }
         return userTextParts.joined(separator: "\n\n")
     }

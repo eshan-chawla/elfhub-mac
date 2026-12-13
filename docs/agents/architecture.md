@@ -278,7 +278,8 @@
   (journalled once per sub-task from the run's `onRunChanged` at its first step that isn't a wait, so a quit mid-hand-over still leaves it), `questionAsked`, `answerReceived`, `screenGranted`, and a `runEnded` reason
   on every way out. Writes use `try?`: a failed entry never fails a run. A run cut off by a quit has no `runEnded`; relaunch
   (`requeueInterruptedTasks`, for a task of any status) closes it with `.interrupted`, and `ElfTaskJournal.lastRunWasCutOffAfterAnEffect` then returns the
-  effect it had made (for the later "may have already done it" warning).
+  effect it had made. A resumed run's first message ends with `ElfTaskResumeBrief` (read before the run's own `runStarted`): the fenced
+  "Earlier runs:" lines, and outside the fence a "stopped unexpectedly after: …, check whether that happened" sentence after a cut-off effect.
   A background task that needs the screen calls `request_screen`: it waits with
   "Juniper needs your screen for a moment, to …", and a yes in the user's own words (main's `answer_task` passes them on; its own wording
   never counts) within 5 minutes lets its next run hand screen work to the screen agent like a foreground Elf (`hand_to_screen_agent` with a
