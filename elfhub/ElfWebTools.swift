@@ -54,6 +54,62 @@ protocol ModelsOwnSearchStandIn {
     var standsInForModelsOwnSearch: Bool { get }
 }
 
+/// What a fetched page said, as text.
+struct ElfWebPageText {
+    let title: String
+    let text: String
+    let finalURL: URL?
+    let linkURLs: [URL]
+}
+
+/// Why a fetched page can't be read; `message` is the text fetch_page has always given.
+enum ElfWebPageReadError: Error, Equatable {
+    case redirectedSomewhereUnopenable
+    case notATextPage(mimeType: String)
+
+    var message: String {
+        switch self {
+        case .redirectedSomewhereUnopenable: "that page redirected somewhere you can't open."
+        case .notATextPage(let mimeType): "that isn't a text page (it's \(mimeType))."
+        }
+    }
+}
+
+/// The fetch, redirect check, type check and text extraction shared by
+/// fetch_page and page watches, so both refuse the same redirects.
+enum ElfWebPageReader {
+    static func readText(at httpsPageURL: URL, using pageFetcher: ElfWebPageFetcher) async throws -> ElfWebPageText {
+        try Task.checkCancellation()
+        let fetchedPage = try await pageFetcher.fetch(httpsPageURL)
+        try Task.checkCancellation()
+        // A redirect may not lead into the user's own Mac or network.
+        if let finalURL = fetchedPage.finalURL, let finalHost = finalURL.host,
+           FetchPageURLPolicy.isPrivateNetworkHost(finalHost) || !["http", "https"].contains(finalURL.scheme?.lowercased() ?? "") {
+            throw ElfWebPageReadError.redirectedSomewhereUnopenable
+        }
+
+        let mimeType = (fetchedPage.mimeType ?? "text/html").lowercased()
+        if mimeType.contains("html") {
+            let pageData = fetchedPage.data
+            let extractionBaseURL = fetchedPage.finalURL ?? httpsPageURL
+            // Off the main thread: the page is whatever the site sent.
+            let extractedPage = await Task.detached(priority: .userInitiated) {
+                WebPageTextExtractor.page(fromHTML: String(decoding: pageData, as: UTF8.self), pageURL: extractionBaseURL)
+            }.value
+            try Task.checkCancellation()
+            return ElfWebPageText(
+                title: extractedPage.title, text: extractedPage.text, finalURL: fetchedPage.finalURL, linkURLs: extractedPage.linkURLs
+            )
+        } else if mimeType.hasPrefix("text/") || mimeType.contains("json") || mimeType.contains("xml") || mimeType.contains("markdown") {
+            return ElfWebPageText(
+                title: "", text: String(decoding: fetchedPage.data, as: UTF8.self), finalURL: fetchedPage.finalURL, linkURLs: []
+            )
+        } else {
+            throw ElfWebPageReadError.notATextPage(mimeType: mimeType)
+        }
+    }
+}
+
 private struct FetchPageTool: ElfTool {
     let pageFetcher: ElfWebPageFetcher
     let group = ElfToolGroup.web
@@ -88,46 +144,26 @@ private struct FetchPageTool: ElfTool {
         if let refusal = context.beginUsing(.web) { return .failure(refusal) }
         try Task.checkCancellation()
 
-        let fetchedPage: ElfFetchedWebPage
+        let readPage: ElfWebPageText
         do {
-            fetchedPage = try await pageFetcher.fetch(httpsPageURL)
+            readPage = try await ElfWebPageReader.readText(at: httpsPageURL, using: pageFetcher)
+        } catch let readError as ElfWebPageReadError {
+            return .failure(readError.message)
+        } catch is CancellationError {
+            throw CancellationError()
         } catch {
             return .failure("couldn't open \(address): \(error.localizedDescription)")
         }
-        try Task.checkCancellation()
-        // A redirect may not lead into the user's own Mac or network.
-        if let finalURL = fetchedPage.finalURL, let finalHost = finalURL.host,
-           FetchPageURLPolicy.isPrivateNetworkHost(finalHost) || !["http", "https"].contains(finalURL.scheme?.lowercased() ?? "") {
-            return .failure("that page redirected somewhere you can't open.")
-        }
-
-        let mimeType = (fetchedPage.mimeType ?? "text/html").lowercased()
-        let pageTitle: String
-        let pageText: String
-        if mimeType.contains("html") {
-            let pageData = fetchedPage.data
-            let extractionBaseURL = fetchedPage.finalURL ?? httpsPageURL
-            // Off the main thread: the page is whatever the site sent.
-            let extractedPage = await Task.detached(priority: .userInitiated) {
-                WebPageTextExtractor.page(fromHTML: String(decoding: pageData, as: UTF8.self), pageURL: extractionBaseURL)
-            }.value
-            try Task.checkCancellation()
-            pageTitle = extractedPage.title
-            pageText = extractedPage.text
-            context.fetchPageURLPolicy.recordLinks(onOpenedPage: extractedPage.linkURLs)
-        } else if mimeType.hasPrefix("text/") || mimeType.contains("json") || mimeType.contains("xml") || mimeType.contains("markdown") {
-            pageTitle = ""
-            pageText = String(decoding: fetchedPage.data, as: UTF8.self)
-        } else {
-            return .failure("that isn't a text page (it's \(mimeType)).")
-        }
+        context.fetchPageURLPolicy.recordLinks(onOpenedPage: readPage.linkURLs)
+        let pageTitle = readPage.title
+        let pageText = readPage.text
         // What the elf reads on the web may steer what it writes next.
         context.influencedBy.insert(.web)
 
         let pageCount = max(1, Int((Double(pageText.count) / Double(ElfWebTools.maximumPageTextCharacters)).rounded(.up)))
         let requestedPage = min(max(arguments.integer("page") ?? 1, 1), pageCount)
         let shownText = String(pageText.dropFirst((requestedPage - 1) * ElfWebTools.maximumPageTextCharacters).prefix(ElfWebTools.maximumPageTextCharacters))
-        var header = (pageTitle.isEmpty ? "" : pageTitle + "\n") + (fetchedPage.finalURL ?? httpsPageURL).absoluteString
+        var header = (pageTitle.isEmpty ? "" : pageTitle + "\n") + (readPage.finalURL ?? httpsPageURL).absoluteString
         if pageCount > 1 { header += " (part \(requestedPage) of \(pageCount))" }
         return ElfToolOutcome(resultText: header + "\n\n" + UntrustedContentFence.fenced(shownText, describedAs: "text of the web page"))
     }

@@ -313,7 +313,8 @@ struct ElfScheduleRow: View {
                     .font(DS.Typography.interface(size: 13, weight: .medium))
                     .foregroundColor(DS.Colors.textPrimary)
                     .lineLimit(1)
-                DSStatusBadge(text: isReminder ? "Reminder" : "Task", tone: .neutral)
+                // Task 3.3 owns the final wording for watches.
+                DSStatusBadge(text: kindBadgeText, tone: .neutral)
                 if schedule.isPaused {
                     DSStatusBadge(text: "Paused", tone: .neutral)
                 }
@@ -383,6 +384,14 @@ struct ElfScheduleRow: View {
     private var isReminder: Bool {
         if case .reminder = schedule.kind { return true }
         return false
+    }
+
+    private var kindBadgeText: String {
+        switch schedule.kind {
+        case .reminder: "Reminder"
+        case .task: "Task"
+        case .watch: "Watch"
+        }
     }
 
     private func changePaused(_ isPaused: Bool) {

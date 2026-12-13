@@ -516,7 +516,13 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`WebPageTextExtractor.swift`** (~200 lines) — A web page as plain text in one linear pass (no regex over the page, so hostile HTML can't
   stall it; run off the main thread): scripts, styles and other invisible parts dropped, entities decoded, cells kept apart, title and
   resolved links.
-- **`ElfWebTools.swift`** (~250 lines) — `fetch_page` (through the policy; always over https; the web switch read at the moment of use;
+- **`ElfScheduleWatch.swift`** (~220 lines) — watches: `ElfScheduleWatch` (target: a file as granted folder + relative path, or an https page
+  address; notify-only-when-changed), `ElfScheduleWatchState` (baseline and pending token/text, kept in `<id>.watch.json`),
+  `ElfScheduleWatchTargets` (accepts a file only inside a granted folder and outside the Elf's own folder, a page only if the user wrote
+  its address and it isn't private), `ElfScheduleWatchReader` (re-resolves the grants at every check; token is the SHA-256 of the file's
+  bytes or the page's text; kept text redacted, then cut to 20,000) and `ElfScheduleWatchProblem`.
+- **`ElfWebTools.swift`** (~290 lines) — `ElfWebPageReader` (the fetch, redirect check, type check and extraction shared by `fetch_page`
+  and page watches), `fetch_page` (through the policy; always over https; the web switch read at the moment of use;
   redirects into the user's network refused; ATS plus the certificate check guard against DNS rebinding; text pages only, 20,000 characters
   a part; marks the turn web-influenced) and `web_search` (through `WebSearchProvider`), plus `URLSessionWebPageFetcher` (ephemeral session,
   15 s, 2 MB, every host resolved and checked before connecting and on each redirect). Given to Elfs whose `ElfConfiguration.Capabilities`

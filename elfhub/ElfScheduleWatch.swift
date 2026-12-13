@@ -1,0 +1,188 @@
+//
+//  ElfScheduleWatch.swift
+//  elfhub
+//
+//  Watches: a schedule that checks one thing for change — a text file inside
+//  a folder the user shared with the Elf, or a web page whose address the
+//  user gave in their own words. This file holds what is watched, how a
+//  target is accepted when the watch is made, how a check reads it (through
+//  the same path and checks as the Elf's own file and page tools), and the
+//  baseline a change is measured against. Kept text is redacted before it
+//  is stored.
+//
+
+import Foundation
+
+nonisolated struct ElfScheduleWatch: Codable, Equatable, Sendable {
+    enum Target: Codable, Equatable, Sendable {
+        /// The folder as the user granted it, and the file's path inside it;
+        /// each check resolves them against the grants as they are now.
+        case file(grantedFolderPath: String, relativePath: String)
+        /// Always the https form of the address the user gave.
+        case page(url: URL)
+    }
+
+    var target: Target
+    var notifiesOnlyWhenChanged: Bool
+}
+
+/// What a watch last saw (the baseline) and what a started run is about to
+/// make the new baseline. The baseline moves only when that run finishes.
+nonisolated struct ElfScheduleWatchState: Codable, Equatable, Sendable {
+    var baselineToken: String?
+    var baselineText: String?
+    var baselineCheckedAt: Date?
+    var pendingToken: String?
+    var pendingText: String?
+    var pendingTaskIdentifier: UUID?
+}
+
+nonisolated enum ElfScheduleWatchProblem: Error, Equatable, Sendable {
+    case notInAGrantedFolder
+    case notAReadableFile
+    case notGivenByTheUser
+    case privateAddress
+    case webIsOff
+    case fetchFailed(String)
+
+    var modelText: String {
+        switch self {
+        case .notInAGrantedFolder: ElfFolderTools.notGrantedMessage
+        case .notAReadableFile: "there's no text file elfhub can read there."
+        case .notGivenByTheUser: "you can only watch a page whose address the user gave you in this message."
+        case .privateAddress: "that address is on the user's own Mac or network, which Elfs never open."
+        case .webIsOff: "the web is switched off for you, so you can't watch a page."
+        case .fetchFailed(let reason): reason
+        }
+    }
+}
+
+/// Accepts a target when the watch is made.
+nonisolated enum ElfScheduleWatchTargets {
+    static func fileTarget(
+        forPath requestedPath: String,
+        grants: [ElfFolderGrant],
+        elfHome: ElfHome
+    ) -> Result<ElfScheduleWatch.Target, ElfScheduleWatchProblem> {
+        let resolvedFileURL: URL
+        do {
+            resolvedFileURL = try ElfFolderTools.resolvedURL(
+                forUserPath: requestedPath, grants: grants, forWriting: false, forbiddenFolders: [elfHome.directory]
+            )
+        } catch {
+            return .failure(.notInAGrantedFolder)
+        }
+        guard ElfScheduleWatchReader.isReadableRegularFile(at: resolvedFileURL) else { return .failure(.notAReadableFile) }
+
+        // The deepest folder that holds the file, so the stored pair stays
+        // meaningful if a parent folder is granted as well.
+        let resolvedFilePath = resolvedFileURL.path
+        let containingGrantPaths = grants
+            .map { ElfHome.resolvedPath(of: URL(fileURLWithPath: $0.path, isDirectory: true)) }
+            .filter { resolvedFilePath.hasPrefix($0 + "/") }
+        guard let deepestResolvedGrantPath = containingGrantPaths.max(by: { $0.count < $1.count }),
+              let grantedFolder = grants.first(where: {
+                  ElfHome.resolvedPath(of: URL(fileURLWithPath: $0.path, isDirectory: true)) == deepestResolvedGrantPath
+              })
+        else { return .failure(.notInAGrantedFolder) }
+        return .success(.file(
+            grantedFolderPath: grantedFolder.path,
+            relativePath: String(resolvedFilePath.dropFirst(deepestResolvedGrantPath.count + 1))
+        ))
+    }
+
+    /// The page's address must be one the user wrote in `userUtterance`.
+    static func pageTarget(
+        forAddress address: String,
+        userUtterance: String,
+        isWebOn: Bool
+    ) -> Result<ElfScheduleWatch.Target, ElfScheduleWatchProblem> {
+        guard isWebOn else { return .failure(.webIsOff) }
+        guard let pageURL = URL(string: address.trimmingCharacters(in: .whitespacesAndNewlines)),
+              let httpsPageURL = FetchPageURLPolicy.httpsURL(for: pageURL),
+              let host = httpsPageURL.host else { return .failure(.notGivenByTheUser) }
+        if FetchPageURLPolicy.isPrivateNetworkHost(host) { return .failure(.privateAddress) }
+        var fetchPageURLPolicy = FetchPageURLPolicy()
+        fetchPageURLPolicy.recordUserUtterance(userUtterance)
+        guard fetchPageURLPolicy.allows(pageURL) else { return .failure(.notGivenByTheUser) }
+        return .success(.page(url: httpsPageURL))
+    }
+}
+
+/// What one check saw: a token that changes when the content does, and the
+/// redacted text kept for comparison.
+nonisolated struct ElfScheduleWatchReading: Equatable, Sendable {
+    let token: String
+    let text: String
+}
+
+@MainActor
+struct ElfScheduleWatchReader {
+    /// Kept text is cut here, after redaction.
+    nonisolated static let keptTextCharacterCount = 20_000
+
+    let pageFetcher: ElfWebPageFetcher
+
+    nonisolated static func isReadableRegularFile(at fileURL: URL) -> Bool {
+        guard let fileAttributes = try? FileManager.default.attributesOfItem(atPath: fileURL.path),
+              fileAttributes[.type] as? FileAttributeType == .typeRegular,
+              let fileSize = (fileAttributes[.size] as? NSNumber)?.intValue,
+              fileSize <= ElfFolderTools.maximumReadableFileBytes else { return false }
+        return true
+    }
+
+    func read(_ target: ElfScheduleWatch.Target, elf: Elf) async -> Result<ElfScheduleWatchReading, ElfScheduleWatchProblem> {
+        switch target {
+        case .file(let grantedFolderPath, let relativePath):
+            return readFile(grantedFolderPath: grantedFolderPath, relativePath: relativePath, elf: elf)
+        case .page(let pageURL):
+            return await readPage(at: pageURL, elf: elf)
+        }
+    }
+
+    private func readFile(grantedFolderPath: String, relativePath: String, elf: Elf) -> Result<ElfScheduleWatchReading, ElfScheduleWatchProblem> {
+        let resolvedFileURL: URL
+        do {
+            resolvedFileURL = try ElfFolderTools.resolvedURL(
+                forUserPath: (grantedFolderPath as NSString).appendingPathComponent(relativePath),
+                grants: elf.home.readFolderGrants(),
+                forWriting: false,
+                forbiddenFolders: [elf.home.directory]
+            )
+        } catch {
+            return .failure(.notInAGrantedFolder)
+        }
+        // The file must still be inside the folder the watch was made on.
+        let resolvedGrantedFolderPath = ElfHome.resolvedPath(of: URL(fileURLWithPath: grantedFolderPath, isDirectory: true))
+        guard resolvedFileURL.path.hasPrefix(resolvedGrantedFolderPath + "/") else { return .failure(.notInAGrantedFolder) }
+        guard Self.isReadableRegularFile(at: resolvedFileURL), let fileBytes = try? Data(contentsOf: resolvedFileURL) else {
+            return .failure(.notAReadableFile)
+        }
+        return .success(ElfScheduleWatchReading(
+            token: ElfChangeLog.sha256(of: fileBytes),
+            text: Self.keptText(from: String(data: fileBytes, encoding: .utf8) ?? "")
+        ))
+    }
+
+    private func readPage(at pageURL: URL, elf: Elf) async -> Result<ElfScheduleWatchReading, ElfScheduleWatchProblem> {
+        let isMainElf = elf.id == ElfManager.mainElfIdentifier
+        guard elf.home.readConfiguration().capabilities.isWebEnabled(isMainElf: isMainElf) else { return .failure(.webIsOff) }
+        guard let host = pageURL.host, !FetchPageURLPolicy.isPrivateNetworkHost(host) else { return .failure(.privateAddress) }
+        do {
+            let readPage = try await ElfWebPageReader.readText(at: pageURL, using: pageFetcher)
+            return .success(ElfScheduleWatchReading(
+                token: ElfChangeLog.sha256(of: Data(readPage.text.utf8)),
+                text: Self.keptText(from: readPage.text)
+            ))
+        } catch let readError as ElfWebPageReadError {
+            return .failure(.fetchFailed(readError.message))
+        } catch {
+            return .failure(.fetchFailed("couldn't open \(pageURL.absoluteString): \(error.localizedDescription)"))
+        }
+    }
+
+    /// Redacted first, so a key never reaches disk, then cut.
+    private static func keptText(from fullText: String) -> String {
+        String(ErrorReportRedactor.redacted(fullText).prefix(keptTextCharacterCount))
+    }
+}

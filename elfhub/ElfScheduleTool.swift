@@ -453,7 +453,12 @@ struct ScheduleTool: ElfTool {
         guard !listedSchedules.isEmpty else { return ElfToolOutcome(resultText: "no schedules.") }
         let lines = listedSchedules.map { schedule -> String in
             let kindWord: String
-            if case .reminder = schedule.kind { kindWord = "reminder" } else { kindWord = "task" }
+            // Task 3.3 owns the final wording for watches.
+            switch schedule.kind {
+            case .reminder: kindWord = "reminder"
+            case .task: kindWord = "task"
+            case .watch: kindWord = "watch"
+            }
             let nextText = schedule.isPaused ? "paused" : "next \(nextRunText(of: schedule))"
             return "- \(ElfStatusBlock.shortTaskIdentifier(schedule.id)) · \(kindWord) · “\(schedule.title)” · \(ElfScheduleDescription.timingWords(schedule.timing)) · \(nextText)"
         }

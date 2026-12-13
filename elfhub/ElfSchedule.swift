@@ -21,6 +21,7 @@ nonisolated enum ElfScheduleTiming: Codable, Equatable, Sendable {
 nonisolated enum ElfScheduleKind: Codable, Equatable, Sendable {
     case reminder(text: String)
     case task
+    case watch(ElfScheduleWatch)
 }
 
 nonisolated struct ElfSchedule: Codable, Equatable, Identifiable, Sendable {
@@ -173,7 +174,8 @@ nonisolated struct ElfScheduleRunRecord: Codable, Equatable, Identifiable, Senda
 
 /// An elf's schedules on disk, in .elfhub/schedules/ — which elf tools can't
 /// reach and exports never include. Each schedule is `<id>.json`; its run log
-/// is `<id>.runs.jsonl` beside it, which the ".json" filter never matches.
+/// is `<id>.runs.jsonl` beside it and a watch's baseline `<id>.watch.json`;
+/// neither matches the exact `<uuid>.json` name check.
 nonisolated struct ElfScheduleStore {
     let home: ElfHome
 
@@ -229,9 +231,27 @@ nonisolated struct ElfScheduleStore {
             .sorted { $0.createdAt < $1.createdAt }
     }
 
+    private func watchStateURL(scheduleIdentifier: UUID) -> URL {
+        schedulesDirectory.appendingPathComponent("\(scheduleIdentifier.uuidString).watch.json")
+    }
+
+    /// A watch's baseline and pending change; empty until a first check is kept.
+    func watchState(scheduleIdentifier: UUID) -> ElfScheduleWatchState {
+        guard let watchStateData = try? Data(contentsOf: watchStateURL(scheduleIdentifier: scheduleIdentifier)),
+              let watchState = try? Self.jsonDecoder.decode(ElfScheduleWatchState.self, from: watchStateData)
+        else { return ElfScheduleWatchState() }
+        return watchState
+    }
+
+    func saveWatchState(_ watchState: ElfScheduleWatchState, scheduleIdentifier: UUID) throws {
+        try FileManager.default.createDirectory(at: schedulesDirectory, withIntermediateDirectories: true)
+        try Self.jsonEncoder.encode(watchState).write(to: watchStateURL(scheduleIdentifier: scheduleIdentifier), options: .atomic)
+    }
+
     func delete(scheduleIdentifier: UUID) {
         try? FileManager.default.removeItem(at: scheduleFileURL(scheduleIdentifier: scheduleIdentifier))
         try? FileManager.default.removeItem(at: runLogURL(scheduleIdentifier: scheduleIdentifier))
+        try? FileManager.default.removeItem(at: watchStateURL(scheduleIdentifier: scheduleIdentifier))
     }
 
     func appendRunRecord(_ runRecord: ElfScheduleRunRecord, scheduleIdentifier: UUID) throws {

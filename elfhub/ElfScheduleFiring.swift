@@ -114,6 +114,9 @@ final class LiveElfScheduleFiring: ElfScheduleFiring {
             notificationPoster.post(announcement.notification)
             presentReminder(announcement)
             return .reminderDelivered
+        case .watch:
+            // Compile-only placeholder: Task 3.2 replaces it with the real check and run.
+            return .couldNotStart(reason: "watches aren't supported yet")
         case .task:
             do {
                 let queuedTask = try elfTaskScheduler.enqueue(
