@@ -61,6 +61,27 @@ struct ElfTaskTests {
         #expect(throws: ElfHomeError.self) { try home.resolvedURLForElfTool(".elfhub/tasks", access: .read) }
     }
 
+    @Test func aTaskFromBeforeSchedulesHasTheChatOrigin() throws {
+        let originalTask = makeTask()
+        let encodedTask = try JSONEncoder().encode(originalTask)
+        var taskFields = try #require(try JSONSerialization.jsonObject(with: encodedTask) as? [String: Any])
+        taskFields.removeValue(forKey: "origin")
+        let taskFromBeforeSchedules = try JSONDecoder().decode(ElfTask.self, from: JSONSerialization.data(withJSONObject: taskFields))
+        #expect(taskFromBeforeSchedules.origin == .chat)
+        #expect(taskFromBeforeSchedules.scheduleIdentifier == nil)
+
+        taskFields["origin"] = ["unreadable": true]
+        let taskWithUnreadableOrigin = try JSONDecoder().decode(ElfTask.self, from: JSONSerialization.data(withJSONObject: taskFields))
+        #expect(taskWithUnreadableOrigin.origin == .chat)
+
+        let scheduleIdentifier = UUID()
+        var scheduledTask = makeTask()
+        scheduledTask.origin = .schedule(identifier: scheduleIdentifier, revision: 3)
+        let decodedScheduledTask = try JSONDecoder().decode(ElfTask.self, from: JSONEncoder().encode(scheduledTask))
+        #expect(decodedScheduledTask.origin == .schedule(identifier: scheduleIdentifier, revision: 3))
+        #expect(decodedScheduledTask.scheduleIdentifier == scheduleIdentifier)
+    }
+
     @Test func aTaskRunningAtQuitIsQueuedAgainWithItsNotes() throws {
         let (home, cleanUp) = try makeTemporaryHome()
         defer { cleanUp() }

@@ -324,6 +324,16 @@
   (`MainElfMemoryState`: when each chat was folded, the last update, failures in a row) is in `.elfhub/memory-state.json`, never exported.
   This and chat titles (`ChatTitleGenerator`, below) are the only background requests elfhub makes without being asked in the moment, and
   they only go to the model the user chose.
+- **Schedules and reminders** (`ElfSchedule.swift`, `ElfScheduleRunner.swift`): an Elf's schedules live in `.elfhub/schedules/` (`ElfScheduleStore`,
+  never exported) and are run by `ElfScheduleRunner`, which looks at launch (after `secondsAfterLaunch`), whenever the Mac wakes
+  (`NSWorkspace.didWakeNotification`) and each time the soonest one is due, never sleeping more than 60 s. A look reloads every Elf's schedules
+  (only the Elf's own, each once), then for each due one saves the next due time before firing (`ElfScheduleFiring`), so a crash never fires a
+  time twice. After downtime one late run fires for the first missed time and the later ones are logged `.skipped(.missed)`; within 90 s of its
+  time a run is on time. A schedule has one run at a time (a queued, running or waiting `ElfTask` with `ElfTaskOrigin.schedule`, or one being
+  fired): a repeat due meanwhile is logged `.previousRunStillGoing`. "Run now" (`runNow`) fires once, logs `.ranNow` and leaves `nextDueAt`
+  alone, returning nil while a run is active. An edit bumps `revision` and re-plans from now; pausing, editing and deleting cancel a queued run
+  of the schedule (a working one goes on); resuming re-plans from now, so what came due while paused is neither run nor logged. A one-time
+  schedule that ran is forgotten 7 days after its time.
 - **Error reports** (`ErrorReporting.swift`, `ErrorReportPanel.swift`): when a voice turn, a typed chat or a background task run fails
   (`CompanionManager`'s voice catch, `TextChatViewModel`'s typed catch, `ElfTaskScheduler.onTaskRunFailedWithError`),
   `ErrorReportPresenter.offerReport` offers to file it — only errors that look like elfhub's bug (`ErrorReportEligibility`: a request the

@@ -1,0 +1,426 @@
+//
+//  ElfScheduleRunnerTests.swift
+//  elfhubTests
+//
+//  The schedule runner: what is due at a moment (one late run after downtime,
+//  the rest recorded as skipped, none while the last run still goes), the
+//  look that applies it (next time saved before firing, never twice at once),
+//  Run now, edits, pausing, and the loop that sleeps at most a minute and
+//  looks again on wake. All on throwaway folders, a fake clock and a double.
+//
+
+import Foundation
+import AppKit
+import Testing
+@testable import elfhub
+
+@MainActor
+private final class RecordingScheduleFiring: ElfScheduleFiring {
+    struct FiredCall: Equatable {
+        let scheduleIdentifier: UUID
+        let dueAt: Date?
+        let secondsLate: TimeInterval?
+    }
+
+    var firedCalls: [FiredCall] = []
+    var result: ElfScheduleFiringResult = .taskStarted(taskIdentifier: UUID())
+    /// Read at the moment of firing, to prove the next time was saved first.
+    var onFire: ((ElfSchedule) -> Void)?
+
+    func fire(_ schedule: ElfSchedule, dueAt: Date?, secondsLate: TimeInterval?) async -> ElfScheduleFiringResult {
+        onFire?(schedule)
+        firedCalls.append(FiredCall(scheduleIdentifier: schedule.id, dueAt: dueAt, secondsLate: secondsLate))
+        // A real firing waits on the model or the notification center.
+        await Task.yield()
+        return result
+    }
+}
+
+@MainActor
+private final class FakeClock {
+    var currentDate: Date
+    init(_ currentDate: Date) { self.currentDate = currentDate }
+}
+
+@MainActor
+@Suite struct ElfScheduleRunnerTests {
+
+    private static let newYork = TimeZone(identifier: "America/New_York")!
+
+    private static func newYorkDate(_ year: Int, _ month: Int, _ day: Int, _ hour: Int = 8, _ minute: Int = 0) -> Date {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = newYork
+        return calendar.date(from: DateComponents(year: year, month: month, day: day, hour: hour, minute: minute))!
+    }
+
+    private static func makeSchedule(
+        elfIdentifier: String = "juniper",
+        timing: ElfScheduleTiming = .daily(hour: 8, minute: 0),
+        nextDueAt: Date?,
+        isPaused: Bool = false,
+        kind: ElfScheduleKind = .task
+    ) -> ElfSchedule {
+        ElfSchedule(
+            elfIdentifier: elfIdentifier,
+            title: "Morning check",
+            instruction: "check the weather",
+            kind: kind,
+            timing: timing,
+            timeZoneIdentifier: newYork.identifier,
+            isPaused: isPaused,
+            createdFromUserWords: "check the weather every morning",
+            createdAt: Date(timeIntervalSince1970: 1_700_000_000),
+            nextDueAt: nextDueAt
+        )
+    }
+
+    @MainActor
+    private struct Fixture {
+        let runner: ElfScheduleRunner
+        let firing: RecordingScheduleFiring
+        let clock: FakeClock
+        let elfManager: ElfManager
+        let elfTaskScheduler: ElfTaskScheduler
+        let notificationCenter: NotificationCenter
+        let cleanUp: () -> Void
+
+        func store(forElf elfIdentifier: String = "juniper") -> ElfScheduleStore {
+            ElfScheduleStore(home: elfManager.elf(withIdentifier: elfIdentifier)!.home)
+        }
+    }
+
+    private func makeFixture(
+        now: Date,
+        sleeper: @escaping (TimeInterval) async -> Void = { _ in }
+    ) throws -> Fixture {
+        let elfsDirectory = FileManager.default.temporaryDirectory.appendingPathComponent("elfs-\(UUID().uuidString)", isDirectory: true)
+        let elfManager = ElfManager(elfsDirectory: elfsDirectory, deletedFolderDisposal: .removePermanently)
+        try elfManager.createElf(identity: .init(name: "Juniper"))
+        try elfManager.createElf(identity: .init(name: "Atlas"))
+        let elfTaskScheduler = ElfTaskScheduler(elfManager: elfManager, languageModelProviderForWorker: { _ in nil })
+        let firing = RecordingScheduleFiring()
+        let clock = FakeClock(now)
+        let notificationCenter = NotificationCenter()
+        let runner = ElfScheduleRunner(
+            elfManager: elfManager,
+            elfTaskScheduler: elfTaskScheduler,
+            firing: firing,
+            now: { clock.currentDate },
+            sleeper: sleeper,
+            workspaceNotificationCenter: notificationCenter
+        )
+        return Fixture(
+            runner: runner,
+            firing: firing,
+            clock: clock,
+            elfManager: elfManager,
+            elfTaskScheduler: elfTaskScheduler,
+            notificationCenter: notificationCenter,
+            cleanUp: { try? FileManager.default.removeItem(at: elfsDirectory) }
+        )
+    }
+
+    // MARK: plan
+
+    @Test func afterDowntimeOneLateRunFiresAndTheRestAreSkipped() {
+        let schedule = Self.makeSchedule(nextDueAt: Self.newYorkDate(2027, 3, 15))
+        let now = Self.newYorkDate(2027, 3, 18, 10)
+        let decisions = ElfScheduleRunner.plan(now: now, schedules: [schedule], activeScheduleIdentifiers: [])
+        #expect(decisions[schedule.id] == .fire(
+            dueAt: Self.newYorkDate(2027, 3, 15),
+            secondsLate: 266_400,
+            skippedDueDates: [Self.newYorkDate(2027, 3, 16), Self.newYorkDate(2027, 3, 17), Self.newYorkDate(2027, 3, 18)],
+            nextDueAt: Self.newYorkDate(2027, 3, 19)
+        ))
+    }
+
+    @Test func aRunWithin90SecondsIsOnTime() {
+        let dueDate = Self.newYorkDate(2027, 3, 15)
+        let schedule = Self.makeSchedule(nextDueAt: dueDate)
+        let onTimeDecision = ElfScheduleRunner.plan(now: dueDate.addingTimeInterval(60), schedules: [schedule], activeScheduleIdentifiers: [])
+        #expect(onTimeDecision[schedule.id] == .fire(
+            dueAt: dueDate, secondsLate: nil, skippedDueDates: [], nextDueAt: Self.newYorkDate(2027, 3, 16)
+        ))
+        let lateDecision = ElfScheduleRunner.plan(now: dueDate.addingTimeInterval(120), schedules: [schedule], activeScheduleIdentifiers: [])
+        #expect(lateDecision[schedule.id] == .fire(
+            dueAt: dueDate, secondsLate: 120, skippedDueDates: [], nextDueAt: Self.newYorkDate(2027, 3, 16)
+        ))
+    }
+
+    @Test func aRepeatDueWhileItsLastRunGoesIsSkipped() {
+        let dueDate = Self.newYorkDate(2027, 3, 15)
+        let schedule = Self.makeSchedule(nextDueAt: dueDate)
+        let decisions = ElfScheduleRunner.plan(now: dueDate.addingTimeInterval(5), schedules: [schedule], activeScheduleIdentifiers: [schedule.id])
+        #expect(decisions[schedule.id] == .skip(
+            dueDates: [dueDate], reason: .previousRunStillGoing, nextDueAt: Self.newYorkDate(2027, 3, 16)
+        ))
+    }
+
+    @Test func pausedAndFutureSchedulesWait() {
+        let now = Self.newYorkDate(2027, 3, 15, 9)
+        let pausedSchedule = Self.makeSchedule(nextDueAt: Self.newYorkDate(2027, 3, 15), isPaused: true)
+        let futureSchedule = Self.makeSchedule(nextDueAt: Self.newYorkDate(2027, 3, 16))
+        let neverPlannedSchedule = Self.makeSchedule(nextDueAt: nil)
+        let decisions = ElfScheduleRunner.plan(
+            now: now, schedules: [pausedSchedule, futureSchedule, neverPlannedSchedule], activeScheduleIdentifiers: []
+        )
+        #expect(decisions[pausedSchedule.id] == .wait)
+        #expect(decisions[futureSchedule.id] == .wait)
+        #expect(decisions[neverPlannedSchedule.id] == .wait)
+    }
+
+    @Test func theNextLookIsAtTheSoonestDueTimeButWithinAMinute() {
+        let now = Self.newYorkDate(2027, 3, 15, 9)
+        #expect(ElfScheduleRunner.secondsUntilNextLook(now: now, schedules: [Self.makeSchedule(nextDueAt: now.addingTimeInterval(20))]) == 20)
+        #expect(ElfScheduleRunner.secondsUntilNextLook(now: now, schedules: [Self.makeSchedule(nextDueAt: now.addingTimeInterval(600))]) == 60)
+        #expect(ElfScheduleRunner.secondsUntilNextLook(now: now, schedules: []) == 60)
+        #expect(ElfScheduleRunner.secondsUntilNextLook(now: now, schedules: [Self.makeSchedule(nextDueAt: now.addingTimeInterval(-500))]) == 1)
+        let pausedSoonSchedule = Self.makeSchedule(nextDueAt: now.addingTimeInterval(5), isPaused: true)
+        #expect(ElfScheduleRunner.secondsUntilNextLook(now: now, schedules: [pausedSoonSchedule]) == 60)
+    }
+
+    @Test func aOnceScheduleThatRanIsForgottenAfterAWeek() {
+        let dueDate = Self.newYorkDate(2027, 3, 1)
+        let ranOnceSchedule = Self.makeSchedule(timing: .once(dueDate), nextDueAt: nil)
+        let notYetRanOnceSchedule = Self.makeSchedule(timing: .once(dueDate), nextDueAt: dueDate)
+        let dailySchedule = Self.makeSchedule(nextDueAt: Self.newYorkDate(2027, 3, 20))
+        let schedules = [ranOnceSchedule, notYetRanOnceSchedule, dailySchedule]
+        let justBeforeAWeek = dueDate.addingTimeInterval(ElfScheduleRunner.finishedOnceScheduleLifetimeInSeconds - 60)
+        #expect(ElfScheduleRunner.finishedOnceSchedulesToForget(among: schedules, now: justBeforeAWeek).isEmpty)
+        let afterAWeek = dueDate.addingTimeInterval(ElfScheduleRunner.finishedOnceScheduleLifetimeInSeconds + 60)
+        #expect(ElfScheduleRunner.finishedOnceSchedulesToForget(among: schedules, now: afterAWeek).map(\.id) == [ranOnceSchedule.id])
+    }
+
+    // MARK: looking
+
+    @Test func lookingAfterDowntimeFiresOnceAndRecordsTheMissedRuns() async throws {
+        let fixture = try makeFixture(now: Self.newYorkDate(2027, 3, 18, 10))
+        defer { fixture.cleanUp() }
+        let schedule = Self.makeSchedule(nextDueAt: Self.newYorkDate(2027, 3, 15))
+        try fixture.runner.add(schedule)
+        var nextDueAtSeenWhileFiring: Date?
+        fixture.firing.onFire = { firedSchedule in
+            nextDueAtSeenWhileFiring = fixture.store().schedules().first { $0.id == firedSchedule.id }?.nextDueAt
+        }
+
+        await fixture.runner.lookNow()
+
+        #expect(fixture.firing.firedCalls.count == 1)
+        #expect(fixture.firing.firedCalls.first?.dueAt == Self.newYorkDate(2027, 3, 15))
+        #expect(fixture.firing.firedCalls.first?.secondsLate == 266_400)
+        #expect(nextDueAtSeenWhileFiring == Self.newYorkDate(2027, 3, 19))
+        let outcomes = fixture.store().runRecords(scheduleIdentifier: schedule.id).map(\.outcome)
+        #expect(outcomes == [.skipped(.missed), .skipped(.missed), .skipped(.missed), .firedLate(secondsLate: 266_400)])
+        #expect(fixture.store().schedules().first?.nextDueAt == Self.newYorkDate(2027, 3, 19))
+        #expect(fixture.runner.lastRunRecordByScheduleIdentifier[schedule.id]?.outcome == .firedLate(secondsLate: 266_400))
+
+        await fixture.runner.lookNow()
+        #expect(fixture.firing.firedCalls.count == 1)
+    }
+
+    @Test func aFiringThatCouldNotStartIsRecordedAsSkipped() async throws {
+        let fixture = try makeFixture(now: Self.newYorkDate(2027, 3, 15, 8, 0))
+        defer { fixture.cleanUp() }
+        let schedule = Self.makeSchedule(nextDueAt: Self.newYorkDate(2027, 3, 15))
+        try fixture.runner.add(schedule)
+        fixture.firing.result = .couldNotStart(reason: "no model")
+
+        await fixture.runner.lookNow()
+
+        let records = fixture.store().runRecords(scheduleIdentifier: schedule.id)
+        #expect(records.map(\.outcome) == [.skipped(.couldNotStart(reason: "no model"))])
+    }
+
+    @Test func aRepeatWhileAScheduledRunGoesIsRecordedAndNotFired() async throws {
+        let fixture = try makeFixture(now: Self.newYorkDate(2027, 3, 15, 8, 0))
+        defer { fixture.cleanUp() }
+        let schedule = Self.makeSchedule(nextDueAt: Self.newYorkDate(2027, 3, 15))
+        try fixture.runner.add(schedule)
+        try fixture.elfTaskScheduler.enqueue(
+            elfIdentifier: "juniper", instruction: "check the weather", origin: .schedule(identifier: schedule.id, revision: 1)
+        )
+        #expect(fixture.runner.activeScheduleIdentifiers() == [schedule.id])
+
+        await fixture.runner.lookNow()
+
+        #expect(fixture.firing.firedCalls.isEmpty)
+        #expect(fixture.store().runRecords(scheduleIdentifier: schedule.id).map(\.outcome) == [.skipped(.previousRunStillGoing)])
+        #expect(fixture.store().schedules().first?.nextDueAt == Self.newYorkDate(2027, 3, 16))
+        await fixture.elfTaskScheduler.waitUntilIdle()
+    }
+
+    @Test func twoLooksAtOnceFireOnce() async throws {
+        let fixture = try makeFixture(now: Self.newYorkDate(2027, 3, 15, 8, 0))
+        defer { fixture.cleanUp() }
+        try fixture.runner.add(Self.makeSchedule(nextDueAt: Self.newYorkDate(2027, 3, 15)))
+
+        async let firstLook: Void = fixture.runner.lookNow()
+        async let secondLook: Void = fixture.runner.lookNow()
+        _ = await (firstLook, secondLook)
+
+        #expect(fixture.firing.firedCalls.count == 1)
+    }
+
+    @Test func aCopiedElfFolderDoesNotRunTheOriginalsSchedules() throws {
+        let fixture = try makeFixture(now: Self.newYorkDate(2027, 3, 15, 7, 0))
+        defer { fixture.cleanUp() }
+        let juniperSchedule = Self.makeSchedule(elfIdentifier: "juniper", nextDueAt: Self.newYorkDate(2027, 3, 16))
+        try fixture.store(forElf: "juniper").save(juniperSchedule)
+        try fixture.store(forElf: "atlas").save(juniperSchedule)
+
+        fixture.runner.reload()
+
+        #expect(fixture.runner.schedules.map(\.id) == [juniperSchedule.id])
+        #expect(fixture.runner.schedules.first?.elfIdentifier == "juniper")
+    }
+
+    @Test func aOnceScheduleThatRanIsForgottenWhenLooking() async throws {
+        let dueDate = Self.newYorkDate(2027, 3, 1)
+        let fixture = try makeFixture(now: dueDate.addingTimeInterval(8 * 86_400))
+        defer { fixture.cleanUp() }
+        let ranOnceSchedule = Self.makeSchedule(timing: .once(dueDate), nextDueAt: nil)
+        try fixture.store().save(ranOnceSchedule)
+
+        await fixture.runner.lookNow()
+
+        #expect(fixture.store().schedules().isEmpty)
+        #expect(fixture.runner.schedules.isEmpty)
+    }
+
+    // MARK: Run now, edits, pausing
+
+    @Test func runNowDoesNotMoveTheNextDueTime() async throws {
+        let fixture = try makeFixture(now: Self.newYorkDate(2027, 3, 15, 7, 0))
+        defer { fixture.cleanUp() }
+        let schedule = Self.makeSchedule(nextDueAt: Self.newYorkDate(2027, 3, 15))
+        try fixture.runner.add(schedule)
+
+        let runRecord = await fixture.runner.runNow(scheduleIdentifier: schedule.id)
+
+        #expect(runRecord?.outcome == .ranNow)
+        #expect(runRecord?.dueAt == nil)
+        #expect(fixture.firing.firedCalls == [.init(scheduleIdentifier: schedule.id, dueAt: nil, secondsLate: nil)])
+        #expect(fixture.store().schedules().first?.nextDueAt == Self.newYorkDate(2027, 3, 15))
+
+        // While a scheduled run is still going, Run now does nothing.
+        try fixture.elfTaskScheduler.enqueue(
+            elfIdentifier: "juniper", instruction: "check the weather", origin: .schedule(identifier: schedule.id, revision: 1)
+        )
+        let secondRunRecord = await fixture.runner.runNow(scheduleIdentifier: schedule.id)
+        #expect(secondRunRecord == nil)
+        #expect(fixture.firing.firedCalls.count == 1)
+        await fixture.elfTaskScheduler.waitUntilIdle()
+    }
+
+    @Test func anEditRaisesTheRevisionAndReplansFromNow() throws {
+        let fixture = try makeFixture(now: Self.newYorkDate(2027, 3, 15, 9, 0))
+        defer { fixture.cleanUp() }
+        let schedule = Self.makeSchedule(nextDueAt: Self.newYorkDate(2027, 3, 16))
+        try fixture.runner.add(schedule)
+        var editedSchedule = schedule
+        editedSchedule.timing = .daily(hour: 18, minute: 30)
+
+        try fixture.runner.update(editedSchedule)
+
+        let savedSchedule = try #require(fixture.store().schedules().first)
+        #expect(savedSchedule.revision == 2)
+        #expect(savedSchedule.timing == .daily(hour: 18, minute: 30))
+        #expect(savedSchedule.nextDueAt == Self.newYorkDate(2027, 3, 15, 18, 30))
+        #expect(fixture.runner.schedule(withIdentifier: schedule.id)?.revision == 2)
+    }
+
+    @Test func resumingDoesNotRunWhatWasMissedWhilePaused() async throws {
+        let fixture = try makeFixture(now: Self.newYorkDate(2027, 3, 15, 7, 0))
+        defer { fixture.cleanUp() }
+        let schedule = Self.makeSchedule(nextDueAt: Self.newYorkDate(2027, 3, 15))
+        try fixture.runner.add(schedule)
+        try fixture.runner.setPaused(true, scheduleIdentifier: schedule.id)
+        fixture.clock.currentDate = Self.newYorkDate(2027, 3, 18, 10)
+        await fixture.runner.lookNow()
+        #expect(fixture.firing.firedCalls.isEmpty)
+
+        try fixture.runner.setPaused(false, scheduleIdentifier: schedule.id)
+        await fixture.runner.lookNow()
+
+        #expect(fixture.firing.firedCalls.isEmpty)
+        #expect(fixture.store().runRecords(scheduleIdentifier: schedule.id).isEmpty)
+        #expect(fixture.store().schedules().first?.nextDueAt == Self.newYorkDate(2027, 3, 19))
+    }
+
+    @Test func pausingEditingAndDeletingCancelAQueuedRunOfThatSchedule() throws {
+        let fixture = try makeFixture(now: Self.newYorkDate(2027, 3, 15, 7, 0))
+        defer { fixture.cleanUp() }
+        let schedule = Self.makeSchedule(nextDueAt: Self.newYorkDate(2027, 3, 16))
+        try fixture.runner.add(schedule)
+        // Juniper's first task runs; the scheduled one waits queued behind it.
+        _ = try fixture.elfTaskScheduler.enqueue(elfIdentifier: "juniper", instruction: "other work")
+        let queuedScheduledTask = try fixture.elfTaskScheduler.enqueue(
+            elfIdentifier: "juniper", instruction: "check the weather", origin: .schedule(identifier: schedule.id, revision: 1)
+        )
+        #expect(queuedScheduledTask.status == .queued)
+
+        try fixture.runner.setPaused(true, scheduleIdentifier: schedule.id)
+
+        #expect(fixture.elfTaskScheduler.task(withIdentifier: queuedScheduledTask.id)?.status == .cancelled)
+        fixture.runner.delete(scheduleIdentifier: schedule.id)
+        #expect(fixture.store().schedules().isEmpty)
+    }
+
+    @Test func shortIdentifiersFindASchedule() throws {
+        let fixture = try makeFixture(now: Self.newYorkDate(2027, 3, 15, 7, 0))
+        defer { fixture.cleanUp() }
+        let schedule = Self.makeSchedule(nextDueAt: Self.newYorkDate(2027, 3, 16))
+        try fixture.runner.add(schedule)
+        let shortIdentifier = String(schedule.id.uuidString.prefix(8)).lowercased()
+        #expect(fixture.runner.schedule(withShortIdentifier: shortIdentifier)?.id == schedule.id)
+        #expect(fixture.runner.schedule(withShortIdentifier: String(shortIdentifier.prefix(2))) == nil)
+    }
+
+    // MARK: The loop
+
+    @Test func startLooksThenSleepsTheComputedTime() async throws {
+        var sleeperCallCount = 0
+        var recordedIntervals: [TimeInterval] = []
+        var runnerToStop: ElfScheduleRunner?
+        let fixture = try makeFixture(now: Self.newYorkDate(2027, 3, 15, 9, 0)) { interval in
+            sleeperCallCount += 1
+            if sleeperCallCount >= 2 {
+                recordedIntervals.append(interval)
+                runnerToStop?.stop()
+            }
+        }
+        defer { fixture.cleanUp() }
+        runnerToStop = fixture.runner
+        try fixture.runner.add(Self.makeSchedule(nextDueAt: Self.newYorkDate(2027, 3, 15, 8, 0)))
+
+        fixture.runner.start()
+        while recordedIntervals.isEmpty { await Task.yield() }
+
+        #expect(fixture.firing.firedCalls.count == 1)
+        #expect(recordedIntervals.count == 1)
+        #expect(recordedIntervals[0] <= ElfScheduleRunner.longestSleepInSeconds)
+        fixture.runner.stop()
+    }
+
+    @Test func aWakeLooksAgain() async throws {
+        let fixture = try makeFixture(now: Self.newYorkDate(2027, 3, 15, 7, 0)) { interval in
+            // A launch wait of ten seconds passes at once; the long sleeps wait to be cancelled.
+            if interval > ElfScheduleRunner.secondsAfterLaunch {
+                try? await Task.sleep(for: .seconds(3_600))
+            }
+        }
+        defer { fixture.cleanUp() }
+        try fixture.runner.add(Self.makeSchedule(nextDueAt: Self.newYorkDate(2027, 3, 15, 8, 0)))
+        fixture.runner.start()
+        // Let the launch look run (nothing is due yet) and the loop reach its sleep.
+        for _ in 0..<50 { await Task.yield() }
+        #expect(fixture.firing.firedCalls.isEmpty)
+
+        fixture.clock.currentDate = Self.newYorkDate(2027, 3, 15, 8, 5)
+        fixture.notificationCenter.post(name: NSWorkspace.didWakeNotification, object: nil)
+        for _ in 0..<500 where fixture.firing.firedCalls.isEmpty { await Task.yield() }
+
+        #expect(fixture.firing.firedCalls.count == 1)
+        fixture.runner.stop()
+    }
+}

@@ -457,7 +457,13 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   time; Esc returns it to main (`CompanionManager.elfScreenHolder`, `.screenHolderChanged` → the pill says "Juniper is acting: …").
 - **`ElfTask.swift`** (~230 lines) — Background tasks: `ElfTask` (elf, instruction, context from main, chat excerpt, status, progress notes,
   pending question, answers, result, budget use, reported), `ElfTaskStatusMachine` (queued → running → needsInput ⇄ queued → done / failed /
-  cancelled), `ElfTaskStore` (`.elfhub/tasks/<id>.json`, never exported; running tasks requeued at launch).
+  cancelled), `ElfTaskOrigin` (`.chat`, or `.schedule(identifier:revision:)` for a run a schedule queued; `ElfTask.origin` loads as `.chat` when
+  missing or unreadable), `ElfTaskStore` (`.elfhub/tasks/<id>.json`, never exported; running tasks requeued at launch).
+- **`ElfScheduleRunner.swift`** (~400 lines) — `ElfScheduleRunner` (`@MainActor`, owned by `CompanionManager` from Task 2.4; published `schedules` and
+  `lastRunRecordByScheduleIdentifier`): the pure `plan` (fire the first missed time late, list the rest as skipped, skip while a run goes),
+  `secondsUntilNextLook` (1…60 s), `lookNow` (guarded against running twice; next time saved before `fire`), add / update / pause / delete /
+  `runNow`, and `start()`/`stop()` (a launch wait, then look and sleep; looks on wake through an injected `NotificationCenter`). Also
+  `ElfScheduleFiring` (what a due schedule does), `ElfScheduleFiringResult` and `ElfScheduleDecision`.
 - **`ElfSchedule.swift`** (~240 lines) — Schedules: `ElfScheduleTiming` (once, daily, weekdays, weekly), `ElfScheduleKind` (reminder, task),
   `ElfSchedule` (older files load with `isPaused` false, `revision` 1), `ElfSchedulePlanner.nextDueDate` (walks days in the schedule's time zone,
   so 8:00 stays 8:00 across daylight-saving changes; a skipped time runs after the gap, a repeated one once), run records

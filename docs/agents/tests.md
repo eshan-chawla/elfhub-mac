@@ -220,7 +220,12 @@ One entry per test file, with what it covers.
   budgets, cancel, no screen/task tools for workers, non-tool elf on main's model)
 - `ElfScheduleTests` (daily time kept across spring forward and fall back, skipped and repeated times, weekdays, once, weekly on a leap day,
   store round trip beside a run log and a stray file, run log kept to 100 with a damaged line skipped, delete, never exported, older files load)
-- `ElfTaskTests` (status moves, store round trip, requeue at launch, never exported, older files load, new budget fields default)
+- `ElfScheduleRunnerTests` (what `plan` does after downtime, within 90 s, while a run goes, paused and future; the next look within a minute; a
+  once schedule forgotten after a week; a look fires once late and logs the missed ones with the next time saved first; two looks at once fire
+  once; Run now leaves the next time alone and does nothing while active; edits, pausing and deleting; a copied Elf folder's schedules; the loop
+  and a look on wake, on throwaway folders with a fake clock and double)
+- `ElfTaskTests` (status moves, store round trip, requeue at launch, never exported, older files load, new budget fields default, a task without
+  an origin is from a chat)
 - `ScreenAgentHandoverTests` (a hand-over returns the report and marks the turn screen-influenced, steps shared across sub-tasks, a
   hand-over refused once the request's time is used up or past its deadline, a sub-task past the deadline ending out of steps, hand-overs
   counted with the cap's own refusal and hand-overs left in each report, a hand-over stopped by Esc still cleans up the run, nothing more

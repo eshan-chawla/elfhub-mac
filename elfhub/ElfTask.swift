@@ -89,6 +89,13 @@ nonisolated struct ElfTaskBudgetUsage: Codable, Equatable, Sendable {
     }
 }
 
+/// Where a task came from: the user's chat, or one of an Elf's schedules
+/// (with the version of the schedule it was queued under).
+nonisolated enum ElfTaskOrigin: Codable, Equatable, Hashable, Sendable {
+    case chat
+    case schedule(identifier: UUID, revision: Int)
+}
+
 nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
     let id: UUID
     /// The elf doing the work ("main" for a background copy of the main elf).
@@ -136,6 +143,14 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
     /// A short name for reports and lists when the instruction is long or
     /// holds things the user doesn't need to read (a repair's code).
     var title: String?
+    /// Where the task came from; a task saved before schedules existed is from a chat.
+    var origin: ElfTaskOrigin
+
+    /// The schedule that queued this task, when one did.
+    var scheduleIdentifier: UUID? {
+        if case .schedule(let identifier, _) = origin { return identifier }
+        return nil
+    }
 
     /// What the user reads for this task: its title, else the instruction's
     /// first line, at most 140 characters.
@@ -159,6 +174,7 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
         wasAssignedByMainElf: Bool = false,
         kitRepairCommand: String? = nil,
         title: String? = nil,
+        origin: ElfTaskOrigin = .chat,
         createdAt: Date = Date()
     ) {
         self.id = id
@@ -184,6 +200,7 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
         self.screenAgentRuns = []
         self.kitRepairCommand = kitRepairCommand
         self.title = title
+        self.origin = origin
     }
 
     /// Moves the task to a new status, or throws when that move isn't allowed.
@@ -207,7 +224,7 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case id, elfIdentifier, instruction, contextFromMain, conversationExcerpt, originConversationIdentifier, status
         case progressNotes, pendingQuestion, isWaitingForTheScreen, screenGrantedAt, answers, result, failureReason, budgetUsage
-        case reportedToUser, createdAt, usedResources, influencedBy, wasAssignedByMainElf, screenAgentRuns, kitRepairCommand, title
+        case reportedToUser, createdAt, usedResources, influencedBy, wasAssignedByMainElf, screenAgentRuns, kitRepairCommand, title, origin
     }
 
     /// Fields missing from older files get their defaults.
@@ -237,6 +254,8 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
         screenAgentRuns = (try? container.decodeIfPresent([SavedScreenAgentRun].self, forKey: .screenAgentRuns)) ?? []
         kitRepairCommand = try? container.decodeIfPresent(String.self, forKey: .kitRepairCommand)
         title = try? container.decodeIfPresent(String.self, forKey: .title)
+        // A missing or unreadable origin is a chat's, never a reason to drop the task.
+        origin = (try? container.decodeIfPresent(ElfTaskOrigin.self, forKey: .origin)) ?? .chat
     }
 }
 

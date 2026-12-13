@@ -147,7 +147,8 @@ final class ElfTaskScheduler: ObservableObject {
         originConversationIdentifier: UUID? = nil,
         wasAssignedByMainElf: Bool = false,
         kitRepairCommand: String? = nil,
-        title: String? = nil
+        title: String? = nil,
+        origin: ElfTaskOrigin = .chat
     ) throws -> ElfTask {
         guard elfManager.elf(withIdentifier: elfIdentifier) != nil else { throw ElfManagerError.unknownElf(elfIdentifier) }
         let newTask = ElfTask(
@@ -158,7 +159,8 @@ final class ElfTaskScheduler: ObservableObject {
             originConversationIdentifier: originConversationIdentifier,
             wasAssignedByMainElf: wasAssignedByMainElf,
             kitRepairCommand: kitRepairCommand,
-            title: title
+            title: title,
+            origin: origin
         )
         store(newTask)
         startTasksThatHaveRoom()
