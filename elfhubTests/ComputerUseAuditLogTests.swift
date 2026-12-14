@@ -64,6 +64,28 @@ struct ComputerUseAuditLogTests {
         #expect(loadedEntries.first?.targetApplicationBundleIdentifier == "com.apple.TextEdit")
     }
 
+    @Test func stoppedWhileFiringOutcomeRoundTrips() throws {
+        let auditLog = makeTemporaryAuditLog()
+        defer { auditLog.deleteLog() }
+
+        auditLog.record(ComputerUseAuditEntry(
+            resolvedAction: resolvedAction(.type(text: "my home address is 12 Elm St")),
+            approvalProvenance: .userSaidYes,
+            outcome: .stoppedWhileFiring
+        ))
+
+        #expect(ComputerUseAuditOutcome.stoppedWhileFiring.rawValue == "stoppedWhileFiring")
+        let loadedEntries = auditLog.loadEntries()
+        #expect(loadedEntries.first?.outcome == .stoppedWhileFiring)
+        let rawLogText = try String(contentsOf: auditLog.logFileURL, encoding: .utf8)
+        #expect(!rawLogText.contains("Elm"), "a typed step keeps only its length")
+
+        // An old line, written before the new value existed, still decodes.
+        let oldLineText = rawLogText.replacingOccurrences(of: "stoppedWhileFiring", with: "stoppedByUser")
+        try oldLineText.write(to: auditLog.logFileURL, atomically: true, encoding: .utf8)
+        #expect(auditLog.loadEntries().first?.outcome == .stoppedByUser)
+    }
+
     @Test func typedTextIsNeverWritten() throws {
         let auditLog = makeTemporaryAuditLog()
         defer { auditLog.deleteLog() }

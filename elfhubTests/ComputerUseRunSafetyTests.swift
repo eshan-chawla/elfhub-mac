@@ -59,8 +59,13 @@ struct ComputerUseRunSafetyTests {
     }
 
     @Test func aFallbackModelNeverReplaysStepsThatAlreadyRan() {
-        #expect(CompanionTurnPipeline.mayRestartTurnOnFallbackModel(didActOnScreen: false))
-        #expect(!CompanionTurnPipeline.mayRestartTurnOnFallbackModel(didActOnScreen: true))
+        #expect(CompanionTurnPipeline.mayRestartTurnOnFallbackModel(didActOnScreen: false, didRunKitCommand: false))
+        #expect(!CompanionTurnPipeline.mayRestartTurnOnFallbackModel(didActOnScreen: true, didRunKitCommand: false))
+    }
+
+    @Test func noFallbackRestartAfterAKitCommandRan() {
+        #expect(!CompanionTurnPipeline.mayRestartTurnOnFallbackModel(didActOnScreen: false, didRunKitCommand: true))
+        #expect(CompanionTurnPipeline.mayRestartTurnOnFallbackModel(didActOnScreen: false, didRunKitCommand: false))
     }
 
     @Test func aDragIsJudgedWhereItDrops() {

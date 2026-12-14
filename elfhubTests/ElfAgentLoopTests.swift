@@ -482,6 +482,86 @@ struct ElfAgentLoopTests {
         #expect(provider.receivedRequests.isEmpty)
     }
 
+    // MARK: - The same tool failing round after round
+
+    private func failedResult(_ toolName: String, _ failureText: String = "nope") -> ElfToolFailureStreak.ToolResult {
+        ElfToolFailureStreak.ToolResult(toolName: toolName, failed: true, failureText: failureText)
+    }
+
+    private func succeededResult(_ toolName: String) -> ElfToolFailureStreak.ToolResult {
+        ElfToolFailureStreak.ToolResult(toolName: toolName, failed: false, failureText: "")
+    }
+
+    @Test func thirdFailureInARowOfOneToolStops() {
+        var streak = ElfToolFailureStreak()
+        #expect(streak.recordRound([failedResult("read_file", "first")]) == nil)
+        #expect(streak.recordRound([failedResult("read_file", "second")]) == nil)
+        let stopReason = streak.recordRound([failedResult("read_file", "third")])
+        #expect(stopReason == "read_file failed \(ElfToolFailureStreak.maximumConsecutiveFailures) times in a row: third")
+    }
+
+    @Test func successResetsTheStreak() {
+        var streak = ElfToolFailureStreak()
+        #expect(streak.recordRound([failedResult("read_file")]) == nil)
+        #expect(streak.recordRound([failedResult("read_file")]) == nil)
+        #expect(streak.recordRound([succeededResult("read_file")]) == nil)
+        #expect(streak.recordRound([failedResult("read_file")]) == nil)
+        #expect(streak.recordRound([failedResult("read_file")]) == nil)
+    }
+
+    @Test func failuresOfDifferentToolsDontAddUp() {
+        var streak = ElfToolFailureStreak()
+        #expect(streak.recordRound([failedResult("read_file")]) == nil)
+        #expect(streak.recordRound([failedResult("write_file")]) == nil)
+        #expect(streak.recordRound([failedResult("list_files")]) == nil)
+        #expect(streak.recordRound([failedResult("read_file")]) == nil)
+    }
+
+    @Test func severalFailuresInOneRoundCountOnce() {
+        var streak = ElfToolFailureStreak()
+        let threeFailedReadsInOneRound = [failedResult("read_file"), failedResult("read_file"), failedResult("read_file")]
+        #expect(streak.recordRound(threeFailedReadsInOneRound) == nil)
+        #expect(streak.recordRound([succeededResult("read_file")]) == nil)
+    }
+
+    @Test func oneSuccessAmongFailuresInARoundResetsThatTool() {
+        var streak = ElfToolFailureStreak()
+        #expect(streak.recordRound([failedResult("read_file")]) == nil)
+        #expect(streak.recordRound([failedResult("read_file")]) == nil)
+        #expect(streak.recordRound([failedResult("read_file"), succeededResult("read_file")]) == nil)
+        #expect(streak.recordRound([failedResult("read_file")]) == nil)
+    }
+
+    @Test func aToolNotCalledInARoundKeepsItsCount() {
+        var streak = ElfToolFailureStreak()
+        #expect(streak.recordRound([failedResult("read_file")]) == nil)
+        #expect(streak.recordRound([failedResult("list_files")]) == nil)
+        #expect(streak.recordRound([failedResult("read_file")]) == nil)
+        #expect(streak.recordRound([failedResult("read_file")]) != nil)
+    }
+
+    @Test func aToolFailingInThreeRoundsInARowStopsTheRunLongBeforeTheRoundCap() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let badReadCall = { ScriptedLanguageModelProvider.toolCall("read_file", ["path": "no-such-file.md"]) }
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: (0..<10).map { _ in
+            ScriptedLanguageModelProvider.toolCalls([badReadCall()])
+        })
+        var thrownError: ElfAgentLoopError?
+        do {
+            _ = try await runLoop(provider: provider, toolContext: toolContext, maximumRounds: 25)
+        } catch let loopError as ElfAgentLoopError {
+            thrownError = loopError
+        }
+        guard case let .sameToolKeptFailing(reason)? = thrownError else {
+            Issue.record("expected sameToolKeptFailing, got \(String(describing: thrownError))")
+            return
+        }
+        #expect(reason.hasPrefix("read_file failed \(ElfToolFailureStreak.maximumConsecutiveFailures) times in a row: "))
+        #expect(thrownError?.errorDescription == reason)
+        #expect(provider.receivedRequests.count == ElfToolFailureStreak.maximumConsecutiveFailures)
+    }
+
     @Test func aToolThatEndsTheRunStopsTheLoop() async throws {
         let (toolContext, home) = try makeToolContext()
         defer { try? FileManager.default.removeItem(at: home.directory) }
@@ -559,6 +639,35 @@ struct ElfAgentLoopTests {
         #expect(!handoverResult.isError)
         #expect(handoverResult.image?.data == ScreenshotReturningTestTool.screenshotJPEGData)
         #expect(handoverResult.resultText == ScreenshotReturningTestTool.resultText)
+    }
+
+    @Test func everyToolResultOfARoundIsReportedToOnToolFinished() async throws {
+        let (toolContext, home) = try makeToolContext(userUtterance: "open Settings")
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let screenshotTool = ScreenshotReturningTestTool(invalidatesEarlierGuidance: false)
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([
+                pointCall("not a tool result"),
+                ScriptedLanguageModelProvider.toolCall("list_files", [:]),
+                ScriptedLanguageModelProvider.toolCall(ScreenshotReturningTestTool.toolName, [:]),
+                ScriptedLanguageModelProvider.toolCall("no_such_tool", [:]),
+            ]),
+            ScriptedLanguageModelProvider.reply("done."),
+        ])
+        var finishedTools: [(toolName: String, isFailure: Bool)] = []
+        _ = try await ElfAgentLoop.run(
+            initialRequest: LanguageModelRequest(systemPrompt: "you're an elf", userText: "go", tools: []),
+            languageModelProvider: provider,
+            toolRegistry: ElfToolRegistry(tools: ElfFileTools.allTools + [screenshotTool]),
+            toolContext: toolContext,
+            guidanceToolNames: GuidanceToolDefinitions.toolNames,
+            maximumRounds: 5,
+            onReplyTextDelta: { _ in },
+            onModelRoundEnded: { _ in },
+            onToolFinished: { toolName, toolOutcome in finishedTools.append((toolName, toolOutcome.isFailure)) }
+        )
+        #expect(finishedTools.map(\.toolName) == ["list_files", ScreenshotReturningTestTool.toolName, "no_such_tool"])
+        #expect(finishedTools.map(\.isFailure) == [false, false, true])
     }
 
     @Test func anInvalidatingOutcomeClearsEarlierAndSameRoundGuidance() async throws {

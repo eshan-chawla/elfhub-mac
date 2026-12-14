@@ -376,9 +376,10 @@ struct ScreenAgentTests {
         defer { try? FileManager.default.removeItem(at: home.directory) }
         let limits = ComputerUseRunLimits.forSubtask(maximumSteps: 1)
         // A tool it doesn't have fails, so every round asks for another,
-        // until the last one.
-        let roundsUntilTheLast = (0..<(limits.maximumModelRounds + 2)).map { _ in
-            ScriptedLanguageModelProvider.toolCalls([ScriptedLanguageModelProvider.toolCall("look_around", [:])])
+        // until the last one. A different missing tool each round, since the
+        // same tool failing three rounds in a row would stop the run.
+        let roundsUntilTheLast = (0..<(limits.maximumModelRounds + 2)).map { roundIndex in
+            ScriptedLanguageModelProvider.toolCalls([ScriptedLanguageModelProvider.toolCall("look_around_\(roundIndex)", [:])])
         }
         let provider = ScriptedLanguageModelProvider(scriptedResponses: roundsUntilTheLast)
         _ = try await runSubtask(provider: provider, screen: FakeComputerUseScreen(), limits: limits, toolContext: toolContext)

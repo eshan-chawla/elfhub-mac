@@ -106,6 +106,9 @@ final class ScreenWorkForTurn {
     private(set) var performedStepDescriptions: [String] = []
     private(set) var performedStepApplicationBundleIdentifiers: [String?] = []
     private(set) var stepLeftWaitingForApproval: String?
+    /// The step a stop landed on while it was being done (it may have
+    /// happened); the newest sub-task's, for the next turn's history.
+    private(set) var stepStoppedWhileFiring: String?
     private(set) var didTryToAct = false
     private(set) var lastReport: ScreenAgentReport?
     /// Every sub-task's report, in order.
@@ -311,6 +314,7 @@ final class ScreenWorkForTurn {
         performedStepApplicationBundleIdentifiers.append(contentsOf: runResult.performedStepApplicationBundleIdentifiers)
         // The newest sub-task's waiting step is the one "continue" picks up.
         stepLeftWaitingForApproval = runResult.stepLeftWaitingForApproval
+        stepStoppedWhileFiring = runResult.stepStoppedWhileFiring
         didTryToAct = didTryToAct || runResult.didTryToAct
         if report.closesScreenWorkForThisTurn {
             isClosedForThisTurn = true

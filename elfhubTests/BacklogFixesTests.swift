@@ -161,5 +161,7 @@ struct BacklogFixesSecondBatchTests {
             == "the model's service didn't accept the key")
         #expect(ElfTaskScheduler.spokenFailureReason(for: URLError(.notConnectedToInternet)) == "the internet connection dropped")
         #expect(ElfTaskScheduler.spokenFailureReason(for: ElfAgentLoopError.budgetExceeded) == ElfAgentLoopError.budgetExceeded.localizedDescription)
+        let keptFailing = ElfAgentLoopError.sameToolKeptFailing(reason: "read_file failed 3 times in a row: nope")
+        #expect(ElfTaskScheduler.spokenFailureReason(for: keptFailing) == "read_file failed 3 times in a row: nope")
     }
 }

@@ -1,0 +1,499 @@
+//
+//  ElfScheduleRunner.swift
+//  elfhub
+//
+//  Runs the Elfs' schedules on time. It looks at them at launch, whenever the
+//  Mac wakes, and every time the soonest one is due (never more than a minute
+//  apart). After downtime one late run fires, for the first missed time; each
+//  later missed time is only written to the run log. A schedule has one run
+//  going at a time, and Run now never moves its next due time. What a firing
+//  does (a reminder, a task) is `ElfScheduleFiring`'s business.
+//
+
+import AppKit
+import Combine
+import Foundation
+
+/// What firing a schedule did, as the runner records it.
+nonisolated enum ElfScheduleFiringResult: Equatable, Sendable {
+    case reminderDelivered
+    case taskStarted(taskIdentifier: UUID)
+    /// A watch's file or page is as it was, so nothing ran.
+    case checkedNoChange
+    /// A watch couldn't read its file or page, so nothing ran.
+    case checkFailed(reason: String)
+    case couldNotStart(reason: String)
+}
+
+/// Carries out a due schedule: delivers its reminder or queues its task.
+@MainActor
+protocol ElfScheduleFiring: AnyObject {
+    func fire(_ schedule: ElfSchedule, dueAt: Date?, secondsLate: TimeInterval?) async -> ElfScheduleFiringResult
+}
+
+/// What the runner does about one schedule at a given moment.
+nonisolated enum ElfScheduleDecision: Equatable, Sendable {
+    case wait
+    case fire(dueAt: Date, secondsLate: TimeInterval?, skippedDueDates: [Date], nextDueAt: Date?)
+    case skip(dueDates: [Date], reason: ElfScheduleSkipReason, nextDueAt: Date?)
+}
+
+nonisolated enum ElfScheduleRunnerError: Error, Equatable {
+    case unknownSchedule(UUID)
+}
+
+@MainActor
+final class ElfScheduleRunner: ObservableObject {
+    /// The longest the runner sleeps between looks, so a clock change or a
+    /// missed wake notification is noticed within a minute.
+    nonisolated static let longestSleepInSeconds: TimeInterval = 60
+    /// A run this close to its due time counts as on time.
+    nonisolated static let onTimeToleranceInSeconds: TimeInterval = 90
+    /// The wait after launch, so the app's other startup work settles first.
+    nonisolated static let secondsAfterLaunch: TimeInterval = 10
+    nonisolated static let finishedOnceScheduleLifetimeInSeconds: TimeInterval = 7 * 86_400
+    /// Due times listed per schedule in one look; a schedule due every day
+    /// can't be more than this far behind.
+    private nonisolated static let mostDueDatesListedPerLook = 1_000
+
+    @Published private(set) var schedules: [ElfSchedule] = []
+    @Published private(set) var lastRunRecordByScheduleIdentifier: [UUID: ElfScheduleRunRecord] = [:]
+
+    private let elfManager: ElfManager
+    private let elfTaskScheduler: ElfTaskScheduler
+    private let firing: ElfScheduleFiring
+    private let notificationPoster: ElfNotificationPosting
+    private let now: () -> Date
+    private let sleeper: (TimeInterval) async -> Void
+    private let workspaceNotificationCenter: NotificationCenter
+
+    private var loopTask: Task<Void, Never>?
+    private var wakeObserver: NSObjectProtocol?
+    private var isLooking = false
+    /// Schedules being fired right now: the task isn't queued until `fire`
+    /// returns, so they count as active, which keeps Run now and a look from
+    /// firing the same schedule twice.
+    private var scheduleIdentifiersBeingFired: Set<UUID> = []
+    /// Schedules whose Run now is firing, and the tasks it queued that haven't
+    /// passed the start gate yet: pause stops due times, not the user's one-off.
+    private var scheduleIdentifiersBeingRunNow: Set<UUID> = []
+    private var runNowTaskIdentifiersNotYetStarted: Set<UUID> = []
+
+    nonisolated static func sleepWithTaskSleep(_ seconds: TimeInterval) async {
+        try? await Task.sleep(for: .seconds(seconds))
+    }
+
+    /// Registers no observer and starts no task; `start()` does.
+    init(
+        elfManager: ElfManager,
+        elfTaskScheduler: ElfTaskScheduler,
+        firing: ElfScheduleFiring,
+        notificationPoster: ElfNotificationPosting,
+        now: @escaping () -> Date = Date.init,
+        sleeper: @escaping (TimeInterval) async -> Void = ElfScheduleRunner.sleepWithTaskSleep,
+        workspaceNotificationCenter: NotificationCenter = NSWorkspace.shared.notificationCenter
+    ) {
+        self.elfManager = elfManager
+        self.elfTaskScheduler = elfTaskScheduler
+        self.firing = firing
+        self.notificationPoster = notificationPoster
+        self.now = now
+        self.sleeper = sleeper
+        self.workspaceNotificationCenter = workspaceNotificationCenter
+    }
+
+    // MARK: Planning
+
+    nonisolated static func plan(
+        now: Date,
+        schedules: [ElfSchedule],
+        activeScheduleIdentifiers: Set<UUID>
+    ) -> [UUID: ElfScheduleDecision] {
+        var decisionByScheduleIdentifier: [UUID: ElfScheduleDecision] = [:]
+        for schedule in schedules {
+            guard !schedule.isPaused, let firstDueAt = schedule.nextDueAt, firstDueAt <= now else {
+                decisionByScheduleIdentifier[schedule.id] = .wait
+                continue
+            }
+            var dueDates = [firstDueAt]
+            while dueDates.count < mostDueDatesListedPerLook,
+                  let followingDueAt = ElfSchedulePlanner.nextDueDate(
+                    after: dueDates[dueDates.count - 1], timing: schedule.timing, timeZone: schedule.timeZone
+                  ),
+                  followingDueAt <= now {
+                dueDates.append(followingDueAt)
+            }
+            let nextDueAt = ElfSchedulePlanner.nextDueDate(after: now, timing: schedule.timing, timeZone: schedule.timeZone)
+            if activeScheduleIdentifiers.contains(schedule.id) {
+                decisionByScheduleIdentifier[schedule.id] = .skip(dueDates: dueDates, reason: .previousRunStillGoing, nextDueAt: nextDueAt)
+                continue
+            }
+            let secondsLate = now.timeIntervalSince(firstDueAt)
+            decisionByScheduleIdentifier[schedule.id] = .fire(
+                dueAt: firstDueAt,
+                secondsLate: secondsLate > onTimeToleranceInSeconds ? secondsLate : nil,
+                skippedDueDates: Array(dueDates.dropFirst()),
+                nextDueAt: nextDueAt
+            )
+        }
+        return decisionByScheduleIdentifier
+    }
+
+    /// Until the soonest due time, within 1…60 seconds; 60 when nothing is due.
+    nonisolated static func secondsUntilNextLook(now: Date, schedules: [ElfSchedule]) -> TimeInterval {
+        let soonestDueAt = schedules.filter { !$0.isPaused }.compactMap(\.nextDueAt).min()
+        guard let soonestDueAt else { return longestSleepInSeconds }
+        return min(max(soonestDueAt.timeIntervalSince(now), 1), longestSleepInSeconds)
+    }
+
+    /// One-time schedules that have run and whose time was over a week ago.
+    nonisolated static func finishedOnceSchedulesToForget(among schedules: [ElfSchedule], now: Date) -> [ElfSchedule] {
+        schedules.filter { schedule in
+            guard case .once(let dueDate) = schedule.timing, schedule.nextDueAt == nil else { return false }
+            return now.timeIntervalSince(dueDate) >= finishedOnceScheduleLifetimeInSeconds
+        }
+    }
+
+    /// Schedules with a queued, running or waiting task.
+    func activeScheduleIdentifiers() -> Set<UUID> {
+        Set(elfTaskScheduler.tasks.filter { !$0.status.isFinished }.compactMap(\.scheduleIdentifier))
+    }
+
+    // MARK: Loading
+
+    /// Reads every Elf's schedules again. Only an Elf's own schedules count,
+    /// each once: a folder duplicated in Finder carries copies of the original's.
+    func reload() {
+        var loadedSchedules: [ElfSchedule] = []
+        var loadedScheduleIdentifiers: Set<UUID> = []
+        var lastRunRecords: [UUID: ElfScheduleRunRecord] = [:]
+        for elf in elfManager.elfs {
+            let elfScheduleStore = ElfScheduleStore(home: elf.home)
+            for storedSchedule in elfScheduleStore.schedules()
+            where storedSchedule.elfIdentifier == elf.id && !loadedScheduleIdentifiers.contains(storedSchedule.id) {
+                loadedSchedules.append(storedSchedule)
+                loadedScheduleIdentifiers.insert(storedSchedule.id)
+                if let lastRunRecord = elfScheduleStore.runRecords(scheduleIdentifier: storedSchedule.id).last {
+                    lastRunRecords[storedSchedule.id] = lastRunRecord
+                }
+            }
+        }
+        schedules = loadedSchedules.sorted { $0.createdAt < $1.createdAt }
+        lastRunRecordByScheduleIdentifier = lastRunRecords
+    }
+
+    func schedule(withIdentifier scheduleIdentifier: UUID) -> ElfSchedule? {
+        schedules.first { $0.id == scheduleIdentifier }
+    }
+
+    /// A schedule by the short id shown to the user, or its full id; at least
+    /// as many characters as a task's, so a stray one can't match.
+    func schedule(withShortIdentifier shortIdentifier: String) -> ElfSchedule? {
+        let loweredIdentifier = shortIdentifier.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard loweredIdentifier.count >= ElfTaskScheduler.minimumShortTaskIdentifierLength else { return nil }
+        return schedules.last { $0.id.uuidString.lowercased().hasPrefix(loweredIdentifier) }
+    }
+
+    // MARK: Changes
+
+    func add(_ schedule: ElfSchedule) throws {
+        var addedSchedule = schedule
+        if addedSchedule.nextDueAt == nil && !addedSchedule.isPaused {
+            addedSchedule.nextDueAt = ElfSchedulePlanner.nextDueDate(after: now(), timing: addedSchedule.timing, timeZone: addedSchedule.timeZone)
+        }
+        try save(addedSchedule)
+        // The first saved schedule is when results start arriving unasked;
+        // asking at launch would be a prompt before the user wanted anything.
+        notificationPoster.requestPermissionIfNotYetAsked()
+        reload()
+    }
+
+    /// An edit starts a new revision; a run queued under the old one is dropped.
+    func update(_ editedSchedule: ElfSchedule) throws {
+        var updatedSchedule = editedSchedule
+        updatedSchedule.revision = (schedule(withIdentifier: editedSchedule.id)?.revision ?? editedSchedule.revision) + 1
+        updatedSchedule.nextDueAt = updatedSchedule.isPaused
+            ? nil
+            : ElfSchedulePlanner.nextDueDate(after: now(), timing: updatedSchedule.timing, timeZone: updatedSchedule.timeZone)
+        try save(updatedSchedule)
+        cancelQueuedRuns(ofScheduleIdentifier: updatedSchedule.id, recordingReason: .scheduleChangedBeforeStart)
+        reload()
+    }
+
+    /// Resuming plans from now: what came due while paused is neither run nor recorded.
+    func setPaused(_ isPaused: Bool, scheduleIdentifier: UUID) throws {
+        guard var changedSchedule = schedule(withIdentifier: scheduleIdentifier) else {
+            throw ElfScheduleRunnerError.unknownSchedule(scheduleIdentifier)
+        }
+        changedSchedule.isPaused = isPaused
+        changedSchedule.nextDueAt = isPaused
+            ? nil
+            : ElfSchedulePlanner.nextDueDate(after: now(), timing: changedSchedule.timing, timeZone: changedSchedule.timeZone)
+        try save(changedSchedule)
+        if isPaused {
+            cancelQueuedRuns(ofScheduleIdentifier: scheduleIdentifier, recordingReason: .pausedBeforeStart)
+        }
+        reload()
+    }
+
+    func delete(scheduleIdentifier: UUID) {
+        guard let deletedSchedule = schedule(withIdentifier: scheduleIdentifier) else { return }
+        cancelQueuedRuns(ofScheduleIdentifier: scheduleIdentifier, recordingReason: nil)
+        if let scheduleElf = elfManager.elf(withIdentifier: deletedSchedule.elfIdentifier) {
+            ElfScheduleStore(home: scheduleElf.home).delete(scheduleIdentifier: scheduleIdentifier)
+        }
+        reload()
+    }
+
+    /// A run already working goes on (Stop on its row ends it); one still
+    /// waiting its turn would start under a schedule that is gone or changed.
+    /// `recordingReason` is nil for a delete, which removes the run log too.
+    private func cancelQueuedRuns(ofScheduleIdentifier scheduleIdentifier: UUID, recordingReason: ElfScheduleSkipReason?) {
+        let queuedRuns = elfTaskScheduler.tasks.filter { $0.scheduleIdentifier == scheduleIdentifier && $0.status == .queued }
+        for queuedRun in queuedRuns {
+            elfTaskScheduler.cancel(taskIdentifier: queuedRun.id)
+            if let recordingReason, let cancelledSchedule = schedule(withIdentifier: scheduleIdentifier) {
+                appendRunRecord(
+                    makeRunRecord(for: cancelledSchedule, dueAt: nil, outcome: .skipped(recordingReason), recordedAt: now(), taskIdentifier: queuedRun.id),
+                    to: cancelledSchedule
+                )
+            }
+        }
+    }
+
+    /// The start gate the task scheduler asks for each run a schedule queued.
+    /// It reads the schedule from disk, so an edit or pause made a moment ago
+    /// is seen even before the runner reloads. A refusal is written to the run log.
+    func scheduledTaskMayStart(_ elfTask: ElfTask) -> Bool {
+        guard case .schedule(let scheduleIdentifier, let queuedRevision) = elfTask.origin else { return true }
+        let storedSchedule = elfManager.elf(withIdentifier: elfTask.elfIdentifier).flatMap { taskElf in
+            ElfScheduleStore(home: taskElf.home).schedules().first { $0.id == scheduleIdentifier }
+        }
+        guard let storedSchedule, storedSchedule.revision == queuedRevision else {
+            if let storedSchedule {
+                appendRunRecord(makeRunRecord(for: storedSchedule, dueAt: nil, outcome: .skipped(.scheduleChangedBeforeStart), recordedAt: now(), taskIdentifier: elfTask.id), to: storedSchedule)
+            }
+            return false
+        }
+        // An id stays until its task leaves the queue (started, finished or
+        // cancelled), not until the gate says yes: a task can pass the gate and
+        // still wait for its Elf's slot, and must pass it again.
+        runNowTaskIdentifiersNotYetStarted = runNowTaskIdentifiersNotYetStarted.filter {
+            elfTaskScheduler.task(withIdentifier: $0)?.status == .queued
+        }
+        let isUsersRunNow = scheduleIdentifiersBeingRunNow.contains(scheduleIdentifier)
+            || runNowTaskIdentifiersNotYetStarted.contains(elfTask.id)
+        if isUsersRunNow { return true }
+        if storedSchedule.isPaused {
+            appendRunRecord(makeRunRecord(for: storedSchedule, dueAt: nil, outcome: .skipped(.pausedBeforeStart), recordedAt: now(), taskIdentifier: elfTask.id), to: storedSchedule)
+            return false
+        }
+        return true
+    }
+
+    /// Moves a watch's pending reading to its baseline when the run it started
+    /// finished done; a run that failed or was stopped leaves the baseline, so
+    /// the next check runs the change again. Nothing is written for a schedule
+    /// that is gone, so a deleted watch never leaves its state file behind.
+    func noteTaskFinished(_ elfTask: ElfTask) {
+        guard case .schedule(let scheduleIdentifier, _) = elfTask.origin,
+              let taskElf = elfManager.elf(withIdentifier: elfTask.elfIdentifier)
+        else { return }
+        let elfScheduleStore = ElfScheduleStore(home: taskElf.home)
+        guard let storedSchedule = elfScheduleStore.schedules().first(where: { $0.id == scheduleIdentifier }),
+              case .watch = storedSchedule.kind
+        else { return }
+        var watchState = elfScheduleStore.watchState(scheduleIdentifier: scheduleIdentifier)
+        guard watchState.pendingTaskIdentifier == elfTask.id else { return }
+        if elfTask.status == .done {
+            watchState.baselineToken = watchState.pendingToken
+            watchState.baselineText = watchState.pendingText
+            watchState.baselineCheckedAt = now()
+        }
+        watchState.pendingToken = nil
+        watchState.pendingText = nil
+        watchState.pendingTaskIdentifier = nil
+        try? elfScheduleStore.saveWatchState(watchState, scheduleIdentifier: scheduleIdentifier)
+    }
+
+    private func save(_ schedule: ElfSchedule) throws {
+        guard let scheduleElf = elfManager.elf(withIdentifier: schedule.elfIdentifier) else {
+            throw ElfManagerError.unknownElf(schedule.elfIdentifier)
+        }
+        try ElfScheduleStore(home: scheduleElf.home).save(schedule)
+    }
+
+    private func appendRunRecord(_ runRecord: ElfScheduleRunRecord, to schedule: ElfSchedule) {
+        guard let scheduleElf = elfManager.elf(withIdentifier: schedule.elfIdentifier) else { return }
+        try? ElfScheduleStore(home: scheduleElf.home).appendRunRecord(runRecord, scheduleIdentifier: schedule.id)
+        lastRunRecordByScheduleIdentifier[schedule.id] = runRecord
+    }
+
+    // MARK: Looking
+
+    /// Fires what is due. Never runs twice at once: a second call while one
+    /// is going returns at once (the going one reads the clock when it starts,
+    /// and a due time that came after is caught by the next look).
+    func lookNow() async {
+        guard !isLooking else { return }
+        isLooking = true
+        defer { isLooking = false }
+
+        reload()
+        let lookDate = now()
+        for finishedSchedule in Self.finishedOnceSchedulesToForget(among: schedules, now: lookDate) {
+            delete(scheduleIdentifier: finishedSchedule.id)
+        }
+
+        let firstDecisionByScheduleIdentifier = Self.plan(
+            now: lookDate,
+            schedules: schedules,
+            activeScheduleIdentifiers: activeScheduleIdentifiers().union(scheduleIdentifiersBeingFired)
+        )
+        let scheduleIdentifiersToAct = schedules
+            .filter { firstDecisionByScheduleIdentifier[$0.id] != .wait }
+            .sorted { firstSchedule, secondSchedule in
+                (firstSchedule.nextDueAt ?? .distantPast) < (secondSchedule.nextDueAt ?? .distantPast)
+            }
+            .map(\.id)
+        for scheduleIdentifier in scheduleIdentifiersToAct {
+            // An earlier schedule's firing suspended this look, and the user may
+            // have deleted, paused or edited this one, or pressed Run now on it,
+            // meanwhile. So it is read and planned again just before it acts,
+            // never saved from the copy taken before the wait.
+            reload()
+            guard let freshSchedule = schedule(withIdentifier: scheduleIdentifier),
+                  let freshDecision = Self.plan(
+                    now: lookDate,
+                    schedules: [freshSchedule],
+                    activeScheduleIdentifiers: activeScheduleIdentifiers().union(scheduleIdentifiersBeingFired)
+                  )[scheduleIdentifier]
+            else { continue }
+            await apply(freshDecision, to: freshSchedule, lookDate: lookDate)
+        }
+    }
+
+    private func apply(_ decision: ElfScheduleDecision, to schedule: ElfSchedule, lookDate: Date) async {
+        switch decision {
+        case .wait:
+            return
+        case .skip(let dueDates, let reason, let nextDueAt):
+            var plannedSchedule = schedule
+            plannedSchedule.nextDueAt = nextDueAt
+            guard (try? save(plannedSchedule)) != nil else { return }
+            for dueDate in dueDates {
+                appendRunRecord(makeRunRecord(for: schedule, dueAt: dueDate, outcome: .skipped(reason), recordedAt: lookDate), to: schedule)
+            }
+        case .fire(let dueAt, let secondsLate, let skippedDueDates, let nextDueAt):
+            // The next time is saved before firing, so a crash during or
+            // after the firing can never fire the same due time again.
+            var plannedSchedule = schedule
+            plannedSchedule.nextDueAt = nextDueAt
+            guard (try? save(plannedSchedule)) != nil else { return }
+            for skippedDueDate in skippedDueDates {
+                appendRunRecord(
+                    makeRunRecord(for: schedule, dueAt: skippedDueDate, outcome: .skipped(.missed), recordedAt: lookDate), to: schedule
+                )
+            }
+            scheduleIdentifiersBeingFired.insert(schedule.id)
+            let firingResult = await firing.fire(schedule, dueAt: dueAt, secondsLate: secondsLate)
+            scheduleIdentifiersBeingFired.remove(schedule.id)
+            let firedOutcome: ElfScheduleRunOutcome = secondsLate.map { .firedLate(secondsLate: Int($0)) } ?? .firedOnTime
+            appendRunRecord(
+                makeFiredRunRecord(for: schedule, dueAt: dueAt, firedOutcome: firedOutcome, firingResult: firingResult), to: schedule
+            )
+        }
+        reload()
+    }
+
+    private func makeRunRecord(
+        for schedule: ElfSchedule,
+        dueAt: Date?,
+        outcome: ElfScheduleRunOutcome,
+        recordedAt: Date,
+        taskIdentifier: UUID? = nil
+    ) -> ElfScheduleRunRecord {
+        ElfScheduleRunRecord(
+            id: UUID(),
+            scheduleRevision: schedule.revision,
+            dueAt: dueAt,
+            recordedAt: recordedAt,
+            outcome: outcome,
+            taskIdentifier: taskIdentifier
+        )
+    }
+
+    private func makeFiredRunRecord(
+        for schedule: ElfSchedule,
+        dueAt: Date?,
+        firedOutcome: ElfScheduleRunOutcome,
+        firingResult: ElfScheduleFiringResult
+    ) -> ElfScheduleRunRecord {
+        switch firingResult {
+        case .reminderDelivered:
+            return makeRunRecord(for: schedule, dueAt: dueAt, outcome: firedOutcome, recordedAt: now())
+        case .taskStarted(let taskIdentifier):
+            return makeRunRecord(for: schedule, dueAt: dueAt, outcome: firedOutcome, recordedAt: now(), taskIdentifier: taskIdentifier)
+        case .checkedNoChange:
+            return makeRunRecord(for: schedule, dueAt: dueAt, outcome: .checkedNoChange, recordedAt: now())
+        case .checkFailed(let reason):
+            return makeRunRecord(for: schedule, dueAt: dueAt, outcome: .checkFailed(reason: reason), recordedAt: now())
+        case .couldNotStart(let reason):
+            return makeRunRecord(for: schedule, dueAt: dueAt, outcome: .skipped(.couldNotStart(reason: reason)), recordedAt: now())
+        }
+    }
+
+    /// Runs the schedule now, once, without touching its next due time.
+    /// Returns nil while one of its runs is still going.
+    func runNow(scheduleIdentifier: UUID) async -> ElfScheduleRunRecord? {
+        guard let schedule = schedule(withIdentifier: scheduleIdentifier),
+              !activeScheduleIdentifiers().union(scheduleIdentifiersBeingFired).contains(scheduleIdentifier)
+        else { return nil }
+        scheduleIdentifiersBeingFired.insert(scheduleIdentifier)
+        scheduleIdentifiersBeingRunNow.insert(scheduleIdentifier)
+        let firingResult = await firing.fire(schedule, dueAt: nil, secondsLate: nil)
+        scheduleIdentifiersBeingRunNow.remove(scheduleIdentifier)
+        scheduleIdentifiersBeingFired.remove(scheduleIdentifier)
+        if case .taskStarted(let taskIdentifier) = firingResult,
+           elfTaskScheduler.task(withIdentifier: taskIdentifier)?.status == .queued {
+            runNowTaskIdentifiersNotYetStarted.insert(taskIdentifier)
+        }
+        let runRecord = makeFiredRunRecord(for: schedule, dueAt: nil, firedOutcome: .ranNow, firingResult: firingResult)
+        appendRunRecord(runRecord, to: schedule)
+        return runRecord
+    }
+
+    // MARK: The loop
+
+    func start() {
+        guard loopTask == nil else { return }
+        wakeObserver = workspaceNotificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in await self?.lookNow() }
+        }
+        let sleeper = self.sleeper
+        loopTask = Task { [weak self] in
+            await sleeper(Self.secondsAfterLaunch)
+            while !Task.isCancelled {
+                // `self` is held only inside this call, never across the sleep.
+                guard let secondsToSleep = await self?.lookAndComputeSecondsToSleep() else { return }
+                await sleeper(secondsToSleep)
+            }
+        }
+    }
+
+    func stop() {
+        loopTask?.cancel()
+        loopTask = nil
+        if let wakeObserver {
+            workspaceNotificationCenter.removeObserver(wakeObserver)
+        }
+        wakeObserver = nil
+    }
+
+    private func lookAndComputeSecondsToSleep() async -> TimeInterval {
+        await lookNow()
+        return Self.secondsUntilNextLook(now: now(), schedules: schedules)
+    }
+}

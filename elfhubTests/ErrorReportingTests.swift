@@ -52,6 +52,7 @@ struct ErrorReportingTests {
     @Test func aModelDecliningOrATaskRunningOutOfRoomIsNotOffered() {
         #expect(!ErrorReportEligibility.shouldOfferReport(for: LanguageModelProviderError.declined(providerName: "Gemini")))
         #expect(!ErrorReportEligibility.shouldOfferReport(for: ElfAgentLoopError.budgetExceeded))
+        #expect(!ErrorReportEligibility.shouldOfferReport(for: ElfAgentLoopError.sameToolKeptFailing(reason: "read_file failed 3 times in a row: nope")))
     }
 
     @Test func anEmptyReplyStoppedByTheModelsFilterIsAnError() {

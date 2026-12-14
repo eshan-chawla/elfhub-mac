@@ -327,6 +327,7 @@ enum ComputerUseRunReplayWording {
         case .usersStep: return "Your step"
         case .failed: return "Didn't work"
         case .stoppedByUser: return "Stopped"
+        case .stoppedWhileFiring: return "Stopped mid-step"
         }
     }
 
@@ -334,7 +335,7 @@ enum ComputerUseRunReplayWording {
         if screenUnavailability(endingStep: step) != nil { return .neutral }
         switch step.outcome {
         case .performed: return .success
-        case .declined, .refused, .usersStep: return .warning
+        case .declined, .refused, .usersStep, .stoppedWhileFiring: return .warning
         case .failed: return .danger
         case .stoppedByUser: return .neutral
         }

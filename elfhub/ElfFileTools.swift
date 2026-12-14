@@ -185,7 +185,11 @@ private struct ReadFileTool: OwnFolderTool {
         let requestedPage = min(max(arguments.integer("page") ?? 1, 1), pageCount)
         let pageText = String(fileText.dropFirst((requestedPage - 1) * ElfFileTools.readPageCharacterCount).prefix(ElfFileTools.readPageCharacterCount))
         let header = pageCount > 1 ? "\(requestedPath) (page \(requestedPage) of \(pageCount)):" : "\(requestedPath):"
-        return ElfToolOutcome(resultText: header + "\n" + pageText)
+        // The Elf's own instructions (its skills and soul) are not outside text.
+        let homeRelativePath = (try? context.elf.home.homeRelativePathForElfTool(requestedPath, access: .read)) ?? requestedPath
+        let isOwnInstructions = homeRelativePath == "soul.md" || homeRelativePath.hasPrefix("skills/")
+        let shownPageText = isOwnInstructions ? pageText : UntrustedContentFence.fenced(pageText, describedAs: "file contents")
+        return ElfToolOutcome(resultText: header + "\n" + shownPageText)
     }
 }
 

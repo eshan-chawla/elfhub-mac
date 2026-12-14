@@ -160,6 +160,8 @@ nonisolated struct ComputerUseRunTraceStep: Codable, Equatable, Sendable {
         case failed
         /// Esc, or the user took over the mouse or keyboard.
         case stoppedByUser
+        /// The same, but while the step was being done: it may have happened.
+        case stoppedWhileFiring
     }
 
     static let maximumModelTextCharacters = 1_000

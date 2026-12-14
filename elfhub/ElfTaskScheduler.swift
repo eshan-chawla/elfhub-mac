@@ -80,6 +80,10 @@ final class ElfTaskScheduler: ObservableObject {
     private let screenAccessForWorker: (Elf, ElfTask, LanguageModelProvider, Date) async -> ElfWorkerScreenAccessOutcome
     /// The kits, for a run the user let use the screen (KitTool).
     private let kitsForTurnProvider: () -> KitsForTurn?
+    /// Asked for each queued task a schedule made, just before it could start:
+    /// false when the schedule was paused, edited or deleted since (the task
+    /// is then cancelled, never run).
+    private let scheduledTaskMayStart: (ElfTask) -> Bool
 
     /// What a task asks after the user stopped it on the screen.
     static let stoppedOnTheScreenQuestion = "you stopped me while i was using your screen. should i carry on another way, or leave it there?"
@@ -94,8 +98,10 @@ final class ElfTaskScheduler: ObservableObject {
         screenAccessForWorker: @escaping (Elf, ElfTask, LanguageModelProvider, Date) async -> ElfWorkerScreenAccessOutcome = { _, _, _, _ in
             .unavailable(reason: "the screen isn't available to background work here.")
         },
-        kitsForTurnProvider: @escaping () -> KitsForTurn? = { nil }
+        kitsForTurnProvider: @escaping () -> KitsForTurn? = { nil },
+        scheduledTaskMayStart: @escaping (ElfTask) -> Bool = { _ in true }
     ) {
+        self.scheduledTaskMayStart = scheduledTaskMayStart
         self.screenAccessForWorker = screenAccessForWorker
         self.kitsForTurnProvider = kitsForTurnProvider
         self.outsideToolsForElf = outsideToolsForElf
@@ -147,10 +153,14 @@ final class ElfTaskScheduler: ObservableObject {
         originConversationIdentifier: UUID? = nil,
         wasAssignedByMainElf: Bool = false,
         kitRepairCommand: String? = nil,
-        title: String? = nil
+        title: String? = nil,
+        origin: ElfTaskOrigin = .chat,
+        scheduledRunNote: String? = nil,
+        usedResources: Set<ElfOutsideResource> = [],
+        influencedBy: Set<ElfChangeLogEntry.Influence> = []
     ) throws -> ElfTask {
         guard elfManager.elf(withIdentifier: elfIdentifier) != nil else { throw ElfManagerError.unknownElf(elfIdentifier) }
-        let newTask = ElfTask(
+        var newTask = ElfTask(
             elfIdentifier: elfIdentifier,
             instruction: instruction,
             contextFromMain: contextFromMain,
@@ -158,8 +168,12 @@ final class ElfTaskScheduler: ObservableObject {
             originConversationIdentifier: originConversationIdentifier,
             wasAssignedByMainElf: wasAssignedByMainElf,
             kitRepairCommand: kitRepairCommand,
-            title: title
+            title: title,
+            origin: origin,
+            scheduledRunNote: scheduledRunNote
         )
+        newTask.usedResources = usedResources
+        newTask.influencedBy = influencedBy
         store(newTask)
         startTasksThatHaveRoom()
         return task(withIdentifier: newTask.id) ?? newTask
@@ -241,6 +255,8 @@ final class ElfTaskScheduler: ObservableObject {
     func answer(taskIdentifier: UUID, answer: String, usersOwnWords: String? = nil) throws {
         guard var answeredTask = task(withIdentifier: taskIdentifier) else { throw ElfTaskError.unknownTask }
         try answeredTask.move(to: .queued)
+        let taskJournal = journal(forTask: answeredTask)
+        try? taskJournal?.append(.answerReceived)
         if let pendingQuestion = answeredTask.pendingQuestion {
             answeredTask.answers.append("\(pendingQuestion) → \(answer)")
         } else {
@@ -250,6 +266,9 @@ final class ElfTaskScheduler: ObservableObject {
         if answeredTask.isWaitingForTheScreen {
             let userSaidYes = SpokenConfirmationParser.interpret(usersOwnWords ?? answer, requiredVerbKeywords: []) == .confirmed
             answeredTask.screenGrantedAt = userSaidYes ? Date() : nil
+            if userSaidYes {
+                try? taskJournal?.append(.screenGranted)
+            }
         }
         answeredTask.pendingQuestion = nil
         answeredTask.isWaitingForTheScreen = false
@@ -334,6 +353,15 @@ final class ElfTaskScheduler: ObservableObject {
     }
 
     private func startTasksThatHaveRoom() {
+        // A run that waited queued may belong to a schedule that has changed.
+        let queuedScheduledTasksToRefuse = tasks.filter {
+            // Only a run that never started: one requeued after a question was
+            // answered, or after a relaunch, has started and goes on.
+            $0.status == .queued && $0.scheduleIdentifier != nil && $0.budgetUsage.startedAt == nil && !scheduledTaskMayStart($0)
+        }
+        for refusedTask in queuedScheduledTasksToRefuse {
+            cancel(taskIdentifier: refusedTask.id)
+        }
         let startableTasks = Self.tasksToStart(
             queuedTasks: tasks.filter { $0.status == .queued },
             runningTasks: tasks.filter { $0.status == .running },
@@ -393,6 +421,20 @@ final class ElfTaskScheduler: ObservableObject {
             return
         }
 
+        let taskJournal = journal(forTask: runningTask)
+        // Taken before this run's own start is appended, so the resume brief
+        // covers only earlier runs.
+        let earlierRunEntries = taskJournal?.entries() ?? []
+        let earlierRunCount = earlierRunEntries.filter { journalEntry in
+            if case .runStarted = journalEntry.event { return true }
+            return false
+        }.count
+        try? taskJournal?.append(.runStarted(runNumber: earlierRunCount + 1))
+        // Every way out of the run says how it ended; a run that is cut off
+        // by a quit never gets here, and the relaunch marks it interrupted.
+        var runEndReason: ElfTaskRunEndReason = .failed("it stopped without finishing")
+        defer { try? taskJournal?.append(.runEnded(reason: runEndReason)) }
+
         // Keeps macOS from napping the app while the elf works.
         // App Nap is held off; a closed or idle Mac may still sleep.
         let backgroundActivity = ProcessInfo.processInfo.beginActivity(
@@ -420,6 +462,7 @@ final class ElfTaskScheduler: ObservableObject {
         let runDeadlineWithoutScreen = runStartedAt.addingTimeInterval(Self.maximumDurationPerRunInSeconds)
         let runDeadlineWithScreen = runDeadlineWithoutScreen.addingTimeInterval(ComputerUseRunLimits.current().maximumWholeRunDurationInSeconds)
         // The user said yes to this task using their screen: this run gets it.
+        var subtasksWithJournalledScreenWork: Set<UUID> = []
         var screenAccess: ElfWorkerScreenAccess?
         var screenUnavailableReason: String?
         if let screenGrantedAt = runningTask.screenGrantedAt {
@@ -433,6 +476,15 @@ final class ElfTaskScheduler: ObservableObject {
                     // happens, so a stopped run or a quit still shows it.
                     grantedScreenAccess.screenWork.onRunChanged = { [weak self] changedRun in
                         guard var taskWithScreenWork = self?.task(withIdentifier: taskIdentifier) else { return }
+                        // The effect is journalled when a sub-task's first acting
+                        // step is recorded, so a quit or an error mid-hand-over
+                        // still leaves it. A wait-only step changes nothing.
+                        for subtaskRecord in changedRun.subtasks
+                        where !subtasksWithJournalledScreenWork.contains(subtaskRecord.id)
+                            && subtaskRecord.steps.contains(where: { !$0.hasPrefix("wait ") }) {
+                            subtasksWithJournalledScreenWork.insert(subtaskRecord.id)
+                            try? taskJournal?.append(.outsideEffect(kind: .screenWork, summary: "screen work: \(subtaskRecord.task)"))
+                        }
                         taskWithScreenWork.recordScreenAgentRun(changedRun)
                         self?.store(taskWithScreenWork)
                     }
@@ -470,7 +522,12 @@ final class ElfTaskScheduler: ObservableObject {
             // browser forward themselves: it never asks for the screen.
             mayRequestScreen: screenAccess == nil && runningTask.kitRepairCommand == nil
         )
-        let turnEffectLedger = ElfTurnEffectLedger()
+        let turnEffectLedger = ElfTurnEffectLedger(onFileChanged: { fileChange in
+            try? taskJournal?.append(.outsideEffect(kind: .fileChange, summary: "\(fileChange.operation.rawValue) \(fileChange.path)"))
+        })
+        turnEffectLedger.onKitCommandStarted = { commandName in
+            try? taskJournal?.append(.outsideEffect(kind: .kitCommand, summary: "ran \(commandName)"))
+        }
         let toolContext = ElfToolContext(
             elf: workingElf,
             changeLog: ElfChangeLog(home: workingElf.home),
@@ -494,7 +551,7 @@ final class ElfTaskScheduler: ObservableObject {
                 try? ElfChangeLog(home: workingElf.home).prune(now: Date())
             }
         }
-        var workerUserText = Self.workerUserText(for: runningTask)
+        var workerUserText = Self.workerUserText(for: runningTask, earlierRunEntries: earlierRunEntries)
         if screenAccess != nil {
             workerUserText += "\n\n" + Self.screenGrantedNote
         } else if let screenUnavailableReason {
@@ -517,9 +574,8 @@ final class ElfTaskScheduler: ObservableObject {
         let maximumRounds = Self.maximumWorkerRounds
             + (screenAccess.map { ScreenWorkForTurn.maximumHandovers(totalStepsForRequest: $0.screenWork.stepsLeftForRequest) } ?? 0)
         let runDeadline = screenAccess == nil ? runDeadlineWithoutScreen : runDeadlineWithScreen
-
         do {
-            let loopResult = try await ElfAgentLoop.run(
+            _ = try await ElfAgentLoop.run(
                 initialRequest: initialRequest,
                 languageModelProvider: languageModelProvider,
                 toolRegistry: workerToolRegistry,
@@ -533,22 +589,65 @@ final class ElfTaskScheduler: ObservableObject {
                 textOnlyRoundNudge: Self.finishNudge,
                 computerUseExecutor: nil,
                 onReplyTextDelta: { _ in },
-                onModelRoundEnded: { _ in }
+                onModelRoundEnded: { _ in },
+                onModelRoundUsage: { roundUsage, roundPricing in
+                    // Counted as each round lands (even one that ran over the
+                    // budget, a cancelled one, or one before a quit), so the
+                    // task's numbers always match its journal.
+                    var roundEstimatedCostInUSD: Double?
+                    if var budgetedTask = task(withIdentifier: taskIdentifier) {
+                        budgetedTask.budgetUsage.rounds += 1
+                        if let roundUsage {
+                            budgetedTask.budgetUsage.inputTokens += roundUsage.totalInputTokens
+                            budgetedTask.budgetUsage.outputTokens += roundUsage.outputTokens
+                        }
+                        // A plan or local round has no dollars; an unknown
+                        // price has none to give.
+                        switch roundPricing?.source {
+                        case .chatGPTPlan:
+                            budgetedTask.budgetUsage.ranOnChatGPTPlan = true
+                        case .onThisMac:
+                            budgetedTask.budgetUsage.ranOnThisMac = true
+                        case .priceList, .reportedByProvider, .unknown:
+                            if let pricedDollars = roundPricing?.costInDollars {
+                                roundEstimatedCostInUSD = pricedDollars
+                                budgetedTask.budgetUsage.estimatedCostInUSD = (budgetedTask.budgetUsage.estimatedCostInUSD ?? 0) + pricedDollars
+                            }
+                        case nil:
+                            break
+                        }
+                        store(budgetedTask)
+                    }
+                    guard let roundUsage else { return }
+                    try? taskJournal?.append(.usage(
+                        inputTokens: roundUsage.totalInputTokens,
+                        outputTokens: roundUsage.outputTokens,
+                        estimatedCostInUSD: roundEstimatedCostInUSD
+                    ))
+                },
+                onToolFinished: { toolName, toolOutcome in
+                    try? taskJournal?.append(.toolFinished(
+                        toolName: toolName,
+                        succeeded: !toolOutcome.isFailure,
+                        summary: toolOutcome.resultText
+                    ))
+                }
             )
             runningTask = task(withIdentifier: taskIdentifier) ?? runningTask
             runningTask.progressNotes = workerSession.progressNotes
-            runningTask.budgetUsage.rounds += loopResult.roundsUsed
-            runningTask.budgetUsage.outputTokens += loopResult.outputTokensUsed
             // Stop pressed while the last round's tools ran: it's stopped.
             if taskIdentifiersBeingCancelled.remove(taskIdentifier) != nil {
+                runEndReason = .stopped
                 finish(&runningTask, as: .cancelled, failureReason: nil)
                 return
             }
             if let pendingQuestion = workerSession.pendingQuestion {
+                runEndReason = .askedAQuestion
                 parkForAnswer(&runningTask, question: pendingQuestion, isAskingForTheScreen: false)
                 return
             }
             if let screenRequestReason = workerSession.pendingScreenRequestReason {
+                runEndReason = .askedAQuestion
                 let elfName = workingElf.configuration.identity.name
                 parkForAnswer(
                     &runningTask,
@@ -562,6 +661,7 @@ final class ElfTaskScheduler: ObservableObject {
             if workerSession.result == nil, let screenStopQuestion = Self.questionAfterScreenWorkStopped(
                 screenAgentEnding: screenAccess?.screenWork.lastReport?.ending
             ) {
+                runEndReason = .askedAQuestion
                 parkForAnswer(&runningTask, question: screenStopQuestion, isAskingForTheScreen: false)
                 return
             }
@@ -576,13 +676,20 @@ final class ElfTaskScheduler: ObservableObject {
                 home: workingElf.home
             )
             runningTask.result = finishedResult
+            runEndReason = .finished
             finish(&runningTask, as: .done, failureReason: nil)
         } catch {
             runningTask = task(withIdentifier: taskIdentifier) ?? runningTask
             runningTask.progressNotes = workerSession.progressNotes
             if taskIdentifiersBeingCancelled.remove(taskIdentifier) != nil {
+                runEndReason = .stopped
                 finish(&runningTask, as: .cancelled, failureReason: nil)
             } else {
+                if let agentLoopError = error as? ElfAgentLoopError, agentLoopError == .budgetExceeded {
+                    runEndReason = .outOfBudget
+                } else {
+                    runEndReason = .failed(Self.spokenFailureReason(for: error))
+                }
                 finish(&runningTask, as: .failed, failureReason: Self.spokenFailureReason(for: error))
                 if !(error is CancellationError) {
                     onTaskRunFailedWithError?(error)
@@ -611,6 +718,7 @@ final class ElfTaskScheduler: ObservableObject {
         try? parkedTask.move(to: .needsInput)
         parkedTask.pendingQuestion = question
         parkedTask.isWaitingForTheScreen = isAskingForTheScreen
+        try? journal(forTask: parkedTask)?.append(.questionAsked(question: question))
         store(parkedTask)
         onTaskNeedsInput?(parkedTask)
     }
@@ -631,9 +739,12 @@ final class ElfTaskScheduler: ObservableObject {
     }
 
     /// What the worker is told when its run starts (or resumes).
-    static func workerUserText(for elfTask: ElfTask) -> String {
+    static func workerUserText(for elfTask: ElfTask, earlierRunEntries: [ElfTaskJournalEntry] = []) -> String {
         // The task itself is in the system prompt (the worker's identity).
         var userTextParts = ["work on your task now."]
+        if let scheduledRunNote = elfTask.scheduledRunNote, !scheduledRunNote.isEmpty {
+            userTextParts.append(scheduledRunNote)
+        }
         let trimmedContext = elfTask.contextFromMain.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmedContext.isEmpty {
             userTextParts.append("what the main Elf passed along: " + trimmedContext)
@@ -643,6 +754,9 @@ final class ElfTaskScheduler: ObservableObject {
         }
         if !elfTask.answers.isEmpty {
             userTextParts.append("the user's answers to your questions:\n" + elfTask.answers.map { "- " + $0 }.joined(separator: "\n"))
+        }
+        if let resumeBrief = ElfTaskResumeBrief.make(from: earlierRunEntries) {
+            userTextParts.append(resumeBrief)
         }
         return userTextParts.joined(separator: "\n\n")
     }
@@ -659,6 +773,29 @@ final class ElfTaskScheduler: ObservableObject {
         finishedTask.failureReason = failureReason
         store(finishedTask)
         onTaskFinished?(finishedTask)
+    }
+
+    // MARK: Journal
+
+    /// The task's journal in its elf's folder; nil for a forgotten task or
+    /// an elf that's gone. Writes to it use `try?`: a failed journal entry
+    /// must never fail or hold up a run.
+    private func journal(forTask journaledTask: ElfTask) -> ElfTaskJournal? {
+        guard !forgottenTaskIdentifiers.contains(journaledTask.id),
+              let taskElf = elfManager.elf(withIdentifier: journaledTask.elfIdentifier) else { return nil }
+        return ElfTaskJournal(store: ElfTaskStore(home: taskElf.home), taskIdentifier: journaledTask.id)
+    }
+
+    /// The journal's entries for the task's Details (empty when it has none).
+    func journalEntries(forTask journaledTask: ElfTask) -> [ElfTaskJournalEntry] {
+        journal(forTask: journaledTask)?.entries() ?? []
+    }
+
+    /// A file a task lists, found only inside its Elf's folder (nil when the
+    /// path leaves it or the Elf is gone).
+    func fileURL(forTask elfTask: ElfTask, homeRelativePath: String) -> URL? {
+        guard let taskElf = elfManager.elf(withIdentifier: elfTask.elfIdentifier) else { return nil }
+        return try? taskElf.home.resolvedURLForElfTool(homeRelativePath, access: .read)
     }
 
     // MARK: Storage

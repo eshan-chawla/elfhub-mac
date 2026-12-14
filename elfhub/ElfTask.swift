@@ -60,9 +60,40 @@ nonisolated struct ElfTaskResult: Codable, Equatable, Sendable {
 }
 
 nonisolated struct ElfTaskBudgetUsage: Codable, Equatable, Sendable {
+    /// Every model round billed, across every run of the task (not per run).
     var rounds = 0
+    var inputTokens = 0
     var outputTokens = 0
+    /// Dollars from published prices, added up round by round. Nil while no
+    /// round had a known price (see `ranOnChatGPTPlan` for plan use).
+    var estimatedCostInUSD: Double?
+    /// True once a round ran on the user's ChatGPT plan, which has no
+    /// per-request price.
+    var ranOnChatGPTPlan = false
+    /// True once a round ran on a model on this Mac, which costs nothing.
+    var ranOnThisMac = false
     var startedAt: Date?
+
+    init() {}
+
+    // Files saved before input tokens, cost and plan use were kept lack them.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        rounds = try container.decodeIfPresent(Int.self, forKey: .rounds) ?? 0
+        inputTokens = try container.decodeIfPresent(Int.self, forKey: .inputTokens) ?? 0
+        outputTokens = try container.decodeIfPresent(Int.self, forKey: .outputTokens) ?? 0
+        estimatedCostInUSD = try container.decodeIfPresent(Double.self, forKey: .estimatedCostInUSD)
+        ranOnChatGPTPlan = try container.decodeIfPresent(Bool.self, forKey: .ranOnChatGPTPlan) ?? false
+        ranOnThisMac = try container.decodeIfPresent(Bool.self, forKey: .ranOnThisMac) ?? false
+        startedAt = try container.decodeIfPresent(Date.self, forKey: .startedAt)
+    }
+}
+
+/// Where a task came from: the user's chat, or one of an Elf's schedules
+/// (with the version of the schedule it was queued under).
+nonisolated enum ElfTaskOrigin: Codable, Equatable, Hashable, Sendable {
+    case chat
+    case schedule(identifier: UUID, revision: Int)
 }
 
 nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
@@ -112,6 +143,17 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
     /// A short name for reports and lists when the instruction is long or
     /// holds things the user doesn't need to read (a repair's code).
     var title: String?
+    /// Where the task came from; a task saved before schedules existed is from a chat.
+    var origin: ElfTaskOrigin
+    /// What a schedule adds to its run, such as a watch's old and new text (already fenced as content). Kept apart
+    /// from `instruction`, which counts as the user's own words: links in it unlock fetch_page and it can match skills.
+    var scheduledRunNote: String?
+
+    /// The schedule that queued this task, when one did.
+    var scheduleIdentifier: UUID? {
+        if case .schedule(let identifier, _) = origin { return identifier }
+        return nil
+    }
 
     /// What the user reads for this task: its title, else the instruction's
     /// first line, at most 140 characters.
@@ -135,6 +177,8 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
         wasAssignedByMainElf: Bool = false,
         kitRepairCommand: String? = nil,
         title: String? = nil,
+        origin: ElfTaskOrigin = .chat,
+        scheduledRunNote: String? = nil,
         createdAt: Date = Date()
     ) {
         self.id = id
@@ -160,6 +204,8 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
         self.screenAgentRuns = []
         self.kitRepairCommand = kitRepairCommand
         self.title = title
+        self.origin = origin
+        self.scheduledRunNote = scheduledRunNote
     }
 
     /// Moves the task to a new status, or throws when that move isn't allowed.
@@ -183,7 +229,7 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case id, elfIdentifier, instruction, contextFromMain, conversationExcerpt, originConversationIdentifier, status
         case progressNotes, pendingQuestion, isWaitingForTheScreen, screenGrantedAt, answers, result, failureReason, budgetUsage
-        case reportedToUser, createdAt, usedResources, influencedBy, wasAssignedByMainElf, screenAgentRuns, kitRepairCommand, title
+        case reportedToUser, createdAt, usedResources, influencedBy, wasAssignedByMainElf, screenAgentRuns, kitRepairCommand, title, origin, scheduledRunNote
     }
 
     /// Fields missing from older files get their defaults.
@@ -213,6 +259,9 @@ nonisolated struct ElfTask: Codable, Equatable, Identifiable, Sendable {
         screenAgentRuns = (try? container.decodeIfPresent([SavedScreenAgentRun].self, forKey: .screenAgentRuns)) ?? []
         kitRepairCommand = try? container.decodeIfPresent(String.self, forKey: .kitRepairCommand)
         title = try? container.decodeIfPresent(String.self, forKey: .title)
+        // A missing or unreadable origin is a chat's, never a reason to drop the task.
+        origin = (try? container.decodeIfPresent(ElfTaskOrigin.self, forKey: .origin)) ?? .chat
+        scheduledRunNote = try container.decodeIfPresent(String.self, forKey: .scheduledRunNote)
     }
 }
 
@@ -261,15 +310,29 @@ nonisolated struct ElfTaskStore {
             .sorted { $0.createdAt < $1.createdAt }
     }
 
+    /// The task's journal sits beside it; ".events.jsonl" never matches the
+    /// ".json" filter in `tasks()`.
+    func journalURL(taskIdentifier: UUID) -> URL {
+        tasksDirectory.appendingPathComponent("\(taskIdentifier.uuidString).events.jsonl")
+    }
+
     func delete(taskIdentifier: UUID) {
         try? FileManager.default.removeItem(at: tasksDirectory.appendingPathComponent("\(taskIdentifier.uuidString).json"))
+        try? FileManager.default.removeItem(at: journalURL(taskIdentifier: taskIdentifier))
     }
 
     /// Tasks that were running when elfhub quit go back in the queue, notes
     /// kept, so they pick up where they were.
     func requeueInterruptedTasks() throws -> [ElfTask] {
         var requeuedTasks: [ElfTask] = []
-        for var interruptedTask in tasks() where interruptedTask.status == .running {
+        for var interruptedTask in tasks() {
+            // Whatever its status, a run that never ended (a crash between
+            // finishing and the journal's last line) is closed on relaunch.
+            let interruptedTaskJournal = ElfTaskJournal(store: self, taskIdentifier: interruptedTask.id)
+            if ElfTaskJournal.latestRunIsOpen(entries: interruptedTaskJournal.entries()) {
+                try? interruptedTaskJournal.append(.runEnded(reason: .interrupted))
+            }
+            guard interruptedTask.status == .running else { continue }
             // Not a normal move (running → queued): the run it was in is gone.
             interruptedTask.status = .queued
             // Screen work that was going when elfhub quit never said how it

@@ -143,6 +143,9 @@ final class CompanionTurnPipeline {
     /// The web and the user's folders, for the elf answering — when it may
     /// use them.
     private let outsideToolsProvider: (Elf) -> [ElfTool]
+    /// Tools only the Elf answering the user gets (the schedule tool), never
+    /// a background worker, which shares `outsideToolsProvider`.
+    private let foregroundOnlyToolsProvider: (Elf) -> [ElfTool]
     /// A side elf's own ongoing chat, as history for its turns (read from
     /// the saved chat, where its earlier replies are).
     private let sideElfThreadHistoryProvider: (Elf) -> [LanguageModelHistoryTurn]
@@ -172,6 +175,7 @@ final class CompanionTurnPipeline {
         elfForToolsProvider: @escaping () -> Elf? = { nil },
         mainElfManagerToolsProvider: @escaping () -> [ElfTool] = { [] },
         outsideToolsProvider: @escaping (Elf) -> [ElfTool] = { _ in [] },
+        foregroundOnlyToolsProvider: @escaping (Elf) -> [ElfTool] = { _ in [] },
         sideElfThreadHistoryProvider: @escaping (Elf) -> [LanguageModelHistoryTurn] = { _ in [] },
         mainElfStatusProvider: @escaping () -> ElfMainStatusUpdate? = { nil },
         onMainElfStatusDelivered: @escaping ([UUID]) -> Void = { _ in },
@@ -189,6 +193,7 @@ final class CompanionTurnPipeline {
         self.elfForToolsProvider = elfForToolsProvider
         self.mainElfManagerToolsProvider = mainElfManagerToolsProvider
         self.outsideToolsProvider = outsideToolsProvider
+        self.foregroundOnlyToolsProvider = foregroundOnlyToolsProvider
         self.sideElfThreadHistoryProvider = sideElfThreadHistoryProvider
         self.mainElfStatusProvider = mainElfStatusProvider
         self.onMainElfStatusDelivered = onMainElfStatusDelivered
@@ -331,7 +336,10 @@ final class CompanionTurnPipeline {
             let fallbackConfiguration = providerConfigurationStore.fallbackConfiguration
             // Steps already taken on the screen aren't taken again by
             // another model from the first screenshot.
-            guard Self.mayRestartTurnOnFallbackModel(didActOnScreen: turnEffectLedger.didActOnScreen),
+            guard Self.mayRestartTurnOnFallbackModel(
+                didActOnScreen: turnEffectLedger.didActOnScreen,
+                didRunKitCommand: turnEffectLedger.didRunKitCommand
+            ),
                   let fallbackConfigurationForThisTurn = Self.fallbackConfiguration(
                 afterFailure: error,
                 of: turnConfiguration,
@@ -538,6 +546,7 @@ final class CompanionTurnPipeline {
             tools: ElfFileTools.allTools
                 + (elfTurnSetup.role == .mainForeground ? mainElfManagerToolsProvider() : [])
                 + (elfToolContextForTurn.map(outsideToolsProvider) ?? [])
+                + (elfToolContextForTurn.map(foregroundOnlyToolsProvider) ?? [])
                 + (offersLookAtScreen ? screenLook.map { [LookAtScreenTool(screenLook: $0)] } ?? [] : [])
                 + (screenWork.map { [HandToScreenAgentTool(
                     screenWork: $0,
@@ -834,6 +843,7 @@ final class CompanionTurnPipeline {
             fileChanges: turnFileChanges,
             screenStepDescriptions: screenWork?.performedStepDescriptions ?? [],
             screenStepLeftWaitingForApproval: screenWork?.stepLeftWaitingForApproval,
+            screenStepStoppedWhileFiring: screenWork?.stepStoppedWhileFiring,
             screenWorkStoppedBecause: screenWork?.screenUnavailabilityThatStoppedTheWork
         )
         if let elfToolContextForTurn, !turnFileChanges.isEmpty {
@@ -967,6 +977,8 @@ final class CompanionTurnPipeline {
         fileChanges: [ElfChangeLogEntry],
         screenStepDescriptions: [String] = [],
         screenStepLeftWaitingForApproval: String? = nil,
+        /// The step the user's stop landed on while it was being done.
+        screenStepStoppedWhileFiring: String? = nil,
         /// The Mac sleeping, locking or switching user that stopped the
         /// screen work, so the note says why instead of "didn't okay it".
         screenWorkStoppedBecause screenUnavailability: ComputerUseScreenUnavailability? = nil
@@ -995,6 +1007,12 @@ final class CompanionTurnPipeline {
             assistantTextForHistory += "\n\n(the screen work stopped while waiting: "
                 + Self.reasonWithoutClosingPeriod(screenUnavailability)
                 + "; carry on if they ask, looking at the screen again first.)"
+        }
+        // A step the user stopped while it was being done: it may have
+        // happened, so the next turn looks before doing it again.
+        if let screenStepStoppedWhileFiring {
+            assistantTextForHistory += "\n\n(the user stopped you while you were doing: " + screenStepStoppedWhileFiring
+                + " — it may have happened; look before doing it again)"
         }
         return assistantTextForHistory
     }
@@ -1234,9 +1252,10 @@ final class CompanionTurnPipeline {
 
     /// Whether a turn whose model failed may start over on the fallback
     /// model: not once it acted on the screen — replaying from the first
-    /// screenshot would redo steps (type again, flip a switch back).
-    nonisolated static func mayRestartTurnOnFallbackModel(didActOnScreen: Bool) -> Bool {
-        !didActOnScreen
+    /// screenshot would redo steps (type again, flip a switch back) — nor
+    /// once it ran a kit command, which may have sent or posted something.
+    nonisolated static func mayRestartTurnOnFallbackModel(didActOnScreen: Bool, didRunKitCommand: Bool) -> Bool {
+        !didActOnScreen && !didRunKitCommand
     }
 
     /// Whether this turn's Elf may hand screen work to the screen agent:

@@ -61,6 +61,27 @@ struct ElfTaskTests {
         #expect(throws: ElfHomeError.self) { try home.resolvedURLForElfTool(".elfhub/tasks", access: .read) }
     }
 
+    @Test func aTaskFromBeforeSchedulesHasTheChatOrigin() throws {
+        let originalTask = makeTask()
+        let encodedTask = try JSONEncoder().encode(originalTask)
+        var taskFields = try #require(try JSONSerialization.jsonObject(with: encodedTask) as? [String: Any])
+        taskFields.removeValue(forKey: "origin")
+        let taskFromBeforeSchedules = try JSONDecoder().decode(ElfTask.self, from: JSONSerialization.data(withJSONObject: taskFields))
+        #expect(taskFromBeforeSchedules.origin == .chat)
+        #expect(taskFromBeforeSchedules.scheduleIdentifier == nil)
+
+        taskFields["origin"] = ["unreadable": true]
+        let taskWithUnreadableOrigin = try JSONDecoder().decode(ElfTask.self, from: JSONSerialization.data(withJSONObject: taskFields))
+        #expect(taskWithUnreadableOrigin.origin == .chat)
+
+        let scheduleIdentifier = UUID()
+        var scheduledTask = makeTask()
+        scheduledTask.origin = .schedule(identifier: scheduleIdentifier, revision: 3)
+        let decodedScheduledTask = try JSONDecoder().decode(ElfTask.self, from: JSONEncoder().encode(scheduledTask))
+        #expect(decodedScheduledTask.origin == .schedule(identifier: scheduleIdentifier, revision: 3))
+        #expect(decodedScheduledTask.scheduleIdentifier == scheduleIdentifier)
+    }
+
     @Test func aTaskRunningAtQuitIsQueuedAgainWithItsNotes() throws {
         let (home, cleanUp) = try makeTemporaryHome()
         defer { cleanUp() }
@@ -95,5 +116,26 @@ struct ElfTaskTests {
         let decodedTask = try JSONDecoder().decode(ElfTask.self, from: Data(olderTaskJSON.utf8))
         #expect(decodedTask.progressNotes.isEmpty)
         #expect(decodedTask.reportedToUser == false)
+    }
+
+    @Test func oldTaskFileWithoutNewBudgetFieldsDecodes() throws {
+        let olderTaskJSON = #"{"id":"6B1C5A3E-0000-4000-8000-000000000009","elfIdentifier":"juniper","instruction":"x","status":"done","budgetUsage":{"rounds":4,"outputTokens":900}}"#
+        let decodedTask = try JSONDecoder().decode(ElfTask.self, from: Data(olderTaskJSON.utf8))
+        #expect(decodedTask.budgetUsage.rounds == 4)
+        #expect(decodedTask.budgetUsage.outputTokens == 900)
+        #expect(decodedTask.budgetUsage.inputTokens == 0)
+        #expect(decodedTask.budgetUsage.estimatedCostInUSD == nil)
+        #expect(decodedTask.budgetUsage.ranOnChatGPTPlan == false)
+        #expect(decodedTask.budgetUsage.ranOnThisMac == false)
+    }
+
+    @Test func newBudgetFieldsSurviveASaveAndLoad() throws {
+        var budgetUsage = ElfTaskBudgetUsage()
+        budgetUsage.inputTokens = 1_200
+        budgetUsage.estimatedCostInUSD = 0.14
+        budgetUsage.ranOnChatGPTPlan = true
+        budgetUsage.ranOnThisMac = true
+        let decodedBudgetUsage = try JSONDecoder().decode(ElfTaskBudgetUsage.self, from: JSONEncoder().encode(budgetUsage))
+        #expect(decodedBudgetUsage == budgetUsage)
     }
 }

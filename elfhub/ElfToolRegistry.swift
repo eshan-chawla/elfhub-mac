@@ -30,6 +30,8 @@ nonisolated enum ElfToolGroup: String, Codable, CaseIterable, Sendable {
     case screen
     /// Running a command from a kit (KitTool).
     case kits
+    /// Reminders and schedules, made only by the Elf the user is talking to.
+    case schedules
 }
 
 @MainActor
@@ -134,11 +136,20 @@ struct ElfToolOutcome {
 final class ElfTurnEffectLedger {
     private var writtenContentSHA256ByPath: [String: String] = [:]
     private var assignedTaskIdentifierByKey: [String: UUID] = [:]
+    private var createdScheduleIdentifierByKey: [String: UUID] = [:]
     /// Every file change this turn made, across a fallback restart, in order.
     private(set) var recordedFileChanges: [ElfChangeLogEntry] = []
     /// Whether this turn already acted on the screen (a multi-step run), so
     /// a fallback restart mustn't run the steps again.
     var didActOnScreen = false
+    /// Whether this turn already ran a kit command of any kind (a terminal
+    /// command can send or post anything), counted from the moment it
+    /// starts so a failed or stopped run counts too: a fallback restart
+    /// mustn't run it again.
+    var didRunKitCommand = false
+    /// Hears each kit command as it starts ("linkedin/list-pending-invitations"),
+    /// for a background task's journal.
+    var onKitCommandStarted: ((String) -> Void)?
     /// Page commands ("linkedin/list-pending-invitations") whose list came
     /// back short this turn because their page was out of sight while it
     /// loaded: fix_command leaves them alone, since no change to the code
@@ -150,6 +161,11 @@ final class ElfTurnEffectLedger {
     /// with Esc still shows (and can undo) what it already saved.
     init(onFileChanged: @escaping (ElfChangeLogEntry) -> Void = { _ in }) {
         self.onFileChanged = onFileChanged
+    }
+
+    func recordKitCommandStarted(_ commandName: String) {
+        didRunKitCommand = true
+        onKitCommandStarted?(commandName)
     }
 
     func recordFileChange(_ fileChange: ElfChangeLogEntry) {
@@ -179,6 +195,14 @@ final class ElfTurnEffectLedger {
 
     func recordAssignedTask(_ taskIdentifier: UUID, forKey assignmentKey: String) {
         assignedTaskIdentifierByKey[assignmentKey] = taskIdentifier
+    }
+
+    func createdScheduleIdentifier(forKey creationKey: String) -> UUID? {
+        createdScheduleIdentifierByKey[creationKey]
+    }
+
+    func recordCreatedSchedule(_ scheduleIdentifier: UUID, forKey creationKey: String) {
+        createdScheduleIdentifierByKey[creationKey] = scheduleIdentifier
     }
 }
 

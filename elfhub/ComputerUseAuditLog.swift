@@ -25,6 +25,8 @@ enum ComputerUseAuditOutcome: String, Codable {
     case notPerformed
     /// The user pressed Esc or took over the mouse/keyboard first.
     case stoppedByUser
+    /// The user stopped it while the step was already being done: it may have happened.
+    case stoppedWhileFiring
     /// The approved target was no longer under the pointer when it was time to fire.
     case screenChanged
     /// A re-check found it riskier than approved; the chain paused to ask again.

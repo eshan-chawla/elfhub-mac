@@ -74,6 +74,9 @@ nonisolated struct ScreenAgentReport: Equatable, Sendable {
     /// Set by the request's `ScreenWorkForTurn` (the runner doesn't know how
     /// many hand-overs the request has made), so the Elf sees the cap coming.
     var handoversLeftForRequest: Int?
+    /// The step being done when the user's stop landed, so it may have
+    /// happened (typed text only as its length); nil otherwise.
+    var stepStoppedWhileFiring: String?
 
     // Custom because it cuts: a report is short however much the agent wrote.
     init(
@@ -113,6 +116,9 @@ nonisolated struct ScreenAgentReport: Equatable, Sendable {
         lines.append(stepsLine)
         let handoversLeftWords = handoversLeftForRequest.map { ", \($0) hand-overs left" } ?? ""
         lines.append("ended because: \(endingWords) \(stepsLeftForRequest) steps left for this request\(handoversLeftWords).")
+        if let stepStoppedWhileFiring {
+            lines.append("the step being done when they stopped may have happened: \(endingReasonCutShort(stepStoppedWhileFiring)). look before doing it again.")
+        }
         return lines.joined(separator: "\n")
     }
 
@@ -269,6 +275,7 @@ struct ScreenAgentRunResult {
     /// in memory only), for hand_to_screen_agent's save_as and repairs.
     var recordedKitSteps: [KitRecordedStep] = []
     var stepLeftWaitingForApproval: String?
+    var stepStoppedWhileFiring: String?
     var didTryToAct: Bool
     /// Why the sub-task ended as the user's step when the Mac slept, the
     /// screen locked or the user switched away; nil otherwise.
@@ -371,6 +378,7 @@ enum ScreenAgentRunner {
                 performedStepApplicationBundleIdentifiers: computerUseSession.performedStepApplicationBundleIdentifiers,
                 recordedKitSteps: computerUseSession.recordedKitSteps,
                 stepLeftWaitingForApproval: computerUseSession.stepLeftWaitingForApproval,
+                stepStoppedWhileFiring: computerUseSession.stepStoppedWhileFiring,
                 didTryToAct: computerUseSession.didTryToAct,
                 screenUnavailabilityThatEndedTheRun: computerUseSession.screenUnavailabilityThatEndedTheRun
             )
@@ -433,7 +441,7 @@ enum ScreenAgentRunner {
 
         // How the run ended on the screen decides first: the user stopping
         // it or a step that's theirs outranks anything the model reported.
-        let report: ScreenAgentReport
+        var report: ScreenAgentReport
         let outOfStepsReason: String?
         if case let .summarize(reason) = computerUseSession.ending {
             outOfStepsReason = reason
@@ -449,6 +457,7 @@ enum ScreenAgentRunner {
                 ending: spokenReason.map { ScreenAgentReport.Ending.usersStep(reason: $0) } ?? .stoppedByUser,
                 stepsLeftForRequest: stepsLeftForRequest()
             )
+            report.stepStoppedWhileFiring = computerUseSession.stepStoppedWhileFiring
         } else if let reportedStatus = reportBackRecord.status {
             // Steps sent with the report that never ran, or failed unseen:
             // the agent wrote it as if they'd worked, so "done" can't stand

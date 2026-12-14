@@ -436,6 +436,40 @@ final class LanguageModelUsageLedger: ObservableObject {
         return String(format: "%04d-%02d-%02d", dateComponents.year ?? 0, dateComponents.month ?? 0, dateComponents.day ?? 0)
     }
 
+    /// What one request cost and how that was decided, from the price list.
+    func pricing(
+        of usage: LanguageModelUsage,
+        webSearchCount: Int,
+        configuration: ProviderConfiguration
+    ) -> (costInDollars: Double, source: LanguageModelPricingSource) {
+        LanguageModelPricing.cost(
+            of: usage,
+            webSearchCount: webSearchCount,
+            kind: configuration.kind,
+            presetIdentifier: configuration.presetIdentifier,
+            baseURL: configuration.baseURL,
+            model: configuration.model,
+            priceList: priceList
+        )
+    }
+
+    /// `pricing` as Settings › Usage and cost shows it: a request with no
+    /// known price takes the price the user set for its model, when any.
+    func requestPricing(
+        of usage: LanguageModelUsage,
+        webSearchCount: Int,
+        configuration: ProviderConfiguration,
+        userPricesByModelKey: [String: LanguageModelTokenPrices]
+    ) -> LanguageModelRequestPricing {
+        let pricedRequest = pricing(of: usage, webSearchCount: webSearchCount, configuration: configuration)
+        guard pricedRequest.source == .unknown else {
+            return LanguageModelRequestPricing(costInDollars: pricedRequest.costInDollars, source: pricedRequest.source)
+        }
+        let modelKey = Self.modelKey(kind: configuration.kind, presetIdentifier: configuration.presetIdentifier, model: configuration.model)
+        let userPrices = userPricesByModelKey[modelKey]
+        return LanguageModelRequestPricing(costInDollars: userPrices?.cost(of: usage), source: .unknown)
+    }
+
     /// Adds one response to today's totals for its model and kind.
     func record(
         usage: LanguageModelUsage?,
@@ -445,15 +479,7 @@ final class LanguageModelUsageLedger: ObservableObject {
         date: Date = Date()
     ) {
         let reportedUsage = usage ?? LanguageModelUsage()
-        let pricedRequest = LanguageModelPricing.cost(
-            of: reportedUsage,
-            webSearchCount: webSearchCount,
-            kind: configuration.kind,
-            presetIdentifier: configuration.presetIdentifier,
-            baseURL: configuration.baseURL,
-            model: configuration.model,
-            priceList: priceList
-        )
+        let pricedRequest = pricing(of: reportedUsage, webSearchCount: webSearchCount, configuration: configuration)
         var requestTotals = LanguageModelUsageTotals()
         requestTotals.requests = 1
         requestTotals.requestsWithoutTokenCounts = usage == nil ? 1 : 0
@@ -529,17 +555,31 @@ final class LanguageModelUsageLedger: ObservableObject {
 
 // MARK: - Recording every request
 
+/// What one response cost: dollars from the price list, the provider, or a
+/// price the user set; nil dollars when no price is known.
+struct LanguageModelRequestPricing: Equatable {
+    var costInDollars: Double?
+    var source: LanguageModelPricingSource
+}
+
 /// Wraps a provider so each response's tokens go into the ledger. Behaves
 /// exactly like the provider it wraps; a failed request records nothing.
 final class UsageRecordingLanguageModelProvider: LanguageModelProvider {
     let wrappedProvider: LanguageModelProvider
     private let configuration: ProviderConfiguration
     private let usageLedger: LanguageModelUsageLedger
+    private let userPricesByModelKey: () -> [String: LanguageModelTokenPrices]
 
-    init(wrapping wrappedProvider: LanguageModelProvider, configuration: ProviderConfiguration, usageLedger: LanguageModelUsageLedger) {
+    init(
+        wrapping wrappedProvider: LanguageModelProvider,
+        configuration: ProviderConfiguration,
+        usageLedger: LanguageModelUsageLedger,
+        userPricesByModelKey: @escaping () -> [String: LanguageModelTokenPrices] = { LanguageModelUserPrices.all() }
+    ) {
         self.wrappedProvider = wrappedProvider
         self.configuration = configuration
         self.usageLedger = usageLedger
+        self.userPricesByModelKey = userPricesByModelKey
     }
 
     var displayName: String { wrappedProvider.displayName }
@@ -558,6 +598,15 @@ final class UsageRecordingLanguageModelProvider: LanguageModelProvider {
             configuration: configuration,
             category: request.usageCategory
         )
-        return response
+        var pricedResponse = response
+        if let responseUsage = response.usage {
+            pricedResponse.pricedRequest = usageLedger.requestPricing(
+                of: responseUsage,
+                webSearchCount: response.providerWebSearchCount,
+                configuration: configuration,
+                userPricesByModelKey: userPricesByModelKey()
+            )
+        }
+        return pricedResponse
     }
 }

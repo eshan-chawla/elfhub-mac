@@ -14,7 +14,14 @@ nothing on the user's network is reached). The main Elf's memory and chat titles
 (both switchable in Settings › Privacy & permissions). Nothing else is contacted — no account or analytics — except the update check below,
 the balance check the user presses in Settings › Accounts (OpenRouter, DeepSeek, ElevenLabs, with the key already saved for them),
 Hugging Face when the user presses Download on an on-device speech or voice model (anonymously: `OnDeviceVoiceModelStore` never sends a
-Hugging Face token), and the official kit registry on GitHub (once a day while "Keep official kits up to date" is on, the default, and when the user presses Browse, Add or Update in Settings › Kits). "Get a key" / "Get Ollama" links open in the user's browser; the app never fetches them.
+Hugging Face token), and the official kit registry on GitHub (once a day while "Keep official kits up to date" is on, the default, and when
+the user presses Browse, Add or Update in Settings › Kits). "Get a key" / "Get Ollama" links open in the user's browser; the app never
+fetches them. Scheduled tasks the user made send their work to that same model in the background; reminders never call a model.
+
+**Schedules run inside the app, not in launchd**: they run only while elfhub is open and the Mac awake (the Scheduled card says so and links
+to Open at login). A launch agent would mean a second process holding keys and Elf data. After downtime there is one late run, not a
+catch-up
+of every missed time.
 
 **Updates (Sparkle)**: only the published app (`com.elfhub.os`, `AppUpdatePolicy.isSelfUpdatingBuild`) runs the updater; Xcode and
 contributor builds never update (a release would replace them with a different app). `Info.plist` sets `SUFeedURL`
@@ -222,7 +229,8 @@ kit of the user's own with the same name (two kits for one site would leave Elfs
 never undoes what the user did, which the user asked for (2026-12-11): it goes command by command, so a command or file the user changed,
 added or deleted stays as they have it, every part they left alone takes the new version, and a new command is added only when it isn't
 like one of theirs (same slug or name), so a kit never ends up with two commands for one job. A kit holding the user's changes is no
-longer exactly what the maintainer reviewed, so it gets the usual check before it runs. A check counts whether or not GitHub answered, so the registry is asked at most once a day, like
+longer exactly what the maintainer reviewed, so it gets the usual check before it runs. A check counts whether or not GitHub answered, so
+the registry is asked at most once a day, like
 Sparkle's check. An official kit skips the review other kits get because a person already reviewed it, and it keeps that trust only
 while its files are exactly as added (`.official.json` holds their fingerprint, like `.audit.json`). Elfs don't change official kits,
 like built-in ones: an Elf's repair would end that trust, and the next update would replace it anyway. Updates go by version (the
@@ -254,7 +262,8 @@ ones, which stay as published. A command
 is kept only if the whole kit then passes its check — otherwise the kit is restored from a backup — so no unchecked code slips in, and
 an imported kit's own description stays as written. A recorded command that later fails is handed to the screen agent, and when that
 works its steps become the next version (the old one kept); a command someone wrote by hand isn't rewritten from one run's steps,
-which would flatten its logic into one path, but learns what worked by hand as a note the screen agent reads next time. Nothing in the main conversation is
+which would flatten its logic into one path, but learns what worked by hand as a note the screen agent reads next time. Nothing in the main
+conversation is
 rewritten: the hand-over's result simply says it was saved. Clicks on web content are real pointer clicks at the
 element's centre after checking nothing covers it: `AXPress` on Chromium web content can report success without running the page's
 handlers, which is why the first "Set up for me" (an AXPress script) turned nothing on. Chrome lets no app add an extension silently

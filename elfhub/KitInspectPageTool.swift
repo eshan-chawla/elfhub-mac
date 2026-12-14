@@ -49,6 +49,17 @@ struct InspectPageTool: ElfTool {
 
     func isAvailable(for role: ElfPromptRole, configuration: ElfConfiguration) -> Bool { true }
 
+    /// What the Elf reads of an outline: elfhub's own header and cut note outside the fence, the page's own text inside it.
+    static func outlineResultText(address: String, title: String, withinSelector: String, outlineText: String, wasCut: Bool) -> String {
+        var resultText = "the page \(address)\(title.isEmpty ? "" : " (“\(title)”)") as an outline"
+        if !withinSelector.isEmpty { resultText += " within \(withinSelector)" }
+        resultText += ":\n" + UntrustedContentFence.fenced(outlineText, describedAs: "page outline")
+        if wasCut {
+            resultText += "\n… (cut short: pass within, a selector from above, to see one part whole)"
+        }
+        return resultText
+    }
+
     func run(argumentsJSON: String, context: ElfToolContext) async throws -> ElfToolOutcome {
         let parsedObject = (try? JSONSerialization.jsonObject(with: Data(argumentsJSON.utf8))) as? [String: Any] ?? [:]
         let addressText = (parsedObject["address"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -91,12 +102,9 @@ struct InspectPageTool: ElfTool {
         case let .outline(host, address, title, outlineText, wasCut):
             let lineCount = outlineText.isEmpty ? 0 : outlineText.components(separatedBy: "\n").count
             activityReport.finish(.done, result: "\(lineCount) lines of \(host)\(wasCut ? " (cut short)" : "")")
-            var resultText = "the page \(address)\(title.isEmpty ? "" : " (“\(title)”)") as an outline"
-            if !withinSelector.isEmpty { resultText += " within \(withinSelector)" }
-            resultText += ":\n" + outlineText
-            if wasCut {
-                resultText += "\n… (cut short: pass within, a selector from above, to see one part whole)"
-            }
+            let resultText = Self.outlineResultText(
+                address: address, title: title, withinSelector: withinSelector, outlineText: outlineText, wasCut: wasCut
+            )
             return ElfToolOutcome(resultText: resultText, invalidatesEarlierGuidance: true)
         case let .failed(reason):
             activityReport.finish(.failed, result: reason)

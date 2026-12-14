@@ -1,0 +1,581 @@
+//
+//  ElfScheduleViews.swift
+//  elfhub
+//
+//  The Scheduled card on an Elf's page: each schedule with its next run, what
+//  happened last time, and pause, Run now, Edit and Delete. The words and the
+//  edit sheet's draft are plain values so they can be tested without a view.
+//
+
+import SwiftUI
+
+// MARK: - Words
+
+nonisolated enum ElfScheduleRowText {
+
+    private static func dateFormatter(timeZone: TimeZone, locale: Locale, template: String) -> DateFormatter {
+        let dateFormatter = DateFormatter()
+        dateFormatter.locale = locale
+        dateFormatter.timeZone = timeZone
+        dateFormatter.setLocalizedDateFormatFromTemplate(template)
+        return dateFormatter
+    }
+
+    private static func dateText(_ date: Date, timeZone: TimeZone, locale: Locale) -> String {
+        dateFormatter(timeZone: timeZone, locale: locale, template: "EEEdMMM").string(from: date)
+    }
+
+    private static func timeText(_ date: Date, timeZone: TimeZone, locale: Locale) -> String {
+        let timeFormatter = DateFormatter()
+        timeFormatter.locale = locale
+        timeFormatter.timeZone = timeZone
+        timeFormatter.dateStyle = .none
+        timeFormatter.timeStyle = .short
+        return timeFormatter.string(from: date)
+    }
+
+    private static func timeOfDayText(hour: Int, minute: Int, timeZone: TimeZone, locale: Locale) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let timeOfDay = calendar.date(from: DateComponents(year: 2026, month: 1, day: 15, hour: hour, minute: minute)) ?? Date()
+        return timeText(timeOfDay, timeZone: timeZone, locale: locale)
+    }
+
+    private static func dateAndTimeText(_ date: Date, timeZone: TimeZone, locale: Locale) -> String {
+        "\(dateText(date, timeZone: timeZone, locale: locale)), \(timeText(date, timeZone: timeZone, locale: locale))"
+    }
+
+    static func timingLine(for schedule: ElfSchedule, locale: Locale) -> String {
+        let timeZone = schedule.timeZone
+        var timingLine: String
+        switch schedule.timing {
+        case .once(let dueDate):
+            timingLine = "Once, \(dateAndTimeText(dueDate, timeZone: timeZone, locale: locale))"
+        case .daily(let hour, let minute):
+            timingLine = "Every day at \(timeOfDayText(hour: hour, minute: minute, timeZone: timeZone, locale: locale))"
+        case .weekdays(let hour, let minute):
+            timingLine = "Weekdays at \(timeOfDayText(hour: hour, minute: minute, timeZone: timeZone, locale: locale))"
+        case .weekly(let weekday, let hour, let minute):
+            var weekdayLocaleCalendar = Calendar(identifier: .gregorian)
+            weekdayLocaleCalendar.locale = locale
+            let weekdayName = weekdayLocaleCalendar.weekdaySymbols[(weekday - 1) % 7]
+            timingLine = "Every \(weekdayName) at \(timeOfDayText(hour: hour, minute: minute, timeZone: timeZone, locale: locale))"
+        }
+        if timeZone.identifier != TimeZone.current.identifier {
+            timingLine += " (\(schedule.timeZoneIdentifier) time)"
+        }
+        if case .watch(let watch) = schedule.kind {
+            return "Checks \(watchedThingName(of: watch.target)) · \(timingLine)"
+        }
+        return timingLine
+    }
+
+    /// The file's name or the page's host: enough to tell watches apart without showing a whole path or address.
+    private static func watchedThingName(of target: ElfScheduleWatch.Target) -> String {
+        switch target {
+        case .file(_, let relativePath):
+            return (relativePath as NSString).lastPathComponent
+        case .page(let url):
+            return url.host ?? url.absoluteString
+        }
+    }
+
+    static func nextLine(for schedule: ElfSchedule, isRunning: Bool, locale: Locale) -> String {
+        if isRunning { return "Running now" }
+        if schedule.isPaused { return "Paused" }
+        guard let nextDueAt = schedule.nextDueAt else { return "Done" }
+        return "Next \(dateAndTimeText(nextDueAt, timeZone: schedule.timeZone, locale: locale))"
+    }
+
+    static func lastRunLine(for runRecord: ElfScheduleRunRecord, timeZone: TimeZone, locale: Locale, now: Date = Date()) -> String {
+        let whenText = dateAndTimeText(runRecord.dueAt ?? runRecord.recordedAt, timeZone: timeZone, locale: locale)
+        switch runRecord.outcome {
+        case .ranNow:
+            return "Run now \(dateAndTimeText(runRecord.recordedAt, timeZone: timeZone, locale: locale))"
+        case .checkedNoChange:
+            // A check made today needs no date; an older one does, so a quiet watch's age is clear.
+            let checkedAt = runRecord.dueAt ?? runRecord.recordedAt
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = timeZone
+            if calendar.isDate(checkedAt, inSameDayAs: now) {
+                return "Checked \(timeText(checkedAt, timeZone: timeZone, locale: locale)), no change"
+            }
+            return "Checked \(whenText), no change"
+        case .checkFailed(let reason):
+            return "Couldn't check \(whenText): \(reason)"
+        case .firedOnTime:
+            return "\(whenText) · on time"
+        case .firedLate(let secondsLate):
+            return "\(whenText) · \(lateness(secondsLate: secondsLate))"
+        case .skipped(.missed):
+            return "\(whenText) · skipped: the Mac was asleep or elfhub was closed"
+        case .skipped(.previousRunStillGoing):
+            return "\(whenText) · skipped: the last run was still going"
+        case .skipped(.scheduleChangedBeforeStart):
+            return "\(whenText) · not started: the schedule changed"
+        case .skipped(.pausedBeforeStart):
+            return "\(whenText) · not started: paused"
+        case .skipped(.couldNotStart(let reason)):
+            return "\(whenText) · couldn't start: \(reason)"
+        }
+    }
+
+    static func lateness(secondsLate: Int) -> String {
+        let totalMinutes = max(1, Int((Double(secondsLate) / 60).rounded()))
+        if totalMinutes < 60 {
+            return "late by \(totalMinutes) min"
+        }
+        if totalMinutes < 24 * 60 {
+            let hours = totalMinutes / 60
+            let remainingMinutes = totalMinutes % 60
+            return remainingMinutes == 0 ? "late by \(hours) h" : "late by \(hours) h \(remainingMinutes) min"
+        }
+        let days = max(1, Int((Double(secondsLate) / 86_400).rounded()))
+        return days == 1 ? "late by 1 day" : "late by \(days) days"
+    }
+}
+
+// MARK: - Edit draft
+
+nonisolated enum ElfScheduleRepeatChoice: String, CaseIterable, Identifiable, Equatable {
+    case once = "Once"
+    case daily = "Every day"
+    case weekdays = "Weekdays"
+    case weekly = "Every week"
+
+    var id: String { rawValue }
+}
+
+/// What the edit sheet changes. The id, the user's own words and the revision
+/// stay as they were; `ElfScheduleRunner.update` raises the revision.
+nonisolated struct ElfScheduleEditDraft: Equatable {
+    var title: String
+    var text: String
+    let isReminder: Bool
+    var repeatChoice: ElfScheduleRepeatChoice
+    /// Calendar numbering, 1 Sunday … 7 Saturday; used by a weekly schedule.
+    var weekday: Int
+    /// Any moment on the day a one-time schedule is due; the time comes from `hour` and `minute`.
+    var onceDay: Date
+    var hour: Int
+    var minute: Int
+    /// Only a watch has this; editing it never changes what is watched.
+    let isWatch: Bool
+    var notifiesOnlyWhenChanged: Bool
+
+    init(schedule: ElfSchedule) {
+        title = schedule.title
+        if case .watch(let watch) = schedule.kind {
+            isWatch = true
+            notifiesOnlyWhenChanged = watch.notifiesOnlyWhenChanged
+        } else {
+            isWatch = false
+            notifiesOnlyWhenChanged = true
+        }
+        isReminder = { if case .reminder = schedule.kind { return true } else { return false } }()
+        if case .reminder(let reminderText) = schedule.kind {
+            text = reminderText
+        } else {
+            text = schedule.instruction
+        }
+
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = schedule.timeZone
+        switch schedule.timing {
+        case .once(let dueDate):
+            repeatChoice = .once
+            weekday = calendar.component(.weekday, from: dueDate)
+            onceDay = dueDate
+            hour = calendar.component(.hour, from: dueDate)
+            minute = calendar.component(.minute, from: dueDate)
+        case .daily(let dailyHour, let dailyMinute):
+            repeatChoice = .daily
+            weekday = calendar.component(.weekday, from: schedule.createdAt)
+            onceDay = schedule.createdAt
+            hour = dailyHour
+            minute = dailyMinute
+        case .weekdays(let weekdaysHour, let weekdaysMinute):
+            repeatChoice = .weekdays
+            weekday = calendar.component(.weekday, from: schedule.createdAt)
+            onceDay = schedule.createdAt
+            hour = weekdaysHour
+            minute = weekdaysMinute
+        case .weekly(let weeklyWeekday, let weeklyHour, let weeklyMinute):
+            repeatChoice = .weekly
+            weekday = weeklyWeekday
+            onceDay = schedule.createdAt
+            hour = weeklyHour
+            minute = weeklyMinute
+        }
+    }
+
+    var isComplete: Bool {
+        !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    func applied(to schedule: ElfSchedule, now: Date) -> Result<ElfSchedule, ElfScheduleTimingProblem> {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = schedule.timeZone
+
+        let editedTiming: ElfScheduleTiming
+        switch repeatChoice {
+        case .once:
+            let dayStart = calendar.startOfDay(for: onceDay)
+            guard let dueDate = calendar.date(bySettingHour: hour, minute: minute, second: 0, of: dayStart),
+                  dueDate > now
+            else { return .failure(.inThePast(nowText: "")) }
+            editedTiming = .once(dueDate)
+        case .daily:
+            editedTiming = .daily(hour: hour, minute: minute)
+        case .weekdays:
+            editedTiming = .weekdays(hour: hour, minute: minute)
+        case .weekly:
+            editedTiming = .weekly(weekday: weekday, hour: hour, minute: minute)
+        }
+
+        var editedSchedule = schedule
+        editedSchedule.title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedText = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        editedSchedule.instruction = trimmedText
+        if isReminder {
+            editedSchedule.kind = .reminder(text: trimmedText)
+        }
+        if case .watch(var editedWatch) = schedule.kind {
+            editedWatch.notifiesOnlyWhenChanged = notifiesOnlyWhenChanged
+            editedSchedule.kind = .watch(editedWatch)
+        }
+        editedSchedule.timing = editedTiming
+        return .success(editedSchedule)
+    }
+}
+
+// MARK: - Card
+
+struct ElfSchedulesSection: View {
+    let elfIdentifier: String
+    let elfName: String
+    @ObservedObject var elfScheduleRunner: ElfScheduleRunner
+    @ObservedObject var elfTaskScheduler: ElfTaskScheduler
+    let onOpenGeneralSettings: () -> Void
+
+    init(
+        elfIdentifier: String,
+        elfName: String,
+        elfScheduleRunner: ElfScheduleRunner,
+        elfTaskScheduler: ElfTaskScheduler,
+        onOpenGeneralSettings: @escaping () -> Void
+    ) {
+        self.elfIdentifier = elfIdentifier
+        self.elfName = elfName
+        self.elfScheduleRunner = elfScheduleRunner
+        self.elfTaskScheduler = elfTaskScheduler
+        self.onOpenGeneralSettings = onOpenGeneralSettings
+    }
+
+    /// Only this Elf's own; a task the main Elf scheduled for another Elf shows on that Elf's page.
+    private var ownSchedules: [ElfSchedule] {
+        elfScheduleRunner.schedules.filter { $0.elfIdentifier == elfIdentifier }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            LayerFieldLabel(text: "Scheduled")
+            Text("Reminders and repeating work you asked \(elfName) for. Ask in your own words — “every weekday at 8, …” — to add one.")
+                .font(DS.Typography.interface(size: 11))
+                .foregroundColor(DS.Colors.textTertiary)
+                .fixedSize(horizontal: false, vertical: true)
+            if ownSchedules.isEmpty {
+                Text("Nothing scheduled.")
+                    .font(DS.Typography.interface(size: 12))
+                    .foregroundColor(DS.Colors.textTertiary)
+                    .padding(.vertical, 4)
+            }
+            ForEach(ownSchedules) { schedule in
+                ElfScheduleRow(
+                    schedule: schedule,
+                    elfScheduleRunner: elfScheduleRunner,
+                    elfTaskScheduler: elfTaskScheduler
+                )
+            }
+            HStack(spacing: 8) {
+                Text("Runs while elfhub is open and your Mac is awake.")
+                    .font(DS.Typography.interface(size: 11))
+                    .foregroundColor(DS.Colors.textTertiary)
+                Spacer()
+                Button("Open at login…", action: onOpenGeneralSettings)
+                    .dsGhostButtonStyle(size: .small)
+            }
+            .padding(.top, 4)
+        }
+    }
+}
+
+struct ElfScheduleRow: View {
+    let schedule: ElfSchedule
+    @ObservedObject var elfScheduleRunner: ElfScheduleRunner
+    @ObservedObject var elfTaskScheduler: ElfTaskScheduler
+
+    @State private var isShowingEditSheet = false
+    @State private var isConfirmingDelete = false
+    @State private var isShowingLastTask = false
+    @State private var errorMessage: String?
+
+    private var isRunning: Bool {
+        elfScheduleRunner.activeScheduleIdentifiers().contains(schedule.id)
+    }
+
+    private var lastRunRecord: ElfScheduleRunRecord? {
+        elfScheduleRunner.lastRunRecordByScheduleIdentifier[schedule.id]
+    }
+
+    private var lastRunTask: ElfTask? {
+        lastRunRecord?.taskIdentifier.flatMap { elfTaskScheduler.task(withIdentifier: $0) }
+    }
+
+    /// A once-schedule with no next time that isn't paused is finished only if its run log shows it ran.
+    private var nextLineText: String? {
+        if schedule.nextDueAt == nil, !schedule.isPaused, !isRunning {
+            switch lastRunRecord?.outcome {
+            case .firedOnTime, .firedLate, .ranNow, .checkedNoChange, .checkFailed: break
+            default: return nil
+            }
+        }
+        return ElfScheduleRowText.nextLine(for: schedule, isRunning: isRunning, locale: .current)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Text(schedule.title)
+                    .font(DS.Typography.interface(size: 13, weight: .medium))
+                    .foregroundColor(DS.Colors.textPrimary)
+                    .lineLimit(1)
+                DSStatusBadge(text: kindBadgeText, tone: .neutral)
+                if schedule.isPaused {
+                    DSStatusBadge(text: "Paused", tone: .neutral)
+                }
+                if isRunning {
+                    DSStatusBadge(text: "Running", tone: .info)
+                }
+                Spacer()
+                Toggle("On", isOn: Binding(
+                    get: { !schedule.isPaused },
+                    set: { isOn in changePaused(!isOn) }
+                ))
+                .toggleStyle(.switch)
+                .controlSize(.small)
+                .pointerCursor()
+            }
+            Text(ElfScheduleRowText.timingLine(for: schedule, locale: .current))
+                .font(DS.Typography.interface(size: 12))
+                .foregroundColor(DS.Colors.textSecondary)
+            if let nextLineText {
+                Text(nextLineText)
+                    .font(DS.Typography.interface(size: 12))
+                    .foregroundColor(DS.Colors.textSecondary)
+            }
+            if let lastRunRecord {
+                Text("Last run: \(ElfScheduleRowText.lastRunLine(for: lastRunRecord, timeZone: schedule.timeZone, locale: .current, now: Date()))")
+                    .font(DS.Typography.interface(size: 11))
+                    .foregroundColor(DS.Colors.textTertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let lastRunTask {
+                DisclosureGroup("Last run's task", isExpanded: $isShowingLastTask) {
+                    ElfTaskRow(elfTask: lastRunTask, elfTaskScheduler: elfTaskScheduler)
+                }
+                .font(DS.Typography.interface(size: 11))
+                .foregroundColor(DS.Colors.textTertiary)
+                .pointerCursor()
+            }
+            if let errorMessage {
+                Text(errorMessage)
+                    .font(DS.Typography.interface(size: 11))
+                    .foregroundColor(DS.Colors.destructiveText)
+            }
+            HStack(spacing: 8) {
+                // A paused schedule can still run once by hand; only a run going right now blocks it.
+                Button("Run now") {
+                    Task { @MainActor in _ = await elfScheduleRunner.runNow(scheduleIdentifier: schedule.id) }
+                }
+                .dsSecondaryButtonStyle(size: .small)
+                .disabled(isRunning)
+                Button("Edit") { isShowingEditSheet = true }
+                    .dsGhostButtonStyle(size: .small)
+                Button("Delete") { isConfirmingDelete = true }
+                    .dsGhostButtonStyle(size: .small)
+            }
+        }
+        .padding(.vertical, 6)
+        .sheet(isPresented: $isShowingEditSheet) {
+            ElfScheduleEditSheet(schedule: schedule, elfScheduleRunner: elfScheduleRunner)
+        }
+        .confirmationDialog("Delete “\(schedule.title)”?", isPresented: $isConfirmingDelete) {
+            Button("Delete", role: .destructive) {
+                elfScheduleRunner.delete(scheduleIdentifier: schedule.id)
+            }
+        }
+    }
+
+    private var isReminder: Bool {
+        if case .reminder = schedule.kind { return true }
+        return false
+    }
+
+    private var kindBadgeText: String {
+        switch schedule.kind {
+        case .reminder: "Reminder"
+        case .task: "Task"
+        case .watch: "Watch"
+        }
+    }
+
+    private func changePaused(_ isPaused: Bool) {
+        do {
+            try elfScheduleRunner.setPaused(isPaused, scheduleIdentifier: schedule.id)
+            errorMessage = nil
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+}
+
+struct ElfScheduleEditSheet: View {
+    let schedule: ElfSchedule
+    @ObservedObject var elfScheduleRunner: ElfScheduleRunner
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var draft: ElfScheduleEditDraft
+    @State private var errorMessage: String?
+
+    init(schedule: ElfSchedule, elfScheduleRunner: ElfScheduleRunner) {
+        self.schedule = schedule
+        self.elfScheduleRunner = elfScheduleRunner
+        _draft = State(initialValue: ElfScheduleEditDraft(schedule: schedule))
+    }
+
+    private var weekdayNames: [String] {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.locale = .current
+        return calendar.weekdaySymbols
+    }
+
+    /// The time picker works in a Date; this reads and writes only the hour and minute, in the schedule's zone.
+    private var timeOfDayBinding: Binding<Date> {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = schedule.timeZone
+        return Binding(
+            get: {
+                calendar.date(bySettingHour: draft.hour, minute: draft.minute, second: 0, of: Date()) ?? Date()
+            },
+            set: { pickedTime in
+                draft.hour = calendar.component(.hour, from: pickedTime)
+                draft.minute = calendar.component(.minute, from: pickedTime)
+            }
+        )
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Edit schedule")
+                .font(DS.Typography.interface(size: 16, weight: .semibold))
+                .foregroundColor(DS.Colors.textPrimary)
+
+            VStack(alignment: .leading, spacing: 6) {
+                LayerFieldLabel(text: "Name")
+                TextField("Name", text: $draft.title)
+                    .textFieldStyle(.roundedBorder)
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                LayerFieldLabel(text: draft.isReminder ? "Reminder" : "What to do")
+                TextField(draft.isReminder ? "Reminder" : "What to do", text: $draft.text, axis: .vertical)
+                    .lineLimit(2...5)
+                    .textFieldStyle(.roundedBorder)
+            }
+            if draft.isWatch {
+                VStack(alignment: .leading, spacing: 6) {
+                    LayerFieldLabel(text: "Notify me")
+                    Picker("Notify me", selection: $draft.notifiesOnlyWhenChanged) {
+                        Text("Only when it changes").tag(true)
+                        Text("After every check").tag(false)
+                    }
+                    .labelsHidden()
+                    .pointerCursor()
+                }
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                LayerFieldLabel(text: "Repeat")
+                Picker("Repeat", selection: $draft.repeatChoice) {
+                    ForEach(ElfScheduleRepeatChoice.allCases) { repeatChoice in
+                        Text(repeatChoice.rawValue).tag(repeatChoice)
+                    }
+                }
+                .labelsHidden()
+                .pointerCursor()
+            }
+            if draft.repeatChoice == .weekly {
+                VStack(alignment: .leading, spacing: 6) {
+                    LayerFieldLabel(text: "Day")
+                    Picker("Day", selection: $draft.weekday) {
+                        ForEach(1...7, id: \.self) { weekdayNumber in
+                            Text(weekdayNames[weekdayNumber - 1]).tag(weekdayNumber)
+                        }
+                    }
+                    .labelsHidden()
+                    .pointerCursor()
+                }
+            }
+            if draft.repeatChoice == .once {
+                VStack(alignment: .leading, spacing: 6) {
+                    LayerFieldLabel(text: "Day")
+                    DatePicker("Day", selection: $draft.onceDay, displayedComponents: .date)
+                        .labelsHidden()
+                        .environment(\.timeZone, schedule.timeZone)
+                        .pointerCursor()
+                }
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                LayerFieldLabel(text: "Time")
+                DatePicker("Time", selection: timeOfDayBinding, displayedComponents: .hourAndMinute)
+                    .labelsHidden()
+                    .environment(\.timeZone, schedule.timeZone)
+                    .pointerCursor()
+            }
+
+            if let errorMessage {
+                Text(errorMessage)
+                    .font(DS.Typography.interface(size: 12))
+                    .foregroundColor(DS.Colors.destructiveText)
+            }
+
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }
+                    .dsSecondaryButtonStyle()
+                    .keyboardShortcut(.cancelAction)
+                Button("Save", action: save)
+                    .dsPrimaryButtonStyle()
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(!draft.isComplete)
+            }
+        }
+        .padding(20)
+        .frame(width: 420)
+        .background(DS.Colors.background)
+    }
+
+    private func save() {
+        switch draft.applied(to: schedule, now: Date()) {
+        case .failure:
+            errorMessage = "That time has passed. Pick a later one."
+        case .success(let editedSchedule):
+            do {
+                try elfScheduleRunner.update(editedSchedule)
+                dismiss()
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
+}

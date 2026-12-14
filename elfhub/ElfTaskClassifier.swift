@@ -53,6 +53,9 @@ enum ElfTaskClassifier {
             UtteranceWords.firstIndex(ofPhrase: phrase, in: requestWords) != nil
         }
         if quickQuestionPhrases.contains(where: containsPhrase) { return .quick }
+        // A reminder or a repeat is made by the schedule tool, which only a
+        // foreground turn has; as a background task it would have no way in.
+        if ElfScheduleRequest.asksForAScheduleOutright(requestText) { return .quick }
         if containsPhrase("in the background") { return .long }
         let pointsAtTheScreen = requestWords.contains { screenPointingWords.contains($0) }
         let isAQuestion = requestText.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix("?")

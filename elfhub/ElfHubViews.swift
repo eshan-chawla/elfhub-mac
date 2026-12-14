@@ -464,6 +464,14 @@ struct ElfHubPage: View {
                         .fixedSize(horizontal: false, vertical: true)
                     ElfTasksSection(elfEditor: elfEditor, elfTaskScheduler: companionManager.elfTaskScheduler)
                         .mainAppCard()
+                    ElfSchedulesSection(
+                        elfIdentifier: elfEditor.elf.id,
+                        elfName: elfEditor.elf.configuration.identity.name,
+                        elfScheduleRunner: companionManager.elfScheduleRunner,
+                        elfTaskScheduler: companionManager.elfTaskScheduler,
+                        onOpenGeneralSettings: { companionManager.showMainWindow(section: .settings(.general)) }
+                    )
+                        .mainAppCard()
                     ElfFilesSection(elfEditor: elfEditor)
                         .mainAppCard()
                     ElfChangesSection(elfEditor: elfEditor)
@@ -731,7 +739,9 @@ struct ElfTaskRow: View {
 
     @State private var answerDraft = ""
     @State private var answerErrorMessage: String?
-    @State private var isShowingNotes = false
+    @State private var isShowingDetails = false
+    /// Read from the journal once, when Details opens.
+    @State private var runLines: [String] = []
     @State private var isShowingScreenWork = false
 
     private var statusText: String {
@@ -768,9 +778,24 @@ struct ElfTaskRow: View {
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
                 if let filePaths = elfTask.result?.filePaths, !filePaths.isEmpty {
-                    Text("Files: " + filePaths.joined(separator: ", "))
-                        .font(DS.Typography.mono(size: 11))
-                        .foregroundColor(DS.Colors.textTertiary)
+                    ForEach(filePaths, id: \.self) { filePath in
+                        HStack(spacing: 8) {
+                            Text(filePath)
+                                .font(DS.Typography.mono(size: 11))
+                                .foregroundColor(DS.Colors.textTertiary)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                            Spacer()
+                            if let fileURL = elfTaskScheduler.fileURL(forTask: elfTask, homeRelativePath: filePath) {
+                                if ElfTaskFileOpening.mayOfferOpen(forFileNamed: fileURL.lastPathComponent) {
+                                    Button("Open") { NSWorkspace.shared.open(fileURL) }
+                                        .dsSecondaryButtonStyle(size: .small)
+                                }
+                                Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([fileURL]) }
+                                    .dsSecondaryButtonStyle(size: .small)
+                            }
+                        }
+                    }
                 }
             }
             if let failureReason = elfTask.failureReason {
@@ -796,9 +821,19 @@ struct ElfTaskRow: View {
                         .foregroundColor(DS.Colors.destructive)
                 }
             }
-            if !elfTask.progressNotes.isEmpty {
-                DisclosureGroup(isExpanded: $isShowingNotes) {
+            if elfTask.budgetUsage.startedAt != nil || !elfTask.progressNotes.isEmpty {
+                DisclosureGroup(isExpanded: detailsExpansionBinding) {
                     VStack(alignment: .leading, spacing: 2) {
+                        Text(ElfTaskBudgetLine.text(for: elfTask))
+                            .font(DS.Typography.interface(size: 11))
+                            .foregroundColor(DS.Colors.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        ForEach(Array(runLines.enumerated()), id: \.offset) { _, runLine in
+                            Text(runLine)
+                                .font(DS.Typography.interface(size: 11))
+                                .foregroundColor(DS.Colors.textTertiary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                         ForEach(Array(elfTask.progressNotes.enumerated()), id: \.offset) { _, progressNote in
                             Text("· " + progressNote)
                                 .font(DS.Typography.interface(size: 11))
@@ -807,7 +842,7 @@ struct ElfTaskRow: View {
                         }
                     }
                 } label: {
-                    Text("Notes (\(elfTask.progressNotes.count))")
+                    Text("Details")
                         .font(DS.Typography.interface(size: 11))
                         .foregroundColor(DS.Colors.textTertiary)
                 }
@@ -833,6 +868,20 @@ struct ElfTaskRow: View {
             }
         }
         .padding(.vertical, 4)
+    }
+
+    /// Opening Details reads the task's journal once, so a render never
+    /// touches the disk.
+    private var detailsExpansionBinding: Binding<Bool> {
+        Binding(
+            get: { isShowingDetails },
+            set: { isExpanded in
+                isShowingDetails = isExpanded
+                if isExpanded {
+                    runLines = ElfTaskRunSummary.lines(from: elfTaskScheduler.journalEntries(forTask: elfTask))
+                }
+            }
+        )
     }
 
     private func sendAnswer() {

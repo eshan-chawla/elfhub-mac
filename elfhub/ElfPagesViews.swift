@@ -402,6 +402,14 @@ struct MainElfCaptainPage: View {
                 .mainAppCard()
             handedOutCard
                 .mainAppCard()
+            ElfSchedulesSection(
+                elfIdentifier: elfEditor.elf.id,
+                elfName: elfEditor.elf.configuration.identity.name,
+                elfScheduleRunner: companionManager.elfScheduleRunner,
+                elfTaskScheduler: companionManager.elfTaskScheduler,
+                onOpenGeneralSettings: { companionManager.showMainWindow(section: .settings(.general)) }
+            )
+                .mainAppCard()
             memoryCard
                 .mainAppCard()
             ElfFilesSection(elfEditor: elfEditor)
@@ -477,6 +485,7 @@ struct MainElfCaptainPage: View {
 
     private var memoryCard: some View {
         let userNotesSections = UserNotesSections(userNotesText: elfEditor.profileText)
+        let keeperWrittenLines = mainElfMemoryKeeper.memoryState.keeperWrittenLines
         return VStack(alignment: .leading, spacing: 12) {
             HStack {
                 LayerFieldLabel(text: "Memory")
@@ -510,10 +519,10 @@ struct MainElfCaptainPage: View {
                 DSStatusBadge(text: "Couldn't update. Check your model in Settings › Models.", tone: .warning)
             }
 
-            memorySection(title: "About you", lines: userNotesSections.aboutYouLines, emptyText: "Nothing yet. It notes what you tell it about yourself.")
-            memorySection(title: "What you've talked about", lines: userNotesSections.talkedAboutLines, emptyText: "Nothing yet. Each chat is added half an hour after it goes quiet.")
+            memorySection(title: "About you", lines: userNotesSections.aboutYouLines, keeperWrittenLines: keeperWrittenLines, emptyText: "Nothing yet. It notes what you tell it about yourself.")
+            memorySection(title: "What you've talked about", lines: userNotesSections.talkedAboutLines, keeperWrittenLines: keeperWrittenLines, emptyText: "Nothing yet. Each chat is added half an hour after it goes quiet.")
             if !userNotesSections.otherLines.isEmpty {
-                memorySection(title: "Other notes", lines: userNotesSections.otherLines, emptyText: "")
+                memorySection(title: "Other notes", lines: userNotesSections.otherLines, keeperWrittenLines: keeperWrittenLines, emptyText: "")
             }
         }
     }
@@ -528,7 +537,22 @@ struct MainElfCaptainPage: View {
         return "Last updated \(lastUpdate.date.formatted(.relative(presentation: .named))) from \u{201C}\(lastUpdate.conversationTitle)\u{201D}."
     }
 
-    private func memorySection(title: String, lines: [String], emptyText: String) -> some View {
+    /// What the tooltip on a memory line says about where it came from: the chat, the day and,
+    /// when the keeper wrote the line and it is still exactly as written, what the user said.
+    /// A line the user edited no longer matches its record, so it falls back to its comment.
+    static func hoverText(for line: UserNotesLine, keeperWrittenLines: [String: MainElfMemoryLineRecord], locale: Locale) -> String? {
+        if let record = keeperWrittenLines[MainElfMemoryEditor.lineHash(line.rawLine)] {
+            let dateText = record.date.formatted(Date.FormatStyle(date: .abbreviated, time: .omitted).locale(locale))
+            let titleText = line.source?.conversationTitle ?? record.conversationTitle
+            let origin = titleText.map { "From \u{201C}\($0)\u{201D}" } ?? "From a chat"
+            return "\(origin), \(dateText) \u{2014} you said \u{201C}\(record.quote)\u{201D}"
+        }
+        guard let source = line.source else { return nil }
+        let origin = source.conversationTitle.map { "From \u{201C}\($0)\u{201D}" } ?? "From a chat"
+        return "\(origin), \(source.dateText)"
+    }
+
+    private func memorySection(title: String, lines: [UserNotesLine], keeperWrittenLines: [String: MainElfMemoryLineRecord], emptyText: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title)
                 .font(DS.Typography.smallMedium)
@@ -540,27 +564,68 @@ struct MainElfCaptainPage: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
-                Text(line)
+                let lineText = Text(line.text)
                     .font(DS.Typography.body)
                     .foregroundColor(DS.Colors.textPrimary)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
+                // A tooltip only when there is a source to tell; the line itself is not an action.
+                if let hoverText = Self.hoverText(for: line, keeperWrittenLines: keeperWrittenLines, locale: .current) {
+                    lineText.help(hoverText)
+                } else {
+                    lineText
+                }
             }
         }
     }
 }
 
+/// A memory line for display: its text without the list marker and the trailing source
+/// comment, the line as written (the key of the keeper's record of it), and that comment.
+nonisolated struct UserNotesLine: Equatable {
+    let text: String
+    let rawLine: String
+    let source: UserNotesLineSource?
+}
+
+nonisolated struct UserNotesLineSource: Equatable {
+    let conversationTitle: String?
+    let dateText: String
+
+    /// Only a comment at the very end of the line, in one of the two forms the keeper writes:
+    /// `<!-- from “Title”, yyyy-MM-dd -->` or `<!-- from a chat, yyyy-MM-dd -->`.
+    static func parsingTrailingComment(of displayedLine: String) -> (textWithoutComment: String, source: UserNotesLineSource)? {
+        guard displayedLine.hasSuffix("-->"), let commentStart = displayedLine.range(of: "<!-- from ", options: .backwards) else { return nil }
+        let commentBody = String(displayedLine[commentStart.upperBound...].dropLast(3)).trimmingCharacters(in: .whitespaces)
+        let textWithoutComment = String(displayedLine[..<commentStart.lowerBound]).trimmingCharacters(in: .whitespaces)
+        guard !textWithoutComment.isEmpty, !commentBody.contains("<!--"), commentBody.count >= 10 else { return nil }
+        let dateText = String(commentBody.suffix(10))
+        guard dateText.range(of: #"^\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) != nil else { return nil }
+        let beforeDate = commentBody.dropLast(10)
+        guard beforeDate.hasSuffix(", ") else { return nil }
+        let titlePart = String(beforeDate.dropLast(2))
+        if titlePart == "a chat" {
+            return (textWithoutComment, UserNotesLineSource(conversationTitle: nil, dateText: dateText))
+        }
+        guard titlePart.hasPrefix("\u{201C}"), titlePart.hasSuffix("\u{201D}"), titlePart.count >= 2 else { return nil }
+        let title = String(titlePart.dropFirst().dropLast())
+        return (textWithoutComment, UserNotesLineSource(conversationTitle: title, dateText: dateText))
+    }
+}
+
 /// user.md split for display: the two memory sections and anything else
-/// the Elf wrote. Lines keep their text, without list markers.
+/// the Elf wrote. Lines keep their text, without list markers or source comments.
 nonisolated struct UserNotesSections: Equatable {
-    var aboutYouLines: [String] = []
-    var talkedAboutLines: [String] = []
-    var otherLines: [String] = []
+    var aboutYouLines: [UserNotesLine] = []
+    var talkedAboutLines: [UserNotesLine] = []
+    var otherLines: [UserNotesLine] = []
 
     init(userNotesText: String) {
         enum CurrentSection { case other, aboutYou, talkedAbout }
         var currentSection = CurrentSection.other
-        for rawLine in userNotesText.split(separator: "\n", omittingEmptySubsequences: true) {
+        // Swift reads "\r\n" as one Character, so a Windows-style file would never split on "\n".
+        let normalizedUserNotesText = userNotesText.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+        for rawLine in normalizedUserNotesText.split(separator: "\n", omittingEmptySubsequences: true) {
             let trimmedLine = rawLine.trimmingCharacters(in: .whitespaces)
             if trimmedLine.hasPrefix("#") {
                 switch trimmedLine {
@@ -575,10 +640,16 @@ nonisolated struct UserNotesSections: Equatable {
                 displayedLine = String(displayedLine.dropFirst(listMarker.count))
             }
             guard !displayedLine.isEmpty else { continue }
+            let parsedComment = UserNotesLineSource.parsingTrailingComment(of: displayedLine)
+            let memoryLine = UserNotesLine(
+                text: parsedComment?.textWithoutComment ?? displayedLine,
+                rawLine: trimmedLine,
+                source: parsedComment?.source
+            )
             switch currentSection {
-            case .aboutYou: aboutYouLines.append(displayedLine)
-            case .talkedAbout: talkedAboutLines.append(displayedLine)
-            case .other: otherLines.append(displayedLine)
+            case .aboutYou: aboutYouLines.append(memoryLine)
+            case .talkedAbout: talkedAboutLines.append(memoryLine)
+            case .other: otherLines.append(memoryLine)
             }
         }
     }

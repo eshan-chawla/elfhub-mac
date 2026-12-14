@@ -18,7 +18,8 @@ struct ElfTaskSchedulerTests {
 
     private func makeScheduler(
         scriptedResponses: [LanguageModelResponse],
-        maximumOutputTokens: Int = ElfTaskScheduler.maximumOutputTokensPerTask
+        maximumOutputTokens: Int = ElfTaskScheduler.maximumOutputTokensPerTask,
+        outsideTools: [ElfTool] = []
     ) throws -> (scheduler: ElfTaskScheduler, provider: ScriptedLanguageModelProvider, elfManager: ElfManager, cleanUp: () -> Void) {
         let elfsDirectory = FileManager.default.temporaryDirectory.appendingPathComponent("elfs-\(UUID().uuidString)", isDirectory: true)
         let elfManager = ElfManager(elfsDirectory: elfsDirectory, deletedFolderDisposal: .removePermanently)
@@ -27,7 +28,8 @@ struct ElfTaskSchedulerTests {
         let scheduler = ElfTaskScheduler(
             elfManager: elfManager,
             languageModelProviderForWorker: { _ in provider },
-            maximumOutputTokensPerTask: maximumOutputTokens
+            maximumOutputTokensPerTask: maximumOutputTokens,
+            outsideToolsForElf: { _ in outsideTools }
         )
         return (scheduler, provider, elfManager, { try? FileManager.default.removeItem(at: elfsDirectory) })
     }
@@ -288,5 +290,286 @@ struct ElfTaskSchedulerTests {
         }.first
         #expect(folderReadResult?.contains("settings") == false)
         #expect(folderReadResult?.contains("web") == true)
+    }
+
+    // MARK: Journal
+
+    /// Stands in for a kit command: tells the turn's ledger one started, as
+    /// KitTool does.
+    private struct StandInKitCommandTool: ElfTool {
+        let definition = LanguageModelToolDefinition(name: "stand_in_kit", description: "", inputSchema: ["type": "object"])
+        let group = ElfToolGroup.screen
+        let resultFeedsBackToModel = true
+        func isAvailable(for role: ElfPromptRole, configuration: ElfConfiguration) -> Bool { true }
+        func run(argumentsJSON: String, context: ElfToolContext) async throws -> ElfToolOutcome {
+            context.turnEffectLedger.recordKitCommandStarted("linkedin/list-pending-invitations")
+            return ElfToolOutcome(resultText: "done")
+        }
+    }
+
+    private func journalEvents(of elfTaskIdentifier: UUID, elfManager: ElfManager) throws -> [ElfTaskJournalEvent] {
+        let juniperHome = try #require(elfManager.elf(withIdentifier: "juniper")).home
+        return ElfTaskJournal(store: ElfTaskStore(home: juniperHome), taskIdentifier: elfTaskIdentifier).entries().map(\.event)
+    }
+
+    private let opusConfiguration = ProviderConfiguration(kind: .anthropic, displayName: "Opus", baseURL: "https://api.anthropic.com", model: "claude-opus-5-5", supportsVision: true, presetIdentifier: "anthropic")
+
+    /// Runs one task on a model priced the way the usage ledger prices it.
+    private func runTask(
+        on configuration: ProviderConfiguration,
+        scriptedResponses: [LanguageModelResponse],
+        maximumOutputTokens: Int = ElfTaskScheduler.maximumOutputTokensPerTask,
+        userPricesByModelKey: [String: LanguageModelTokenPrices] = [:],
+        failOnRequestNumber: Int? = nil
+    ) async throws -> (elfTask: ElfTask, events: [ElfTaskJournalEvent]) {
+        let elfsDirectory = FileManager.default.temporaryDirectory.appendingPathComponent("elfs-\(UUID().uuidString)", isDirectory: true)
+        let usageDirectory = FileManager.default.temporaryDirectory.appendingPathComponent("usage-\(UUID().uuidString)", isDirectory: true)
+        defer {
+            try? FileManager.default.removeItem(at: elfsDirectory)
+            try? FileManager.default.removeItem(at: usageDirectory)
+        }
+        let elfManager = ElfManager(elfsDirectory: elfsDirectory, deletedFolderDisposal: .removePermanently)
+        try elfManager.createElf(identity: .init(name: "Juniper"))
+        let scriptedProvider = ScriptedLanguageModelProvider(scriptedResponses: scriptedResponses)
+        if let failOnRequestNumber {
+            scriptedProvider.errorToThrowOnRequestNumber = (failOnRequestNumber, URLError(.notConnectedToInternet))
+        }
+        let pricedProvider = UsageRecordingLanguageModelProvider(
+            wrapping: scriptedProvider,
+            configuration: configuration,
+            usageLedger: LanguageModelUsageLedger(storageDirectoryURL: usageDirectory),
+            userPricesByModelKey: { userPricesByModelKey }
+        )
+        let scheduler = ElfTaskScheduler(
+            elfManager: elfManager,
+            languageModelProviderForWorker: { _ in pricedProvider },
+            maximumOutputTokensPerTask: maximumOutputTokens
+        )
+        let elfTask = try scheduler.enqueue(elfIdentifier: "juniper", instruction: "find flights")
+        await scheduler.waitUntilIdle()
+        let finishedTask = try #require(scheduler.tasks.first { $0.id == elfTask.id })
+        return (finishedTask, try journalEvents(of: elfTask.id, elfManager: elfManager))
+    }
+
+    private func finishResponse(inputTokens: Int = 2_000, outputTokens: Int = 500, webSearches: Int = 0) -> LanguageModelResponse {
+        var response = ScriptedLanguageModelProvider.toolCalls([finishCall("done.")])
+        response.usage = LanguageModelUsage(inputTokens: inputTokens, outputTokens: outputTokens)
+        response.providerWebSearchCount = webSearches
+        return response
+    }
+
+    private func progressResponse(outputTokens: Int) -> LanguageModelResponse {
+        var response = ScriptedLanguageModelProvider.toolCalls([ScriptedLanguageModelProvider.toolCall("report_progress", ["note": "checked"])])
+        response.usage = LanguageModelUsage(inputTokens: 1_000, outputTokens: outputTokens)
+        return response
+    }
+
+    private func ledgerCost(inputTokens: Int, outputTokens: Int, webSearches: Int, configuration: ProviderConfiguration) -> Double? {
+        let referenceLedger = LanguageModelUsageLedger(storageDirectoryURL: FileManager.default.temporaryDirectory.appendingPathComponent("usage-\(UUID().uuidString)"))
+        return referenceLedger.requestPricing(
+            of: LanguageModelUsage(inputTokens: inputTokens, outputTokens: outputTokens),
+            webSearchCount: webSearches,
+            configuration: configuration,
+            userPricesByModelKey: [:]
+        ).costInDollars
+    }
+
+    @Test func aPricedModelsCostMatchesTheLedgerWebSearchesIncluded() async throws {
+        let (finishedTask, events) = try await runTask(on: opusConfiguration, scriptedResponses: [finishResponse(webSearches: 3)])
+        let expectedCost = try #require(ledgerCost(inputTokens: 2_000, outputTokens: 500, webSearches: 3, configuration: opusConfiguration))
+        let costWithoutSearches = try #require(ledgerCost(inputTokens: 2_000, outputTokens: 500, webSearches: 0, configuration: opusConfiguration))
+        #expect(expectedCost > costWithoutSearches)
+        #expect(finishedTask.budgetUsage.estimatedCostInUSD == expectedCost)
+        #expect(finishedTask.budgetUsage.inputTokens == 2_000)
+        #expect(finishedTask.budgetUsage.rounds == 1)
+        #expect(finishedTask.budgetUsage.outputTokens == 500)
+        #expect(finishedTask.budgetUsage.ranOnChatGPTPlan == false)
+        #expect(events.contains(.usage(inputTokens: 2_000, outputTokens: 500, estimatedCostInUSD: expectedCost)))
+    }
+
+    @Test func aModelTheUserPricedItselfCountsToo() async throws {
+        let unknownConfiguration = ProviderConfiguration(kind: .openAICompatible, displayName: "Mystery", baseURL: "https://example.com/v1", model: "mystery-1", supportsVision: false, presetIdentifier: nil)
+        let modelKey = LanguageModelUsageLedger.modelKey(kind: .openAICompatible, presetIdentifier: nil, model: "mystery-1")
+        let userPrices = LanguageModelTokenPrices(input: 1.0, output: 2.0)
+        let (finishedTask, _) = try await runTask(
+            on: unknownConfiguration,
+            scriptedResponses: [finishResponse(inputTokens: 1_000_000, outputTokens: 500_000)],
+            userPricesByModelKey: [modelKey: userPrices]
+        )
+        let taskCost = try #require(finishedTask.budgetUsage.estimatedCostInUSD)
+        #expect(abs(taskCost - 2.0) < 0.0001)
+    }
+
+    @Test func aChatGPTPlanRunIsMarkedAndHasNoDollars() async throws {
+        let planConfiguration = ProviderConfiguration(kind: .chatGPTPlan, displayName: "ChatGPT", baseURL: "", model: "gpt-5", supportsVision: true, presetIdentifier: nil)
+        let (finishedTask, events) = try await runTask(on: planConfiguration, scriptedResponses: [finishResponse()])
+        #expect(finishedTask.budgetUsage.ranOnChatGPTPlan)
+        #expect(finishedTask.budgetUsage.estimatedCostInUSD == nil)
+        #expect(events.contains(.usage(inputTokens: 2_000, outputTokens: 500, estimatedCostInUSD: nil)))
+    }
+
+    @Test func aModelOnThisMacIsMarkedFreeAndHasNoDollars() async throws {
+        let localConfiguration = ProviderConfiguration(kind: .openAICompatible, displayName: "Llama", baseURL: "http://localhost:11434/v1", model: "llama3", supportsVision: false, presetIdentifier: nil)
+        let (finishedTask, _) = try await runTask(on: localConfiguration, scriptedResponses: [finishResponse()])
+        #expect(finishedTask.budgetUsage.ranOnThisMac)
+        #expect(finishedTask.budgetUsage.estimatedCostInUSD == nil)
+        #expect(ElfTaskBudgetLine.text(for: finishedTask).hasSuffix("free · on this Mac"))
+    }
+
+    @Test func aRunThatRunsOutOfBudgetStillCountsEveryRound() async throws {
+        let (failedTask, events) = try await runTask(
+            on: opusConfiguration,
+            scriptedResponses: [progressResponse(outputTokens: 600), progressResponse(outputTokens: 600), progressResponse(outputTokens: 600)],
+            maximumOutputTokens: 1_000
+        )
+        #expect(failedTask.status == .failed)
+        // The second round went over the limit and ended the run.
+        #expect(failedTask.budgetUsage.rounds == 2)
+        #expect(failedTask.budgetUsage.outputTokens == 1_200)
+        #expect(failedTask.budgetUsage.inputTokens == 2_000)
+        let expectedRoundCost = try #require(ledgerCost(inputTokens: 1_000, outputTokens: 600, webSearches: 0, configuration: opusConfiguration))
+        #expect(abs(try #require(failedTask.budgetUsage.estimatedCostInUSD) - 2 * expectedRoundCost) < 0.000001)
+        let journalUsageCount = events.filter { if case .usage = $0 { return true } else { return false } }.count
+        #expect(journalUsageCount == 2)
+        #expect(events.last == .runEnded(reason: .outOfBudget))
+    }
+
+    @Test func aRunThatFailsAfterARoundKeepsThatRoundsNumbers() async throws {
+        // One round, then the second model call throws.
+        let (failedTask, events) = try await runTask(on: opusConfiguration, scriptedResponses: [progressResponse(outputTokens: 100)], failOnRequestNumber: 2)
+        #expect(failedTask.status == .failed)
+        #expect(failedTask.budgetUsage.rounds == 1)
+        #expect(failedTask.budgetUsage.outputTokens == 100)
+        #expect(failedTask.budgetUsage.estimatedCostInUSD != nil)
+        if case .failed = events.last.flatMap({ event -> ElfTaskRunEndReason? in
+            if case let .runEnded(reason) = event { return reason } else { return nil }
+        }) {} else {
+            Issue.record("the run should have ended as failed")
+        }
+    }
+
+    @Test func runWritesStartToolsUsageAndEnd() async throws {
+        var progressResponse = ScriptedLanguageModelProvider.toolCalls([ScriptedLanguageModelProvider.toolCall("report_progress", ["note": "found TAP"])])
+        progressResponse.usage = LanguageModelUsage(inputTokens: 10, outputTokens: 5)
+        let (scheduler, _, elfManager, cleanUp) = try makeScheduler(scriptedResponses: [
+            progressResponse,
+            ScriptedLanguageModelProvider.toolCalls([finishCall("done.")]),
+        ])
+        defer { cleanUp() }
+        let elfTask = try scheduler.enqueue(elfIdentifier: "juniper", instruction: "find flights")
+        await scheduler.waitUntilIdle()
+        let events = try journalEvents(of: elfTask.id, elfManager: elfManager)
+        #expect(events.first == .runStarted(runNumber: 1))
+        #expect(events.contains(.usage(inputTokens: 10, outputTokens: 5, estimatedCostInUSD: nil)))
+        let toolNames = events.compactMap { event -> String? in
+            if case let .toolFinished(toolName, _, _) = event { return toolName }
+            return nil
+        }
+        #expect(toolNames == ["report_progress", "finish_task"])
+        #expect(events.last == .runEnded(reason: .finished))
+    }
+
+    @Test func kitCommandIsJournalledAsOutsideEffect() async throws {
+        let (scheduler, _, elfManager, cleanUp) = try makeScheduler(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([ScriptedLanguageModelProvider.toolCall("stand_in_kit", [:])]),
+            ScriptedLanguageModelProvider.toolCalls([finishCall("done.")]),
+        ], outsideTools: [StandInKitCommandTool()])
+        defer { cleanUp() }
+        let elfTask = try scheduler.enqueue(elfIdentifier: "juniper", instruction: "check invitations")
+        await scheduler.waitUntilIdle()
+        let events = try journalEvents(of: elfTask.id, elfManager: elfManager)
+        #expect(events.contains(.outsideEffect(kind: .kitCommand, summary: "ran linkedin/list-pending-invitations")))
+    }
+
+    @Test func fileChangesAreJournalledAsOutsideEffects() async throws {
+        let (scheduler, _, elfManager, cleanUp) = try makeScheduler(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([ScriptedLanguageModelProvider.toolCall("write_file", ["path": "files/report.md", "content": "hi"])]),
+            ScriptedLanguageModelProvider.toolCalls([finishCall("done.")]),
+        ])
+        defer { cleanUp() }
+        let elfTask = try scheduler.enqueue(elfIdentifier: "juniper", instruction: "write")
+        await scheduler.waitUntilIdle()
+        let events = try journalEvents(of: elfTask.id, elfManager: elfManager)
+        #expect(events.contains { event in
+            if case let .outsideEffect(.fileChange, summary) = event { return summary.contains("files/report.md") }
+            return false
+        })
+    }
+
+    @Test func questionAndAnswerAreJournalledAndEachRunNumbered() async throws {
+        let (scheduler, _, elfManager, cleanUp) = try makeScheduler(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([ScriptedLanguageModelProvider.toolCall("ask_user", ["question": "which month?"])]),
+            ScriptedLanguageModelProvider.toolCalls([finishCall("May works.")]),
+        ])
+        defer { cleanUp() }
+        let elfTask = try scheduler.enqueue(elfIdentifier: "juniper", instruction: "find flights")
+        await scheduler.waitUntilIdle()
+        try scheduler.answer(taskIdentifier: elfTask.id, answer: "May")
+        await scheduler.waitUntilIdle()
+        let events = try journalEvents(of: elfTask.id, elfManager: elfManager)
+        #expect(events.contains(.questionAsked(question: "which month?")))
+        #expect(events.contains(.answerReceived))
+        #expect(events.contains(.runStarted(runNumber: 2)))
+        #expect(events.filter { $0 == .runEnded(reason: .askedAQuestion) }.count == 1)
+        #expect(events.last == .runEnded(reason: .finished))
+    }
+
+    @Test func budgetEndIsJournalledAsOutOfBudget() async throws {
+        var expensiveResponse = ScriptedLanguageModelProvider.toolCalls([ScriptedLanguageModelProvider.toolCall("report_progress", ["note": "x"])])
+        expensiveResponse.usage = LanguageModelUsage(outputTokens: 600)
+        let (scheduler, _, elfManager, cleanUp) = try makeScheduler(
+            scriptedResponses: [expensiveResponse, expensiveResponse, expensiveResponse],
+            maximumOutputTokens: 1_000
+        )
+        defer { cleanUp() }
+        let elfTask = try scheduler.enqueue(elfIdentifier: "juniper", instruction: "find flights")
+        await scheduler.waitUntilIdle()
+        let events = try journalEvents(of: elfTask.id, elfManager: elfManager)
+        // The round that ran over the budget was billed too.
+        #expect(events.filter { $0 == .usage(inputTokens: 0, outputTokens: 600, estimatedCostInUSD: nil) }.count == 2)
+        #expect(events.last == .runEnded(reason: .outOfBudget))
+    }
+
+    private func lastRequestUserText(_ provider: ScriptedLanguageModelProvider) -> String {
+        provider.receivedRequests.last?.messages.last?.content.compactMap { contentBlock -> String? in
+            if case let .text(text) = contentBlock { return text }
+            return nil
+        }.joined() ?? ""
+    }
+
+    @Test func aResumedRunIsToldWhatEarlierRunsDid() async throws {
+        let (scheduler, provider, _, cleanUp) = try makeScheduler(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([ScriptedLanguageModelProvider.toolCall("report_progress", ["note": "found TAP"])]),
+            ScriptedLanguageModelProvider.toolCalls([ScriptedLanguageModelProvider.toolCall("ask_user", ["question": "which month?"])]),
+            ScriptedLanguageModelProvider.toolCalls([finishCall("May works.")]),
+        ])
+        defer { cleanUp() }
+        let elfTask = try scheduler.enqueue(elfIdentifier: "juniper", instruction: "find flights")
+        await scheduler.waitUntilIdle()
+        #expect(!lastRequestUserText(provider).contains("Earlier runs:"))
+        try scheduler.answer(taskIdentifier: elfTask.id, answer: "May")
+        await scheduler.waitUntilIdle()
+        let resumedText = lastRequestUserText(provider)
+        #expect(resumedText.contains("Earlier runs:"))
+        #expect(resumedText.contains("run 1: report_progress — ok"))
+        #expect(!resumedText.contains("stopped unexpectedly"))
+    }
+
+    @Test func aResumedRunAfterACutOffEffectIsToldToCheckFirst() async throws {
+        let (scheduler, provider, elfManager, cleanUp) = try makeScheduler(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([ScriptedLanguageModelProvider.toolCall("ask_user", ["question": "which month?"])]),
+            ScriptedLanguageModelProvider.toolCalls([finishCall("May works.")]),
+        ])
+        defer { cleanUp() }
+        let elfTask = try scheduler.enqueue(elfIdentifier: "juniper", instruction: "find flights")
+        await scheduler.waitUntilIdle()
+        // A second run that did something and was then cut off by a quit.
+        let juniperHome = try #require(elfManager.elf(withIdentifier: "juniper")).home
+        let taskJournal = ElfTaskJournal(store: ElfTaskStore(home: juniperHome), taskIdentifier: elfTask.id)
+        try taskJournal.append(.runStarted(runNumber: 2))
+        try taskJournal.append(.outsideEffect(kind: .kitCommand, summary: "ran linkedin/send"))
+        try scheduler.answer(taskIdentifier: elfTask.id, answer: "May")
+        await scheduler.waitUntilIdle()
+        #expect(lastRequestUserText(provider).contains("Your last run stopped unexpectedly after: ran linkedin/send. Check whether that happened before doing it again."))
     }
 }

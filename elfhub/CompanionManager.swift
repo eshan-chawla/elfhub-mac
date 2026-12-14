@@ -394,7 +394,7 @@ final class CompanionManager: ObservableObject {
     )
 
     /// Background tasks the elfs work on (see ElfTaskScheduler).
-    lazy var elfTaskScheduler = ElfTaskScheduler(
+    lazy var elfTaskScheduler: ElfTaskScheduler = ElfTaskScheduler(
         elfManager: elfManager,
         languageModelProviderForWorker: { [weak self] workingElf in
             self?.languageModelProviderForBackgroundWork(of: workingElf)
@@ -404,7 +404,29 @@ final class CompanionManager: ObservableObject {
             guard let self else { return .unavailable(reason: "elfhub is closing.") }
             return await self.screenAccessForBackgroundTask(workingElf: workingElf, elfTask: elfTask, screenWorkDeadline: screenWorkDeadline)
         },
-        kitsForTurnProvider: { [weak self] in self?.kitsForTurn() }
+        kitsForTurnProvider: { [weak self] in self?.kitsForTurn() },
+        // Reached lazily at call time, so the scheduler and the runner (each
+        // lazy, each built from the other's work) never wait on each other.
+        scheduledTaskMayStart: { [weak self] scheduledTask in self?.elfScheduleRunner.scheduledTaskMayStart(scheduledTask) ?? false }
+    )
+
+    /// The schedules the user made (see ElfScheduleRunner). Started in
+    /// `start()`, never in the unit-test host.
+    lazy var elfScheduleRunner: ElfScheduleRunner = ElfScheduleRunner(
+        elfManager: elfManager,
+        elfTaskScheduler: elfTaskScheduler,
+        firing: LiveElfScheduleFiring(
+            elfManager: elfManager,
+            elfTaskScheduler: elfTaskScheduler,
+            notificationPoster: notificationPoster,
+            presentReminder: { [weak self] reminderAnnouncement in self?.presentReminder(reminderAnnouncement) },
+            conversationStillExists: { [weak self] conversationIdentifier in
+                self?.chatConversationStore.conversation(withIdentifier: conversationIdentifier) != nil
+            },
+            // The same fetcher as fetch_page, so a watch gets its redirect and private-address checks.
+            watchReader: ElfScheduleWatchReader(pageFetcher: webPageFetcher)
+        ),
+        notificationPoster: notificationPoster
     )
 
     /// Fetches web pages for elfs (one shared ephemeral session).
@@ -470,9 +492,17 @@ final class CompanionManager: ObservableObject {
                 elfManager: self.elfManager,
                 scheduler: self.elfTaskScheduler,
                 savedConversationsProvider: { [weak self] in self?.chatConversationStore.conversations ?? [] }
+            ) + MainElfMemoryTools.tools(
+                conversationTitleProvider: { [weak self] conversationIdentifier in
+                    self?.chatConversationStore.conversations.first { $0.id == conversationIdentifier }?.title
+                }
             )
         },
         outsideToolsProvider: { [weak self] elf in self?.outsideTools(for: elf) ?? [] },
+        foregroundOnlyToolsProvider: { [weak self] elf in
+            guard let self else { return [] }
+            return [ScheduleTool(scheduleRunner: self.elfScheduleRunner, elfManager: self.elfManager, isForMainElf: elf.isMainElf)]
+        },
         sideElfThreadHistoryProvider: { [weak self] sideElf in
             // Its replies are named as its own, so none is marked as another elf's.
             self?.chatConversationStore.elfThread(forElfIdentifier: sideElf.id)?.historyTurns(
@@ -595,6 +625,9 @@ final class CompanionManager: ObservableObject {
         case .failed: CompanionEarcon.failed.play()
         default: CompanionEarcon.needsConfirmation.play()
         }
+        if let notification = ElfNotificationPolicy.notification(forTaskReport: reportedTask, elfName: elfName, isAppActive: NSApp.isActive) {
+            notificationPoster.post(notification)
+        }
         textChatViewModel.appendTaskReport(
             reportText,
             elfIdentifier: reportedTask.elfIdentifier,
@@ -620,6 +653,25 @@ final class CompanionManager: ObservableObject {
         if reportedTask.status == .done || reportedTask.status == .failed {
             elfTaskScheduler.markReported(taskIdentifiers: [reportedTask.id])
         }
+    }
+
+    /// A reminder came due: a soft sound and a pill line, and spoken when the
+    /// user is idle. No chat bubble: a bubble would bump the chat's
+    /// `updatedAt` and the memory keeper would fold that chat again (a model
+    /// call per reminder). The user asked for the reminder, so it is spoken
+    /// even with "Say when background work is done" off.
+    private func presentReminder(_ reminderAnnouncement: ElfReminderAnnouncement) {
+        CompanionEarcon.needsConfirmation.play()
+        let reminderDelivery = ElfTaskReportPlanner.plan(
+            isVoiceIdle: isUserIdleForTaskReports,
+            isRecording: buddyDictationManager.isDictationInProgress,
+            isReplyStreaming: textChatViewModel.isResponding,
+            areActionsRunning: screenActionCoordinator.isRunningActions,
+            speaksReports: true
+        )
+        showTaskReportHintWhenIdle(reminderAnnouncement.spokenLine)
+        guard reminderDelivery == .speakNow, let speechProvider = speechProviderForCurrentSettings() else { return }
+        streamingSpeechPlayer.speakAfterCurrentUtterance(reminderAnnouncement.spokenLine, using: speechProvider)
     }
 
     /// Idle for reports: no turn under way and nothing being said.
@@ -717,6 +769,38 @@ final class CompanionManager: ObservableObject {
     /// The main-window section another surface (e.g. the menu bar panel)
     /// asked to show; MainAppView switches to it and clears the request.
     @Published var requestedMainAppSection: MainAppSection?
+
+    /// An Elf whose page, on its Work tab, a notification click asked for;
+    /// MainAppView opens it and clears the request.
+    @Published var requestedElfWorkPage: String?
+
+    /// Never the real notification center in the unit-test host.
+    lazy var notificationPoster: ElfNotificationPosting = Self.makeNotificationPoster(isRunningUnitTests: Self.isRunningUnitTests)
+
+    static func makeNotificationPoster(isRunningUnitTests: Bool) -> ElfNotificationPosting {
+        isRunningUnitTests ? SilentNotificationPoster() : UserNotificationCenterPoster()
+    }
+
+    /// A click on a notification: a chat route opens that chat (the route
+    /// carries no Elf, so when the chat is gone the chat section opens as
+    /// it was); an Elf's result or question opens its Work tab (or, when the
+    /// Elf is gone, the chat section).
+    func openNotificationRoute(_ route: ElfNotificationRoute) {
+        switch route {
+        case .chat(let conversationIdentifier):
+            if chatConversationStore.conversation(withIdentifier: conversationIdentifier) != nil {
+                textChatViewModel.openConversation(withIdentifier: conversationIdentifier)
+            }
+            showMainWindow(section: .chat)
+        case .elfWork(let elfIdentifier):
+            if elfManager.elf(withIdentifier: elfIdentifier) != nil {
+                requestedElfWorkPage = elfIdentifier
+                MainWindowPresenter.showMainWindow()
+            } else {
+                showMainWindow(section: .chat)
+            }
+        }
+    }
 
     /// The current setup, as an exported elf remembers it. Never includes keys.
     func preferredModelsForElfExport() -> ElfConfiguration.PreferredModels {
@@ -1434,11 +1518,16 @@ final class CompanionManager: ObservableObject {
         // Unit tests run inside the app: never pick up (and run, or fail)
         // the user's real background tasks there.
         if !Self.isRunningUnitTests {
+            if let userNotificationCenterPoster = notificationPoster as? UserNotificationCenterPoster {
+                userNotificationCenterPoster.onOpen = { [weak self] route in self?.openNotificationRoute(route) }
+                userNotificationCenterPoster.startHandlingClicks()
+            }
             // At launch no import is in progress yet, so any staging folder
             // left in Imports/ is from one that never finished.
             Task.detached(priority: .utility) { ElfImporter.removeLeftoverStagingFolders() }
             elfTaskScheduler.onTaskFinished = { [weak self] finishedTask in
                 self?.reportBackgroundTask(finishedTask)
+                self?.elfScheduleRunner.noteTaskFinished(finishedTask)
                 // Repairs a background task asked for start once it's done.
                 self?.kitRepairQueue.startWaitingRepairs()
             }
@@ -1447,6 +1536,8 @@ final class CompanionManager: ObservableObject {
                 self?.errorReportPresenter.offerReport(for: error, origin: .backgroundTask)
             }
             elfTaskScheduler.loadTasksAndResumeInterruptedOnes()
+            // After the tasks load, so a run requeued at launch counts as active.
+            elfScheduleRunner.start()
             mainElfMemoryKeeper.start()
             // The socket the browser extension's native messaging host
             // connects to (never the test host's: it would take the real one).
@@ -1755,6 +1846,8 @@ final class CompanionManager: ObservableObject {
         screenActionCoordinator.stopRunningActions(spokenReason: nil)
         BrowserExtensionBridge.shared.stop()
         KitActServer.shared.stop()
+        // The unit-test host never starts the runner, so it never builds it here.
+        if !Self.isRunningUnitTests { elfScheduleRunner.stop() }
 
         currentResponseTask?.cancel()
         currentResponseTask = nil
