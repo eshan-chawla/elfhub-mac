@@ -712,7 +712,9 @@
   zoom, the settled look and its settle frames, the fresh capture after click_element scrolled, the comparison frame for a click's target,
   trace frames): each checks `currentScreenUnavailability()` before it captures and again once the picture is in, and a capture that
   returns on a screen that went away is dropped — `ComputerUseScreenUnavailableError`, nothing sent, recorded or kept (not even the
-  window's controls read beside it); the comparison then reads "unchanged" and the coordinator refuses the step. All of it goes through
+  window's controls read beside it); the comparison then reads "unchanged" and the coordinator refuses the step. The window's controls
+  read for the run's first screenshot (`describeInterface`, which the pipeline took before the run) are gated the same way: not read on
+  an unavailable screen, and dropped (nil) if it went away during the read. All of it goes through
   `ComputerUseScreenCapturer` (`.live`: ScreenCaptureKit, Accessibility, `Task.sleep`; tests pass their own, so none touches the real
   screen). `ComputerUseSession` ends the run as the user's step when a screenshot, zoom, read_page (checked before the page is read) or
   click_element's post-scroll capture finds the screen gone ("Not executed: the screen locked.", a `usersStep` trace step; the click kept

@@ -163,7 +163,8 @@ One entry per test file, with what it covers.
   sleep ending a wait at once while Esc still does, a wait never starting on a screen the session check finds locked and one that ends on
   another user's session throwing, a lock mid-run ending the sub-task as the user's step, the pointer never put back on a sleeping or
   locked screen; the live screen never capturing a locked screen (screenshot, settled look, zoom, comparison frame) and dropping a
-  screenshot or comparison frame taken as it locked, through a counting `ComputerUseScreenCapturer`; `FakeComputerUseWakeGuard`)
+  screenshot or comparison frame taken as it locked, through a counting `ComputerUseScreenCapturer`; the window's controls never read
+  from a locked screen and never returned when read as it locked; `FakeComputerUseWakeGuard`)
 - `ComputerUseFeedbackSettingsTests` (both quiet-screen-work switches on by default; each reads its own key, from an in-memory
   `UserDefaults`
   subclass, so no preferences file is written)

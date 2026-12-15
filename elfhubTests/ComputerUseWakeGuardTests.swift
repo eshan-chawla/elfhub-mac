@@ -361,6 +361,59 @@ struct ComputerUseWakeGuardTests {
         #expect(await lockingLiveScreen.targetRegionChanged(since: captureTheModelSaw, aroundScreenshotPixel: clickTarget) == false)
     }
 
+    /// The window in front as the controls reader would find it: one button.
+    private func windowWithAnExportButton() -> AccessibilitySnapshot {
+        AccessibilitySnapshot(
+            applicationName: "Numbers",
+            windowTitle: "Budget",
+            elements: [
+                AccessibilitySnapshotElement(
+                    role: "AXButton",
+                    title: "Export",
+                    value: nil,
+                    frameInCoreGraphicsGlobalCoordinates: CGRect(x: 100, y: 100, width: 80, height: 20),
+                    isEnabled: true,
+                    isSecureTextField: false
+                ),
+            ],
+            wasTruncated: false
+        )
+    }
+
+    @Test func theWindowsControlsAreNeverReadFromALockedScreen() async {
+        let wakeGuard = FakeComputerUseWakeGuard()
+        let screenActionCoordinator = ScreenActionCoordinator(wakeGuard: wakeGuard)
+        var controlsReadCount = 0
+        var capturer = countingCapturer {}
+        capturer.snapshotOfFrontmostWindow = {
+            controlsReadCount += 1
+            return windowWithAnExportButton()
+        }
+        let liveScreen = makeLiveScreen(screenActionCoordinator: screenActionCoordinator, capturer: capturer)
+        // The run's first screenshot was taken before the run, so its
+        // controls are read when the screen agent asks for them.
+        #expect(await liveScreen.describeInterface(on: firstCapture())?.contains("Export") == true)
+        #expect(controlsReadCount == 1)
+        // No notification arrived: only the session check knows.
+        wakeGuard.sessionUnavailability = .screenLocked
+        #expect(await liveScreen.describeInterface(on: firstCapture()) == nil)
+        #expect(controlsReadCount == 1)
+    }
+
+    @Test func controlsReadAsTheScreenLockedNeverReachTheModel() async {
+        let wakeGuard = FakeComputerUseWakeGuard()
+        let screenActionCoordinator = ScreenActionCoordinator(wakeGuard: wakeGuard)
+        var capturer = countingCapturer {}
+        // The screen locks while the window is being read: what came back
+        // could be the lock screen's.
+        capturer.snapshotOfFrontmostWindow = {
+            wakeGuard.sessionUnavailability = .screenLocked
+            return windowWithAnExportButton()
+        }
+        let liveScreen = makeLiveScreen(screenActionCoordinator: screenActionCoordinator, capturer: capturer)
+        #expect(await liveScreen.describeInterface(on: firstCapture()) == nil)
+    }
+
     @Test func aLockMidRunEndsTheSubtaskAsTheUsersStep() async throws {
         let home = ElfHome(directory: FileManager.default.temporaryDirectory.appendingPathComponent("elf-\(UUID().uuidString)", isDirectory: true))
         try home.createIfNeeded()

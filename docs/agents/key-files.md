@@ -881,7 +881,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `ComputerUseLiveScreen` (capture + the coordinator, settle by fingerprint, the window's controls read alongside each screenshot's
   capture; its waits go through the coordinator so sleep or a lock ends them; every capture, Accessibility read and settle sleep goes
   through `ComputerUseScreenCapturer`, `.live` in the app and the test's own in tests; each capture checks the screen before and after
-  and throws `ComputerUseScreenUnavailableError` rather than return a picture of a screen that's asleep, locked or another user's).
+  and throws `ComputerUseScreenUnavailableError` rather than return a picture of a screen that's asleep, locked or another user's, and
+  `describeInterface`'s own read of the window's controls checks it the same way and gives nil).
   A step, wait or look (screenshot, zoom, read_page, the settled look) ended by sleep, a lock or a user switch ends the run as the
   user's step, keeps the refused step for "continue" and sets `screenUnavailabilityThatEndedTheRun`. With a
   `traceRecorder` it tells the run trace each step and frame (one extra capture between a round's steps, never replacing `latestCapture`

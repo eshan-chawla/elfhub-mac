@@ -1224,7 +1224,12 @@ final class ComputerUseLiveScreen: ComputerUseScreen {
         }
         // A capture this screen didn't take (the run's first): its controls
         // are read now, or nil when they can't be (or none are on this screen).
-        guard let snapshot = await capturer.snapshotOfFrontmostWindow() else { return nil }
+        // Gated like a capture: never read while the screen is asleep, locked
+        // or another user's, and dropped if it went away during the read
+        // (they could be the lock screen's).
+        guard screenActionCoordinator.currentScreenUnavailability() == nil,
+              let snapshot = await capturer.snapshotOfFrontmostWindow(),
+              screenActionCoordinator.currentScreenUnavailability() == nil else { return nil }
         return Self.promptText(for: snapshot, on: capture, convention: coordinateConvention)
     }
 
