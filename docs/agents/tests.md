@@ -231,7 +231,8 @@ One entry per test file, with what it covers.
 - `ElfChatThreadTests` (old chats are main's, one chat per side elf kept out of main's list, where an exchange goes, each elf's history,
   deleted Elfs' chats, imported chats merged and marked as having read outside content)
 - `ElfWebToolTests` (fetch policy, private addresses, page text, fetch_page only where led, non-text and redirects refused, web defaults per
-  elf, web-or-folders)
+  elf, web-or-folders; `pageOutlineIsFencedWithItsTitleAndAddressAndItsNotesStayOutside`: the page's title and address inside the fence,
+  elfhub's header and cut note outside)
 - `ElfTaskJournalTests` (events read back in order, a damaged line skipped, summaries redacted and cut to 200, journal deleted with its
   task, a partial line kept apart from the next entry, a cut-off run's last effect, relaunch
   marking open runs interrupted)
@@ -526,9 +527,9 @@ One entry per test file, with what it covers.
   code carries the Elf's mark; `aHandWrittenCommandTheUserSaidWasWrongStillCountsAsAFailedRun`: fix_command on a hand-written page
   command is refused but counts a failed run, and a hand-written screen command still gets the kind's answer)
 - `KitPageCodeRunnerTests` (`anOutlinesPersonalNumbersAreHiddenWhileTheSettingIsOn`: the outline and title, only while the switch is on;
-  `aCutOutlineLosesItsPartialLastLineSoASplitNumberCantShowThrough`; `aPageOutlineCountsAsWebContent`: an inspect_page outline marks the turn `.web`, a refused address
-  doesn't; a fake channel: kit sites with subdomains but not lookalikes, `page:` inputs URL-encoded and only web
-  addresses, which browser, the result's text; code sent with its inputs, host and time to the tab in front on a kit site; nothing
+  `aCutOutlineLosesItsPartialLastLineSoASplitNumberCantShowThrough`: a cut outline's partial last line is dropped;
+  `aPageOutlineCountsAsWebContent`: an inspect_page outline marks the turn `.web`, a refused address doesn't;
+  a fake channel: kit sites with subdomains but not lookalikes, `page:` inputs URL-encoded and only web addresses, which browser, the result's text; code sent with its inputs, host and time to the tab in front on a kit site; nothing
   sent for another site, a private site or app, no sites, no browser, a window the extension can't see, or user scripts off (naming
   chrome/allow-user-scripts); a browser behind brought forward and the page opened first; a page off the kit's sites never opened; a
   redirect off the site timing out; the extension's reasons passed on; Stop; cancelling the task stops a run waiting for its page

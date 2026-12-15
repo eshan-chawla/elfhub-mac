@@ -59,11 +59,14 @@ struct InspectPageTool: ElfTool {
     static let addressNotAllowedRefusal = "inspect_page only opens pages from your search results, links on pages you opened, addresses the user gave you, or your kits' own sites. For any other page, ask the user to open it, then call inspect_page without an address."
     static let privateNetworkRefusal = "inspect_page never opens pages on this Mac or its own network."
 
-    /// What the Elf reads of an outline: elfhub's own header and cut note outside the fence, the page's own text inside it.
+    /// What the Elf reads of an outline: elfhub's own header and cut note outside the fence; the page's own text,
+    /// title and address inside it, since a page chooses its title and (by redirect) its address.
     static func outlineResultText(address: String, title: String, withinSelector: String, outlineText: String, wasCut: Bool) -> String {
-        var resultText = "the page \(address)\(title.isEmpty ? "" : " (“\(title)”)") as an outline"
+        var resultText = "the page as an outline"
         if !withinSelector.isEmpty { resultText += " within \(withinSelector)" }
-        resultText += ":\n" + UntrustedContentFence.fenced(outlineText, describedAs: "page outline")
+        let titleLine = title.isEmpty ? "" : "title: \(title)\n"
+        let fencedText = "address: \(address)\n\(titleLine)\n" + outlineText
+        resultText += ":\n" + UntrustedContentFence.fenced(fencedText, describedAs: "page outline, with the page's own address and title")
         if wasCut {
             resultText += "\n… (cut short: pass within, a selector from above, to see one part whole)"
         }

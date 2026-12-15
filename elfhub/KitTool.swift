@@ -630,6 +630,7 @@ struct KitTool: ElfTool {
             : UntrustedContentFence.fenced(summary, describedAs: "why the command says it failed")
     }
 
+    /// Hides personal numbers in `text`, reading the screenshot setting's switch at the moment of the call.
     static func textHidingPersonalNumbersWhileSwitchedOn(_ text: String) -> String {
         ScreenshotSensitiveContentMasker.isEnabled ? SensitiveIdentifierDetector.textHidingPersonalNumbers(text) : text
     }

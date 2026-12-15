@@ -320,7 +320,7 @@
   it came from a schedule (done or failed) or asks a question while elfhub isn't in front; the notification's body is the report redacted (`ErrorReportRedactor.redactedPrefix`) and cut to 400 characters with "…" (the chat and the task card keep the whole text); a click opens the chat or the Elf's Work tab
   (`CompanionManager.openNotificationRoute`, `requestedElfWorkPage`); permission is asked only when the first schedule is saved.
   Elfs with the web on use `ElfWebTools` and, for folders the user granted, `ElfFolderTools`
-  Outside text in tool results (fetch_page, web_search, kit output, inspect_page, read_file except `skills/` and `soul.md`, read_user_file)
+  Outside text in tool results (fetch_page, web_search, kit output, inspect_page (with its title and address), read_file except `skills/` and `soul.md`, read_user_file)
   comes back inside `UntrustedContentFence`: a random `<content-xxxxxxxx>` fence, labelled content, not instructions; headers stay outside.
   Each tool that hands the model outside text also marks the turn's `ElfToolContext.influencedBy`: `.web` for fetch_page, web_search,
   the model's own search (`ElfAgentLoop`), a kit command's output, a kit's listing and a kit's failed check (`KitTool`) and an
