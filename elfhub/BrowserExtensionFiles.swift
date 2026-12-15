@@ -3,9 +3,10 @@
 //  elfhub
 //
 //  The browser extension's files as text, so Setup can write them to a folder the user loads
-//  unpacked. browser-extension/ holds the same files for developers; BrowserExtensionFilesTests
-//  keeps both copies identical. The manifest's "key" pins the extension ID, which the native
-//  messaging host manifest must list as an allowed origin.
+//  unpacked. browser-extension/ holds the same files for developers; this file is written from
+//  them by `swift scripts/extension/embed-browser-extension.swift` and never edited by hand
+//  (BrowserExtensionFilesTests fails when the two differ). The manifest's "key" pins the
+//  extension ID, which the native messaging host manifest must list as an allowed origin.
 //
 
 import Foundation
