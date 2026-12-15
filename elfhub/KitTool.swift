@@ -308,6 +308,7 @@ struct KitTool: ElfTool {
                            of: kit,
                            inputsThisTime: inputs,
                            failureReason: result.summary,
+                           actingStepsPerformedByScript: result.actingStepsPerformed,
                            recording: screenWork.lastFinishedSubtaskRecording
                        ) {
                         handedOverRun.toolOutcome.resultText += "\n\n" + repair.resultSentence

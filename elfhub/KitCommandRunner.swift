@@ -71,6 +71,8 @@ nonisolated struct KitCommandResult: Equatable, Sendable {
     /// goes to the Elf as it is. Unlike `wasRefusedBeforeStarting`, the run did happen (a completeness check
     /// of a trial), so it was counted and logged.
     var summaryIsSafeToPassPlain = false
+    /// How many acting screen steps a script performed before it ended (0 for other kinds).
+    var actingStepsPerformed = 0
 
     static let maximumSummaryCharacters = 600
 }
@@ -548,25 +550,38 @@ final class KitCommandRunner {
             stopSignal: stopSignal
         )
         let endedSession = sessionTicket.flatMap { sessionRegistry?.endSession(token: $0.token) }
+        // However it ended, so a repair knows whether the job done by hand
+        // began where the script began or only where it stopped.
+        let actingStepsPerformed = endedSession?.performedActingStepCount ?? 0
 
         if scriptExit.wasStopped || stopSignal.isStopRequested {
-            return KitCommandResult(outcome: .stopped, summary: "stopped.", standardOutput: scriptExit.standardOutput, outputWasCut: scriptExit.standardOutputWasCut)
+            return KitCommandResult(
+                outcome: .stopped, summary: "stopped.", standardOutput: scriptExit.standardOutput, outputWasCut: scriptExit.standardOutputWasCut,
+                actingStepsPerformed: actingStepsPerformed
+            )
         }
         if scriptExit.didTimeOut {
-            return Self.failed("\(commandReference) took longer than \(command.timeoutInSeconds) s.", standardOutput: scriptExit.standardOutput, outputWasCut: scriptExit.standardOutputWasCut)
+            return Self.failed(
+                "\(commandReference) took longer than \(command.timeoutInSeconds) s.",
+                standardOutput: scriptExit.standardOutput, outputWasCut: scriptExit.standardOutputWasCut, actingStepsPerformed: actingStepsPerformed
+            )
         }
         guard scriptExit.exitStatus == 0 else {
             let failureReason = endedSession?.lastStepFailure
                 ?? Self.lastLine(of: scriptExit.standardError).map(Self.withoutActPrefix)
                 ?? "it ended with status \(scriptExit.exitStatus)."
-            return Self.failed(failureReason, standardOutput: scriptExit.standardOutput, outputWasCut: scriptExit.standardOutputWasCut)
+            return Self.failed(
+                failureReason,
+                standardOutput: scriptExit.standardOutput, outputWasCut: scriptExit.standardOutputWasCut, actingStepsPerformed: actingStepsPerformed
+            )
         }
         let doneSummary = Self.lastLine(of: scriptExit.standardOutput) ?? "Done."
         return KitCommandResult(
             outcome: .done,
             summary: String(doneSummary.prefix(KitCommandResult.maximumSummaryCharacters)),
             standardOutput: scriptExit.standardOutput,
-            outputWasCut: scriptExit.standardOutputWasCut
+            outputWasCut: scriptExit.standardOutputWasCut,
+            actingStepsPerformed: actingStepsPerformed
         )
     }
 
@@ -689,12 +704,13 @@ final class KitCommandRunner {
         )
     }
 
-    private static func failed(_ reason: String, standardOutput: String = "", outputWasCut: Bool = false) -> KitCommandResult {
+    private static func failed(_ reason: String, standardOutput: String = "", outputWasCut: Bool = false, actingStepsPerformed: Int = 0) -> KitCommandResult {
         KitCommandResult(
             outcome: .failed,
             summary: String(reason.prefix(KitCommandResult.maximumSummaryCharacters)),
             standardOutput: standardOutput,
-            outputWasCut: outputWasCut
+            outputWasCut: outputWasCut,
+            actingStepsPerformed: actingStepsPerformed
         )
     }
 

@@ -268,7 +268,9 @@ better runs whatever a kit's origin — but never elfhub's built-in ones, which 
 ones, which stay as published. A command
 is kept only if the whole kit then passes its check — otherwise the kit is restored from a backup — so no unchecked code slips in, and
 an imported kit's own description stays as written. A recorded command that later fails is handed to the screen agent, and when that
-works its steps become the next version (the old one kept); a command someone wrote by hand isn't rewritten from one run's steps,
+works its steps become the next version (the old one kept) when they are the whole job — steps that took over where its script
+stopped are only the job's end, and a script of them would drop its start, so they are noted instead; a failure of the Mac's state
+(an app not in front, a locked screen, a hard line) changes nothing —; a command someone wrote by hand isn't rewritten from one run's steps,
 which would flatten its logic into one path, but learns what worked by hand as a note the screen agent reads next time. Whose code it
 is is told by the code itself: an Elf's only while its SHA-256 equals the one kept when an Elf's save of it was kept
 (`KitCommandAuthorship`). A comment in recorded scripts survives the user's edit, and a kit's source says nothing about one command,

@@ -364,23 +364,33 @@ final class KitCommandSaver {
     /// A failed screen or page command the screen agent then did by hand.
     /// A screen command whose code is exactly what an Elf's save wrote
     /// (`KitCommandAuthorship`) is rewritten from the steps that worked
-    /// (the earlier version kept); any other — written by hand, imported or
-    /// edited by the user —, and any page command, keeps its code and gets
-    /// what worked noted with it (the latest few), which the screen agent
-    /// reads when the command next goes to it. Never a built-in kit's.
+    /// (the earlier version kept), when those steps are the whole job
+    /// (`handStepsAreTheWholeJob`); any other — written by hand, imported or
+    /// edited by the user, or one whose steps by hand only finished what its
+    /// script began —, and any page command, keeps its code and gets what
+    /// worked noted with it (the latest few), which the screen agent reads
+    /// when the command next goes to it. A failure of the Mac's state
+    /// (`isFailureOfTheMacsState`) changes nothing. Never a built-in kit's.
     func repair(
         _ command: KitCommand,
         of kit: Kit,
         inputsThisTime: [String: String],
         failureReason: String,
+        actingStepsPerformedByScript: Int,
         recording: ScreenWorkForTurn.FinishedSubtaskRecording?
     ) async -> (resultSentence: String, chatNote: String?)? {
         guard !kit.source.isKeptAsPublished, command.kind == .screen || command.kind == .page, let recording,
               let commandReference = KitCommandReference(kitSlug: kit.slug, commandSlug: command.slug) else { return nil }
-        guard command.kind == .screen, KitCommandAuthorship.isElfWritten(commandReference, library: library) else {
+        // An app that wasn't in front, a locked screen or one of elfhub's hard lines: no other code would have done
+        // better, so neither a rewrite nor a note.
+        guard !Self.isFailureOfTheMacsState(failureReason) else { return nil }
+        let isElfWrittenScreenCommand = command.kind == .screen && KitCommandAuthorship.isElfWritten(commandReference, library: library)
+        guard isElfWrittenScreenCommand,
+              Self.handStepsAreTheWholeJob(recordedSteps: recording.recordedKitSteps, actingStepsPerformedByScript: actingStepsPerformedByScript) else {
             return await noteWhatWorkedByHand(
                 command, of: kit, codeAsRead: library.readScript(of: commandReference), inputsThisTime: inputsThisTime,
-                failureReason: failureReason, recording: recording
+                failureReason: failureReason, recording: recording,
+                whyItsScriptIsKept: isElfWrittenScreenCommand ? "failed part-way and the steps by hand only finished its job" : "is written by hand"
             )
         }
         guard case var .success(draft) = KitCommandWriter.screenCommand(
@@ -406,13 +416,40 @@ final class KitCommandSaver {
         }
     }
 
+    /// Whether the steps done by hand are the command's whole job, so they may become its script: its script acted
+    /// on nothing before it failed, or the steps by hand start from a known place (opening a site or an app). Otherwise
+    /// they began where the script stopped, and as a script they would be only the job's last part.
+    static func handStepsAreTheWholeJob(recordedSteps: [KitRecordedStep], actingStepsPerformedByScript: Int) -> Bool {
+        if actingStepsPerformedByScript == 0 {
+            return true
+        }
+        switch recordedSteps.first {
+        case .openWebsite, .openApplication:
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// Whether a run failed because of the Mac rather than its code: the app left the front, the screen locked, or one
+    /// of elfhub's hard lines (a private app or website, a page that can't be told, a password field), which the
+    /// screen agent keeps too. The executor's own sentences, so the two can't drift apart.
+    static func isFailureOfTheMacsState(_ failureReason: String) -> Bool {
+        failureReason.hasSuffix(KitScreenActionExecutor.notInFrontEnding)
+            || failureReason == KitScreenActionExecutor.screenUnavailableRefusal
+            || failureReason.hasSuffix(KitScreenActionExecutor.usersStepEnding)
+            || failureReason == KitScreenActionExecutor.passwordFieldTypingRefusal
+            || failureReason == KitScreenActionExecutor.passwordFieldKeysRefusal
+    }
+
     private func noteWhatWorkedByHand(
         _ command: KitCommand,
         of kit: Kit,
         codeAsRead: String?,
         inputsThisTime: [String: String],
         failureReason: String,
-        recording: ScreenWorkForTurn.FinishedSubtaskRecording
+        recording: ScreenWorkForTurn.FinishedSubtaskRecording,
+        whyItsScriptIsKept: String
     ) async -> (resultSentence: String, chatNote: String?)? {
         guard !recording.recordedKitSteps.isEmpty else { return nil }
         var notedCommand = command
@@ -435,7 +472,7 @@ final class KitCommandSaver {
         ) {
         case let .saved(commandReference, kitName, _, _):
             return (
-                "\(commandReference) is written by hand, so its script was kept; what worked by hand is now noted with it for next time.",
+                "\(commandReference) \(whyItsScriptIsKept), so its script was kept; what worked by hand is now noted with it for next time.",
                 "noted in the \(kitName) kit how “\(command.name)” was done by hand"
             )
         case let .notSaved(reason):

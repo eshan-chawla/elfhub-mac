@@ -485,7 +485,10 @@ One entry per test file, with what it covers.
   `aBackgroundSaveNeverDeletesCodeBesideACommandFileThatDoesntParse`: a folder with run.js beside a COMMAND.md that doesn't parse
   counts as a command, so a task's save_command is refused and run.js kept; `aMarkThatCantBeReadCountsAsHandWritten`: a mark of
   the wrong type (run counts kept) or a .stats.json that isn't JSON reads as hand-written; `aSaveThatIsPutBackLeavesTheMarkAsItWas`:
-  a refused save leaves the code and its mark as they were)
+  a refused save leaves the code and its mark as they were; `aCommandThatFailedPartWayIsNotedNotReplacedByItsTail`: an Elf's
+  recorded command whose script acted before failing, done by hand from where it stopped, gets a note and keeps its script; hand
+  steps are the whole job when the script acted on nothing or they start by opening a site or app; a failure of the Mac's state —
+  an app not in front, a locked screen, a hard line — is neither rewritten nor noted)
 - `KitRepairTests` (`aRepairsInstructionFencesWhatWasWrong`: a repair's problem reaches the Elf only inside a fence;
   `aRepairsInstructionNamesTheKitAndCommandBySlug`: save_command is told the kit and command slugs, the user still reads names;
   `aHandWrittenCommandIsNeverQueuedForABackgroundRepair`: the queue and fix_command refuse a hand-written page command until its

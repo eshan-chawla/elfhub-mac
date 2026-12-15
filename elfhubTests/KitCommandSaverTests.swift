@@ -422,7 +422,7 @@ struct KitCommandSaverTests {
         #expect(editedScript.contains(KitCommandWriter.recordedScriptMarker))
         try editedScript.write(to: scriptURL, atomically: true, encoding: .utf8)
         #expect(!KitCommandAuthorship.isElfWritten(reference, library: library))
-        let repair = try #require(await saver.repair(command, of: kit, inputsThisTime: [:], failureReason: "couldn't find the element with id old-box.", recording: workedByHand))
+        let repair = try #require(await saver.repair(command, of: kit, inputsThisTime: [:], failureReason: "couldn't find the element with id old-box.", actingStepsPerformedByScript: 0, recording: workedByHand))
         #expect(repair.chatNote == "noted in the Linkedin kit how “send message” was done by hand")
         #expect(try String(contentsOf: scriptURL, encoding: .utf8) == editedScript)
         #expect(!KitCommandAuthorship.isElfWritten(reference, library: library))           // a note doesn't make it the Elf's
@@ -549,7 +549,7 @@ struct KitCommandSaverTests {
         for _ in 0..<100 { await Task.yield() }                     // lets it get as far as waiting its turn
         // The screen agent did the job by hand: the note reads the hand-written code now, and waits behind the Elf's save.
         let note = Task {
-            await saver.repair(handWrittenCommand, of: kit, inputsThisTime: [:], failureReason: "the menu didn't open", recording: workedByHand)
+            await saver.repair(handWrittenCommand, of: kit, inputsThisTime: [:], failureReason: "the menu didn't open", actingStepsPerformedByScript: 0, recording: workedByHand)
         }
         for _ in 0..<100 { await Task.yield() }
         gate.answer(verdict: "pass")
@@ -677,5 +677,73 @@ struct KitCommandSaverTests {
         let second = try await tool.run(argumentsJSON: #"{"kit":"files","command":"greet","description":"greets","script":"echo hello","inputs":[{"name":"name"}]}"#, context: turnContext)
         #expect(!second.isFailure)
         #expect(library.readKit(slug: "files")?.command(withSlug: "greet")?.inputs == [KitCommandInput(name: "name", description: "optional who")])
+    }
+
+    // MARK: A repair rewrites only from steps that are the whole job
+
+    private static func pageTarget(domIdentifier: String, host: String) -> KitRecordedTarget {
+        KitRecordedTarget(applicationBundleIdentifier: Self.chrome, domIdentifier: domIdentifier, role: nil, name: nil, webPageHost: host)
+    }
+
+    /// Saves "mail/send-note" from a recording, as an Elf's save in the user's turn would: open-url
+    /// https://mail.example.com/, click #compose, type the note, click #send.
+    private static func saveRecordedSendNoteCommand(
+        library: KitLibrary, saver: KitCommandSaver
+    ) async throws -> (kit: Kit, command: KitCommand, scriptURL: URL) {
+        let recording = ScreenWorkForTurn.FinishedSubtaskRecording(
+            subtask: ScreenAgentSubtask(task: "send the note", contextFromElf: "", doneWhen: ""),
+            recordedKitSteps: [
+                .openWebsite(url: try #require(URL(string: "https://mail.example.com/")), browserBundleIdentifier: Self.chrome),
+                .click(Self.pageTarget(domIdentifier: "compose", host: "mail.example.com")),
+                .type(text: "See you at noon", applicationBundleIdentifier: Self.chrome, fieldName: "Message"),
+                .click(Self.pageTarget(domIdentifier: "send", host: "mail.example.com")),
+            ],
+            stepRecordLines: []
+        )
+        let request = KitSaveRequest(
+            kitName: "Mail", commandName: "send note", description: "Sends a note",
+            inputs: [KitSaveInput(name: "note", description: "what to say", valueThisTime: "See you at noon")]
+        )
+        let saved = await saver.saveScreenSteps(recording, as: request, mayReplaceHandWrittenCode: true)
+        #expect(saved.chatNote == "added “send note” to the Mail kit")
+        let reference = try #require(KitCommandReference("mail/send-note"))
+        #expect(KitCommandAuthorship.isElfWritten(reference, library: library))
+        let kit = try #require(library.readKit(slug: "mail"))
+        let command = try #require(kit.command(withSlug: "send-note"))
+        return (kit, command, library.directory.appendingPathComponent("mail/commands/send-note/run.sh"))
+    }
+
+    @Test func aCommandThatFailedPartWayIsNotedNotReplacedByItsTail() async throws {
+        let (library, rootURL, cleanUp) = Self.makeLibrary()
+        defer { cleanUp() }
+        let saver = Self.saver(library, rootURL: rootURL, reviewer: Self.passingReviewer)
+        // Recorded and saved as "mail/send-note": open-url https://mail.example.com/, click #compose, type, click #send.
+        let (kit, command, scriptURL) = try await Self.saveRecordedSendNoteCommand(library: library, saver: saver)
+        let scriptBefore = try String(contentsOf: scriptURL, encoding: .utf8)
+        let onlyTheLastStep = ScreenWorkForTurn.FinishedSubtaskRecording(
+            subtask: ScreenAgentSubtask(task: "send it", contextFromElf: "", doneWhen: ""),
+            recordedKitSteps: [.click(Self.pageTarget(domIdentifier: "send-now", host: "mail.example.com"))], stepRecordLines: []
+        )
+        let noted = try #require(await saver.repair(command, of: kit, inputsThisTime: [:], failureReason: "couldn't find the element with id send.", actingStepsPerformedByScript: 3, recording: onlyTheLastStep))
+        #expect(noted.chatNote == "noted in the Mail kit how “send note” was done by hand")
+        // The Elf isn't told the code is hand-written: it's the Elf's, kept because the steps by hand were only its end.
+        #expect(noted.resultSentence == "mail/send-note failed part-way and the steps by hand only finished its job, so its script was kept; what worked by hand is now noted with it for next time.")
+        #expect(try String(contentsOf: scriptURL, encoding: .utf8) == scriptBefore)
+
+        #expect(!KitCommandSaver.handStepsAreTheWholeJob(recordedSteps: onlyTheLastStep.recordedKitSteps, actingStepsPerformedByScript: 3))
+        #expect(KitCommandSaver.handStepsAreTheWholeJob(recordedSteps: onlyTheLastStep.recordedKitSteps, actingStepsPerformedByScript: 0))
+        #expect(KitCommandSaver.handStepsAreTheWholeJob(recordedSteps: [.openApplication(bundleIdentifier: Self.chrome)] + onlyTheLastStep.recordedKitSteps, actingStepsPerformedByScript: 3))
+        // The Mac's state isn't something a new script fixes: nothing is rewritten or noted.
+        #expect(KitCommandSaver.isFailureOfTheMacsState("com.google.Chrome isn't in front any more."))
+        #expect(KitCommandSaver.isFailureOfTheMacsState("the screen is locked or asleep."))
+        // Nor are elfhub's hard lines, which the screen agent keeps too.
+        #expect(KitCommandSaver.isFailureOfTheMacsState(KitScreenActionExecutor.unknownPageRefusal(in: "com.google.Chrome")))
+        #expect(KitCommandSaver.isFailureOfTheMacsState(KitScreenActionExecutor.privateWebsiteRefusal))
+        #expect(KitCommandSaver.isFailureOfTheMacsState("com.google.Chrome is on the private apps list: that's the user's step."))
+        #expect(KitCommandSaver.isFailureOfTheMacsState("that's a password field: typing there is the user's step."))
+        #expect(KitCommandSaver.isFailureOfTheMacsState("that's a password field: pressing keys there is the user's step."))
+        #expect(!KitCommandSaver.isFailureOfTheMacsState("couldn't find the element with id send."))
+        #expect(await saver.repair(command, of: kit, inputsThisTime: [:], failureReason: "com.google.Chrome isn't in front any more.", actingStepsPerformedByScript: 0, recording: onlyTheLastStep) == nil)
+        #expect(try String(contentsOf: scriptURL, encoding: .utf8) == scriptBefore)
     }
 }

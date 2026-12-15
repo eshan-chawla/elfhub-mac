@@ -18,6 +18,7 @@ import Testing
 private final class FakeKitSessionRegistry: KitActSessionRegistering {
     var isAvailable = true
     var failureToReportForNextSession: String?
+    var actingStepsToReportForNextSession = 0
     var actCommandPath = "/usr/bin/false"
     private(set) var begunReferences: [KitCommandReference] = []
     private(set) var endedTokens: [String] = []
@@ -34,6 +35,7 @@ private final class FakeKitSessionRegistry: KitActSessionRegistering {
         let token = "token-\(begunReferences.count)"
         let session = KitActSession(token: token, commandReference: commandReference, deadline: deadline, stopSignal: stopSignal, onProgress: onProgress)
         session.lastStepFailure = failureToReportForNextSession
+        session.performedActingStepCount = actingStepsToReportForNextSession
         sessionsByToken[token] = session
         return KitActSessionTicket(token: token, socketPath: "/tmp/not-a-socket", actCommandPath: actCommandPath)
     }
@@ -334,9 +336,11 @@ struct KitCommandRunnerTests {
         let fixture = Self.makeFixture()
         defer { fixture.cleanUp() }
         let reference = try Self.addCommand("fail", kind: .screen, script: "echo working\necho \"elfhub act: the folder picker didn't appear within 10 s.\" >&2\nexit 1\n", to: fixture.library)
+        fixture.registry.actingStepsToReportForNextSession = 2
         let result = await fixture.runner.run(reference, inputs: [:], startedBy: .userPress(buttonTitle: "Set up for me"))
         #expect(result.outcome == .failed)
         #expect(result.summary == "the folder picker didn't appear within 10 s.")
+        #expect(result.actingStepsPerformed == 2)
         #expect(fixture.auditEntries().first?.outcome == .notPerformed)
         #expect(fixture.auditEntries().first?.consentDecision == "the user pressed Set up for me")
 

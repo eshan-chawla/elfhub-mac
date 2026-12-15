@@ -119,10 +119,25 @@ final class KitScreenActionExecutor {
     func perform(_ request: KitActRequest, in session: KitActSession) async -> KitActResponse {
         let response = await performStep(request, in: session)
         session.performedStepCount += 1
+        if response.ok, Self.isActingStep(request.step) {
+            session.performedActingStepCount += 1
+        }
         if !response.ok {
             session.lastStepFailure = response.error
         }
         return response
+    }
+
+    /// Whether a step changes something on screen, as opposed to waiting,
+    /// reading, checking or reporting progress. A repair counts these: steps
+    /// done by hand after some of a script's own are only the rest of its job.
+    private static func isActingStep(_ step: KitActStep) -> Bool {
+        switch step {
+        case .openURL, .openApp, .click, .hover, .drag, .keys, .type:
+            return true
+        case .wait, .state, .check, .progress:
+            return false
+        }
     }
 
     private func performStep(_ request: KitActRequest, in session: KitActSession) async -> KitActResponse {
@@ -373,7 +388,7 @@ final class KitScreenActionExecutor {
         if isFocusedFieldSecure
             || (isSecureEventInputActive
                 && (!Self.keyComboHoldsCommandOrControl(comboString) || Self.keyComboPastes(comboString))) {
-            return .failure("that's a password field: pressing keys there is the user's step.")
+            return .failure(Self.passwordFieldKeysRefusal)
         }
         // The focused-field lookup waits on Accessibility, so Stop, the run's end, a locked screen, another app in
         // front or a private website may have come meanwhile: every hard line is asked again right before the key.
@@ -406,7 +421,7 @@ final class KitScreenActionExecutor {
         if let refusal = await refusalBeforeActing(in: applicationBundleIdentifier, session: session) { return .failure(refusal) }
         let isFocusedFieldSecure = await controller.isFocusedElementSecureTextField()
         if controller.isSecureEventInputActive() || isFocusedFieldSecure {
-            return .failure("that's a password field: typing there is the user's step.")
+            return .failure(Self.passwordFieldTypingRefusal)
         }
         let typedAllOfIt = await controller.typeText(text, shouldContinue: {
             self.reasonTypingMustStop(in: applicationBundleIdentifier, session: session) == nil
@@ -465,10 +480,25 @@ final class KitScreenActionExecutor {
 
     // MARK: Checks
 
-    static let privateWebsiteRefusal = "this website is on the private list: that's the user's step."
+    // The refusals a repair reads as the Mac's state rather than the
+    // script's fault (`KitCommandSaver.isFailureOfTheMacsState`), named
+    // once so the two can't drift apart.
+
+    /// How a refusal of a step elfhub leaves to the user ends: a private app
+    /// or website, a page that can't be told.
+    static let usersStepEnding = ": that's the user's step."
+    static let privateWebsiteRefusal = "this website is on the private list" + usersStepEnding
+    static let passwordFieldTypingRefusal = "that's a password field: typing there is the user's step."
+    static let passwordFieldKeysRefusal = "that's a password field: pressing keys there is the user's step."
+    static let screenUnavailableRefusal = "the screen is locked or asleep."
+    static let notInFrontEnding = " isn't in front any more."
 
     static func unknownPageRefusal(in applicationBundleIdentifier: String) -> String {
-        "couldn't tell which page is showing in \(applicationBundleIdentifier): that's the user's step."
+        "couldn't tell which page is showing in \(applicationBundleIdentifier)" + usersStepEnding
+    }
+
+    static func notInFrontRefusal(_ applicationBundleIdentifier: String) -> String {
+        applicationBundleIdentifier + notInFrontEnding
     }
 
     /// Before a step that only reads: Accessibility, an unlocked screen and
@@ -478,10 +508,10 @@ final class KitScreenActionExecutor {
             return "elfhub needs Accessibility (System Settings › Privacy & Security › Accessibility)."
         }
         if controller.isScreenUnavailable() {
-            return "the screen is locked or asleep."
+            return Self.screenUnavailableRefusal
         }
         if controller.isApplicationPrivacyBlocked(applicationBundleIdentifier) {
-            return "\(applicationBundleIdentifier) is on the private apps list: that's the user's step."
+            return "\(applicationBundleIdentifier) is on the private apps list" + Self.usersStepEnding
         }
         return nil
     }
@@ -499,7 +529,7 @@ final class KitScreenActionExecutor {
             return readingRefusal
         }
         guard controller.frontmostApplicationBundleIdentifier() == applicationBundleIdentifier else {
-            return "\(applicationBundleIdentifier) isn't in front any more."
+            return Self.notInFrontRefusal(applicationBundleIdentifier)
         }
         // The tab's own page as before, with every page the focus is in (a frame of it, a side panel, and each page
         // around that): the focus's pages are added to the tab's, never put in its place.
@@ -539,13 +569,13 @@ final class KitScreenActionExecutor {
             return stoppedReason
         }
         if controller.isScreenUnavailable() {
-            return "the screen is locked or asleep."
+            return Self.screenUnavailableRefusal
         }
         guard controller.frontmostApplicationBundleIdentifier() == applicationBundleIdentifier else {
-            return "\(applicationBundleIdentifier) isn't in front any more."
+            return Self.notInFrontRefusal(applicationBundleIdentifier)
         }
         if controller.isSecureEventInputActive() {
-            return "that's a password field: typing there is the user's step."
+            return Self.passwordFieldTypingRefusal
         }
         return nil
     }
@@ -569,7 +599,7 @@ final class KitScreenActionExecutor {
         var secondsWaited = 0.0
         while true {
             if let stoppedReason = session.reasonItCantGoOn() { return .interrupted(stoppedReason) }
-            if controller.isScreenUnavailable() { return .interrupted("the screen is locked or asleep.") }
+            if controller.isScreenUnavailable() { return .interrupted(Self.screenUnavailableRefusal) }
             if await condition() { return .conditionMet }
             guard secondsWaited < limitInSeconds else { return .timedOut }
             await controller.pause(seconds: pollIntervalInSeconds)

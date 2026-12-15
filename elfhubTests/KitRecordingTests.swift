@@ -804,7 +804,7 @@ struct KitRecordingTests {
             recordedKitSteps: [.click(Self.pageTarget(domIdentifier: "new-box")), .type(text: "Hi Grace", applicationBundleIdentifier: Self.chrome, fieldName: nil)],
             stepRecordLines: []
         )
-        let repair = try #require(await saver.repair(command, of: kit, inputsThisTime: ["recipient": "grace", "message": "Hi Grace"], failureReason: "couldn't find the element with id old-box.", recording: workedByHand))
+        let repair = try #require(await saver.repair(command, of: kit, inputsThisTime: ["recipient": "grace", "message": "Hi Grace"], failureReason: "couldn't find the element with id old-box.", actingStepsPerformedByScript: 0, recording: workedByHand))
         #expect(repair.chatNote == "repaired “send message” in the Linkedin kit")
         let rewrittenScript = try String(contentsOf: library.directory.appendingPathComponent("linkedin/commands/send-message/run.sh"), encoding: .utf8)
         #expect(rewrittenScript.contains("'new-box'"))
@@ -818,7 +818,7 @@ struct KitRecordingTests {
         try library.installBuiltInKits(BuiltInKits.all)
         let chromeKit = try #require(library.readKit(slug: "chrome"))
         let chromeCommand = try #require(chromeKit.command(withSlug: "load-extension"))
-        #expect(await saver.repair(chromeCommand, of: chromeKit, inputsThisTime: [:], failureReason: "x", recording: workedByHand) == nil)
+        #expect(await saver.repair(chromeCommand, of: chromeKit, inputsThisTime: [:], failureReason: "x", actingStepsPerformedByScript: 0, recording: workedByHand) == nil)
         #expect(library.elfChanges(forKitSlug: "linkedin").map(\.summary) == ["added “send message”", "repaired “send message” from steps that worked"])
     }
 
@@ -875,7 +875,7 @@ struct KitRecordingTests {
                 recordedKitSteps: [.click(Self.pageTarget(domIdentifier: "archive-\(attempt)", host: "trello.com"))],
                 stepRecordLines: ["click “Archive \(attempt)” (button) in Google Chrome (trello.com)"]
             )
-            let noted = try #require(await saver.repair(latestCommand, of: kit, inputsThisTime: [:], failureReason: "the menu didn't open (try \(attempt))", recording: recording))
+            let noted = try #require(await saver.repair(latestCommand, of: kit, inputsThisTime: [:], failureReason: "the menu didn't open (try \(attempt))", actingStepsPerformedByScript: 0, recording: recording))
             #expect(noted.chatNote == "noted in the Trello kit how “archive card” was done by hand")
             latestCommand = try #require(library.readKit(slug: "trello")?.command(withSlug: "archive-card"))
         }

@@ -213,11 +213,16 @@ struct KitScreenActionExecutorTests {
     @Test func aPageElementIsClickedWithTheRealPointerAtItsCentre() async throws {
         let fakeScreen = FakeKitScreen()
         fakeScreen.elementsByDomIdentifier["devMode"] = FakeKitScreen.webElement()
-        let response = try await Self.perform(["click", "--app", Self.chrome, "--dom-id", "devMode"], on: fakeScreen)
+        let session = Self.session()
+        let response = try await Self.perform(["click", "--app", Self.chrome, "--dom-id", "devMode"], on: fakeScreen, in: session)
         #expect(response.ok)
         // Never AXPress on web content: it can report success without
         // running the page's handlers.
         #expect(fakeScreen.actions == ["pointer click at 120,210"])
+        #expect(session.performedActingStepCount == 1)
+        // A click that didn't happen isn't counted.
+        #expect(!(try await Self.perform(["click", "--app", Self.chrome, "--dom-id", "missing"], on: fakeScreen, in: session)).ok)
+        #expect(session.performedActingStepCount == 1)
     }
 
     @Test func aCoveredPageElementIsScrolledIntoViewAndCheckedAgain() async throws {
@@ -659,6 +664,7 @@ struct KitScreenActionExecutorTests {
         fakeScreen.connectedBundleIdentifiers = [Self.chrome]
         #expect(await executor.perform(request, in: session).ok)
         #expect(session.performedStepCount == 2)
+        #expect(session.performedActingStepCount == 0)
     }
 
     @Test func whetherTheExtensionMayRunPageCodeIsWaitedFor() async throws {
