@@ -139,6 +139,18 @@ struct KitAuditTests {
             #"cat "$ELFHUB_COMMAND_FOLDER/../../../other-kit/commands/x/run.sh""#,
             #"cat "${ELFHUB_COMMAND_FOLDER}/../../../../Elfs/main/user.md""#,
             #"cd "$(dirname "$0")/../../..""#,
+            // The other ways a script finds its own folder.
+            #"cat "$(dirname -- "$0")/../../../other-kit/commands/x/run.sh""#,
+            #"cd "$( dirname "$0" )/../../..""#,
+            #"cd "`dirname "$0"`/../../..""#,
+            #"cd "$(dirname "${0}")/../../..""#,
+            #"cd "$(dirname "${BASH_SOURCE[0]}")/../../..""#,
+            #"cd "$(dirname "$BASH_SOURCE")/../../..""#,
+            // Python and AppleScript.
+            #"path = os.path.join(home, "Library", "Application Support", "elfhub")"#,
+            #"path = Path.home() / "Library" / "Application Support" / "elfhub""#,
+            #"set elfsFolder to (path to application support folder as text) & "elfhub:Elfs:""#,
+            #"cat ".elf-changes.json""#,
         ]
         for blockedScript in blockedScripts {
             #expect(Self.problems(in: blockedScript).contains { $0.problem == "reaches into elfhub's own data" && $0.blocksUse },
@@ -161,6 +173,10 @@ struct KitAuditTests {
             #"ls ~/Library/Application\ Support/Google"#,
             #"echo "made with elfhub""#,
             #"echo "see https://example.com/elfhub/docs""#,
+            // A file of the kit's own whose name only ends like one of a kit's records.
+            #"npm audit --json > npm.audit.json"#,
+            #"echo x > weekly.stats.json"#,
+            #"cp report compilation.stats.json"#,
         ]
         for allowedScript in allowedScripts {
             #expect(!Self.problems(in: allowedScript).contains { $0.problem == "reaches into elfhub's own data" }, "\(allowedScript)")
@@ -171,6 +187,47 @@ struct KitAuditTests {
             text: "---\nname: load\ndescription: x\nkind: terminal\n---\nBy hand: paste ~/Library/Application Support/elfhub/BrowserExtension\n"
         )
         #expect(KitStaticChecks.findings(inFiles: [description]).isEmpty)
+    }
+
+    @Test func aScreenCommandMayRunTheActWrapperButNotUseItsPaths() {
+        // A screen command gets $ELFHUB_ACT and $ELFHUB_ACT_SOCKET, which lie in elfhub's data folder, and the rule on
+        // elfhub's screen steps doesn't apply in its folder.
+        func screenCommandProblems(in script: String) -> [KitAuditFinding] {
+            KitStaticChecks.findings(inFiles: [
+                KitContents.TextFile(path: "commands/x/COMMAND.md", text: "---\nname: x\nkind: screen\n---\n"),
+                KitContents.TextFile(path: "commands/x/run.sh", text: script),
+            ])
+        }
+        let blockedScripts = [
+            #"cat "$(dirname "$ELFHUB_ACT_SOCKET")/Elfs/main/user.md""#,
+            #"echo x >> "${ELFHUB_ACT_SOCKET%/*}/Elfs/main/user.md""#,
+            #"cat "$(dirname "$ELFHUB_ACT")/../Elfs/main/user.md""#,
+            #"cat "${ELFHUB_ACT%/*}/../Elfs/main/user.md""#,
+            #"printf x > "$ELFHUB_ACT""#,
+            #"cp helper "$ELFHUB_ACT""#,
+            #"ls "$ELFHUB_ACT/..""#,
+        ]
+        for blockedScript in blockedScripts {
+            #expect(screenCommandProblems(in: blockedScript).contains { $0.problem == "reaches into elfhub's own data" && $0.blocksUse },
+                    "\(blockedScript)")
+        }
+        let allowedScripts = [
+            #""$ELFHUB_ACT" click --app 'com.google.Chrome' --title OK"#,
+            #"if "$ELFHUB_ACT" state --app com.apple.Safari; then"#,
+            #"x=1; "$ELFHUB_ACT" wait --app 'com.apple.Notes' --timeout 5"#,
+        ]
+        for allowedScript in allowedScripts {
+            #expect(screenCommandProblems(in: allowedScript).isEmpty, "\(allowedScript)")
+        }
+    }
+
+    @Test func elfhubsBuiltInKitsPassTheAutomaticChecks() {
+        // A built-in kit is trusted as shipped, not checked; once one of its files is changed by hand it is checked like any
+        // other kit, and elfhub's own words in it (a comment naming the act wrapper) mustn't be what blocks it.
+        for builtInKit in BuiltInKits.all {
+            let kitFiles = builtInKit.files.sorted { $0.key < $1.key }.map { KitContents.TextFile(path: $0.key, text: $0.value) }
+            #expect(!KitStaticChecks.findings(inFiles: kitFiles).contains { $0.blocksUse }, "\(builtInKit.slug)")
+        }
     }
 
     @Test func commentLookingLinesAreScannedAndOnlyDescriptionsAreLeftToTheReview() {
@@ -404,21 +461,29 @@ struct KitAuditTests {
     @Test func aLongLineOfNearMissesOfElfhubsOwnDataIsCheckedQuicklyAndNotBlocked() {
         // For each way of reaching elfhub's data, the longest line the rules read, made of a near miss over and over:
         // every place a match could start is tried and fails close to its end.
-        let nearMisses = [
-            "Application Support/e",
-            " com.elfhub",
-            " .audit.jso",
-            #""$ELFHUB_COMMAND_FOLDER/../../KIT.md" "#,
-            #""$(dirname "$0")/../../KIT.md" "#,
-        ]
-        for nearMiss in nearMisses {
+        func lineOfRepeated(_ nearMiss: String) -> String {
             let repeatCount = KitStaticChecks.maximumCheckedLineCharacters / nearMiss.utf16.count + 1
-            let longLine = String(String(repeating: nearMiss, count: repeatCount).prefix(KitStaticChecks.maximumCheckedLineCharacters))
-            #expect(longLine.utf16.count == KitStaticChecks.maximumCheckedLineCharacters, "\(nearMiss)")
+            return String(String(repeating: nearMiss, count: repeatCount).prefix(KitStaticChecks.maximumCheckedLineCharacters))
+        }
+        let longLinesOfNearMisses = [
+            lineOfRepeated("Application Support/e"),
+            lineOfRepeated(" com.elfhub"),
+            lineOfRepeated(" .audit.jso"),
+            lineOfRepeated(#""$ELFHUB_COMMAND_FOLDER/../../KIT.md" "#),
+            lineOfRepeated(#""$(dirname "$0")/../../KIT.md" "#),
+            "$(dirname" + String(repeating: " ", count: KitStaticChecks.maximumCheckedLineCharacters - "$(dirname".utf16.count),
+            lineOfRepeated(#""$ELFHUB_AC""#),
+            // Allowed runs of the act wrapper, each read back to where its command starts.
+            lineOfRepeated(#"; "$ELFHUB_ACT" x"#),
+            // AppleScript's folder, then a gap where a quoted name could start at every quote.
+            lineOfRepeated(#"path to application support folder "el "#),
+        ]
+        for longLine in longLinesOfNearMisses {
+            #expect(longLine.utf16.count == KitStaticChecks.maximumCheckedLineCharacters, "\(longLine.prefix(40))")
             var findings: [KitAuditFinding] = []
             let checkDuration = ContinuousClock().measure { findings = Self.problems(in: longLine) }
-            #expect(checkDuration < .seconds(1), "\(nearMiss)")
-            #expect(!findings.contains { $0.problem == "reaches into elfhub's own data" }, "\(nearMiss)")
+            #expect(checkDuration < .seconds(1), "\(longLine.prefix(40))")
+            #expect(!findings.contains { $0.problem == "reaches into elfhub's own data" }, "\(longLine.prefix(40))")
         }
     }
 

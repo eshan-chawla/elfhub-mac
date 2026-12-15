@@ -751,7 +751,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   (`readOfficialRecord`, `slugOfOfficialKit`, `filesForOfficialMerge`, `installOfficialKit` (which writes the record) with
   `swapInStagedKitFolder` and what it carries over, `fingerprint(ofFileSHA256s:)`) and the deleted ones in .removed-official.json
   (`officialKitsRemovedByUser`, `setOfficialKit(_:removedByUser:)`); `BuiltInKit`.
-- **`KitStaticChecks.swift`** (~1,120 lines) — elfhub's automatic checks, Foundation only because `scripts/kits/kit-registry.sh` also
+- **`KitStaticChecks.swift`** (~1,230 lines) — elfhub's automatic checks, Foundation only because `scripts/kits/kit-registry.sh` also
   compiles it into the registry tool: `KitAuditFinding`, `KitContents` (a kit's text files, problems, fingerprint) and `KitStaticChecks`
   (blocking and worth-a-look patterns over every line, split commands joined, and Markdown a script could run; the screen-steps rule
   outside screen commands' folders; a file the kit downloads that any of its scripts runs, by name; page code (.js) its own, over its

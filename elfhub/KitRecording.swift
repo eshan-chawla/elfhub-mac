@@ -336,7 +336,7 @@ nonisolated enum KitCommandWriter {
         var scriptLines = [
             "#!/bin/sh",
             "# \(oneLine(saveRequest.commandName)): \(recordedScriptMarker)",
-            "# (\(recordingDate.formatted(.iso8601.year().month().day()))). Every step goes through \"$ELFHUB_ACT\", which checks it first.",
+            "# (\(recordingDate.formatted(.iso8601.year().month().day()))). Every step goes through elfhub's act wrapper, which checks it first.",
             "set -e",
             "\"$ELFHUB_ACT\" progress \(KitShell.doubleQuoted(oneLine(saveRequest.commandName)) + "…")",
         ]

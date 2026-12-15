@@ -988,11 +988,16 @@
     `ELFHUB_RUN_TOKEN`, `elfhub act`) in a script outside a screen command's folder (its COMMAND.md's front matter says
     `kind: screen`, read without `KitCommand`), raw sockets, keychain, ssh / cloud keys,
     browser cookies and logins, LaunchAgents / crontab, tccutil / csrutil / spctl, removing quarantine, `rm -rf` of / or home, and
-    elfhub's own data ("reaches into elfhub's own data"): a line naming its data folder (`Application Support/elf…`, the space
-    plain, escaped or inside the folder's quotes), an id starting `com.elfhub.` (its settings, the browser bridge's host) or a kit's
-    records (`.audit.json`, `.official.json`, `.stats.json`, `.elf-changes.json`), in any case, or climbing three or more `/..` up
-    from `$ELFHUB_COMMAND_FOLDER` or `$(dirname "$0")`, out of its kit (one or two, to a sibling command or its KIT.md, stay
-    allowed; a Markdown description naming the folder is left to the review); worth a
+    elfhub's own data plainly named ("reaches into elfhub's own data"): its data folder (`Application Support/elf…`, the space
+    plain, escaped or inside the folder's quotes; Python's quoted `"Application Support", "elf…"` or `/ "elf…"`; AppleScript's
+    `path to application support` with a quoted `"elf…` within 200 characters), an id starting `com.elfhub.` (its settings, the
+    browser bridge's host) or a kit's records (`.audit.json`, `.official.json`, `.stats.json`, `.elf-changes.json`, with no letter,
+    digit, `_`, `.` or `-` right before the dot, so `npm.audit.json` is the kit's own), all in any case; the act wrapper's paths in
+    a screen command (`$ELFHUB_ACT_SOCKET` at all, and `$ELFHUB_ACT` other than run as the command where a command starts, so not
+    `$(dirname "$ELFHUB_ACT")`, `${ELFHUB_ACT%/*}` or `> "$ELFHUB_ACT"`); or climbing three or more `/..` up from
+    `$ELFHUB_COMMAND_FOLDER` or the script's folder by `dirname` (of `$0`, `${0}`, `$BASH_SOURCE` or `${BASH_SOURCE[0]}`, in
+    `$( )` or backticks, after `--` or not), out of its kit (one or two, to a sibling command or its KIT.md, stay allowed; a
+    Markdown description naming the folder is left to the review; a first filter, like every rule); worth a
     look: network tools, `rm -r`, writes outside the kit, `do shell script`. Page code (.js) gets its own rules instead, matched over
     its whole text so a call split over lines is seen: blocking fetch / XMLHttpRequest / WebSocket / EventSource / sendBeacon, eval /
     `new Function`, `import(`, `document.cookie`, atob / fromCharCode; worth a look: password or card fields, local storage,
