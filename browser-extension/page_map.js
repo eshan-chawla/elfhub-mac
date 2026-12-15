@@ -682,4 +682,6 @@
   globalThis.elfhubScrollElementIntoView = scrollElementIntoView;
   globalThis.elfhubReadPageOutline = readPageOutline;
   globalThis.elfhubLoadWholePage = loadWholePage;
+  // The service worker's password check (runPageCode) uses this same rule, so a field the map won't show is checked too.
+  globalThis.elfhubIsPasswordLike = isPasswordLike;
 })();

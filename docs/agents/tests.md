@@ -388,18 +388,25 @@ One entry per test file, with what it covers.
   calls in the JS but the list's own "Show more" press and the out-of-sight scroll events; page code only through one `userScripts.execute`
   in its own world, while the window is focused, and
   a result holding a password field's text dropped, and runPageCode answering through `pageCodeAnswer`; the expected host passed to
-  the wrapper and to the whole-page load, whose guard in page_map.js answers `wrongHost`)
+  the wrapper and to the whole-page load, whose guard in page_map.js answers `wrongHost`; password fields read in every frame after
+  page_map.js (its `elfhubIsPasswordLike`) goes into each, the page code still in the main frame only, and a read that failed before
+  the run running nothing and after it dropping the answer; the openTab request's timeout pinned to its two constants)
 - `BrowserExtensionJavaScriptTests` (the extension's own JavaScript run in JavaScriptCore against a fake page by
   `ExtensionJavaScriptHarness`: `wrappedPageCode` runs page code with its inputs and returns its result as JSON, a page code error
   comes back as its message; a page on another host, one whose host can't be read, or no site named answers `wrongHost` before any of
   the code runs; every answer carries the page's `url`; `pageCodeAnswer` drops an error or a result holding a password field's text,
   plain or JSON-escaped and past the 300 characters reported, and keeps a list's reason only when it is one of `LIST_LOAD_REASONS`;
+  `passwordValuesFromInjectionResults` answers null, never an empty list, when the main frame gave no list (no answer, no frame, its
+  error, a subframe's list only) and joins every frame's lists, a blocked subframe adding nothing; `readPasswordFieldValuesInPage` over
+  page_map.js keeps password, one-time-code and CSS-masked fields (a masked contenteditable by its text, a field in a shadow root) and
+  never a plain one;
   loadAll doesn't repeat its selector when nothing matched; the harness also loads multi-line list constants and the top-level
   functions a loaded function calls, and runs async ones to their resolved promise over a fake `chrome` with session storage;
-  `closeOpenedTab` closes a window made for a tab unless the user went into it in front and not minimized, closes a tab they never
+  `closeOpenedTab` closes a popup made for a tab unless the user went into it in front and not minimized, closes a tab they never
   went to, and keeps a record when `tabs.remove` fails or its window can't be read so the alarm sweep retries; a restored normal window
-  made for a tab is the user's, a still-minimized one is closed, a dragged-out tab is judged like any user-window tab; `closeTabOnceOpened`
-  closes the tab of a late answer and ignores a failed open)
+  made for a tab is the user's while the tab is its active one and closed when another tab is in front, a still-minimized one is
+  closed, a dragged-out tab is judged like any user-window tab; `closeTabOnceOpened` closes the tab of a late answer and ignores a
+  failed open)
 - `BrowserExtensionBridgeTests` (suites `NativeMessageFramingTests`: round trip, split chunks, two in one chunk, over 8 MB refused;
   `BrowserExtensionBridgePeerRulesTests`: nc + Chromium parent + same uid accepted, another executable, a non-browser or Safari parent,
   another uid refused; `ChromiumBrowserListTests`; `BrowserExtensionBridgeSocketTests` over a real socket in a short /tmp path with a fake
@@ -521,9 +528,9 @@ One entry per test file, with what it covers.
   whole lists: item counts, the incomplete warning, the whole-page run's field and time, an older extension told to reload, a save
   refused when the whole page returns more; repairs: held until the request is answered and never twice, the instruction with the
   code, fix_command queuing and counting the wrong answer, an incomplete list repaired only while learning is on; only the code's own
-  failures repaired; an unfinished list load making the run incomplete and the save refused; loaders needing 1.6.0; the chrome kit's
-  reload-extension; background tabs: a command's page opened in the background and closed after, in front with the reason on the
-  card without a page / with an older extension (1.6.0, 1.7.0) / with
+  failures repaired (never a page whose password fields couldn't be read); an unfinished list load making the run incomplete and
+  the save refused; loaders needing 1.6.0; the chrome kit's reload-extension; background tabs: a command's page opened in the
+  background and closed after, in front with the reason on the card without a page / with an older extension (1.6.0, 1.7.0) / with
   several profiles, a connection given a moment to say its version, a tab that lands elsewhere closed with nothing run, a stopped
   run's tab still closed (also one stopped or cancelled while its tab was opening, once the tab comes), a list loaded out of sight
   checked once shown apart and the lesson kept (shown apart from then on, never with the browser brought forward, or background

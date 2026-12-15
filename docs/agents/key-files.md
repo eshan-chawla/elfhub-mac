@@ -714,7 +714,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `chrome.storage.session`, a tab the user went to kept, leftovers closed after 10 minutes); `userScriptsAllowed` in hello and ping;
   runPageCode: `chrome.userScripts.execute` in the world `elfhub-kit-commands` on the page still on the host elfhub named, checked
   inside the injected code (`wrongHost`), and its address (`url`, the page's own) checked again by elfhub before the result is used,
-  the code wrapped with `elfhub` inputs and waits, a result or an error holding a password field's text dropped and a list's reason
+  the code wrapped with `elfhub` inputs and waits, a result or an error holding a password field's text (read in every frame by
+  page_map.js's `elfhubIsPasswordLike`; unread, nothing runs or the answer is dropped) dropped and a list's reason
   only loadAll's own sentences (`pageCodeAnswer`); setTimeout reconnect 1/2/5 s
   then a 30 s alarm, focus/tab reconnects at most once per 10 s),
   `page_map.js` (read-only DOM walk in document order, each open shadow root where its host sits; writes only `data-elfhub-id`;

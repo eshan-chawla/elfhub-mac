@@ -115,7 +115,7 @@ struct BrowserExtensionFilesTests {
         // front on elfhub's asking, for the run).
         #expect(serviceWorker.components(separatedBy: "chrome.tabs.remove(").count == 2)
         #expect(serviceWorker.contains("async function closeOpenedTab(tabIdentifier) {\n  const openedTabsByIdentifier = await openedTabs();\n  if (!Object.prototype.hasOwnProperty.call(openedTabsByIdentifier, String(tabIdentifier))) return { closed: false };"))
-#expect(serviceWorker.contains("const userWentIntoItsWindow = isInWindowOfItsOwn && windowIsNotMinimized && (tabWindow.type === \"normal\" || tabWindow.focused === true);"))
+        #expect(serviceWorker.contains("const userWentIntoItsWindow = windowIsNotMinimized && (tabWindow.type === \"normal\" ? openedTab.active === true : tabWindow.focused === true);"))
         #expect(serviceWorker.contains("const userWentToIt = isInWindowOfItsOwn ? !tookFocus && userWentIntoItsWindow : openedTab.active === true;"))
         #expect(serviceWorker.contains("openedTabsByIdentifier[String(openedTab.id)] = { openedAt: Date.now(), tookFocus: takesFocus, ownWindowId };"))
         #expect(serviceWorker.contains("if (alarm.name === RECONNECT_ALARM_NAME) {\n    connectToElfhub();\n    closeStaleOpenedTabs();"))
@@ -133,6 +133,8 @@ struct BrowserExtensionFilesTests {
         let extensionOpenTabTimeoutSeconds = try millisecondsConstant("REQUEST_TIMEOUT_MILLISECONDS")
             / 1000 + millisecondsConstant("BACKGROUND_TAB_LOAD_MILLISECONDS") / 1000
         #expect(extensionOpenTabTimeoutSeconds < KitPageCodeRunner.kitTabOpeningTimeoutInSeconds)
+        // Those two constants are what an openTab request is given.
+        #expect(serviceWorker.contains("requestTimeoutMilliseconds = REQUEST_TIMEOUT_MILLISECONDS + BACKGROUND_TAB_LOAD_MILLISECONDS;"))
     }
 
     @Test func outOfSightAListThatStoppedGrowingEndsInsteadOfWaitingOutTheTime() throws {
@@ -170,5 +172,20 @@ struct BrowserExtensionFilesTests {
         #expect(serviceWorker.contains("js: [{ code: wrappedPageCode(request.code, inputs, pageCodeMilliseconds(request), request.expectedHost) }]"))
         #expect(serviceWorker.contains("await runInTab(chosenTab, loadWholePageInPage, [WHOLE_PAGE_LOAD_MILLISECONDS, request.expectedHost]);"))
         #expect(BrowserExtensionFiles.files["page_map.js"]?.contains("if (expectedHost && location.hostname.toLowerCase() !== String(expectedHost).toLowerCase()) return { wrongHost: true };") == true)
+    }
+
+    @Test func passwordFieldsAreReadInEveryFrameByThePageMapsRuleAndAPageWhoseFieldsCantBeReadAnswersNothing() throws {
+        let serviceWorker = try #require(BrowserExtensionFiles.files["service_worker.js"])
+        // page_map.js, whose isPasswordLike is the one rule for a password field, goes into every frame before the read.
+        #expect(serviceWorker.contains("target: { tabId: target.tabId, allFrames: true }"))
+        #expect(serviceWorker.contains("await chrome.scripting.executeScript({ target: { tabId: target.tabId, allFrames: true }, files: [\"page_map.js\"] });"))
+        #expect(BrowserExtensionFiles.files["page_map.js"]?.contains("globalThis.elfhubIsPasswordLike = isPasswordLike;") == true)
+        // The page code itself, and every other read, still runs in the main frame only.
+        #expect(serviceWorker.components(separatedBy: "allFrames: false").count == 3)
+        // Fails closed: unread before the run, nothing is run; unread after it, nothing it answered leaves.
+        #expect(serviceWorker.contains("couldn't read the page's password fields, so the code wasn't run"))
+        #expect(serviceWorker.contains("couldn't check its result against the page's password fields, so it was dropped"))
+        #expect(serviceWorker.contains("if (passwordValuesBefore === null) {\n    throw new Error(\"couldn't read the page's password fields, so the code wasn't run\");\n  }\n  await chrome.userScripts.configureWorld({"))
+        #expect(serviceWorker.contains("const passwordValuesAfter = await passwordFieldValues(target);\n  if (passwordValuesAfter === null) {\n    throw new Error(\"couldn't check its result against the page's password fields, so it was dropped\");\n  }"))
     }
 }

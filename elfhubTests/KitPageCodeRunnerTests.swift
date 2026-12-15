@@ -916,6 +916,9 @@ struct KitPageCodeRunnerTests {
         #expect(KitPageCodeRunner.isTheCodesFault(BrowserExtensionBridgeError.timedOut))
         #expect(!KitPageCodeRunner.isTheCodesFault(BrowserExtensionBridgeError.extensionReported("the tab in front is on another site now")))
         #expect(!KitPageCodeRunner.isTheCodesFault(BrowserExtensionBridgeError.connectionClosed))
+        // A page whose password fields couldn't be read says nothing about the code.
+        #expect(!KitPageCodeRunner.isTheCodesFault(BrowserExtensionBridgeError.extensionReported("couldn't read the page's password fields, so the code wasn't run")))
+        #expect(!KitPageCodeRunner.isTheCodesFault(BrowserExtensionBridgeError.extensionReported("couldn't check its result against the page's password fields, so it was dropped")))
 
         let (library, rootURL) = try Self.makeLibraryWithPageCommand(isChecked: true)
         defer { try? FileManager.default.removeItem(at: rootURL) }

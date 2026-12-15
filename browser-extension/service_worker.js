@@ -215,10 +215,11 @@ async function forgetOpenedTab(tabIdentifier) {
 
 // Closes a tab this extension opened (the window made for it goes with it), unless the user has gone to it: then it is
 // theirs, taken out of the group. A tab in the user's window (or one dragged there) is theirs once it's the active one.
-// The tab of a window of its own is always active there, so it is theirs only once they went into that window: for the
-// minimized normal window made when no browser window was open, once it is no longer minimized (Chrome's Dock icon
-// restores it); for a small popup window, once it is in front and not minimized. A window put in front because elfhub
-// asked (the user said yes to seeing the page for the run) closes when the run is done, while the tab is still in it.
+// A tab in a window of its own is theirs only once they went into that window: for the minimized normal window made when
+// no browser window was open, once it is no longer minimized (Chrome's Dock icon restores it) while the tab is its active
+// one, like a tab in the user's window (another tab may be in front once it's restored); for a small popup window, once
+// it is in front and not minimized. A window put in front because elfhub asked (the user said yes to seeing the page for
+// the run) closes when the run is done, while the tab is still in it.
 // The record is forgotten only when the tab is gone, was kept for the user, or was removed: a tab that could not be
 // removed, or whose window can't be read, stays remembered, so the sweep tries again.
 async function closeOpenedTab(tabIdentifier) {
@@ -234,7 +235,7 @@ async function closeOpenedTab(tabIdentifier) {
   const isInWindowOfItsOwn = ownWindowId !== null && openedTab.windowId === ownWindowId;
   if (isInWindowOfItsOwn && tabWindow === null) return { closed: false };
   const windowIsNotMinimized = isInWindowOfItsOwn && tabWindow.state !== "minimized";
-  const userWentIntoItsWindow = isInWindowOfItsOwn && windowIsNotMinimized && (tabWindow.type === "normal" || tabWindow.focused === true);
+  const userWentIntoItsWindow = windowIsNotMinimized && (tabWindow.type === "normal" ? openedTab.active === true : tabWindow.focused === true);
   const userWentToIt = isInWindowOfItsOwn ? !tookFocus && userWentIntoItsWindow : openedTab.active === true;
   if (userWentToIt) {
     await forgetOpenedTab(tabIdentifier);
@@ -423,38 +424,59 @@ function loadWholePageInPage(maximumMilliseconds, expectedHost) {
   return globalThis.elfhubLoadWholePage(maximumMilliseconds, expectedHost);
 }
 
-// Runs inside the page (the extension's isolated world, not the command's): what password and
-// one-time-code fields hold now, so a command's result can be checked for it.
+// Runs inside each frame of the page (the extension's isolated world, not the command's): what the fields page_map.js
+// counts as a password hold now (a password, one-time-code or card field, or one the page masks with CSS), in the
+// document and every open shadow root, so a command's result can be checked for it. Needs page_map.js in the frame:
+// without it this throws, and a main frame that throws is never taken for one without password fields.
 function readPasswordFieldValuesInPage(minimumLength) {
-  const secretAutocompletePattern = /cc-|one-time-code|current-password|new-password/i;
   const values = [];
   const visit = (rootNode) => {
+    for (const element of rootNode.querySelectorAll("input, textarea, [contenteditable]")) {
+      if (values.length >= 50) return;
+      if (!globalThis.elfhubIsPasswordLike(element)) continue;
+      const fieldText = typeof element.value === "string" ? element.value : element.innerText;
+      if (typeof fieldText === "string" && fieldText.length >= minimumLength) {
+        values.push(fieldText);
+      }
+    }
     for (const element of rootNode.querySelectorAll("*")) {
       if (element.shadowRoot) visit(element.shadowRoot);
-      if (values.length >= 50) return;
-      const tagName = element.tagName.toLowerCase();
-      if (tagName !== "input" && tagName !== "textarea") continue;
-      const isPassword = (tagName === "input" && (element.getAttribute("type") || "").toLowerCase() === "password")
-        || secretAutocompletePattern.test(element.getAttribute("autocomplete") || "");
-      if (isPassword && typeof element.value === "string" && element.value.length >= minimumLength) {
-        values.push(element.value);
-      }
     }
   };
   visit(document);
   return values;
 }
 
+// Every frame's password field values from readPasswordFieldValuesInPage's injection results, or null when the main
+// frame (frameId 0) gave no list: a page whose own fields weren't read is never taken for one without any. A subframe
+// Chrome wouldn't inject into adds nothing (the page code runs in the main frame only).
+function passwordValuesFromInjectionResults(injectionResults) {
+  if (!Array.isArray(injectionResults)) return null;
+  const mainFrameResult = injectionResults.find((injectionResult) => injectionResult && injectionResult.frameId === 0);
+  if (!mainFrameResult || !Array.isArray(mainFrameResult.result)) return null;
+  const passwordValues = [];
+  for (const injectionResult of injectionResults) {
+    if (!injectionResult || !Array.isArray(injectionResult.result)) continue;
+    for (const passwordValue of injectionResult.result) {
+      if (typeof passwordValue === "string") passwordValues.push(passwordValue);
+    }
+  }
+  return passwordValues;
+}
+
+// What the password fields of every frame of the target's tab hold now, read by page_map.js's own rule, or null when
+// they couldn't be read: runPageCode then runs nothing, or drops what the code answered.
 async function passwordFieldValues(target) {
   try {
+    await chrome.scripting.executeScript({ target: { tabId: target.tabId, allFrames: true }, files: ["page_map.js"] });
     const injectionResults = await chrome.scripting.executeScript({
-      target,
+      target: { tabId: target.tabId, allFrames: true },
       func: readPasswordFieldValuesInPage,
       args: [PASSWORD_VALUE_MINIMUM_LENGTH],
     });
-    return injectionResults && injectionResults[0] && Array.isArray(injectionResults[0].result) ? injectionResults[0].result : [];
+    return passwordValuesFromInjectionResults(injectionResults);
   } catch (error) {
-    return [];
+    return null;
   }
 }
 
@@ -784,6 +806,10 @@ async function runPageCode(request) {
     }
   }
   const passwordValuesBefore = await passwordFieldValues(target);
+  // What the code answers can't be checked on a page whose password fields can't be read, so it isn't run there.
+  if (passwordValuesBefore === null) {
+    throw new Error("couldn't read the page's password fields, so the code wasn't run");
+  }
   await chrome.userScripts.configureWorld({
     worldId: PAGE_CODE_WORLD_ID,
     csp: PAGE_CODE_WORLD_POLICY,
@@ -795,8 +821,11 @@ async function runPageCode(request) {
     js: [{ code: wrappedPageCode(request.code, inputs, pageCodeMilliseconds(request), request.expectedHost) }],
   });
   // The code may have filled a password field in; what any of them held before or holds now never leaves, in its
-  // result or in its error, so they are read before anything is thrown.
+  // result or in its error, so they are read before anything is thrown; unread, nothing the code answered leaves.
   const passwordValuesAfter = await passwordFieldValues(target);
+  if (passwordValuesAfter === null) {
+    throw new Error("couldn't check its result against the page's password fields, so it was dropped");
+  }
   const injectionResult = injectionResults && injectionResults[0];
   if (!injectionResult) {
     throw new Error("the page returned nothing");

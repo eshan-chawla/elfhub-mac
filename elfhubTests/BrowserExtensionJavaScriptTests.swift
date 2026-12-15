@@ -76,6 +76,77 @@ struct BrowserExtensionJavaScriptTests {
             == "its result held what's in a password field, so it was dropped")
     }
 
+    /// What `passwordValuesFromInjectionResults` answers for injection results written as JavaScript (nil: it answered null).
+    private func passwordValues(fromInjectionResults injectionResultsJavaScript: String) throws -> [String]? {
+        let harness = try ExtensionJavaScriptHarness()
+        let returnedValue = try harness.callServiceWorkerFunction(
+            "passwordValuesFromInjectionResults", argumentsJSON: "[\(injectionResultsJavaScript)]").get()
+        if returnedValue is NSNull { return nil }
+        return try #require(returnedValue as? [String])
+    }
+
+    @Test func aFailedPasswordReadIsNotAnEmptyList() throws {
+        // No answer, no frame, a main frame that failed, or only a subframe's list: the page's own fields weren't read.
+        #expect(try passwordValues(fromInjectionResults: "undefined") == nil)
+        #expect(try passwordValues(fromInjectionResults: "[]") == nil)
+        #expect(try passwordValues(fromInjectionResults: "[{ frameId: 0, error: \"x\" }]") == nil)
+        #expect(try passwordValues(fromInjectionResults: "[{ frameId: 3, result: [] }]") == nil)
+        // A main frame without password fields is read, and has none.
+        #expect(try passwordValues(fromInjectionResults: "[{ frameId: 0, result: [] }]") == [])
+        // Every frame's fields count; a subframe Chrome wouldn't read adds nothing.
+        #expect(try passwordValues(fromInjectionResults: """
+            [{ frameId: 0, result: ["hunter2!"] }, { frameId: 3, result: ["4711-code"] }, { frameId: 4, error: "blocked" }]
+            """) == ["hunter2!", "4711-code"])
+    }
+
+    /// A fake page for page_map.js whose elements are `fieldsJavaScript`, a list of
+    /// `fakeField(tagName, attributes, { value, innerText, textSecurity, shadowRoot })`; a field's computed style masks it
+    /// when it has a `textSecurity`.
+    private static func fakePageJavaScript(fieldsJavaScript: String) -> String {
+        """
+        const fakeField = (tagName, attributes, properties) => ({
+          tagName,
+          shadowRoot: null,
+          getAttribute: (attributeName) => (attributeName in attributes ? attributes[attributeName] : null),
+          ...properties,
+        });
+        const fakeFields = \(fieldsJavaScript);
+        // Every element of this fake page is one of its fields, so any selector that finds fields finds them all.
+        document.querySelectorAll = () => fakeFields;
+        globalThis.getComputedStyle = (element) => ({
+          overflowY: "visible",
+          getPropertyValue: (propertyName) => (propertyName === "-webkit-text-security" ? element.textSecurity || "none" : ""),
+        });
+        """
+    }
+
+    @Test func aFieldThePageMasksWithCSSCountsAsAPasswordField() throws {
+        let harness = try ExtensionJavaScriptHarness()
+        try harness.loadPageMap(fakePageJavaScript: Self.fakePageJavaScript(fieldsJavaScript: """
+            [
+              fakeField("INPUT", { type: "password" }, { value: "hunter2!" }),
+              fakeField("INPUT", { type: "text" }, { value: "9988-pin", textSecurity: "disc" }),
+              fakeField("INPUT", { autocomplete: "one-time-code" }, { value: "445566" }),
+              fakeField("INPUT", { type: "text" }, { value: "Ada" }),
+            ]
+            """))
+        let returnedValue = try harness.callServiceWorkerFunction("readPasswordFieldValuesInPage", argumentsJSON: "[4]").get()
+        #expect(returnedValue as? [String] == ["hunter2!", "9988-pin", "445566"])
+
+        // A masked box the page edits as text counts by what it shows, a field inside a shadow root counts, and a plain
+        // text box never does.
+        let editableHarness = try ExtensionJavaScriptHarness()
+        try editableHarness.loadPageMap(fakePageJavaScript: Self.fakePageJavaScript(fieldsJavaScript: """
+            [
+              fakeField("DIV", { contenteditable: "true" }, { innerText: "5150-secret", textSecurity: "disc" }),
+              fakeField("TEXTAREA", {}, { value: "Grace Hopper" }),
+              fakeField("DIV", {}, { shadowRoot: { querySelectorAll: () => [fakeField("INPUT", { type: "password" }, { value: "deep-secret" })] } }),
+            ]
+            """))
+        let editableReturnedValue = try editableHarness.callServiceWorkerFunction("readPasswordFieldValuesInPage", argumentsJSON: "[4]").get()
+        #expect(editableReturnedValue as? [String] == ["5150-secret", "deep-secret"])
+    }
+
     @Test func aListsReasonIsOnlyEverOneOfTheExtensionsOwnSentences() throws {
         let harness = try ExtensionJavaScriptHarness()
         let codeOutcome: [String: Any] = ["ok": true, "json": "[]", "url": Self.linkedInFeed, "lists": [
@@ -252,6 +323,33 @@ struct BrowserExtensionJavaScriptTests {
         #expect(outcome.answer["keptForUser"] as? Bool == true)
         #expect(outcome.removedTabIdentifiers == "[]")
         #expect(outcome.storedRecordIdentifiers == "[]")
+    }
+
+    @Test func aRestoredNormalWindowMadeForTheTabWithAnotherTabInFrontIsClosed() throws {
+        let outcome = try closingTab41(
+            recordJSON: Self.ownWindowRecordJSON, tabWindowIdentifier: 7, tabIsActive: false,
+            windowJSON: "{ \"id\": 7, \"type\": \"normal\", \"state\": \"normal\", \"focused\": true }")
+        #expect(outcome.answer["closed"] as? Bool == true)
+        #expect(outcome.removedTabIdentifiers == "[41]")
+        #expect(outcome.storedRecordIdentifiers == "[]")
+    }
+
+    @Test func aPopupMadeForTheTabIsKeptOnceTheUserWentIntoItAndClosedWhileMinimized() throws {
+        let focusedPopup = try closingTab41(
+            recordJSON: Self.ownWindowRecordJSON, tabWindowIdentifier: 7, tabIsActive: true,
+            windowJSON: "{ \"id\": 7, \"type\": \"popup\", \"state\": \"normal\", \"focused\": true }")
+        #expect(focusedPopup.answer["closed"] as? Bool == false)
+        #expect(focusedPopup.answer["keptForUser"] as? Bool == true)
+        #expect(focusedPopup.removedTabIdentifiers == "[]")
+        #expect(focusedPopup.storedRecordIdentifiers == "[]")
+        for isFocused in [false, true] {
+            let minimizedPopup = try closingTab41(
+                recordJSON: Self.ownWindowRecordJSON, tabWindowIdentifier: 7, tabIsActive: true,
+                windowJSON: "{ \"id\": 7, \"type\": \"popup\", \"state\": \"minimized\", \"focused\": \(isFocused) }")
+            #expect(minimizedPopup.answer["closed"] as? Bool == true)
+            #expect(minimizedPopup.removedTabIdentifiers == "[41]")
+            #expect(minimizedPopup.storedRecordIdentifiers == "[]")
+        }
     }
 
     @Test func aStillMinimizedWindowMadeForTheTabIsClosedEvenWhenFocused() throws {

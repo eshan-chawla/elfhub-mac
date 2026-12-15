@@ -27,8 +27,9 @@ page: brings its last item into view and presses the list's own "Show more" (a `
 button, not a link) until nothing more comes after a few tries, the total
 given is reached, or time runs out; it reports the count the page shows for the list) and `elfhub.scrollToEnd()` (the page, a screen
 at a time, at most 12), and returns its result, which goes back to elfhub as JSON (at most 64,000 characters). A result or an error
-that holds what a password or one-time-code field holds is dropped, and a list's reason is only ever one of the extension's own
-sentences. This needs the `userScripts` permission and, from Chrome 138, the
+that holds what a password, one-time-code or card field holds (or a field the page masks, by the page map's own rule) is dropped;
+when those fields can't be read, the code isn't run, or what it answered is dropped. A list's reason is only ever one of the
+extension's own sentences. This needs the `userScripts` permission and, from Chrome 138, the
 extension's "Allow User Scripts" switch on its details page (before 138, Developer mode); the chrome kit's
 `allow-user-scripts` command turns it on.
 
@@ -57,7 +58,8 @@ ends there ("it stopped growing while the page was out of sight") instead of wai
 loaded a list while out of sight (`loadedWhileHidden`), and elfhub runs it once more shown apart to compare.
 This needs the `storage` and `tabGroups` permissions.
 
-Limits in this version: the main frame only (same-origin iframes are a later addition); open shadow roots are included.
+Limits in this version: the main frame only (password fields are checked in every frame); same-origin iframes are a later
+addition, and open shadow roots are included.
 
 Reconnecting: the extension reconnects to elfhub with quick retries (1, 2 and 5 seconds) and then every 30 seconds through a
 repeating alarm (the "alarms" permission), which also wakes a suspended service worker. It reconnects when the browser window
