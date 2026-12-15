@@ -3,13 +3,15 @@
 //  elfhub
 //
 //  Runs one kit command: a page command's run.js inside a web page
-//  (KitPageCodeRunner), or its run.sh, as `/bin/sh run.sh` in the command's
-//  folder (an exported kit loses the file's execute bit), with
+//  (KitPageCodeRunner), or its run.sh, as `/bin/sh run.sh` in a
+//  scratch folder made for the run and removed after it (ELFHUB_COMMAND_FOLDER is
+//  the command's own folder; an exported kit loses the file's execute bit), with
 //  these three set for a screen command only:
 //    ELFHUB_ACT          the `elfhub act` wrapper, for screen steps
 //    ELFHUB_RUN_TOKEN    the run's token, so those steps are accepted
 //    ELFHUB_ACT_SOCKET   where to send them
 //  and, for every command,
+//    ELFHUB_COMMAND_FOLDER the command's own folder
 //    ELFHUB_INPUT_<NAME> each input ("folder" → ELFHUB_INPUT_FOLDER)
 //  and a plain PATH. The command's timeout (COMMAND.md, at most 5 minutes)
 //  ends it, and so do Stop and the task being cancelled. The first and
@@ -372,6 +374,8 @@ final class KitCommandRunner {
     private let elfhubExtensionFolderPath: @MainActor () -> String
     private let recordAuditEntry: @MainActor (ComputerUseAuditEntry) -> Void
     private let currentDate: () -> Date
+    /// Where each run's own working folder is made (tests give a throwaway one).
+    private let scratchDirectory: URL
 
     /// The PATH a script gets: the system's own tools only.
     static let scriptSearchPath = "/usr/bin:/bin:/usr/sbin:/sbin"
@@ -382,6 +386,7 @@ final class KitCommandRunner {
         isActionModeEnabled: @escaping () -> Bool,
         hasAccessibilityPermission: @escaping () -> Bool,
         scriptLauncher: KitScriptLaunching = ProcessKitScriptLauncher(),
+        scratchDirectory: URL = FileManager.default.temporaryDirectory,
         pageCodeRunner: KitPageCodeRunner? = nil,
         elfhubExtensionFolderPath: @escaping @MainActor () -> String = { BrowserExtensionSetup().extensionFolder.path },
         recordAuditEntry: @escaping @MainActor (ComputerUseAuditEntry) -> Void = { ComputerUseAuditLog.shared.record($0) },
@@ -392,6 +397,7 @@ final class KitCommandRunner {
         self.isActionModeEnabled = isActionModeEnabled
         self.hasAccessibilityPermission = hasAccessibilityPermission
         self.scriptLauncher = scriptLauncher
+        self.scratchDirectory = scratchDirectory
         self.pageCodeRunner = pageCodeRunner
         self.elfhubExtensionFolderPath = elfhubExtensionFolderPath
         self.recordAuditEntry = recordAuditEntry
@@ -495,6 +501,17 @@ final class KitCommandRunner {
             return KitCommandResult(outcome: .stopped, summary: "stopped.")
         }
 
+        // The script runs in a folder of its own, not in its kit: whatever it writes
+        // there would change the kit's files and void the kit's check. Removed when
+        // the run ends, however it ends (this scope's exit covers every return).
+        let runFolderURL = scratchDirectory.appendingPathComponent("elfhub-kit-run-\(UUID().uuidString)", isDirectory: true)
+        do {
+            try FileManager.default.createDirectory(at: runFolderURL, withIntermediateDirectories: true)
+        } catch {
+            return Self.failed("elfhub couldn't make a folder for the run.")
+        }
+        defer { try? FileManager.default.removeItem(at: runFolderURL) }
+
         let deadline = currentDate().addingTimeInterval(TimeInterval(command.timeoutInSeconds))
         // Only a screen command gets `elfhub act` and a run token: a terminal script
         // holding them could act on the screen with action mode off.
@@ -512,12 +529,13 @@ final class KitCommandRunner {
 
         let scriptExit = await scriptLauncher.run(
             scriptURL: scriptURL,
-            workingDirectoryURL: commandFolderURL,
+            workingDirectoryURL: runFolderURL,
             environment: Self.environment(
                 for: command, inputs: inputs, sessionTicket: sessionTicket,
                 // Only elfhub's own kit as shipped is told where the extension is, so no
                 // other script can type that folder (or any folder it chose) into a picker.
-                elfhubExtensionFolderPath: kitTrust == .elfhubsOwn ? elfhubExtensionFolderPath() : nil
+                elfhubExtensionFolderPath: kitTrust == .elfhubsOwn ? elfhubExtensionFolderPath() : nil,
+                commandFolderPath: commandFolderURL.path
             ),
             timeoutInSeconds: command.timeoutInSeconds,
             stopSignal: stopSignal
@@ -608,13 +626,16 @@ final class KitCommandRunner {
         for command: KitCommand,
         inputs: [String: String],
         sessionTicket: KitActSessionTicket?,
-        elfhubExtensionFolderPath: String?
+        elfhubExtensionFolderPath: String?,
+        commandFolderPath: String
     ) -> [String: String] {
         var environment: [String: String] = [
             "PATH": scriptSearchPath,
             "HOME": NSHomeDirectory(),
             "LANG": "en_US.UTF-8",
             "TMPDIR": NSTemporaryDirectory(),
+            // The script runs in a scratch folder; this is where its own files are.
+            "ELFHUB_COMMAND_FOLDER": commandFolderPath,
         ]
         if let sessionTicket {
             environment["ELFHUB_ACT"] = sessionTicket.actCommandPath

@@ -75,6 +75,7 @@ struct KitCommandRunnerTests {
             sessionRegistry: registry,
             isActionModeEnabled: { gates.isActionModeOn },
             hasAccessibilityPermission: { gates.hasAccessibility },
+            scratchDirectory: rootURL.appendingPathComponent("Scratch", isDirectory: true),
             elfhubExtensionFolderPath: { elfhubExtensionFolderPath },
             recordAuditEntry: { recordedEntries.append($0) }
         )
@@ -209,13 +210,43 @@ struct KitCommandRunnerTests {
         #expect(collector.text == "abcde\n… (1 bytes left out) …\nghijkl")
     }
 
+    @Test func aScriptRunsInAScratchFolderSoWhatItLeavesBehindNeverTouchesItsKit() async throws {
+        let fixture = Self.makeFixture()
+        defer { fixture.cleanUp() }
+        let reference = try Self.addCommand(
+            "leaves-a-file",
+            script: "echo data > out.txt\n[ -f \"$ELFHUB_COMMAND_FOLDER/run.sh\" ] || exit 3\necho \"$(basename \"$ELFHUB_COMMAND_FOLDER\") $(pwd)\"\n",
+            to: fixture.library
+        )
+        let result = await fixture.runner.run(reference, inputs: [:], startedBy: Self.juniper)
+        #expect(result.outcome == .done)
+        let summaryParts = result.summary.split(separator: " ", maxSplits: 1).map(String.init)
+        #expect(summaryParts.first == "leaves-a-file")
+        let workingDirectoryPath = try #require(summaryParts.last)
+        #expect(workingDirectoryPath.contains("/Scratch/elfhub-kit-run-"))
+        #expect(!FileManager.default.fileExists(atPath: workingDirectoryPath))
+        #expect(!FileManager.default.fileExists(atPath: fixture.library.directory.appendingPathComponent("tools/commands/leaves-a-file/out.txt").path))
+        #expect(fixture.library.trust(forKitSlug: "tools").allowsRunning)   // its files are as they were checked
+    }
+
+    @Test func theScratchFolderIsRemovedWhenTheScriptFailsToo() async throws {
+        let fixture = Self.makeFixture()
+        defer { fixture.cleanUp() }
+        let reference = try Self.addCommand("fails-with-a-file", script: "echo data > out.txt\npwd\nexit 4\n", to: fixture.library)
+        let result = await fixture.runner.run(reference, inputs: [:], startedBy: Self.juniper)
+        #expect(result.outcome == .failed)
+        let workingDirectoryPath = try #require(KitCommandRunner.lastLine(of: result.standardOutput))
+        #expect(workingDirectoryPath.contains("/Scratch/elfhub-kit-run-"))
+        #expect(!FileManager.default.fileExists(atPath: workingDirectoryPath))
+    }
+
     @Test func aCommandGetsItsInputsAndReportsItsLastLine() async throws {
         let fixture = Self.makeFixture()
         defer { fixture.cleanUp() }
         let reference = try Self.addCommand(
             "greet",
             inputs: "name: who to greet\nmood: optional how",
-            script: "echo starting\necho \"hello $ELFHUB_INPUT_NAME from $(basename \"$PWD\") with ${ELFHUB_INPUT_MOOD:-no mood}\"\n",
+            script: "echo starting\necho \"hello $ELFHUB_INPUT_NAME from $(basename \"$ELFHUB_COMMAND_FOLDER\") with ${ELFHUB_INPUT_MOOD:-no mood}\"\n",
             to: fixture.library
         )
         let result = await fixture.runner.run(reference, inputs: ["name": "Ada Lovelace"], startedBy: .elf(name: "Juniper"))
@@ -237,13 +268,14 @@ struct KitCommandRunnerTests {
             inputs: [KitCommandInput(name: "folder", description: "")], outputs: "", doneWhen: "", timeoutInSeconds: 60, body: ""
         )
         let ticket = KitActSessionTicket(token: "secret", socketPath: "/tmp/kit-act.sock", actCommandPath: "/tmp/elfhub-act")
-        let environment = KitCommandRunner.environment(for: command, inputs: ["folder": "/a b", "stray": "ignored"], sessionTicket: ticket, elfhubExtensionFolderPath: nil)
+        let environment = KitCommandRunner.environment(for: command, inputs: ["folder": "/a b", "stray": "ignored"], sessionTicket: ticket, elfhubExtensionFolderPath: nil, commandFolderPath: "/kits/x")
         #expect(environment["PATH"] == KitCommandRunner.scriptSearchPath)
         #expect(environment["ELFHUB_ACT"] == "/tmp/elfhub-act")
         #expect(environment["ELFHUB_RUN_TOKEN"] == "secret")
         #expect(environment["ELFHUB_ACT_SOCKET"] == "/tmp/kit-act.sock")
         #expect(environment["ELFHUB_INPUT_FOLDER"] == "/a b")
         #expect(environment["ELFHUB_EXTENSION_FOLDER"] == nil)
+        #expect(environment["ELFHUB_COMMAND_FOLDER"] == "/kits/x")
         // Only the command's own inputs reach the script.
         #expect(environment["ELFHUB_INPUT_STRAY"] == nil)
     }
