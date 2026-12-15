@@ -627,17 +627,41 @@ nonisolated enum KitCommandWriter {
         return String(oneLine(withoutQueries).prefix(200))
     }
 
-    /// Every non-empty value, the longest first so one that holds another is replaced whole, as {its name}.
+    /// Every non-empty value as {its name}, in one pass over the text so a placeholder already written is never
+    /// searched again (a one-character value is hidden too: it could be a PIN digit). The longest value is tried
+    /// first at each spot, and runs of spaces, tabs, non-breaking spaces and line breaks count as one space.
     private static func replacingValues(in text: String, with valuesToHide: [KitSaveInput]) -> String {
-        var replacedText = text
         let valuesLongestFirst = valuesToHide
-            .map { (name: $0.name, value: oneLine($0.valueThisTime)) }
+            .map { (name: $0.name, value: withSingleSpaces($0.valueThisTime)) }
             .filter { !$0.value.isEmpty }
             .sorted { $0.value.count > $1.value.count }
-        for valueToHide in valuesLongestFirst {
-            replacedText = replacedText.replacingOccurrences(of: valueToHide.value, with: "{\(valueToHide.name)}", options: .caseInsensitive)
+        let spacedText = withSingleSpaces(text)
+        guard !valuesLongestFirst.isEmpty else { return spacedText }
+        var nameForLowercasedValue: [String: String] = [:]
+        for valueToHide in valuesLongestFirst where nameForLowercasedValue[valueToHide.value.lowercased()] == nil {
+            nameForLowercasedValue[valueToHide.value.lowercased()] = valueToHide.name
         }
+        let alternation = valuesLongestFirst.map { NSRegularExpression.escapedPattern(for: $0.value) }.joined(separator: "|")
+        guard let valuesExpression = try? NSRegularExpression(pattern: alternation, options: .caseInsensitive) else {
+            // Fail closed: text that can't be searched is left out.
+            return ""
+        }
+        var replacedText = ""
+        var copiedUpToIndex = spacedText.startIndex
+        let wholeRange = NSRange(spacedText.startIndex..., in: spacedText)
+        for match in valuesExpression.matches(in: spacedText, range: wholeRange) {
+            guard let matchRange = Range(match.range, in: spacedText) else { continue }
+            replacedText += spacedText[copiedUpToIndex..<matchRange.lowerBound]
+            let matchedValue = String(spacedText[matchRange])
+            replacedText += "{\(nameForLowercasedValue[matchedValue.lowercased()] ?? "typed text")}"
+            copiedUpToIndex = matchRange.upperBound
+        }
+        replacedText += spacedText[copiedUpToIndex...]
         return replacedText
+    }
+
+    private static func withSingleSpaces(_ text: String) -> String {
+        text.components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }.joined(separator: " ")
     }
 
     /// The text of each typing step as a value to hide, named by the input its script uses (else "typed text").

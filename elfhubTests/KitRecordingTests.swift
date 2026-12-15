@@ -184,6 +184,39 @@ struct KitRecordingTests {
         }
     }
 
+    @Test func aShortValueNeverCorruptsAnotherPlaceholderOrLeaksThroughOne() throws {
+        let inputs = [
+            KitSaveInput(name: "letter", description: "", valueThisTime: "a"),
+            KitSaveInput(name: "message", description: "", valueThisTime: "Hello Ada"),
+        ]
+        let hintLines = KitCommandWriter.hintLines(
+            for: [
+                .click(KitRecordedTarget(applicationBundleIdentifier: Self.chrome, role: "AXLink", name: "Hello Ada banana pin 7", webPageHost: "trello.com")),
+                .type(text: "pin 7", applicationBundleIdentifier: Self.chrome, fieldName: nil),
+            ],
+            inputs: inputs,
+            typedTextInputNames: ["text-1"]
+        )
+        #expect(hintLines[0] == "- click “{message} b{letter}n{letter}n{letter} {text-1}” (AXLink) in com.google.Chrome (trello.com)")
+        let reason = KitCommandWriter.withoutThisRunsValues("Hello Ada and a cat", inputs: inputs)
+        #expect(reason == "{message} {letter}nd {letter} c{letter}t")
+    }
+
+    @Test func differentWhitespaceInsideATypedValueStillHidesItInANameWrittenWithOneSpace() {
+        let hintLines = KitCommandWriter.hintLines(
+            for: [
+                .click(KitRecordedTarget(applicationBundleIdentifier: Self.chrome, role: "AXRow", name: "Hello Ada", webPageHost: "trello.com")),
+                .type(text: "Hello  Ada", applicationBundleIdentifier: Self.chrome, fieldName: nil),
+                .click(KitRecordedTarget(applicationBundleIdentifier: Self.chrome, role: "AXRow", name: "Bye Bob", webPageHost: "trello.com")),
+                .type(text: "Bye\u{00A0}Bob", applicationBundleIdentifier: Self.chrome, fieldName: nil),
+            ],
+            inputs: [],
+            typedTextInputNames: ["text-1", "text-2"]
+        )
+        #expect(hintLines[0] == "- click “{text-1}” (AXRow) in com.google.Chrome (trello.com)")
+        #expect(hintLines[2] == "- click “{text-2}” (AXRow) in com.google.Chrome (trello.com)")
+    }
+
     @Test func anAddressThatCannotBeMadeSafeIsLeftOutOfAHintNotShownRaw() throws {
         let hintLines = KitCommandWriter.hintLines(
             for: [.openWebsite(url: try #require(URL(string: "https://exa%2Fmple.com/secret?token=s3cret")), browserBundleIdentifier: Self.chrome)],
