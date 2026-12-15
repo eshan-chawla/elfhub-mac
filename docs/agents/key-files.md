@@ -701,11 +701,11 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   (the latest map's node only, the browser still in front, the front window's web area host and frame, the element still inside that
   web area, its role and name read as read_page reads them, a hit test at its centre — itself, inside it or its 2 nearest parents —,
   `AXScrollToVisible`, off the main thread).
-- **`BrowserExtensionFiles.swift`** (~1560 lines) — `BrowserExtensionFiles`: `extensionIdentifier` (derived from the manifest's "key") and
+- **`BrowserExtensionFiles.swift`** (~1770 lines) — `BrowserExtensionFiles`: `extensionIdentifier` (derived from the manifest's "key") and
   the exact text of each file of the browser extension (`manifest.json`, `page_map.js`, `service_worker.js`) for Setup to write to disk.
   Written by `swift scripts/extension/embed-browser-extension.swift` (`--check` writes nothing and exits 1 when it would change);
   never edited by hand; `BrowserExtensionFilesTests` fails when the two differ.
-- **`browser-extension/`** (outside the app target; ~1,500 lines of plain JS) — the Manifest V3 Chromium extension (1.10.0):
+- **`browser-extension/`** (outside the app target; ~1,720 lines of plain JS) — the Manifest V3 Chromium extension (1.10.0):
   `service_worker.js`
   (native messaging to `com.elfhub.browser_bridge`, ping / pageMap / scrollIntoView / runPageCode, 5 s per request but page code's
   own time, pageMap, scrollIntoView and runPageCode only while its window is focused, except runPageCode / pageOutline in a tab it
@@ -828,17 +828,17 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   is answered, one per command, only for code an Elf's save wrote,
   an automatic one once per version of the code), `KitRepairInstruction` (the repair task's instruction with the
   code), `FixCommandTool` (`fix_command`; a hand-written, imported or edited command refused), `KitRepairWording`.
-- **`KitPageCodeRunner.swift`** (~1310 lines) — page commands' code in a web page: `KitPageBrowser`, `KitPageTab`, `KitPageConnection`,
+- **`KitPageCodeRunner.swift`** (~1375 lines) — page commands' code in a web page: `KitPageBrowser`, `KitPageTab`, `KitPageConnection`,
   `KitPagePlacement` / `KitPagePlacementLesson` / `KitPageOpening` (background tab, checked once shown apart, or shown apart; shown in
   front only when the user said yes, `show_page`, and the app they were in brought back after),
   `KitPageCodeChannel`
   (the seam), `KitPageCodeRules` (pure: kit sites with subdomains and www., the `page:` address with URL-encoded inputs, which browser,
   the result's text, the extension's details address), `KitPageCodeRunner` (sites and private checks, the browser brought forward, the
   page opened and waited for, user scripts allowed, "runPageCode" within the time left, Stop; `inspectPage` and `KitPageInspection`
-  for the read-only "pageOutline"; `loadsWholePageFirst`; extension version checks; openTab / closeTab for a command's own tab and
-  the run once more shown apart with its lesson and the better of the two results), `KitCompletenessRules` (item counts, the
-  incomplete warning, the save's verdict), `LiveKitPageCodeChannel` (NSWorkspace
-  and `BrowserExtensionBridge`).
+  for the read-only "pageOutline"; `loadsWholePageFirst` and `KitWholePageLoad`, how its load ended; extension version checks;
+  openTab / closeTab for a command's own tab and the run once more shown apart with its lesson and the better of the two results),
+  `KitCompletenessRules` (item counts, the incomplete warning, the save's verdict), `LiveKitPageCodeChannel` (NSWorkspace and
+  `BrowserExtensionBridge`).
 - **`KitActProtocol.swift`** (~310 lines) — `elfhub act`'s steps (`KitActStep`, `KitElementLocator`, `KitNamedElement`, `KitActCheck`),
   `KitActRequest` / `KitActResponse` (JSON), and `KitActArguments` (pure argument parsing with usage errors).
 - **`KitActCommandLine.swift`** (~130 lines) — the binary's `elfhub act` mode: token and socket from the environment, one framed

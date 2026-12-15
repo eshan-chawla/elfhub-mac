@@ -175,8 +175,9 @@ struct BrowserExtensionJavaScriptTests {
         #expect(partlyMaskedValue as? [String] == ["5150-secret", "•••• 1234"])
     }
 
-    /// A fake page for the page outline: `makeElement(tagName, { id, classes, attributes, children, text, isContentEditable })`
-    /// builds an element, `text` being a text node of its own.
+    /// A fake page for the page outline: `makeElement(tagName, { id, classes, attributes, children, text, innerText,
+    /// isContentEditable })` builds an element, `text` being a text node of its own and `innerText` (when given) its
+    /// rendered text, children's included.
     private static let fakeOutlinePageJavaScript = """
         globalThis.Node = { TEXT_NODE: 3 };
         globalThis.CSS = { escape: (text) => text };
@@ -191,7 +192,7 @@ struct BrowserExtensionJavaScriptTests {
             shadowRoot: null,
             isContentEditable: options.isContentEditable === true,
             childNodes: options.text === undefined ? [] : [{ nodeType: 3, textContent: options.text }],
-            innerText: options.text || "",
+            innerText: options.innerText !== undefined ? options.innerText : (options.text || ""),
             getAttribute: (attributeName) => (attributeName in attributes ? attributes[attributeName] : null),
             querySelectorAll: () => [],
           };
@@ -199,6 +200,40 @@ struct BrowserExtensionJavaScriptTests {
         };
         globalThis.getComputedStyle = (element) => ({ display: "block", overflowY: "visible", getPropertyValue: () => "" });
         document.baseURI = "https://example.com/";
+        """
+
+    /// `wirePage(pageBody)` makes `pageBody` the fake outline page's body, with a flat fake of the selectors the page
+    /// facts use: "*" is every element below, the editor selector ("[contenteditable]:not([contenteditable=false])") an
+    /// element whose contenteditable attribute isn't "false", any other part its tag name; every element is visible and
+    /// comes before the next.
+    private static let wiringOutlinePageJavaScript = """
+        const matchesSelectorPart = (candidate, selectorPart) => {
+          if (selectorPart === "[contenteditable]:not([contenteditable=false])") {
+            const contentEditableValue = candidate.getAttribute("contenteditable");
+            return contentEditableValue !== null && contentEditableValue !== "false";
+          }
+          return candidate.tagName.toLowerCase() === selectorPart;
+        };
+        const wire = (element, parentElement) => {
+          element.parentElement = parentElement;
+          element.getRootNode = () => document;
+          element.hasAttribute = () => false;
+          element.getBoundingClientRect = () => ({ x: 0, y: 0, width: 100, height: 20 });
+          element.contains = (other) => { for (let node = other; node; node = node.parentElement) { if (node === element) return true; } return false; };
+          element.compareDocumentPosition = () => 4;
+          const below = [];
+          for (const child of element.children) { wire(child, element); below.push(child, ...child.descendants); }
+          element.descendants = below;
+          element.querySelectorAll = (selector) => selector === "*" ? below
+            : below.filter((candidate) => selector.split(",").some((selectorPart) => matchesSelectorPart(candidate, selectorPart.trim())));
+          element.querySelector = (selector) => element.querySelectorAll(selector)[0] || null;
+        };
+        const wirePage = (pageBody) => {
+          wire(pageBody, null);
+          Node.DOCUMENT_POSITION_FOLLOWING = 4;
+          document.body = pageBody;
+          document.querySelectorAll = pageBody.querySelectorAll;
+        };
         """
 
     @Test func theOutlineListsAFieldButNeverItsText() throws {
@@ -231,8 +266,9 @@ struct BrowserExtensionJavaScriptTests {
 
     @Test func theOutlinesFactsNeverQuoteAnEditorsHeadingsLinksOrListLabels() throws {
         let harness = try ExtensionJavaScriptHarness()
-        // A rich editor holding a link, a heading and a bulleted list under it, and a button of the page's own with a count.
-        try harness.loadPageMap(fakePageJavaScript: Self.fakeOutlinePageJavaScript + """
+        // A rich editor holding a link, a heading and a bulleted list under it; after it, a list of the page's own (the
+        // nearest heading before it being the editor's) and a button of the page's own with a count.
+        try harness.loadPageMap(fakePageJavaScript: Self.fakeOutlinePageJavaScript + Self.wiringOutlinePageJavaScript + """
         const typedLink = makeElement("a", { text: "Invoice 4821", attributes: { href: "/invoices/4821" }, isContentEditable: true });
         const typedHeading = makeElement("h2", { text: "Typed Heading", isContentEditable: true });
         const typedItems = [1, 2, 3].map(() => makeElement("li", { text: "item", isContentEditable: true }));
@@ -241,33 +277,36 @@ struct BrowserExtensionJavaScriptTests {
           classes: ["editor"], attributes: { contenteditable: "true" }, isContentEditable: true,
           children: [typedLink, typedHeading, typedList],
         });
+        const pageResults = makeElement("ul", { classes: ["results"], children: [1, 2, 3].map(() => makeElement("li", { text: "result" })) });
         const pageButton = makeElement("button", { text: "Send 7" });
-        const pageBody = makeElement("body", { children: [editor, pageButton] });
-        document.body = pageBody;
-        // A flat fake of the selectors the page facts use: "*" is every element below, any other list is its tag names.
-        const wire = (element, parentElement) => {
-          element.parentElement = parentElement;
-          element.getRootNode = () => document;
-          element.hasAttribute = () => false;
-          element.getBoundingClientRect = () => ({ x: 0, y: 0, width: 100, height: 20 });
-          element.contains = (other) => { for (let node = other; node; node = node.parentElement) { if (node === element) return true; } return false; };
-          element.compareDocumentPosition = () => 4;
-          const below = [];
-          for (const child of element.children) { wire(child, element); below.push(child, ...child.descendants); }
-          element.descendants = below;
-          element.querySelectorAll = (selector) => selector === "*" ? below
-            : below.filter((candidate) => selector.split(",").map((part) => part.trim()).includes(candidate.tagName.toLowerCase()));
-        };
-        wire(pageBody, null);
-        Node.DOCUMENT_POSITION_FOLLOWING = 4;
-        document.querySelectorAll = pageBody.querySelectorAll;
+        wirePage(makeElement("body", { children: [editor, pageResults, pageButton] }));
         """)
         try harness.runScript("globalThis.outlineOutcome = undefined; elfhubReadPageOutline('', false).then((outcome) => { globalThis.outlineOutcome = outcome; });")
         let outline = try Self.decodedOutline(harness)
         #expect(!outline.contains("Invoice 4821"))
+        // The page's list is listed without a label: the heading before it was typed into the editor (nearestShownLabel).
+        #expect(outline.contains("list: ul.results > li (3 now)"))
         #expect(!outline.contains("Typed Heading"))
+        // The editor's own list isn't one of the page's lists (listFacts).
+        #expect(!outline.contains("list: ul > li"))
         // The page's own count is still shown.
         #expect(outline.contains("\"Send 7\""))
+    }
+
+    @Test func theOutlinesFactsNeverQuoteAHeadingThatHoldsAnEditor() throws {
+        let harness = try ExtensionJavaScriptHarness()
+        // <h1><div contenteditable>Q4 Budget 2027</div></h1>, then a list of the page's own: the heading itself isn't an
+        // editor, but its text is what was typed into the one inside it, as a count shown or as the list's label.
+        try harness.loadPageMap(fakePageJavaScript: Self.fakeOutlinePageJavaScript + Self.wiringOutlinePageJavaScript + """
+        const typedTitle = makeElement("div", { attributes: { contenteditable: "" }, isContentEditable: true, text: "Q4 Budget 2027" });
+        const titleHeading = makeElement("h1", { children: [typedTitle], innerText: "Q4 Budget 2027" });
+        const pageResults = makeElement("ul", { classes: ["results"], children: [1, 2, 3].map(() => makeElement("li", { text: "result" })) });
+        wirePage(makeElement("body", { children: [titleHeading, pageResults] }));
+        """)
+        try harness.runScript("globalThis.outlineOutcome = undefined; elfhubReadPageOutline('', false).then((outcome) => { globalThis.outlineOutcome = outcome; });")
+        let outline = try Self.decodedOutline(harness)
+        #expect(!outline.contains("Q4 Budget 2027"))
+        #expect(outline.contains("list: ul.results > li (3 now)"))
     }
 
     @Test func everyPasswordFieldIsReadHoweverManyAFrameHas() throws {
@@ -303,6 +342,100 @@ struct BrowserExtensionJavaScriptTests {
         let harness = try ExtensionJavaScriptHarness()
         let outcome = try harness.runWrappedPageCode("return (await elfhub.loadAll(\"li.hunter2\")).reason;", timeoutMilliseconds: 30000)
         #expect(outcome["json"] as? String == "\"nothing matched its item selector\"")
+    }
+
+    /// A fake page for page_map.js's whole-page load, one screen (600 px) tall to start, that grows a screen at a time:
+    /// on every scroll when `growsOnEveryScroll` (an endless feed), else a second after its end is reached, `batchCount`
+    /// times (a JavaScript number: a list that loads in slow batches). Its clock is the harness's fake one, so each wait
+    /// passes at once; `fakePageHeight` is its height now.
+    private static func growingPageJavaScript(growsOnEveryScroll: Bool, batchCount: String = "0") -> String {
+        """
+        const screenHeight = 600;
+        let fakePageHeight = screenHeight;
+        let fakeScrollY = 0;
+        let batchesLeft = \(batchCount);
+        let endReachedAt = null;
+        const growsOnEveryScroll = \(growsOnEveryScroll);
+        const loadTheNextBatchWhenDue = () => {
+          if (growsOnEveryScroll) return;
+          if (fakeScrollY + screenHeight < fakePageHeight) {
+            endReachedAt = null;
+            return;
+          }
+          if (endReachedAt === null) endReachedAt = Date.now();
+          if (batchesLeft > 0 && Date.now() - endReachedAt >= 1000) {
+            fakePageHeight += screenHeight;
+            batchesLeft -= 1;
+            endReachedAt = null;
+          }
+        };
+        const growingScrollingElement = { get scrollHeight() { loadTheNextBatchWhenDue(); return fakePageHeight; } };
+        document.scrollingElement = growingScrollingElement;
+        document.documentElement = growingScrollingElement;
+        document.getElementsByTagName = () => ({ length: 1 });
+        globalThis.window = {
+          innerHeight: screenHeight,
+          get scrollY() { return fakeScrollY; },
+          scrollBy(horizontalDistance, verticalDistance) {
+            if (growsOnEveryScroll) fakePageHeight += screenHeight;
+            fakeScrollY = Math.max(0, Math.min(fakeScrollY + verticalDistance, fakePageHeight - screenHeight));
+            loadTheNextBatchWhenDue();
+          },
+        };
+        """
+    }
+
+    /// What `elfhubLoadWholePage(15000)` answered on the harness's page.
+    private static func wholePageLoadOutcome(_ harness: ExtensionJavaScriptHarness) throws -> [String: Any] {
+        try harness.runScript("globalThis.loadOutcome = undefined; elfhubLoadWholePage(15000).then((outcome) => { globalThis.loadOutcome = outcome; });")
+        let outcomeJSON = try harness.readJSON("loadOutcome")
+        return try #require(try JSONSerialization.jsonObject(with: Data(outcomeJSON.utf8)) as? [String: Any])
+    }
+
+    @Test func aListThatLoadsInSlowBatchesIsLoadedToItsEnd() throws {
+        let harness = try ExtensionJavaScriptHarness()
+        try harness.loadPageMap(fakePageJavaScript: Self.growingPageJavaScript(growsOnEveryScroll: false, batchCount: "8"))
+        let outcome = try Self.wholePageLoadOutcome(harness)
+        #expect(outcome["complete"] as? Bool == true)
+        #expect(outcome["endless"] as? Bool == false)
+        // One screen scrolled for each batch; the rounds that only waited for one didn't count.
+        #expect(outcome["screens"] as? Int == 8)
+        // All eight batches came: the page is nine screens tall.
+        let pageHeightJSON = try harness.readJSON("fakePageHeight")
+        #expect(pageHeightJSON == "5400")
+    }
+
+    @Test func aListStillLoadingWhenTheTimeRunsOutIsNeitherCompleteNorEndless() throws {
+        // Slow batches without end: fewer than twelve screens scrolled in the 15 s, so the load is only cut short.
+        let harness = try ExtensionJavaScriptHarness()
+        try harness.loadPageMap(fakePageJavaScript: Self.growingPageJavaScript(growsOnEveryScroll: false, batchCount: "Infinity"))
+        let outcome = try Self.wholePageLoadOutcome(harness)
+        #expect(outcome["complete"] as? Bool == false)
+        #expect(outcome["endless"] as? Bool == false)
+        #expect((outcome["screens"] as? Int ?? 0) < 12)
+    }
+
+    @Test func anEndlessPageStopsAfterTwelveScreensAndSaysSo() throws {
+        let harness = try ExtensionJavaScriptHarness()
+        try harness.loadPageMap(fakePageJavaScript: Self.growingPageJavaScript(growsOnEveryScroll: true))
+        let outcome = try Self.wholePageLoadOutcome(harness)
+        #expect(outcome["complete"] as? Bool == false)
+        #expect(outcome["endless"] as? Bool == true)
+        #expect(outcome["screens"] as? Int == 12)
+    }
+
+    @Test func theCodesAnswerSaysHowTheWholePageLoadBeforeItEnded() throws {
+        let harness = try ExtensionJavaScriptHarness()
+        let codeOutcome: [String: Any] = ["ok": true, "json": "[1,2,3]", "url": Self.linkedInFeed]
+        let loadOutcome: [String: Any] = ["complete": false, "endless": true, "screens": 12, "pressedButtons": 0]
+        let argumentsJSON = String(decoding: try JSONSerialization.data(withJSONObject: [codeOutcome, [String](), loadOutcome]), as: UTF8.self)
+        let answer = try #require(try harness.callServiceWorkerFunction("pageCodeAnswer", argumentsJSON: argumentsJSON).get() as? [String: Any])
+        #expect(answer["wholePageLoad"] as? [String: Bool] == ["complete": false, "endless": true])
+        // A run that didn't load the whole page first (runPageCode passes null) says nothing about a load.
+        let withoutLoadJSON = String(decoding: try JSONSerialization.data(withJSONObject: [codeOutcome, [String](), NSNull()]), as: UTF8.self)
+        let answerWithoutLoad = try #require(try harness.callServiceWorkerFunction("pageCodeAnswer", argumentsJSON: withoutLoadJSON).get() as? [String: Any])
+        #expect(answerWithoutLoad["wholePageLoad"] == nil)
+        #expect(answerWithoutLoad["resultJSON"] as? String == "[1,2,3]")
     }
 
     /// Page code that fakes a list of two items next to one button the kit's own selector matches, calls

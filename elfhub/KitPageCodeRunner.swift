@@ -510,6 +510,27 @@ nonisolated enum KitPageInspection: Equatable, Sendable {
     case stopped
 }
 
+/// How the extension's load of the whole page before a run ended (its `wholePageLoad` answer): it reached the
+/// page's end and nothing more came for a moment; it stopped at its most screens while the page still grew
+/// (more comes for as long as it is scrolled); or neither (it ran out of time, or the page is longer than the
+/// screens it may scroll), so part of the page may never have loaded.
+nonisolated enum KitWholePageLoad: String, Equatable, Sendable {
+    case complete
+    case endless
+    case cutShort
+
+    /// From the extension's `wholePageLoad` answer, `{ complete, endless }`.
+    init(extensionAnswer: [String: Any]) {
+        if extensionAnswer["complete"] as? Bool == true {
+            self = .complete
+        } else if extensionAnswer["endless"] as? Bool == true {
+            self = .endless
+        } else {
+            self = .cutShort
+        }
+    }
+}
+
 @MainActor
 final class KitPageCodeRunner {
     private let channel: KitPageCodeChannel
@@ -780,6 +801,8 @@ final class KitPageCodeRunner {
         let resultJSON = answer["resultJSON"] as? String ?? "null"
         let resultText = KitPageCodeRules.resultText(fromResultJSON: resultJSON)
         let listLoadingProblem = KitPageCodeRules.listLoadingProblem(fromListOutcomes: answer["lists"] as? [[String: Any]] ?? [])
+        // Only a run that asked for the load hears how it ended; an extension too old to say leaves it nil.
+        let wholePageLoad = loadsWholePageFirst ? (answer["wholePageLoad"] as? [String: Any]).map(KitWholePageLoad.init(extensionAnswer:)) : nil
         return KitCommandResult(
             outcome: .done,
             summary: String(resultText.prefix(KitCommandResult.maximumSummaryCharacters)),
@@ -791,7 +814,8 @@ final class KitPageCodeRunner {
             ),
             isTheCodesFault: listLoadingProblem != nil,
             listLoadingProblem: listLoadingProblem,
-            loadedWhileHidden: answer["loadedWhileHidden"] as? Bool == true
+            loadedWhileHidden: answer["loadedWhileHidden"] as? Bool == true,
+            wholePageLoad: wholePageLoad
         )
     }
 

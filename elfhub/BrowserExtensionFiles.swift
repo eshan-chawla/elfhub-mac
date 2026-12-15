@@ -589,8 +589,8 @@ enum BrowserExtensionFiles {
     return signature;
   }
 
-  // A screen at a time, at most this many: an endless page (more keeps coming as it scrolls) is never
-  // scrolled for ever.
+  // A screen at a time, at most this many (rounds that only wait for the page don't count): an endless page
+  // (more keeps coming as it scrolls) is never scrolled for ever.
   const WHOLE_PAGE_MAXIMUM_SCREENS = 12;
 
   function isScrolledToTheEnd() {
@@ -600,6 +600,8 @@ enum BrowserExtensionFiles {
   }
 
   // `expectedHost`: the site elfhub named for a page command; a page on another one now isn't scrolled at all.
+  // How it ended: `complete` (at the end and nothing new for a moment), `endless` (it scrolled its most screens and
+  // the page still grew during the last one), or neither (out of time, or a page longer than its most screens).
   async function loadWholePage(maximumMilliseconds, expectedHost) {
     if (expectedHost && location.hostname.toLowerCase() !== String(expectedHost).toLowerCase()) return { wrongHost: true };
     const deadline = Date.now() + Math.min(Math.max(Number(maximumMilliseconds) || 15000, 1000), 30000);
@@ -607,35 +609,57 @@ enum BrowserExtensionFiles {
     let quietSince = Date.now();
     let screenCount = 0;
     let pressedButtonCount = 0;
-    let grewInTheLastScreen = false;
+    let signatureAfterTheLastScreen = pageSizeSignature();
+    let grewDuringTheLastScreen = false;
     while (Date.now() < deadline && screenCount < WHOLE_PAGE_MAXIMUM_SCREENS) {
       const signature = pageSizeSignature();
-      grewInTheLastScreen = signature !== lastSignature;
-      if (grewInTheLastScreen) {
+      if (signature !== lastSignature) {
         lastSignature = signature;
         quietSince = Date.now();
       } else if (Date.now() - quietSince >= LOAD_QUIET_MILLISECONDS && isScrolledToTheEnd()) {
         return { complete: true, endless: false, screens: screenCount, pressedButtons: pressedButtonCount };
       }
+      const windowScrollBefore = window.scrollY;
       window.scrollBy(0, window.innerHeight);
-      for (const scrollArea of scrollAreasWithMoreBelow().slice(0, 2)) scrollArea.scrollTop += scrollArea.clientHeight;
+      const scrollAreas = scrollAreasWithMoreBelow().slice(0, 2);
+      const scrollAreaTopsBefore = scrollAreas.map((scrollArea) => scrollArea.scrollTop);
+      for (const scrollArea of scrollAreas) scrollArea.scrollTop += scrollArea.clientHeight;
+      let pressedAButton = false;
       for (const moreButton of visibleMoreButtons().slice(0, 3)) {
         moreButton.click();
         pressedButtonCount += 1;
+        pressedAButton = true;
       }
-      screenCount += 1;
       await new Promise((resolve) => setTimeout(resolve, LOAD_ROUND_MILLISECONDS));
+      // Only a round that scrolled the page or one of its areas, or pressed a button, is a screen: at the end of a
+      // list that loads in slow batches, rounds that only wait for the next one would otherwise use up the screens.
+      // Measured after the wait, so a page that scrolls smoothly has moved by then.
+      const scrolledAnArea = scrollAreas.some((scrollArea, scrollAreaIndex) => scrollArea.scrollTop !== scrollAreaTopsBefore[scrollAreaIndex]);
+      if (pressedAButton || scrolledAnArea || window.scrollY !== windowScrollBefore) {
+        screenCount += 1;
+        const signatureNow = pageSizeSignature();
+        grewDuringTheLastScreen = signatureNow !== signatureAfterTheLastScreen;
+        signatureAfterTheLastScreen = signatureNow;
+      }
     }
-    // Still growing after every screen it may scroll: the page loads more for as long as it's scrolled.
-    return { complete: false, endless: grewInTheLastScreen || pageSizeSignature() !== lastSignature, screens: screenCount, pressedButtons: pressedButtonCount };
+    // Still growing at the last screen it may scroll: the page loads more for as long as it's scrolled. Out of time,
+    // it is neither: part of it may not have loaded yet.
+    const scrolledItsMostScreens = screenCount >= WHOLE_PAGE_MAXIMUM_SCREENS;
+    return { complete: false, endless: scrolledItsMostScreens && grewDuringTheLastScreen, screens: screenCount, pressedButtons: pressedButtonCount };
   }
+
+  // An editor or a text area: what's typed in one is the user's text, so an element holding one never lends its text to
+  // the page facts.
+  const TYPED_TEXT_HOLDER_SELECTOR = "[contenteditable]:not([contenteditable=false]), textarea";
 
   // The page's lists: runs of three or more siblings alike, each with the count the page shows just before it.
   function nearestShownLabel(container) {
     for (let ancestor = container, level = 0; ancestor && level < 4; ancestor = ancestor.parentElement, level += 1) {
-      // A heading typed into an editor is the user's text (isContentEditable is inherited), never a label.
+      // A heading typed into an editor is the user's text (isContentEditable is inherited), never a label; so is one
+      // that holds an editor.
       const labels = Array.from(ancestor.querySelectorAll("[role=tab][aria-selected=true], h1, h2, h3, [role=heading]"))
-        .filter((label) => !label.isContentEditable && !container.contains(label) && (label.compareDocumentPosition(container) & Node.DOCUMENT_POSITION_FOLLOWING));
+        .filter((label) => !label.isContentEditable && !label.querySelector(TYPED_TEXT_HOLDER_SELECTOR)
+          && !container.contains(label) && (label.compareDocumentPosition(container) & Node.DOCUMENT_POSITION_FOLLOWING));
       for (const label of labels.reverse()) {
         const labelText = shortened(label.innerText || label.textContent, 60);
         if (labelText && labelText.length <= 40) return labelText;
@@ -690,8 +714,9 @@ enum BrowserExtensionFiles {
     for (const rootNode of collectAllRoots(document, [])) {
       for (const candidate of rootNode.querySelectorAll("h1, h2, h3, [role=tab], [role=heading], button, a")) {
         const text = shortened(candidate.innerText || candidate.textContent, 60);
-        // A link or heading typed into an editor is the user's text (isContentEditable is inherited), never a count the page shows.
-        if (candidate.isContentEditable) continue;
+        // A link or heading typed into an editor is the user's text (isContentEditable is inherited), never a count the page
+        // shows; so is one that holds an editor.
+        if (candidate.isContentEditable || candidate.querySelector(TYPED_TEXT_HOLDER_SELECTOR)) continue;
         if (text && /\d/.test(text) && text.length <= 40 && isVisible(candidate) && !countTexts.includes(text)) countTexts.push(text);
         if (countTexts.length >= 10) break;
       }
@@ -1218,9 +1243,10 @@ function passwordValuesFromInjectionResults(injectionResults) {
 // What the password fields of every frame of the target's tab hold now, read by page_map.js's own rule, or null when
 // they couldn't be read: runPageCode then runs nothing, or drops what the code answered. Both injections go in at once
 // (injectImmediately) instead of waiting for every frame to finish loading, so a slow subframe can't hold the read after
-// the run past its margin; the main frame alone is injected first and waits for its document; a subframe still loading is
-// read as far as it has come. The main-frame injection may wait for a navigated page's document_idle; it still fails closed (a throw
-// or a timeout answers null).
+// the run past its margin; the main frame alone is injected first and waits for its document; a subframe still loading
+// is read as far as it has come. The main-frame injection may wait for a navigated page's document_idle; it still fails
+// closed: a throw answers null, and a read that never comes back (it has no timeout of its own) is ended by the
+// request's timeout, which fails the whole request.
 async function passwordFieldValues(target) {
   try {
     // The main frame first, without injectImmediately, so the read waits for its document as the page code does.
@@ -1493,7 +1519,9 @@ function holdsPasswordFieldText(text, passwordValues) {
 // What runPageCode answers for the wrapper's outcome, or throws the error it reports. Neither carries what a password
 // field held before the run or holds after it (`passwordValues`); a list's numbers and state leave as numbers and
 // booleans, and its reason only as one of the wrapper's own sentences, since the page code can write anything there.
-function pageCodeAnswer(codeOutcome, passwordValues) {
+// `wholePageLoad`: page_map.js's answer when the whole page was loaded before the code (else null); how that load ended
+// goes back as two booleans, so elfhub's completeness check knows whether it saw the whole page.
+function pageCodeAnswer(codeOutcome, passwordValues, wholePageLoad) {
   if (!codeOutcome || typeof codeOutcome !== "object") {
     throw new Error("the page code returned nothing (it may have a syntax error)");
   }
@@ -1516,7 +1544,7 @@ function pageCodeAnswer(codeOutcome, passwordValues) {
     throw new Error("its result held what's in a password field, so it was dropped");
   }
   const reportedLists = Array.isArray(codeOutcome.lists) ? codeOutcome.lists.slice(0, 20) : [];
-  return {
+  const answer = {
     resultJSON,
     // The page's own address at the end of the run, read inside it; elfhub checks it before using the result.
     url: typeof codeOutcome.url === "string" ? codeOutcome.url : "",
@@ -1533,6 +1561,10 @@ function pageCodeAnswer(codeOutcome, passwordValues) {
       };
     }),
   };
+  if (wholePageLoad && typeof wholePageLoad === "object") {
+    answer.wholePageLoad = { complete: wholePageLoad.complete === true, endless: wholePageLoad.endless === true };
+  }
+  return answer;
 }
 
 async function runPageCode(request) {
@@ -1560,9 +1592,10 @@ async function runPageCode(request) {
   }
   const target = { tabId: chosenTab.id, allFrames: false };
   // elfhub's completeness check runs the code a second time with everything the page loads as it
-  // scrolls already loaded.
+  // scrolls already loaded; the answer says how that load ended.
+  let wholePageLoad = null;
   if (request.loadWholePageFirst === true) {
-    const wholePageLoad = await runInTab(chosenTab, loadWholePageInPage, [WHOLE_PAGE_LOAD_MILLISECONDS, request.expectedHost]);
+    wholePageLoad = await runInTab(chosenTab, loadWholePageInPage, [WHOLE_PAGE_LOAD_MILLISECONDS, request.expectedHost]);
     if (wholePageLoad.wrongHost === true) {
       throw new Error("the tab in front is on another site now");
     }
@@ -1596,7 +1629,7 @@ async function runPageCode(request) {
   if (injectionResult.error) {
     return pageCodeAnswer({ ok: false, error: String(injectionResult.error) }, passwordValuesBefore.concat(passwordValuesAfter));
   }
-  return pageCodeAnswer(injectionResult.result, passwordValuesBefore.concat(passwordValuesAfter));
+  return pageCodeAnswer(injectionResult.result, passwordValuesBefore.concat(passwordValuesAfter), wholePageLoad);
 }
 
 async function answerRequest(request) {

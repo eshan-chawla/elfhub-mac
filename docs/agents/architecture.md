@@ -1178,8 +1178,9 @@
     read-only "pageOutline" (`page_map.js` `readPageOutline`: one line per element, `tag#id.class` (3 classes of at most 40
     characters), role / aria-label / data-testid / name / type / placeholder / title / alt, a link's path, its own text up to 80
     characters, "password field" but never a value, and never a text area's or an editor's own text, an editor's children, or a link,
-    heading, list or label inside an editor (the page facts skip what `isContentEditable` covers); plain one-child wrappers folded; a run of siblings alike shown 3 times and "(N more
-    …)"; hidden elements and scripts left out; at most 1,500 lines or 40,000 characters; `within` a CSS selector for one part).
+    heading, list or label inside an editor (the page facts skip what `isContentEditable` covers, and a heading or label that holds
+    an editor or a text area); plain one-child wrappers folded; a run of siblings alike shown 3 times and "(N more …)"; hidden
+    elements and scripts left out; at most 1,500 lines or 40,000 characters; `within` a CSS selector for one part).
     Page code also gets `elfhub.findAll(selector)`, `elfhub.text(element)`, and (1.6.0) `elfhub.loadAll(itemSelector, {total,
     moreButton, container, maxItems})`: it loads one list, not the page — its last item into view (what loads more on a page that loads
     as it scrolls) and the list's own "Show more" (within the list's container, the deepest element holding every item, or its parent; a kit's
@@ -1191,7 +1192,9 @@
     load is reported back as `lists`. `elfhub.scrollToEnd()` goes down the page a screen at a time, at most 12. The outline starts with
     facts (screens tall, what scrolls, buttons that load more, counts the page shows, and its lists: runs of 3+ siblings alike with the
     label before them); `load_all` loads the page first (`page_map.js` `loadWholePage`: a screen at a time, at most 12 screens or 15 s,
-    "show / load / view more" buttons pressed, never links; still growing at the end → an "endless" fact). Code that calls the loaders,
+    only a round that scrolled the page or an area or pressed a button counting as a screen — rounds that only wait for a slow list's
+    next batch don't —, "show / load / view more" buttons pressed, never links; it ends `complete` at the end with nothing new for
+    1.5 s, `endless` at its 12th screen when the page grew during it (→ an "endless" fact), else neither). Code that calls the loaders,
     a whole-page run and an outline need 1.6.0; an older extension (or "unknown request type") gets "reload it: run
     chrome/reload-extension or press Reload in Settings" (`KitPageCodeRules.isExtensionVersion`).
   - **Whole lists** (`KitCompletenessRules`): a run reports whether the page went on below what the code loaded, whether it
@@ -1199,12 +1202,15 @@
     page shows (out of time…)") makes the run incomplete and the code at fault, and a save is refused with it. A JSON list result (an
     array, or an object's longest array: `listedItemCount`; never text, a date or a "count") from such a page is
     `KitCommandResult.mayBeIncomplete`, and the `kit` tool adds a warning; not for code that passed the check below
-    (`KitCommandRunStats.completeListCodeSHA256`, the hash of the saved script, kept only when the second run was made and agreed
-    and the save was kept; other code has another hash), unless a list load didn't finish. Saving a page command (`SaveCommandTool`)
-    runs it a second time with `loadWholePageFirst` (the extension loads the whole page before the code), only when its code cannot
-    change the page
-    (`runsSecondTimeWithWholePageLoaded`; code that presses or types is never run twice and the result says so), and refuses it when
-    that returns more (`completenessChecked`: "9 as the page first loads, 32 after scrolling to its end … use elfhub.loadAll").
+    (`KitCommandRunStats.completeListCodeSHA256`, the hash of the saved script, kept only when the second run was made and agreed,
+    its whole-page load wasn't cut short or endless and the save was kept; other code has another hash), unless a list load didn't
+    finish. Saving a page command (`SaveCommandTool`) runs it a second time with `loadWholePageFirst` (the extension loads the whole
+    page before the code), only when its code cannot change the page (`runsSecondTimeWithWholePageLoaded`; code that presses or
+    types is never run twice and the result says so), and refuses it when that returns more (`completenessChecked`: "9 as the page
+    first loads, 32 after scrolling to its end … use elfhub.loadAll"). The second run's answer says how the load ended
+    (`wholePageLoad`, `KitCommandResult.wholePageLoad`: `KitWholePageLoad.complete`, `.endless`, or `.cutShort` when it ran out of
+    time or screens; nil from an extension too old to say, taken as complete): when the counts agree but the load was cut short or
+    endless, the command is kept with `SaveCommandTool.wholePageNotLoadedNote` and nothing is recorded.
   - **Repairs in the background** (`KitRepair.swift`): with learning on, a page command whose own code failed
     (`KitCommandResult.isTheCodesFault`: it threw, returned nothing or too much, timed out, or a list load didn't finish — never the
     browser not coming forward, the extension or the site in front) or that may be incomplete, and any

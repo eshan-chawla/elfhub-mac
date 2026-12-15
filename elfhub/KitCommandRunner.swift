@@ -63,6 +63,9 @@ nonisolated struct KitCommandResult: Equatable, Sendable {
     /// What a run with the page shown apart after one in the background showed about
     /// where the command's page should open from now on.
     var pagePlacementLesson: KitPagePlacementLesson? = nil
+    /// How loading the whole page before a page command's run ended, for a run that asked for it
+    /// (`loadsWholePageFirst`); nil for any other run, and from an extension too old to say.
+    var wholePageLoad: KitWholePageLoad? = nil
     /// The run was refused before it began (action mode, Accessibility, the kit's check, a missing kit or
     /// command, …): its summary is safe to pass to the Elf as it is: elfhub's own words, with anything else in
     /// it fenced, and nothing was counted or logged.

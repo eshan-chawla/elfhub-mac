@@ -36,13 +36,15 @@ extension's "Allow User Scripts" switch on its details page (before 138, Develop
 `allow-user-scripts` command turns it on.
 
 Page outline: to write that code, elfhub can ask for a page's structure (`pageOutline`, read only, like the page map): one line
-per element with its tag, id and classes, role, labels, link path and its own text (never a field's value: a text area's or an editor's text is left out, and an editor's children, links,
-headings and lists), siblings alike shown three times with how many more, at most 1,500 lines or 40,000 characters, after a few
-facts: how many screens tall the page is,
-what scrolls, which buttons load more, the counts the page shows, and its lists (runs of items alike, with the label just before
-them). With `loadAll` it loads the page first, a screen at a time and at most 12 screens, and says when the page is endless.
+per element with its tag, id and classes, role, labels, link path and its own text (never a field's value: a text area's or an
+editor's text is left out, and so are an editor's children), siblings alike shown three times with how many more, at most 1,500
+lines or 40,000 characters, after a few facts: how many screens tall the page is, what scrolls, which buttons load more, the
+counts the page shows, and its lists (runs of items alike, with the label just before them). An editor's links, headings and
+lists, and a heading or label that holds an editor or a text area, are left out of those facts. With `loadAll` it loads the page first, a
+screen at a time and at most 12 screens (rounds that only wait for the page don't count), and says when the page is endless.
 elfhub's check of a new page command runs it a second time with `loadWholePageFirst` (the same loading first) to see whether it
-returns more; a run also says whether the page continued below what the code loaded and how each list load ended. `reload` makes
+returns more, and the answer says how that load ended (`wholePageLoad`: complete, endless, or neither when it ran out of time or
+screens); a run also says whether the page continued below what the code loaded and how each list load ended. `reload` makes
 the extension reload itself (the Reload button in elfhub's Settings).
 
 Tabs of its own: a command with a page of its own asks the extension to open it (`openTab`) in a background tab of the window last

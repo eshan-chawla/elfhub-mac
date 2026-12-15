@@ -479,9 +479,10 @@ function passwordValuesFromInjectionResults(injectionResults) {
 // What the password fields of every frame of the target's tab hold now, read by page_map.js's own rule, or null when
 // they couldn't be read: runPageCode then runs nothing, or drops what the code answered. Both injections go in at once
 // (injectImmediately) instead of waiting for every frame to finish loading, so a slow subframe can't hold the read after
-// the run past its margin; the main frame alone is injected first and waits for its document; a subframe still loading is
-// read as far as it has come. The main-frame injection may wait for a navigated page's document_idle; it still fails closed (a throw
-// or a timeout answers null).
+// the run past its margin; the main frame alone is injected first and waits for its document; a subframe still loading
+// is read as far as it has come. The main-frame injection may wait for a navigated page's document_idle; it still fails
+// closed: a throw answers null, and a read that never comes back (it has no timeout of its own) is ended by the
+// request's timeout, which fails the whole request.
 async function passwordFieldValues(target) {
   try {
     // The main frame first, without injectImmediately, so the read waits for its document as the page code does.
@@ -754,7 +755,9 @@ function holdsPasswordFieldText(text, passwordValues) {
 // What runPageCode answers for the wrapper's outcome, or throws the error it reports. Neither carries what a password
 // field held before the run or holds after it (`passwordValues`); a list's numbers and state leave as numbers and
 // booleans, and its reason only as one of the wrapper's own sentences, since the page code can write anything there.
-function pageCodeAnswer(codeOutcome, passwordValues) {
+// `wholePageLoad`: page_map.js's answer when the whole page was loaded before the code (else null); how that load ended
+// goes back as two booleans, so elfhub's completeness check knows whether it saw the whole page.
+function pageCodeAnswer(codeOutcome, passwordValues, wholePageLoad) {
   if (!codeOutcome || typeof codeOutcome !== "object") {
     throw new Error("the page code returned nothing (it may have a syntax error)");
   }
@@ -777,7 +780,7 @@ function pageCodeAnswer(codeOutcome, passwordValues) {
     throw new Error("its result held what's in a password field, so it was dropped");
   }
   const reportedLists = Array.isArray(codeOutcome.lists) ? codeOutcome.lists.slice(0, 20) : [];
-  return {
+  const answer = {
     resultJSON,
     // The page's own address at the end of the run, read inside it; elfhub checks it before using the result.
     url: typeof codeOutcome.url === "string" ? codeOutcome.url : "",
@@ -794,6 +797,10 @@ function pageCodeAnswer(codeOutcome, passwordValues) {
       };
     }),
   };
+  if (wholePageLoad && typeof wholePageLoad === "object") {
+    answer.wholePageLoad = { complete: wholePageLoad.complete === true, endless: wholePageLoad.endless === true };
+  }
+  return answer;
 }
 
 async function runPageCode(request) {
@@ -821,9 +828,10 @@ async function runPageCode(request) {
   }
   const target = { tabId: chosenTab.id, allFrames: false };
   // elfhub's completeness check runs the code a second time with everything the page loads as it
-  // scrolls already loaded.
+  // scrolls already loaded; the answer says how that load ended.
+  let wholePageLoad = null;
   if (request.loadWholePageFirst === true) {
-    const wholePageLoad = await runInTab(chosenTab, loadWholePageInPage, [WHOLE_PAGE_LOAD_MILLISECONDS, request.expectedHost]);
+    wholePageLoad = await runInTab(chosenTab, loadWholePageInPage, [WHOLE_PAGE_LOAD_MILLISECONDS, request.expectedHost]);
     if (wholePageLoad.wrongHost === true) {
       throw new Error("the tab in front is on another site now");
     }
@@ -857,7 +865,7 @@ async function runPageCode(request) {
   if (injectionResult.error) {
     return pageCodeAnswer({ ok: false, error: String(injectionResult.error) }, passwordValuesBefore.concat(passwordValuesAfter));
   }
-  return pageCodeAnswer(injectionResult.result, passwordValuesBefore.concat(passwordValuesAfter));
+  return pageCodeAnswer(injectionResult.result, passwordValuesBefore.concat(passwordValuesAfter), wholePageLoad);
 }
 
 async function answerRequest(request) {

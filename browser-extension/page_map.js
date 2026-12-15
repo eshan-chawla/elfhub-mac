@@ -552,8 +552,8 @@
     return signature;
   }
 
-  // A screen at a time, at most this many: an endless page (more keeps coming as it scrolls) is never
-  // scrolled for ever.
+  // A screen at a time, at most this many (rounds that only wait for the page don't count): an endless page
+  // (more keeps coming as it scrolls) is never scrolled for ever.
   const WHOLE_PAGE_MAXIMUM_SCREENS = 12;
 
   function isScrolledToTheEnd() {
@@ -563,6 +563,8 @@
   }
 
   // `expectedHost`: the site elfhub named for a page command; a page on another one now isn't scrolled at all.
+  // How it ended: `complete` (at the end and nothing new for a moment), `endless` (it scrolled its most screens and
+  // the page still grew during the last one), or neither (out of time, or a page longer than its most screens).
   async function loadWholePage(maximumMilliseconds, expectedHost) {
     if (expectedHost && location.hostname.toLowerCase() !== String(expectedHost).toLowerCase()) return { wrongHost: true };
     const deadline = Date.now() + Math.min(Math.max(Number(maximumMilliseconds) || 15000, 1000), 30000);
@@ -570,35 +572,57 @@
     let quietSince = Date.now();
     let screenCount = 0;
     let pressedButtonCount = 0;
-    let grewInTheLastScreen = false;
+    let signatureAfterTheLastScreen = pageSizeSignature();
+    let grewDuringTheLastScreen = false;
     while (Date.now() < deadline && screenCount < WHOLE_PAGE_MAXIMUM_SCREENS) {
       const signature = pageSizeSignature();
-      grewInTheLastScreen = signature !== lastSignature;
-      if (grewInTheLastScreen) {
+      if (signature !== lastSignature) {
         lastSignature = signature;
         quietSince = Date.now();
       } else if (Date.now() - quietSince >= LOAD_QUIET_MILLISECONDS && isScrolledToTheEnd()) {
         return { complete: true, endless: false, screens: screenCount, pressedButtons: pressedButtonCount };
       }
+      const windowScrollBefore = window.scrollY;
       window.scrollBy(0, window.innerHeight);
-      for (const scrollArea of scrollAreasWithMoreBelow().slice(0, 2)) scrollArea.scrollTop += scrollArea.clientHeight;
+      const scrollAreas = scrollAreasWithMoreBelow().slice(0, 2);
+      const scrollAreaTopsBefore = scrollAreas.map((scrollArea) => scrollArea.scrollTop);
+      for (const scrollArea of scrollAreas) scrollArea.scrollTop += scrollArea.clientHeight;
+      let pressedAButton = false;
       for (const moreButton of visibleMoreButtons().slice(0, 3)) {
         moreButton.click();
         pressedButtonCount += 1;
+        pressedAButton = true;
       }
-      screenCount += 1;
       await new Promise((resolve) => setTimeout(resolve, LOAD_ROUND_MILLISECONDS));
+      // Only a round that scrolled the page or one of its areas, or pressed a button, is a screen: at the end of a
+      // list that loads in slow batches, rounds that only wait for the next one would otherwise use up the screens.
+      // Measured after the wait, so a page that scrolls smoothly has moved by then.
+      const scrolledAnArea = scrollAreas.some((scrollArea, scrollAreaIndex) => scrollArea.scrollTop !== scrollAreaTopsBefore[scrollAreaIndex]);
+      if (pressedAButton || scrolledAnArea || window.scrollY !== windowScrollBefore) {
+        screenCount += 1;
+        const signatureNow = pageSizeSignature();
+        grewDuringTheLastScreen = signatureNow !== signatureAfterTheLastScreen;
+        signatureAfterTheLastScreen = signatureNow;
+      }
     }
-    // Still growing after every screen it may scroll: the page loads more for as long as it's scrolled.
-    return { complete: false, endless: grewInTheLastScreen || pageSizeSignature() !== lastSignature, screens: screenCount, pressedButtons: pressedButtonCount };
+    // Still growing at the last screen it may scroll: the page loads more for as long as it's scrolled. Out of time,
+    // it is neither: part of it may not have loaded yet.
+    const scrolledItsMostScreens = screenCount >= WHOLE_PAGE_MAXIMUM_SCREENS;
+    return { complete: false, endless: scrolledItsMostScreens && grewDuringTheLastScreen, screens: screenCount, pressedButtons: pressedButtonCount };
   }
+
+  // An editor or a text area: what's typed in one is the user's text, so an element holding one never lends its text to
+  // the page facts.
+  const TYPED_TEXT_HOLDER_SELECTOR = "[contenteditable]:not([contenteditable=false]), textarea";
 
   // The page's lists: runs of three or more siblings alike, each with the count the page shows just before it.
   function nearestShownLabel(container) {
     for (let ancestor = container, level = 0; ancestor && level < 4; ancestor = ancestor.parentElement, level += 1) {
-      // A heading typed into an editor is the user's text (isContentEditable is inherited), never a label.
+      // A heading typed into an editor is the user's text (isContentEditable is inherited), never a label; so is one
+      // that holds an editor.
       const labels = Array.from(ancestor.querySelectorAll("[role=tab][aria-selected=true], h1, h2, h3, [role=heading]"))
-        .filter((label) => !label.isContentEditable && !container.contains(label) && (label.compareDocumentPosition(container) & Node.DOCUMENT_POSITION_FOLLOWING));
+        .filter((label) => !label.isContentEditable && !label.querySelector(TYPED_TEXT_HOLDER_SELECTOR)
+          && !container.contains(label) && (label.compareDocumentPosition(container) & Node.DOCUMENT_POSITION_FOLLOWING));
       for (const label of labels.reverse()) {
         const labelText = shortened(label.innerText || label.textContent, 60);
         if (labelText && labelText.length <= 40) return labelText;
@@ -653,8 +677,9 @@
     for (const rootNode of collectAllRoots(document, [])) {
       for (const candidate of rootNode.querySelectorAll("h1, h2, h3, [role=tab], [role=heading], button, a")) {
         const text = shortened(candidate.innerText || candidate.textContent, 60);
-        // A link or heading typed into an editor is the user's text (isContentEditable is inherited), never a count the page shows.
-        if (candidate.isContentEditable) continue;
+        // A link or heading typed into an editor is the user's text (isContentEditable is inherited), never a count the page
+        // shows; so is one that holds an editor.
+        if (candidate.isContentEditable || candidate.querySelector(TYPED_TEXT_HOLDER_SELECTOR)) continue;
         if (text && /\d/.test(text) && text.length <= 40 && isVisible(candidate) && !countTexts.includes(text)) countTexts.push(text);
         if (countTexts.length >= 10) break;
       }

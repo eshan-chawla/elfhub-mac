@@ -387,7 +387,8 @@ One entry per test file, with what it covers.
   unless it was put in front on elfhub's asking), a list out of sight ended once it stops growing for 5 s, no click, event or network
   calls in the JS but the list's own "Show more" press and the out-of-sight scroll events; page code only through one `userScripts.execute`
   in its own world, while the window is focused, and
-  a result holding a password field's text dropped, and runPageCode answering through `pageCodeAnswer`; the expected host passed to
+  a result holding a password field's text dropped, and runPageCode answering through `pageCodeAnswer` with the whole-page load's
+  answer kept; the expected host passed to
   the wrapper and to the whole-page load, whose guard in page_map.js answers `wrongHost`; password fields read in every frame after
   page_map.js (its `elfhubIsPasswordLike`) goes into the main frame alone first (waiting for its document), then into each
   frame, both with `injectImmediately`, over `input, textarea, [contenteditable]`,
@@ -405,9 +406,14 @@ One entry per test file, with what it covers.
   root), never a plain one, and all 60 of a frame with 60 filled fields; a masked box's bullets alone aren't a password value, so a
   result showing a saved card as "•••• 1234" is kept, while bullets with other text count; the page outline lists a text area and
   an editor (contenteditable) but never their text or an editor's children, and its facts never quote a link, heading or list label
-  typed into an editor;
-  loadAll doesn't repeat its selector when nothing matched; the harness also loads multi-line list constants and the top-level
-  functions a loaded function calls, and runs async ones to their resolved promise over a fake `chrome` with session storage;
+  typed into an editor (each guard pinned on its own: a page list under an editor's heading unlabelled, the editor's list never
+  listed) nor a heading that holds an editor (`<h1><div contenteditable>`), as a count or a label;
+  loadAll doesn't repeat its selector when nothing matched; `loadWholePage` on a fake page with a fake clock: a list loading in
+  8 slow batches (a second after its end is reached) loaded to its end, complete after 8 counted screens, the waiting rounds not
+  counted; one still loading when the 15 s run out neither complete nor endless; an endless feed stopped at 12 screens and said
+  endless; `pageCodeAnswer` carrying the load's `wholePageLoad` as two booleans, and none without a load; the harness also loads
+  multi-line list constants and the top-level functions a loaded function calls, and runs async ones to their resolved promise
+  over a fake `chrome` with session storage;
   `closeOpenedTab` closes a popup made for a tab unless the user went into it in front and not minimized, closes a tab they never
   went to, and keeps a record when `tabs.remove` fails or its window can't be read so the alarm sweep retries; a restored normal window
   made for a tab is the user's while the tab is its active one and closed when another tab is in front, a still-minimized one is
@@ -521,31 +527,34 @@ One entry per test file, with what it covers.
   addresses, which browser, the result's text; code sent with its inputs, host and time to the tab in front on a kit site; nothing
   sent for another site, a private site or app, no sites, no browser, a window the extension can't see, or user scripts off (naming
   chrome/allow-user-scripts); a browser behind brought forward and the page opened first; a page off the kit's sites never opened; a
-  redirect off the site timing out; the extension's reasons passed on; Stop; cancelling the task stops a run waiting for its page;
-  a stopped or cancelled run's late tab closed only when it had an id; stop handlers taken back; a result dropped when the page it reports moved off the
-  kit's sites, onto a private one, or isn't said (never the code's fault); no code for an extension older than 1.10.0 (the fake's
-  default is that version); through `KitCommandRunner` with the kit's check (an
-  unchecked kit's code never sent) and run counts; run.js on disk; page rules of the check; `save_command`'s page or site; the chrome
+  redirect off the site timing out; the extension's reasons passed on; Stop; cancelling the task stops a run waiting for its page
+  (after one pause), a run whose code is running and an inspection waiting for its page, each as stopped, not failed;
+  a stopped or cancelled run's late tab closed only when it had an id; stop handlers taken back; a result dropped when the page it
+  reports moved off the kit's sites, onto a private one, or isn't said (never the code's fault); no code for an extension older than
+  1.10.0 (the fake's default is that version); through `KitCommandRunner` with the kit's check (an unchecked kit's code never sent)
+  and run counts; run.js on disk; page rules of the check; `save_command`'s page or site; the chrome
   kit's allow-user-scripts by DOM id; inspecting: the page opened and its outline returned without running code, never a private
   website before or after, the extension's reason passed on, inspect_page opening only a page the Elf was led to or on a kit's site;
   this Mac and its network: never opened by inspect_page (even when the user or a kit names it), a page command or `inspectPage`, nor
   an opened page that moved there outlined, while the user's own tab there is; every form of such a host refused (IP literals in any
   base or shortened, percent-escaped or full-width, IPv6, public raw addresses, one-word and local names) while public names run;
-  whole lists: item counts, the incomplete warning, the whole-page run's field and time, an older extension told to reload, a save
-  refused when the whole page returns more; repairs: held until the request is answered and never twice, the instruction with the
-  code, fix_command queuing and counting the wrong answer, an incomplete list repaired only while learning is on; only the code's own
-  failures repaired (never a page whose password fields couldn't be read); an unfinished list load making the run incomplete and
-  the save refused; loaders needing 1.6.0; the chrome kit's reload-extension; background tabs: a command's page opened in the
-  background and closed after, in front with the reason on the card without a page / with an older extension (1.6.0, 1.7.0) / with
-  several profiles, a connection given a moment to say its version, a tab that lands elsewhere closed with nothing run, a stopped
-  run's tab still closed (also one stopped or cancelled while its tab was opening, once the tab comes), a list loaded out of sight
-  checked once shown apart and the lesson kept (shown apart from then on, never with the browser brought forward, or background
-  confirmed; a re-save forgets it), a shown run out of sight too teaching nothing, a failed shown run or one that got fewer leaving
-  the background's result, a list unfinished out of sight not repaired and the Elf told why, `show_page` (one run in the small
-  window in front with the browser, the user's app brought back after, nothing learnt; only a real true; an extension older than
-  1.9.0 told to reload with nothing opened), a save checked out of sight refused as unknowable, an earlier "needsFront" read as
-  nothing with the run counts kept, the completeness check and inspect_page's load_all shown apart, an inspected address in a
-  background tab)
+  whole lists: item counts, the incomplete warning, the whole-page run's field and time, how its load ended (`wholePageLoad`:
+  complete, endless, cut short; nil for a run that didn't ask and from an older extension), an older extension told to reload, a
+  save refused when the whole page returns more, and one whose counts agree recording `completeListCodeSHA256` only when the load
+  was complete or not reported (cut short or endless: kept with `wholePageNotLoadedNote`, nothing recorded); repairs: held until the
+  request is answered and never twice, the instruction with the code, fix_command queuing and counting the wrong answer, an
+  incomplete list repaired only while learning is on; only the code's own failures repaired (never a page whose password fields
+  couldn't be read); an unfinished list load making the run incomplete and the save refused; loaders needing 1.6.0; the chrome kit's
+  reload-extension; background tabs: a command's page opened in the background and closed after, in front with the reason on the
+  card without a page / with an older extension (1.6.0, 1.7.0) / with several profiles, a connection given a moment to say its
+  version, a tab that lands elsewhere closed with nothing run, a stopped run's tab still closed (also one stopped or cancelled while
+  its tab was opening, once the tab comes), a list loaded out of sight checked once shown apart and the lesson kept (shown apart
+  from then on, never with the browser brought forward, or background confirmed; a re-save forgets it), a shown run out of sight too
+  teaching nothing, a failed shown run or one that got fewer leaving the background's result, a list unfinished out of sight not
+  repaired and the Elf told why, `show_page` (one run in the small window in front with the browser, the user's app brought back
+  after, nothing learnt; only a real true; an extension older than 1.9.0 told to reload with nothing opened), a save checked out of
+  sight refused as unknowable, an earlier "needsFront" read as nothing with the run counts kept, the completeness check and
+  inspect_page's load_all shown apart, an inspected address in a background tab)
 - `KitRecordingTests` (learning on by default and the switch read; the save reminder only while learning is on and for 2 steps or
   more; save_screen_steps' sub-tasks by number, in order, joined, refused when unfinished; the prompt's wording per setting; a
   clicked name that is an input's value found by that input; screen steps as kit steps — double, right and held-key clicks, hovers, drags
