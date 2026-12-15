@@ -747,6 +747,86 @@ struct ScreenAgentHandoverTests {
         #expect(!screenWork.stoppedBecauseTheMacWentToSleep)
     }
 
+    @Test func aScreenThatLockedWhileTheReportWasWrittenIsNotCapturedForTheElf() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        var sessionUnavailability: ComputerUseScreenUnavailability?
+        let screenAgentProvider = ScriptedLanguageModelProvider(scriptedResponses: clickRounds(1) + [reportBack()])
+        // The lock arrives while the model writes its report, after the click round.
+        screenAgentProvider.beforeEachResponse = {
+            if screenAgentProvider.receivedRequests.count == 2 { sessionUnavailability = .screenLocked }
+        }
+        let setupRecorder = ScreenAgentSetupRecorder(providersToHandOut: [screenAgentProvider])
+        var captureCount = 0
+        let screenWork = ScreenWorkForTurn(
+            totalStepsForRequest: 15,
+            userWords: "export the budget",
+            prepareScreenAgent: { userWordsForConsent in setupRecorder.prepare(userWordsForConsent: userWordsForConsent) },
+            captureScreenForElf: { _ in
+                captureCount += 1
+                return FakeComputerUseScreen.capture(imageData: FakeComputerUseScreen.jpegData(withBoxAt: nil))
+            },
+            currentScreenUnavailability: { sessionUnavailability }
+        )
+        let outcome = try await handOver(#"{"task":"export the budget"}"#, screenWork: screenWork, toolContext: toolContext)
+        #expect(captureCount == 0)
+        #expect(outcome.image == nil)
+        #expect(outcome.invalidatesEarlierGuidance)
+        #expect(outcome.resultText.hasSuffix("\n\n" + ScreenWorkForTurn.noFreshScreenshotNote))
+        #expect(screenWork.captureShownToElf == nil)
+    }
+
+    @Test func anAfterWorkScreenshotTakenWhileTheScreenLockedIsDropped() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        var sessionUnavailability: ComputerUseScreenUnavailability?
+        let setupRecorder = ScreenAgentSetupRecorder(providersToHandOut: [
+            ScriptedLanguageModelProvider(scriptedResponses: clickRounds(1) + [reportBack()]),
+        ])
+        var captureCount = 0
+        let screenWork = ScreenWorkForTurn(
+            totalStepsForRequest: 15,
+            userWords: "export the budget",
+            prepareScreenAgent: { userWordsForConsent in setupRecorder.prepare(userWordsForConsent: userWordsForConsent) },
+            captureScreenForElf: { _ in
+                captureCount += 1
+                // The screen locks while the picture is being taken.
+                sessionUnavailability = .screenLocked
+                return FakeComputerUseScreen.capture(imageData: FakeComputerUseScreen.jpegData(withBoxAt: nil))
+            },
+            currentScreenUnavailability: { sessionUnavailability }
+        )
+        let outcome = try await handOver(#"{"task":"export the budget"}"#, screenWork: screenWork, toolContext: toolContext)
+        #expect(captureCount == 1)
+        #expect(outcome.image == nil)
+        #expect(outcome.resultText.hasSuffix("\n\n" + ScreenWorkForTurn.noFreshScreenshotNote))
+        #expect(screenWork.captureShownToElf == nil)
+    }
+
+    @Test func aScreenThatLockedWhileTheFirstScreenshotWasTakenStartsNoSubtask() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        var sessionUnavailability: ComputerUseScreenUnavailability?
+        let setupRecorder = ScreenAgentSetupRecorder(providersToHandOut: [
+            ScriptedLanguageModelProvider(scriptedResponses: clickRounds(1) + [reportBack()]),
+        ])
+        let screenWork = ScreenWorkForTurn(
+            totalStepsForRequest: 15,
+            userWords: "export the budget",
+            prepareScreenAgent: { userWordsForConsent in
+                // The screen locks while the first screenshot is taken.
+                sessionUnavailability = .screenLocked
+                return setupRecorder.prepare(userWordsForConsent: userWordsForConsent)
+            },
+            currentScreenUnavailability: { sessionUnavailability }
+        )
+        let outcome = try await handOver(#"{"task":"export the budget"}"#, screenWork: screenWork, toolContext: toolContext)
+        #expect(outcome.isFailure)
+        #expect(outcome.resultText == "the screen can't be used right now: the screen locked. tell the user.")
+        #expect(screenWork.handoverCount == 0)
+        #expect(setupRecorder.handedOutProviders.first?.receivedRequests.isEmpty == true)
+    }
+
     @Test func theMacGoingToSleepEndsTheElfsRunWithoutAnotherRequest() async throws {
         let (toolContext, home) = try makeToolContext()
         defer { try? FileManager.default.removeItem(at: home.directory) }

@@ -710,8 +710,8 @@
   that reason, and the sub-task ends `.usersStep` (not spoken by the run; the Elf is told, hand-overs close for the turn, a background task
   asks how to go on). Inside a run, `ComputerUseLiveScreen`'s capture methods are the gate for every picture (the model's screenshot and
   zoom, the settled look and its settle frames, the fresh capture after click_element scrolled, the comparison frame for a click's target,
-  trace frames): each checks `currentScreenUnavailability()` before it captures and again once the picture is in, and a capture that
-  returns on a screen that went away is dropped — `ComputerUseScreenUnavailableError`, nothing sent, recorded or kept (not even the
+  trace frames): each checks `currentScreenUnavailability()` before it captures and again once the picture is in (settle frames are
+  checked before they're taken and are never sent), and a capture that returns on a screen that went away is dropped — `ComputerUseScreenUnavailableError`, nothing sent, recorded or kept (not even the
   window's controls read beside it); the comparison then reads "unchanged" and the coordinator refuses the step. The window's controls
   read for the run's first screenshot (`describeInterface`, which the pipeline took before the run) are gated the same way: not read on
   an unavailable screen, and dropped (nil) if it went away during the read. All of it goes through
@@ -726,9 +726,12 @@
   Elf's run like a stop (`endsTheElfsRunWhenTheMacSleeps`, foreground only) and the turn finishes locally with
   `ScreenWorkForTurn.macWentToSleepReply` and no further model request; a lock, another user or only the display sleeping
   (`screensDidSleep`, `.displayWentToSleep`, same wording) keep the Elf's round. Outside a run, `look_at_screen` (`ScreenLookForTurn`) and a
-  hand-over (`ScreenWorkForTurn.currentScreenUnavailability`, before the first capture; foreground turns and background tasks alike,
-  so a task that starts while the Mac is locked never captures the lock screen) check the session as it is now —
+  hand-over (`ScreenWorkForTurn.currentScreenUnavailability`, before the first capture and again once it is in, so a lock meanwhile starts
+  no sub-task; foreground turns and background tasks alike, so a task that starts while the Mac is locked never captures the lock
+  screen) check the session as it is now —
   `wakeGuard.currentSessionUnavailability()`, never the run's remembered flag — and answer "couldn't look: …" / refuse with the reason;
+  The look checks again once its fresh capture is in, and the hand-over's after-work screenshot is taken only while the session is still
+  available and dropped (with `noFreshScreenshotNote`) if it went away while it was taken or while the report was written;
   `finishComputerUseRun` doesn't put the pointer back (`restorePointerIfUntouched`) while the screen is unavailable. The unit-test host
   gets `InertComputerUseWakeGuard` (no assertion, no observers); tests inject a fake.
 - **Quiet screen work** (`ComputerUseFeedbackSettings`; two switches under Settings › Tools & capabilities › Acting on your screen,

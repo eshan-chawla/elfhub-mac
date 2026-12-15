@@ -445,8 +445,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   acts through with one `ComputerUseRunApproval` for the whole request) gets only the user's own words for consent, never the sub-task; the
   report marks the turn screen-influenced and only the user stopping it ends the Elf's run (their step leaves one round to tell them) —
   and, in a foreground turn, the Mac itself going to sleep (`endsTheElfsRunWhenTheMacSleeps`, `stoppedBecauseTheMacWentToSleep`,
-  `macWentToSleepReply`); a locked session refuses the hand-over before any capture (`currentScreenUnavailability`), a sub-task a sleep or
-  lock ended takes no screenshot for the Elf, and `screenUnavailabilityThatStoppedTheWork` feeds the history note.
+  `macWentToSleepReply`); a locked session refuses the hand-over before any capture and again once the first one is in (`currentScreenUnavailability`), a
+  sub-task a sleep or lock ended, or a lock that came before or during the after-work capture, takes no screenshot for the Elf, and `screenUnavailabilityThatStoppedTheWork` feeds the history note.
   `ComputerUseLiveScreen` takes that shared approval. Every foreground Elf turn in action mode (`CompanionTurnPipeline`, with
   `ComputerUseRequestBudget.foregroundDeadline`) and every background task run the user let use the screen
   (`CompanionManager.screenAccessForBackgroundTask`, with `ElfTaskScheduler.screenWorkDeadline(runDeadline:)`, which ends screen work before
@@ -881,7 +881,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `ComputerUseLiveScreen` (capture + the coordinator, settle by fingerprint, the window's controls read alongside each screenshot's
   capture; its waits go through the coordinator so sleep or a lock ends them; every capture, Accessibility read and settle sleep goes
   through `ComputerUseScreenCapturer`, `.live` in the app and the test's own in tests; each capture checks the screen before and after
-  and throws `ComputerUseScreenUnavailableError` rather than return a picture of a screen that's asleep, locked or another user's, and
+  (settle frames are checked before they're taken and are never sent) and throws `ComputerUseScreenUnavailableError` rather than return a picture of a screen that's asleep, locked or another user's, and
   `describeInterface`'s own read of the window's controls checks it the same way and gives nil).
   A step, wait or look (screenshot, zoom, read_page, the settled look) ended by sleep, a lock or a user switch ends the run as the
   user's step, keeps the refused step for "continue" and sets `screenUnavailabilityThatEndedTheRun`. With a
