@@ -135,7 +135,9 @@ nonisolated enum MainElfMemoryChangeValidator {
     /// message: after the turn read outside text, the fact may carry only what
     /// the user said, never words that text could have slipped in.
     static func factUsesOnlyTheWords(of message: String, fact: String) -> Bool {
-        let factWords = significantWords(of: fact)
+        let factWords = words(in: normalized(fact)).filter {
+            $0.count >= 2 && !wordsRememberMayAddAfterOutsideContent.contains($0)
+        }
         guard !factWords.isEmpty else { return false }
         let messageWords = words(in: normalized(message))
         return factWords.allSatisfy { factWord in
@@ -153,10 +155,22 @@ nonisolated enum MainElfMemoryChangeValidator {
         "what", "when", "which", "who", "how",
     ]
 
-    /// The fact's words of two or more characters that are not everyday
-    /// words. A fact with none has nothing to tie it, so it is refused.
+    /// The only words `remember` may add after outside content, so "live"
+    /// can become "lives" and "am" can become "is". Negations, pronouns and
+    /// modals are left out: adding them changes what the user said.
+    private static let wordsRememberMayAddAfterOutsideContent: Set<String> = [
+        "a", "an", "the", "and", "it", "its",
+        "of", "to", "in", "on", "at", "by", "for", "with", "from", "about", "as",
+        "is", "are", "was", "were", "be", "been", "has", "have", "had", "do", "does", "did",
+    ]
+
+    /// The fact's words that are not everyday words, of four or more
+    /// characters; a fact with none ("has a dog") uses those of two or more.
+    /// A fact with none at all has nothing to tie it, so it is refused.
     private static func significantWords(of fact: String) -> [String] {
-        words(in: normalized(fact)).filter { $0.count >= 2 && !wordsThatTieNothing.contains($0) }
+        let uncommonWords = words(in: normalized(fact)).filter { $0.count >= 2 && !wordsThatTieNothing.contains($0) }
+        let longUncommonWords = uncommonWords.filter { $0.count >= minimumSharedWordCharacters }
+        return longUncommonWords.isEmpty ? uncommonWords : longUncommonWords
     }
 
     /// Equal, or both long enough and one starting the other ("likes" and "like").

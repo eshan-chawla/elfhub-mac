@@ -59,8 +59,8 @@ final class ElfToolContext {
     var influencedBy: Set<ElfChangeLogEntry.Influence>
     /// An earlier turn of this chat read outside content
     /// (`ChatConversation.hasReadOutsideContent`): it is still in the history
-    /// the model sees. Only the schedule tool's word check reads it; this
-    /// turn's own `influencedBy` doesn't count it.
+    /// the model sees. Only the schedule tool's word check and `remember` read it;
+    /// this turn's own `influencedBy` doesn't count it.
     let chatHasReadOutsideContent: Bool
     let turnEffectLedger: ElfTurnEffectLedger
     /// Which web pages it may open: search results, links on pages it
