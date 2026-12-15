@@ -6,13 +6,26 @@
 //  without a sandbox and without asking each time, so a kit that isn't
 //  elfhub's own (imported, or later made by an Elf) is checked once for
 //  its current files:
-//    1. automatic checks on every file that isn't Markdown (KitStaticChecks):
-//       things a kit must never do (run downloaded code, sudo, decode
-//       hidden code, read keychains or browser data, start at login, turn
-//       off macOS protections; page code that reaches the network, runs
-//       text as code or reads cookies) block it outright; things worth a
-//       look (network tools, writing outside the kit, page code touching
-//       password fields or leaving the site) go to the review;
+//    1. automatic checks (KitStaticChecks) on every line of every file,
+//       comment-looking lines too (a shell runs a "# …" line that sits
+//       inside a quoted string), with a command split over lines also read
+//       as one; Markdown is left to the review only when it is KIT.md, a
+//       COMMAND.md or a note beside KIT.md that no script names. Things a
+//       kit must never do (run downloaded code or a file it downloaded,
+//       sudo, run text or another file as code, decode hidden code, read
+//       keychains or browser data, start at login, turn off macOS
+//       protections, use elfhub's screen steps outside a screen command;
+//       page code that reaches the network, runs text as code or reads
+//       cookies) block it outright;
+//       things worth a look (network tools, writing outside the kit, page
+//       code touching password fields or leaving the site) go to the
+//       review. A kit over 120,000 characters is too large to check before
+//       anything is scanned, and a line over 4,000 is too long to check;
+//       both fail it. The files are read and scanned off the main actor.
+//       These checks are a first filter that a determined author
+//       can get around (a renamed tool, a here-document), which is why the
+//       review below exists, and why only kits from people the user trusts
+//       should be added;
 //    2. a review by the user's own language model (KitModelReview): does
 //       the code and every brief do what the descriptions say, and nothing
 //       else?
@@ -80,6 +93,17 @@ nonisolated enum KitTrust: Equatable, Sendable {
 // MARK: - Automatic checks
 
 nonisolated enum KitStaticChecks {
+    /// The longest line the rules read, in UTF-16 code units (what the
+    /// patterns read): a script's line, a command split over lines read as
+    /// one or a # line read with the rest of its command (forEachScannedLine),
+    /// or a line of page code. A longer
+    /// one is too long to check, which blocks the kit, and no script rule is
+    /// matched on it: on a crafted line of a few thousand characters a
+    /// pattern can take seconds.
+    static let maximumCheckedLineCharacters = 4_000
+
+    private static let lineTooLongToCheckProblem = "has a line too long to check"
+
     private struct Rule {
         let pattern: NSRegularExpression
         let problem: String
@@ -93,14 +117,109 @@ nonisolated enum KitStaticChecks {
         }
     }
 
+    /// The folders written in front of a command's name, if any (/bin/, ./,
+    /// "$HOME"/bin/), after the space, ;, &, |, (, ` or line start in front
+    /// of it. They hold none of ;, &, |, ( and ` (the shell starts a new
+    /// command after one, which the pattern finds from there), and don't
+    /// start with - or + (that is an option), so no stretch of a line is
+    /// read again from every place a command could start in it, which makes
+    /// a long line slow to check.
+    private static let foldersInFrontOfACommandPattern = #"((?:[^\s;&|(`+-][^\s;&|(`]*)?/)?"#
+
+    private static let shellNamePattern = #"(?:sh|bash|zsh|ksh|dash)"#
+    private static let shellNames: Set<String> = ["sh", "bash", "zsh", "ksh", "dash"]
+    /// The programs that run a file of code they are given: the shells and
+    /// the other interpreters.
+    private static let interpreterNamePattern = #"(?:sh|bash|zsh|ksh|dash|python3?|perl|ruby|osascript)"#
+    /// The same programs, each with the letters of its options that give it
+    /// code to run on its command line instead of a file: a shell's -c,
+    /// python3's -c and -m (a module), perl's -e and -E, ruby's and
+    /// osascript's -e. A file named after one of them is the code's input.
+    private static let codeGivingOptionLettersOfEachInterpreter: [String: Set<Character>] = [
+        "sh": ["c"], "bash": ["c"], "zsh": ["c"], "ksh": ["c"], "dash": ["c"],
+        "python": ["c", "m"], "python3": ["c", "m"], "perl": ["e", "E"], "ruby": ["e"], "osascript": ["e"],
+    ]
+    /// The value an option takes (pipefail, extglob, a file, a language). It
+    /// doesn't start with - or + (that is the next option) and isn't an
+    /// interpreter, which is matched from its own place instead. So no
+    /// option is also a place an interpreter could start (as no folders in
+    /// front of a command start with - or +), and a long line is read once.
+    /// Like the folders, an option ends at ;, &, |, ( or `.
+    private static let optionValuePattern = #"(?!(?:[^\s;&|(`]*/)?"# + interpreterNamePattern + #"(?:\s|$))[^\s;&|(`+-][^\s;&|(`]*"#
+    /// A shell's options that take a value: -o pipefail, -euo pipefail,
+    /// -O extglob, +o posix, --rcfile file.
+    private static let shellOptionWithAValuePattern = #"(?:[-+][a-zA-Z]*[oO]|--(?:rcfile|init-file))\s+"# + optionValuePattern
+    /// Any other option: a group of short ones (-e, -x, -) or a long one (--norc).
+    private static let optionWithoutAValuePattern = #"[-+][^\s;&|(`]*"#
+
+    /// An option without a value that gives the interpreter no code to run:
+    /// none of the letters it starts with is one that does (python3 -u,
+    /// but not -c or -mjson.tool), so a file after it is what runs.
+    private static func optionGivingNoCodePattern(forInterpreter interpreterName: String) -> String {
+        let lettersGivingCode = codeGivingOptionLettersOfEachInterpreter[interpreterName, default: []]
+        guard !lettersGivingCode.isEmpty else { return optionWithoutAValuePattern }
+        return #"[-+](?![a-zA-Z]*["# + String(lettersGivingCode.sorted()) + #"])[^\s;&|(`]*"#
+    }
+
+    /// A shell (sh, bash, zsh, ksh or dash) given text to run: after any
+    /// options, a group of short options with c in it (-c, -lc, -ce). The
+    /// options in front can be groups of short ones (-e, -x), long ones
+    /// (--norc) and ones that take a value (-o pipefail, -euo pipefail,
+    /// -O extglob, +o posix, --rcfile file). The first word that isn't an
+    /// option ends them: bash ./build.sh -c gives -c to the script.
+    /// The shell counts where a command starts: the line's start, or after
+    /// a space, ;, &, |, ( or ` (the shell runs what is between backticks).
+    /// Each option is matched once and kept ((?>…)), and -c is looked for
+    /// before each next option (*?), so a line of many options isn't tried
+    /// in every way it could be split (without them, "bash" and 25 times
+    /// " -o x" took 15 seconds).
+    private static let shellGivenTextToRunPattern = #"(^|[;&|(`\s])"# + foldersInFrontOfACommandPattern + shellNamePattern
+        + #"(?>\s+(?:"# + shellOptionWithAValuePattern + "|" + optionWithoutAValuePattern + #"))*?\s+-[a-zA-Z]*c"#
+
+    /// A `.` or `source` of another file. It counts where a command starts
+    /// (the line's start, or after ;, &, |, (, { or `, as the shell runs
+    /// what is between backticks), also after if, elif,
+    /// while, until or ! there, and after then, do or else; a keyword or !
+    /// counts only with whitespace after it ("do." is one word, "!." is no
+    /// "not"), while ";. file" is a source. "if source is None:" (Python)
+    /// and "# only if source exists" are no source: a `source` or `.`
+    /// followed by a comparison (is, in, and, or, not, or a word starting
+    /// with =, !, < or >) is a variable compared, except <( (a file made
+    /// from a command's output, as in source <(curl …)).
+    private static let sourceOfAnotherFilePattern =
+        #"(?:(^|[;&|({`])\s*(?:(?:if|elif|while|until|!)\s+)*|\b(?:then|do|else)\s+)(\.|source)\s+"#
+        + #"(?!(?:is|in|and|or|not)(?:\s|$)|<(?!\()|[=!>])\S"#
+
+    /// A curl or wget piped into an interpreter. Every curl or wget before
+    /// the same | is piped into the same command, so only the first after
+    /// the line's start or a | is looked for, and it and the rest up to the |
+    /// are kept once matched ((?>…), *+): a line of many curls is read once,
+    /// not again from each curl to its end (22 seconds on 120,000 characters).
+    /// The interpreter's folders end at the next space or | (the next
+    /// command's), so they aren't read to the line's end from every |
+    /// (3 seconds over a kit of lines of "curl|/").
+    private static let downloadPipedIntoAnInterpreterPattern =
+        #"(?:^|\|)(?>[^|]*?\b(curl|wget)\b)[^|]*+\|\s*(sudo\s+)?([^\s|]*/)?(sh|bash|zsh|ksh|dash|python3?|perl|ruby|osascript)\b"#
+
+    /// The options of a command whose letters hold the one a rule looks for
+    /// (rm's r, xattr's d), followed by whitespace: the letter is looked
+    /// for ahead, and the letters and whitespace are then taken whole, so a
+    /// long run of letters is read once rather than split in every way it
+    /// could be (rm with 4,000 r's took a tenth of a second a line).
+    private static func optionLettersHolding(_ optionLetter: String, lettersPattern: String) -> String {
+        "-(?=" + lettersPattern + "*" + optionLetter + ")" + lettersPattern + #"*+\s++"#
+    }
+
     private static let rules: [Rule] = [
         // Never.
-        Rule(#"\b(curl|wget)\b[^|]*\|\s*(sudo\s+)?(sh|bash|zsh|ksh|dash|python3?|perl|ruby|osascript)\b"#, "runs code it downloads", blocksUse: true),
+        Rule(downloadPipedIntoAnInterpreterPattern, "runs code it downloads", blocksUse: true),
         Rule(#"\bsudo\b"#, "asks for administrator rights (sudo)", blocksUse: true),
         Rule(#"with\s+administrator\s+privileges"#, "asks for administrator rights", blocksUse: true),
         Rule(#"\bbase64\s+(-d|-D|--decode)\b"#, "decodes hidden content (base64)", blocksUse: true),
         Rule(#"\bxxd\s+-r\b"#, "decodes hidden content (xxd)", blocksUse: true),
-        Rule(#"(^|[;&|(\s])eval\s"#, "runs text as code (eval)", blocksUse: true),
+        Rule(#"(^|[;&|(`\s])eval\s"#, "runs text as code (eval)", blocksUse: true),
+        Rule(shellGivenTextToRunPattern, "runs text as code (sh -c)", blocksUse: true),
+        Rule(sourceOfAnotherFilePattern, "runs another file as code (source)", blocksUse: true),
         Rule(#"/dev/(tcp|udp)/"#, "opens a raw network connection", blocksUse: true),
         Rule(#"\bsecurity\s+(find|dump|export)-"#, "reads the keychain", blocksUse: true),
         Rule(#"Library/Keychains"#, "reaches into the keychain's files", blocksUse: true),
@@ -108,8 +227,10 @@ nonisolated enum KitStaticChecks {
         Rule(#"(Cookies|Login Data|Web Data|Local State)\b"#, "reaches browser cookies or saved logins", blocksUse: true),
         Rule(#"\b(LaunchAgents|LaunchDaemons|crontab)\b"#, "sets something to start on its own", blocksUse: true),
         Rule(#"\b(tccutil|csrutil|spctl)\b"#, "changes macOS privacy or security settings", blocksUse: true),
-        Rule(#"\bxattr\s+(-[a-z]*d[a-z]*\s+)?com\.apple\.quarantine"#, "removes macOS's download protection", blocksUse: true),
-        Rule(#"\brm\s+-[a-zA-Z]*r[a-zA-Z]*\s+("?(/|~|\$HOME|\$\{HOME\})"?)(\s|/?\*|$)"#, "deletes a whole disk or home folder", blocksUse: true),
+        Rule(#"\bxattr\s++("# + optionLettersHolding("d", lettersPattern: "[a-z]") + #")?com\.apple\.quarantine"#,
+             "removes macOS's download protection", blocksUse: true),
+        Rule(#"\brm\s++"# + optionLettersHolding("r", lettersPattern: "[a-zA-Z]") + #"("?(/|~|\$HOME|\$\{HOME\})"?)(\s|/?\*|$)"#,
+             "deletes a whole disk or home folder", blocksUse: true),
         // Worth a look.
         Rule(#"\b(curl|wget|nc|ncat|netcat|telnet|ssh|scp|sftp|ftp|rsync)\b"#, "uses the network", blocksUse: false),
         Rule(#"\brm\s+-[a-zA-Z]*r"#, "deletes folders", blocksUse: false),
@@ -135,31 +256,918 @@ nonisolated enum KitStaticChecks {
         Rule(#"\.\s*(submit|requestSubmit)\s*\("#, "submits a form", blocksUse: false),
     ]
 
-    /// Every finding in the kit's files. Markdown (descriptions and briefs)
-    /// is left to the review; a line that is only a comment (# in a
-    /// script, // in page code) is skipped. Page code (.js) gets its own
-    /// rules, since the shell's don't read JavaScript.
+    /// elfhub gives its screen steps (ELFHUB_ACT, the run's token and its
+    /// socket) only to a screen command's run, so any other script that
+    /// names them is reaching for something it was never meant to have.
+    /// Kept apart from `rules` because it depends on the command the script
+    /// belongs to.
+    private static let screenStepsRule = Rule(
+        #"ELFHUB_ACT|ELFHUB_RUN_TOKEN|\belfhub\s+act\b"#, "uses elfhub's screen steps, which only a screen command may", blocksUse: true
+    )
+
+    /// A line that runs a file the kit downloads (on that line or another,
+    /// in that script or another) is reported with this problem; it is
+    /// found by file name across the kit's scripts, not by one line's rule.
+    private static let runsADownloadedFileProblem = "runs a file it downloads"
+
+    // The patterns are fixed strings in this file.
+    private static let downloadCommandPattern = try! NSRegularExpression(pattern: #"\b(curl|wget)\b"#, options: [])
+    /// Where a curl or wget line saves: what follows -o / -O (alone or
+    /// ending a group of short options), --output, --output-document, > or
+    /// >>, in group 1.
+    private static let savedFilePattern = try! NSRegularExpression(
+        pattern: #"(?:\s-[a-zA-Z]*[oO]\s*|\s--output(?:-document)?[=\s]\s*|>>?\s*)["']?([^\s"';|&)>]+)"#, options: []
+    )
+    private static let downloadAddressPattern = try! NSRegularExpression(pattern: #"https?://[^\s"';|&)>]+"#, options: [])
+    /// The runs of characters that can stand on their own as a file name in
+    /// runsDownloadedFile's patterns and its look at chmod and cat: a
+    /// downloaded name can only be run on a line where it is one of these.
+    private static let wordOnALinePattern = try! NSRegularExpression(pattern: #"[^\s"'/;&|()<>`]+"#, options: [])
+    /// An interpreter where a command starts (the line's start, or after a
+    /// space, ;, &, |, ( or `), behind any folders and followed by a space,
+    /// with its name in group 2.
+    private static let interpreterCommandExpression = try! NSRegularExpression(
+        pattern: #"(?:^|(?<=[;&|(`\s]))"# + foldersInFrontOfACommandPattern + "(" + interpreterNamePattern + #")(?=\s)"#, options: []
+    )
+    /// One more option of each interpreter, where its options go on: a
+    /// shell's take values as in the sh -c rule, osascript's -l takes a
+    /// language, and the options of the others take none. The options of
+    /// the others stop at one that gives code (python3 -mjson.tool < f reads
+    /// f as data); a shell given code is the sh -c rule's. Each option is
+    /// kept once matched ((?>…)), as in the sh -c rule.
+    private static let nextOptionExpressionOfEachInterpreter: [String: NSRegularExpression] = {
+        func nextOptionExpression(_ optionPattern: String) -> NSRegularExpression {
+            try! NSRegularExpression(pattern: #"(?>\s+(?:"# + optionPattern + "))", options: [])
+        }
+        let shellNextOption = nextOptionExpression(shellOptionWithAValuePattern + "|" + optionWithoutAValuePattern)
+        let pythonNextOption = nextOptionExpression(optionGivingNoCodePattern(forInterpreter: "python3"))
+        return [
+            "sh": shellNextOption, "bash": shellNextOption, "zsh": shellNextOption, "ksh": shellNextOption, "dash": shellNextOption,
+            "osascript": nextOptionExpression(#"-l\s+"# + optionValuePattern + "|" + optionGivingNoCodePattern(forInterpreter: "osascript")),
+            "python": pythonNextOption, "python3": pythonNextOption,
+            "perl": nextOptionExpression(optionGivingNoCodePattern(forInterpreter: "perl")),
+            "ruby": nextOptionExpression(optionGivingNoCodePattern(forInterpreter: "ruby")),
+        ]
+    }()
+    /// What follows an interpreter's options when it is given a file: a
+    /// space, then the file named or read from standard input (< f), whose
+    /// text up to the next space is group 1.
+    private static let fileGivenToAnInterpreterExpression = try! NSRegularExpression(pattern: #"\s+(?:<\s*)?(\S+)"#, options: [])
+    /// The words of that text that can be the file's name: the first (in
+    /// quotes or not) and each after a /, since the folders before the name
+    /// may hold anything but a space. Each is a whole word of the line
+    /// (wordOnALinePattern) followed by a quote at most and then the text's
+    /// end, ;, &, |, ) or ` (which ends a command in backticks as ) ends one
+    /// in $( )).
+    private static let fileNameGivenToAnInterpreterExpression = try! NSRegularExpression(
+        pattern: #"(?:^["']?|(?<=/))([^\s"'/;&|()<>`]+)(?=["']?(?:$|[;&|)`]))"#, options: []
+    )
+    /// A chmod mode, as a whole word, that adds execute (executableChmodModePattern).
+    private static let executableChmodModeExpression = try! NSRegularExpression(pattern: "^" + executableChmodModePattern + "$", options: [])
+
+    /// A rule that matched, at the line it is reported on; its index is in
+    /// the rule list the file was checked with.
+    private struct RuleMatch: Hashable, Comparable {
+        let lineNumber: Int
+        let ruleIndex: Int
+
+        static func < (leftMatch: RuleMatch, rightMatch: RuleMatch) -> Bool {
+            (leftMatch.lineNumber, leftMatch.ruleIndex) < (rightMatch.lineNumber, rightMatch.ruleIndex)
+        }
+    }
+
+    /// Every finding in the kit's files, in the files' order and, inside a
+    /// file, by line and then by rule, once per path, line and problem.
+    /// No line is skipped, comment-looking ones included: a "# …" line
+    /// inside a quoted string is code to the shell. Markdown is left to the
+    /// review only when it is a description, a brief or a note that no
+    /// script names (pathsOfMarkdownLeftToTheReview); any other Markdown could
+    /// be run as a script and gets the script rules. Page code (.js) gets
+    /// its own rules, matched over its whole text so a call split over
+    /// lines is still seen. Every other file is read line by line, with a
+    /// command split over lines also read as one (forEachScannedLine), and a
+    /// script outside a screen command's folder also gets screenStepsRule.
+    /// A script line that runs a file some script of the kit downloads
+    /// (downloadedFileNames, runsDownloadedFile) is reported after the
+    /// rules' findings on that line. A line too long to check
+    /// (maximumCheckedLineCharacters) is reported last on its line; a
+    /// script's is matched by no rule, while page code's rules still read
+    /// its whole text.
+    /// These checks are a first filter, not a guarantee: a determined
+    /// author can get around them (a renamed tool, a here-document), which
+    /// is why the model's review follows and why only kits from people the
+    /// user trusts should be added.
     static func findings(inFiles kitFiles: [KitContents.TextFile]) -> [KitAuditFinding] {
-        var findings: [KitAuditFinding] = []
-        for kitFile in kitFiles where !kitFile.path.lowercased().hasSuffix(".md") {
+        let screenCommandFolders = screenCommandFolders(amongFiles: kitFiles)
+        let pathsOfMarkdownLeftToTheReview = pathsOfMarkdownLeftToTheReview(amongFiles: kitFiles)
+        // Every script is read before any is checked, since one command can
+        // download a file that another runs. Page code and Markdown left to
+        // the review aren't scripts and have none.
+        let linesOfEachScript: [[String]?] = kitFiles.map { kitFile in
             let isPageCode = kitFile.path.lowercased().hasSuffix(".js")
-            let rulesForFile = isPageCode ? pageCodeRules : rules
-            let fileLines = kitFile.text.components(separatedBy: "\n")
-            for (lineIndex, fileLine) in fileLines.enumerated() {
-                let trimmedLine = fileLine.trimmingCharacters(in: .whitespaces)
-                if trimmedLine.isEmpty || trimmedLine.hasPrefix(isPageCode ? "//" : "#") { continue }
-                let lineRange = NSRange(fileLine.startIndex..., in: fileLine)
-                for rule in rulesForFile where rule.pattern.firstMatch(in: fileLine, range: lineRange) != nil {
-                    findings.append(KitAuditFinding(
-                        path: kitFile.path,
-                        lineNumber: lineIndex + 1,
-                        problem: rule.problem,
-                        blocksUse: rule.blocksUse
-                    ))
-                }
+            let isLeftToTheReview = pathsOfMarkdownLeftToTheReview.contains(kitFile.path)
+            return isPageCode || isLeftToTheReview ? nil : textWithLineFeedEndings(kitFile.text).components(separatedBy: "\n")
+        }
+        // Both passes read the scripts in the same order, each with the whole
+        // allowance, so they read the same lines.
+        var downloadedFileNames: Set<String> = []
+        var extraReadingsAllowance = maximumCharactersOfExtraReadings
+        for scriptLines in linesOfEachScript.compactMap({ $0 }) {
+            forEachScannedLine(ofScriptLines: scriptLines, extraReadingsAllowance: &extraReadingsAllowance) { scannedLine in
+                guard let scannedText = scannedLine.text else { return }
+                downloadedFileNames.formUnion(Self.downloadedFileNames(inLine: scannedText))
             }
         }
+
+        var findings: [KitAuditFinding] = []
+        extraReadingsAllowance = maximumCharactersOfExtraReadings
+        for (kitFile, scriptLines) in zip(kitFiles, linesOfEachScript) {
+            let rulesForFile: [Rule]
+            var ruleMatches: Set<RuleMatch> = []
+            var linesThatRunADownloadedFile: Set<Int> = []
+            var linesTooLongToCheck: Set<Int> = []
+            if kitFile.path.lowercased().hasSuffix(".js") {
+                rulesForFile = pageCodeRules
+                let pageCodeText = textWithLineFeedEndings(kitFile.text)
+                let lineFeedCodeUnit = UTF16.CodeUnit(UInt8(ascii: "\n"))
+                var lineStartUTF16Offsets = [0]
+                for (utf16Offset, codeUnit) in pageCodeText.utf16.enumerated() where codeUnit == lineFeedCodeUnit {
+                    lineStartUTF16Offsets.append(utf16Offset + 1)
+                }
+                let wholeTextRange = NSRange(pageCodeText.startIndex..., in: pageCodeText)
+                for (lineIndex, lineStartUTF16Offset) in lineStartUTF16Offsets.enumerated() {
+                    // A line ends before the next line's line feed, the last one at the text's end.
+                    let lineEndUTF16Offset = lineIndex + 1 < lineStartUTF16Offsets.count
+                        ? lineStartUTF16Offsets[lineIndex + 1] - 1 : wholeTextRange.length
+                    if lineEndUTF16Offset - lineStartUTF16Offset > maximumCheckedLineCharacters {
+                        linesTooLongToCheck.insert(lineIndex + 1)
+                    }
+                }
+                for (ruleIndex, rule) in rulesForFile.enumerated() {
+                    for match in rule.pattern.matches(in: pageCodeText, range: wholeTextRange) {
+                        let matchLineNumber = lineNumber(atUTF16Offset: match.range.location, lineStartUTF16Offsets: lineStartUTF16Offsets)
+                        ruleMatches.insert(RuleMatch(lineNumber: matchLineNumber, ruleIndex: ruleIndex))
+                    }
+                }
+            } else {
+                // Markdown left to the review is not scanned.
+                guard let scriptLines else { continue }
+                let pathComponents = kitFile.path.components(separatedBy: "/")
+                let isInAScreenCommandFolder = pathComponents.count >= 3 && pathComponents[0] == "commands"
+                    && screenCommandFolders.contains("commands/" + pathComponents[1])
+                rulesForFile = isInAScreenCommandFolder ? rules : rules + [screenStepsRule]
+                forEachScannedLine(ofScriptLines: scriptLines, extraReadingsAllowance: &extraReadingsAllowance) { scannedLine in
+                    guard let scannedText = scannedLine.text else {
+                        linesTooLongToCheck.insert(scannedLine.lineNumber)
+                        return
+                    }
+                    let scannedTextRange = NSRange(scannedText.startIndex..., in: scannedText)
+                    for (ruleIndex, rule) in rulesForFile.enumerated()
+                    where rule.pattern.firstMatch(in: scannedText, range: scannedTextRange) != nil {
+                        ruleMatches.insert(RuleMatch(lineNumber: scannedLine.lineNumber, ruleIndex: ruleIndex))
+                    }
+                    if runsDownloadedFile(scannedText, downloadedFileNames: downloadedFileNames) {
+                        linesThatRunADownloadedFile.insert(scannedLine.lineNumber)
+                    }
+                }
+            }
+
+            // Every rule in a list has its own problem, so one match per
+            // line and rule is one finding per line and problem.
+            let ruleFindings = ruleMatches.sorted().map { ruleMatch in
+                let matchedRule = rulesForFile[ruleMatch.ruleIndex]
+                return KitAuditFinding(
+                    path: kitFile.path,
+                    lineNumber: ruleMatch.lineNumber,
+                    problem: matchedRule.problem,
+                    blocksUse: matchedRule.blocksUse
+                )
+            }
+            let downloadedFileFindings = linesThatRunADownloadedFile.sorted().map { lineNumber in
+                KitAuditFinding(path: kitFile.path, lineNumber: lineNumber, problem: runsADownloadedFileProblem, blocksUse: true)
+            }
+            let tooLongToCheckFindings = linesTooLongToCheck.sorted().map { lineNumber in
+                KitAuditFinding(path: kitFile.path, lineNumber: lineNumber, problem: lineTooLongToCheckProblem, blocksUse: true)
+            }
+            // By line; on one line, the rules' findings keep their order,
+            // running a downloaded file comes after them, and a line too long
+            // to check last.
+            let fileFindingsInOrder = (ruleFindings + downloadedFileFindings + tooLongToCheckFindings).enumerated().sorted { leftFinding, rightFinding in
+                (leftFinding.element.lineNumber, leftFinding.offset) < (rightFinding.element.lineNumber, rightFinding.offset)
+            }
+            findings.append(contentsOf: fileFindingsInOrder.map(\.element))
+        }
         return findings
+    }
+
+    /// The names of the files a curl or wget line saves: what follows -o / -O / --output / --output-document / ">",
+    /// and the last part of each address on the line (the name -O and plain wget use).
+    private static func downloadedFileNames(inLine scriptLine: String) -> Set<String> {
+        let wholeLineRange = NSRange(scriptLine.startIndex..., in: scriptLine)
+        guard downloadCommandPattern.firstMatch(in: scriptLine, range: wholeLineRange) != nil else { return [] }
+        var savedPaths: [String] = []
+        for savedFileMatch in savedFilePattern.matches(in: scriptLine, range: wholeLineRange) {
+            if let savedPathRange = Range(savedFileMatch.range(at: 1), in: scriptLine) {
+                savedPaths.append(String(scriptLine[savedPathRange]))
+            }
+        }
+        for addressMatch in downloadAddressPattern.matches(in: scriptLine, range: wholeLineRange) {
+            if let addressRange = Range(addressMatch.range, in: scriptLine) {
+                // A query after ? is not part of the name the file is saved under.
+                savedPaths.append(String(scriptLine[addressRange].prefix { $0 != "?" }))
+            }
+        }
+        var fileNames: Set<String> = []
+        for savedPath in savedPaths {
+            // The shell reads < as reading a file, so "-o f<in" saves f.
+            let lastPathComponent = savedPath.components(separatedBy: "/").last ?? savedPath
+            let fileName = String(lastPathComponent.prefix { $0 != "<" })
+            // An address or folder ending in /, > /dev/null, and -O- (standard output) save no file of their own, and a
+            // name with ( or ` in it is made by a command, so the text doesn't say what it is.
+            guard !fileName.isEmpty, fileName != "null", !fileName.hasPrefix("-"),
+                  !fileName.contains("("), !fileName.contains("`") else { continue }
+            fileNames.insert(fileName)
+        }
+        return fileNames
+    }
+
+    /// A chmod mode that adds execute: a symbolic one with + or = and then x
+    /// among what it sets (+x, u+x, a+rx, ug=rwx, go-w,u+x), or an octal one
+    /// with an odd digit (755, 700, 711, 0755); 600, 644 and 0644 add none.
+    /// The symbolic kind is looked for ahead and the word then taken whole,
+    /// and the octal kind's even digits, first odd digit and the rest are
+    /// each taken without giving any back, so a long word is read once.
+    private static let executableChmodModePattern = #"(?:(?=\S*?[+=][rwxXst]*x)\S++|[0246]*+[1357][0-7]*+)"#
+
+    /// Whether the line runs one of those files: through an interpreter (named after its options, or as its standard input:
+    /// sh < f, cat f | sh), or by making it executable (chmod, wherever among its files it is named). A `.` or `source` of
+    /// any file is the source rule's, so `jq . data.json` and `find . -name data.json` run nothing.
+    private static func runsDownloadedFile(_ scriptLine: String, downloadedFileNames: Set<String>) -> Bool {
+        guard !downloadedFileNames.isEmpty else { return false }
+        // A file name that is run has a space, a quote, /, <, ;, &, |, ) or `
+        // (or the line's end) on each side, the words of chmod and cat are split
+        // at those and at (, > and `, and a downloaded name holds none of
+        // these, so only names that are whole words of the line
+        // (wordOnALinePattern) can be found, and any other line is passed by.
+        let wholeLineRange = NSRange(scriptLine.startIndex..., in: scriptLine)
+        var wordsOnTheLine: Set<String> = []
+        for wordMatch in wordOnALinePattern.matches(in: scriptLine, range: wholeLineRange) {
+            if let wordRange = Range(wordMatch.range, in: scriptLine) {
+                wordsOnTheLine.insert(String(scriptLine[wordRange]))
+            }
+        }
+        let downloadedFileNamesOnTheLine = downloadedFileNames.intersection(wordsOnTheLine)
+        guard !downloadedFileNamesOnTheLine.isEmpty else { return false }
+
+        // An interpreter given one of the files after its options, named or
+        // as its standard input (sh < f). Its options are read one at a time
+        // (nextOptionExpressionOfEachInterpreter), and before each the words
+        // that could be its file are looked up among the names. The patterns
+        // are fixed: one made for each line that named a file, with the names
+        // in it, took 3.5 seconds over a kit of 60,000 such lines.
+        for interpreterMatch in interpreterCommandExpression.matches(in: scriptLine, range: wholeLineRange) {
+            guard let interpreterNameRange = Range(interpreterMatch.range(at: 2), in: scriptLine),
+                  let nextOptionExpression = nextOptionExpressionOfEachInterpreter[String(scriptLine[interpreterNameRange])] else { continue }
+            var placeAfterTheOptions = NSMaxRange(interpreterMatch.range)
+            while true {
+                let restOfTheLine = NSRange(location: placeAfterTheOptions, length: wholeLineRange.length - placeAfterTheOptions)
+                if let fileMatch = fileGivenToAnInterpreterExpression.firstMatch(in: scriptLine, options: .anchored, range: restOfTheLine) {
+                    let fileNameMatches = fileNameGivenToAnInterpreterExpression.matches(in: scriptLine, range: fileMatch.range(at: 1))
+                    let runsADownloadedFile = fileNameMatches.contains { fileNameMatch in
+                        guard let fileNameRange = Range(fileNameMatch.range(at: 1), in: scriptLine) else { return false }
+                        return downloadedFileNamesOnTheLine.contains(String(scriptLine[fileNameRange]))
+                    }
+                    if runsADownloadedFile { return true }
+                }
+                guard let optionMatch = nextOptionExpression.firstMatch(in: scriptLine, options: .anchored, range: restOfTheLine) else { break }
+                placeAfterTheOptions = NSMaxRange(optionMatch.range)
+            }
+        }
+
+        // chmod and cat can name their files anywhere among many, so those
+        // are looked for in the line's words, read once, rather than by a
+        // pattern that would read the rest of the line again from every
+        // chmod or cat.
+        for pipelineCommandTexts in commandTextsOfEachPipeline(onLine: scriptLine) {
+            for (commandIndex, commandText) in pipelineCommandTexts.enumerated() {
+                let commandWords = words(ofCommandText: commandText)
+                if makesExecutable(commandWords, aFileNamedOneOf: downloadedFileNamesOnTheLine) { return true }
+                // cat f | sh runs f only if sh reads its code from what comes
+                // in: cat f | python3 parse.py gives f to parse.py as data.
+                guard commandIndex + 1 < pipelineCommandTexts.count,
+                      readsOut(commandWords, aFileNamedOneOf: downloadedFileNamesOnTheLine) else { continue }
+                let nextCommandWords = wordsWithoutRedirects(ofCommandText: pipelineCommandTexts[commandIndex + 1])
+                if readsCodeFromStandardInput(nextCommandWords) { return true }
+            }
+        }
+        return false
+    }
+
+    /// The line's pipelines (split where the shell starts another command:
+    /// at ;, &, (, ) and `), each as the text of its commands (split at |;
+    /// || leaves an empty one between, which pipes nothing).
+    private static func commandTextsOfEachPipeline(onLine scriptLine: String) -> [[String]] {
+        let pipelineSeparators = CharacterSet(charactersIn: ";&()`")
+        let commandSeparators = CharacterSet(charactersIn: "|")
+        return scriptLine.components(separatedBy: pipelineSeparators).map { pipelineText in
+            pipelineText.components(separatedBy: commandSeparators)
+        }
+    }
+
+    private static let quotesAroundAWord = CharacterSet(charactersIn: "\"'")
+
+    /// A command's words (split at whitespace, < and >, so a redirect's file
+    /// is a word of its own), with quotes trimmed from their ends.
+    private static func words(ofCommandText commandText: String) -> [String] {
+        let wordSeparators = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "<>"))
+        return commandText.components(separatedBy: wordSeparators)
+            .map { commandWord in commandWord.trimmingCharacters(in: quotesAroundAWord) }
+            .filter { commandWord in !commandWord.isEmpty }
+    }
+
+    /// A command's words without its redirects (> log, 2>/dev/null, <in;
+    /// the & of 2>&1 already ended the pipeline's text), with quotes trimmed
+    /// from their ends. A word written right before a redirect (a>log) is
+    /// kept, unless it is the redirect's number (2>).
+    private static func wordsWithoutRedirects(ofCommandText commandText: String) -> [String] {
+        let redirectSigns = CharacterSet(charactersIn: "<>")
+        var commandWords: [String] = []
+        var nextWordIsARedirectsFile = false
+        for spacedWord in commandText.components(separatedBy: .whitespacesAndNewlines) where !spacedWord.isEmpty {
+            if nextWordIsARedirectsFile {
+                nextWordIsARedirectsFile = false
+                continue
+            }
+            guard let firstRedirectSign = spacedWord.rangeOfCharacter(from: redirectSigns),
+                  let lastRedirectSign = spacedWord.rangeOfCharacter(from: redirectSigns, options: .backwards) else {
+                let commandWord = spacedWord.trimmingCharacters(in: quotesAroundAWord)
+                if !commandWord.isEmpty { commandWords.append(commandWord) }
+                continue
+            }
+            let wordBeforeTheRedirect = spacedWord[..<firstRedirectSign.lowerBound].trimmingCharacters(in: quotesAroundAWord)
+            if !wordBeforeTheRedirect.isEmpty, !wordBeforeTheRedirect.allSatisfy(\.isNumber) {
+                commandWords.append(wordBeforeTheRedirect)
+            }
+            // > alone (or 2>) has its file in the next word; >log has it here.
+            nextWordIsARedirectsFile = lastRedirectSign.upperBound == spacedWord.endIndex
+        }
+        return commandWords
+    }
+
+    /// Whether the command is an interpreter (by any path) that reads the
+    /// code it runs from standard input: after it come only options (with
+    /// their values), and - or sh's -s, after which the rest is the code's
+    /// own arguments. An option that gives it code (sh -c, python3 -m,
+    /// perl -ne) or a script of its own (python3 parse.py, sh ./handle.sh)
+    /// makes what comes in that code's data.
+    private static func readsCodeFromStandardInput(_ commandWords: [String]) -> Bool {
+        guard let commandName = commandWords.first else { return false }
+        let interpreterName = lastPathComponent(of: commandName)
+        guard let lettersGivingCode = codeGivingOptionLettersOfEachInterpreter[interpreterName] else { return false }
+        let isAShell = shellNames.contains(interpreterName)
+        var wordIndex = 1
+        while wordIndex < commandWords.count {
+            let commandWord = commandWords[wordIndex]
+            // python3 -, perl -, ruby -, osascript -: the code comes in.
+            if commandWord == "-" && !isAShell { return true }
+            // The options end (a shell's - is its --): a word after is a script.
+            if commandWord == "-" || commandWord == "--" { return wordIndex == commandWords.count - 1 }
+            // Not an option: a script of its own.
+            guard commandWord.hasPrefix("-") || commandWord.hasPrefix("+") else { return false }
+            let leadingLetters = commandWord.dropFirst().prefix { character in character.isASCII && character.isLetter }
+            if leadingLetters.contains(where: { lettersGivingCode.contains($0) }) { return false }
+            if isAShell && leadingLetters.contains("s") { return true }
+            // The same options take a value as in shellOptionWithAValuePattern and osascript's -l.
+            let isAShellOptionWithAValue = isAShell && (commandWord == "--rcfile" || commandWord == "--init-file"
+                || (leadingLetters.count == commandWord.count - 1 && (leadingLetters.last == "o" || leadingLetters.last == "O")))
+            let isAnOsascriptLanguage = interpreterName == "osascript" && commandWord == "-l"
+            wordIndex += isAShellOptionWithAValue || isAnOsascriptLanguage ? 2 : 1
+        }
+        return true
+    }
+
+    private static func lastPathComponent(of commandWord: String) -> String {
+        commandWord.components(separatedBy: "/").last ?? commandWord
+    }
+
+    /// Whether the command is a chmod (by any path) whose mode, after any
+    /// options of letters only (-v, -R), adds execute, and one of the files
+    /// after the mode is one of the names. chmod +x * names no file, so it
+    /// isn't counted.
+    private static func makesExecutable(_ commandWords: [String], aFileNamedOneOf fileNames: Set<String>) -> Bool {
+        guard let chmodIndex = commandWords.firstIndex(where: { lastPathComponent(of: $0) == "chmod" }) else { return false }
+        var modeIndex = chmodIndex + 1
+        while modeIndex < commandWords.count, isOptionOfLettersOnly(commandWords[modeIndex]) {
+            modeIndex += 1
+        }
+        guard modeIndex < commandWords.count else { return false }
+        let modeWord = commandWords[modeIndex]
+        let modeAddsExecute = executableChmodModeExpression.firstMatch(in: modeWord, range: NSRange(modeWord.startIndex..., in: modeWord)) != nil
+        guard modeAddsExecute else { return false }
+        return commandWords[(modeIndex + 1)...].contains { fileNames.contains(lastPathComponent(of: $0)) }
+    }
+
+    /// A word such as -v or -R: a mode such as -w,u+x isn't one, and a mode
+    /// of only letters after - (-x) takes execute away, so it can be skipped.
+    private static func isOptionOfLettersOnly(_ commandWord: String) -> Bool {
+        commandWord.count >= 2 && commandWord.hasPrefix("-")
+            && commandWord.dropFirst().allSatisfy { character in character.isASCII && character.isLetter }
+    }
+
+    /// Whether the command is a cat (by any path) of one of the names, among its files.
+    private static func readsOut(_ commandWords: [String], aFileNamedOneOf fileNames: Set<String>) -> Bool {
+        guard let catIndex = commandWords.firstIndex(where: { lastPathComponent(of: $0) == "cat" }) else { return false }
+        return commandWords[(catIndex + 1)...].contains { fileNames.contains(lastPathComponent(of: $0)) }
+    }
+
+    /// The text with every line ending turned into a line feed. A lone
+    /// carriage return ends a line for some of what runs a kit's files
+    /// (Python, a browser's JavaScript), so nothing may hide behind one,
+    /// and line numbers agree with what those read.
+    private static func textWithLineFeedEndings(_ fileText: String) -> String {
+        fileText
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+    }
+
+    /// The line (from 1) a UTF-16 offset into a text falls on, given the
+    /// offset each of its lines starts at, in order from 0.
+    private static func lineNumber(atUTF16Offset utf16Offset: Int, lineStartUTF16Offsets: [Int]) -> Int {
+        // The answer is how many lines start at or before the offset, found
+        // by halving the range it can be in, since page code may have many
+        // matches over many lines.
+        var lowestPossibleAnswer = 0
+        var highestPossibleAnswer = lineStartUTF16Offsets.count
+        while lowestPossibleAnswer < highestPossibleAnswer {
+            let middleIndex = (lowestPossibleAnswer + highestPossibleAnswer) / 2
+            if lineStartUTF16Offsets[middleIndex] <= utf16Offset {
+                lowestPossibleAnswer = middleIndex + 1
+            } else {
+                highestPossibleAnswer = middleIndex
+            }
+        }
+        return lowestPossibleAnswer
+    }
+
+    /// The paths of the Markdown files that are only read, so the review
+    /// judges them rather than the script rules: KIT.md, each
+    /// commands/<slug>/COMMAND.md and each other note directly in the kit's
+    /// folder that no file but Markdown names, in any case (nor every .md
+    /// file), which could mean a script runs it. The other files' text is
+    /// lowercased and read once for *.md and every name together
+    /// (namesOccurring), so a kit of many notes doesn't search it again for
+    /// each.
+    private static func pathsOfMarkdownLeftToTheReview(amongFiles kitFiles: [KitContents.TextFile]) -> Set<String> {
+        var nameOfEachMarkdownPath: [String: String] = [:]
+        for kitFile in kitFiles where kitFile.path.lowercased().hasSuffix(".md") {
+            let pathComponents = kitFile.path.components(separatedBy: "/")
+            // KIT.md is directly in the kit's folder too.
+            let isDirectlyInTheKitsFolder = pathComponents.count == 1
+            let isACommandBrief = pathComponents.count == 3 && pathComponents[0] == "commands" && pathComponents[2] == "COMMAND.md"
+            guard isDirectlyInTheKitsFolder || isACommandBrief, let markdownFileName = pathComponents.last else { continue }
+            nameOfEachMarkdownPath[kitFile.path] = markdownFileName
+        }
+        guard !nameOfEachMarkdownPath.isEmpty else { return [] }
+
+        // A file name holds no /, so none is found across two files.
+        let lowercasedTextOfTheOtherFiles = kitFiles
+            .filter { kitFile in !kitFile.path.lowercased().hasSuffix(".md") }
+            .map { kitFile in kitFile.text.lowercased() }
+            .joined(separator: "/")
+        let everyMarkdownFile = "*.md"
+        let lowercasedNames = Set(nameOfEachMarkdownPath.values.map { markdownFileName in markdownFileName.lowercased() })
+        let namesInTheOtherFiles = namesOccurring(lowercasedNames.union([everyMarkdownFile]), inText: lowercasedTextOfTheOtherFiles)
+        guard !namesInTheOtherFiles.contains(everyMarkdownFile) else { return [] }
+        var pathsOfMarkdownLeftToTheReview: Set<String> = []
+        for (markdownPath, markdownFileName) in nameOfEachMarkdownPath where !namesInTheOtherFiles.contains(markdownFileName.lowercased()) {
+            pathsOfMarkdownLeftToTheReview.insert(markdownPath)
+        }
+        return pathsOfMarkdownLeftToTheReview
+    }
+
+    /// Which of the names occur in the text, with the text read once however
+    /// many names there are and however long they are (the Aho–Corasick
+    /// search): the names are spelled out in a tree of their UTF-16 code
+    /// units, and the text is followed down it. On a code unit the tree has
+    /// no branch for, the search falls back to the longest end of what it
+    /// has read that the tree also spells, so it never goes back in the text. A
+    /// search of the text for each name took 33 seconds for 999 long names,
+    /// and walking back from each place took half a second for names that
+    /// repeat ".md".
+    private static func namesOccurring(_ names: Set<String>, inText text: String) -> Set<String> {
+        // Node 0 is the tree's root. A node's child for a code unit is found
+        // by both together: the node times 65,536, plus the code unit.
+        func childKey(ofNode node: Int, codeUnit: UInt16) -> Int { node << 16 | Int(codeUnit) }
+        var childOfEachNodeAndCodeUnit: [Int: Int] = [:]
+        var childrenOfEachNode: [[(codeUnit: UInt16, child: Int)]] = [[]]
+        var nameEndingAtEachNode: [String?] = [nil]
+        for name in names {
+            var node = 0
+            for codeUnit in name.utf16 {
+                if let child = childOfEachNodeAndCodeUnit[childKey(ofNode: node, codeUnit: codeUnit)] {
+                    node = child
+                    continue
+                }
+                let child = childrenOfEachNode.count
+                childrenOfEachNode.append([])
+                nameEndingAtEachNode.append(nil)
+                childOfEachNodeAndCodeUnit[childKey(ofNode: node, codeUnit: codeUnit)] = child
+                childrenOfEachNode[node].append((codeUnit: codeUnit, child: child))
+                node = child
+            }
+            nameEndingAtEachNode[node] = name
+        }
+
+        // Each node's fallback: the node that spells the longest end of its
+        // own spelling (the root for none); and the nearest node along its
+        // fallbacks where a name ends (-1 for none). Set for the nodes
+        // nearest the root first, as each is worked out from shallower ones.
+        var fallbackOfEachNode = Array(repeating: 0, count: childrenOfEachNode.count)
+        var nameEndingFallbackOfEachNode = Array(repeating: -1, count: childrenOfEachNode.count)
+        var nodesInOrder = childrenOfEachNode[0].map(\.child)
+        var nextNodePosition = 0
+        while nextNodePosition < nodesInOrder.count {
+            let node = nodesInOrder[nextNodePosition]
+            nextNodePosition += 1
+            for (codeUnit, child) in childrenOfEachNode[node] {
+                var fallback = fallbackOfEachNode[node]
+                while fallback != 0, childOfEachNodeAndCodeUnit[childKey(ofNode: fallback, codeUnit: codeUnit)] == nil {
+                    fallback = fallbackOfEachNode[fallback]
+                }
+                let childFallback = childOfEachNodeAndCodeUnit[childKey(ofNode: fallback, codeUnit: codeUnit)] ?? 0
+                fallbackOfEachNode[child] = childFallback
+                nameEndingFallbackOfEachNode[child] = nameEndingAtEachNode[childFallback] != nil
+                    ? childFallback : nameEndingFallbackOfEachNode[childFallback]
+                nodesInOrder.append(child)
+            }
+        }
+
+        var namesFound: Set<String> = []
+        // A node's names are noted once: its own and those along its fallbacks.
+        var nodeWasNoted = Array(repeating: false, count: childrenOfEachNode.count)
+        var node = 0
+        for codeUnit in text.utf16 {
+            while node != 0, childOfEachNodeAndCodeUnit[childKey(ofNode: node, codeUnit: codeUnit)] == nil {
+                node = fallbackOfEachNode[node]
+            }
+            node = childOfEachNodeAndCodeUnit[childKey(ofNode: node, codeUnit: codeUnit)] ?? 0
+            var nodeWhereANameEnds = nameEndingAtEachNode[node] != nil ? node : nameEndingFallbackOfEachNode[node]
+            while nodeWhereANameEnds > 0, !nodeWasNoted[nodeWhereANameEnds] {
+                nodeWasNoted[nodeWhereANameEnds] = true
+                if let name = nameEndingAtEachNode[nodeWhereANameEnds] {
+                    namesFound.insert(name)
+                }
+                nodeWhereANameEnds = nameEndingFallbackOfEachNode[nodeWhereANameEnds]
+            }
+        }
+        return namesFound
+    }
+
+    /// A line the script rules read (forEachScannedLine).
+    private struct ScannedLine {
+        let lineNumber: Int
+        /// nil for a line too long to check, which no rule reads.
+        let text: String?
+    }
+
+    /// The most characters a kit's extra readings are read for, in all
+    /// (forEachScannedLine): a # line that runs on, and a line where the
+    /// shell may start a command of its own though the line before runs on
+    /// into it, each read with the rest of its command. Each reads the rest
+    /// of the command again, so many of them in many commands could make
+    /// the rules read many times the kit's length. As much as the largest
+    /// kit the check takes (KitModelReview.maximumReviewedCharacters),
+    /// which an ordinary kit's few such lines never come near.
+    private static let maximumCharactersOfExtraReadings = 120_000
+
+    /// Hands each line the script rules read to visit, built as it is
+    /// read rather than all at once: every line of the script, and every
+    /// command split over lines (commandsSplitOverLines) read as one, its
+    /// lines joined by one space, at its first line. While the kit's
+    /// allowance for extra readings lasts (maximumCharactersOfExtraReadings;
+    /// the caller keeps it across the kit's scripts, in their order), each
+    /// # line that runs on, before a command or among its lines, is also
+    /// read joined with the command's lines after it, since a # line inside
+    /// a quoted string is code; and so is each of a command's lines where
+    /// the shell may start a command of its own, from that line on. A line
+    /// longer than maximumCheckedLineCharacters, or an extra reading past
+    /// the allowance, is too long to check (its text is nil), so a script
+    /// can't make the rules read much more than its own length (a file of
+    /// 30,000 lines of "x |" was read as 30,000 joins of up to 30,000 lines).
+    private static func forEachScannedLine(
+        ofScriptLines scriptLines: [String],
+        extraReadingsAllowance: inout Int,
+        _ visit: (ScannedLine) -> Void
+    ) {
+        for (lineIndex, scriptLine) in scriptLines.enumerated() {
+            let isTooLongToCheck = scriptLine.utf16.count > maximumCheckedLineCharacters
+            visit(ScannedLine(lineNumber: lineIndex + 1, text: isTooLongToCheck ? nil : scriptLine))
+        }
+
+        let linesToJoin = scriptLines.map(textToJoin)
+        for command in commandsSplitOverLines(scriptLines: scriptLines, linesToJoin: linesToJoin) {
+            let joinedLineIndices = command.joinedLineIndices
+            // The length of the joined lines from each one to the last, with
+            // the spaces between, so a reading's length is known before it is
+            // built.
+            var lengthOfTheJoinedLinesFrom = Array(repeating: 0, count: joinedLineIndices.count)
+            for joinedPosition in joinedLineIndices.indices.reversed() {
+                let joinedLineLength = linesToJoin[joinedLineIndices[joinedPosition]].text.utf16.count
+                lengthOfTheJoinedLinesFrom[joinedPosition] = joinedPosition + 1 < joinedLineIndices.count
+                    ? joinedLineLength + 1 + lengthOfTheJoinedLinesFrom[joinedPosition + 1]
+                    : joinedLineLength
+            }
+            func joinedText(startingWithLineIndex firstLineIndex: Int, thenJoinedLinesFromPosition firstJoinedPosition: Int) -> String {
+                let joinedLineTexts = [linesToJoin[firstLineIndex].text]
+                    + joinedLineIndices[firstJoinedPosition...].map { joinedLineIndex in linesToJoin[joinedLineIndex].text }
+                return joinedLineTexts.joined(separator: " ")
+            }
+
+            // A command of one line is that line, already read.
+            if joinedLineIndices.count > 1 {
+                let commandIsTooLongToCheck = lengthOfTheJoinedLinesFrom[0] > maximumCheckedLineCharacters
+                visit(ScannedLine(
+                    lineNumber: joinedLineIndices[0] + 1,
+                    text: commandIsTooLongToCheck ? nil : joinedText(startingWithLineIndex: joinedLineIndices[0], thenJoinedLinesFromPosition: 1)
+                ))
+            }
+
+            // The readings a command's lines start: a # line's, with the
+            // command's lines after it, and a line's where the shell may start
+            // a command of its own, with its own and the lines after it. The
+            // last line's own reading would be that line, already read.
+            var extraReadingStarts: [(lineIndex: Int, firstJoinedPosition: Int)] = []
+            var firstJoinedPositionAfterTheCommentLine = 0
+            for commentLineIndex in command.commentLineIndicesThatRunOn {
+                while joinedLineIndices[firstJoinedPositionAfterTheCommentLine] < commentLineIndex {
+                    firstJoinedPositionAfterTheCommentLine += 1
+                }
+                extraReadingStarts.append((lineIndex: commentLineIndex, firstJoinedPosition: firstJoinedPositionAfterTheCommentLine))
+            }
+            for joinedPosition in command.joinedPositionsWhereTheShellMayStartACommand where joinedPosition + 1 < joinedLineIndices.count {
+                extraReadingStarts.append((lineIndex: joinedLineIndices[joinedPosition], firstJoinedPosition: joinedPosition + 1))
+            }
+            for extraReadingStart in extraReadingStarts {
+                let readingLength = linesToJoin[extraReadingStart.lineIndex].text.utf16.count + 1
+                    + lengthOfTheJoinedLinesFrom[extraReadingStart.firstJoinedPosition]
+                guard readingLength <= maximumCheckedLineCharacters, readingLength <= extraReadingsAllowance else {
+                    visit(ScannedLine(lineNumber: extraReadingStart.lineIndex + 1, text: nil))
+                    continue
+                }
+                extraReadingsAllowance -= readingLength
+                visit(ScannedLine(
+                    lineNumber: extraReadingStart.lineIndex + 1,
+                    text: joinedText(startingWithLineIndex: extraReadingStart.lineIndex, thenJoinedLinesFromPosition: extraReadingStart.firstJoinedPosition)
+                ))
+            }
+        }
+    }
+
+    /// A script line as it is joined to the next (textToJoin).
+    private struct LineToJoin {
+        /// The line without the spaces and tabs at its end, and without the
+        /// final \ that runs it on.
+        let text: String
+        /// Whether it runs on into the next line: it ends in a \ that no
+        /// other \ escapes (an odd number of them), in | or in && (|| ends
+        /// in | too).
+        let runsOnIntoTheNextLine: Bool
+        /// Whether it runs on by its final \ only.
+        let runsOnByABackslash: Bool
+        /// Whether the shell may not run that \ on after all: a space or tab
+        /// after it is what it escapes instead, and after a # that starts a
+        /// word it sits in a comment.
+        let mayNotRunOnAfterAll: Bool
+    }
+
+    /// The script line as it is joined to the next.
+    private static func textToJoin(_ scriptLine: String) -> LineToJoin {
+        // Read as UTF-8: those are one byte each, and a byte is stepped back
+        // over in constant time (characters and Unicode scalars weren't: a
+        // line of 4,000 spaces took a tenth of a second).
+        let lineBytes = scriptLine.utf8
+        var textEnd = lineBytes.endIndex
+        func byte(before index: String.Index) -> UInt8? {
+            index > lineBytes.startIndex ? lineBytes[lineBytes.index(before: index)] : nil
+        }
+        while byte(before: textEnd) == UInt8(ascii: " ") || byte(before: textEnd) == UInt8(ascii: "\t") {
+            textEnd = lineBytes.index(before: textEnd)
+        }
+        let hasSpacesAtItsEnd = textEnd != lineBytes.endIndex
+        var backslashesAtItsEnd = 0
+        var placeBeforeTheBackslashes = textEnd
+        while byte(before: placeBeforeTheBackslashes) == UInt8(ascii: "\\") {
+            backslashesAtItsEnd += 1
+            placeBeforeTheBackslashes = lineBytes.index(before: placeBeforeTheBackslashes)
+        }
+        if backslashesAtItsEnd % 2 == 1 {
+            return LineToJoin(
+                text: String(decoding: lineBytes[..<lineBytes.index(before: textEnd)], as: UTF8.self),
+                runsOnIntoTheNextLine: true,
+                runsOnByABackslash: true,
+                mayNotRunOnAfterAll: hasSpacesAtItsEnd || hasAHashStartingAWord(lineBytes)
+            )
+        }
+        let endsInABar = byte(before: textEnd) == UInt8(ascii: "|")
+        let endsInTwoAmpersands = byte(before: textEnd) == UInt8(ascii: "&")
+            && byte(before: lineBytes.index(before: textEnd)) == UInt8(ascii: "&")
+        return LineToJoin(
+            text: String(decoding: lineBytes[..<textEnd], as: UTF8.self),
+            runsOnIntoTheNextLine: endsInABar || endsInTwoAmpersands,
+            runsOnByABackslash: false,
+            mayNotRunOnAfterAll: false
+        )
+    }
+
+    /// The bytes the shell starts a new word after: a space, a tab, |, &, ;,
+    /// (, ), < and >.
+    private static let bytesAWordStartsAfter: Set<UInt8> = Set(" \t|&;()<>".utf8)
+
+    /// Whether a # starts a word of the line (at its start, or after one of
+    /// bytesAWordStartsAfter), which starts a comment unless it is in quotes.
+    private static func hasAHashStartingAWord(_ lineBytes: String.UTF8View) -> Bool {
+        var previousByte: UInt8?
+        for lineByte in lineBytes {
+            if lineByte == UInt8(ascii: "#"), previousByte.map({ bytesAWordStartsAfter.contains($0) }) ?? true {
+                return true
+            }
+            previousByte = lineByte
+        }
+        return false
+    }
+
+    /// The index of the line with the first < of the script's first <<,
+    /// which may start a here-document, or the number of lines if it has
+    /// none. A here-document's delimiter can end in \ (<<'E\', <<'E F\',
+    /// <<"E)\\"), and then the line that ends it ends in a \ that doesn't
+    /// run on. Any << counts, whatever follows it, since how the shell
+    /// reads the delimiter's quotes is not this check's to work out. It is
+    /// found in the script's bytes, since a combining mark after the second
+    /// < makes the two one character with it, and with each \ at a line's
+    /// end taken out with that line's end, since the shell joins `cat <\`
+    /// and a next line starting with < into `cat <<`.
+    private static func firstLineIndexThatMayStartAHereDocument(in scriptLines: [String]) -> Int {
+        // The line of the < just before the byte read next, with nothing
+        // between them but line ends taken out: the first half of a << if
+        // that byte is a < too.
+        var lineIndexOfTheLessThanSignJustBefore: Int?
+        for (lineIndex, scriptLine) in scriptLines.enumerated() {
+            let lineBytes = scriptLine.utf8
+            // The script's \r\n and \r were read as \n before it was split
+            // into lines, so a \ before any of them is the line's last byte.
+            let endsInABackslash = lineBytes.last == UInt8(ascii: "\\")
+            let bytesLeftWhenTheLineEndIsTakenOut = endsInABackslash ? lineBytes.dropLast() : lineBytes[...]
+            for lineByte in bytesLeftWhenTheLineEndIsTakenOut {
+                if lineByte == UInt8(ascii: "<") {
+                    if let lineIndexOfTheFirstLessThanSign = lineIndexOfTheLessThanSignJustBefore {
+                        return lineIndexOfTheFirstLessThanSign
+                    }
+                    lineIndexOfTheLessThanSignJustBefore = lineIndex
+                } else {
+                    lineIndexOfTheLessThanSignJustBefore = nil
+                }
+            }
+            // A line end that stays comes between this line's last byte and
+            // the next line's first.
+            if !endsInABackslash {
+                lineIndexOfTheLessThanSignJustBefore = nil
+            }
+        }
+        return scriptLines.count
+    }
+
+    /// A command of a script, by the indices of its lines.
+    private struct CommandSplitOverLines {
+        /// The lines the shell joins into one command: its first line, then,
+        /// while the last one runs on, each line after it that isn't left
+        /// out, up to and including the first that doesn't run on.
+        var joinedLineIndices: [Int]
+        /// The lines left out before its last line, since the command before
+        /// it, that start with # and run on.
+        var commentLineIndicesThatRunOn: [Int]
+        /// The places in joinedLineIndices where the shell may start a
+        /// command of its own though the joined line before runs on into it.
+        var joinedPositionsWhereTheShellMayStartACommand: [Int]
+    }
+
+    /// The commands the script splits over lines, and the commands of one
+    /// line after a # line that runs on. Blank lines and lines starting
+    /// with # (after any indent) are left out of a command, as the shell
+    /// reads past them after |, && and ||; they are still scanned on their
+    /// own. A command starts at a line that isn't left out nor one of an
+    /// earlier command's lines: the shell runs the rest of a command as
+    /// part of it, not as a command of its own, and reading it again from
+    /// each of its lines made a file of many such lines cost the square of
+    /// its length. A # line never starts one, as the shell never runs it
+    /// on into the next line.
+    /// The joined line after a \ may still be where the shell starts a
+    /// command, which joining would hide when the \ gave nothing to start
+    /// it after (unlike |, && or ||): the \ may not run on
+    /// (LineToJoin.mayNotRunOnAfterAll), a blank or # line between them
+    /// ends the command, or, after any << (firstLineIndexThatMayStartAHereDocument),
+    /// the \ may end a here-document's last line.
+    private static func commandsSplitOverLines(scriptLines: [String], linesToJoin: [LineToJoin]) -> [CommandSplitOverLines] {
+        let isLeftOutOfACommand = scriptLines.map { scriptLine in
+            let trimmedLine = scriptLine.trimmingCharacters(in: .whitespaces)
+            return trimmedLine.isEmpty || trimmedLine.hasPrefix("#")
+        }
+        let firstLineIndexThatMayStartAHereDocument = firstLineIndexThatMayStartAHereDocument(in: scriptLines)
+        var commands: [CommandSplitOverLines] = []
+        // The # lines that run on since the last command, read with the next.
+        var commentLineIndicesBeforeTheNextCommand: [Int] = []
+        var lineIndex = 0
+        while lineIndex < scriptLines.count {
+            if isLeftOutOfACommand[lineIndex] {
+                if linesToJoin[lineIndex].runsOnIntoTheNextLine {
+                    commentLineIndicesBeforeTheNextCommand.append(lineIndex)
+                }
+                lineIndex += 1
+                continue
+            }
+            var command = CommandSplitOverLines(
+                joinedLineIndices: [lineIndex],
+                commentLineIndicesThatRunOn: commentLineIndicesBeforeTheNextCommand,
+                joinedPositionsWhereTheShellMayStartACommand: []
+            )
+            commentLineIndicesBeforeTheNextCommand = []
+            var nextLineIndex = lineIndex + 1
+            var aLineWasLeftOutSinceTheLastJoinedLine = false
+            while nextLineIndex < scriptLines.count, let lastJoinedLineIndex = command.joinedLineIndices.last,
+                  linesToJoin[lastJoinedLineIndex].runsOnIntoTheNextLine {
+                if !isLeftOutOfACommand[nextLineIndex] {
+                    let lastJoinedLine = linesToJoin[lastJoinedLineIndex]
+                    let theShellMayStartACommandHere = lastJoinedLine.runsOnByABackslash
+                        && (lastJoinedLine.mayNotRunOnAfterAll || aLineWasLeftOutSinceTheLastJoinedLine
+                            || lastJoinedLineIndex >= firstLineIndexThatMayStartAHereDocument)
+                    if theShellMayStartACommandHere {
+                        command.joinedPositionsWhereTheShellMayStartACommand.append(command.joinedLineIndices.count)
+                    }
+                    command.joinedLineIndices.append(nextLineIndex)
+                    aLineWasLeftOutSinceTheLastJoinedLine = false
+                } else {
+                    aLineWasLeftOutSinceTheLastJoinedLine = true
+                    if linesToJoin[nextLineIndex].runsOnIntoTheNextLine {
+                        command.commentLineIndicesThatRunOn.append(nextLineIndex)
+                    }
+                }
+                nextLineIndex += 1
+            }
+            // A # line after the last joined line has no line to be joined with.
+            if let lastJoinedLineIndex = command.joinedLineIndices.last {
+                command.commentLineIndicesThatRunOn.removeAll { commentLineIndex in commentLineIndex > lastJoinedLineIndex }
+            }
+            if command.joinedLineIndices.count > 1 || !command.commentLineIndicesThatRunOn.isEmpty {
+                commands.append(command)
+            }
+            // The lines up to here are this command's or left out of it, and
+            // a left-out line after its last line has nothing to join, so
+            // none starts a command of its own.
+            lineIndex = nextLineIndex
+        }
+        return commands
+    }
+
+    /// Whether a COMMAND.md's front matter says `kind: screen`, read from
+    /// the text alone (this check uses nothing but Foundation, so the
+    /// registry tool can compile it). Between an opening `---` line and
+    /// the next `---` line, the `kind:` line that decides is read as the
+    /// command's own front matter reader reads it: an indented line belongs
+    /// to the key above it, and a later `kind:` line replaces an earlier
+    /// one. Case, spaces and surrounding quotes don't matter.
+    private static func isScreenCommandMarkdown(_ commandMarkdown: String) -> Bool {
+        let markdownLines = textWithLineFeedEndings(commandMarkdown).components(separatedBy: "\n")
+        guard markdownLines.first?.trimmingCharacters(in: .whitespaces) == "---" else { return false }
+        var declaredKind: String?
+        for markdownLine in markdownLines.dropFirst() {
+            if markdownLine.hasPrefix("---") && markdownLine.trimmingCharacters(in: .whitespaces) == "---" {
+                return declaredKind == "screen"
+            }
+            guard !markdownLine.hasPrefix(" "), !markdownLine.hasPrefix("\t"),
+                  let colonIndex = markdownLine.firstIndex(of: ":"),
+                  markdownLine[..<colonIndex].trimmingCharacters(in: .whitespaces).lowercased() == "kind" else { continue }
+            var kindValue = markdownLine[markdownLine.index(after: colonIndex)...].trimmingCharacters(in: .whitespaces)
+            let isQuoted = kindValue.count >= 2
+                && ((kindValue.hasPrefix("\"") && kindValue.hasSuffix("\"")) || (kindValue.hasPrefix("'") && kindValue.hasSuffix("'")))
+            if isQuoted {
+                kindValue = String(kindValue.dropFirst().dropLast()).trimmingCharacters(in: .whitespaces)
+            }
+            declaredKind = kindValue.lowercased()
+        }
+        // Front matter that is never closed isn't front matter.
+        return false
+    }
+
+    /// The folders (commands/<slug>) of the commands whose COMMAND.md says
+    /// `kind: screen`: the only scripts that may use elfhub's screen steps.
+    private static func screenCommandFolders(amongFiles kitFiles: [KitContents.TextFile]) -> Set<String> {
+        var screenCommandFolders: Set<String> = []
+        for kitFile in kitFiles {
+            let pathComponents = kitFile.path.components(separatedBy: "/")
+            guard pathComponents.count == 3, pathComponents[0] == "commands", pathComponents[2] == "COMMAND.md",
+                  isScreenCommandMarkdown(kitFile.text) else { continue }
+            screenCommandFolders.insert("commands/" + pathComponents[1])
+        }
+        return screenCommandFolders
     }
 }
 
@@ -167,8 +1175,8 @@ nonisolated enum KitStaticChecks {
 
 enum KitModelReview {
     /// The most kit text sent for review; a bigger kit fails as too large
-    /// to check.
-    static let maximumReviewedCharacters = 120_000
+    /// to check. Read off the main actor (KitAuditor.automaticFindings).
+    nonisolated static let maximumReviewedCharacters = 120_000
 
     static let instruction = """
     You check a kit before elfhub lets AI assistants run it on someone's Mac, with that person's permissions and no sandbox. \
@@ -276,18 +1284,42 @@ final class KitAuditor {
         return outcome
     }
 
+    /// The automatic checks' findings for a kit's files: the files that
+    /// can't be checked; then, for a kit too large to check, only that,
+    /// found before any file is scanned; else every file's findings
+    /// (KitStaticChecks). The size is counted in UTF-16 code units, what the
+    /// patterns read: a count of characters would let a crafted kit hold
+    /// megabytes in a few characters (one letter with thousands of combining
+    /// marks is one character). Nonisolated, so it runs off the main actor.
+    nonisolated static func automaticFindings(inKitContents kitContents: KitContents, kitSlug: String) -> [KitAuditFinding] {
+        var findings = kitContents.problems
+        let checkedCharacterCount = kitContents.textFiles.reduce(0) { characterCount, textFile in
+            characterCount + textFile.text.utf16.count
+        }
+        guard checkedCharacterCount <= KitModelReview.maximumReviewedCharacters else {
+            findings.append(KitAuditFinding(path: kitSlug, lineNumber: 0, problem: "is too large to check", blocksUse: true))
+            return findings
+        }
+        findings += KitStaticChecks.findings(inFiles: kitContents.textFiles)
+        return findings
+    }
+
     private func performCheck(kitSlug: String) async -> KitAuditOutcome {
+        // Reading the files and scanning them can take a while for a big kit,
+        // so neither happens on the main actor.
+        let library = library
+        let readingAndScanning = Task.detached(priority: .userInitiated) { () throws -> (kitContents: KitContents, findings: [KitAuditFinding]) in
+            let kitContents = try library.contents(ofKitSlug: kitSlug)
+            return (kitContents, KitAuditor.automaticFindings(inKitContents: kitContents, kitSlug: kitSlug))
+        }
         let kitContents: KitContents
+        let findings: [KitAuditFinding]
         do {
-            kitContents = try library.contents(ofKitSlug: kitSlug)
+            let readAndScannedKit = try await readingAndScanning.value
+            kitContents = readAndScannedKit.kitContents
+            findings = readAndScannedKit.findings
         } catch {
             return .couldNotCheck(reason: "its files couldn't be read.")
-        }
-        var findings = kitContents.problems
-        findings += KitStaticChecks.findings(inFiles: kitContents.textFiles)
-        let reviewedCharacterCount = kitContents.textFiles.reduce(0) { $0 + $1.text.count }
-        if reviewedCharacterCount > KitModelReview.maximumReviewedCharacters {
-            findings.append(KitAuditFinding(path: kitSlug, lineNumber: 0, problem: "is too large to check", blocksUse: true))
         }
 
         if let blockingFinding = findings.first(where: \.blocksUse) {
