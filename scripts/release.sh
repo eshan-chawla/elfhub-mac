@@ -165,6 +165,36 @@ fi
 DMG_FILENAME="${APP_NAME}.dmg"
 TAG="v${MARKETING_VERSION}"
 
+# ── Source checks ────────────────────────────────────────────────────────────
+# The DMG must be built from a commit that is on GitHub, and the release tag must
+# point at that same commit, so the published source is the source of the DMG.
+# These run before any xcodebuild so a refusal costs nothing.
+
+RELEASE_COMMIT="$(git -C "${PROJECT_DIR}" rev-parse HEAD)"
+RELEASE_COMMIT_SHORT="$(git -C "${PROJECT_DIR}" rev-parse --short "${RELEASE_COMMIT}")"
+
+# Untracked files count too: a stray file can be compiled into the app.
+if [ -n "$(git -C "${PROJECT_DIR}" status --porcelain)" ]; then
+    echo "❌ The working tree has changes. Commit or stash them: a release is built from a commit."
+    exit 1
+fi
+
+if ! git -C "${PROJECT_DIR}" fetch origin --quiet; then
+    echo "❌ Could not fetch origin, so the script cannot tell whether HEAD (${RELEASE_COMMIT_SHORT}) is published."
+    exit 1
+fi
+if [ -z "$(git -C "${PROJECT_DIR}" branch -r --contains "${RELEASE_COMMIT}")" ]; then
+    echo "❌ HEAD (${RELEASE_COMMIT_SHORT}) is not on origin. Push it first, so the tag points at published source."
+    exit 1
+fi
+
+EXISTING_TAG_COMMIT="$(git -C "${PROJECT_DIR}" rev-parse -q --verify "refs/tags/${TAG}^{commit}" || true)"
+if [ -n "${EXISTING_TAG_COMMIT}" ] && [ "${EXISTING_TAG_COMMIT}" != "${RELEASE_COMMIT}" ]; then
+    EXISTING_TAG_COMMIT_SHORT="$(git -C "${PROJECT_DIR}" rev-parse --short "${EXISTING_TAG_COMMIT}")"
+    echo "❌ Tag ${TAG} already exists at ${EXISTING_TAG_COMMIT_SHORT}, not at HEAD."
+    exit 1
+fi
+
 # ── Safety checks ────────────────────────────────────────────────────────────
 
 # Installed apps only take an update whose build number is higher than theirs.
@@ -438,15 +468,24 @@ if [ "${IS_LOCAL_ONLY_BUILD}" = true ]; then
     echo "   Appcast:  ${APPCAST_PATH}"
     echo "   Notes:    ${RELEASE_NOTES_PATH}"
     echo ""
-    echo "   Test it, then publish these exact files with:"
-    echo "   gh release create ${TAG} \"${DMG_PATH}\" \"${APPCAST_PATH}\" --repo ${GITHUB_REPO} --title v${MARKETING_VERSION} --notes-file \"${RELEASE_NOTES_PATH}\" --latest"
+    echo "   Test it, then tag the commit it was built from and publish these exact files with:"
+    echo "   git -C \"${PROJECT_DIR}\" tag ${TAG} ${RELEASE_COMMIT} && git -C \"${PROJECT_DIR}\" push origin refs/tags/${TAG}"
+    echo "   gh release create ${TAG} \"${DMG_PATH}\" \"${APPCAST_PATH}\" --repo ${GITHUB_REPO} --verify-tag --title v${MARKETING_VERSION} --notes-file \"${RELEASE_NOTES_PATH}\" --latest"
     echo "═══════════════════════════════════════════════════════════════"
     exit 0
 fi
 
+# Tag the exact commit the DMG was built from (never `git push --tags`), so gh
+# doesn't tag whatever the remote branch happens to point at.
+if [ -z "${EXISTING_TAG_COMMIT}" ]; then
+    git -C "${PROJECT_DIR}" tag "${TAG}" "${RELEASE_COMMIT}"
+fi
+git -C "${PROJECT_DIR}" push origin "refs/tags/${TAG}"
+
 echo "🏷️  Creating GitHub Release ${TAG}..."
 gh release create "${TAG}" "${DMG_PATH}" "${APPCAST_PATH}" \
     --repo "${GITHUB_REPO}" \
+    --verify-tag \
     --title "v${MARKETING_VERSION}" \
     --notes-file "${RELEASE_NOTES_PATH}" \
     --latest
