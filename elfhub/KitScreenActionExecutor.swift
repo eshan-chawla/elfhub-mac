@@ -11,8 +11,9 @@
 //    - the app is not on the private apps list, and a browser's page is not
 //      a private website;
 //    - a click, key or text goes only to the app in front;
-//    - text is never typed into a password field or while Secure Event
-//      Input is on.
+//    - text is never typed, and keys never pressed, into a password field;
+//      under Secure Event Input text is never typed and only a ⌘ or ⌃
+//      shortcut is pressed.
 //  Clicks on web content are real pointer clicks at the element's centre,
 //  after scrolling it into view and checking that nothing covers it there
 //  (AXPress on web content can report success without running the page's
@@ -333,11 +334,24 @@ final class KitScreenActionExecutor {
             return .failure("keys needs --app and a combo.")
         }
         if let refusal = await refusalBeforeActing(in: applicationBundleIdentifier) { return .failure(refusal) }
+        // Keys are text as much as `type` is: in a password field every combo is refused; under Secure Event Input
+        // only a ⌘ or ⌃ shortcut goes through, since a letter, digit or Return would be text into the secure input.
+        let isFocusedFieldSecure = await controller.isFocusedElementSecureTextField()
+        if isFocusedFieldSecure
+            || (controller.isSecureEventInputActive() && !Self.keyComboHoldsCommandOrControl(comboString)) {
+            return .failure("that's a password field: pressing keys there is the user's step.")
+        }
         guard await controller.postKeyCombo(comboString) else {
             return .failure("\"\(comboString)\" isn't a key combination elfhub knows.")
         }
         session.recordActed(inApplication: applicationBundleIdentifier)
         return .success
+    }
+
+    /// Whether a combo holds ⌘ or ⌃, so it is a shortcut and not text. A combo elfhub can't resolve counts as no.
+    static func keyComboHoldsCommandOrControl(_ comboString: String) -> Bool {
+        guard let resolvedKeyCombo = ScreenActionSynthesizer.resolveKeyCombo(from: comboString) else { return false }
+        return !resolvedKeyCombo.modifiers.isDisjoint(with: [.maskCommand, .maskControl])
     }
 
     private func type(_ request: KitActRequest, in session: KitActSession) async -> KitActResponse {

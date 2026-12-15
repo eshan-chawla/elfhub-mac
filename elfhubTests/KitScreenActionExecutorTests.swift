@@ -231,6 +231,27 @@ struct KitScreenActionExecutorTests {
         #expect(plainField.actions == ["type /tmp/x"])
     }
 
+    @Test func keysAreNeverPressedInAPasswordField() async throws {
+        let passwordField = FakeKitScreen()
+        passwordField.focusedFieldIsSecure = true
+        for combo in ["a", "shift+a", "1", "return", "cmd+v"] {
+            #expect(try await Self.perform(["keys", "--app", Self.chrome, combo], on: passwordField)
+                == .failure("that's a password field: pressing keys there is the user's step."), "\(combo)")
+        }
+        #expect(passwordField.actions.isEmpty)
+
+        let secureInput = FakeKitScreen()
+        secureInput.secureEventInputActive = true
+        for combo in ["a", "shift+a", "1", "return"] {
+            #expect(try await !Self.perform(["keys", "--app", Self.chrome, combo], on: secureInput).ok, "\(combo)")
+        }
+        #expect(try await Self.perform(["keys", "--app", Self.chrome, "cmd+shift+g"], on: secureInput).ok)
+        #expect(try await Self.perform(["keys", "--app", Self.chrome, "ctrl+a"], on: secureInput).ok)
+        #expect(secureInput.actions == ["keys cmd+shift+g", "keys ctrl+a"])
+        #expect(!KitScreenActionExecutor.keyComboHoldsCommandOrControl("shift+a"))
+        #expect(!KitScreenActionExecutor.keyComboHoldsCommandOrControl("hyper+z"))
+    }
+
     @Test func aPrivateWebsiteIsNeverOpened() async throws {
         let fakeScreen = FakeKitScreen()
         fakeScreen.privateHosts = ["bank.example.com"]
