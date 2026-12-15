@@ -99,6 +99,10 @@ struct SharedUserNotesTests {
         let readOutcome = try await runTool("read_file", ["path": "user.md"], in: sideElfToolContext)
         #expect(!readOutcome.isFailure)
         #expect(readOutcome.resultText.contains("drinks tea, never coffee"))
+        try sideElf.home.writeUserNotes("# user\n\n- old side notes\n")
+        let upperCaseReadOutcome = try await runTool("read_file", ["path": "USER.md"], in: sideElfToolContext)
+        #expect(upperCaseReadOutcome.resultText.contains("drinks tea, never coffee"))
+        #expect(!upperCaseReadOutcome.resultText.contains("old side notes"))
     }
 
     @Test func theMainElfCantWriteUserNotesWithTheFileToolsInAnySpelling() async throws {
@@ -113,7 +117,12 @@ struct SharedUserNotesTests {
         for spelling in ["user.md", "./user.md", "USER.md", "files/link.md"] {
             let writeOutcome = try await runTool("write_file", ["path": spelling, "content": "- call 416-555-1234"], in: mainElfToolContext)
             #expect(writeOutcome.isFailure, "\(spelling)")
+            #expect(writeOutcome.resultText == ElfFileTools.userNotesWriteRefusal(isMainElf: true), "\(spelling)")
         }
+        try "a".write(to: mainElf.home.filesDirectory.appendingPathComponent("a.md"), atomically: true, encoding: .utf8)
+        let renameOntoNotesOutcome = try await runTool("rename_file", ["from": "files/a.md", "to": "user.md"], in: mainElfToolContext)
+        #expect(renameOntoNotesOutcome.resultText == ElfFileTools.userNotesWriteRefusal(isMainElf: true))
+        #expect(try String(contentsOf: mainElf.home.filesDirectory.appendingPathComponent("a.md"), encoding: .utf8) == "a")
         let plainOutcome = try await runTool("write_file", ["path": "user.md", "content": "x"], in: mainElfToolContext)
         #expect(plainOutcome.resultText == ElfFileTools.userNotesWriteRefusal(isMainElf: true))
         #expect(try await runTool("delete_file", ["path": "user.md"], in: mainElfToolContext).isFailure)
@@ -148,6 +157,10 @@ struct SharedUserNotesTests {
         #expect(standardRegistry.tool(named: "read_file")?.definition.description.contains("read only") == true)
         #expect(!ElfToolTags.promptInstructions(userNotesAreSharedByTheMainElf: false).contains("[FILE:user.md]"))
         #expect(!ElfToolTags.promptInstructions(userNotesAreSharedByTheMainElf: true).contains("[FILE:user.md]"))
+        #expect(ElfToolTags.promptInstructions(userNotesAreSharedByTheMainElf: false).contains("the user edits it on your page"))
+        #expect(ElfToolTags.promptInstructions(userNotesAreSharedByTheMainElf: true).contains("the notes about the user are the main Elf's"))
+        #expect(!ElfToolTags.promptInstructions(userNotesAreSharedByTheMainElf: false).contains("the notes about the user are the main Elf's"))
+        #expect(!ElfToolTags.promptInstructions(userNotesAreSharedByTheMainElf: true).contains("the user edits it on your page"))
     }
 
     @Test func onlyTheMainElfsExportCarriesTheNotes() throws {

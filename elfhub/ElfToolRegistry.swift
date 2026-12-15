@@ -13,7 +13,7 @@
 import Foundation
 
 nonisolated enum ElfToolGroup: String, Codable, CaseIterable, Sendable {
-    /// Its own files (files/, user.md; reading soul.md and skills too).
+    /// Its own files (files/; reading user.md, soul.md and skills too).
     case files
     /// Loading skills, and saving one when the user asked.
     case skills

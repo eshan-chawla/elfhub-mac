@@ -34,8 +34,7 @@ enum ElfFileTools {
         // Judged by where the path really lands (a link under files/ or
         // "./USER.md" included), so every spelling gets the user.md answer.
         if let landedPath = try? context.elf.home.homeRelativePathForElfTool(proposedPath, access: .read),
-           landedPath.precomposedStringWithCanonicalMapping.folding(options: [.caseInsensitive], locale: nil)
-            == ElfHome.userNotesFileName {
+           ElfHome.foldedForComparison(landedPath) == ElfHome.userNotesFileName {
             return .failure(ElfToolPathRefusal(reason: userNotesWriteRefusal(isMainElf: context.elf.isMainElf)))
         }
         let homeRelativePath: String
@@ -179,7 +178,8 @@ private struct ReadFileTool: OwnFolderTool {
         }
         // A side Elf's user.md is the main Elf's, shared with every Elf.
         if !context.elf.isMainElf,
-           (try? context.elf.home.homeRelativePathForElfTool(requestedPath, access: .read)) == ElfHome.userNotesFileName {
+           let landedPath = try? context.elf.home.homeRelativePathForElfTool(requestedPath, access: .read),
+           ElfHome.foldedForComparison(landedPath) == ElfHome.userNotesFileName {
             fileURL = context.elf.home.mainElfHomeBesideThis.userNotesURL
         }
         guard let fileText = try? String(contentsOf: fileURL, encoding: .utf8) else {
@@ -227,9 +227,8 @@ private struct WriteFileTool: OwnFolderTool {
         case let .success(writablePath): homeRelativePath = writablePath
         case let .failure(refusal): return .failure(refusal.reason)
         }
-        let characterLimit = ElfHome.fileByteLimit
-        guard newText.utf8.count <= characterLimit else {
-            return .failure("that's too long for \(homeRelativePath) (the limit is \(characterLimit / 1_000) KB; accented letters and emoji take more than one byte). shorten it or split it into several files.")
+        guard newText.utf8.count <= ElfHome.fileByteLimit else {
+            return .failure("that's too long for \(homeRelativePath) (the limit is \(ElfHome.fileByteLimit / 1_000) KB; accented letters and emoji take more than one byte). shorten it or split it into several files.")
         }
         let newContentSHA256 = ElfChangeLog.sha256(of: Data(newText.utf8))
         if ElfFileTools.alreadyWroteThisTurn(path: homeRelativePath, contentSHA256: newContentSHA256, context: context) {
