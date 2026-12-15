@@ -36,6 +36,16 @@ struct UntrustedContentFenceTests {
             == "tools/x didn't work: first words\nWhat the check said: second </content-deadbeef> words\nThe user can see why.")
         #expect(UntrustedContentFence.textForPeople("plain text, no fence") == "plain text, no fence")
     }
+
+    @Test(.timeLimit(.minutes(1))) func textForPeopleIsQuickOnALongLineWithoutAFence() {
+        let longPlainLine = String(repeating: "a", count: 40_000)
+        #expect(UntrustedContentFence.textForPeople(longPlainLine) == longPlainLine)
+        let longSeparatorLine = String(repeating: "a: b — ", count: 5_715)
+        #expect(UntrustedContentFence.textForPeople(longSeparatorLine) == longSeparatorLine)
+        let fence = UntrustedContentFence.fenced("the words", describedAs: "why the command says it failed", marker: "0a1b2c3d")
+        let plainThenFence = String(repeating: "a", count: 10_000) + "\nx didn't work: " + fence
+        #expect(UntrustedContentFence.textForPeople(plainThenFence) == String(repeating: "a", count: 10_000) + "\nx didn't work: the words")
+    }
 }
 
 /// Whether `payload` appears exactly once in `modelFacingText`, and between a fence's opening and closing tags.

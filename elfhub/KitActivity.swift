@@ -73,7 +73,8 @@ nonisolated struct SavedKitActivity: Codable, Equatable, Sendable, Identifiable 
     }
 
     mutating func addProgressLine(_ progressLine: String) {
-        let trimmedLine = UntrustedContentFence.textForPeople(progressLine).trimmingCharacters(in: .whitespacesAndNewlines)
+        // A script's progress text can be huge and carries no fence: cut it before the helper, then to the card's size.
+        let trimmedLine = UntrustedContentFence.textForPeople(String(progressLine.prefix(2_000))).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedLine.isEmpty, progressLines.last != trimmedLine else { return }
         progressLines.append(String(trimmedLine.prefix(200)))
         if progressLines.count > Self.maximumProgressLines {
