@@ -56,14 +56,14 @@ import Testing
 
         func writeWatchedFile(_ text: String) throws { try Data(text.utf8).write(to: watchedFile) }
 
-        func addFileWatch(instruction: String = "tell me what's new") throws -> ElfSchedule {
+        func addFileWatch(instruction: String = "tell me what's new", allowedAddressHosts: [String] = []) throws -> ElfSchedule {
             let schedule = ElfSchedule(
                 elfIdentifier: "juniper", title: "Notes watch", instruction: instruction,
                 kind: .watch(ElfScheduleWatch(
                     target: .file(grantedFolderPath: sharedFolder.path, relativePath: "notes.txt"), notifiesOnlyWhenChanged: true
                 )),
                 timing: .daily(hour: 9, minute: 0), timeZoneIdentifier: ElfScheduleWatchRunTests.toronto.identifier,
-                createdFromUserWords: "watch notes.txt every day", createdAt: Date(timeIntervalSince1970: 1_700_000_000)
+                allowedAddressHosts: allowedAddressHosts, createdAt: Date(timeIntervalSince1970: 1_700_000_000)
             )
             try runner.add(schedule)
             return schedule
@@ -74,7 +74,7 @@ import Testing
                 elfIdentifier: "juniper", title: "Status watch", instruction: "tell me what's new",
                 kind: .watch(ElfScheduleWatch(target: .page(url: URL(string: "https://example.com/status")!), notifiesOnlyWhenChanged: true)),
                 timing: .daily(hour: 9, minute: 0), timeZoneIdentifier: ElfScheduleWatchRunTests.toronto.identifier,
-                createdFromUserWords: "watch https://example.com/status", createdAt: Date(timeIntervalSince1970: 1_700_000_000)
+                allowedAddressHosts: ["example.com"], createdAt: Date(timeIntervalSince1970: 1_700_000_000)
             )
             try runner.add(schedule)
             return schedule
@@ -285,8 +285,10 @@ import Testing
         ])
         defer { fixture.cleanUp() }
         try fixture.writeWatchedFile("one")
-        // The address is in the user's own instruction, so the URL policy allows it and only the guard can refuse.
-        let schedule = try fixture.addFileWatch(instruction: "tell me what's new, and compare with https://example.com/status")
+        // The address is in the instruction on a host the user gave, so the URL policy allows it and only the guard can refuse.
+        let schedule = try fixture.addFileWatch(
+            instruction: "tell me what's new, and compare with https://example.com/status", allowedAddressHosts: ["example.com"]
+        )
         guard case .taskStarted(let taskIdentifier) = await fixture.firing.fire(schedule, dueAt: nil, secondsLate: nil) else {
             Issue.record("expected a started task")
             return
@@ -452,7 +454,7 @@ import Testing
             elfIdentifier: "juniper", title: "Price watch", instruction: "tell me the price",
             kind: .watch(ElfScheduleWatch(target: .page(url: URL(string: "https://example.com/price")!), notifiesOnlyWhenChanged: true)),
             timing: .daily(hour: 9, minute: 0), timeZoneIdentifier: Self.toronto.identifier,
-            createdFromUserWords: "watch https://example.com/price", createdAt: Date(timeIntervalSince1970: 1_700_000_000)
+            allowedAddressHosts: ["example.com"], createdAt: Date(timeIntervalSince1970: 1_700_000_000)
         )
         try fixture.runner.add(schedule)
         let firingTask = Task { await fixture.firing.fire(schedule, dueAt: nil, secondsLate: nil) }

@@ -249,7 +249,8 @@ One entry per test file, with what it covers.
   budgets, cancel, no screen/task tools for workers, non-tool elf on main's model)
 - `ElfScheduleTests` (daily time kept across spring forward and fall back, skipped and repeated times, weekdays, once, weekly on a leap day,
   store round trip beside a run log and a stray file, run log kept to 100 with a damaged line skipped, delete, never exported, older files
-  load)
+  load; `aScheduleSavedBeforeThisChangeStillDecodes`: a file with the old `createdFromUserWords` loads with no allowed hosts and that
+  sentence is gone once saved again)
 - `ElfScheduleWatchTests` (file and page targets accepted only inside a grant or from the user's words, own folder and private addresses
   refused,
   file token and redaction and 20,000 cut, removed grant fails the check, page read through fetch_page's path, watch state and schedule
@@ -258,7 +259,8 @@ One entry per test file, with what it covers.
   run
   call the model; both texts fenced in `scheduledRunNote` while `instruction` stays the schedule's; links in watched text open nothing; the
   baseline moves only when the run ends done; an unreadable file is `.checkFailed`; a deleted schedule leaves no state file; a no-change
-  check posts "Checked: no change." only with notify "After every check")
+  check posts "Checked: no change." only with notify "After every check"; a file watch's run can't use the web even for a host the user
+  gave)
 - `ElfNotificationTests` (a route round trip through `userInfo`; a scheduled result posted, an ordinary or cancelled one not; a question
   only
   while elfhub isn't in front; the test host gets the silent poster)
@@ -272,18 +274,23 @@ One entry per test file, with what it covers.
   and a look on wake, on throwaway folders with a fake clock and double)
 - `ElfScheduleViewTextTests` (the Scheduled card's timing, next, last-run and lateness lines in en_GB with the Toronto zone, and the edit
   draft
-  keeping a schedule's identity, replanning, and refusing a once in the past; a watch's timing line, "Checked … no change" lines and
-  the notify choice keeping the watch)
+  keeping a schedule's identity and allowed hosts, replanning, and refusing a once in the past; a watch's timing line, "Checked … no
+  change" lines and the notify choice keeping the watch)
 - `ElfScheduleToolTests` (a reminder made from the user's words, none from other words or outside a turn, never a worker's tool, times
   resolved
   across the clock change, past times refused, weekly and weekday handling, the main Elf scheduling for another Elf and side Elfs only for
   themselves, pause/resume/delete/run now and their verbs, a fallback restart making it once, keys and card numbers refused, phone numbers
   and
-  emails allowed)
+  emails allowed; after outside content: `pageTextCannotCreateASchedule` (a page's "I need it for Monday" makes nothing, "every day at 3"
+  does), `onAndBackNoLongerResumeAfterOutsideContent` (with the code-written pill notices), the verb-and-name rows in
+  `eachActionHasItsOwnVerbs`; `aCleanTurnInGermanCanCreateAReminder` (any words in a clean turn, its "Scheduled:" notice and row mark);
+  `anAddressTheUserDidNotGiveIsRefused` (host rows: www., a final dot, case and http/https allowed; docs., example.com.evil.net,
+  notexample.com, ftp and a host the user didn't write refused, for an instruction and a watch's url); `theFiftyFirstScheduleIsRefused`)
 - `ElfScheduleFiringTests` (a reminder spoken and notified with no model call, late suffix, a task queued as its Elf's background task, a
   run
   whose schedule changed or was paused is cancelled and logged, no screen without request_screen, permission asked on the first save only, a
-  run requeued at launch counts as active)
+  run requeued at launch counts as active; `aScheduledRunReachesOnlyTheAddressesTheUserGave`: a run's fetch_page opens its instruction's
+  address on a host the user gave, never another, and an older schedule's none, with a recording page fetcher)
 - `ElfTaskTests` (status moves, store round trip, requeue at launch, never exported, older files load, new budget fields default, a task
   without
   an origin is from a chat)

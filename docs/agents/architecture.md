@@ -361,8 +361,8 @@
 - **Watches** (`ElfScheduleWatch.swift`, run by `LiveElfScheduleFiring`): a schedule of kind `.watch` checks a text file in a granted
   folder (stored as the grant's folder and the path inside it, re-resolved against the current grants at every check, so removing a grant
   stops it)
-  or a page whose address the user wrote (checked once when made; each check re-checks the host and reads through `ElfWebPageReader`, shared
-  with `fetch_page`). The change token is the SHA-256 of the file's bytes or the page's text; the kept text is redacted, then cut to 20,000
+  or a page whose address the user wrote, on a host they wrote (checked once when made; each check re-checks the host and reads through
+  `ElfWebPageReader`, shared with `fetch_page`). The change token is the SHA-256 of the file's bytes or the page's text; the kept text is redacted, then cut to 20,000
   characters. Baseline and pending state live in `.elfhub/schedules/<id>.watch.json`, deleted with the schedule. At each check the firing
   reads the target first; if the token equals the baseline and the last run that queued
   a task didn't end `.failed` or `.cancelled`, nothing is queued, posted or sent to a model (the run log says "checked, nothing changed"; a
@@ -409,10 +409,29 @@
   The `schedule` tool (`ScheduleTool`, `ElfScheduleTool.swift`; group `.schedules`) is for the Elf the user is talking to only: it reaches
   foreground turns (main and side) through `CompanionTurnPipeline`'s `foregroundOnlyToolsProvider`, never `outsideTools(for:)`, which
   workers
-  share, so a background task or a scheduled run never has it. It refuses outside a `.turn` origin and unless the user's own words ask
-  (`ElfScheduleRequest`, like `SkillSaveRequest`: create needs a reminder or schedule phrase or a time, pause/resume/delete/run_now their
-  verbs,
-  list needs nothing). Only the main Elf may name another Elf for a task (stored in that Elf's folder; the schema's `elf`
+  share, so a background task or a scheduled run never has it. It refuses outside a `.turn` origin and unless the user's own words (the
+  current message only, `context.userUtterance`) ask (`ElfScheduleRequest`). A turn that read no outside content (`influencedBy` empty)
+  holds only the user's words, so any words do, in any language. Once it read a file, a page or an Elf's report, create needs an outright
+  word (remind, reminder, schedule, daily, weekly, weekdays, or every/each followed by a day word or a weekday; for a watch, watch wording
+  with the address or file name too) — a time alone ("I need it for Monday") never does — and pause/resume/delete/run_now need the action's
+  verb (pause, stop, hold, mute, skip; resume, restart, unpause, continue; delete, remove, cancel, drop, clear, forget, stop; run, test —
+  never "on", "back", "start", "now", "try" or "off") and the schedule named, by "schedule", "reminder" or "watch" or by a word of its title
+  (3+ letters, not "the", "and", …); the id is resolved first, so an unknown one gets "no schedule with that id". List needs nothing.
+  A schedule may name only web addresses the user wrote in that message (`ElfScheduleAddressCheck`): every address `NSDataDetector` finds
+  in its instruction (a reminder's text) and a watch's url must be http(s) on a host found the same way in the message, compared as
+  `FetchPageURLPolicy.comparableHost` gives them (lowercased, no final dot, one leading "www." dropped: "example.com" allows
+  www.example.com, never docs.example.com, example.com.evil.net or notexample.com); email addresses are left alone; anything else is
+  refused ("that names a website the user didn't mention. …"). Those hosts are stored as `allowedAddressHosts` (never the user's sentence;
+  an older file's `createdFromUserWords` is ignored and dropped at its next save, and its schedule unlocks nothing), and a scheduled run's
+  `ElfToolContext` (`ElfTaskScheduler`, `addressHostsTheUserGave`, read from the schedule's file when the run starts) lets `fetch_page`
+  open addresses from the instruction only on them; search results and links on pages it opened work as for any task, and no other run
+  changes. The edit sheet keeps the hosts as they were, so an address added there opens nothing. An Elf has at most 50 schedules
+  (`ElfScheduleRunner.maximumSchedulesPerElf`; "this Elf already has 50 schedules. …"). Each create, pause, resume and delete sends a
+  code-written notice to the status pill (`CompanionEventBus` `.hintRequested`, `ElfScheduleChangeNotice`: "Scheduled: <title>, <timing>"
+  (a one-time one's day and time; resume says "Scheduled:" too), "Paused: <title>", "Deleted: <title>"; none for run_now or a fallback
+  restart's repeat), and the schedule made or changed last is marked on the Scheduled card (`scheduleIdentifierLastChangedByAnElf`, in
+  memory, a `DS.Colors.accentSubtle` row background) until that Elf's card closes.
+  Only the main Elf may name another Elf for a task (stored in that Elf's folder; the schema's `elf`
   exists only for it); reminders belong to the Elf talking; a side Elf lists and changes only its own. Times are resolved in code
   (`ElfScheduleTimingArguments`: `day` today, tomorrow, a weekday or `YYYY-MM-DD`, `time` `HH:MM`, or `in_minutes`, in the Mac's current
   zone at

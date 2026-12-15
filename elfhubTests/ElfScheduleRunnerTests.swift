@@ -77,7 +77,6 @@ private final class FakeClock {
             timing: timing,
             timeZoneIdentifier: newYork.identifier,
             isPaused: isPaused,
-            createdFromUserWords: "check the weather every morning",
             createdAt: Date(timeIntervalSince1970: 1_700_000_000),
             nextDueAt: nextDueAt
         )

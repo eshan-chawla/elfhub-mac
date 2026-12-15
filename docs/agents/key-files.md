@@ -504,12 +504,14 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `secondsUntilNextLook` (1…60 s), `lookNow` (guarded against running twice; next time saved before `fire`), add / update / pause / delete /
   `runNow`, and `start()`/`stop()` (a launch wait, then look and sleep; looks on wake through an injected `NotificationCenter`). Also
   `ElfScheduleFiring` (what a due schedule does), `ElfScheduleFiringResult` and `ElfScheduleDecision`.
-- **`ElfScheduleTool.swift`** (~559 lines) — `ScheduleTool` (the `schedule` tool: create (reminder, task or watch on a `file` or `url`),
+- **`ElfScheduleTool.swift`** (~675 lines) — `ScheduleTool` (the `schedule` tool: create (reminder, task or watch on a `file` or `url`),
   list, pause, resume, delete, run_now; foreground turns
-  only, from the user's own words), `ElfScheduleToolAction`, `ElfScheduleRequest` (do the user's words ask), `ElfScheduleTimingArguments`
+  only, from the user's own words; at most 50 per Elf; a pill notice for each change), `ElfScheduleToolAction`, `ElfScheduleRequest` (do
+  the user's words ask; stricter after outside content), `ElfScheduleTimingArguments`
   and
-  `ElfScheduleTimingProblem` (day, time, in_minutes resolved in code), `ElfScheduleDescription` (fixed en_US_POSIX wording) and
-  `ElfScheduleTextCheck` (refuses secrets and card, health, insurance numbers).
+  `ElfScheduleTimingProblem` (day, time, in_minutes resolved in code), `ElfScheduleDescription` (fixed en_US_POSIX wording),
+  `ElfScheduleTextCheck` (refuses secrets and card, health, insurance numbers), `ElfScheduleAddressCheck` (only addresses on hosts the
+  user wrote) and `ElfScheduleChangeNotice` (the pill's "Scheduled: …", "Paused: …", "Deleted: …").
 - **`ElfScheduleViews.swift`** (~581 lines) — The Scheduled card on an Elf's page: `ElfSchedulesSection` (only that Elf's own schedules;
   footer
   with "Open at login…"), `ElfScheduleRow` (kind badge, On switch, next and last-run lines, Run now, Edit, Delete with confirmation, the
@@ -559,8 +561,9 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   results, 300-character snippets, error bubbles skipped.
 - **`ElfTaskClassifier.swift`** (~95 lines) — When a side elf is called by name: quick / long / screen — phrase shortcuts first, else one
   small model call (`{"kind":…}`) with about a second to answer; unclear means quick.
-- **`FetchPageURLPolicy.swift`** (~120 lines) — Which pages `fetch_page` may open: search results, links on pages already opened in that
-  turn or task, or addresses the user said; never `localhost`, `.local`, private or link-local addresses; http(s) only.
+- **`FetchPageURLPolicy.swift`** (~145 lines) — Which pages `fetch_page` may open: search results, links on pages already opened in that
+  turn or task, or addresses the user said (for a scheduled run, only on the hosts the user gave); never `localhost`, `.local`, private or
+  link-local addresses; http(s) only. Also `addresses(writtenIn:)` and `comparableHost`, shared with `ElfScheduleAddressCheck`.
 - **`WebPageTextExtractor.swift`** (~200 lines) — A web page as plain text in one linear pass (no regex over the page, so hostile HTML can't
   stall it; run off the main thread): scripts, styles and other invisible parts dropped, entities decoded, cells kept apart, title and
   resolved links.

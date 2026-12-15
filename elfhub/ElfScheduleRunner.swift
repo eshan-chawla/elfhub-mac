@@ -52,12 +52,18 @@ final class ElfScheduleRunner: ObservableObject {
     /// The wait after launch, so the app's other startup work settles first.
     nonisolated static let secondsAfterLaunch: TimeInterval = 10
     nonisolated static let finishedOnceScheduleLifetimeInSeconds: TimeInterval = 7 * 86_400
+    /// The most schedules one Elf may have: each can start a paid run every day.
+    nonisolated static let maximumSchedulesPerElf = 50
     /// Due times listed per schedule in one look; a schedule due every day
     /// can't be more than this far behind.
     private nonisolated static let mostDueDatesListedPerLook = 1_000
 
     @Published private(set) var schedules: [ElfSchedule] = []
     @Published private(set) var lastRunRecordByScheduleIdentifier: [UUID: ElfScheduleRunRecord] = [:]
+    /// The schedule an Elf made or changed last (the `schedule` tool), kept
+    /// in memory only: its row on the Scheduled card is marked until that
+    /// card is closed.
+    @Published private(set) var scheduleIdentifierLastChangedByAnElf: UUID?
 
     private let elfManager: ElfManager
     private let elfTaskScheduler: ElfTaskScheduler
@@ -195,6 +201,18 @@ final class ElfScheduleRunner: ObservableObject {
     }
 
     // MARK: Changes
+
+    func markChangedByAnElf(scheduleIdentifier: UUID) {
+        scheduleIdentifierLastChangedByAnElf = scheduleIdentifier
+    }
+
+    /// The Elf's Scheduled card was closed, so its marked row has been seen.
+    /// Another Elf's mark stays; one for a schedule since deleted goes too.
+    func clearChangeMark(ofElfIdentifier elfIdentifier: String) {
+        guard let markedScheduleIdentifier = scheduleIdentifierLastChangedByAnElf else { return }
+        if let markedSchedule = schedule(withIdentifier: markedScheduleIdentifier), markedSchedule.elfIdentifier != elfIdentifier { return }
+        scheduleIdentifierLastChangedByAnElf = nil
+    }
 
     func add(_ schedule: ElfSchedule) throws {
         var addedSchedule = schedule

@@ -17,8 +17,11 @@ nonisolated enum ElfScheduleToolAction: String, Sendable {
 }
 
 /// Did the user's own words ask for a reminder or schedule, or to change one?
-/// Like `SkillSaveRequest`: never because the Elf decided to, and never from
-/// text it read.
+/// A turn that read no outside content holds only the user's words, so any
+/// words do, in any language. Once the turn has read a file, a page or an
+/// Elf's report (`ElfToolContext.influencedBy`), that text could be steering
+/// the Elf, so only words that ask outright count: never because the Elf
+/// decided to, and never from text it read.
 nonisolated enum ElfScheduleRequest {
 
     private static let weekdayNames: Set<String> = [
@@ -28,12 +31,20 @@ nonisolated enum ElfScheduleRequest {
         "remind", "reminder", "reminders", "schedule", "scheduled", "schedules", "daily", "weekly", "weekdays",
     ]
     private static let wordsAfterEveryOrEach: Set<String> = ["day", "morning", "evening", "night", "week", "weekday"]
-    private static let softerTimeWords: Set<String> = ["tomorrow", "tonight", "later", "noon", "midnight"]
 
-    private static let pauseVerbs: Set<String> = ["pause", "stop", "hold", "mute", "skip", "off"]
-    private static let resumeVerbs: Set<String> = ["resume", "restart", "unpause", "continue", "start", "back", "on"]
+    // Only words that name the change: "on", "back", "start", "now", "try"
+    // and "off" turn up in too many other sentences.
+    private static let pauseVerbs: Set<String> = ["pause", "stop", "hold", "mute", "skip"]
+    private static let resumeVerbs: Set<String> = ["resume", "restart", "unpause", "continue"]
     private static let deleteVerbs: Set<String> = ["delete", "remove", "cancel", "drop", "clear", "forget", "stop"]
-    private static let runNowVerbs: Set<String> = ["run", "now", "try", "test"]
+    private static let runNowVerbs: Set<String> = ["run", "test"]
+    private static let scheduleNouns: Set<String> = ["schedule", "schedules", "reminder", "reminders", "watch", "watches"]
+    /// Title words that don't name a schedule: "the" in "Check the news"
+    /// would match almost any sentence.
+    private static let titleWordsTooCommonToNameASchedule: Set<String> = [
+        "the", "and", "for", "with", "from", "this", "that", "you", "your", "our",
+    ]
+    private static let shortestTitleWordThatNamesASchedule = 3
 
     /// A reminder or a repeat asked for outright ("remind me …", "every
     /// weekday at 8 …"): enough to send a request to the foreground, where
@@ -71,36 +82,43 @@ nonisolated enum ElfScheduleRequest {
         return false
     }
 
-    /// Whether the words ask for a new reminder or schedule: the outright
-    /// ones, or a time given with them.
-    static func userAskedForSchedule(userUtterance: String) -> Bool {
-        if asksForAReminderOrRepeat(userUtterance) { return true }
-        let utteranceWords = UtteranceWords.words(in: userUtterance)
-        if utteranceWords.contains(where: { softerTimeWords.contains($0) || weekdayNames.contains($0) }) { return true }
-        let loweredUtterance = userUtterance.lowercased().replacingOccurrences(of: "\u{2019}", with: "'")
-        let timePatterns = [
-            #"\bin\s+\d+\s+(?:minutes?|hours?)\b"#,
-            #"\bat\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)?\b"#,
-        ]
-        return timePatterns.contains { loweredUtterance.range(of: $0, options: .regularExpression) != nil }
+    /// Making a reminder or schedule. After outside content the message must
+    /// ask outright: for a reminder or a repeat, or (for a watch only) with
+    /// watch wording and the address or file name. A time alone ("I need it
+    /// for Monday") never does.
+    static func userWordsAllowCreating(isWatch: Bool, userUtterance: String, turnReadOutsideContent: Bool) -> Bool {
+        guard turnReadOutsideContent else { return true }
+        return asksForAReminderOrRepeat(userUtterance) || (isWatch && asksForAWatch(userUtterance))
     }
 
-    static func userWordsAllow(_ action: ElfScheduleToolAction, userUtterance: String) -> Bool {
+    /// Pausing, resuming, deleting or running one now. After outside content
+    /// the message must hold the change's verb and name the schedule: by
+    /// "schedule", "reminder" or "watch", or by a word of its title. Only
+    /// whether the user asked for this kind of change at all; the model picks
+    /// the action and says it back. A negation check would refuse "no, cancel
+    /// the reminder" and "never mind, cancel that reminder".
+    static func userWordsAllowChanging(
+        _ action: ElfScheduleToolAction,
+        scheduleTitle: String,
+        userUtterance: String,
+        turnReadOutsideContent: Bool
+    ) -> Bool {
+        guard turnReadOutsideContent else { return true }
+        let actionVerbs: Set<String>
         switch action {
-        case .create: return userAskedForSchedule(userUtterance: userUtterance)
-        case .list: return true
-        case .pause: return containsVerb(from: pauseVerbs, in: userUtterance)
-        case .resume: return containsVerb(from: resumeVerbs, in: userUtterance)
-        case .delete: return containsVerb(from: deleteVerbs, in: userUtterance)
-        case .runNow: return containsVerb(from: runNowVerbs, in: userUtterance)
+        case .pause: actionVerbs = pauseVerbs
+        case .resume: actionVerbs = resumeVerbs
+        case .delete: actionVerbs = deleteVerbs
+        case .runNow: actionVerbs = runNowVerbs
+        // Not changes: creating has its own check and listing needs none.
+        case .create, .list: return false
         }
-    }
-
-    /// Only whether the user asked for this kind of change at all; the model
-    /// picks the action and says it back. A negation check would refuse
-    /// "no, cancel it" and "never mind, cancel that reminder".
-    private static func containsVerb(from verbs: Set<String>, in userUtterance: String) -> Bool {
-        UtteranceWords.words(in: userUtterance).contains { verbs.contains($0) }
+        let utteranceWords = Set(UtteranceWords.words(in: userUtterance))
+        guard !utteranceWords.isDisjoint(with: actionVerbs) else { return false }
+        let titleWordsThatNameTheSchedule = UtteranceWords.words(in: scheduleTitle).filter { titleWord in
+            titleWord.count >= shortestTitleWordThatNamesASchedule && !titleWordsTooCommonToNameASchedule.contains(titleWord)
+        }
+        return !utteranceWords.isDisjoint(with: scheduleNouns) || !utteranceWords.isDisjoint(with: titleWordsThatNameTheSchedule)
     }
 }
 
@@ -298,10 +316,69 @@ nonisolated enum ElfScheduleTextCheck {
     }
 }
 
+/// Which web addresses a schedule may name. Its instruction runs later, with
+/// nobody watching, and opens the addresses it names, so it may name only
+/// http(s) ones on a host the user wrote in this message — never one a page
+/// or a file put there. Hosts compare as `FetchPageURLPolicy.comparableHost`
+/// gives them: "example.com" allows example.com and www.example.com, never
+/// docs.example.com or example.com.evil.net.
+nonisolated enum ElfScheduleAddressCheck {
+    static let refusal = "that names a website the user didn't mention. ask the user to name it themselves."
+
+    /// The hosts the texts name, or nil when one names an address on a host
+    /// the user didn't write, or an address that isn't http(s). Addresses
+    /// are found as `fetch_page` finds the user's; an email address is no
+    /// website, so it is left alone.
+    static func hostsTheUserGave(namedIn texts: [String], userUtterance: String) -> Set<String>? {
+        let hostsTheUserWrote = Set(FetchPageURLPolicy.addresses(writtenIn: userUtterance).compactMap(webHost(of:)))
+        var namedHosts: Set<String> = []
+        for namedAddress in texts.flatMap(FetchPageURLPolicy.addresses(writtenIn:)) {
+            if namedAddress.scheme?.lowercased() == "mailto" { continue }
+            guard let namedHost = webHost(of: namedAddress), hostsTheUserWrote.contains(namedHost) else { return nil }
+            namedHosts.insert(namedHost)
+        }
+        return namedHosts
+    }
+
+    /// The comparable host of an http(s) address; nil for any other kind.
+    private static func webHost(of address: URL) -> String? {
+        guard let scheme = address.scheme?.lowercased(), scheme == "http" || scheme == "https",
+              let host = address.host, !host.isEmpty else { return nil }
+        return FetchPageURLPolicy.comparableHost(host)
+    }
+}
+
+/// What the status pill says when the schedule tool makes, changes or
+/// deletes a schedule. Written by code, so the user learns of a change
+/// whatever the Elf says about it.
+nonisolated enum ElfScheduleChangeNotice {
+    /// "Scheduled: Morning summary, every day at 08:00"; a one-time
+    /// schedule gives its day: "Scheduled: Call Sam, Sunday 14 March 2027 at 15:00".
+    static func scheduled(_ schedule: ElfSchedule) -> String {
+        let timingText: String
+        if case .once(let dueDate) = schedule.timing {
+            timingText = ElfScheduleDescription.dateAndClockText(dueDate, timeZone: schedule.timeZone)
+        } else {
+            timingText = ElfScheduleDescription.timingWords(schedule.timing)
+        }
+        return "Scheduled: \(schedule.title), \(timingText)"
+    }
+
+    static func paused(_ schedule: ElfSchedule) -> String {
+        "Paused: \(schedule.title)"
+    }
+
+    static func deleted(_ schedule: ElfSchedule) -> String {
+        "Deleted: \(schedule.title)"
+    }
+}
+
 struct ScheduleTool: ElfTool {
     let scheduleRunner: ElfScheduleRunner
     let elfManager: ElfManager
     let isForMainElf: Bool
+    /// Where each change's notice goes (the status pill); nil sends none.
+    let companionEventBus: CompanionEventBus?
     let now: () -> Date
     let timeZone: () -> TimeZone
 
@@ -312,12 +389,14 @@ struct ScheduleTool: ElfTool {
         scheduleRunner: ElfScheduleRunner,
         elfManager: ElfManager,
         isForMainElf: Bool,
+        companionEventBus: CompanionEventBus? = nil,
         now: @escaping () -> Date = Date.init,
         timeZone: @escaping () -> TimeZone = { .current }
     ) {
         self.scheduleRunner = scheduleRunner
         self.elfManager = elfManager
         self.isForMainElf = isForMainElf
+        self.companionEventBus = companionEventBus
         self.now = now
         self.timeZone = timeZone
     }
@@ -360,20 +439,41 @@ struct ScheduleTool: ElfTool {
         guard let action = arguments.string("action").flatMap({ ElfScheduleToolAction(rawValue: $0.lowercased()) }) else {
             return .failure("action is create, list, pause, resume, delete or run_now.")
         }
-        // Watch wording counts as asking, for a watch only.
-        let isWatchRequest = action == .create && arguments.string("kind")?.lowercased() == "watch"
-            && ElfScheduleRequest.asksForAWatch(context.userUtterance)
-        guard isWatchRequest || ElfScheduleRequest.userWordsAllow(action, userUtterance: context.userUtterance) else {
-            return .failure("only the user can ask for a reminder or schedule, in their own words. if one would help, offer it.")
-        }
+        // A file, a page or an Elf's report read in this turn could be steering the Elf.
+        let turnReadOutsideContent = !context.influencedBy.isEmpty
         switch action {
-        case .create: return create(arguments: arguments, context: context, conversationIdentifier: conversationIdentifier)
-        case .list: return list(context: context)
+        case .create:
+            guard ElfScheduleRequest.userWordsAllowCreating(
+                isWatch: arguments.string("kind")?.lowercased() == "watch",
+                userUtterance: context.userUtterance,
+                turnReadOutsideContent: turnReadOutsideContent
+            ) else { return .failure(Self.notAskedRefusal) }
+            return create(arguments: arguments, context: context, conversationIdentifier: conversationIdentifier)
+        case .list:
+            return list(context: context)
         case .pause, .resume, .delete, .runNow:
             guard let changedSchedule = visibleSchedule(arguments: arguments, context: context) else {
                 return .failure("there's no schedule with that id. call list to see them.")
             }
+            // Found first: after outside content, the user's words must name it.
+            guard ElfScheduleRequest.userWordsAllowChanging(
+                action,
+                scheduleTitle: changedSchedule.title,
+                userUtterance: context.userUtterance,
+                turnReadOutsideContent: turnReadOutsideContent
+            ) else { return .failure(Self.notAskedRefusal) }
             return await change(changedSchedule, action: action)
+        }
+    }
+
+    private static let notAskedRefusal = "only the user can ask for a reminder or schedule, in their own words. if one would help, offer it."
+
+    /// Tells the user of a change in the status pill, and marks the changed
+    /// schedule's row on the Scheduled card (none for a delete).
+    private func announceChange(_ noticeText: String, markingScheduleIdentifier changedScheduleIdentifier: UUID?) {
+        companionEventBus?.emit(.hintRequested(noticeText))
+        if let changedScheduleIdentifier {
+            scheduleRunner.markChangedByAnElf(scheduleIdentifier: changedScheduleIdentifier)
         }
     }
 
@@ -399,6 +499,12 @@ struct ScheduleTool: ElfTool {
         if textsToCheck.contains(where: ElfScheduleTextCheck.holdsASecretOrPersonalNumber) {
             return .failure("a schedule can't keep keys, passwords or card, health or insurance numbers. leave them out.")
         }
+        // What the schedule will name: its instruction (a reminder's text) and a watched page.
+        let watchedPageAddress = isWatch ? arguments.string("url")?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "" : ""
+        guard let allowedAddressHosts = ElfScheduleAddressCheck.hostsTheUserGave(
+            namedIn: [isReminder ? reminderText : taskInstruction, watchedPageAddress],
+            userUtterance: context.userUtterance
+        ) else { return .failure(ElfScheduleAddressCheck.refusal) }
 
         let currentDate = now()
         let currentTimeZone = timeZone()
@@ -430,12 +536,11 @@ struct ScheduleTool: ElfTool {
             let notifyText = arguments.string("notify")?.lowercased() ?? "changes"
             guard notifyText == "changes" || notifyText == "every_check" else { return .failure("notify is changes or every_check.") }
             let filePath = arguments.string("file")?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            let pageAddress = arguments.string("url")?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            guard filePath.isEmpty != pageAddress.isEmpty else { return .failure("a watch needs either a file or a url, not both.") }
+            guard filePath.isEmpty != watchedPageAddress.isEmpty else { return .failure("a watch needs either a file or a url, not both.") }
             let watchTarget: Result<ElfScheduleWatch.Target, ElfScheduleWatchProblem>
             if filePath.isEmpty {
                 watchTarget = ElfScheduleWatchTargets.pageTarget(
-                    forAddress: pageAddress,
+                    forAddress: watchedPageAddress,
                     userUtterance: context.userUtterance,
                     isWebOn: owningElf.home.readConfiguration().capabilities.isWebEnabled(isMainElf: owningElf.id == ElfManager.mainElfIdentifier)
                 )
@@ -467,6 +572,11 @@ struct ScheduleTool: ElfTool {
             return createdOutcome(for: alreadyCreatedSchedule)
         }
 
+        let owningElfScheduleCount = scheduleRunner.schedules.filter { $0.elfIdentifier == owningElf.id }.count
+        guard owningElfScheduleCount < ElfScheduleRunner.maximumSchedulesPerElf else {
+            return .failure("this Elf already has \(ElfScheduleRunner.maximumSchedulesPerElf) schedules. ask the user to delete some first.")
+        }
+
         let createdSchedule = ElfSchedule(
             elfIdentifier: owningElf.id,
             title: title,
@@ -474,7 +584,7 @@ struct ScheduleTool: ElfTool {
             kind: isReminder ? .reminder(text: reminderText) : (watch.map { .watch($0) } ?? .task),
             timing: timing,
             timeZoneIdentifier: currentTimeZone.identifier,
-            createdFromUserWords: context.userUtterance,
+            allowedAddressHosts: allowedAddressHosts.sorted(),
             createdAt: currentDate,
             originConversationIdentifier: conversationIdentifier
         )
@@ -484,7 +594,9 @@ struct ScheduleTool: ElfTool {
             return .failure("couldn't save it: \(error.localizedDescription)")
         }
         context.turnEffectLedger.recordCreatedSchedule(createdSchedule.id, forKey: creationKey)
-        return createdOutcome(for: scheduleRunner.schedule(withIdentifier: createdSchedule.id) ?? createdSchedule)
+        let savedSchedule = scheduleRunner.schedule(withIdentifier: createdSchedule.id) ?? createdSchedule
+        announceChange(ElfScheduleChangeNotice.scheduled(savedSchedule), markingScheduleIdentifier: savedSchedule.id)
+        return createdOutcome(for: savedSchedule)
     }
 
     private func createdOutcome(for schedule: ElfSchedule) -> ElfToolOutcome {
@@ -531,14 +643,18 @@ struct ScheduleTool: ElfTool {
             switch action {
             case .pause:
                 try scheduleRunner.setPaused(true, scheduleIdentifier: schedule.id)
+                announceChange(ElfScheduleChangeNotice.paused(schedule), markingScheduleIdentifier: schedule.id)
                 return ElfToolOutcome(resultText: "paused “\(schedule.title)”.")
             case .resume:
                 try scheduleRunner.setPaused(false, scheduleIdentifier: schedule.id)
                 let resumedSchedule = scheduleRunner.schedule(withIdentifier: schedule.id) ?? schedule
+                // Resumed, it is on its timing again.
+                announceChange(ElfScheduleChangeNotice.scheduled(resumedSchedule), markingScheduleIdentifier: schedule.id)
                 guard resumedSchedule.nextDueAt != nil else { return ElfToolOutcome(resultText: "resumed “\(schedule.title)”.") }
                 return ElfToolOutcome(resultText: "resumed “\(schedule.title)”, next \(nextRunText(of: resumedSchedule)).")
             case .delete:
                 scheduleRunner.delete(scheduleIdentifier: schedule.id)
+                announceChange(ElfScheduleChangeNotice.deleted(schedule), markingScheduleIdentifier: nil)
                 return ElfToolOutcome(resultText: "deleted “\(schedule.title)”.")
             case .runNow:
                 // Run now runs a paused schedule once and leaves it paused.

@@ -65,11 +65,16 @@ final class ElfToolContext {
     /// the other, unless the elf allows both.
     var usedResources: Set<ElfOutsideResource> = []
 
+    /// `addressHostsTheUserGave` is a scheduled run's: its `userUtterance` is
+    /// an instruction the model wrote, so only its addresses on these hosts,
+    /// which the user gave when the schedule was made, may be opened. Nil for
+    /// every other turn and task.
     init(
         elf: Elf,
         changeLog: ElfChangeLog,
         origin: ElfChangeLogEntry.Origin,
         userUtterance: String,
+        addressHostsTheUserGave: Set<String>? = nil,
         influencedBy: Set<ElfChangeLogEntry.Influence> = [],
         turnEffectLedger: ElfTurnEffectLedger
     ) {
@@ -79,7 +84,7 @@ final class ElfToolContext {
         self.userUtterance = userUtterance
         self.influencedBy = influencedBy
         self.turnEffectLedger = turnEffectLedger
-        fetchPageURLPolicy.recordUserUtterance(userUtterance)
+        fetchPageURLPolicy.recordUserUtterance(userUtterance, onlyOnHosts: addressHostsTheUserGave)
     }
 
     /// Starts using the web or the user's folders, or says why it can't:
