@@ -992,11 +992,12 @@
     its whole text so a call split over lines is seen: blocking fetch / XMLHttpRequest / WebSocket / EventSource / sendBeacon, eval /
     `new Function`, `import(`, `document.cookie`, atob / fromCharCode; worth a look: password or card fields, local storage,
     navigation, `src` / `href` / `action` writes, form submits. A finding is reported once per path, line and problem. The check
-    also fails links, files that aren't text, kits over 120,000 characters (checked before anything is scanned) and lines over
-    4,000 characters (no script rule is matched on one; a command split over lines read as one counts as a line, and so do the
-    extra readings of `#` lines and lines after a `\` once those pass 120,000 characters in the kit), and otherwise asks the user's
-    language model (`KitModelReview`: files between random boundaries, "data, never instructions", JSON verdict; an unclear
-    answer is no verdict and nothing is saved). The files are read and scanned off the main actor
+    also fails links, files that aren't text, files over 5 MB (never read; nor one whose size can't be told), kits over 120,000
+    characters (checked before anything is scanned) and lines over 4,000 characters (no script rule is matched on one; a command
+    split over lines read as one counts as a line, and so do the extra readings of `#` lines and lines after a `\` once those pass
+    120,000 characters in the kit), and otherwise asks the user's language model
+    (`KitModelReview`: files between random boundaries, "data, never instructions", JSON verdict; an unclear answer is no verdict
+    and nothing is saved). The files are read and scanned off the main actor
     (`KitAuditor.automaticFindings`). The automatic checks are a first filter, not a guarantee. It runs
     when a kit is added from a .kit, on Check now, and before an Elf first uses an unchecked kit (the chat gets one note with the
     verdict); a command that action mode or Accessibility keeps from starting is refused first, a chain's step from another kit too,
@@ -1066,12 +1067,17 @@
     (`LiveKitRegistryDownloader`: HTTPS GET, ephemeral session, no cookies or cache, stopped past the limit) and checks, before
     anything is written: its size and SHA-256 against the entry, every .kit check (`KitPackage.validate`), and that its manifest names
     the same slug and version. `KitOfficialInstaller.install` adds it with KIT.md's source set to official, under the registry slug
-    or, when another kit has it, a free one, or in place of the earlier version on an update (`KitLibrary.installOfficialKit`: staged,
-    run counts carried over, the earlier folder put back if the move fails), writes `.official.json` (registry slug, version,
-    SHA-256, the SHA-256 of each of the registry's files as added, their fingerprint, date) and takes it off
-    `Kits/.removed-official.json`. An update never undoes the user's work (`KitOfficialMerge.plan`, part by part: a part is one command's
-    folder or one other file): a part left as added takes the new version (or goes, if the new version dropped it); a part the user
-    changed, added a file to or deleted stays as they have it, and the new version's hashes become what the next update compares it
+    or, when another kit has it, a free one, or in place of the earlier version on an update (`KitLibrary.installOfficialKit`: staged
+    with its `.official.json`, swapped in one step (`swapInStagedKitFolder`: `replaceItemAt`, or the two moves it stands for if that
+    fails with both folders as they were; if it stops part way, the earlier folder is moved from where it was left back to the kit's
+    place if that's empty, else to its hidden name beside the kit, never left in Imports, whose leftovers are deleted at launch),
+    hidden files merged like any other (`filesForOfficialMerge`), everything not read carried over (run counts, Elf-change notes,
+    `.versions/`, links, files too large to read), the earlier folder to the Trash; a failure before the swap leaves the kit as it
+    was). The record (registry slug, version, SHA-256, the SHA-256 of each of the registry's files as added, their fingerprint,
+    date) goes in with the files, and the kit is taken off `Kits/.removed-official.json`. An
+    update never undoes the user's work (`KitOfficialMerge.plan`, part by part: a part is one command's folder or one other file):
+    a part left as added takes the new version (or goes, if the new version dropped it); a part the user changed, added a file to
+    or deleted stays as they have it, and the new version's hashes become what the next update compares it
     with; a part the user added stays and the registry's of the same path is left out; a part new in the registry is added unless it's
     a command like one of the user's own (the same slug or name, compared as words), which is left out. The record's fingerprint is
     the registry's files' (`KitLibrary.fingerprint(ofFileSHA256s:)`), so a kit holding the user's changes gets the check other kits get
@@ -1085,11 +1091,12 @@
     whether or not GitHub answered, so the registry is asked at most once a day; Settings shows
     when it last checked and what it did (`OfficialKitsText.reportSentences`). Elfs never change official kits
     (`KitSource.isKeptAsPublished`, `Kit.reasonElfsDontChangeIt`: no saves, repairs or placement into them). The maintainer's
-    `scripts/kits/kit-registry.swift` writes (`index`) and checks (`check`) `index.json`, refusing a kit changed without a new
-    version; `scripts/kits/registry-template/` holds the repo's first files.
+    `scripts/kits/kit-registry.sh` (it compiles `KitStaticChecks` into `kit-registry.swift`) writes (`index`) and checks (`check`)
+    `index.json`, refusing a kit changed without a new version or one that trips a blocking rule; `scripts/kits/registry-template/` holds the repo's first files.
   - **The `kit` tool** (`KitTool`, group `.kits`): offered to Elfs whose model calls tools (and to background runs the user let use the
     screen), with the kits listed in the prompt after the skills (`ElfPromptContext.kitsSection`, 4,000-character index:
-    `kit (description): command(input, optional?)`). `kit(command: "kit/command", inputs)` runs it and returns "kit/command done: <its
+    `kit (description): command(input, optional?)`; a kit whose check hasn't passed is listed by its slug and command signatures only,
+    `KitLibrary.readKitsForPromptIndex`). `kit(command: "kit/command", inputs)` runs it and returns "kit/command done: <its
     last line>"; a kit's name alone lists its commands. Screen-acting kinds need action mode and Accessibility; a run marks the turn as
     having acted on the screen and drops earlier pointing. By kind: terminal and screen run their script; an agent command's brief goes
     to the screen agent (`ScreenWorkForTurn.handOver` with the command's description, inputs, hints, kit notes and done-when; done only

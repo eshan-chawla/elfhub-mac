@@ -741,18 +741,23 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   with optional ones and their `ELFHUB_INPUT_` names, outputs, done_when, timeout ≤ 300 s, body, a chain's `runs:` as `KitChainStep`s
   and any unreadable lines; `signatureForIndex`), `KitCommandReference` ("kit/command", slugs only), `KitCommandRunStats`; read and
   written with the skill frontmatter.
-- **`KitLibrary.swift`** (~695 lines) — the Kits folder beside Elfs/ and the only code touching it: `readKits`, `readKitsInUse`, `readKit`,
+- **`KitLibrary.swift`** (~1,050 lines) — the Kits folder beside Elfs/ and the only code touching it: `readKits`, `readKitsInUse`, `readKit`,
   `command(_:)`, `commandFolderURL`, `resolvedURLInsideLibrary`, `installBuiltInKits` (never over a kit that isn't built-in), run counts in
   .stats.json, `contents` (`KitContents`: text files, problems, fingerprint), `trust` (`KitTrust`), the check in .audit.json, turning
   kits off, `moveKitToTrash` (not built-ins), `filesForExport`, `uniqueSlug`, `installImportedKit` (through a staging folder),
-  `writeCommand`, `backUpKit` / `restoreKit`, `keepEarlierVersion` (.versions/); official kits' `.official.json`
-  (`readOfficialRecord` / `writeOfficialRecord`, `slugOfOfficialKit`, `installOfficialKit`, `visibleFiles`, `fingerprint(ofFileSHA256s:)`)
-  and the deleted ones in .removed-official.json
+  `writeCommand`, `backUpKit` / `restoreKit`, `backUpCommand` / `restoreCommand` (one command's
+  folder, KIT.md and .audit.json copied back, the backup kept until the end; replaced items wait hidden beside the kits; the rest of
+  the kit untouched), `keepEarlierVersion` (.versions/); official kits' `.official.json`
+  (`readOfficialRecord`, `slugOfOfficialKit`, `filesForOfficialMerge`, `installOfficialKit` (which writes the record) with
+  `swapInStagedKitFolder` and what it carries over, `fingerprint(ofFileSHA256s:)`) and the deleted ones in .removed-official.json
   (`officialKitsRemovedByUser`, `setOfficialKit(_:removedByUser:)`); `BuiltInKit`.
-- **`KitAudit.swift`** (~1,340 lines) — a kit's check: `KitAuditVerdict`, `KitAuditFinding`, `KitAuditRecord` (.audit.json),
-  `KitTrust`, `KitStaticChecks` (blocking and worth-a-look patterns over every line, split commands joined, and Markdown a script could
-  run; the screen-steps rule outside screen commands' folders; a file the kit downloads that any of its scripts runs, by name; page
-  code (.js) its own, over its whole text; lines over 4,000 characters too long to check), `KitModelReview` (the review's
+- **`KitStaticChecks.swift`** (~1,120 lines) — elfhub's automatic checks, Foundation only because `scripts/kits/kit-registry.sh` also
+  compiles it into the registry tool: `KitAuditFinding`, `KitContents` (a kit's text files, problems, fingerprint) and `KitStaticChecks`
+  (blocking and worth-a-look patterns over every line, split commands joined, and Markdown a script could run; the screen-steps rule
+  outside screen commands' folders; a file the kit downloads that any of its scripts runs, by name; page code (.js) its own, over its
+  whole text; lines over 4,000 characters too long to check).
+- **`KitAudit.swift`** (~300 lines) — a kit's check: `KitAuditVerdict`, `KitAuditRecord` (.audit.json),
+  `KitTrust`, `KitModelReview` (the review's
   instruction, request
   with unforgeable file boundaries, verdict from its JSON), `KitModelReviewer`, `KitAuditor` (`automaticFindings`: size first, then
   the static checks, off the main actor; then the model; one check per kit at a time; `KitAuditOutcome`).

@@ -197,7 +197,7 @@ final class CompanionManager: ObservableObject {
         let commandSaver = kitCommandSaver
         let learnsCommandsAutomatically = KitLearningSettings.learnsCommandsAutomatically()
         return KitsForTurn(
-            kits: kitLibrary.readKitsInUse(),
+            kits: kitLibrary.readKitsForPromptIndex(),
             commandSaver: commandSaver,
             learnsCommandsAutomatically: learnsCommandsAutomatically,
             makeTools: { [weak self, kitLibrary] screenWork, reportKitActivity in
@@ -281,7 +281,10 @@ final class CompanionManager: ObservableObject {
             library: kitLibrary,
             stagingDirectory: CompanionManager.isRunningUnitTests
                 ? kitLibrary.directory.deletingLastPathComponent().appendingPathComponent("Imports", isDirectory: true)
-                : ElfImporter.defaultImportsDirectory
+                : ElfImporter.defaultImportsDirectory,
+            trashItem: CompanionManager.isRunningUnitTests
+                ? { itemURL in try FileManager.default.removeItem(at: itemURL) }
+                : { itemURL in try FileManager.default.trashItem(at: itemURL, resultingItemURL: nil) }
         )
         noteKitLibraryChanged()
         return installResult

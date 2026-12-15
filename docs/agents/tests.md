@@ -417,7 +417,9 @@ One entry per test file, with what it covers.
 - `KitTests` (KIT.md and COMMAND.md read and written back, unknown kinds never read, optional inputs, the 300 s timeout cap, an unsaid
   source is third-party, references are slugs and never paths; the library in a temp folder: kits with commands, what's skipped, paths
   never leaving it through "..", "/", "~" or a symlink, built-in kits written and put back but never over a kit that isn't built-in,
-  run counts and proven after 3; the Chrome kit's command by DOM ids and Return; the kits' index right after the skills, empty kits
+  run counts and proven after 3; one command backed up and restored without touching the rest of its kit, a failed restore
+  rolled back and re-runnable, a new kit with the user's own file kept;
+  the Chrome kit's command by DOM ids and Return; the kits' index right after the skills, empty kits
   left out, its budget)
 - `KitActTests` (suites `KitActArgumentTests`: every step's arguments, the 30 s wait cap, wrong arguments refused, JSON round trip, no
   token → nothing sent; `KitActPeerRuleTests`: only elfhub's own binary as this user, the wrapper's quoting;
@@ -494,10 +496,14 @@ One entry per test file, with what it covers.
   rewriting a recorded command and never a built-in; save_command kept only when its first run works; the kits section's how-to)
 - `KitRegistryTests` (the index keeping only kits elfhub could add; an entry pointing only at its own .kit; a registry kit added as
   official, trusted without a check, only its two files asked for; changed bytes, a wrong size, another version or a non-.kit refused
-  with nothing written; a changed file ending the trust; an update replacing files, keeping run counts and staying official; never
-  taking the user's own kit's name; a .kit file never official; the daily update adding new kits and updating added ones, leaving a
-  deleted kit and one named like the user's own alone, Add taking a kit off the deleted list, a command the user changed kept through
-  two updates while the rest and a new command go in (and the kit then checked like any other); the merge's rules part by part
+  with nothing written; a changed file ending the trust; an update replacing files, keeping run counts and staying official; an
+  update keeping hidden files, links, Elf-change notes and a file too large to read (a .DS_Store not making a command the user's),
+  its earlier folder trashed once; the record written with the files, a failed update changing nothing; a failed one-step swap
+  falling back to two moves and never losing the kit, and one that stops part way putting the earlier folder back in the kit's
+  empty place or beside the kit, never in staging; never taking the user's own kit's name; a .kit file never official; the daily
+  update adding new kits and updating added ones, leaving a deleted kit and one named like the user's own alone, Add taking a kit
+  off the deleted list, a command the user changed kept through two updates while the rest and a new command go in (and the kit
+  then checked like any other); the merge's rules part by part
   (changed, added, deleted, dropped, new, like the user's own by slug or name, caught up with the new version, a first add); at
   most once a day, only with the switch on, a failed check still counted, a clock set back; versions by number; Elfs leaving built-in
   and official kits; the section's labels and report sentences)
@@ -513,6 +519,7 @@ One entry per test file, with what it covers.
   runs passed on only for unchanged files (one review; files changed once or twice since are checked again, with `GatedReviewAnswers`),
   a command the shell starts after a `\` that doesn't run on read from its start (also after a here-document of any delimiter),
   a split command or extra readings (after `#|` or `\`) past the kit's allowance too long to check,
+  elfhub's own files (a `.versions` that's a file too) never hiding a folder's files from the check,
   a built-in kit trusted only as shipped, built-ins turned off but never deleted; `KitPackageTests`: a .kit without run counts or
   check, an import renamed, marked third-party and needing a check, built-in names never taken, a forged check / files outside kit/
   / climbing paths refused, a .elf isn't a .kit)

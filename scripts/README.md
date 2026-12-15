@@ -18,11 +18,11 @@ Draws the one-colour igloo glyph (22 × 22 pt, the tallest that fits the menu ba
 
 The icon artwork is all rights reserved, not AGPL — see `brand/LICENSE.md`.
 
-## `kits/kit-registry.swift` — Index the official kit registry
+## `kits/kit-registry.sh` — Index the official kit registry
 
 ```bash
-swift scripts/kits/kit-registry.swift index <elfhub-kits repo>   # after reviewing kits: rewrites index.json
-swift scripts/kits/kit-registry.swift check <elfhub-kits repo>   # before pushing
+scripts/kits/kit-registry.sh index <elfhub-kits repo>   # after reviewing kits: rewrites index.json
+scripts/kits/kit-registry.sh check <elfhub-kits repo>   # before pushing
 ```
 
 elfhub's official kits live in their own repo (`eshan-chawla/elfhub-kits`): `index.json` plus one `kits/<slug>.kit` per
