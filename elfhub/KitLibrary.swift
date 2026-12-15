@@ -707,6 +707,104 @@ nonisolated struct KitLibrary: Equatable, Sendable {
         }
     }
 
+    /// A copy of what one save can change, in `stagingDirectory`: the kit's KIT.md, its .audit.json and the one
+    /// command's folder, laid out as in the kit. Nil when there's no such kit yet.
+    func backUpCommand(slug commandSlug: String, inKitSlug kitSlug: String, into stagingDirectory: URL) throws -> URL? {
+        guard KitCommandReference.isSlug(kitSlug), KitCommandReference.isSlug(commandSlug) else {
+            throw KitLibraryError.pathOutsideLibrary("\(kitSlug)/\(commandSlug)")
+        }
+        let fileManager = FileManager.default
+        let kitFolderURL = try resolvedURLInsideLibrary(kitSlug)
+        guard fileManager.fileExists(atPath: kitFolderURL.path) else { return nil }
+        try fileManager.createDirectory(at: stagingDirectory, withIntermediateDirectories: true)
+        // A UUID name, so launch cleanup of the staging folder removes it if the app quits mid-save.
+        let backupURL = stagingDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try fileManager.createDirectory(at: backupURL, withIntermediateDirectories: true)
+        do {
+            // copyItem copies a link as a link and keeps hidden files, so nothing a save can change is left out.
+            for fileName in [Kit.fileName, KitAuditRecord.fileName] {
+                let fileURL = kitFolderURL.appendingPathComponent(fileName)
+                if (try? fileManager.attributesOfItem(atPath: fileURL.path)) != nil {
+                    try fileManager.copyItem(at: fileURL, to: backupURL.appendingPathComponent(fileName))
+                }
+            }
+            let commandFolderURL = try resolvedURLInsideLibrary("\(kitSlug)/\(Kit.commandsFolderName)/\(commandSlug)")
+            if (try? fileManager.attributesOfItem(atPath: commandFolderURL.path)) != nil {
+                let backedUpCommandURL = backupURL
+                    .appendingPathComponent(Kit.commandsFolderName, isDirectory: true)
+                    .appendingPathComponent(commandSlug, isDirectory: true)
+                try fileManager.createDirectory(at: backedUpCommandURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try fileManager.copyItem(at: commandFolderURL, to: backedUpCommandURL)
+            }
+        } catch {
+            try? fileManager.removeItem(at: backupURL)
+            throw error
+        }
+        return backupURL
+    }
+
+    /// Puts one command back as it was in the backup: its folder replaced by the backup's, or removed when the backup
+    /// has none. KIT.md is put back only when `restoringKitMarkdown` (the save wrote it); .audit.json when the backup
+    /// has one (it counts only if the files match it again). Nothing else in the kit is touched. With no backup (the
+    /// kit was new) the command's folder is removed, and the kit's folder too when no command's folder is left.
+    /// The backup is removed afterwards.
+    func restoreCommand(slug commandSlug: String, inKitSlug kitSlug: String, fromBackup backupURL: URL?, restoringKitMarkdown: Bool) throws {
+        guard KitCommandReference.isSlug(kitSlug), KitCommandReference.isSlug(commandSlug) else {
+            throw KitLibraryError.pathOutsideLibrary("\(kitSlug)/\(commandSlug)")
+        }
+        let fileManager = FileManager.default
+        let kitFolderURL = try resolvedURLInsideLibrary(kitSlug)
+        let commandFolderURL = try resolvedURLInsideLibrary("\(kitSlug)/\(Kit.commandsFolderName)/\(commandSlug)")
+        func itemExists(at url: URL) -> Bool { (try? fileManager.attributesOfItem(atPath: url.path)) != nil }
+
+        guard let backupURL else {
+            if itemExists(at: commandFolderURL) { try fileManager.removeItem(at: commandFolderURL) }
+            let commandsFolderURL = kitFolderURL.appendingPathComponent(Kit.commandsFolderName, isDirectory: true)
+            let commandFolderIsLeft = ((try? fileManager.contentsOfDirectory(
+                at: commandsFolderURL, includingPropertiesForKeys: [.isDirectoryKey])) ?? [])
+                .contains { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
+            if !commandFolderIsLeft, itemExists(at: kitFolderURL) { try fileManager.removeItem(at: kitFolderURL) }
+            return
+        }
+
+        let backedUpCommandURL = backupURL
+            .appendingPathComponent(Kit.commandsFolderName, isDirectory: true)
+            .appendingPathComponent(commandSlug, isDirectory: true)
+        try replaceItem(at: commandFolderURL, withItemAt: itemExists(at: backedUpCommandURL) ? backedUpCommandURL : nil,
+                        settingAsideInto: backupURL.deletingLastPathComponent())
+        var fileNamesToPutBack = [KitAuditRecord.fileName]
+        if restoringKitMarkdown { fileNamesToPutBack.append(Kit.fileName) }
+        for fileName in fileNamesToPutBack {
+            let backedUpFileURL = backupURL.appendingPathComponent(fileName)
+            guard itemExists(at: backedUpFileURL) else { continue }
+            try replaceItem(at: kitFolderURL.appendingPathComponent(fileName), withItemAt: backedUpFileURL,
+                            settingAsideInto: backupURL.deletingLastPathComponent())
+        }
+        try fileManager.removeItem(at: backupURL)
+    }
+
+    /// Swaps `destinationURL` for `replacementURL` (nil: just removes it) so that there is never a moment when neither
+    /// is on disk: the current item is moved aside under a unique name first and put back if the move into place fails.
+    private func replaceItem(at destinationURL: URL, withItemAt replacementURL: URL?, settingAsideInto setAsideDirectory: URL) throws {
+        let fileManager = FileManager.default
+        var setAsideURL: URL?
+        if (try? fileManager.attributesOfItem(atPath: destinationURL.path)) != nil {
+            let uniqueSetAsideURL = setAsideDirectory.appendingPathComponent(UUID().uuidString)
+            try fileManager.moveItem(at: destinationURL, to: uniqueSetAsideURL)
+            setAsideURL = uniqueSetAsideURL
+        }
+        if let replacementURL {
+            do {
+                try fileManager.createDirectory(at: destinationURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try fileManager.moveItem(at: replacementURL, to: destinationURL)
+            } catch {
+                if let setAsideURL { try? fileManager.moveItem(at: setAsideURL, to: destinationURL) }
+                throw error
+            }
+        }
+        if let setAsideURL { try? fileManager.removeItem(at: setAsideURL) }
+    }
+
     /// Keeps the command as it was in the backup under
     /// .versions/<command>/<date>/ (nothing when it wasn't there).
     func keepEarlierVersion(ofCommandSlug commandSlug: String, inKitSlug kitSlug: String, fromBackup backupURL: URL, date: Date) throws {
