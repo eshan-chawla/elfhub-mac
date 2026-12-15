@@ -464,10 +464,22 @@ nonisolated enum KitCompletenessRules {
         return wholePageCount > asLoadedCount ? .returnsMore(asLoaded: asLoadedCount, wholePageLoaded: wholePageCount) : .complete
     }
 
-    /// A run's warning: a list from a page that went on below what was
-    /// loaded, by code that didn't load more.
+    /// How many things a result lists when it is a real list: a JSON array's length, or the longest array in a JSON
+    /// object. Nil for text, a number or an object without an array.
+    static func listedItemCount(ofResultText resultText: String) -> Int? {
+        let trimmedText = resultText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let parsedValue = try? JSONSerialization.jsonObject(with: Data(trimmedText.utf8), options: [.fragmentsAllowed]) else { return nil }
+        if let arrayValue = parsedValue as? [Any] { return arrayValue.count }
+        if let objectValue = parsedValue as? [String: Any] {
+            return objectValue.values.compactMap { ($0 as? [Any])?.count }.max()
+        }
+        return nil
+    }
+
+    /// A run's warning: a real list (a JSON array, or an object holding one) from a page that went on below what was
+    /// loaded, by code that didn't load more. A date or a "count" in a text answer is not a list.
     static func mayBeIncomplete(resultText: String, pageContinuedBelow: Bool, codeLoadedMore: Bool) -> Bool {
-        guard pageContinuedBelow, !codeLoadedMore, let listedCount = itemCount(ofResultText: resultText) else { return false }
+        guard pageContinuedBelow, !codeLoadedMore, let listedCount = listedItemCount(ofResultText: resultText) else { return false }
         return listedCount >= 2
     }
 

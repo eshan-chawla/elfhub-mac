@@ -1032,27 +1032,62 @@
     does a pointer move onto nothing findable; only a drag with keys held, or a click on something with no id, name or window spot,
     can't be repeated. `ScreenWorkForTurn.lastFinishedSubtaskRecording` keeps the latest sub-task's steps only when it reported done.
     Three ways in: `hand_to_screen_agent`'s optional `save_as` (command, description, kit, inputs with this time's values); a repair
-    of a failed screen command the screen agent then did by hand — one elfhub recorded (its script carries
-    `KitCommandWriter.recordedScriptMarker`) is rewritten from those steps, its earlier version kept under
-    `.versions/<command>/<date>/` (left out of the fingerprint, the check and exports); one written by hand keeps its script (its
-    logic would be lost) and gets a "## Done by hand" note in its hints with what worked (the latest 3; built from the recorded steps like the hints, the failure reason losing input values and address queries: `withoutThisRunsValues`), which the screen agent reads
-    next time; and `save_command` (`SaveCommandTool`: a terminal script the Elf wrote, kept only when its first run with
-    `test_inputs` works).
+    of a failed screen command the screen agent then did by hand — one whose code is exactly what an Elf's kept save wrote
+    (`KitCommandAuthorship`: the code file's SHA-256 equals `KitCommandRunStats.elfWrittenCodeSHA256`, kept in the kit's .stats.json
+    when that save was kept) is rewritten from those steps, its earlier version kept under `.versions/<command>/<date>/` (left out of
+    the fingerprint, the check and exports), only when they are the whole job (`KitCommandSaver.handStepsAreTheWholeJob`): its script
+    had performed no acting step (an open-url, click, hover, drag, keys or type that worked, counted by the executor in
+    `KitActSession.performedActingStepCount` and passed on as `KitCommandResult.actingStepsPerformed`; not open-app, which the writer
+    puts back for the apps the hand steps act in), or the hand run starts by opening an address (opening an app isn't a fresh start: it
+    brings the app forward with its window and page as they were); any other — one that failed part-way, so the hand run only
+    finished its job, or one written by hand, from a .kit (.stats.json is never exported) or edited by the user — keeps its script
+    (its logic would be lost) and gets a "## Done by hand" note in its hints with what worked (the latest 3; built from the recorded
+    steps like the hints, the failure reason losing input values and address queries: `withoutThisRunsValues`), which the screen
+    agent reads next time; and `save_command` (`SaveCommandTool`: a terminal script the Elf wrote, kept only when its first run
+    with `test_inputs` works). A run that failed because of the Mac's state (`KitCommandSaver.isFailureOfTheMacsState`, matched
+    against the executor's own sentences: the app wasn't in front any more, the screen was locked or asleep, or a hard line — a
+    private app or website, a page that can't be told, a password field) changes nothing: no rewrite and no note. A mark that
+    can't be read counts as hand-written; COMMAND.md doesn't count (the rule protects the logic), and
+    `KitCommandWriter.recordedScriptMarker`, the comment in recorded scripts, is for readers and decides nothing. A kept save that
+    wrote new code marks it. A note (`save`'s `onlyAddsANote`) changes only
+    COMMAND.md and never the code or the mark: it carries the code as it read it, before its save held the kit, and once it holds
+    the kit it's refused when the code on disk isn't that any more (the user's edit or another Elf's save came between;
+    `codeChangedWhileNotingReason`), so it never writes old code back over newer code or marks it as the Elf's.
+    Commands saved before the mark existed have none and count as hand-written until an Elf saves them again in the user's turn.
     `KitCommandWriter` turns steps into a screen command with no model: `set -e`, `open-url` / `open-app` (opens or brings an app
     forward and waits until it's in front), `wait` + `click` (with `--count`, `--right`, `--keys`) / `hover` / `drag` (`--to-…` or
-    `--by dx,dy`) by DOM id, else role and title, else `--window-point x,y` with the role, `keys`, `type "$ELFHUB_INPUT_…"`; a step in
+    `--by dx,dy`) by DOM id, else role and title (plus `--near X,Y`, where the control was, so the same one of several with that
+    name is found again; a drop target has none), else `--window-point x,y` with the role, `keys`, `type "$ELFHUB_INPUT_…"`; a step in
     another app brings it forward first, a page step on a site the command didn't open checks
     `page-address` first; a typed value equal to an input's becomes that input, any other becomes a new input (`text-1`, "what to type
     into “Subject”"), so typed text is never written; an address keeps its host and path; a path segment or query value that is an input's value becomes
     that input, every other query item and the fragment are left out (`addressTemplate`); its hints are built from the recorded steps (`hintLines`: an input's value as `{name}`, an address as its template, typed text never written). `KitCommandPlacement` picks the kit: the one the Elf named (else a new one
     by that name), a kit with the same site, then the same app (a browser's pages count as sites) — imported kits as much as the Elfs'
     own —, else a new kit named after the site ("Linkedin") or app; never one of elfhub's built-in kits (kept as shipped, refreshed at
-    launch). `KitCommandSaver` backs the kit up (Imports/), writes the command (an existing kit's KIT.md only when the command adds a
-    site or app, so an imported kit keeps its own), checks the whole kit and runs a save_command's trial; anything that doesn't pass
-    puts the kit back exactly as it was (a new kit is removed). Each change is noted in the kit's `.elf-changes.json` (outside the
-    fingerprint, never exported; Settings › Kits shows "Improved by your Elfs: …"). The chat gets "added “X” to the Y kit" /
-    "repaired “X” in the Y kit" / "noted in the Y kit how “X” was done by hand". The prompt's kits
-    section says how to make commands whenever the kit tools are offered (`ElfPromptContext.offersKitTools`, `kitMakingHint`);
+    launch). `KitCommandSaver` makes one save per kit at a time: a second save into the same kit waits, first come first served,
+    from before it reads the kit until the first is kept or put back, and one stopped while it waits writes nothing. A save backs up
+    its command's folder, KIT.md and the check's record (`backUpCommand`, Imports/), writes the command (an existing kit's KIT.md
+    only when the command adds a site or app, so an imported kit keeps its own; save_command, which passes `keepsEarlierDetails`,
+    first carries over what the command it replaces had and the new one leaves out, `KitCommandSaver.carryingOverDetails`: its name,
+    timeout, each named input's description, and its outputs, done-when, description and hints when the new ones are empty or
+    `SaveCommandTool.defaultBody`, for a command of the same kind only and never its code), checks the whole kit and runs a
+    save_command's trial; it is kept only when the kit's trust allows running for its files after the check and again after the trial run
+    (`library.trust`, not the check's verdict: a pass for files the user changed meanwhile is `filesChangedDuringCheckReason`, a trial
+    that wrote into the kit `trialChangedFilesReason`; a failing verdict is still said as the check's reason).
+    A save that isn't kept puts back only its command's folder, KIT.md (when it wrote it) and the check's record (`restoreCommand`; a
+    new kit is removed), so the user's edits elsewhere in the kit stay; a put-back that fails ends the reason with elfhub's own
+    sentence (the kit couldn't be put back; ask the user to look at it in Settings › Kits), never the error's words, which can name a
+    path with the user's name or a kit's file names (those go only to the Mac's log, private); so does a save that couldn't be
+    backed up or written (`couldNotWriteReason`). Without `mayReplaceHandWrittenCode` (save_command, save_as and save_screen_steps
+    outside the user's own turn, as in a background task, by `KitCommandAuthorship.mayReplaceHandWrittenCode(savingFrom:)`, and
+    `repair`'s own rewrite) a save never replaces code that isn't an Elf's: once it holds the kit, a command that is there (its kit
+    lists it, or its folder holds run.sh or run.js even beside a COMMAND.md that doesn't parse: `commandFolderHoldsCode`) whose code
+    differs and isn't the Elf's is refused with `KitCommandAuthorship.handWrittenRefusal` before anything is backed up or written.
+    A save that waited for a new kit that was then put back makes it again under the name the Elf gave, or its slug when the save
+    named no kit. Each change is noted in the kit's
+    `.elf-changes.json` (outside the fingerprint, never exported; Settings › Kits shows "Improved by your Elfs: …"). The chat gets
+    "added “X” to the Y kit" / "repaired “X” in the Y kit" / "noted in the Y kit how “X” was done by hand". The prompt's kits section
+    says how to make commands whenever the kit tools are offered (`ElfPromptContext.offersKitTools`, `kitMakingHint`);
     `save_command` is refused on the last round like `kit`.
     **Learning** (`KitLearningSettings`, "Learn kit commands as Elfs work" at the top of Settings › Kits, on unless turned off,
     read once per turn into `KitsForTurn.learnsCommandsAutomatically`): on, the prompt tells Elfs to save any job that could come
@@ -1117,7 +1152,13 @@
     checked) and stops at the first that doesn't finish; a page command runs its code through the extension (below). A failed screen
     or page command goes to the screen agent too, with why it stopped (fenced as content, like a command's output; a page command then
     gets a "Done by hand" note, never a rewrite). A run refused before it started (`wasRefusedBeforeStarting`: elfhub's own words) is
-    neither counted, logged nor handed over. A kit that hasn't passed its check is listed by slugs only (`KitTool.commandListing`).
+    neither counted, logged nor handed over. The same fence covers a background repair's "What was wrong", a save's failed first run
+    (`not saved: its first run didn't work: …`), a refused save's check reason (`it didn't pass elfhub's check: …`) and a failed check's
+    reason ("What the check said", cut to 300 characters first, in the runner's and the kit tool's refusals). A result whose summary is
+    elfhub's own advice (a trial's completeness check: `KitCommandResult.summaryIsSafeToPassPlain`) goes to the Elf plain, with only a
+    second run's words fenced inside its sentence. Every card (`SavedKitActivity.finish` and `addProgressLine`) shows fenced text plain,
+    through `UntrustedContentFence.textForPeople`: each fence replaced by its content and its description line dropped; never for text
+    sent to a model. A kit that hasn't passed its check is listed by slugs only (`KitTool.commandListing`).
     Page commands need action mode, not Accessibility. Agent and chain runs are counted and logged like scripts
     (`KitCommandRunner.recordRunWithoutScript`). Kits the user turned off don't exist for Elfs (`KitLibrary.readKitsInUse`). Refused on
     the last round, like a hand-over. Each run, save (save_command, save_as) and inspection reports a `SavedKitActivity` through the
@@ -1154,10 +1195,13 @@
     chrome/reload-extension or press Reload in Settings" (`KitPageCodeRules.isExtensionVersion`).
   - **Whole lists** (`KitCompletenessRules`): a run reports whether the page went on below what the code loaded, whether it
     loaded more, and how each `loadAll` ended; one that didn't finish (`KitPageCodeRules.listLoadingProblem`: "31 loaded of the 32 the
-    page shows (out of time…)") makes the run incomplete and the code at fault, and a save is refused with it. A list result (an array, an
-    object's count or longest array, text's leading number or 3+ parts) from such a page is
-    `KitCommandResult.mayBeIncomplete`, and the `kit` tool adds a warning. Saving a page command (`SaveCommandTool`) runs it a second
-    time with `loadWholePageFirst` (the extension loads the whole page before the code), only when its code cannot change the page
+    page shows (out of time…)") makes the run incomplete and the code at fault, and a save is refused with it. A JSON list result (an
+    array, or an object's longest array: `listedItemCount`; never text, a date or a "count") from such a page is
+    `KitCommandResult.mayBeIncomplete`, and the `kit` tool adds a warning; not for code that passed the check below
+    (`KitCommandRunStats.completeListCodeSHA256`, the hash of the saved script, kept only when the second run was made and agreed
+    and the save was kept; other code has another hash), unless a list load didn't finish. Saving a page command (`SaveCommandTool`)
+    runs it a second time with `loadWholePageFirst` (the extension loads the whole page before the code), only when its code cannot
+    change the page
     (`runsSecondTimeWithWholePageLoaded`; code that presses or types is never run twice and the result says so), and refuses it when
     that returns more (`completenessChecked`: "9 as the page first loads, 32 after scrolling to its end … use elfhub.loadAll").
   - **Repairs in the background** (`KitRepair.swift`): with learning on, a page command whose own code failed
@@ -1167,11 +1211,18 @@
     refused in a turn whose run of that command came back short because its page was out of sight,
     `ElfTurnEffectLedger.pageWasOutOfSight`, since a repair tests with the page shown, passes and changes nothing; the run is
     counted as failed), asks `CompanionManager.kitRepairQueue` for a repair; the reply comes first — the queue starts its repairs when
-    the turn ends (`CompanionTurnPipeline` `onTurnEnded`) or a background task finishes. Each is an `ElfTask` with `kitRepairCommand`
+    the turn ends (`CompanionTurnPipeline` `onTurnEnded`) or a background task finishes. Only a command whose code is exactly what an
+    Elf's kept save wrote is repaired (`KitCommandAuthorship.isElfWritten`, `KitCommandRunStats.elfWrittenCodeSHA256`): the queue
+    (`KitRepairQueue`, given the library) never holds a hand-written, imported or user-edited one, `fix_command` answers
+    `KitCommandAuthorship.handWrittenRefusal` (after the built-in and official kits' refusal and the kind's answer, once the wrong
+    answer is counted as a failed run), and save_command, save_as and save_screen_steps in a background task never replace such code
+    (`mayReplaceHandWrittenCode` only in the user's turn). An automatic repair is started once per version of the code
+    (`automaticRepairStartedForCodeSHA256`, recorded when the queue starts it); `fix_command` sets `wasAskedByUser` and is not
+    limited. Each is an `ElfTask` with `kitRepairCommand`
     for the Elf that ran it (one per command at a time, `ElfTaskScheduler.isKitRepairUnderway`), which gets the kit tools without the
     screen grant and an instruction with the command's code and steps (`KitRepairInstruction`: inspect with load_all, rewrite with
-    loadAll, save_command under the same kit and name, one sentence for the user, never "updated" unless saved). Its report lands in
-    the chat the request came from, titled "fix the <kit> kit's “<command>”" (`ElfTask.title`; reports and lists use
+    loadAll, save_command under the same kit and command slugs, one sentence for the user, never "updated" unless saved). Its report lands
+    in the chat the request came from, titled "fix the <kit> kit's “<command>”" (`ElfTask.title`; reports and lists use
     `ElfTask.displayTitle`, never the instruction with its code). A repair never asks for the screen (`mayRequestScreen` off); its kit
     tools bring the browser forward themselves (through Launch Services, `NSWorkspace.openApplication`, which works while elfhub isn't
     in front). Never in the unit-test host.

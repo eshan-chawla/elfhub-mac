@@ -172,15 +172,25 @@ nonisolated struct KitLibrary: Equatable, Sendable {
     /// Counts one run of a command. A count that can't be written is lost,
     /// never an error for the run.
     func recordRun(of commandReference: KitCommandReference, succeeded: Bool, at runDate: Date = Date()) {
+        updateRunStats(of: commandReference) { commandStats in
+            if succeeded {
+                commandStats.successfulRuns += 1
+            } else {
+                commandStats.failedRuns += 1
+            }
+            commandStats.lastRunDate = runDate
+        }
+    }
+
+    /// Changes one command's entry in .stats.json. A change that can't be written is lost, never an error.
+    func updateRunStats(of commandReference: KitCommandReference, _ change: (inout KitCommandRunStats) -> Void) {
         guard let statsURL = try? resolvedURLInsideLibrary("\(commandReference.kitSlug)/\(Self.statsFileName)") else { return }
         var statsByCommandSlug = runStats(forKitSlug: commandReference.kitSlug)
-        var commandStats = statsByCommandSlug[commandReference.commandSlug] ?? KitCommandRunStats()
-        if succeeded {
-            commandStats.successfulRuns += 1
-        } else {
-            commandStats.failedRuns += 1
-        }
-        commandStats.lastRunDate = runDate
+        let commandStatsBefore = statsByCommandSlug[commandReference.commandSlug] ?? KitCommandRunStats()
+        var commandStats = commandStatsBefore
+        change(&commandStats)
+        // A change that changes nothing writes nothing (no file for a kit that had none).
+        guard commandStats != commandStatsBefore else { return }
         statsByCommandSlug[commandReference.commandSlug] = commandStats
         guard let statsData = try? Self.statsEncoder.encode(statsByCommandSlug) else { return }
         try? statsData.write(to: statsURL, options: .atomic)
@@ -200,14 +210,7 @@ nonisolated struct KitLibrary: Equatable, Sendable {
     /// command's page opens. Lives in .stats.json, outside the check's
     /// fingerprint, so it never makes the kit need checking again.
     func recordPagePlacementLesson(_ pagePlacementLesson: KitPagePlacementLesson?, of commandReference: KitCommandReference) {
-        guard let statsURL = try? resolvedURLInsideLibrary("\(commandReference.kitSlug)/\(Self.statsFileName)") else { return }
-        var statsByCommandSlug = runStats(forKitSlug: commandReference.kitSlug)
-        var commandStats = statsByCommandSlug[commandReference.commandSlug] ?? KitCommandRunStats()
-        guard commandStats.pagePlacementLesson != pagePlacementLesson else { return }
-        commandStats.pagePlacementLesson = pagePlacementLesson
-        statsByCommandSlug[commandReference.commandSlug] = commandStats
-        guard let statsData = try? Self.statsEncoder.encode(statsByCommandSlug) else { return }
-        try? statsData.write(to: statsURL, options: .atomic)
+        updateRunStats(of: commandReference) { $0.pagePlacementLesson = pagePlacementLesson }
     }
 
     // MARK: Contents and trust
@@ -649,6 +652,15 @@ nonisolated struct KitLibrary: Equatable, Sendable {
         guard let commandFolderURL = try? commandFolderURL(for: commandReference) else { return nil }
         let codeFileName = command(commandReference)?.1.kind.codeFileName ?? KitCommand.scriptFileName
         return try? String(contentsOf: commandFolderURL.appendingPathComponent(codeFileName), encoding: .utf8)
+    }
+
+    /// Whether the command's folder holds a code file (run.sh or run.js, a link counting too), whatever its COMMAND.md
+    /// says or whether it parses at all.
+    func commandFolderHoldsCode(_ commandReference: KitCommandReference) -> Bool {
+        guard let commandFolderURL = try? commandFolderURL(for: commandReference) else { return false }
+        return [KitCommand.scriptFileName, KitCommand.pageScriptFileName].contains { codeFileName in
+            (try? FileManager.default.attributesOfItem(atPath: commandFolderURL.appendingPathComponent(codeFileName).path)) != nil
+        }
     }
 
     // MARK: What Elfs changed

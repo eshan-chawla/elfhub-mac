@@ -63,9 +63,16 @@ nonisolated struct KitCommandResult: Equatable, Sendable {
     /// What a run with the page shown apart after one in the background showed about
     /// where the command's page should open from now on.
     var pagePlacementLesson: KitPagePlacementLesson? = nil
-    /// The run never started (action mode or Accessibility was missing): its
-    /// summary is elfhub's own words, and nothing was counted or logged.
+    /// The run was refused before it began (action mode, Accessibility, the kit's check, a missing kit or
+    /// command, …): its summary is safe to pass to the Elf as it is: elfhub's own words, with anything else in
+    /// it fenced, and nothing was counted or logged.
     var wasRefusedBeforeStarting = false
+    /// The summary is elfhub's own words, with anything a script or page wrote already fenced in it, so it
+    /// goes to the Elf as it is. Unlike `wasRefusedBeforeStarting`, the run did happen (a completeness check
+    /// of a trial), so it was counted and logged.
+    var summaryIsSafeToPassPlain = false
+    /// How many acting screen steps a script performed before it ended (0 for other kinds).
+    var actingStepsPerformed = 0
 
     static let maximumSummaryCharacters = 600
 }
@@ -475,7 +482,7 @@ final class KitCommandRunner {
             if stopSignal.isStopRequested {
                 return KitCommandResult(outcome: .stopped, summary: "stopped.")
             }
-            let pageResult = await pageCodeRunner.run(
+            var pageResult = await pageCodeRunner.run(
                 code: pageCode,
                 of: command,
                 in: kit,
@@ -489,6 +496,13 @@ final class KitCommandRunner {
             )
             if let pagePlacementLesson = pageResult.pagePlacementLesson {
                 library.recordPagePlacementLesson(pagePlacementLesson, of: commandReference)
+            }
+            // Code that passed save_command's two-run completeness check isn't warned by the page's length; a list
+            // load that didn't finish is still said. Another version of the code has another hash.
+            if pageResult.listLoadingProblem == nil,
+               let completeListCodeSHA256 = library.runStats(forKitSlug: commandReference.kitSlug)[commandReference.commandSlug]?.completeListCodeSHA256,
+               completeListCodeSHA256 == KitCommandAuthorship.codeSHA256(pageCode) {
+                pageResult.mayBeIncomplete = false
             }
             return pageResult
         }
@@ -543,25 +557,38 @@ final class KitCommandRunner {
             stopSignal: stopSignal
         )
         let endedSession = sessionTicket.flatMap { sessionRegistry?.endSession(token: $0.token) }
+        // However it ended, so a repair knows whether the job done by hand
+        // began where the script began or only where it stopped.
+        let actingStepsPerformed = endedSession?.performedActingStepCount ?? 0
 
         if scriptExit.wasStopped || stopSignal.isStopRequested {
-            return KitCommandResult(outcome: .stopped, summary: "stopped.", standardOutput: scriptExit.standardOutput, outputWasCut: scriptExit.standardOutputWasCut)
+            return KitCommandResult(
+                outcome: .stopped, summary: "stopped.", standardOutput: scriptExit.standardOutput, outputWasCut: scriptExit.standardOutputWasCut,
+                actingStepsPerformed: actingStepsPerformed
+            )
         }
         if scriptExit.didTimeOut {
-            return Self.failed("\(commandReference) took longer than \(command.timeoutInSeconds) s.", standardOutput: scriptExit.standardOutput, outputWasCut: scriptExit.standardOutputWasCut)
+            return Self.failed(
+                "\(commandReference) took longer than \(command.timeoutInSeconds) s.",
+                standardOutput: scriptExit.standardOutput, outputWasCut: scriptExit.standardOutputWasCut, actingStepsPerformed: actingStepsPerformed
+            )
         }
         guard scriptExit.exitStatus == 0 else {
             let failureReason = endedSession?.lastStepFailure
                 ?? Self.lastLine(of: scriptExit.standardError).map(Self.withoutActPrefix)
                 ?? "it ended with status \(scriptExit.exitStatus)."
-            return Self.failed(failureReason, standardOutput: scriptExit.standardOutput, outputWasCut: scriptExit.standardOutputWasCut)
+            return Self.failed(
+                failureReason,
+                standardOutput: scriptExit.standardOutput, outputWasCut: scriptExit.standardOutputWasCut, actingStepsPerformed: actingStepsPerformed
+            )
         }
         let doneSummary = Self.lastLine(of: scriptExit.standardOutput) ?? "Done."
         return KitCommandResult(
             outcome: .done,
             summary: String(doneSummary.prefix(KitCommandResult.maximumSummaryCharacters)),
             standardOutput: scriptExit.standardOutput,
-            outputWasCut: scriptExit.standardOutputWasCut
+            outputWasCut: scriptExit.standardOutputWasCut,
+            actingStepsPerformed: actingStepsPerformed
         )
     }
 
@@ -604,6 +631,15 @@ final class KitCommandRunner {
         }
     }
 
+    /// The most of a check's reason put in front of a model, so a refusal's 600-character cut can't drop the fence's closing tag.
+    static let maximumCheckReasonCharacters = 300
+
+    /// A failed check's reason as a model reads it: the reviewing model's own words, about files their author
+    /// can steer, so they're fenced as content.
+    static func fencedCheckReason(_ checkReason: String) -> String {
+        UntrustedContentFence.fenced(String(checkReason.prefix(maximumCheckReasonCharacters)), describedAs: "what the check said")
+    }
+
     /// Why a kit's commands can't run (never checked, or didn't pass), or
     /// nil when they can.
     static func reasonItCantRun(trust: KitTrust, kitSlug: String) -> String? {
@@ -613,7 +649,8 @@ final class KitCommandRunner {
         case .needsCheck:
             return "the \(kitSlug) kit hasn't been checked since it was added or changed, so its commands can't run yet."
         case let .failedCheck(auditRecord):
-            return "the \(kitSlug) kit didn't pass its check (\(auditRecord.reason)), so its commands can't run."
+            return "the \(kitSlug) kit didn't pass its check, so its commands can't run. What the check said: "
+                + Self.fencedCheckReason(auditRecord.reason)
         }
     }
 
@@ -674,12 +711,13 @@ final class KitCommandRunner {
         )
     }
 
-    private static func failed(_ reason: String, standardOutput: String = "", outputWasCut: Bool = false) -> KitCommandResult {
+    private static func failed(_ reason: String, standardOutput: String = "", outputWasCut: Bool = false, actingStepsPerformed: Int = 0) -> KitCommandResult {
         KitCommandResult(
             outcome: .failed,
             summary: String(reason.prefix(KitCommandResult.maximumSummaryCharacters)),
             standardOutput: standardOutput,
-            outputWasCut: outputWasCut
+            outputWasCut: outputWasCut,
+            actingStepsPerformed: actingStepsPerformed
         )
     }
 

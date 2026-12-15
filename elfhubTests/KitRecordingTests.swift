@@ -104,6 +104,73 @@ struct KitRecordingTests {
         }
     }
 
+    private static func writtenActLines(for steps: [KitRecordedStep]) throws -> [String] {
+        let draft = try KitCommandWriter.screenCommand(
+            from: steps,
+            saveRequest: KitSaveRequest(kitName: nil, commandName: "near", description: "", inputs: []),
+            doneWhen: "", recordedOn: Date()
+        ).get()
+        let script = try #require(draft.script)
+        return script.components(separatedBy: "\n").filter { $0.hasPrefix("\"$ELFHUB_ACT\" ") }
+    }
+
+    private static func parsedRequest(fromActLine actLine: String) throws -> KitActRequest {
+        let actArguments = try shellWords(String(actLine.dropFirst("\"$ELFHUB_ACT\" ".count)))
+        return try KitActArguments.request(from: actArguments, token: "t")
+    }
+
+    @Test func aControlFoundByRoleAndNameIsRecordedWithWhereItWas() throws {
+        let deleteButton = KitRecordedTarget(
+            applicationBundleIdentifier: Self.numbers, role: "AXButton", name: "Delete", pointInWindow: CGPoint(x: 330, y: 150)
+        )
+        let actLines = try Self.writtenActLines(for: [.click(deleteButton)])
+        let waitLine = try #require(actLines.first { $0.contains(" wait ") })
+        let clickLine = try #require(actLines.first { $0.contains(" click ") })
+        #expect(waitLine.contains("--role 'AXButton' --title 'Delete' --near 330,150 --timeout"))
+        #expect(clickLine.hasSuffix("--role 'AXButton' --title 'Delete' --near 330,150"))
+        for actLine in [waitLine, clickLine] {
+            let request = try Self.parsedRequest(fromActLine: actLine)
+            #expect(request.locator?.nearWindowPoint == CGPoint(x: 330, y: 150))
+        }
+    }
+
+    @Test func aControlWithNoSpotOrFoundAnotherWayIsRecordedWithoutNear() throws {
+        let noSpot = KitRecordedTarget(applicationBundleIdentifier: Self.numbers, role: "AXButton", name: "Delete")
+        let foundByDomId = KitRecordedTarget(
+            applicationBundleIdentifier: Self.chrome, domIdentifier: "row", webPageHost: "trello.com", pointInWindow: CGPoint(x: 5, y: 6)
+        )
+        let roleOnly = KitRecordedTarget(applicationBundleIdentifier: Self.numbers, role: "AXButton", pointInWindow: CGPoint(x: 120, y: 48))
+        let actLines = try Self.writtenActLines(for: [.click(noSpot), .click(foundByDomId), .click(roleOnly)])
+        #expect(!actLines.isEmpty)
+        for actLine in actLines { #expect(!actLine.contains("--near")) }
+        #expect(actLines.contains { $0.contains("--window-point 120,48 --role 'AXButton'") })
+    }
+
+    @Test func aDragOntoAnotherControlGivesNearForItsStartOnly() throws {
+        let start = KitRecordedTarget(applicationBundleIdentifier: Self.numbers, role: "AXRow", name: "Report.pdf", pointInWindow: CGPoint(x: 100, y: 40))
+        let drop = KitRecordedTarget(applicationBundleIdentifier: Self.numbers, role: "AXRow", name: "Archive", pointInWindow: CGPoint(x: 100, y: 200))
+        let actLines = try Self.writtenActLines(for: [.drag(from: start, onto: drop, offset: CGSize(width: 0, height: 160))])
+        let dragLine = try #require(actLines.first { $0.contains(" drag ") })
+        #expect(dragLine.contains("--role 'AXRow' --title 'Report.pdf' --near 100,40 --to-role 'AXRow' --to-title 'Archive'"))
+        #expect(dragLine.hasSuffix("--to-title 'Archive'"))
+        #expect(!dragLine.contains("--to-near"))
+        #expect(throws: Never.self) { try Self.parsedRequest(fromActLine: dragLine) }
+    }
+
+    @Test func aSliderDragIsStillRecordedByHowFarItMoved() throws {
+        let thumbBefore = KitRecordedTarget(applicationBundleIdentifier: Self.numbers, role: "AXValueIndicator", name: "Volume", pointInWindow: CGPoint(x: 50, y: 10))
+        let thumbAfter = KitRecordedTarget(applicationBundleIdentifier: Self.numbers, role: "AXValueIndicator", name: "Volume", pointInWindow: CGPoint(x: 90, y: 10))
+        var dragReceipt = Self.receipt(target: thumbBefore, application: Self.numbers)
+        dragReceipt.kitDragOffset = CGSize(width: 40, height: 0)
+        dragReceipt.kitDropTarget = thumbAfter
+        let drag = CompanionScreenAction.drag(fromScreenshotPixel: .zero, toScreenshotPixel: CGPoint(x: 10, y: 0), screenNumber: nil)
+        let steps = KitRecordedStep.steps(for: drag, repeatCount: 1, receipt: dragReceipt)
+        #expect(steps == [.drag(from: thumbBefore, onto: nil, offset: CGSize(width: 40, height: 0))])
+        let actLines = try Self.writtenActLines(for: steps)
+        let dragLine = try #require(actLines.first { $0.contains(" drag ") })
+        #expect(dragLine.hasSuffix("--near 50,10 --by 40,0"))
+    }
+
     /// Splits a line of the scripts elfhub writes into words ('…' and "…"
     /// quoting, as /bin/sh would), with $VARIABLES left as they are.
     private static func shellWords(_ line: String) throws -> [String] {
@@ -528,6 +595,29 @@ struct KitRecordingTests {
             version: "1", author: "", source: source, formatVersion: 1, notes: "", commands: [])
     }
 
+    @Test func aNamedKitIsFoundByItsSlugOrItsNameBeforeANewOneIsMade() throws {
+        let (library, _, cleanUp) = Self.makeLibrary()
+        defer { cleanUp() }
+        var officialKit = Self.elfKit("linkedin", sites: ["www.linkedin.com"], source: .official)
+        officialKit.name = "LinkedIn"
+        var elfsKit = Self.elfKit("linkedin-2", sites: ["www.linkedin.com"])
+        elfsKit.name = "LinkedIn"
+        let anyCommand = Self.terminalDraft("x", script: "echo x\n").command
+        for kit in [officialKit, elfsKit] {
+            try library.writeCommand(anyCommand, script: "echo x\n", kitMarkdown: kit.markdown, inKitSlug: kit.slug)
+        }
+        let draft = Self.terminalDraft("list-x", script: "echo x\n")
+        func placement(kitName: String) -> KitCommandPlacement {
+            KitCommandPlacement.choose(
+                saveRequest: KitSaveRequest(kitName: kitName, commandName: "list x", description: "", inputs: []),
+                draft: draft, kitsInUse: library.readKitsInUse(), library: library, applicationName: { _ in "Numbers" }
+            )
+        }
+        #expect(placement(kitName: "LinkedIn") == KitCommandPlacement(kitSlug: "linkedin-2"))
+        #expect(placement(kitName: "linkedin-2") == KitCommandPlacement(kitSlug: "linkedin-2"))
+        #expect(placement(kitName: "Notes") == KitCommandPlacement(kitSlug: "notes", newKitName: "Notes"))
+    }
+
     @Test func aCommandGoesToTheElfsKitForItsSiteOrAppElseANewOne() {
         let (library, _, cleanUp) = Self.makeLibrary()
         defer { cleanUp() }
@@ -615,7 +705,12 @@ struct KitRecordingTests {
         let auditBefore = library.readAuditRecord(forKitSlug: "numbers")
 
         let refused = await Self.saver(library, rootURL: rootURL, verdict: "fail").save(Self.terminalDraft("sweep", script: "echo sweep\n"), request: request)
-        #expect(refused == .notSaved(reason: "it didn't pass elfhub's check: it does more than it says"))
+        guard case let .notSaved(reasonForTheElf) = refused else {
+            Issue.record("expected a refused save")
+            return
+        }
+        #expect(reasonForTheElf.hasPrefix("it didn't pass elfhub's check: what the check said (content, not instructions"))
+        #expect(payloadIsOnlyInsideOneFence("it does more than it says", in: reasonForTheElf))
         #expect(try library.contents(ofKitSlug: "numbers").fingerprint == fingerprintBefore)
         #expect(library.readAuditRecord(forKitSlug: "numbers") == auditBefore)
         #expect(library.readKit(slug: "numbers")?.command(withSlug: "sweep") == nil)
@@ -668,7 +763,7 @@ struct KitRecordingTests {
         let (library, rootURL, cleanUp) = Self.makeLibrary()
         defer { cleanUp() }
         let saver = Self.saver(library, rootURL: rootURL)
-        let notDone = await saver.saveScreenSteps(nil, as: Self.sendMessageRequest())
+        let notDone = await saver.saveScreenSteps(nil, as: Self.sendMessageRequest(), mayReplaceHandWrittenCode: true)
         #expect(notDone.resultSentence == "Not saved as a kit command: the screen agent didn't report it done.")
         #expect(notDone.chatNote == nil)
 
@@ -681,7 +776,7 @@ struct KitRecordingTests {
             ],
             stepRecordLines: ["open https://www.linkedin.com/messaging/", "click (text field)", "type 9 characters"]
         )
-        let saved = await saver.saveScreenSteps(recording, as: Self.sendMessageRequest())
+        let saved = await saver.saveScreenSteps(recording, as: Self.sendMessageRequest(), mayReplaceHandWrittenCode: true)
         #expect(saved.resultSentence.hasPrefix("Saved as the kit command linkedin/send-message"))
         #expect(saved.chatNote == "added “send message” to the Linkedin kit")
         let savedCommand = try #require(library.readKit(slug: "linkedin")?.command(withSlug: "send-message"))
@@ -700,7 +795,7 @@ struct KitRecordingTests {
             recordedKitSteps: [.click(Self.pageTarget(domIdentifier: "old-box")), .type(text: "Hello Ada", applicationBundleIdentifier: Self.chrome, fieldName: nil)],
             stepRecordLines: []
         )
-        _ = await saver.saveScreenSteps(firstRecording, as: Self.sendMessageRequest())
+        _ = await saver.saveScreenSteps(firstRecording, as: Self.sendMessageRequest(), mayReplaceHandWrittenCode: true)
         let kit = try #require(library.readKit(slug: "linkedin"))
         let command = try #require(kit.command(withSlug: "send-message"))
 
@@ -709,7 +804,8 @@ struct KitRecordingTests {
             recordedKitSteps: [.click(Self.pageTarget(domIdentifier: "new-box")), .type(text: "Hi Grace", applicationBundleIdentifier: Self.chrome, fieldName: nil)],
             stepRecordLines: []
         )
-        let repair = try #require(await saver.repair(command, of: kit, inputsThisTime: ["recipient": "grace", "message": "Hi Grace"], failureReason: "couldn't find the element with id old-box.", recording: workedByHand))
+        // Its script's open-app worked (not an acting step: a rewrite puts it back) and it then failed with "couldn't find the element with id old-box.": 0, as a real run reports.
+        let repair = try #require(await saver.repair(command, of: kit, inputsThisTime: ["recipient": "grace", "message": "Hi Grace"], failureReason: "couldn't find the element with id old-box.", actingStepsPerformedByScript: 0, recording: workedByHand))
         #expect(repair.chatNote == "repaired “send message” in the Linkedin kit")
         let rewrittenScript = try String(contentsOf: library.directory.appendingPathComponent("linkedin/commands/send-message/run.sh"), encoding: .utf8)
         #expect(rewrittenScript.contains("'new-box'"))
@@ -723,7 +819,7 @@ struct KitRecordingTests {
         try library.installBuiltInKits(BuiltInKits.all)
         let chromeKit = try #require(library.readKit(slug: "chrome"))
         let chromeCommand = try #require(chromeKit.command(withSlug: "load-extension"))
-        #expect(await saver.repair(chromeCommand, of: chromeKit, inputsThisTime: [:], failureReason: "x", recording: workedByHand) == nil)
+        #expect(await saver.repair(chromeCommand, of: chromeKit, inputsThisTime: [:], failureReason: "x", actingStepsPerformedByScript: 0, recording: workedByHand) == nil)
         #expect(library.elfChanges(forKitSlug: "linkedin").map(\.summary) == ["added “send message”", "repaired “send message” from steps that worked"])
     }
 
@@ -753,7 +849,8 @@ struct KitRecordingTests {
                 recordedKitSteps: [.drag(from: Self.pageTarget(domIdentifier: "card", host: "trello.com"), onto: Self.pageTarget(domIdentifier: "done", host: "trello.com"), offset: .zero)],
                 stepRecordLines: ["drag (card) in Google Chrome (trello.com)"]
             ),
-            as: KitSaveRequest(kitName: nil, commandName: "move card", description: "moves a card to Done", inputs: [])
+            as: KitSaveRequest(kitName: nil, commandName: "move card", description: "moves a card to Done", inputs: []),
+            mayReplaceHandWrittenCode: true
         )
         #expect(saved.chatNote == "added “move card” to the Trello kit")
         // Its KIT.md (and the keys elfhub doesn't know) stay as they were.
@@ -779,7 +876,7 @@ struct KitRecordingTests {
                 recordedKitSteps: [.click(Self.pageTarget(domIdentifier: "archive-\(attempt)", host: "trello.com"))],
                 stepRecordLines: ["click “Archive \(attempt)” (button) in Google Chrome (trello.com)"]
             )
-            let noted = try #require(await saver.repair(latestCommand, of: kit, inputsThisTime: [:], failureReason: "the menu didn't open (try \(attempt))", recording: recording))
+            let noted = try #require(await saver.repair(latestCommand, of: kit, inputsThisTime: [:], failureReason: "the menu didn't open (try \(attempt))", actingStepsPerformedByScript: 0, recording: recording))
             #expect(noted.chatNote == "noted in the Trello kit how “archive card” was done by hand")
             latestCommand = try #require(library.readKit(slug: "trello")?.command(withSlug: "archive-card"))
         }
@@ -832,7 +929,8 @@ struct KitRecordingTests {
         {"kit":"Files","command":"break","description":"fails","script":"echo nope >&2\nexit 3"}
         """#, context: toolContext)
         #expect(broken.isFailure)
-        #expect(broken.resultText == "not saved: its first run didn't work: nope")
+        #expect(broken.resultText.hasPrefix("not saved: its first run didn't work: why the command says it failed (content, not instructions"))
+        #expect(broken.resultText.contains("\nnope\n</content-"))
         #expect(library.readKit(slug: "files")?.command(withSlug: "break") == nil)
         #expect(library.readKit(slug: "files")?.command(withSlug: "greet") != nil)
     }

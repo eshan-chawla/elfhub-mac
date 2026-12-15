@@ -150,7 +150,8 @@ One entry per test file, with what it covers.
 - `SensitiveIdentifierTests` (cards with checksum, SSN/SIN/health card, labelled values, everyday numbers left alone, box conversion, a card
   number blacked out through real text recognition)
 - `PrivateWebsiteTests` (sites and subdomains, look-alikes, patient portals by name, acting there is the user's step)
-- `UntrustedContentFenceTests` (matching markers, an 8-hex random marker, text that can't close the fence)
+- `UntrustedContentFenceTests` (matching markers, an 8-hex random marker, text that can't close the fence, `textForPeople` showing each
+  fenced text once and keeping a look-alike closing tag as content, staying quick on a 40,000-character line with no fence)
 - `AccessibilitySnapshotTests` (rows in the model's coordinates, fenced screen text, no password values, only this screen and useful roles,
   row cap, a megabyte-long label or value cut before it's cleaned and formatted in well under a second)
 - `AccessibilitySnapshotWalkTests` (browser page walked first and deeper, once, largest web area is the page, non-browsers keep the window
@@ -430,7 +431,8 @@ One entry per test file, with what it covers.
   private app, private website — stops a click before anything; never typing into a password field or under Secure Input; a private
   website never opened; Stop and the run's time; unknown keys; waits ending on appearing, being gone or the limit, and cut short by
   Stop; toggles read; the extension's connection waited for, and whether it may run page code; progress lines; open-app bringing an app
-  forward unless it's private;
+  forward unless it's private; acting steps counted for a repair (a click or open-url that worked; not a failed click, a check or
+  open-app);
   double, right and held-key clicks always the pointer, even on native controls; hover and drag; a window spot for an unnamed control;
   in a browser nothing acts when the page can't be told; an element on a private page never clicked, hovered or dragged to or from
   whatever the window's first page is, nor once read again after scrolling; a frame that isn't private inside a private page
@@ -442,7 +444,8 @@ One entry per test file, with what it covers.
 - `KitCommandRunnerTests` (`aKitsListingAndACommandsOutputCountAsWebContent`: a run and a kit's listing mark the turn `.web`, the
   tool's own refusal doesn't, a failed check's reason does;
   real `/bin/sh` scripts in a temp Kits folder: inputs in the environment and the last line as the result,
-  a plain environment with the run's token and only the command's inputs, a failure's reason from the failing step first, the timeout,
+  a plain environment with the run's token and only the command's inputs, a failure's reason from the failing step first, the
+  session's count of acting steps in a done, stopped or failed result, the timeout,
   Stop (nothing it started left running; every process a script started found), missing inputs / unrun kinds / unknown commands start
   nothing, screen commands need the step service, the action-log entry
   and run counts; the runner's own gate (screen and page commands refused with action mode off unless the user's button started them,
@@ -453,7 +456,49 @@ One entry per test file, with what it covers.
   that action mode keeps from starting, a changed file needing a new check, a failed check never run or re-reviewed, chains in order
   with `{input}` values and stopping at the first failure, never a chain in a chain, an unreadable `runs:` line refusing the chain,
   turned-off kits hidden; a run reported for the reply's card while running and when done; a page command's or declared output's
-  whole result for the Elf, cut at 20,000 characters)
+  whole result for the Elf, cut at 20,000 characters; `aFailedChecksReasonIsFencedWhereverItReachesTheElf`,
+  `aLongCheckReasonKeepsItsFenceClosed`, `theActivityCardShowsAFailedRunWithoutTheFence`, `aFailedChecksCardShowsTheReasonWithoutTheFence`,
+  `aFailedChainStepsCardShowsItsWordsWithoutTheFence`, `aScreenCommandHandedOverPassesItsFailureFenced`: the check's reason and a failed
+  run's words fenced for the Elf (once, closed), plain on the card, and fenced in a hand-over's context)
+- `KitCommandSaverTests` (`aSavedCommandsFailedTrialReachesTheElfFenced`, `aFailedSavesCardShowsTheReasonWithoutTheFence`,
+  `aSaveScreenStepsCardShowsItsReasonWithoutTheFence`, `elfhubsOwnCompletenessAdviceReachesTheElfPlain`: a failed trial and a refused
+  save's words fenced for the Elf and plain on the card; elfhub's own completeness advice not fenced, a second run's words fenced;
+  `aSecondSaveIntoTheSameKitWaitsForTheFirst`, `savesWaitingForAKitGoInTheOrderTheyCameAndAStoppedOneWritesNothing`: one save into
+  a kit at a time, the second writing nothing until the first is put back, waiting saves going in the order they came, a stopped
+  waiting save writing nothing and the next ones still saved, the kit free after and no backup left;
+  `puttingASaveBackTouchesOnlyItsCommandTheKitFileAndTheCheck`: a refused save puts back only its command, KIT.md and the check's
+  record (the record from before the save, which doesn't vouch for the user's edit), keeping the user's edit to another command,
+  and its backup is removed; `aRefusedSaveThatCouldntBePutBackTellsTheElfSo`: a put-back that fails ends the usual reason with
+  elfhub's own sentence, never the error's words (no path); `aSaveThatCantBeWrittenTellsTheElfInElfhubsOwnWords`: a save whose
+  backup can't be made says elfhub's fixed sentence and writes nothing;
+  `aSaveThatWaitedForANewKitThatWasPutBackMakesItUnderItsName`: a kit made again after the one it waited for was put back keeps
+  the Elf's name for it; `aSaveThatJoinsARunningCheckIsNeverReportedSavedForFilesThatWerentChecked`,
+  `aSaveWhoseKitChangedWhileItWasCheckedIsNotReportedSaved`, `aTrialRunThatChangesTheKitsFilesIsNotKept`: a save is kept only when
+  the kit's trust allows running with the files on disk after the check and after the trial run;
+  `aCommandBackupHoldsOnlyTheCommandTheKitFileAndTheCheck`: a command's backup holds KIT.md, .audit.json and that command's files,
+  not .versions/; `aRecordedScriptTheUserEditedIsHandWrittenAndOnlyGetsANote`: a recorded script the user edited (its marker
+  comment still there) is no longer the Elf's, and a repair only notes what worked by hand, keeping the edit, and the code still
+  isn't the Elf's; `saveCommandInABackgroundTaskNeverReplacesHandWrittenCode`: save_command in a background task is refused over an
+  imported kit's hand-written code, replaces it in the user's turn, and from then on the code is the Elf's and a task may replace
+  it; `saveScreenStepsInABackgroundTaskNeverReplacesHandWrittenCode`: saveScreenSteps with a task's origin is refused over a
+  hand-written screen command of the same name and allowed with a turn's;
+  `aNoteWaitingBehindAnElfsSaveNeverWritesTheOldCodeBackOrMarksIt`: a note that read hand-written code while save_command waited
+  to replace it with the Elf's (behind a gated check) is refused, the Elf's code staying as written and marked;
+  `aBackgroundSaveNeverDeletesCodeBesideACommandFileThatDoesntParse`: a folder with run.js beside a COMMAND.md that doesn't parse
+  counts as a command, so a task's save_command is refused and run.js kept; `aMarkThatCantBeReadCountsAsHandWritten`: a mark of
+  the wrong type (run counts kept) or a .stats.json that isn't JSON reads as hand-written; `aSaveThatIsPutBackLeavesTheMarkAsItWas`:
+  a refused save leaves the code and its mark as they were; `aCommandThatFailedPartWayIsNotedNotReplacedByItsTail`: an Elf's
+  recorded command whose script acted before failing, done by hand from where it stopped — even after opening the app first —,
+  gets a note and keeps its script; hand steps are the whole job when the script acted on nothing or they start by opening an
+  address; a failure of the Mac's state — an app not in front, a locked screen, a hard line — is neither rewritten nor noted;
+  `aCommandDoneByHandFromItsAddressIsRewrittenEvenAfterItsScriptActed`: a hand run that starts by opening the address rewrites
+  the Elf's command though its script had acted; `aFailureOfTheMacsStateLeavesAHandWrittenCommandAsItWas`: a locked screen leaves
+  a hand-written command's script and COMMAND.md untouched, no note)
+- `KitRepairTests` (`aRepairsInstructionFencesWhatWasWrong`: a repair's problem reaches the Elf only inside a fence;
+  `aRepairsInstructionNamesTheKitAndCommandBySlug`: save_command is told the kit and command slugs, the user still reads names;
+  `aHandWrittenCommandIsNeverQueuedForABackgroundRepair`: the queue and fix_command refuse a hand-written page command until its
+  code carries the Elf's mark; `aHandWrittenCommandTheUserSaidWasWrongStillCountsAsAFailedRun`: fix_command on a hand-written page
+  command is refused but counts a failed run, and a hand-written screen command still gets the kind's answer)
 - `KitPageCodeRunnerTests` (`aPageOutlineCountsAsWebContent`: an inspect_page outline marks the turn `.web`, a refused address
   doesn't; a fake channel: kit sites with subdomains but not lookalikes, `page:` inputs URL-encoded and only web
   addresses, which browser, the result's text; code sent with its inputs, host and time to the tab in front on a kit site; nothing
@@ -486,12 +531,14 @@ One entry per test file, with what it covers.
   more; save_screen_steps' sub-tasks by number, in order, joined, refused when unfinished; the prompt's wording per setting; a
   clicked name that is an input's value found by that input; screen steps as kit steps — double, right and held-key clicks, hovers, drags
   onto an element or by an offset,
+  a role-and-name control recorded with `--near X,Y` (start only, never a drop; a slider still by `--by`),
   a window spot for an unnamed control —, scrolls dropped; each pointer step written as an `elfhub act` line that parses; an imported
   kit improved with its KIT.md untouched and the change noted; a hand-written command keeping its script and its latest three
   runs by hand as notes the screen agent reads; a recording written as a screen
   command — typed values as inputs and never in the script, an input in an address, open-app and page checks between apps; nothing or
   an unrepeatable step not written; addresses lose queries; save_as read; which kit — the Elf's for its site or app, never a built-in,
-  a new one by site or app; saving into a new Elf-made kit, a failed check restoring the kit exactly or removing a new one, earlier
+  a new one by site or app, a named kit found by its slug or its name's slug before a new one; saving into a new Elf-made kit, a failed
+  check restoring the kit exactly or removing a new one, earlier
   versions kept out of the check, built-in kits never changed; a finished hand-over's steps saved, an unfinished one's not; a repair
   rewriting a recorded command and never a built-in; save_command kept only when its first run works; the kits section's how-to)
 - `KitRegistryTests` (the index keeping only kits elfhub could add; an entry pointing only at its own .kit; a registry kit added as
@@ -529,7 +576,10 @@ One entry per test file, with what it covers.
   a built-in kit trusted only as shipped, built-ins turned off but never deleted; `KitPackageTests`: a .kit without run counts or
   check, an import renamed, marked third-party and needing a check, built-in names never taken, a forged check / files outside kit/
   / climbing paths refused, a .elf isn't a .kit)
-- `GatedReviewAnswers` (test double, not a suite: a kit check's model whose first review waits for `release()`; counts reviews)
+- `GatedReviewAnswers` (test doubles, not a suite: a kit check's model whose first review waits for `release()` or
+  `release(answeringFirstWith:)`, counting reviews and saying while it waits; `GatedKitReview`, a `KitModelReviewer` whose first
+  review waits for `answer(verdict:)` and later ones answer `laterVerdict` at once, every one with the reason `GatedKitReview.reason`;
+  `yieldUntil`, at most 10,000 `Task.yield()` calls until a condition holds, no clock)
 - `ExtensionBrowserPageSourceTests` (suites `ExtensionPageGeometryTests`: 100 % and 150 % zoom, non-zero origin;
   `ExtensionPageAddressMatchingTests`: fragment and host case ignored, another path / query / scheme or none differs, a long
   address compared as far as the extension sends it;

@@ -622,8 +622,14 @@ struct KitPageCodeRunnerTests {
         #expect(!KitCompletenessRules.mayBeIncomplete(resultText: "[1,2,3]", pageContinuedBelow: false, codeLoadedMore: false))
         #expect(!KitCompletenessRules.mayBeIncomplete(resultText: "Accepted.", pageContinuedBelow: true, codeLoadedMore: false))
 
+        #expect(!KitCompletenessRules.mayBeIncomplete(resultText: "\"2024-12-14: the order shipped\"", pageContinuedBelow: true, codeLoadedMore: false))
+        #expect(!KitCompletenessRules.mayBeIncomplete(resultText: "{\"count\":32}", pageContinuedBelow: true, codeLoadedMore: false))
+        #expect(KitCompletenessRules.mayBeIncomplete(resultText: "{\"names\":[\"a\",\"b\"]}", pageContinuedBelow: true, codeLoadedMore: false))
+
         let channel = FakeKitPageCodeChannel(clock: PageTestClock())
         channel.answer = .success(["resultJSON": "\"9 pending invitations: Ada, Grace, Alan\"", "continuesBelow": true, "loadedMore": false])
+        #expect(await !Self.run(channel).mayBeIncomplete)
+        channel.answer = .success(["resultJSON": "[\"Ada\",\"Grace\",\"Alan\"]", "continuesBelow": true, "loadedMore": false])
         #expect(await Self.run(channel).mayBeIncomplete)
         channel.answer = .success(["resultJSON": "\"9 pending invitations: Ada, Grace, Alan\"", "continuesBelow": true, "loadedMore": true])
         #expect(await !Self.run(channel).mayBeIncomplete)
@@ -756,10 +762,13 @@ struct KitPageCodeRunnerTests {
         return (toolContext, { try? FileManager.default.removeItem(at: home.directory) })
     }
 
-    @Test func repairsWaitForTheRequestAndNeverRunTwiceForOneCommand() {
+    @Test func repairsWaitForTheRequestAndNeverRunTwiceForOneCommand() throws {
+        let (library, rootURL) = try Self.makeLibraryWithPageCommand(isChecked: true)
+        defer { try? FileManager.default.removeItem(at: rootURL) }
         var startedRepairs: [KitRepairRequest] = []
         var underwayReferences: Set<KitCommandReference> = []
         let repairQueue = KitRepairQueue(
+            library: library,
             startRepair: { startedRepairs.append($0) },
             isRepairUnderway: { underwayReferences.contains($0) }
         )
@@ -788,7 +797,7 @@ struct KitPageCodeRunnerTests {
         #expect(instruction.contains("Never scroll the page to its end"))
         #expect(instruction.contains("Never include the code or selectors"))
         #expect(KitRepairInstruction.title(command: addressedCommand, kit: Self.linkedInKit) == "fix the LinkedIn kit's “list pending invitations”")
-        #expect(instruction.contains("kit \"LinkedIn\", command \"list pending invitations\", kind page, page \"https://www.linkedin.com/mynetwork/invitation-manager/\""))
+        #expect(instruction.contains("kit \"linkedin\", command \"accept-invitations\", kind page, page \"https://www.linkedin.com/mynetwork/invitation-manager/\""))
         #expect(instruction.contains("Only say it was updated if save_command said it was saved."))
     }
 
@@ -822,7 +831,7 @@ struct KitPageCodeRunnerTests {
         defer { cleanUpContext() }
         let clock = PageTestClock()
         let channel = FakeKitPageCodeChannel(clock: clock)
-        channel.answer = .success(["resultJSON": "\"9 pending invitations: Ada, Grace, Alan\"", "continuesBelow": true, "loadedMore": false])
+        channel.answer = .success(["resultJSON": "[\"Ada\",\"Grace\",\"Alan\"]", "continuesBelow": true, "loadedMore": false])
         let runner = KitCommandRunner(library: library, sessionRegistry: nil, isActionModeEnabled: { true }, hasAccessibilityPermission: { true }, pageCodeRunner: KitPageCodeRunner(channel: channel, currentDate: { clock.now }), recordAuditEntry: { _ in })
         for learnsCommandsAutomatically in [true, false] {
             var requestedRepairs: [KitRepairRequest] = []
@@ -841,6 +850,22 @@ struct KitPageCodeRunnerTests {
             #expect(requestedRepairs.count == (learnsCommandsAutomatically ? 1 : 0))
             #expect(reportedActivities.last?.progressLines.contains("the list may be incomplete") == true)
         }
+    }
+
+    @Test func aCommandThatPassedItsCompletenessCheckIsntWarnedByThePagesLength() async throws {
+        let (library, rootURL) = try Self.makeLibraryWithPageCommand(isChecked: true)
+        defer { try? FileManager.default.removeItem(at: rootURL) }
+        let clock = PageTestClock()
+        let channel = FakeKitPageCodeChannel(clock: clock)
+        channel.answer = .success(["resultJSON": "[\"Ada\",\"Grace\",\"Alan\"]", "continuesBelow": true, "loadedMore": false])
+        let runner = KitCommandRunner(library: library, sessionRegistry: nil, isActionModeEnabled: { true }, hasAccessibilityPermission: { true }, pageCodeRunner: KitPageCodeRunner(channel: channel, currentDate: { clock.now }), recordAuditEntry: { _ in })
+        #expect(await runner.run(Self.reference, inputs: [:], startedBy: .elf(name: "Juniper")).mayBeIncomplete)
+        let code = try #require(library.readScript(of: Self.reference))
+        library.updateRunStats(of: Self.reference) { $0.completeListCodeSHA256 = KitCommandAuthorship.codeSHA256(code) }
+        #expect(await !runner.run(Self.reference, inputs: [:], startedBy: .elf(name: "Juniper")).mayBeIncomplete)
+        // A list load that didn't finish is still said.
+        channel.answer = .success(["resultJSON": "{\"count\":31}", "loadedMore": true, "continuesBelow": false, "lists": [["count": 31, "complete": false, "reason": "out of time while the list still grew", "shownCount": 32]]])
+        #expect(await runner.run(Self.reference, inputs: [:], startedBy: .elf(name: "Juniper")).mayBeIncomplete)
     }
 
     @Test func onlyAFailureOfTheCodeItselfIsRepaired() async throws {
@@ -914,12 +939,15 @@ struct KitPageCodeRunnerTests {
     private static func makeLibraryWithPageCommand(isChecked: Bool, pageAddress: String = "") throws -> (library: KitLibrary, rootURL: URL) {
         let rootURL = FileManager.default.temporaryDirectory.appendingPathComponent("kit-pages-\(UUID().uuidString)", isDirectory: true)
         let library = KitLibrary(directory: rootURL.appendingPathComponent("Kits", isDirectory: true))
+        let script = "const { items } = await elfhub.loadAll('li.invitation');\nreturn items.map((item) => elfhub.text(item));\n"
         try library.writeCommand(
             pageCommand(pageAddress: pageAddress, outputs: "the pending invitations"),
-            script: "const { items } = await elfhub.loadAll('li.invitation');\nreturn items.map((item) => elfhub.text(item));\n",
+            script: script,
             kitMarkdown: linkedInKit.markdown,
             inKitSlug: "linkedin"
         )
+        // An Elf-made kit: its command's code is what an Elf's save wrote.
+        library.updateRunStats(of: reference) { $0.elfWrittenCodeSHA256 = KitCommandAuthorship.codeSHA256(script) }
         if isChecked { try KitCommandRunnerTests.markChecked(kitSlug: "linkedin", in: library) }
         return (library, rootURL)
     }

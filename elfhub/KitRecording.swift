@@ -79,12 +79,22 @@ nonisolated struct KitRecordedTarget: Equatable, Sendable {
             return KitElementLocator(domIdentifier: domIdentifier)
         }
         if let role, !role.isEmpty, let name, !name.isEmpty {
-            return KitElementLocator(role: role, title: name)
+            // Where the control was, so of several with this name the same one is found again.
+            return KitElementLocator(role: role, title: name, nearWindowPoint: pointInWindow)
         }
         if let pointInWindow {
             return KitElementLocator(role: role.flatMap { $0.isEmpty ? nil : $0 }, windowPoint: pointInWindow)
         }
         return nil
+    }
+
+    /// The locator as it finds the control, without where it was: two
+    /// same-named controls at different spots are found "the same way".
+    var locatorIgnoringNearPoint: KitElementLocator? {
+        guard var locatorWithoutNearPoint = locator else { return nil }
+        locatorWithoutNearPoint.nearWindowPointX = nil
+        locatorWithoutNearPoint.nearWindowPointY = nil
+        return locatorWithoutNearPoint
     }
 }
 
@@ -153,7 +163,7 @@ nonisolated enum KitRecordedStep: Equatable, Sendable {
             // Onto an element it can find again, unless that's what it
             // started on (a slider's thumb): then by how far it moved.
             let dropTarget = receipt.kitDropTarget.flatMap { dropTarget in
-                dropTarget.locator != nil && dropTarget.locator != target.locator
+                dropTarget.locator != nil && dropTarget.locatorIgnoringNearPoint != target.locatorIgnoringNearPoint
                     && dropTarget.applicationBundleIdentifier == applicationBundleIdentifier ? dropTarget : nil
             }
             return [.drag(from: target, onto: dropTarget, offset: dragOffset)]
@@ -294,8 +304,9 @@ nonisolated enum KitCommandWriterProblem: Error, Equatable, Sendable {
 
 nonisolated enum KitCommandWriter {
     static let elementWaitSeconds = 15
-    /// In every script elfhub writes from a recording: only such a script
-    /// is rewritten by a repair (a hand-written one's logic would be lost).
+    /// In every script elfhub writes from a recording, for people reading
+    /// it. It decides nothing (a user's edit keeps it): whether a repair may
+    /// rewrite a command is `KitCommandAuthorship`'s call, by the code's hash.
     static let recordedScriptMarker = "written by elfhub from the screen agent's steps"
     static let handRunNotesHeading = "## Done by hand"
     static let handRunNoteStart = "When the script stopped"
@@ -733,6 +744,10 @@ nonisolated enum KitShell {
                 locatorParts.append(optionPrefix + "title " + singleQuoted(KitCommandWriter.oneLine(title)))
             }
         }
+        // Only the control's own spot, never a drop target's (`elfhub act` has no `--to-near`).
+        if optionPrefix == "--", locator.role != nil, locator.title != nil, let nearWindowPoint = locator.nearWindowPoint {
+            locatorParts.append("--near \(Int(nearWindowPoint.x)),\(Int(nearWindowPoint.y))")
+        }
         return locatorParts.joined(separator: " ")
     }
 }
@@ -763,6 +778,13 @@ nonisolated struct KitCommandPlacement: Equatable, Sendable {
             let requestedSlug = ElfSkill.slug(forName: requestedKitName, fallback: "kit")
             if improvableKits.contains(where: { $0.slug == requestedSlug }) {
                 return KitCommandPlacement(kitSlug: requestedSlug)
+            }
+            // A kit's slug can differ from its name's slug (the name was taken when it was made), so a request
+            // by the name still finds it rather than making a second kit.
+            if let kitNamedLikeTheRequest = improvableKits
+                .filter({ ElfSkill.slug(forName: $0.name, fallback: "kit") == requestedSlug })
+                .min(by: { $0.slug < $1.slug }) {
+                return KitCommandPlacement(kitSlug: kitNamedLikeTheRequest.slug)
             }
             return KitCommandPlacement(kitSlug: library.uniqueSlug(startingFrom: requestedSlug), newKitName: requestedKitName)
         }

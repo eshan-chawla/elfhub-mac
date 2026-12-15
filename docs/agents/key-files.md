@@ -668,8 +668,9 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `ComputerUseWakeGuarding` from begin to finish; `screenBecameUnavailable(reason:)` / `screenUnavailability` refuse every later step as
   the user's step (checked with the session state before each step and before firing), drop a waiting card and end
   `waitInComputerUseRun`.
-- **`UntrustedContentFence.swift`** (~25 lines) — The one fence for outside text in tool results: `makeMarker()` (8 random hex characters)
-  and `fenced(_:describedAs:marker:)`, which labels the text as content, not instructions.
+- **`UntrustedContentFence.swift`** (~45 lines) — The one fence for outside text in tool results: `makeMarker()` (8 random hex characters)
+  and `fenced(_:describedAs:marker:)`, which labels the text as content, not instructions; `textForPeople(_:)` shows fenced text
+  plain on the user's cards (never for a model).
 - **`AccessibilitySnapshot.swift`** (~470 lines) — During a run, the window in front read through Accessibility
   (`AccessibilitySnapshotter`: focused window, one batched call per element, 50 ms each, depth 12, 0.3 s in all (browsers: page first, see
   `AccessibilityTreeWalker.swift`), links' http(s) addresses kept as `linkAddress`, `AXManualAccessibility` asked once per app so
@@ -736,16 +737,16 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   browser's two load steps and Copy path again until it
   connects (or why the bridge couldn't start, after trying to start it again), the reload, failure and none-found notices. Shown
   in onboarding's Browser step and the Settings row.
-- **`Kit.swift`** (~370 lines) — kits' file format: `Kit` (KIT.md: name, description, `apps`, `sites`, version, author, `KitSource`,
+- **`Kit.swift`** (~435 lines) — kits' file format: `Kit` (KIT.md: name, description, `apps`, `sites`, version, author, `KitSource`,
   format_version, notes, commands), `KitCommand` (COMMAND.md: `KitCommandKind` terminal / page / screen / agent / chain, `KitCommandInput`
   with optional ones and their `ELFHUB_INPUT_` names, outputs, done_when, timeout ≤ 300 s, body, a chain's `runs:` as `KitChainStep`s
-  and any unreadable lines; `signatureForIndex`), `KitCommandReference` ("kit/command", slugs only), `KitCommandRunStats`; read and
-  written with the skill frontmatter.
+  and any unreadable lines; `signatureForIndex`), `KitCommandReference` ("kit/command", slugs only), `KitCommandRunStats` (with
+  `elfWrittenCodeSHA256`, the mark of code an Elf's save wrote); read and written with the skill frontmatter.
 - **`KitLibrary.swift`** (~1,050 lines) — the Kits folder beside Elfs/ and the only code touching it: `readKits`, `readKitsInUse`, `readKit`,
   `command(_:)`, `commandFolderURL`, `resolvedURLInsideLibrary`, `installBuiltInKits` (never over a kit that isn't built-in), run counts in
-  .stats.json, `contents` (`KitContents`: text files, problems, fingerprint), `trust` (`KitTrust`), the check in .audit.json, turning
-  kits off, `moveKitToTrash` (not built-ins), `filesForExport`, `uniqueSlug`, `installImportedKit` (through a staging folder),
-  `writeCommand`, `backUpKit` / `restoreKit`, `backUpCommand` / `restoreCommand` (one command's
+  .stats.json (one writer, `updateRunStats`), `contents` (`KitContents`: text files, problems, fingerprint), `trust` (`KitTrust`), the
+  check in .audit.json, turning kits off, `moveKitToTrash` (not built-ins), `filesForExport`, `uniqueSlug`, `installImportedKit`
+  (through a staging folder), `writeCommand`, `backUpKit` / `restoreKit`, `backUpCommand` / `restoreCommand` (one command's
   folder, KIT.md and .audit.json copied back, the backup kept until the end; replaced items wait hidden beside the kits; the rest of
   the kit untouched), `keepEarlierVersion` (.versions/); official kits' `.official.json`
   (`readOfficialRecord`, `slugOfOfficialKit`, `filesForOfficialMerge`, `installOfficialKit` (which writes the record) with
@@ -765,12 +766,17 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   action and its receipt), `KitSaveInput` / `KitSaveRequest` (hand_to_screen_agent's `save_as`, a repair's request, the schema),
   `KitCommandDraft`, `KitCommandWriter` (steps → screen command and run.sh, typed values as inputs, addresses without queries),
   `KitShell` (quoting), `KitCommandPlacement` (which kit).
-- **`KitCommandSaver.swift`** (~590 lines) — `KitCommandSaver` (save into any kit but a built-in or official one with backup, check,
-  optional trial run and
-  rollback; `saveScreenSteps` for save_as; `repair`, keeping the earlier version; a page command only noted), `KitSaveOutcome`, and
-  `SaveCommandTool` (`save_command`: terminal scripts and page code, `pageCommandSite`), `KitLearningSettings` ("Learn kit commands as
-  Elfs work", on by default) and `SaveScreenStepsTool` (`save_screen_steps`: the turn's finished sub-tasks saved after the fact as one
-  command).
+- **`KitCommandSaver.swift`** (~880 lines) — `KitCommandSaver` (save into any kit but a built-in or official one, one save per kit at
+  a time (`waitForTurn` / `endTurn`), with the command's backup, check, optional trial run and rollback of only that command, KIT.md
+  and the check's record; save_command, save_as and save_screen_steps outside the user's turn never over code that isn't an Elf's
+  (`mayReplaceHandWrittenCode`); a kept save's new code marked as the Elf's; a note (`onlyAddsANote`) refused when the code changed
+  after it was read, never changing the code or the mark; `saveScreenSteps` for save_as; `repair`, rewriting only an Elf's code from
+  steps that are the whole job (`handStepsAreTheWholeJob`) and keeping the earlier version; any other, and a page command, only
+  noted; nothing for a failure of the Mac's state, `isFailureOfTheMacsState`), `KitSaveOutcome`, `KitCommandAuthorship` (whose code a
+  command is: its SHA-256 against the mark in .stats.json; `handWrittenRefusal`; `mayReplaceHandWrittenCode(savingFrom:)`, only in
+  the user's turn), and `SaveCommandTool` (`save_command`: terminal scripts and page
+  code, `pageCommandSite`), `KitLearningSettings` ("Learn kit commands as Elfs work", on by default) and `SaveScreenStepsTool`
+  (`save_screen_steps`: the turn's finished sub-tasks saved after the fact as one command).
 - **`KitPackage.swift`** (~255 lines) — the .kit file: `KitPackageManifest` (`com.elfhub.kit` version 1), `KitPackage` (layout, limits,
   `packageData`, `readAndValidate` / `validate` on `ElfImportValidator.validatedFiles`, the .elf reasons said about a .kit),
   `KitImportProblem`, `KitImportPreview` and `KitImporter` (preview under a free slug, marked third-party; install).
@@ -805,7 +811,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   order; failed screen and page commands handed to the screen agent, and an Elf-made command it then did by hand repaired;
   `screenAgentSubtask`), `KitsForTurn` (kits, tools, saver), and
   `ElfPromptContext.kitsSection` (the prompt's index, 4,000 characters, and how to make commands).
-- **`KitCommandRunner.swift`** (~600 lines) — runs a command: `KitCommandRunner` (`reasonARunMayNotStart`: action mode and
+- **`KitCommandRunner.swift`** (~740 lines) — runs a command: `KitCommandRunner` (`reasonARunMayNotStart`: action mode and
   Accessibility, refused before anything is counted or logged; inputs checked, the kit's trust checked, page code to
   `KitPageCodeRunner`, a session for screen steps, `/bin/sh run.sh` with a plain environment, timeout / Stop, result line or reason, stats,
   one action-log entry per run,
@@ -817,9 +823,10 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   change), `KitActivityWording`, `KitActivityCard` (one line with a status badge, opened to its steps and result).
 - **`KitInspectPageTool.swift`** (~120 lines) — `InspectPageTool` (`inspect_page`: a page's outline for writing page code; action mode;
   an outline marks the turn web-influenced).
-- **`KitRepair.swift`** (~185 lines) — background repairs of kit commands: `KitRepairRequest`, `KitRepairQueue` (held until the request
-  is answered, one per command), `KitRepairInstruction` (the repair task's instruction with the code), `FixCommandTool` (`fix_command`),
-  `KitRepairWording`.
+- **`KitRepair.swift`** (~210 lines) — background repairs of kit commands: `KitRepairRequest`, `KitRepairQueue` (held until the request
+  is answered, one per command, only for code an Elf's save wrote,
+  an automatic one once per version of the code), `KitRepairInstruction` (the repair task's instruction with the
+  code), `FixCommandTool` (`fix_command`; a hand-written, imported or edited command refused), `KitRepairWording`.
 - **`KitPageCodeRunner.swift`** (~1225 lines) — page commands' code in a web page: `KitPageBrowser`, `KitPageTab`, `KitPageConnection`,
   `KitPagePlacement` / `KitPagePlacementLesson` / `KitPageOpening` (background tab, checked once shown apart, or shown apart; shown in
   front only when the user said yes, `show_page`, and the app they were in brought back after),
@@ -836,9 +843,9 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`KitActCommandLine.swift`** (~130 lines) — the binary's `elfhub act` mode: token and socket from the environment, one framed
   request and answer over the socket (waited for as long as the step may take, a `type` step's by its text's length), exit codes 0–3.
 - **`KitActServer.swift`** (~330 lines) — the app's end: `KitRunStopSignal`, `KitActSession` (a run's token, deadline, Stop, whether
-  it has ended, progress, failure, pointer to put back), `KitActSessionRegistering`, `KitActPeerRules` (only elfhub's own binary as
-  this user; the wrapper script's text), `KitActServer` (the socket via `BrowserExtensionSocketServer`, the KitRuntime/elfhub-act
-  wrapper, sessions, steps to the executor).
+  it has ended, progress, failure, acting steps that worked, pointer to put back), `KitActSessionRegistering`, `KitActPeerRules`
+  (only elfhub's own binary as this user; the wrapper script's text), `KitActServer` (the socket via `BrowserExtensionSocketServer`,
+  the KitRuntime/elfhub-act wrapper, sessions, steps to the executor).
 - **`KitScreenActionExecutor.swift`** (~1,070 lines) — performs each step with the hard lines checked first: `KitScreenControlling`
   (the seam), `KitFoundElement` (with every page it's in), `KitScreenActionExecutor` (open, wait, state, click — real pointer
   clicks on web content after scrolling and an on-top check, AXPress on native controls —, keys, type, checks, progress; the
