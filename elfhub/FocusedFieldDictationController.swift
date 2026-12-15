@@ -111,6 +111,10 @@ final class FocusedFieldDictationController: ObservableObject {
         try await Task.sleep(nanoseconds: UInt64(FocusedFieldDictationController.pillDelaySeconds * 1_000_000_000))
     }
 
+    /// The time the key gesture is given for each event. Tests set a clock
+    /// they move by hand, so a slow test machine never turns a tap into a hold.
+    var currentUptimeSeconds: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
+
     /// Replaces the rest of a take's start once it has begun: noting the
     /// target, the live typer, the 10-minute cap timer and the speech session.
     /// Tests set it so no microphone or other app is touched.
@@ -208,7 +212,7 @@ final class FocusedFieldDictationController: ObservableObject {
     // MARK: Key events
 
     func handle(_ keyEvent: DictationKeyGesture.KeyEvent) {
-        let takeAction = keyGesture.handle(keyEvent, atTime: ProcessInfo.processInfo.systemUptime, keyBehavior: keyBehavior)
+        let takeAction = keyGesture.handle(keyEvent, atTime: currentUptimeSeconds(), keyBehavior: keyBehavior)
         perform(takeAction)
         // A quick tap in tap mode: the take goes on hands-free, and the pill
         // says how to stop it. This runs both before the delay (the wait is
@@ -234,7 +238,7 @@ final class FocusedFieldDictationController: ObservableObject {
 
     /// Esc: the take is thrown away (typing in progress stops too).
     func cancelTakeOnEscape() {
-        _ = keyGesture.handle(.escapePressed, atTime: ProcessInfo.processInfo.systemUptime, keyBehavior: keyBehavior)
+        _ = keyGesture.handle(.escapePressed, atTime: currentUptimeSeconds(), keyBehavior: keyBehavior)
         cancelTake()
     }
 
@@ -384,7 +388,7 @@ final class FocusedFieldDictationController: ObservableObject {
         takeCapTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 guard let self else { return }
-                self.perform(self.keyGesture.handleTimePassing(currentTime: ProcessInfo.processInfo.systemUptime))
+                self.perform(self.keyGesture.handleTimePassing(currentTime: self.currentUptimeSeconds()))
             }
         }
 

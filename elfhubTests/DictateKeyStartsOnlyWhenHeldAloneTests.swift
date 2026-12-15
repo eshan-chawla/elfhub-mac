@@ -55,6 +55,7 @@ struct DictateKeyStartsOnlyWhenHeldAloneTests {
             initialIsCleanupEnabled: true
         )
         controller.waitUntilKeyHasBeenHeldAlone = { await delay.wait() }
+        controller.currentUptimeSeconds = { 100 }
         controller.prepareForTake = { counts.prepareForTakeCount += 1 }
         controller.warmUpCleanupModel = { counts.warmUpCleanupModelCount += 1 }
         controller.beginRecordingAndTargetCapture = { _ in counts.recordingAndTargetCaptureCount += 1 }
