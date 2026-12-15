@@ -191,6 +191,7 @@ struct BrowserExtensionJavaScriptTests {
             shadowRoot: null,
             isContentEditable: options.isContentEditable === true,
             childNodes: options.text === undefined ? [] : [{ nodeType: 3, textContent: options.text }],
+            innerText: options.text || "",
             getAttribute: (attributeName) => (attributeName in attributes ? attributes[attributeName] : null),
             querySelectorAll: () => [],
           };
@@ -206,18 +207,67 @@ struct BrowserExtensionJavaScriptTests {
         const sendButton = makeElement("button", { text: "Send" });
         const noteField = makeElement("textarea", { id: "note", text: "draft secret" });
         const editorField = makeElement("div", {
-          classes: ["editor"], attributes: { contenteditable: "true" }, isContentEditable: true,
+          classes: ["editor"], attributes: { contenteditable: "true" }, isContentEditable: true, text: "editor own words",
           children: [makeElement("p", { text: "typed reply" })],
         });
         document.body = makeElement("body", { children: [makeElement("form", { children: [noteField, editorField, sendButton] })] });
         """)
         try harness.runScript("globalThis.outlineOutcome = undefined; elfhubReadPageOutline('', false).then((outcome) => { globalThis.outlineOutcome = outcome; });")
-        let outline = try harness.readJSON("outlineOutcome.outline")
+        let outline = try Self.decodedOutline(harness)
         #expect(outline.contains("textarea#note"))
         #expect(outline.contains("div.editor"))
         #expect(!outline.contains("draft secret"))
         #expect(!outline.contains("typed reply"))
-        #expect(outline.contains("button \\\"Send\\\""))
+        #expect(!outline.contains("editor own words"))
+        #expect(outline.contains("button \"Send\""))
+    }
+
+    /// The outline text `elfhubReadPageOutline` answered (set in `outlineOutcome`), as the string it is.
+    private static func decodedOutline(_ harness: ExtensionJavaScriptHarness) throws -> String {
+        let outlineJSON = try harness.readJSON("outlineOutcome.outline")
+        let decodedOutline = try JSONSerialization.jsonObject(with: Data(outlineJSON.utf8), options: [.fragmentsAllowed])
+        return try #require(decodedOutline as? String)
+    }
+
+    @Test func theOutlinesFactsNeverQuoteAnEditorsHeadingsLinksOrListLabels() throws {
+        let harness = try ExtensionJavaScriptHarness()
+        // A rich editor holding a link, a heading and a bulleted list under it, and a button of the page's own with a count.
+        try harness.loadPageMap(fakePageJavaScript: Self.fakeOutlinePageJavaScript + """
+        const typedLink = makeElement("a", { text: "Invoice 4821", attributes: { href: "/invoices/4821" }, isContentEditable: true });
+        const typedHeading = makeElement("h2", { text: "Typed Heading", isContentEditable: true });
+        const typedItems = [1, 2, 3].map(() => makeElement("li", { text: "item", isContentEditable: true }));
+        const typedList = makeElement("ul", { children: typedItems, isContentEditable: true });
+        const editor = makeElement("div", {
+          classes: ["editor"], attributes: { contenteditable: "true" }, isContentEditable: true,
+          children: [typedLink, typedHeading, typedList],
+        });
+        const pageButton = makeElement("button", { text: "Send 7" });
+        const pageBody = makeElement("body", { children: [editor, pageButton] });
+        document.body = pageBody;
+        // A flat fake of the selectors the page facts use: "*" is every element below, any other list is its tag names.
+        const wire = (element, parentElement) => {
+          element.parentElement = parentElement;
+          element.getRootNode = () => document;
+          element.hasAttribute = () => false;
+          element.getBoundingClientRect = () => ({ x: 0, y: 0, width: 100, height: 20 });
+          element.contains = (other) => { for (let node = other; node; node = node.parentElement) { if (node === element) return true; } return false; };
+          element.compareDocumentPosition = () => 4;
+          const below = [];
+          for (const child of element.children) { wire(child, element); below.push(child, ...child.descendants); }
+          element.descendants = below;
+          element.querySelectorAll = (selector) => selector === "*" ? below
+            : below.filter((candidate) => selector.split(",").map((part) => part.trim()).includes(candidate.tagName.toLowerCase()));
+        };
+        wire(pageBody, null);
+        Node.DOCUMENT_POSITION_FOLLOWING = 4;
+        document.querySelectorAll = pageBody.querySelectorAll;
+        """)
+        try harness.runScript("globalThis.outlineOutcome = undefined; elfhubReadPageOutline('', false).then((outcome) => { globalThis.outlineOutcome = outcome; });")
+        let outline = try Self.decodedOutline(harness)
+        #expect(!outline.contains("Invoice 4821"))
+        #expect(!outline.contains("Typed Heading"))
+        // The page's own count is still shown.
+        #expect(outline.contains("\"Send 7\""))
     }
 
     @Test func everyPasswordFieldIsReadHoweverManyAFrameHas() throws {

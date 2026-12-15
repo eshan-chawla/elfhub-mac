@@ -480,7 +480,8 @@ function passwordValuesFromInjectionResults(injectionResults) {
 // they couldn't be read: runPageCode then runs nothing, or drops what the code answered. Both injections go in at once
 // (injectImmediately) instead of waiting for every frame to finish loading, so a slow subframe can't hold the read after
 // the run past its margin; the main frame alone is injected first and waits for its document; a subframe still loading is
-// read as far as it has come.
+// read as far as it has come. The main-frame injection may wait for a navigated page's document_idle; it still fails closed (a throw
+// or a timeout answers null).
 async function passwordFieldValues(target) {
   try {
     // The main frame first, without injectImmediately, so the read waits for its document as the page code does.

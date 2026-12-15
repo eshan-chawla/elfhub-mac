@@ -879,7 +879,7 @@
     another page of the same site). The web area's frame places the
     viewport's CSS-pixel rects on screen (points per CSS pixel = web-area width ÷ viewport width, any zoom). Roles map to the
     controls list's words (textbox → text field, a textarea → text area, a select → pop-up menu, a typed combobox → combo box, …);
-    a password field never carries a value, nor a text area's or an editor's text; the extension's "truncated" means more elements only at its 1,000-element cap.
+    a password field never carries a value; the extension's "truncated" means more elements only at its 1,000-element cap.
   - click_element: the latest map only, the same browser in front and connected, the same page host and address, then
     "scrollIntoView" (the
     extension scrolls only an element that isn't in view and on top; "element not found" — no element or several with that id —,
@@ -1177,7 +1177,8 @@
     network isn't outlined, while the user's own tab in front is read wherever it is, as read_page reads it), then the extension's
     read-only "pageOutline" (`page_map.js` `readPageOutline`: one line per element, `tag#id.class` (3 classes of at most 40
     characters), role / aria-label / data-testid / name / type / placeholder / title / alt, a link's path, its own text up to 80
-    characters, "password field" but never a value; plain one-child wrappers folded; a run of siblings alike shown 3 times and "(N more
+    characters, "password field" but never a value, and never a text area's or an editor's own text, an editor's children, or a link,
+    heading, list or label inside an editor (the page facts skip what `isContentEditable` covers); plain one-child wrappers folded; a run of siblings alike shown 3 times and "(N more
     …)"; hidden elements and scripts left out; at most 1,500 lines or 40,000 characters; `within` a CSS selector for one part).
     Page code also gets `elfhub.findAll(selector)`, `elfhub.text(element)`, and (1.6.0) `elfhub.loadAll(itemSelector, {total,
     moreButton, container, maxItems})`: it loads one list, not the page — its last item into view (what loads more on a page that loads

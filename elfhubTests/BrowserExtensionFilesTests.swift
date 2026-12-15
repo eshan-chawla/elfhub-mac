@@ -180,6 +180,9 @@ struct BrowserExtensionFilesTests {
         #expect(serviceWorker.contains("target: { tabId: target.tabId, allFrames: true }"))
         // The main frame alone goes first, waiting for its document, so a half-parsed page isn't what is read.
         #expect(serviceWorker.contains("await chrome.scripting.executeScript({ target: { tabId: target.tabId }, files: [\"page_map.js\"] });"))
+        let mainFrameInjectionPosition = try #require(serviceWorker.range(of: "await chrome.scripting.executeScript({ target: { tabId: target.tabId }, files: [\"page_map.js\"] });"))
+        let everyFrameInjectionPosition = try #require(serviceWorker.range(of: "target: { tabId: target.tabId, allFrames: true }"))
+        #expect(mainFrameInjectionPosition.lowerBound < everyFrameInjectionPosition.lowerBound)
         // Both go in at once, without waiting for every frame to finish loading (a slow subframe would hold the read
         // after the run past its margin).
         #expect(serviceWorker.contains("await chrome.scripting.executeScript({\n      target: { tabId: target.tabId, allFrames: true },\n      files: [\"page_map.js\"],\n      injectImmediately: true,\n    });"))

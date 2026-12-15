@@ -596,8 +596,9 @@
   // The page's lists: runs of three or more siblings alike, each with the count the page shows just before it.
   function nearestShownLabel(container) {
     for (let ancestor = container, level = 0; ancestor && level < 4; ancestor = ancestor.parentElement, level += 1) {
+      // A heading typed into an editor is the user's text (isContentEditable is inherited), never a label.
       const labels = Array.from(ancestor.querySelectorAll("[role=tab][aria-selected=true], h1, h2, h3, [role=heading]"))
-        .filter((label) => !container.contains(label) && (label.compareDocumentPosition(container) & Node.DOCUMENT_POSITION_FOLLOWING));
+        .filter((label) => !label.isContentEditable && !container.contains(label) && (label.compareDocumentPosition(container) & Node.DOCUMENT_POSITION_FOLLOWING));
       for (const label of labels.reverse()) {
         const labelText = shortened(label.innerText || label.textContent, 60);
         if (labelText && labelText.length <= 40) return labelText;
@@ -613,6 +614,8 @@
       checkedCount += 1;
       if (checkedCount > 6000) break;
       if (parent.children.length < 3 || OUTLINE_SKIPPED_TAGS.has(parent.tagName.toLowerCase())) continue;
+      // A list typed into an editor is the user's text, not the page's.
+      if (parent.isContentEditable) continue;
       const countsBySelector = new Map();
       for (const child of parent.children) {
         const childSelector = outlineSelector(child);
@@ -650,6 +653,8 @@
     for (const rootNode of collectAllRoots(document, [])) {
       for (const candidate of rootNode.querySelectorAll("h1, h2, h3, [role=tab], [role=heading], button, a")) {
         const text = shortened(candidate.innerText || candidate.textContent, 60);
+        // A link or heading typed into an editor is the user's text (isContentEditable is inherited), never a count the page shows.
+        if (candidate.isContentEditable) continue;
         if (text && /\d/.test(text) && text.length <= 40 && isVisible(candidate) && !countTexts.includes(text)) countTexts.push(text);
         if (countTexts.length >= 10) break;
       }

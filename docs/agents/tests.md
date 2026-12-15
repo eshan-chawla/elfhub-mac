@@ -389,7 +389,8 @@ One entry per test file, with what it covers.
   in its own world, while the window is focused, and
   a result holding a password field's text dropped, and runPageCode answering through `pageCodeAnswer`; the expected host passed to
   the wrapper and to the whole-page load, whose guard in page_map.js answers `wrongHost`; password fields read in every frame after
-  page_map.js (its `elfhubIsPasswordLike`) goes into each, both with `injectImmediately`, over `input, textarea, [contenteditable]`,
+  page_map.js (its `elfhubIsPasswordLike`) goes into the main frame alone first (waiting for its document), then into each
+  frame, both with `injectImmediately`, over `input, textarea, [contenteditable]`,
   the page code still in the main frame only, and a read that failed before the run running nothing and after it dropping the
   answer; the openTab request's timeout pinned to its two constants)
 - `BrowserExtensionJavaScriptTests` (the extension's own JavaScript run in JavaScriptCore against a fake page by
@@ -403,7 +404,8 @@ One entry per test file, with what it covers.
   its `textContent` though its `innerText` is the mask's bullets, and its `innerText` too only when that differs; a field in a shadow
   root), never a plain one, and all 60 of a frame with 60 filled fields; a masked box's bullets alone aren't a password value, so a
   result showing a saved card as "•••• 1234" is kept, while bullets with other text count; the page outline lists a text area and
-  an editor (contenteditable) but never their text or an editor's children;
+  an editor (contenteditable) but never their text or an editor's children, and its facts never quote a link, heading or list label
+  typed into an editor;
   loadAll doesn't repeat its selector when nothing matched; the harness also loads multi-line list constants and the top-level
   functions a loaded function calls, and runs async ones to their resolved promise over a fake `chrome` with session storage;
   `closeOpenedTab` closes a popup made for a tab unless the user went into it in front and not minimized, closes a tab they never
