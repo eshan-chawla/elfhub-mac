@@ -188,6 +188,31 @@ struct ElfTaskToolTests {
         await fixture.scheduler.waitUntilIdle()
     }
 
+    @Test func inAChatThatReadOutsideContentEarlierTheUsersYesStillAssigns() async throws {
+        let fixture = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.elfsDirectory) }
+        // The chat's mark makes only schedules stricter: a turn that reads nothing has read nothing,
+        // so "yes" to the Elf's offer assigns as in a chat that never read anything.
+        for chatHasReadOutsideContent in [false, true] {
+            let turnContext = CompanionTurnPipeline.turnToolContext(
+                elf: fixture.elfManager.mainElf,
+                conversationIdentifier: UUID(),
+                userText: "yes, send it to Juniper",
+                promptCarriesReadText: false,
+                chatHasReadOutsideContent: chatHasReadOutsideContent,
+                turnEffectLedger: ElfTurnEffectLedger()
+            )
+            #expect(turnContext.influencedBy.isEmpty, "\(chatHasReadOutsideContent)")
+            #expect(turnContext.chatHasReadOutsideContent == chatHasReadOutsideContent)
+            let outcome = try await run(
+                "assign_task", ["elf": "Juniper", "instruction": "research the trip, try \(chatHasReadOutsideContent)"], fixture, context: turnContext
+            )
+            #expect(!outcome.isFailure, "\(chatHasReadOutsideContent)")
+        }
+        #expect(fixture.scheduler.tasks.count == 2)
+        await fixture.scheduler.waitUntilIdle()
+    }
+
     @Test func whatElfsWroteReachesMainAsQuotedInformation() {
         var finishedTask = ElfTask(elfIdentifier: "juniper", instruction: "find flights")
         finishedTask.status = .done

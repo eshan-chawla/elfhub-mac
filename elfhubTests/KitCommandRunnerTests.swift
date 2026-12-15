@@ -594,6 +594,8 @@ struct KitCommandRunnerTests {
         #expect(refused.resultText.contains("didn't pass its check (It sends your files away.)"))
         #expect(refused.chatNotes == ["checked the Tools kit before its first use: it didn't pass — It sends your files away."])
         #expect(fixture.auditEntries().isEmpty)
+        // Its reason is a model's words about someone else's code.
+        #expect(toolContext.influencedBy == [.web])
 
         // The verdict stays until the files change: no second review.
         var reviewCount = 0

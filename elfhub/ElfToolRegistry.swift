@@ -57,6 +57,11 @@ final class ElfToolContext {
     let userUtterance: String
     /// Content the elf has read this turn that could steer what it writes.
     var influencedBy: Set<ElfChangeLogEntry.Influence>
+    /// An earlier turn of this chat read outside content
+    /// (`ChatConversation.hasReadOutsideContent`): it is still in the history
+    /// the model sees. Only the schedule tool's word check reads it; this
+    /// turn's own `influencedBy` doesn't count it.
+    let chatHasReadOutsideContent: Bool
     let turnEffectLedger: ElfTurnEffectLedger
     /// Which web pages it may open: search results, links on pages it
     /// opened, and addresses the user said.
@@ -76,6 +81,7 @@ final class ElfToolContext {
         userUtterance: String,
         addressHostsTheUserGave: Set<String>? = nil,
         influencedBy: Set<ElfChangeLogEntry.Influence> = [],
+        chatHasReadOutsideContent: Bool = false,
         turnEffectLedger: ElfTurnEffectLedger
     ) {
         self.elf = elf
@@ -83,6 +89,7 @@ final class ElfToolContext {
         self.origin = origin
         self.userUtterance = userUtterance
         self.influencedBy = influencedBy
+        self.chatHasReadOutsideContent = chatHasReadOutsideContent
         self.turnEffectLedger = turnEffectLedger
         fetchPageURLPolicy.recordUserUtterance(userUtterance, onlyOnHosts: addressHostsTheUserGave)
     }

@@ -154,6 +154,8 @@ struct KitTool: ElfTool {
         checkNotes.forEach(activityReport.addProgressLine)
         if let refusal {
             activityReport.finish(.failed, result: refusal.resultText)
+            // A failed check's reason is a model's words about someone else's code.
+            context.influencedBy.insert(.web)
             return refusal
         }
         try Task.checkCancellation()

@@ -220,7 +220,7 @@ One entry per test file, with what it covers.
 - `ProviderWebSearchTests` (Claude's web search tool in the body, stream blocks and citations kept for replay, when the model's own search
   is offered, a search counts as web use, paused turns continued)
 - `ElfChatThreadTests` (old chats are main's, one chat per side elf kept out of main's list, where an exchange goes, each elf's history,
-  deleted Elfs' chats, imported chats merged)
+  deleted Elfs' chats, imported chats merged and marked as having read outside content)
 - `ElfWebToolTests` (fetch policy, private addresses, page text, fetch_page only where led, non-text and redirects refused, web defaults per
   elf, web-or-folders)
 - `ElfTaskJournalTests` (events read back in order, a damaged line skipped, summaries redacted and cut to 200, journal deleted with its
@@ -228,7 +228,8 @@ One entry per test file, with what it covers.
   marking open runs interrupted)
 - `ElfTaskResumeBriefTests` (no earlier run gives nil, lines listed by run, the cut-off sentence, older lines counted past 60)
 - `ElfTaskToolTests` (assign by name, alias or yourself, unknown elf, no double assignment on restart, check/answer/cancel by short id,
-  search chats, only main has them, task tags, roster)
+  search chats, only main has them, task tags, roster; `inAChatThatReadOutsideContentEarlierTheUsersYesStillAssigns`: the chat's mark
+  leaves the turn's own reading empty, so "yes, send it to Juniper" assigns)
 - `ElfTaskReportingTests` (when to report, budget line, run lines, status block, chat search, classifier shortcuts (including schedule
   requests staying in the foreground) and lenient reading)
 - `ElfImporterTests` (export then import, unique names, switches reset, model matching, chats under new ids, preview writes nothing)
@@ -289,7 +290,7 @@ One entry per test file, with what it covers.
   whole ("https://example.com@evil.net") and %40 refused, for an instruction and a watch's url); `theFiftyFirstScheduleIsRefused` (the
   50th made, the 51st refused); `aTaskReportReadInTheTurnCountsAsOutsideContent` (check_task or list_tasks, then plain words neither
   create nor delete); `aSideElfsCleanTurnStillNeedsOutrightWords`; `aPageReadEarlierInTheChatStillCounts` (a page read in one turn,
-  the chat's mark kept across a save of an older copy and a relaunch, the next turn's "ok" makes nothing);
+  the chat's mark kept across a save of an older copy and a relaunch, the next turn's own reading empty but its "ok" makes nothing);
   `theNoticeShowsTheTitleOnOneShortLine` (one line, cut with "…" to 80); the day-word rows (afternoon, everyday, nightly, "mondays"))
 - `ElfScheduleFiringTests` (a reminder spoken and notified with no model call, late suffix, a task queued as its Elf's background task, a
   run
@@ -423,7 +424,7 @@ One entry per test file, with what it covers.
   forward unless it's private;
   double, right and held-key clicks always the pointer, even on native controls; hover and drag; a window spot for an unnamed control)
 - `KitCommandRunnerTests` (`aKitsListingAndACommandsOutputCountAsWebContent`: a run and a kit's listing mark the turn `.web`, the
-  tool's own refusal doesn't;
+  tool's own refusal doesn't, a failed check's reason does;
   real `/bin/sh` scripts in a temp Kits folder: inputs in the environment and the last line as the result,
   a plain environment with the run's token and only the command's inputs, a failure's reason from the failing step first, the timeout,
   Stop (nothing it started left running; every process a script started found), missing inputs / unrun kinds / unknown commands start

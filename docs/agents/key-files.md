@@ -105,9 +105,9 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`OnDeviceModelAssistant.swift`** (~495 lines) — Ollama status / list / pull (with progress) / delete / use, `OnDeviceModelCatalog` of
   recommended models, Ollama wire-format parsing, and Apple speech-model pre-download.
 - **`ChatConversationStore.swift`** (~870 lines) — `ChatConversation` / `StoredChatMessage` (typed or spoken, optional screenshot;
-  `ChatTitleSource`; `hasReadOutsideContent`, kept by `save` once set) and the on-device JSON store (save, rename in place, mark read
-  outside content, delete, delete all, saving and screenshot toggles, screenshot files and size, reveal in Finder, history turns for the
-  model).
+  `ChatTitleSource`; `hasReadOutsideContent`, kept by `save` once set, set on an imported Elf's merged chat) and the on-device JSON
+  store (save, rename in place, mark read outside content, delete, delete all, saving and screenshot toggles, screenshot files and size,
+  reveal in Finder, history turns for the model).
 - **`ChatTitleGenerator.swift`** (~175 lines) — Chat titles and the chat list's organizing, pure: `ChatTitleSettings` ("Name chats
   automatically", on by default), `ChatTitleGenerator` (when a main chat gets a title, the small request, cleaning the model's answer),
   `ChatListDateGroup` (Today / Yesterday / Previous 7 days / Earlier) and `ChatListSearch`.
@@ -127,7 +127,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   round); `screenCapturesAttachedToFirstMessage` (the inked screenshot, or every message for a model without tool calling);
   `guidanceCaptures(latestCaptureShownToElf:)`; `savedTurnScreenshots` (the question's and the reply's own screenshot for chat);
   `turnMayGoWithoutAHeldCapture` / `heldScreenCaptures` (a failed held capture doesn't fail a turn whose Elf looks on request);
-  `influenceAtTurnStart` (a turn of a chat that read outside content starts `.file`-influenced; a turn that reads any marks its chat).
+  `turnToolContext` (the turn's `ElfToolContext`, with `chatHasReadOutsideContent` from its chat; a turn that reads any marks its chat).
 - **`StreamingSpeechPlayer.swift`** (~540 lines) — Sentence-queue speech player with next-sentence prefetch, on-device fallback, follow-up
   utterances and per-sentence start actions; `StreamingReplyPresenter` (live captions + speech + notepad lines while streaming; holds
   speech around hand-overs with spoken updates off) and `NotepadItemRevealer`.
@@ -371,7 +371,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   backups in `.elfhub/change-backups/<sha256>`; `undo` (refused when the file changed since unless forced; an undo can be undone); `prune`
   (500 entries, 30 days, 20 MB, but never a change from the last day).
 - **`ElfToolRegistry.swift`** (~245 lines) — `ElfTool` (definition, group, whether its result feeds back, availability per role, `run` →
-  `ElfToolOutcome`), `ElfToolContext` (elf, change log, origin, the user's words, what the elf has read this turn), `ElfTurnEffectLedger`
+  `ElfToolOutcome`), `ElfToolContext` (elf, change log, origin, the user's words, what the elf has read this turn, whether an earlier turn
+  of the chat read outside content), `ElfTurnEffectLedger`
   (every file change of the turn, reported as it happens so an Esc-stopped reply still shows it; a restarted turn doesn't repeat writes or
   task assignments), `ElfToolRegistry` and `SkillSaveRequest` (did the user's own words ask to save a skill).
 - **`ElfFileTools.swift`** (~400 lines) — The elf's tools on its own folder: `list_files`, `read_file` (pages of 20,000 characters; marks

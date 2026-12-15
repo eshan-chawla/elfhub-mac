@@ -236,6 +236,8 @@ struct ChatConversation: Codable, Identifiable, Equatable {
         )
         mergedThread.elfIdentifier = elfIdentifier
         mergedThread.updatedAt = orderedChats.map(\.updatedAt).max() ?? mergedThread.createdAt
+        // Its messages are someone else's, and it becomes a main chat if the Elf is deleted.
+        mergedThread.hasReadOutsideContent = true
         return mergedThread
     }
 

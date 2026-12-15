@@ -210,14 +210,35 @@ final class CompanionTurnPipeline {
         self.speaksUpdatesWhileActing = speaksUpdatesWhileActing
     }
 
-    /// What a turn counts as already read before its first tool call: the
-    /// notes or an Elf's report its prompt carries, and anything an earlier
-    /// turn of the chat read, which is still in the history the model sees.
-    nonisolated static func influenceAtTurnStart(
+    /// The tools' context for a turn. `promptCarriesReadText`: the notes a
+    /// model without tools is shown, or an Elf's report in the status block.
+    /// `chatHasReadOutsideContent`: an earlier turn of the chat read some.
+    static func turnToolContext(
+        elf: Elf,
+        conversationIdentifier: UUID?,
+        userText: String,
         promptCarriesReadText: Bool,
-        conversationHasReadOutsideContent: Bool
-    ) -> Set<ElfChangeLogEntry.Influence> {
-        promptCarriesReadText || conversationHasReadOutsideContent ? [.file] : []
+        chatHasReadOutsideContent: Bool,
+        turnEffectLedger: ElfTurnEffectLedger
+    ) -> ElfToolContext {
+        ElfToolContext(
+            elf: elf,
+            changeLog: ElfChangeLog(home: elf.home),
+            origin: .turn(conversationIdentifier: conversationIdentifier),
+            userUtterance: userText,
+            // A screenshot attached to the message (the user drew on it,
+            // or the model can't ask) is the user's own view, sent with
+            // them watching, so it isn't counted; a look at the screen,
+            // files and web pages the elf reads are (see the tools) — and
+            // so are the notes a model without tools is shown in its prompt.
+            // An elf's report in the status block counts as read text too.
+            influencedBy: promptCarriesReadText ? [.file] : [],
+            // Kept apart from this turn's own reading: only the schedule
+            // tool counts it, so assign_task and the change log see the turn
+            // as it is, and a "yes" to an offer still works.
+            chatHasReadOutsideContent: chatHasReadOutsideContent,
+            turnEffectLedger: turnEffectLedger
+        )
     }
 
     func clearConversationHistory() {
@@ -692,22 +713,12 @@ final class CompanionTurnPipeline {
         // The model may use its tools (its notes, files and skills) over a
         // few rounds; guidance calls from every round are drawn once below.
         let elfToolContext = elfToolContextForTurn.map { elfToolSetup in
-            ElfToolContext(
+            Self.turnToolContext(
                 elf: elfToolSetup,
-                changeLog: ElfChangeLog(home: elfToolSetup.home),
-                origin: .turn(conversationIdentifier: conversationIdentifier),
-                userUtterance: userText,
-                // A screenshot attached to the message (the user drew on it,
-                // or the model can't ask) is the user's own view, sent with
-                // them watching, so it isn't counted; a look at the screen,
-                // files and web pages the elf reads are (see the tools) — and
-                // so are the notes a model without tools is shown in its prompt.
-                // An elf's report in the status block counts as read text too,
-                // and so does what an earlier turn of the chat read.
-                influencedBy: Self.influenceAtTurnStart(
-                    promptCarriesReadText: !elfPromptContext.preloadedNotes.isEmpty || mainElfStatusUpdate?.carriesElfWrittenText == true,
-                    conversationHasReadOutsideContent: conversationIdentifier.map(conversationHasReadOutsideContent) ?? false
-                ),
+                conversationIdentifier: conversationIdentifier,
+                userText: userText,
+                promptCarriesReadText: !elfPromptContext.preloadedNotes.isEmpty || mainElfStatusUpdate?.carriesElfWrittenText == true,
+                chatHasReadOutsideContent: conversationIdentifier.map(conversationHasReadOutsideContent) ?? false,
                 turnEffectLedger: turnEffectLedger
             )
         }

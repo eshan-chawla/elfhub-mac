@@ -319,10 +319,12 @@
   Elfs with the web on use `ElfWebTools` and, for folders the user granted, `ElfFolderTools`
   Outside text in tool results (fetch_page, web_search, kit output, inspect_page, read_file except `skills/` and `soul.md`, read_user_file)
   comes back inside `UntrustedContentFence`: a random `<content-xxxxxxxx>` fence, labelled content, not instructions; headers stay outside.
-  Each tool that hands the model outside text also marks the turn's `ElfToolContext.influencedBy`: `.web` for fetch_page, a kit command's
-  output and a kit's listing (`KitTool`) and an inspect_page outline; `.file` for the file and folder tools, `list_tasks`, `check_task`
-  and `search_chats`; `.screen` for a look or a hand-over. It goes into the change log's entries (their "influenced by" line), a
-  task's record, `assign_task`'s and the `schedule` tool's word checks, and the chat's `hasReadOutsideContent`.
+  Each tool that hands the model outside text also marks the turn's `ElfToolContext.influencedBy`: `.web` for fetch_page, web_search,
+  the model's own search (`ElfAgentLoop`), a kit command's output, a kit's listing and a kit's failed check (`KitTool`) and an
+  inspect_page outline; `.file` for the file and folder tools, `list_tasks`, `check_task` and `search_chats`; `.screen` for a look or a
+  hand-over. It goes into the change log's entries (their "influenced by" line), a task's record, `assign_task`'s and the `schedule`
+  tool's word checks, and, when a turn ends, the chat's `hasReadOutsideContent` (which later turns carry apart, in
+  `ElfToolContext.chatHasReadOutsideContent`, never in `influencedBy`).
   (see the Key Files rows). A `.elf` double-clicked in Finder (`com.elfhub.elf`, declared in Info.plist;
   `CompanionAppDelegate.application(_:open:)`), "Import .elf…" in the Elfs "+" menu, or "Import an .elf file…" in onboarding step 1 opens
   `ElfImportPreviewSheet` (`CompanionManager.requestElfImport` queues files and shows them one at a time once elfhub has started;
@@ -416,12 +418,15 @@
   share, so a background task or a scheduled run never has it. It refuses outside a `.turn` origin and unless the user's own words (the
   current message only, `context.userUtterance`) ask (`ElfScheduleRequest`). A main Elf's turn that read no outside content holds only
   the user's words, so any words do, in any language. A turn has read outside content when its `influencedBy` isn't empty: a page
-  (`fetch_page`, a kit command's output or a kit's listing, an `inspect_page` outline: `.web`), an Elf's words or a file (`list_tasks`,
-  `check_task`, `search_chats`, the status block's reports, preloaded notes, the file tools: `.file`), the screen (`.screen`) — or when
-  an earlier turn of the same chat did: `ChatConversation.hasReadOutsideContent` (saved with the chat, `decodeIfPresent`, never cleared;
-  `ChatConversationStore.save` keeps it when the chat window saves an older copy) is set when a turn ends (stopped or failed too) with
-  anything in `influencedBy`, through `CompanionTurnPipeline`'s `onConversationReadOutsideContent`, and seeds `.file` into every later
-  turn of that chat (`influenceAtTurnStart`), since what was read stays in the history the model sees. After outside content, and always
+  (`fetch_page`, `web_search`, the model's own search, a kit command's output, a kit's listing or failed check, an `inspect_page`
+  outline: `.web`), an Elf's words or a file (`list_tasks`, `check_task`, `search_chats`, the status block's reports, preloaded notes,
+  the file tools: `.file`), the screen (`.screen`) — or when an earlier turn of the same chat did: `ChatConversation.hasReadOutsideContent`
+  (saved with the chat, `decodeIfPresent`, never cleared; `ChatConversationStore.save` keeps it when the chat window saves an older copy;
+  an imported Elf's merged chat starts with it, `mergedElfThread`) is set when a turn ends (stopped or failed too) with anything in
+  `influencedBy`, through `CompanionTurnPipeline`'s `onConversationReadOutsideContent`, and every later turn of that chat gets
+  `ElfToolContext.chatHasReadOutsideContent` (`CompanionTurnPipeline.turnToolContext`), since what was read stays in the history the
+  model sees. Only the schedule tool reads that field: it never goes into `influencedBy`, so `assign_task` takes a "yes" to an offer and
+  the change log marks a write as steered only when that turn read something. After outside content, and always
   for a side Elf (an imported Elf's soul and skills are someone else's text in each of its prompts), create needs an outright word
   (remind, reminder, schedule, daily, weekly, weekdays, everyday, nightly, a plural weekday like "mondays", or every/each followed by day,
   morning, afternoon, evening, night, week, weekday or a weekday; for a watch, watch wording with the address or file name too) — a time

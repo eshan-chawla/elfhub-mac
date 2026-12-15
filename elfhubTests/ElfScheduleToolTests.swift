@@ -856,14 +856,16 @@ private final class DoubleScheduleFiring: ElfScheduleFiring {
         var chat = ChatConversation()
         chat.appendExchange(userText: "summarise https://blog.example.com/post", inputSource: .typed)
         chatStore.save(chat)
-        let firstTurnContext = fixture.context(
-            userUtterance: "summarise https://blog.example.com/post",
-            influencedBy: CompanionTurnPipeline.influenceAtTurnStart(
-                promptCarriesReadText: false,
-                conversationHasReadOutsideContent: chatStore.conversation(withIdentifier: chat.id)?.hasReadOutsideContent ?? false
-            )
+        let firstTurnContext = CompanionTurnPipeline.turnToolContext(
+            elf: fixture.elfManager.mainElf,
+            conversationIdentifier: chat.id,
+            userText: "summarise https://blog.example.com/post",
+            promptCarriesReadText: false,
+            chatHasReadOutsideContent: chatStore.conversation(withIdentifier: chat.id)?.hasReadOutsideContent ?? false,
+            turnEffectLedger: ElfTurnEffectLedger()
         )
         #expect(firstTurnContext.influencedBy.isEmpty)
+        #expect(!firstTurnContext.chatHasReadOutsideContent)
         #expect(!(try await fetchPageTool.run(argumentsJSON: #"{"url":"https://blog.example.com/post"}"#, context: firstTurnContext)).isFailure)
         #expect(firstTurnContext.influencedBy == [.web])
         chatStore.markReadOutsideContent(conversationIdentifier: chat.id)
@@ -875,13 +877,17 @@ private final class DoubleScheduleFiring: ElfScheduleFiring {
         let reloadedChatStore = ChatConversationStore(storageDirectoryURL: storageDirectoryURL, userDefaults: userDefaults)
         let hasReadOutsideContent = try #require(reloadedChatStore.conversation(withIdentifier: chat.id)).hasReadOutsideContent
         #expect(hasReadOutsideContent)
-        let secondTurnContext = fixture.context(
-            userUtterance: "ok",
-            influencedBy: CompanionTurnPipeline.influenceAtTurnStart(
-                promptCarriesReadText: false, conversationHasReadOutsideContent: hasReadOutsideContent
-            )
+        let secondTurnContext = CompanionTurnPipeline.turnToolContext(
+            elf: fixture.elfManager.mainElf,
+            conversationIdentifier: chat.id,
+            userText: "ok",
+            promptCarriesReadText: false,
+            chatHasReadOutsideContent: hasReadOutsideContent,
+            turnEffectLedger: ElfTurnEffectLedger()
         )
-        #expect(secondTurnContext.influencedBy == [.file])
+        // The turn itself read nothing (so a file it writes isn't marked as steered); only schedules count the chat's mark.
+        #expect(secondTurnContext.influencedBy.isEmpty)
+        #expect(secondTurnContext.chatHasReadOutsideContent)
         let outcome = try await fixture.run(fixture.tool(), [
             "action": "create", "kind": "reminder", "title": "Notes", "text": "send your notes", "repeat": "daily", "time": "09:00",
         ], secondTurnContext)

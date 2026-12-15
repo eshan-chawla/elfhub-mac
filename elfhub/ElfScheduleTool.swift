@@ -478,9 +478,9 @@ struct ScheduleTool: ElfTool {
         guard let action = arguments.string("action").flatMap({ ElfScheduleToolAction(rawValue: $0.lowercased()) }) else {
             return .failure("action is create, list, pause, resume, delete or run_now.")
         }
-        // A file, a page or an Elf's report read in this chat could be steering the Elf,
-        // and a side Elf's prompt always holds someone else's text (an imported soul and skills).
-        let onlyOutrightWordsCount = !isForMainElf || !context.influencedBy.isEmpty
+        // A file, a page or an Elf's report read in this turn or an earlier one of the chat could
+        // be steering the Elf, and a side Elf's prompt always holds someone else's text (an imported soul and skills).
+        let onlyOutrightWordsCount = !isForMainElf || !context.influencedBy.isEmpty || context.chatHasReadOutsideContent
         switch action {
         case .create:
             guard ElfScheduleRequest.userWordsAllowCreating(
