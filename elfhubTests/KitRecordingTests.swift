@@ -344,6 +344,16 @@ struct KitRecordingTests {
         #expect(KitCommandWriter.addressTemplate(for: ipv6Address, inputs: inputs) == "https://[::1]:80/a")
     }
 
+    @Test func anInternationalisedHostIsKeptAndAHostThatWouldChangeTheAddressIsRefused() throws {
+        let inputs = [KitSaveInput(name: "recipient", description: "", valueThisTime: "ada")]
+        let germanAddress = try #require(URL(string: "https://münchen.de/a"))
+        #expect(KitCommandWriter.addressTemplate(for: germanAddress, inputs: inputs).hasPrefix("https://münchen.de/a"))
+        let japaneseAddress = try #require(URL(string: "https://例え.jp/"))
+        #expect(!KitCommandWriter.addressTemplate(for: japaneseAddress, inputs: inputs).isEmpty)
+        let slashInHostAddress = try #require(URL(string: "https://a%2Fb.example.com/"))
+        #expect(KitCommandWriter.addressTemplate(for: slashInHostAddress, inputs: inputs) == "")
+    }
+
     @Test func aRecordedAddressDropsUserinfoAndEmptyOrRepeatedQueryItemsKeepsThePortAndNeedsAHost() throws {
         let inputs = [KitSaveInput(name: "query", description: "", valueThisTime: "swift")]
         let busyAddress = try #require(URL(string: "https://user:password@example.com:8443/find?q=other&q=swift&empty=&flag"))

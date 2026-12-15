@@ -459,9 +459,9 @@ nonisolated enum KitCommandWriter {
         guard let addressComponents = URLComponents(url: url, resolvingAgainstBaseURL: false),
               let scheme = addressComponents.scheme,
               let host = addressComponents.host, !host.isEmpty,
-              // The host is percent-decoded: a host that was encoded, or holds a brace, could pose as a {placeholder}.
-              addressComponents.percentEncodedHost == host,
-              !host.contains("{"), !host.contains("}") else {
+              // The host is percent-decoded: one holding a character that would change the address or pose as a
+              // {placeholder} is refused. Internationalised hosts (münchen.de) are ordinary and stay.
+              !Self.hostHasUnsafeCharacter(host) else {
             return ""
         }
         let inputsWithValues = inputs.filter { !$0.valueThisTime.isEmpty }
@@ -497,6 +497,11 @@ nonisolated enum KitCommandWriter {
             addressText += "?" + queryItemsThatAreInputs.joined(separator: "&")
         }
         return String(addressText.prefix(maximumAddressCharacters))
+    }
+
+    private static func hostHasUnsafeCharacter(_ host: String) -> Bool {
+        let unsafeCharacters = CharacterSet(charactersIn: "{}/?#@\\%").union(.whitespacesAndNewlines).union(.controlCharacters)
+        return host.unicodeScalars.contains { unsafeCharacters.contains($0) }
     }
 
     /// The address as a shell word: each {input-name} of its template becomes that input's variable.
