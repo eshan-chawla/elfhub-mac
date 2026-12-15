@@ -458,6 +458,36 @@ struct BrowserExtensionSettingsRowStateTests {
         _ = rowState.setUp(using: browserExtensionSetup)
         #expect(rowState.removedNote == nil)
     }
+
+    @Test func aFailedRemoveSaysSoAndLeavesTheConnectionsOpenWithNoRemovedNote() throws {
+        let temporaryHomeFolderURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("elfhub-extension-row-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(
+            at: temporaryHomeFolderURL.appendingPathComponent("Library/Application Support/Google/Chrome", isDirectory: true),
+            withIntermediateDirectories: true
+        )
+        let browserExtensionSetup = BrowserExtensionSetup(
+            homeFolderURL: temporaryHomeFolderURL,
+            socketPath: "/private/tmp/elfhub test/browser-bridge.sock"
+        )
+        var rowState = BrowserExtensionSettingsRowState()
+        _ = rowState.setUp(using: browserExtensionSetup)
+        let chromeBrowser = try #require(ChromiumBrowserList.knownBrowsers.first { $0.bundleIdentifier == "com.google.Chrome" })
+        // A folder that can't be changed keeps Chrome's manifest from being removed.
+        let chromeHostsFolderPath = browserExtensionSetup.nativeMessagingHostsFolder(for: chromeBrowser).path
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: chromeHostsFolderPath)
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: chromeHostsFolderPath)
+            try? FileManager.default.removeItem(at: temporaryHomeFolderURL)
+        }
+
+        var didCloseConnections = false
+        rowState.remove(using: browserExtensionSetup, closingConnections: { didCloseConnections = true })
+
+        #expect(!didCloseConnections)
+        #expect(rowState.removedNote == nil)
+        #expect(rowState.setupFailureText?.hasPrefix("Couldn't remove the extension's files") == true)
+    }
 }
 
 // MARK: - What the Settings row says

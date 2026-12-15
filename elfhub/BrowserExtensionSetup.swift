@@ -395,12 +395,13 @@ struct BrowserExtensionSettingsRowState {
         do {
             try browserExtensionSetup.remove()
             setupFailureText = nil
+            // The browser still has the extension loaded, so "Connected" would stay until it is closed here.
+            // Only after every file is gone: a partial removal leaves manifests, and the extension would reconnect.
+            closeConnections()
+            removedNote = "Removed from elfhub. Also remove elfhub on your browser's extensions page: only you can do that."
         } catch {
             setupFailureText = "Couldn't remove the extension's files: \(error.localizedDescription)"
         }
-        // The browser still has the extension loaded, so "Connected" would stay until it is closed here.
-        closeConnections()
-        removedNote = "Removed from elfhub. Also remove elfhub on your browser's extensions page: only you can do that."
         foundNoBrowserToSetUp = false
         browserWaitingToLoad = nil
         isSetUp = browserExtensionSetup.isSetUp

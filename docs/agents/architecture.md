@@ -937,12 +937,12 @@
     set up"; Show folder writes everything again (a browser installed since gets its manifest) and Remove deletes only the manifests,
     the script and the extension folder (going on past a failure, then throwing the first), closes the bridge's connections
     (`closeAllConnections`: their requests fail, the socket keeps listening so a re-added extension can connect) and says under the list
-    that the user must also remove the extension on the browser's extensions page (`removedNote`; Show folder or Install clears it).
-    Opening Settings writes the files again
-    when already set up (a refresh that works clears an earlier failure); showing the list tries to start the bridge when it isn't
-    listening, and in place of the steps says "Another elfhub is using the browser extension." (`socketInUseByAnotherApp`) or that elfhub
-    couldn't open
-    the extension's connection (`BrowserExtensionSetupStatus.bridgeProblemText`); the row's state and actions are
+    that the user must also remove the extension on the browser's extensions page (`removedNote`; Show folder or Install clears it);
+    a Remove that throws does neither.
+    Opening Settings writes the files again when already set up (a refresh that works clears an earlier failure); showing the list tries
+    to start the bridge when it isn't listening, and in place of the steps says "Another elfhub is using the browser extension."
+    (`socketInUseByAnotherApp`) or that elfhub couldn't open the extension's connection
+    (`BrowserExtensionSetupStatus.bridgeProblemText`); the row's state and actions are
     `BrowserExtensionSettingsRowState` (tested). A connected extension whose
     hello version isn't the embedded manifest's (1.10.0) gets "Reload the
     extension

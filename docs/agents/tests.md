@@ -439,8 +439,9 @@ One entry per test file, with what it covers.
   file number) with the script's mode fixed, remove going on past a failure (a read-only folder) and throwing, refresh only when
   set up; `BrowserExtensionInstallTests`: Install for a browser that never ran still writes its manifest (and no other's), Install
   remembers the browser through Show folder until Remove; `BrowserExtensionSettingsRowStateTests`: a failed refresh says so and a
-  working one clears it, set up and remove (closing the
-  connections, the "also remove it in your browser" note, cleared by set up); `BrowserExtensionSetupStatusTests`: the three statuses' words,
+  working one clears it, set up and remove (closing the connections, the "also remove it in
+  your browser" note, cleared by set up), `aFailedRemoveSaysSoAndLeavesTheConnectionsOpenWithNoRemovedNote`;
+  `BrowserExtensionSetupStatusTests`: the three statuses' words,
   `theDescriptionsSayThatKitsRunPageCommandsAndWhatSetUpTurnsOn` (row and onboarding words), when a connected
   extension needs reloading, the two steps' words naming the browser and its page, every browser's extensions page, only installed
   browsers listed in order, connected by bundle identifier, onboarding's Browser step between permissions and your data, and the

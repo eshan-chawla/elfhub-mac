@@ -671,7 +671,7 @@ struct BrowserExtensionBridgeSocketTests {
             bridge.closeAllConnections()
         }
         await #expect(throws: BrowserExtensionBridgeError.connectionClosed) {
-            _ = try await bridge.request("ping", elementIdentifier: nil, on: connectionIdentifier, timeoutSeconds: 600)
+            _ = try await bridge.request("ping", elementIdentifier: nil, on: connectionIdentifier, timeoutSeconds: 5)
         }
         #expect(bridge.connections.isEmpty)
         #expect(bridge.connectedBrowserNames.isEmpty)
