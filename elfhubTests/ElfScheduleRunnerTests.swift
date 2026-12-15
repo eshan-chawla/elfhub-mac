@@ -26,10 +26,18 @@ private final class RecordingScheduleFiring: ElfScheduleFiring {
     var result: ElfScheduleFiringResult = .taskStarted(taskIdentifier: UUID())
     /// Read at the moment of firing, to prove the next time was saved first.
     var onFire: ((ElfSchedule) -> Void)?
+    /// Yields once per firing, so a test can wait for a firing instead of the clock.
+    let firedCallSignal: AsyncStream<Void>
+    private let firedCallSignalContinuation: AsyncStream<Void>.Continuation
+
+    init() {
+        (firedCallSignal, firedCallSignalContinuation) = AsyncStream.makeStream(of: Void.self)
+    }
 
     func fire(_ schedule: ElfSchedule, dueAt: Date?, secondsLate: TimeInterval?) async -> ElfScheduleFiringResult {
         onFire?(schedule)
         firedCalls.append(FiredCall(scheduleIdentifier: schedule.id, dueAt: dueAt, secondsLate: secondsLate))
+        firedCallSignalContinuation.yield()
         // A real firing waits on the model or the notification center.
         await Task.yield()
         return result
@@ -43,7 +51,8 @@ private final class FakeClock {
 }
 
 @MainActor
-@Suite struct ElfScheduleRunnerTests {
+// The signal waits below have no clock; the limit makes a signal that never comes fail the test instead of hanging the run.
+@Suite(.timeLimit(.minutes(1))) struct ElfScheduleRunnerTests {
 
     private static let newYork = TimeZone(identifier: "America/New_York")!
 
@@ -422,8 +431,12 @@ private final class FakeClock {
             }
         }
         await fixture.runner.lookNow()
-        // Lets a Run now that was started during the first firing finish.
-        for _ in 0..<20 { await Task.yield() }
+        if case .runNow = change {
+            // Lets a Run now that was started during the first firing finish: wait for its own firing, not for yields.
+            for await _ in fixture.firing.firedCallSignal {
+                if fixture.firing.firedCalls.contains(where: { $0.scheduleIdentifier == secondSchedule.id }) { break }
+            }
+        }
         return (fixture, firstSchedule, secondSchedule)
     }
 
@@ -478,11 +491,14 @@ private final class FakeClock {
         var sleeperCallCount = 0
         var recordedIntervals: [TimeInterval] = []
         var runnerToStop: ElfScheduleRunner?
+        // The fake sleeper signals when it records the second interval; the test waits on that, never on the clock.
+        let (secondSleepSignal, secondSleepSignalContinuation) = AsyncStream.makeStream(of: Void.self)
         let fixture = try makeFixture(now: Self.newYorkDate(2027, 3, 15, 9, 0)) { interval in
             sleeperCallCount += 1
             if sleeperCallCount >= 2 {
                 recordedIntervals.append(interval)
                 runnerToStop?.stop()
+                secondSleepSignalContinuation.yield()
             }
         }
         defer { fixture.cleanUp() }
@@ -490,20 +506,22 @@ private final class FakeClock {
         try fixture.runner.add(Self.makeSchedule(nextDueAt: Self.newYorkDate(2027, 3, 15, 8, 0)))
 
         fixture.runner.start()
-        let waitDeadline = Date().addingTimeInterval(5)
-        while recordedIntervals.isEmpty, Date() < waitDeadline { await Task.yield() }
-        #expect(!recordedIntervals.isEmpty, "the runner never reached its second sleep within 5 seconds")
+        for await _ in secondSleepSignal { break }
 
         #expect(fixture.firing.firedCalls.count == 1)
         #expect(recordedIntervals.count == 1)
-        #expect(recordedIntervals[0] <= ElfScheduleRunner.longestSleepInSeconds)
+        let firstRecordedInterval = try #require(recordedIntervals.first)
+        #expect(firstRecordedInterval <= ElfScheduleRunner.longestSleepInSeconds)
         fixture.runner.stop()
     }
 
     @Test func aWakeLooksAgain() async throws {
+        // The fake sleeper signals when the loop reaches a long sleep, which is after its launch look ran.
+        let (longSleepReachedSignal, longSleepReachedSignalContinuation) = AsyncStream.makeStream(of: Void.self)
         let fixture = try makeFixture(now: Self.newYorkDate(2027, 3, 15, 7, 0)) { interval in
             // A launch wait of ten seconds passes at once; the long sleeps wait to be cancelled.
             if interval > ElfScheduleRunner.secondsAfterLaunch {
+                longSleepReachedSignalContinuation.yield()
                 try? await Task.sleep(for: .seconds(3_600))
             }
         }
@@ -511,15 +529,14 @@ private final class FakeClock {
         try fixture.runner.add(Self.makeSchedule(nextDueAt: Self.newYorkDate(2027, 3, 15, 8, 0)))
         fixture.runner.start()
         // Let the launch look run (nothing is due yet) and the loop reach its sleep.
-        for _ in 0..<50 { await Task.yield() }
+        for await _ in longSleepReachedSignal { break }
         #expect(fixture.firing.firedCalls.isEmpty)
 
         fixture.clock.currentDate = Self.newYorkDate(2027, 3, 15, 8, 5)
         fixture.notificationCenter.post(name: NSWorkspace.didWakeNotification, object: nil)
-        let waitDeadline = Date().addingTimeInterval(5)
-        while fixture.firing.firedCalls.isEmpty, Date() < waitDeadline { await Task.yield() }
+        for await _ in fixture.firing.firedCallSignal { break }
 
-        #expect(fixture.firing.firedCalls.count == 1, "the wake did not make the runner look again within 5 seconds")
+        #expect(fixture.firing.firedCalls.count == 1)
         fixture.runner.stop()
     }
 }

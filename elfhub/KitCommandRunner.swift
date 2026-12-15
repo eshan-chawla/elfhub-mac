@@ -5,9 +5,11 @@
 //  Runs one kit command: a page command's run.js inside a web page
 //  (KitPageCodeRunner), or its run.sh, as `/bin/sh run.sh` in the command's
 //  folder (an exported kit loses the file's execute bit), with
+//  these three set for a screen command only:
 //    ELFHUB_ACT          the `elfhub act` wrapper, for screen steps
 //    ELFHUB_RUN_TOKEN    the run's token, so those steps are accepted
 //    ELFHUB_ACT_SOCKET   where to send them
+//  and, for every command,
 //    ELFHUB_INPUT_<NAME> each input ("folder" → ELFHUB_INPUT_FOLDER)
 //  and a plain PATH. The command's timeout (COMMAND.md, at most 5 minutes)
 //  ends it, and so do Stop and the task being cancelled. Output is kept up
@@ -19,8 +21,10 @@
 //  .stats.json. A script runs only when its kit is elfhub's own as shipped
 //  or passed its check for its current files (KitLibrary.trust) — checked
 //  here, where every script starts. Whether a run may start at all (action
-//  mode, who asked) is decided by the caller: the `kit` tool for an Elf, or
-//  the user's own button for a built-in command ("Set up for me").
+//  mode for an Elf, Accessibility for everyone) is decided in `run`, which
+//  every caller passes: the `kit` tool and its chains, the saver's trial
+//  runs, and the user's own button for a built-in command ("Set up for
+//  me"). A refused run is neither counted nor logged.
 //
 
 import Foundation
@@ -54,6 +58,9 @@ nonisolated struct KitCommandResult: Equatable, Sendable {
     /// What a run with the page shown apart after one in the background showed about
     /// where the command's page should open from now on.
     var pagePlacementLesson: KitPagePlacementLesson? = nil
+    /// The run never started (action mode or Accessibility was missing): its
+    /// summary is elfhub's own words, and nothing was counted or logged.
+    var wasRefusedBeforeStarting = false
 
     static let maximumSummaryCharacters = 600
 }
@@ -298,11 +305,16 @@ nonisolated final class CappedOutputCollector: @unchecked Sendable {
 final class KitCommandRunner {
     private let library: KitLibrary
     private let sessionRegistry: KitActSessionRegistering?
+    /// Read as each run starts, so a switch turned off a moment ago holds.
+    private let isActionModeEnabled: () -> Bool
+    private let hasAccessibilityPermission: () -> Bool
     private let scriptLauncher: KitScriptLaunching
     /// Runs page commands' code through the browser extension (nil: page
     /// commands can't run, as in the unit-test host unless a test gives one).
     /// inspect_page reaches pages through it too.
     let pageCodeRunner: KitPageCodeRunner?
+    /// Where elfhub's own extension is, told only to a built-in kit as shipped.
+    private let elfhubExtensionFolderPath: @MainActor () -> String
     private let recordAuditEntry: @MainActor (ComputerUseAuditEntry) -> Void
     private let currentDate: () -> Date
 
@@ -312,15 +324,21 @@ final class KitCommandRunner {
     init(
         library: KitLibrary,
         sessionRegistry: KitActSessionRegistering?,
+        isActionModeEnabled: @escaping () -> Bool,
+        hasAccessibilityPermission: @escaping () -> Bool,
         scriptLauncher: KitScriptLaunching = ProcessKitScriptLauncher(),
         pageCodeRunner: KitPageCodeRunner? = nil,
+        elfhubExtensionFolderPath: @escaping @MainActor () -> String = { BrowserExtensionSetup().extensionFolder.path },
         recordAuditEntry: @escaping @MainActor (ComputerUseAuditEntry) -> Void = { ComputerUseAuditLog.shared.record($0) },
         currentDate: @escaping () -> Date = Date.init
     ) {
         self.library = library
         self.sessionRegistry = sessionRegistry
+        self.isActionModeEnabled = isActionModeEnabled
+        self.hasAccessibilityPermission = hasAccessibilityPermission
         self.scriptLauncher = scriptLauncher
         self.pageCodeRunner = pageCodeRunner
+        self.elfhubExtensionFolderPath = elfhubExtensionFolderPath
         self.recordAuditEntry = recordAuditEntry
         self.currentDate = currentDate
     }
@@ -334,7 +352,22 @@ final class KitCommandRunner {
         showsPageInFront: Bool = false,
         onProgress: @escaping (String) -> Void = { _ in }
     ) async -> KitCommandResult {
+        let readCommand = library.command(commandReference)
+        // Every caller passes here (the `kit` tool, chains, the saver's trial
+        // runs, repairs, the user's own buttons), so none can start a
+        // command around action mode or Accessibility.
+        if let readCommand,
+           let reasonItMayNotStart = Self.reasonARunMayNotStart(
+               commandKind: readCommand.command.kind,
+               commandReference: commandReference,
+               startedBy: runStarter,
+               isActionModeEnabled: isActionModeEnabled(),
+               hasAccessibilityPermission: hasAccessibilityPermission()
+           ) {
+            return KitCommandResult(outcome: .failed, summary: reasonItMayNotStart, wasRefusedBeforeStarting: true)
+        }
         let result = await runCommand(
+            readCommand: readCommand,
             commandReference, inputs: inputs, loadsWholePageFirst: loadsWholePageFirst, showsPageInFront: showsPageInFront,
             stopSignal: stopSignal, onProgress: onProgress
         )
@@ -343,7 +376,9 @@ final class KitCommandRunner {
         return result
     }
 
+    /// `readCommand` is the command as `run` read it, so the kit is read once.
     private func runCommand(
+        readCommand: (kit: Kit, command: KitCommand)?,
         _ commandReference: KitCommandReference,
         inputs: [String: String],
         loadsWholePageFirst: Bool,
@@ -351,14 +386,15 @@ final class KitCommandRunner {
         stopSignal: KitRunStopSignal,
         onProgress: @escaping (String) -> Void
     ) async -> KitCommandResult {
-        guard let (kit, command) = library.command(commandReference) else {
+        guard let (kit, command) = readCommand else {
             return Self.failed("there's no command \(commandReference).")
         }
         guard command.kind.runsScript || command.kind == .page else {
             return Self.failed("\(commandReference) has no script to run (its kind is \(command.kind.rawValue)).")
         }
         // The one place a script starts, so no path around the check.
-        if let reasonItCantRun = Self.reasonItCantRun(trust: library.trust(forKitSlug: commandReference.kitSlug), kitSlug: commandReference.kitSlug) {
+        let kitTrust = library.trust(forKitSlug: commandReference.kitSlug)
+        if let reasonItCantRun = Self.reasonItCantRun(trust: kitTrust, kitSlug: commandReference.kitSlug) {
             return Self.failed(reasonItCantRun)
         }
         let missingInputNames = Self.missingInputNames(of: command, given: inputs)
@@ -405,12 +441,16 @@ final class KitCommandRunner {
         }
 
         let deadline = currentDate().addingTimeInterval(TimeInterval(command.timeoutInSeconds))
-        let sessionTicket = sessionRegistry?.beginSession(
-            for: commandReference,
-            deadline: deadline,
-            stopSignal: stopSignal,
-            onProgress: onProgress
-        )
+        // Only a screen command gets `elfhub act` and a run token: a terminal script
+        // holding them could act on the screen with action mode off.
+        let sessionTicket = command.kind == .screen
+            ? sessionRegistry?.beginSession(
+                for: commandReference,
+                deadline: deadline,
+                stopSignal: stopSignal,
+                onProgress: onProgress
+            )
+            : nil
         if command.kind == .screen, sessionTicket == nil {
             return Self.failed("elfhub's screen steps aren't available right now.")
         }
@@ -418,7 +458,12 @@ final class KitCommandRunner {
         let scriptExit = await scriptLauncher.run(
             scriptURL: scriptURL,
             workingDirectoryURL: commandFolderURL,
-            environment: Self.environment(for: command, inputs: inputs, sessionTicket: sessionTicket),
+            environment: Self.environment(
+                for: command, inputs: inputs, sessionTicket: sessionTicket,
+                // Only elfhub's own kit as shipped is told where the extension is, so no
+                // other script can type that folder (or any folder it chose) into a picker.
+                elfhubExtensionFolderPath: kitTrust == .elfhubsOwn ? elfhubExtensionFolderPath() : nil
+            ),
             timeoutInSeconds: command.timeoutInSeconds,
             stopSignal: stopSignal
         )
@@ -457,6 +502,32 @@ final class KitCommandRunner {
 
     // MARK: Pure helpers
 
+    /// Why a run of a command of this kind may not start, or nil when it may.
+    /// A command that acts on the screen needs action mode when an Elf
+    /// started it (the user's own button is their say-so), and one that
+    /// drives apps needs Accessibility whoever started it. The `kit` tool
+    /// asks this too, so an Elf reads the same sentence from either.
+    static func reasonARunMayNotStart(
+        commandKind: KitCommandKind,
+        commandReference: KitCommandReference,
+        startedBy runStarter: KitRunStarter,
+        isActionModeEnabled: Bool,
+        hasAccessibilityPermission: Bool
+    ) -> String? {
+        guard commandKind.actsOnScreen else { return nil }
+        if case .elf = runStarter, !isActionModeEnabled {
+            return "\(commandReference) acts on the screen and action mode is off: tell the user, who can turn it on."
+        }
+        guard commandKind.needsAccessibility, !hasAccessibilityPermission else { return nil }
+        switch runStarter {
+        case .elf:
+            return "\(commandReference) acts on the screen and elfhub doesn't have Accessibility: tell the user."
+        case .userPress:
+            // The user reads this one, as the first step would have said it.
+            return "elfhub needs Accessibility (System Settings › Privacy & Security › Accessibility)."
+        }
+    }
+
     /// Why a kit's commands can't run (never checked, or didn't pass), or
     /// nil when they can.
     static func reasonItCantRun(trust: KitTrust, kitSlug: String) -> String? {
@@ -477,7 +548,12 @@ final class KitCommandRunner {
             .map(\.name)
     }
 
-    static func environment(for command: KitCommand, inputs: [String: String], sessionTicket: KitActSessionTicket?) -> [String: String] {
+    static func environment(
+        for command: KitCommand,
+        inputs: [String: String],
+        sessionTicket: KitActSessionTicket?,
+        elfhubExtensionFolderPath: String?
+    ) -> [String: String] {
         var environment: [String: String] = [
             "PATH": scriptSearchPath,
             "HOME": NSHomeDirectory(),
@@ -488,6 +564,9 @@ final class KitCommandRunner {
             environment["ELFHUB_ACT"] = sessionTicket.actCommandPath
             environment[KitActCommandLine.tokenEnvironmentVariable] = sessionTicket.token
             environment[KitActCommandLine.socketEnvironmentVariable] = sessionTicket.socketPath
+        }
+        if let elfhubExtensionFolderPath {
+            environment["ELFHUB_EXTENSION_FOLDER"] = elfhubExtensionFolderPath
         }
         for commandInput in command.inputs {
             if let inputValue = inputs[commandInput.name] {

@@ -6,13 +6,15 @@
 //  through KitActServer). Kit commands run without the per-request consent
 //  gate — the user's press, or an Elf choosing a command from its kits, is
 //  the request — so the hard lines are kept here, before every step:
-//    - the run hasn't been stopped and is within its time;
+//    - the run hasn't been stopped, hasn't ended and is within its time —
+//      asked again right before the action and before every typed character;
 //    - elfhub has Accessibility, and the screen isn't locked or asleep;
 //    - the app is not on the private apps list, and a browser's page is not
 //      a private website;
 //    - a click, key or text goes only to the app in front;
-//    - text is never typed into a password field or while Secure Event
-//      Input is on.
+//    - text is never typed, and keys never pressed, into a password field;
+//      under Secure Event Input text is never typed and only a ⌘ or ⌃
+//      shortcut is pressed, never paste (⌘V).
 //  Clicks on web content are real pointer clicks at the element's centre,
 //  after scrolling it into view and checking that nothing covers it there
 //  (AXPress on web content can report success without running the page's
@@ -72,7 +74,7 @@ protocol KitScreenControlling: AnyObject {
     /// AXPress on a native control; false when it couldn't (nothing done).
     func pressWithAccessibility(_ element: KitFoundElement) -> Bool
     func postKeyCombo(_ comboString: String) async -> Bool
-    func typeText(_ text: String) async -> Bool
+    func typeText(_ text: String, shouldContinue: () -> Bool) async -> Bool
 
     func isBrowserExtensionConnected(fromApplication bundleIdentifier: String) -> Bool
     /// Whether the extension in that browser may run page commands ("Allow
@@ -219,7 +221,7 @@ final class KitScreenActionExecutor {
         guard let applicationBundleIdentifier = request.applicationBundleIdentifier, let locator = request.locator else {
             return .failure("click needs --app and an element.")
         }
-        if let refusal = await refusalBeforeActing(in: applicationBundleIdentifier) { return .failure(refusal) }
+        if let refusal = await refusalBeforeActing(in: applicationBundleIdentifier, session: session) { return .failure(refusal) }
         let clickStyle = request.clickStyle ?? .single
         guard let firstFoundElement = controller.findElement(locator, inApplication: applicationBundleIdentifier),
               firstFoundElement.isVisible || firstFoundElement.isInsideWebContent else {
@@ -236,7 +238,7 @@ final class KitScreenActionExecutor {
         case let .success(readyElement): foundElement = readyElement
         case let .failure(notReady): return .failure(notReady.reason)
         }
-        if let refusal = await refusalBeforeActing(in: applicationBundleIdentifier) { return .failure(refusal) }
+        if let refusal = await refusalBeforeActing(in: applicationBundleIdentifier, session: session) { return .failure(refusal) }
         session.rememberPointerBeforeFirstClick(controller.pointerLocation())
         let clickPoint = CGPoint(x: foundElement.frame.midX, y: foundElement.frame.midY)
         if clickStyle.isSingle {
@@ -252,13 +254,13 @@ final class KitScreenActionExecutor {
         guard let applicationBundleIdentifier = request.applicationBundleIdentifier, let locator = request.locator else {
             return .failure("hover needs --app and an element.")
         }
-        if let refusal = await refusalBeforeActing(in: applicationBundleIdentifier) { return .failure(refusal) }
+        if let refusal = await refusalBeforeActing(in: applicationBundleIdentifier, session: session) { return .failure(refusal) }
         let foundElement: KitFoundElement
         switch await elementReadyForThePointer(locator, inApplication: applicationBundleIdentifier) {
         case let .success(readyElement): foundElement = readyElement
         case let .failure(notReady): return .failure(notReady.reason)
         }
-        if let refusal = await refusalBeforeActing(in: applicationBundleIdentifier) { return .failure(refusal) }
+        if let refusal = await refusalBeforeActing(in: applicationBundleIdentifier, session: session) { return .failure(refusal) }
         session.rememberPointerBeforeFirstClick(controller.pointerLocation())
         await controller.movePointer(to: CGPoint(x: foundElement.frame.midX, y: foundElement.frame.midY))
         session.recordActed(inApplication: applicationBundleIdentifier)
@@ -271,7 +273,7 @@ final class KitScreenActionExecutor {
         guard let applicationBundleIdentifier = request.applicationBundleIdentifier, let locator = request.locator else {
             return .failure("drag needs --app and an element.")
         }
-        if let refusal = await refusalBeforeActing(in: applicationBundleIdentifier) { return .failure(refusal) }
+        if let refusal = await refusalBeforeActing(in: applicationBundleIdentifier, session: session) { return .failure(refusal) }
         let startElement: KitFoundElement
         switch await elementReadyForThePointer(locator, inApplication: applicationBundleIdentifier) {
         case let .success(readyElement): startElement = readyElement
@@ -290,7 +292,7 @@ final class KitScreenActionExecutor {
         } else {
             return .failure("drag needs where to let go.")
         }
-        if let refusal = await refusalBeforeActing(in: applicationBundleIdentifier) { return .failure(refusal) }
+        if let refusal = await refusalBeforeActing(in: applicationBundleIdentifier, session: session) { return .failure(refusal) }
         session.rememberPointerBeforeFirstClick(controller.pointerLocation())
         await controller.dragWithPointer(from: startPoint, to: endPoint)
         session.recordActed(inApplication: applicationBundleIdentifier)
@@ -332,7 +334,20 @@ final class KitScreenActionExecutor {
         guard let applicationBundleIdentifier = request.applicationBundleIdentifier, let comboString = request.text else {
             return .failure("keys needs --app and a combo.")
         }
-        if let refusal = await refusalBeforeActing(in: applicationBundleIdentifier) { return .failure(refusal) }
+        if let refusal = await refusalBeforeActing(in: applicationBundleIdentifier, session: session) { return .failure(refusal) }
+        // Keys are text as much as `type` is: in a password field every combo is refused; under Secure Event Input
+        // only a ⌘ or ⌃ shortcut goes through, since a letter, digit or Return would be text into the secure input,
+        // and ⌘V is refused too because it pastes the clipboard there (Accessibility may not report the field).
+        let isFocusedFieldSecure = await controller.isFocusedElementSecureTextField()
+        let isSecureEventInputActive = controller.isSecureEventInputActive()
+        if isFocusedFieldSecure
+            || (isSecureEventInputActive
+                && (!Self.keyComboHoldsCommandOrControl(comboString) || Self.keyComboPastes(comboString))) {
+            return .failure("that's a password field: pressing keys there is the user's step.")
+        }
+        // The focused-field lookup waits on Accessibility, so Stop, the run's end, a locked screen, another app in
+        // front or a private website may have come meanwhile: every hard line is asked again right before the key.
+        if let refusal = await refusalBeforeActing(in: applicationBundleIdentifier, session: session) { return .failure(refusal) }
         guard await controller.postKeyCombo(comboString) else {
             return .failure("\"\(comboString)\" isn't a key combination elfhub knows.")
         }
@@ -340,17 +355,35 @@ final class KitScreenActionExecutor {
         return .success
     }
 
+    /// Whether a combo holds ⌘ or ⌃, so it is a shortcut and not text. A combo elfhub can't resolve counts as no.
+    static func keyComboHoldsCommandOrControl(_ comboString: String) -> Bool {
+        guard let resolvedKeyCombo = ScreenActionSynthesizer.resolveKeyCombo(from: comboString) else { return false }
+        return !resolvedKeyCombo.modifiers.isDisjoint(with: [.maskCommand, .maskControl])
+    }
+
+    /// Whether a combo is paste (V with ⌘, whatever else is held). Decided with the same resolver as every combo,
+    /// so modifier aliases ("command", "opt") and the keyboard layout are handled the same way.
+    static func keyComboPastes(_ comboString: String) -> Bool {
+        guard let resolvedKeyCombo = ScreenActionSynthesizer.resolveKeyCombo(from: comboString),
+              let resolvedVKey = ScreenActionSynthesizer.resolveKeyCombo(from: "v") else { return false }
+        return resolvedKeyCombo.keyCode == resolvedVKey.keyCode && resolvedKeyCombo.modifiers.contains(.maskCommand)
+    }
+
     private func type(_ request: KitActRequest, in session: KitActSession) async -> KitActResponse {
         guard let applicationBundleIdentifier = request.applicationBundleIdentifier, let text = request.text else {
             return .failure("type needs --app and the text.")
         }
-        if let refusal = await refusalBeforeActing(in: applicationBundleIdentifier) { return .failure(refusal) }
+        if let refusal = await refusalBeforeActing(in: applicationBundleIdentifier, session: session) { return .failure(refusal) }
         let isFocusedFieldSecure = await controller.isFocusedElementSecureTextField()
         if controller.isSecureEventInputActive() || isFocusedFieldSecure {
             return .failure("that's a password field: typing there is the user's step.")
         }
-        guard await controller.typeText(text) else {
-            return .failure("couldn't type the text.")
+        let typedAllOfIt = await controller.typeText(text, shouldContinue: {
+            self.reasonTypingMustStop(in: applicationBundleIdentifier, session: session) == nil
+        })
+        guard typedAllOfIt else {
+            // Cut short: the reason it was cut, not a vague failure.
+            return .failure(reasonTypingMustStop(in: applicationBundleIdentifier, session: session) ?? "couldn't type the text.")
         }
         session.recordActed(inApplication: applicationBundleIdentifier)
         return .success
@@ -419,9 +452,14 @@ final class KitScreenActionExecutor {
         return nil
     }
 
-    /// Before a click, key or text: what reading needs, the app in front,
-    /// and a page that isn't a private website.
-    private func refusalBeforeActing(in applicationBundleIdentifier: String) async -> String? {
+    /// Before a click, key or text: the run still going (asked again here,
+    /// right before the action, since Stop or the run's end can land while
+    /// a page settles), what reading needs, the app in front, and a page
+    /// that isn't a private website.
+    private func refusalBeforeActing(in applicationBundleIdentifier: String, session: KitActSession) async -> String? {
+        if let stoppedReason = session.reasonItCantGoOn() {
+            return stoppedReason
+        }
         if let readingRefusal = refusalBeforeReading(in: applicationBundleIdentifier) {
             return readingRefusal
         }
@@ -431,6 +469,26 @@ final class KitScreenActionExecutor {
         if let pageHost = BrowserPageMapBuilder.pageHost(fromWebAreaAddress: controller.pageAddress(inApplication: applicationBundleIdentifier)),
            controller.isPrivateWebsite(host: pageHost) {
             return Self.privateWebsiteRefusal
+        }
+        return nil
+    }
+
+    /// Asked before every typed character, so typing ends within one when
+    /// the run is stopped, ends or runs out of time, the screen locks, the
+    /// app leaves the front or Secure Event Input comes on mid-string.
+    /// Synchronous, as the synthesizer asks between characters.
+    private func reasonTypingMustStop(in applicationBundleIdentifier: String, session: KitActSession) -> String? {
+        if let stoppedReason = session.reasonItCantGoOn() {
+            return stoppedReason
+        }
+        if controller.isScreenUnavailable() {
+            return "the screen is locked or asleep."
+        }
+        guard controller.frontmostApplicationBundleIdentifier() == applicationBundleIdentifier else {
+            return "\(applicationBundleIdentifier) isn't in front any more."
+        }
+        if controller.isSecureEventInputActive() {
+            return "that's a password field: typing there is the user's step."
         }
         return nil
     }
@@ -679,8 +737,8 @@ final class AccessibilityKitScreenController: KitScreenControlling {
         await ScreenActionSynthesizer.performKeyCombo(comboString: comboString)
     }
 
-    func typeText(_ text: String) async -> Bool {
-        await ScreenActionSynthesizer.typeText(text)
+    func typeText(_ text: String, shouldContinue: () -> Bool) async -> Bool {
+        await ScreenActionSynthesizer.typeText(text, shouldContinue: shouldContinue)
     }
 
     func isBrowserExtensionConnected(fromApplication bundleIdentifier: String) -> Bool {

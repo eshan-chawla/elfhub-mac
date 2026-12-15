@@ -257,8 +257,11 @@ nonisolated struct KitCommand: Equatable, Sendable {
         inputsValue.components(separatedBy: "\n").compactMap { inputLine in
             let trimmedLine = inputLine.trimmingCharacters(in: .whitespaces)
             guard !trimmedLine.isEmpty else { return nil }
-            let lineParts = trimmedLine.split(separator: ":", maxSplits: 1)
-            let inputName = String(lineParts[0]).trimmingCharacters(in: .whitespaces)
+            // Keep empty parts: a line like ": text" then has an empty name (refused below) instead of
+            // its description being promoted to the name, and ":" can't leave no parts to index.
+            let lineParts = trimmedLine.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
+            guard let namePart = lineParts.first else { return nil }
+            let inputName = String(namePart).trimmingCharacters(in: .whitespaces)
             guard KitCommandReference.isSlug(inputName) else { return nil }
             let inputDescription = lineParts.count > 1 ? String(lineParts[1]).trimmingCharacters(in: .whitespaces) : ""
             return KitCommandInput(name: inputName, description: inputDescription)

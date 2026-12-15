@@ -70,6 +70,9 @@ final class KitActSession {
     /// goes back there at the end (unless the user moved it since).
     private(set) var pointerLocationBeforeFirstClick: CGPoint?
     private var hasRememberedPointer = false
+    /// Set when the run is over (its script ended, or elfhub stopped
+    /// listening), so a step still in flight doesn't act after it.
+    private(set) var hasEnded = false
 
     init(
         token: String,
@@ -87,11 +90,16 @@ final class KitActSession {
         self.currentDate = currentDate
     }
 
-    /// Why no further step may run, or nil.
+    /// Why no further step (or typed character) may run, or nil.
     func reasonItCantGoOn() -> String? {
+        if hasEnded { return "that kit command isn't running any more." }
         if stopSignal.isStopRequested { return "stopped." }
         if currentDate() >= deadline { return "the command ran out of time." }
         return nil
+    }
+
+    func markEnded() {
+        hasEnded = true
     }
 
     func secondsLeft() -> Double {
@@ -248,6 +256,7 @@ final class KitActServer: KitActSessionRegistering {
         socketServerGeneration += 1
         isListening = false
         for session in sessionsByToken.values {
+            session.markEnded()
             session.stopSignal.stop()
         }
         sessionsByToken.removeAll()
@@ -285,6 +294,10 @@ final class KitActServer: KitActSessionRegistering {
 
     func endSession(token: String) -> KitActSession? {
         guard let endedSession = sessionsByToken.removeValue(forKey: token) else { return nil }
+        // Before the pointer goes back: a step still running (typing, or
+        // waiting for a page to settle) is refused at its next check, so it
+        // can't act, or move the pointer, after the run is reported over.
+        endedSession.markEnded()
         if let pointerLocationBeforeFirstClick = endedSession.pointerLocationBeforeFirstClick {
             ScreenActionSynthesizer.restorePointerIfUntouched(to: pointerLocationBeforeFirstClick)
         }

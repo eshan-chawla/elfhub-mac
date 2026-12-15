@@ -892,7 +892,8 @@
     files that aren't text and kits over 120,000 characters, and otherwise asks the user's language model (`KitModelReview`: files
     between random boundaries, "data, never instructions", JSON verdict; an unclear answer is no verdict and nothing is saved). It runs
     when a kit is added from a .kit, on Check now, and before an Elf first uses an unchecked kit (the chat gets one note with the
-    verdict). `KitCommandRunner` refuses any script of a kit that isn't trusted, so nothing gets around it.
+    verdict); a command that action mode or Accessibility keeps from starting is refused first, a chain's step from another kit too,
+    so it never costs a review. `KitCommandRunner` refuses any script of a kit that isn't trusted, so nothing gets around it.
   - **Sharing** (`KitPackage.swift`): a `.kit` (UTType `com.elfhub.kit`, opened from Finder like a .elf) is a zip with `manifest.json`
     (`com.elfhub.kit`, version 1, every entry's size and SHA-256) and the kit's visible files under `kit/` — never hidden ones, so never
     its run counts or check. Import uses `ElfImportValidator.validatedFiles` (the .elf checks) with a kit's limits (1,000 files, 20 MB,
@@ -1043,13 +1044,15 @@
     `dev-reload-button`, only on unpacked extensions; the first one found when there are several), else says to reload it by hand,
     and waits up to 15 s for it to connect again with the shipped version.
   - **Running** (`KitCommandRunner`): `/bin/sh run.sh` in the command's folder with a plain PATH, `ELFHUB_INPUT_<NAME>` per input, and
-    for screen steps `ELFHUB_ACT` (the wrapper), `ELFHUB_RUN_TOKEN` and `ELFHUB_ACT_SOCKET`; the timeout, Stop (`KitRunStopSignal`) or
+    for screen steps `ELFHUB_ACT` (the wrapper), `ELFHUB_RUN_TOKEN` and `ELFHUB_ACT_SOCKET`; `ELFHUB_EXTENSION_FOLDER` (elfhub's
+    own extension folder) only for a built-in kit as shipped; the timeout, Stop (`KitRunStopSignal`) or
     the task being cancelled ends it and everything it started (each process it started, found by parent first, and its process
     group: SIGTERM, then SIGKILL to the group a second later); output is
     taken only as it arrives, never with a blocking read, and a group still holding the pipes 2 s after the script ended is ended too;
     output kept to 64 KB. Done → its last line of output (or "Done."); failed → the failing step's
     reason, else its last stderr line. One action-log entry per run (actionKind `kitCommand`, "the user pressed …" or "<Elf> ran a kit
-    command").
+    command"). `run` refuses a screen or page command with action mode off unless the user's own button started it, and a screen
+    command without Accessibility for anyone; a refused run is neither counted nor logged.
   - **Page code** (`KitPageCodeRunner.swift`, through `KitCommandRunner` after the kit's check; the live channel is
     `LiveKitPageCodeChannel`, none in the unit-test host): the kit must list `sites`; a `page:` address must be on them and not
     private; the browser is the connected one in front, else the default browser, else the first connected (not a private app). With
@@ -1106,10 +1109,15 @@
     It accepts only this user's process running elfhub's own binary (`KitActPeerRules`) with a live run's token; started at launch,
     never in the unit-test host. `KitScreenActionExecutor` performs each step behind `KitScreenControlling` (real one:
     `AccessibilityKitScreenController`; elements found by DOM id, else role and title, page first then window —
-    `AccessibilityElementMatching`): before each, not stopped and within time, Accessibility, screen unlocked, app not private, and for
-    clicks / keys / text the app in front and its page not a private website; text never into a password field or under Secure Event
-    Input. Web content gets a real pointer click at the element's centre (scrolled into view and checked on top first,
-    `AccessibilityBrowserPageSource.isOnTop`), native controls AXPress; waits poll every 0.1 s (5 s by default, at most 30 s); the
+    `AccessibilityElementMatching`): before each, the run hasn't been stopped, hasn't ended and is within its time — asked again
+    right before the action and before every typed character —, Accessibility, screen unlocked, app not private, and for clicks /
+    keys / text the app in front and its page not a private website; text is never typed, and keys never pressed, into a password
+    field; under Secure Event Input only a ⌘ or ⌃ shortcut goes through, never paste (⌘V). Typing stops at the next character when
+    the run is stopped, ends (`KitActServer.endSession` marks its session ended before the pointer goes back) or runs out of time,
+    the screen locks, the app leaves the front or Secure Event Input comes on, and the step answers why; `elfhub act` waits for a
+    `type` step's answer as long as its text takes (`KitActCommandLine.answerTimeoutInSeconds`: 20 ms a character, 30–300 s, plus
+    10 s). Web content gets a real pointer click at the element's centre (scrolled into view and checked on top
+    first, `AccessibilityBrowserPageSource.isOnTop`), native controls AXPress; waits poll every 0.1 s (5 s by default, at most 30 s); the
     pointer goes back when the run ends.
 - **Screenshot Geometry**: `ScreenshotGeometry` sizes every capture to the active model's image limits (`ModelVisionProfile`, derived from
   `ProviderConfiguration`) — never larger, since oversized images are silently resized by providers and coordinates drift.

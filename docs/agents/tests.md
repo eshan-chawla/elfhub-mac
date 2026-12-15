@@ -391,12 +391,15 @@ One entry per test file, with what it covers.
   a plain environment with the run's token and only the command's inputs, a failure's reason from the failing step first, the timeout,
   Stop (nothing it started left running; every process a script started found), missing inputs / unrun kinds / unknown commands start
   nothing, screen commands need the step service, the action-log entry
-  and run counts; the `kit` tool: a run reported in a line, listing a kit, missing inputs, unknown kits and commands, action mode for
-  screen commands, a failure without the screen agent, a command's job as a screen-agent hand-over; an unchecked kit checked before
-  its first use with one chat note — and refused without an auditor, by the runner too —, a changed file needing a new check, a
-  failed check never run or re-reviewed, chains in order with `{input}` values and stopping at the first failure, never a chain in a
-  chain, an unreadable `runs:` line refusing the chain, turned-off kits hidden; a run reported for the reply's card while running and
-  when done; a page command's or declared output's whole result for the Elf, cut at 20,000 characters)
+  and run counts; the runner's own gate (screen and page commands refused with action mode off unless the user's button started them,
+  a screen command without Accessibility for anyone, a refused run neither counted nor logged); the `kit` tool: a run reported in a
+  line, listing a kit, missing inputs, unknown kits and commands, action mode for screen, agent and chained commands, a failure
+  without the screen agent, a command's job as a screen-agent hand-over; an unchecked kit checked before its first use with one
+  chat note — and refused without an auditor, by the runner too —, but never reviewed for a command (or another kit's chain step)
+  that action mode keeps from starting, a changed file needing a new check, a failed check never run or re-reviewed, chains in order
+  with `{input}` values and stopping at the first failure, never a chain in a chain, an unreadable `runs:` line refusing the chain,
+  turned-off kits hidden; a run reported for the reply's card while running and when done; a page command's or declared output's
+  whole result for the Elf, cut at 20,000 characters)
 - `KitPageCodeRunnerTests` (a fake channel: kit sites with subdomains but not lookalikes, `page:` inputs URL-encoded and only web
   addresses, which browser, the result's text; code sent with its inputs, host and time to the tab in front on a kit site; nothing
   sent for another site, a private site or app, no sites, no browser, a window the extension can't see, or user scripts off (naming

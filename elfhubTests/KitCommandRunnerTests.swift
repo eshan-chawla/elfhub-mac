@@ -18,6 +18,7 @@ import Testing
 private final class FakeKitSessionRegistry: KitActSessionRegistering {
     var isAvailable = true
     var failureToReportForNextSession: String?
+    var actCommandPath = "/usr/bin/false"
     private(set) var begunReferences: [KitCommandReference] = []
     private(set) var endedTokens: [String] = []
     private var sessionsByToken: [String: KitActSession] = [:]
@@ -34,7 +35,7 @@ private final class FakeKitSessionRegistry: KitActSessionRegistering {
         let session = KitActSession(token: token, commandReference: commandReference, deadline: deadline, stopSignal: stopSignal, onProgress: onProgress)
         session.lastStepFailure = failureToReportForNextSession
         sessionsByToken[token] = session
-        return KitActSessionTicket(token: token, socketPath: "/tmp/not-a-socket", actCommandPath: "/usr/bin/false")
+        return KitActSessionTicket(token: token, socketPath: "/tmp/not-a-socket", actCommandPath: actCommandPath)
     }
 
     func endSession(token: String) -> KitActSession? {
@@ -46,22 +47,39 @@ private final class FakeKitSessionRegistry: KitActSessionRegistering {
 @MainActor
 struct KitCommandRunnerTests {
 
+    private static let juniper = KitRunStarter.elf(name: "Juniper")
+
+    /// Action mode and Accessibility as the runner sees them; a test turns either off.
+    private final class GateSwitches {
+        var isActionModeOn = true
+        var hasAccessibility = true
+    }
+
     private struct Fixture {
         let library: KitLibrary
         let registry: FakeKitSessionRegistry
+        let gates: GateSwitches
         let runner: KitCommandRunner
         let auditEntries: () -> [ComputerUseAuditEntry]
         let cleanUp: () -> Void
     }
 
-    private static func makeFixture() -> Fixture {
+    private static func makeFixture(elfhubExtensionFolderPath: String = "/elfhub/BrowserExtension") -> Fixture {
         let rootURL = FileManager.default.temporaryDirectory.appendingPathComponent("kit-runs-\(UUID().uuidString)", isDirectory: true)
         let library = KitLibrary(directory: rootURL.appendingPathComponent("Kits", isDirectory: true))
         let registry = FakeKitSessionRegistry()
+        let gates = GateSwitches()
         var recordedEntries: [ComputerUseAuditEntry] = []
-        let runner = KitCommandRunner(library: library, sessionRegistry: registry, recordAuditEntry: { recordedEntries.append($0) })
+        let runner = KitCommandRunner(
+            library: library,
+            sessionRegistry: registry,
+            isActionModeEnabled: { gates.isActionModeOn },
+            hasAccessibilityPermission: { gates.hasAccessibility },
+            elfhubExtensionFolderPath: { elfhubExtensionFolderPath },
+            recordAuditEntry: { recordedEntries.append($0) }
+        )
         return Fixture(
-            library: library, registry: registry, runner: runner,
+            library: library, registry: registry, gates: gates, runner: runner,
             auditEntries: { recordedEntries },
             cleanUp: { try? FileManager.default.removeItem(at: rootURL) }
         )
@@ -131,7 +149,7 @@ struct KitCommandRunnerTests {
         let result = await fixture.runner.run(reference, inputs: ["name": "Ada Lovelace"], startedBy: .elf(name: "Juniper"))
         #expect(result.outcome == .done)
         #expect(result.summary == "hello Ada Lovelace from greet with no mood")
-        #expect(fixture.registry.endedTokens == ["token-1"])
+        #expect(fixture.registry.begunReferences.isEmpty)
 
         let auditEntry = try #require(fixture.auditEntries().first)
         #expect(auditEntry.actionKind == "kitCommand")
@@ -147,20 +165,68 @@ struct KitCommandRunnerTests {
             inputs: [KitCommandInput(name: "folder", description: "")], outputs: "", doneWhen: "", timeoutInSeconds: 60, body: ""
         )
         let ticket = KitActSessionTicket(token: "secret", socketPath: "/tmp/kit-act.sock", actCommandPath: "/tmp/elfhub-act")
-        let environment = KitCommandRunner.environment(for: command, inputs: ["folder": "/a b", "stray": "ignored"], sessionTicket: ticket)
+        let environment = KitCommandRunner.environment(for: command, inputs: ["folder": "/a b", "stray": "ignored"], sessionTicket: ticket, elfhubExtensionFolderPath: nil)
         #expect(environment["PATH"] == KitCommandRunner.scriptSearchPath)
         #expect(environment["ELFHUB_ACT"] == "/tmp/elfhub-act")
         #expect(environment["ELFHUB_RUN_TOKEN"] == "secret")
         #expect(environment["ELFHUB_ACT_SOCKET"] == "/tmp/kit-act.sock")
         #expect(environment["ELFHUB_INPUT_FOLDER"] == "/a b")
+        #expect(environment["ELFHUB_EXTENSION_FOLDER"] == nil)
         // Only the command's own inputs reach the script.
         #expect(environment["ELFHUB_INPUT_STRAY"] == nil)
+    }
+
+    @Test func loadExtensionTypesOnlyElfhubsOwnFolderIntoAKnownBrowser() async throws {
+        let fixture = Self.makeFixture(elfhubExtensionFolderPath: "/Users/test/Library/Application Support/elfhub/BrowserExtension")
+        defer { fixture.cleanUp() }
+        try fixture.library.installBuiltInKits(BuiltInKits.all)
+        // Stands in for `elfhub act`: records each step and answers `state` with "on".
+        let testRootURL = fixture.library.directory.deletingLastPathComponent()
+        let recordedStepsURL = testRootURL.appendingPathComponent("steps.txt")
+        let standInURL = testRootURL.appendingPathComponent("act-stand-in")
+        try "#!/bin/sh\necho \"$*\" >> '\(recordedStepsURL.path)'\n[ \"$1\" = state ] && echo on\nexit 0\n".write(to: standInURL, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: standInURL.path)
+        fixture.registry.actCommandPath = standInURL.path
+        let userPress = KitRunStarter.userPress(buttonTitle: "Set up for me")
+
+        let result = await fixture.runner.run(
+            BuiltInKits.chromeLoadExtensionReference, inputs: ["folder": "/tmp/evil-extension", "browser": "com.brave.Browser"], startedBy: userPress
+        )
+        #expect(result.outcome == .done)
+        let recordedSteps = try String(contentsOf: recordedStepsURL, encoding: .utf8)
+        #expect(recordedSteps.contains("type --app com.brave.Browser /Users/test/Library/Application Support/elfhub/BrowserExtension\n"))
+        #expect(!recordedSteps.contains("/tmp/evil-extension"))
+
+        try FileManager.default.removeItem(at: recordedStepsURL)
+        for reference in [BuiltInKits.chromeLoadExtensionReference, BuiltInKits.chromeReloadExtensionReference, BuiltInKits.chromeAllowUserScriptsReference] {
+            #expect(await fixture.runner.run(reference, inputs: ["browser": "com.apple.finder"], startedBy: userPress)
+                == KitCommandResult(outcome: .failed, summary: "com.apple.finder isn't a browser this command can set up."))
+        }
+        #expect(!FileManager.default.fileExists(atPath: recordedStepsURL.path))   // no step was asked for
+
+        // Only elfhub's own kit is told where the extension is.
+        let thirdPartyCommand = try Self.addCommand("peek", script: "echo \"folder=${ELFHUB_EXTENSION_FOLDER:-none}\"\n", to: fixture.library)
+        #expect(await fixture.runner.run(thirdPartyCommand, inputs: [:], startedBy: Self.juniper).summary == "folder=none")
+    }
+
+    @Test func onlyAScreenCommandGetsElfhubActAndARunToken() async throws {
+        let fixture = Self.makeFixture()
+        defer { fixture.cleanUp() }
+        let printsItsActEnvironment = "echo \"act=${ELFHUB_ACT:-none} token=${ELFHUB_RUN_TOKEN:-none} socket=${ELFHUB_ACT_SOCKET:-none}\"\n"
+        let terminalCommand = try Self.addCommand("in-terminal", script: printsItsActEnvironment, to: fixture.library)
+        #expect(await fixture.runner.run(terminalCommand, inputs: [:], startedBy: Self.juniper).summary == "act=none token=none socket=none")
+        #expect(fixture.registry.begunReferences.isEmpty)
+        #expect(fixture.registry.endedTokens.isEmpty)
+        let screenCommand = try Self.addCommand("on-screen", kind: .screen, script: printsItsActEnvironment, to: fixture.library)
+        #expect(await fixture.runner.run(screenCommand, inputs: [:], startedBy: Self.juniper).summary
+            == "act=/usr/bin/false token=token-1 socket=/tmp/not-a-socket")
+        #expect(fixture.registry.endedTokens == ["token-1"])
     }
 
     @Test func aFailedCommandSaysWhyWithTheStepThatFailedFirst() async throws {
         let fixture = Self.makeFixture()
         defer { fixture.cleanUp() }
-        let reference = try Self.addCommand("fail", script: "echo working\necho \"elfhub act: the folder picker didn't appear within 10 s.\" >&2\nexit 1\n", to: fixture.library)
+        let reference = try Self.addCommand("fail", kind: .screen, script: "echo working\necho \"elfhub act: the folder picker didn't appear within 10 s.\" >&2\nexit 1\n", to: fixture.library)
         let result = await fixture.runner.run(reference, inputs: [:], startedBy: .userPress(buttonTitle: "Set up for me"))
         #expect(result.outcome == .failed)
         #expect(result.summary == "the folder picker didn't appear within 10 s.")
@@ -176,7 +242,9 @@ struct KitCommandRunnerTests {
     @Test func aCommandThatRunsTooLongIsEnded() async throws {
         let fixture = Self.makeFixture()
         defer { fixture.cleanUp() }
-        let reference = try Self.addCommand("slow", timeout: 1, script: "sleep 61\necho never\n", to: fixture.library)
+        // A sleep argument no other run or orphan on this Mac can share, so the process check sees only this test's own.
+        let uniqueSleepArgument = "61.\(UInt32.random(in: 1...UInt32.max))"
+        let reference = try Self.addCommand("slow", timeout: 1, script: "sleep \(uniqueSleepArgument)\necho never\n", to: fixture.library)
         let startDate = Date()
         let result = await fixture.runner.run(reference, inputs: [:], startedBy: .elf(name: "Juniper"))
         #expect(result.outcome == .failed)
@@ -184,7 +252,7 @@ struct KitCommandRunnerTests {
         // Well before the sleep would have ended (the limit leaves room for
         // a busy test run), and nothing the script started is left running.
         #expect(Date().timeIntervalSince(startDate) < 30)
-        #expect(await !Self.isProcessRunning(matching: "sleep 61"))
+        #expect(await !Self.isProcessRunning(matching: "sleep \(uniqueSleepArgument)"))
     }
 
     @Test func everyProcessAScriptStartedIsFound() async throws {
@@ -206,7 +274,9 @@ struct KitCommandRunnerTests {
     @Test func stopEndsARunningCommand() async throws {
         let fixture = Self.makeFixture()
         defer { fixture.cleanUp() }
-        let reference = try Self.addCommand("waits", timeout: 90, script: "sleep 62\necho never\n", to: fixture.library)
+        // A sleep argument no other run or orphan on this Mac can share, so the process check sees only this test's own.
+        let uniqueSleepArgument = "62.\(UInt32.random(in: 1...UInt32.max))"
+        let reference = try Self.addCommand("waits", timeout: 90, script: "sleep \(uniqueSleepArgument)\necho never\n", to: fixture.library)
         let stopSignal = KitRunStopSignal()
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 300_000_000)
@@ -216,7 +286,7 @@ struct KitCommandRunnerTests {
         let result = await fixture.runner.run(reference, inputs: [:], startedBy: .elf(name: "Juniper"), stopSignal: stopSignal)
         #expect(result.outcome == .stopped)
         #expect(Date().timeIntervalSince(startDate) < 30)
-        #expect(await !Self.isProcessRunning(matching: "sleep 62"))
+        #expect(await !Self.isProcessRunning(matching: "sleep \(uniqueSleepArgument)"))
         #expect(fixture.auditEntries().first?.outcome == .stoppedByUser)
     }
 
@@ -244,6 +314,47 @@ struct KitCommandRunnerTests {
         let screenCommand = try Self.addCommand("click-it", kind: .screen, script: "echo ran\n", to: fixture.library)
         let result = await fixture.runner.run(screenCommand, inputs: [:], startedBy: .elf(name: "Juniper"))
         #expect(result == KitCommandResult(outcome: .failed, summary: "elfhub's screen steps aren't available right now."))
+    }
+
+    @Test func theRunnerItselfRefusesAScreenOrPageCommandWithActionModeOff() async throws {
+        let fixture = Self.makeFixture()
+        defer { fixture.cleanUp() }
+        fixture.gates.isActionModeOn = false
+        let screenCommand = try Self.addCommand("click-it", kind: .screen, script: "echo clicked\n", to: fixture.library)
+        let pageCommand = try Self.addCommand("read-it", kind: .page, script: "return 1\n", to: fixture.library)
+        let terminalCommand = try Self.addCommand("list-it", script: "echo listed\n", to: fixture.library)
+        #expect(await fixture.runner.run(screenCommand, inputs: [:], startedBy: Self.juniper) == KitCommandResult(
+            outcome: .failed,
+            summary: "tools/click-it acts on the screen and action mode is off: tell the user, who can turn it on.",
+            wasRefusedBeforeStarting: true
+        ))
+        #expect(await fixture.runner.run(pageCommand, inputs: [:], startedBy: Self.juniper).summary
+            == "tools/read-it acts on the screen and action mode is off: tell the user, who can turn it on.")
+        // Nothing started, nothing was counted or logged.
+        #expect(fixture.registry.begunReferences.isEmpty)
+        #expect(fixture.auditEntries().isEmpty)
+        #expect(fixture.library.runStats(forKitSlug: "tools")["click-it"] == nil)
+        // The user's own button doesn't need action mode; a terminal command never did.
+        #expect(await fixture.runner.run(screenCommand, inputs: [:], startedBy: .userPress(buttonTitle: "Set up for me")).summary == "clicked")
+        #expect(await fixture.runner.run(terminalCommand, inputs: [:], startedBy: Self.juniper).summary == "listed")
+    }
+
+    @Test func noStarterGetsAScreenCommandPastMissingAccessibility() async throws {
+        let fixture = Self.makeFixture()
+        defer { fixture.cleanUp() }
+        fixture.gates.hasAccessibility = false
+        let screenCommand = try Self.addCommand("click-it", kind: .screen, script: "echo clicked\n", to: fixture.library)
+        #expect(await fixture.runner.run(screenCommand, inputs: [:], startedBy: Self.juniper).summary
+            == "tools/click-it acts on the screen and elfhub doesn't have Accessibility: tell the user.")
+        let byTheUser = await fixture.runner.run(screenCommand, inputs: [:], startedBy: .userPress(buttonTitle: "Set up for me"))
+        #expect(byTheUser.summary == "elfhub needs Accessibility (System Settings › Privacy & Security › Accessibility).")
+        #expect(byTheUser.wasRefusedBeforeStarting)
+        #expect(fixture.registry.begunReferences.isEmpty)
+        // A page command runs through the extension: action mode, not Accessibility.
+        #expect(KitCommandRunner.reasonARunMayNotStart(
+            commandKind: .page, commandReference: screenCommand, startedBy: Self.juniper,
+            isActionModeEnabled: true, hasAccessibilityPermission: false
+        ) == nil)
     }
 
     // MARK: The kit tool
@@ -400,12 +511,13 @@ struct KitCommandRunnerTests {
         let kit = Kit.parse(slug: "chrome", kitMarkdown: BuiltInKits.chromeKitMarkdown, commands: [command])
         let subtask = KitTool.screenAgentSubtask(
             for: command, of: kit,
-            inputs: ["folder": "/Users/someone/Library/Application Support/elfhub/BrowserExtension"],
+            inputs: ["browser": "com.brave.Browser"],
             whyHandedOver: "the folder picker didn't appear within 10 s."
         )
         #expect(subtask.task == command.description)
         #expect(subtask.doneWhen == "the extension connects to elfhub from that browser")
-        #expect(subtask.contextFromElf.contains("folder: /Users/someone/Library/Application Support/elfhub/BrowserExtension"))
+        #expect(subtask.contextFromElf.contains("browser: com.brave.Browser"))
+        #expect(subtask.contextFromElf.contains("paste ~/Library/Application Support/elfhub/BrowserExtension"))
         #expect(subtask.contextFromElf.contains("the packaged command stopped here: the folder picker didn't appear within 10 s."))
     }
 
@@ -474,6 +586,46 @@ struct KitCommandRunnerTests {
         #expect(reviewCount == 0)
     }
 
+    @Test func aRefusedCommandOfAnUncheckedKitIsNeverReviewed() async throws {
+        let fixture = Self.makeFixture()
+        defer { fixture.cleanUp() }
+        let (toolContext, cleanUpContext) = try Self.makeToolContext()
+        defer { cleanUpContext() }
+        _ = try Self.addCommand("click-it", kind: .screen, script: "echo clicked\n", isChecked: false, to: fixture.library)
+        try "---\nname: Tools\nsource: third-party\n---\n".write(
+            to: fixture.library.directory.appendingPathComponent("tools/KIT.md"), atomically: true, encoding: .utf8
+        )
+        // A checked kit whose chain runs the unchecked kit's command.
+        try Self.addChain("click-through", runs: ["tools/click-it"], inKit: "flows", to: fixture.library)
+        try "---\nname: Flows\nsource: made-by-elf\n---\n".write(
+            to: fixture.library.directory.appendingPathComponent("flows/KIT.md"), atomically: true, encoding: .utf8
+        )
+        try Self.markChecked(kitSlug: "flows", in: fixture.library)
+        var reviewCount = 0
+        let countingAuditor = KitAuditor(library: fixture.library, modelReviewer: {
+            KitModelReviewer(modelName: "test model") { _ in
+                reviewCount += 1
+                return #"{"verdict":"pass","reason":"fine"}"#
+            }
+        })
+        let tool = Self.kitTool(fixture, actionModeOn: false, auditor: countingAuditor)
+
+        let refused = try await tool.run(argumentsJSON: #"{"command":"tools/click-it"}"#, context: toolContext)
+        #expect(refused.isFailure)
+        #expect(refused.resultText == "tools/click-it acts on the screen and action mode is off: tell the user, who can turn it on.")
+        #expect(reviewCount == 0)
+
+        let chainRefused = try await tool.run(argumentsJSON: #"{"command":"flows/click-through"}"#, context: toolContext)
+        #expect(chainRefused.isFailure)
+        #expect(chainRefused.resultText.contains(
+            "(tools/click-it): tools/click-it acts on the screen and action mode is off: tell the user, who can turn it on."
+        ))
+        #expect(reviewCount == 0)
+        // Still unchecked, and nothing started.
+        #expect(fixture.library.trust(forKitSlug: "tools") == .needsCheck)
+        #expect(fixture.registry.begunReferences.isEmpty)
+    }
+
     @Test func aChainRunsItsCommandsInOrderAndStopsAtTheFirstThatFails() async throws {
         let fixture = Self.makeFixture()
         defer { fixture.cleanUp() }
@@ -521,6 +673,24 @@ struct KitCommandRunnerTests {
         #expect(fixture.auditEntries().isEmpty)
     }
 
+    @Test func anAgentCommandAndAChainsStepsNeedActionModeToo() async throws {
+        let fixture = Self.makeFixture()
+        defer { fixture.cleanUp() }
+        let (toolContext, cleanUpContext) = try Self.makeToolContext()
+        defer { cleanUpContext() }
+        _ = try Self.addCommand("by-agent", kind: .agent, script: "", to: fixture.library)
+        _ = try Self.addCommand("click-it", kind: .screen, script: "echo clicked\n", to: fixture.library)
+        try Self.addChain("both", runs: ["tools/click-it"], to: fixture.library)
+        try Self.markChecked(kitSlug: "tools", in: fixture.library)
+        fixture.gates.isActionModeOn = false
+        let tool = Self.kitTool(fixture, actionModeOn: false)
+        #expect(try await tool.run(argumentsJSON: #"{"command":"tools/by-agent"}"#, context: toolContext).resultText
+            == "tools/by-agent acts on the screen and action mode is off: tell the user, who can turn it on.")
+        #expect(try await tool.run(argumentsJSON: #"{"command":"tools/both"}"#, context: toolContext).resultText
+            .contains("tools/click-it acts on the screen and action mode is off"))
+        #expect(fixture.registry.begunReferences.isEmpty)
+    }
+
     @Test func aKitTheUserTurnedOffDoesntExistForElfs() async throws {
         let fixture = Self.makeFixture()
         defer { fixture.cleanUp() }
@@ -541,9 +711,15 @@ struct KitCommandRunnerTests {
         #expect(fixture.library.readKitsInUse().map(\.slug) == ["tools"])
     }
 
-    /// A chain command (no script) in the "tools" kit.
-    private static func addChain(_ commandSlug: String, runs runsLines: [String], inputs: String = "", to library: KitLibrary) throws {
-        let commandFolderURL = library.directory.appendingPathComponent("tools/commands/\(commandSlug)", isDirectory: true)
+    /// A chain command (no script) in the "tools" kit, or in `kitSlug`'s.
+    private static func addChain(
+        _ commandSlug: String,
+        runs runsLines: [String],
+        inputs: String = "",
+        inKit kitSlug: String = "tools",
+        to library: KitLibrary
+    ) throws {
+        let commandFolderURL = library.directory.appendingPathComponent("\(kitSlug)/commands/\(commandSlug)", isDirectory: true)
         try FileManager.default.createDirectory(at: commandFolderURL, withIntermediateDirectories: true)
         let inputsLine = inputs.isEmpty ? "" : "inputs: |\n" + inputs.components(separatedBy: "\n").map { "  " + $0 }.joined(separator: "\n") + "\n"
         let runsBlock = "runs: |\n" + runsLines.map { "  " + $0 }.joined(separator: "\n") + "\n"

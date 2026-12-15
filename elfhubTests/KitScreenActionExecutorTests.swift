@@ -32,6 +32,12 @@ private final class FakeKitScreen: KitScreenControlling {
     var elementsByWindowPoint: [String: KitFoundElement] = [:]
     /// Runs before each lookup, to change the screen while a step waits.
     var beforeEachLookup: (() -> Void)?
+    /// Runs inside each pause, to change things while the page settles.
+    var duringPause: (() -> Void)?
+    /// Runs after each typed character, with how many were typed so far.
+    var afterEachTypedCharacter: ((Int) -> Void)?
+    /// Runs while the focused field is looked up (Accessibility, off the main actor in the app).
+    var duringFocusedFieldLookup: (() -> Void)?
 
     private(set) var actions: [String] = []
     private(set) var secondsPaused = 0.0
@@ -40,7 +46,10 @@ private final class FakeKitScreen: KitScreenControlling {
     func frontmostApplicationBundleIdentifier() -> String? { frontmostBundleIdentifier }
     func isScreenUnavailable() -> Bool { screenUnavailable }
     func isSecureEventInputActive() -> Bool { secureEventInputActive }
-    func isFocusedElementSecureTextField() async -> Bool { focusedFieldIsSecure }
+    func isFocusedElementSecureTextField() async -> Bool {
+        duringFocusedFieldLookup?()
+        return focusedFieldIsSecure
+    }
     func isApplicationPrivacyBlocked(_ bundleIdentifier: String) -> Bool { blockedBundleIdentifiers.contains(bundleIdentifier) }
     func isPrivateWebsite(host: String) -> Bool { privateHosts.contains(host) }
 
@@ -100,8 +109,18 @@ private final class FakeKitScreen: KitScreenControlling {
         return comboString != "hyper+z"
     }
 
-    func typeText(_ text: String) async -> Bool {
-        actions.append("type \(text)")
+    /// Asks before each character, as the synthesizer does, and records what was typed when it ends or is told to stop.
+    func typeText(_ text: String, shouldContinue: () -> Bool) async -> Bool {
+        var typedSoFar = ""
+        for character in text {
+            guard shouldContinue() else {
+                actions.append("type \(typedSoFar)")
+                return false
+            }
+            typedSoFar.append(character)
+            afterEachTypedCharacter?(typedSoFar.count)
+        }
+        actions.append("type \(typedSoFar)")
         return true
     }
 
@@ -113,7 +132,10 @@ private final class FakeKitScreen: KitScreenControlling {
         userScriptsAllowedBundleIdentifiers.contains(bundleIdentifier)
     }
 
-    func pause(seconds: Double) async { secondsPaused += seconds }
+    func pause(seconds: Double) async {
+        secondsPaused += seconds
+        duringPause?()
+    }
 
     static func webElement(x: CGFloat = 100, onTop: Bool = true, toggleState: KitToggleState? = nil) -> KitFoundElement {
         KitFoundElement(
@@ -231,6 +253,42 @@ struct KitScreenActionExecutorTests {
         #expect(plainField.actions == ["type /tmp/x"])
     }
 
+    @Test func keysAreNeverPressedInAPasswordField() async throws {
+        let passwordField = FakeKitScreen()
+        passwordField.focusedFieldIsSecure = true
+        for combo in ["a", "shift+a", "1", "return", "cmd+v"] {
+            #expect(try await Self.perform(["keys", "--app", Self.chrome, combo], on: passwordField)
+                == .failure("that's a password field: pressing keys there is the user's step."), "\(combo)")
+        }
+        #expect(passwordField.actions.isEmpty)
+
+        let secureInput = FakeKitScreen()
+        secureInput.secureEventInputActive = true
+        for combo in ["a", "shift+a", "1", "return"] {
+            #expect(try await !Self.perform(["keys", "--app", Self.chrome, combo], on: secureInput).ok, "\(combo)")
+        }
+        #expect(try await Self.perform(["keys", "--app", Self.chrome, "cmd+shift+g"], on: secureInput).ok)
+        #expect(try await Self.perform(["keys", "--app", Self.chrome, "ctrl+a"], on: secureInput).ok)
+        #expect(secureInput.actions == ["keys cmd+shift+g", "keys ctrl+a"])
+        #expect(!KitScreenActionExecutor.keyComboHoldsCommandOrControl("shift+a"))
+        #expect(!KitScreenActionExecutor.keyComboHoldsCommandOrControl("hyper+z"))
+    }
+
+    @Test func pasteIsRefusedUnderSecureEventInput() async throws {
+        let secureInput = FakeKitScreen()
+        secureInput.secureEventInputActive = true
+        for combo in ["cmd+v", "shift+cmd+v", "opt+shift+cmd+v", "command+v"] {
+            #expect(try await !Self.perform(["keys", "--app", Self.chrome, combo], on: secureInput).ok, "\(combo)")
+        }
+        #expect(secureInput.actions.isEmpty)
+        #expect(try await Self.perform(["keys", "--app", Self.chrome, "cmd+a"], on: secureInput).ok)
+        #expect(try await Self.perform(["keys", "--app", Self.chrome, "ctrl+v"], on: secureInput).ok)
+        #expect(secureInput.actions == ["keys cmd+a", "keys ctrl+v"])
+        #expect(KitScreenActionExecutor.keyComboPastes("cmd+v"))
+        #expect(!KitScreenActionExecutor.keyComboPastes("cmd+a"))
+        #expect(!KitScreenActionExecutor.keyComboPastes("v"))
+    }
+
     @Test func aPrivateWebsiteIsNeverOpened() async throws {
         let fakeScreen = FakeKitScreen()
         fakeScreen.privateHosts = ["bank.example.com"]
@@ -253,6 +311,76 @@ struct KitScreenActionExecutorTests {
         )
         #expect(timedOutResponse == .failure("the command ran out of time."))
         #expect(fakeScreen.actions.isEmpty)
+    }
+
+    @Test func typingEndsAtTheNextCharacterWhenAHardLineStopsHolding() async throws {
+        let stopSignal = KitRunStopSignal()
+        var clockDate = Date(timeIntervalSince1970: 0)
+        let endedSession = Self.session()
+        let timedSession = KitActSession(
+            token: "token", commandReference: BuiltInKits.chromeLoadExtensionReference, deadline: Date(timeIntervalSince1970: 60),
+            stopSignal: KitRunStopSignal(), onProgress: { _ in }, currentDate: { clockDate }
+        )
+        let cases: [(reason: String, session: KitActSession, change: (FakeKitScreen) -> Void)] = [
+            ("stopped.", Self.session(stopSignal: stopSignal), { _ in stopSignal.stop() }),
+            ("the command ran out of time.", timedSession, { _ in clockDate = Date(timeIntervalSince1970: 61) }),
+            ("that kit command isn't running any more.", endedSession, { _ in endedSession.markEnded() }),
+            ("com.google.Chrome isn't in front any more.", Self.session(), { $0.frontmostBundleIdentifier = "com.apple.finder" }),
+            ("that's a password field: typing there is the user's step.", Self.session(), { $0.secureEventInputActive = true }),
+            ("the screen is locked or asleep.", Self.session(), { $0.screenUnavailable = true }),
+        ]
+        for (reason, session, change) in cases {
+            let fakeScreen = FakeKitScreen()
+            fakeScreen.afterEachTypedCharacter = { typedCount in if typedCount == 3 { change(fakeScreen) } }
+            #expect(try await Self.perform(["type", "--app", Self.chrome, "abcdefgh"], on: fakeScreen, in: session) == .failure(reason))
+            #expect(fakeScreen.actions == ["type abc"], "\(reason)")
+        }
+    }
+
+    @Test func aClickWaitingForThePageToSettleIsNotMadeOnceTheRunIsStoppedOrOver() async throws {
+        let waysTheRunEnds: [(KitActSession) -> Void] = [{ $0.stopSignal.stop() }, { $0.markEnded() }]
+        for endTheRun in waysTheRunEnds {
+            let fakeScreen = FakeKitScreen()
+            let session = Self.session()
+            fakeScreen.elementsByDomIdentifier["loadUnpacked"] = FakeKitScreen.webElement(onTop: false)
+            fakeScreen.duringPause = {
+                fakeScreen.elementsByDomIdentifier["loadUnpacked"] = FakeKitScreen.webElement(x: 300)
+                endTheRun(session)
+            }
+            #expect(try await !Self.perform(["click", "--app", Self.chrome, "--dom-id", "loadUnpacked"], on: fakeScreen, in: session).ok)
+            #expect(fakeScreen.actions == ["scroll"])
+        }
+    }
+
+    @Test func keysAreNotPressedOnceTheRunIsStoppedOrOverWhileTheFocusedFieldIsLookedUp() async throws {
+        let waysTheRunEnds: [(reason: String, endTheRun: (KitActSession) -> Void)] = [
+            ("stopped.", { $0.stopSignal.stop() }),
+            ("that kit command isn't running any more.", { $0.markEnded() }),
+        ]
+        for (reason, endTheRun) in waysTheRunEnds {
+            let fakeScreen = FakeKitScreen()
+            let session = Self.session()
+            fakeScreen.duringFocusedFieldLookup = { endTheRun(session) }
+            #expect(try await Self.perform(["keys", "--app", Self.chrome, "return"], on: fakeScreen, in: session) == .failure(reason))
+            #expect(fakeScreen.actions.isEmpty, "\(reason)")
+        }
+    }
+
+    @Test func keysAreNotPressedWhenAHardLineStopsHoldingWhileTheFocusedFieldIsLookedUp() async throws {
+        let changes: [(reason: String, change: (FakeKitScreen) -> Void)] = [
+            ("the screen is locked or asleep.", { $0.screenUnavailable = true }),
+            ("com.google.Chrome isn't in front any more.", { $0.frontmostBundleIdentifier = "com.apple.finder" }),
+            (KitScreenActionExecutor.privateWebsiteRefusal, { fakeScreen in
+                fakeScreen.currentPageAddress = "https://bank.example.com/accounts"
+                fakeScreen.privateHosts = ["bank.example.com"]
+            }),
+        ]
+        for (reason, change) in changes {
+            let fakeScreen = FakeKitScreen()
+            fakeScreen.duringFocusedFieldLookup = { change(fakeScreen) }
+            #expect(try await Self.perform(["keys", "--app", Self.chrome, "return"], on: fakeScreen) == .failure(reason))
+            #expect(fakeScreen.actions.isEmpty, "\(reason)")
+        }
     }
 
     @Test func anUnknownKeyComboIsReportedAsNotDone() async throws {
