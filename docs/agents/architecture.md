@@ -1044,7 +1044,8 @@
     `dev-reload-button`, only on unpacked extensions; the first one found when there are several), else says to reload it by hand,
     and waits up to 15 s for it to connect again with the shipped version.
   - **Running** (`KitCommandRunner`): `/bin/sh run.sh` in the command's folder with a plain PATH, `ELFHUB_INPUT_<NAME>` per input, and
-    for screen steps `ELFHUB_ACT` (the wrapper), `ELFHUB_RUN_TOKEN` and `ELFHUB_ACT_SOCKET`; the timeout, Stop (`KitRunStopSignal`) or
+    for screen steps `ELFHUB_ACT` (the wrapper), `ELFHUB_RUN_TOKEN` and `ELFHUB_ACT_SOCKET`; `ELFHUB_EXTENSION_FOLDER` (elfhub's
+    own extension folder) only for a built-in kit as shipped; the timeout, Stop (`KitRunStopSignal`) or
     the task being cancelled ends it and everything it started (each process it started, found by parent first, and its process
     group: SIGTERM, then SIGKILL to the group a second later); output is
     taken only as it arrives, never with a blocking read, and a group still holding the pipes 2 s after the script ended is ended too;

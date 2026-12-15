@@ -169,8 +169,8 @@ struct KitTests {
     @Test func theChromeKitsLoadExtensionCommandIsAScreenCommandByDomIds() throws {
         let command = try #require(KitCommand.parse(slug: "load-extension", commandMarkdown: BuiltInKits.chromeLoadExtensionCommandMarkdown))
         #expect(command.kind == .screen)
-        #expect(command.inputs.map(\.name) == ["folder", "browser"])
-        #expect(command.inputs.map(\.isOptional) == [false, true])
+        #expect(command.inputs.map(\.name) == ["browser"])
+        #expect(command.inputs.map(\.isOptional) == [true])
         let kit = Kit.parse(slug: "chrome", kitMarkdown: BuiltInKits.chromeKitMarkdown, commands: [command])
         #expect(kit.applicationBundleIdentifiers.contains("com.brave.Browser"))
         #expect(kit.source == .builtIn)
@@ -181,6 +181,7 @@ struct KitTests {
         #expect(script.contains("--dom-id loadUnpacked"))
         #expect(!script.contains("--title"))
         #expect(script.contains("check browser-extension-connected"))
+        #expect(script.contains("ELFHUB_EXTENSION_FOLDER") && !script.contains("ELFHUB_INPUT_FOLDER"))
     }
 
     // MARK: The prompt
@@ -192,7 +193,7 @@ struct KitTests {
         context.kits = [Kit.parse(slug: "chrome", kitMarkdown: BuiltInKits.chromeKitMarkdown, commands: [command])]
         let kitsSection = try #require(context.kitsSection)
         #expect(kitsSection.contains("- chrome (Set up Chromium browsers"))
-        #expect(kitsSection.contains("load-extension(folder, browser?)"))
+        #expect(kitsSection.contains("load-extension(browser?)"))
 
         let sections = context.promptSections
         let skillsIndex = try #require(sections.firstIndex { $0.hasPrefix("skills you've learned") })

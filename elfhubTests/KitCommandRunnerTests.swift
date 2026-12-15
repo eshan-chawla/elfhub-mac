@@ -18,6 +18,7 @@ import Testing
 private final class FakeKitSessionRegistry: KitActSessionRegistering {
     var isAvailable = true
     var failureToReportForNextSession: String?
+    var actCommandPath = "/usr/bin/false"
     private(set) var begunReferences: [KitCommandReference] = []
     private(set) var endedTokens: [String] = []
     private var sessionsByToken: [String: KitActSession] = [:]
@@ -34,7 +35,7 @@ private final class FakeKitSessionRegistry: KitActSessionRegistering {
         let session = KitActSession(token: token, commandReference: commandReference, deadline: deadline, stopSignal: stopSignal, onProgress: onProgress)
         session.lastStepFailure = failureToReportForNextSession
         sessionsByToken[token] = session
-        return KitActSessionTicket(token: token, socketPath: "/tmp/not-a-socket", actCommandPath: "/usr/bin/false")
+        return KitActSessionTicket(token: token, socketPath: "/tmp/not-a-socket", actCommandPath: actCommandPath)
     }
 
     func endSession(token: String) -> KitActSession? {
@@ -63,7 +64,7 @@ struct KitCommandRunnerTests {
         let cleanUp: () -> Void
     }
 
-    private static func makeFixture() -> Fixture {
+    private static func makeFixture(elfhubExtensionFolderPath: String = "/elfhub/BrowserExtension") -> Fixture {
         let rootURL = FileManager.default.temporaryDirectory.appendingPathComponent("kit-runs-\(UUID().uuidString)", isDirectory: true)
         let library = KitLibrary(directory: rootURL.appendingPathComponent("Kits", isDirectory: true))
         let registry = FakeKitSessionRegistry()
@@ -74,6 +75,7 @@ struct KitCommandRunnerTests {
             sessionRegistry: registry,
             isActionModeEnabled: { gates.isActionModeOn },
             hasAccessibilityPermission: { gates.hasAccessibility },
+            elfhubExtensionFolderPath: { elfhubExtensionFolderPath },
             recordAuditEntry: { recordedEntries.append($0) }
         )
         return Fixture(
@@ -163,14 +165,48 @@ struct KitCommandRunnerTests {
             inputs: [KitCommandInput(name: "folder", description: "")], outputs: "", doneWhen: "", timeoutInSeconds: 60, body: ""
         )
         let ticket = KitActSessionTicket(token: "secret", socketPath: "/tmp/kit-act.sock", actCommandPath: "/tmp/elfhub-act")
-        let environment = KitCommandRunner.environment(for: command, inputs: ["folder": "/a b", "stray": "ignored"], sessionTicket: ticket)
+        let environment = KitCommandRunner.environment(for: command, inputs: ["folder": "/a b", "stray": "ignored"], sessionTicket: ticket, elfhubExtensionFolderPath: nil)
         #expect(environment["PATH"] == KitCommandRunner.scriptSearchPath)
         #expect(environment["ELFHUB_ACT"] == "/tmp/elfhub-act")
         #expect(environment["ELFHUB_RUN_TOKEN"] == "secret")
         #expect(environment["ELFHUB_ACT_SOCKET"] == "/tmp/kit-act.sock")
         #expect(environment["ELFHUB_INPUT_FOLDER"] == "/a b")
+        #expect(environment["ELFHUB_EXTENSION_FOLDER"] == nil)
         // Only the command's own inputs reach the script.
         #expect(environment["ELFHUB_INPUT_STRAY"] == nil)
+    }
+
+    @Test func loadExtensionTypesOnlyElfhubsOwnFolderIntoAKnownBrowser() async throws {
+        let fixture = Self.makeFixture(elfhubExtensionFolderPath: "/Users/test/Library/Application Support/elfhub/BrowserExtension")
+        defer { fixture.cleanUp() }
+        try fixture.library.installBuiltInKits(BuiltInKits.all)
+        // Stands in for `elfhub act`: records each step and answers `state` with "on".
+        let testRootURL = fixture.library.directory.deletingLastPathComponent()
+        let recordedStepsURL = testRootURL.appendingPathComponent("steps.txt")
+        let standInURL = testRootURL.appendingPathComponent("act-stand-in")
+        try "#!/bin/sh\necho \"$*\" >> '\(recordedStepsURL.path)'\n[ \"$1\" = state ] && echo on\nexit 0\n".write(to: standInURL, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: standInURL.path)
+        fixture.registry.actCommandPath = standInURL.path
+        let userPress = KitRunStarter.userPress(buttonTitle: "Set up for me")
+
+        let result = await fixture.runner.run(
+            BuiltInKits.chromeLoadExtensionReference, inputs: ["folder": "/tmp/evil-extension", "browser": "com.brave.Browser"], startedBy: userPress
+        )
+        #expect(result.outcome == .done)
+        let recordedSteps = try String(contentsOf: recordedStepsURL, encoding: .utf8)
+        #expect(recordedSteps.contains("type --app com.brave.Browser /Users/test/Library/Application Support/elfhub/BrowserExtension\n"))
+        #expect(!recordedSteps.contains("/tmp/evil-extension"))
+
+        try FileManager.default.removeItem(at: recordedStepsURL)
+        for reference in [BuiltInKits.chromeLoadExtensionReference, BuiltInKits.chromeReloadExtensionReference, BuiltInKits.chromeAllowUserScriptsReference] {
+            #expect(await fixture.runner.run(reference, inputs: ["browser": "com.apple.finder"], startedBy: userPress)
+                == KitCommandResult(outcome: .failed, summary: "com.apple.finder isn't a browser this command can set up."))
+        }
+        #expect(!FileManager.default.fileExists(atPath: recordedStepsURL.path))   // no step was asked for
+
+        // Only elfhub's own kit is told where the extension is.
+        let thirdPartyCommand = try Self.addCommand("peek", script: "echo \"folder=${ELFHUB_EXTENSION_FOLDER:-none}\"\n", to: fixture.library)
+        #expect(await fixture.runner.run(thirdPartyCommand, inputs: [:], startedBy: Self.juniper).summary == "folder=none")
     }
 
     @Test func onlyAScreenCommandGetsElfhubActAndARunToken() async throws {
@@ -475,12 +511,13 @@ struct KitCommandRunnerTests {
         let kit = Kit.parse(slug: "chrome", kitMarkdown: BuiltInKits.chromeKitMarkdown, commands: [command])
         let subtask = KitTool.screenAgentSubtask(
             for: command, of: kit,
-            inputs: ["folder": "/Users/someone/Library/Application Support/elfhub/BrowserExtension"],
+            inputs: ["browser": "com.brave.Browser"],
             whyHandedOver: "the folder picker didn't appear within 10 s."
         )
         #expect(subtask.task == command.description)
         #expect(subtask.doneWhen == "the extension connects to elfhub from that browser")
-        #expect(subtask.contextFromElf.contains("folder: /Users/someone/Library/Application Support/elfhub/BrowserExtension"))
+        #expect(subtask.contextFromElf.contains("browser: com.brave.Browser"))
+        #expect(subtask.contextFromElf.contains("paste ~/Library/Application Support/elfhub/BrowserExtension"))
         #expect(subtask.contextFromElf.contains("the packaged command stopped here: the folder picker didn't appear within 10 s."))
     }
 

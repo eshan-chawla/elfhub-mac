@@ -12,8 +12,11 @@
 //  Vivaldi). Run by "Set up for me" in onboarding and Settings, and by an
 //  Elf through the `kit` tool. The page's controls are found by their DOM
 //  ids (devMode, loadUnpacked), which no language changes; the folder
-//  picker's parts by role (KitNamedElement). It ends by turning on "Allow
-//  User Scripts" when it can (a failure there still leaves it loaded).
+//  picker's parts by role (KitNamedElement). The folder is always elfhub's
+//  own, given by the runner (ELFHUB_EXTENSION_FOLDER; there is no folder
+//  input), and all three scripts refuse a browser not on the known list. It
+//  ends by turning on "Allow User Scripts" when it can (a failure there still
+//  leaves it loaded).
 //
 //  chrome — allow-user-scripts: turns on "Allow User Scripts" on elfhub's
 //  extension's details page (its row's DOM id, allow-user-scripts), which
@@ -69,13 +72,12 @@ nonisolated enum BuiltInKits {
     description: Loads elfhub's browser extension into the browser, turning on Developer mode first when it's off, then lets it run page commands.
     kind: screen
     inputs: |
-      folder: the extension folder elfhub wrote (Application Support/elfhub/BrowserExtension)
       browser: optional bundle id of the browser; com.google.Chrome when left out
     done_when: the extension connects to elfhub from that browser
     timeout: 90
     ---
 
-    By hand: open chrome://extensions, turn on Developer mode at the top right, click Load unpacked, press ⌘⇧G, paste the folder's path, press Return, then Select. Then on the extension's Details, turn on Allow User Scripts.
+    By hand: open chrome://extensions, turn on Developer mode at the top right, click Load unpacked, press ⌘⇧G, paste ~/Library/Application Support/elfhub/BrowserExtension, press Return, then Select. Then on the extension's Details, turn on Allow User Scripts.
     """#
 
     static let chromeLoadExtensionScript = #"""
@@ -84,7 +86,12 @@ nonisolated enum BuiltInKits {
     # screen steps ($ELFHUB_ACT): real clicks, checked before each one.
     set -u
     BROWSER="${ELFHUB_INPUT_BROWSER:-com.google.Chrome}"
-    FOLDER="$ELFHUB_INPUT_FOLDER"
+    case "$BROWSER" in
+      \#(supportedBrowserCasePattern)) ;;
+      *) echo "$BROWSER isn't a browser this command can set up." >&2; exit 1 ;;
+    esac
+    FOLDER="${ELFHUB_EXTENSION_FOLDER:-}"
+    [ -n "$FOLDER" ] || { echo "elfhub didn't say where its extension is." >&2; exit 1; }
     act() { "$ELFHUB_ACT" "$@"; }
 
     act progress "Opening the extensions page…"
@@ -140,6 +147,11 @@ nonisolated enum BuiltInKits {
     fi
     """#
 
+    /// The browsers the Chrome kit may set up (the ones with automatic setup),
+    /// sorted so the built-in scripts, trusted by their hash, are the same on every launch.
+    static let supportedBrowserCasePattern: String =
+        ChromiumBrowserList.KnownBrowser.bundleIdentifiersWithAutomaticSetup.sorted().joined(separator: "|")
+
     /// elfhub's extension's details page, where "Allow User Scripts" is.
     static let extensionDetailsAddress = KitPageCodeRules.extensionDetailsAddress
 
@@ -178,6 +190,10 @@ nonisolated enum BuiltInKits {
     # loaded unpacked, with Developer mode on.
     set -u
     BROWSER="${ELFHUB_INPUT_BROWSER:-com.google.Chrome}"
+    case "$BROWSER" in
+      \#(supportedBrowserCasePattern)) ;;
+      *) echo "$BROWSER isn't a browser this command can set up." >&2; exit 1 ;;
+    esac
     act() { "$ELFHUB_ACT" "$@"; }
 
     act progress "Opening the extensions page…"
@@ -196,6 +212,10 @@ nonisolated enum BuiltInKits {
     # own screen steps ($ELFHUB_ACT). Its row is found by its DOM id.
     set -u
     BROWSER="${ELFHUB_INPUT_BROWSER:-com.google.Chrome}"
+    case "$BROWSER" in
+      \#(supportedBrowserCasePattern)) ;;
+      *) echo "$BROWSER isn't a browser this command can set up." >&2; exit 1 ;;
+    esac
     act() { "$ELFHUB_ACT" "$@"; }
 
     act check browser-extension-connected --app "$BROWSER" --timeout 5 || exit 1

@@ -313,6 +313,8 @@ final class KitCommandRunner {
     /// commands can't run, as in the unit-test host unless a test gives one).
     /// inspect_page reaches pages through it too.
     let pageCodeRunner: KitPageCodeRunner?
+    /// Where elfhub's own extension is, told only to a built-in kit as shipped.
+    private let elfhubExtensionFolderPath: @MainActor () -> String
     private let recordAuditEntry: @MainActor (ComputerUseAuditEntry) -> Void
     private let currentDate: () -> Date
 
@@ -326,6 +328,7 @@ final class KitCommandRunner {
         hasAccessibilityPermission: @escaping () -> Bool,
         scriptLauncher: KitScriptLaunching = ProcessKitScriptLauncher(),
         pageCodeRunner: KitPageCodeRunner? = nil,
+        elfhubExtensionFolderPath: @escaping @MainActor () -> String = { BrowserExtensionSetup().extensionFolder.path },
         recordAuditEntry: @escaping @MainActor (ComputerUseAuditEntry) -> Void = { ComputerUseAuditLog.shared.record($0) },
         currentDate: @escaping () -> Date = Date.init
     ) {
@@ -335,6 +338,7 @@ final class KitCommandRunner {
         self.hasAccessibilityPermission = hasAccessibilityPermission
         self.scriptLauncher = scriptLauncher
         self.pageCodeRunner = pageCodeRunner
+        self.elfhubExtensionFolderPath = elfhubExtensionFolderPath
         self.recordAuditEntry = recordAuditEntry
         self.currentDate = currentDate
     }
@@ -389,7 +393,8 @@ final class KitCommandRunner {
             return Self.failed("\(commandReference) has no script to run (its kind is \(command.kind.rawValue)).")
         }
         // The one place a script starts, so no path around the check.
-        if let reasonItCantRun = Self.reasonItCantRun(trust: library.trust(forKitSlug: commandReference.kitSlug), kitSlug: commandReference.kitSlug) {
+        let kitTrust = library.trust(forKitSlug: commandReference.kitSlug)
+        if let reasonItCantRun = Self.reasonItCantRun(trust: kitTrust, kitSlug: commandReference.kitSlug) {
             return Self.failed(reasonItCantRun)
         }
         let missingInputNames = Self.missingInputNames(of: command, given: inputs)
@@ -453,7 +458,12 @@ final class KitCommandRunner {
         let scriptExit = await scriptLauncher.run(
             scriptURL: scriptURL,
             workingDirectoryURL: commandFolderURL,
-            environment: Self.environment(for: command, inputs: inputs, sessionTicket: sessionTicket),
+            environment: Self.environment(
+                for: command, inputs: inputs, sessionTicket: sessionTicket,
+                // Only elfhub's own kit as shipped is told where the extension is, so no
+                // other script can type that folder (or any folder it chose) into a picker.
+                elfhubExtensionFolderPath: kitTrust == .elfhubsOwn ? elfhubExtensionFolderPath() : nil
+            ),
             timeoutInSeconds: command.timeoutInSeconds,
             stopSignal: stopSignal
         )
@@ -538,7 +548,12 @@ final class KitCommandRunner {
             .map(\.name)
     }
 
-    static func environment(for command: KitCommand, inputs: [String: String], sessionTicket: KitActSessionTicket?) -> [String: String] {
+    static func environment(
+        for command: KitCommand,
+        inputs: [String: String],
+        sessionTicket: KitActSessionTicket?,
+        elfhubExtensionFolderPath: String?
+    ) -> [String: String] {
         var environment: [String: String] = [
             "PATH": scriptSearchPath,
             "HOME": NSHomeDirectory(),
@@ -549,6 +564,9 @@ final class KitCommandRunner {
             environment["ELFHUB_ACT"] = sessionTicket.actCommandPath
             environment[KitActCommandLine.tokenEnvironmentVariable] = sessionTicket.token
             environment[KitActCommandLine.socketEnvironmentVariable] = sessionTicket.socketPath
+        }
+        if let elfhubExtensionFolderPath {
+            environment["ELFHUB_EXTENSION_FOLDER"] = elfhubExtensionFolderPath
         }
         for commandInput in command.inputs {
             if let inputValue = inputs[commandInput.name] {
