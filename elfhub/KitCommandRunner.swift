@@ -432,6 +432,8 @@ final class KitCommandRunner {
             commandReference, inputs: inputs, loadsWholePageFirst: loadsWholePageFirst, showsPageInFront: showsPageInFront,
             stopSignal: stopSignal, onProgress: onProgress
         )
+        // Nothing started, so nothing is counted or logged.
+        if result.wasRefusedBeforeStarting { return result }
         library.recordRun(of: commandReference, succeeded: result.outcome == .done, at: currentDate())
         recordAuditEntry(Self.auditEntry(for: commandReference, result: result, startedBy: runStarter, date: currentDate()))
         return result
@@ -448,27 +450,27 @@ final class KitCommandRunner {
         onProgress: @escaping (String) -> Void
     ) async -> KitCommandResult {
         guard let (kit, command) = readCommand else {
-            return Self.failed("there's no command \(commandReference).")
+            return Self.refusedBeforeStarting("there's no command \(commandReference).")
         }
         guard command.kind.runsScript || command.kind == .page else {
-            return Self.failed("\(commandReference) has no script to run (its kind is \(command.kind.rawValue)).")
+            return Self.refusedBeforeStarting("\(commandReference) has no script to run (its kind is \(command.kind.rawValue)).")
         }
         // The one place a script starts, so no path around the check.
         let kitTrust = library.trust(forKitSlug: commandReference.kitSlug)
         if let reasonItCantRun = Self.reasonItCantRun(trust: kitTrust, kitSlug: commandReference.kitSlug) {
-            return Self.failed(reasonItCantRun)
+            return Self.refusedBeforeStarting(reasonItCantRun)
         }
         let missingInputNames = Self.missingInputNames(of: command, given: inputs)
         guard missingInputNames.isEmpty else {
-            return Self.failed("\(commandReference) needs \(missingInputNames.joined(separator: ", ")).")
+            return Self.refusedBeforeStarting("\(commandReference) needs \(missingInputNames.joined(separator: ", ")).")
         }
         if command.kind == .page {
             guard let pageCode = library.readScript(of: commandReference),
                   !pageCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                return Self.failed("\(commandReference) has no \(KitCommand.pageScriptFileName).")
+                return Self.refusedBeforeStarting("\(commandReference) has no \(KitCommand.pageScriptFileName).")
             }
             guard let pageCodeRunner else {
-                return Self.failed("page commands can't run here.")
+                return Self.refusedBeforeStarting("page commands can't run here.")
             }
             if stopSignal.isStopRequested {
                 return KitCommandResult(outcome: .stopped, summary: "stopped.")
@@ -491,11 +493,11 @@ final class KitCommandRunner {
             return pageResult
         }
         guard let commandFolderURL = try? library.commandFolderURL(for: commandReference) else {
-            return Self.failed("there's no command \(commandReference).")
+            return Self.refusedBeforeStarting("there's no command \(commandReference).")
         }
         let scriptURL = commandFolderURL.appendingPathComponent(KitCommand.scriptFileName)
         guard FileManager.default.fileExists(atPath: scriptURL.path) else {
-            return Self.failed("\(commandReference) has no \(KitCommand.scriptFileName).")
+            return Self.refusedBeforeStarting("\(commandReference) has no \(KitCommand.scriptFileName).")
         }
         if stopSignal.isStopRequested {
             return KitCommandResult(outcome: .stopped, summary: "stopped.")
@@ -508,7 +510,7 @@ final class KitCommandRunner {
         do {
             try FileManager.default.createDirectory(at: runFolderURL, withIntermediateDirectories: true)
         } catch {
-            return Self.failed("elfhub couldn't make a folder for the run.")
+            return Self.refusedBeforeStarting("elfhub couldn't make a folder for the run.")
         }
         defer { try? FileManager.default.removeItem(at: runFolderURL) }
 
@@ -524,7 +526,7 @@ final class KitCommandRunner {
             )
             : nil
         if command.kind == .screen, sessionTicket == nil {
-            return Self.failed("elfhub's screen steps aren't available right now.")
+            return Self.refusedBeforeStarting("elfhub's screen steps aren't available right now.")
         }
 
         let scriptExit = await scriptLauncher.run(
@@ -661,6 +663,15 @@ final class KitCommandRunner {
 
     private static func withoutActPrefix(_ line: String) -> String {
         line.hasPrefix("elfhub act: ") ? String(line.dropFirst("elfhub act: ".count)) : line
+    }
+
+    /// A refusal that comes before any script or page code starts: the reason is elfhub's own words.
+    private static func refusedBeforeStarting(_ reason: String) -> KitCommandResult {
+        KitCommandResult(
+            outcome: .failed,
+            summary: String(reason.prefix(KitCommandResult.maximumSummaryCharacters)),
+            wasRefusedBeforeStarting: true
+        )
     }
 
     private static func failed(_ reason: String, standardOutput: String = "", outputWasCut: Bool = false) -> KitCommandResult {

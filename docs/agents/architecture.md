@@ -1094,7 +1094,9 @@
     to the screen agent (`ScreenWorkForTurn.handOver` with the command's description, inputs, hints, kit notes and done-when; done only
     when the agent reports done); a chain runs its commands in order (at most 10, never another chain, each command's kit in use and
     checked) and stops at the first that doesn't finish; a page command runs its code through the extension (below). A failed screen
-    or page command goes to the screen agent too, with why it stopped (a page command then gets a "Done by hand" note, never a rewrite).
+    or page command goes to the screen agent too, with why it stopped (fenced as content, like a command's output; a page command then
+    gets a "Done by hand" note, never a rewrite). A run refused before it started (`wasRefusedBeforeStarting`: elfhub's own words) is
+    neither counted, logged nor handed over. A kit that hasn't passed its check is listed by slugs only (`KitTool.commandListing`).
     Page commands need action mode, not Accessibility. Agent and chain runs are counted and logged like scripts
     (`KitCommandRunner.recordRunWithoutScript`). Kits the user turned off don't exist for Elfs (`KitLibrary.readKitsInUse`). Refused on
     the last round, like a hand-over. Each run, save (save_command, save_as) and inspection reports a `SavedKitActivity` through the

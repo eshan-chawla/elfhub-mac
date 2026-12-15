@@ -126,7 +126,7 @@ struct KitTool: ElfTool {
             }
             // What a kit's author wrote about its commands may steer what the elf does next.
             context.influencedBy.insert(.web)
-            return ElfToolOutcome(resultText: Self.commandListing(of: kit))
+            return ElfToolOutcome(resultText: Self.commandListing(of: kit, trust: library.trust(forKitSlug: kit.slug)))
         }
 
         guard let commandReference = KitCommandReference(commandText.lowercased()),
@@ -265,6 +265,8 @@ struct KitTool: ElfTool {
                 if result.wasRefusedBeforeStarting {
                     return Self.failedRun(result.summary)
                 }
+                // What the script said is the script's words, not elfhub's.
+                let failureReason = Self.failureReasonForModel(result)
                 // A page command whose own code failed is rewritten in the
                 // background too (a screen command is repaired from the
                 // screen agent's steps below). One that couldn't reach its
@@ -276,7 +278,7 @@ struct KitTool: ElfTool {
                 if let screenWork, command.kind.actsOnScreen {
                     activityReport.addProgressLine("didn't work: \(result.summary)")
                     activityReport.markHandedToScreenAgent()
-                    var handedOverRun = try await handOverToScreenAgent(command, of: kit, reference: commandReference, inputs: inputs, whyHandedOver: result.summary, context: context)
+                    var handedOverRun = try await handOverToScreenAgent(command, of: kit, reference: commandReference, inputs: inputs, whyHandedOver: failureReason, context: context)
                     // Done by hand: the steps that worked become the
                     // command's next version (Elf-made kits only).
                     if handedOverRun.outcome == .done,
@@ -296,7 +298,7 @@ struct KitTool: ElfTool {
                     if let repairNote { handedOverRun.toolOutcome.resultText += "\n\n" + repairNote }
                     return handedOverRun
                 }
-                var failedRun = Self.failedRun("\(commandReference) didn't work: \(result.summary)")
+                var failedRun = Self.failedRun("\(commandReference) didn't work: " + failureReason)
                 if let repairNote { failedRun.toolOutcome.resultText += "\n\n" + repairNote }
                 return failedRun
             }
@@ -482,9 +484,14 @@ struct KitTool: ElfTool {
         )
         let newReport = screenWork.reports.count > reportCountBefore ? screenWork.reports.last : nil
         let didFinish = !handoverOutcome.isFailure && newReport?.ending == .reported && newReport?.status == .done
-        let lead = whyHandedOver.map { "\(commandReference) didn't work (\($0)), so the screen agent did it by hand: " }
-            ?? "\(commandReference) was done by the screen agent: "
+        let lead = whyHandedOver == nil
+            ? "\(commandReference) was done by the screen agent: "
+            : "\(commandReference) didn't work, so the screen agent did it by hand: "
         handoverOutcome.resultText = lead + handoverOutcome.resultText
+        // A fenced reason can't sit inside brackets, so it follows the hand-over's text.
+        if let whyHandedOver {
+            handoverOutcome.resultText += "\n\nWhy the packaged command didn't work — " + whyHandedOver
+        }
         let stoppedByUser = newReport?.ending == .stoppedByUser
         return CommandRun(outcome: didFinish ? .done : (stoppedByUser ? .stopped : .failed), toolOutcome: handoverOutcome)
     }
@@ -549,11 +556,22 @@ struct KitTool: ElfTool {
         )
     }
 
-    static func commandListing(of kit: Kit) -> String {
-        var listingLines = ["\(kit.slug) — \(kit.description)"]
+    /// What the Elf reads of a failed run: elfhub's own refusal as it is, anything after a start fenced,
+    /// because the script (or the page's code) wrote it, and elfhub can't tell its words from the script's.
+    static func failureReasonForModel(_ result: KitCommandResult) -> String {
+        result.wasRefusedBeforeStarting
+            ? result.summary
+            : UntrustedContentFence.fenced(result.summary, describedAs: "why the command says it failed")
+    }
+
+    /// A kit that hasn't passed its check is listed by slugs only: its author's descriptions
+    /// would reach the Elf as if elfhub wrote them.
+    static func commandListing(of kit: Kit, trust: KitTrust) -> String {
+        let describes = trust.allowsRunning
+        var listingLines = [describes ? "\(kit.slug) — \(kit.description)" : kit.slug]
         for command in kit.commands {
             var commandLine = "- \(kit.slug)/\(command.signatureForIndex)"
-            if !command.description.isEmpty { commandLine += ": " + command.description }
+            if describes, !command.description.isEmpty { commandLine += ": " + command.description }
             listingLines.append(commandLine)
         }
         if kit.commands.isEmpty { listingLines.append("(no commands yet)") }
