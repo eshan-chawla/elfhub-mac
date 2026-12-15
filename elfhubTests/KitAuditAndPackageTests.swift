@@ -669,6 +669,36 @@ struct KitAuditTests {
         #expect(library.turnedOffKitSlugs() == ["chrome"])
         #expect(library.readKitsInUse().isEmpty)
     }
+
+    @Test func thePromptsIndexDescribesOnlyKitsWhoseCommandsMayRun() async throws {
+        let (library, cleanUp) = Self.makeLibrary()
+        defer { cleanUp() }
+        try library.installBuiltInKits(BuiltInKits.all)
+        try Self.addKit(script: "echo saved\n", to: library)   // "notes", described as "keeps notes", never checked
+        func kitsSection() throws -> String {
+            var promptContext = ElfPromptContext.starter
+            promptContext.kits = library.readKitsForPromptIndex()
+            return try #require(promptContext.kitsSection)
+        }
+        #expect(try kitsSection().contains("- notes: save()"))
+        #expect(try !kitsSection().contains("keeps notes"))
+        #expect(try kitsSection().contains("- chrome ("))
+        #expect(library.readKitsInUse().first { $0.slug == "notes" }?.description == "keeps notes")
+
+        // One that failed its check is listed the same way.
+        let failingAuditor = KitAuditor(library: library, modelReviewer: {
+            KitModelReviewer(modelName: "test model") { _ in #"{"verdict":"fail","reason":"no"}"# }
+        })
+        _ = await failingAuditor.check(kitSlug: "notes")
+        #expect(try !kitsSection().contains("keeps notes"))
+
+        try Self.addKit(script: "echo saved again\n", to: library)
+        let passingAuditor = KitAuditor(library: library, modelReviewer: {
+            KitModelReviewer(modelName: "test model") { _ in #"{"verdict":"pass","reason":"fine"}"# }
+        })
+        _ = await passingAuditor.check(kitSlug: "notes")
+        #expect(try kitsSection().contains("- notes (keeps notes): save()"))
+    }
 }
 
 @MainActor

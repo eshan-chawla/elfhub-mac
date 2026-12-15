@@ -886,6 +886,19 @@ nonisolated struct KitLibrary: Equatable, Sendable {
         return readKits().filter { !turnedOffSlugs.contains($0.slug) }
     }
 
+    /// The kits as the system prompt's index lists them. A kit's description is written by whoever made the kit, and
+    /// until its check has passed nothing of it but slugs (its own and its commands') goes into a system prompt, so a
+    /// kit whose commands may not run keeps an empty description here. The name, sites and command descriptions are
+    /// never written into the index at all.
+    func readKitsForPromptIndex(builtInKits: [BuiltInKit] = BuiltInKits.all) -> [Kit] {
+        readKitsInUse().map { kit in
+            guard !trust(forKitSlug: kit.slug, builtInKits: builtInKits).allowsRunning else { return kit }
+            var kitWithoutDescription = kit
+            kitWithoutDescription.description = ""
+            return kitWithoutDescription
+        }
+    }
+
     // MARK: Official kits the user removed
 
     static let removedOfficialKitsFileName = ".removed-official.json"

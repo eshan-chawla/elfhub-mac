@@ -197,7 +197,7 @@ final class CompanionManager: ObservableObject {
         let commandSaver = kitCommandSaver
         let learnsCommandsAutomatically = KitLearningSettings.learnsCommandsAutomatically()
         return KitsForTurn(
-            kits: kitLibrary.readKitsInUse(),
+            kits: kitLibrary.readKitsForPromptIndex(),
             commandSaver: commandSaver,
             learnsCommandsAutomatically: learnsCommandsAutomatically,
             makeTools: { [weak self, kitLibrary] screenWork, reportKitActivity in

@@ -1095,7 +1095,8 @@
     version; `scripts/kits/registry-template/` holds the repo's first files.
   - **The `kit` tool** (`KitTool`, group `.kits`): offered to Elfs whose model calls tools (and to background runs the user let use the
     screen), with the kits listed in the prompt after the skills (`ElfPromptContext.kitsSection`, 4,000-character index:
-    `kit (description): command(input, optional?)`). `kit(command: "kit/command", inputs)` runs it and returns "kit/command done: <its
+    `kit (description): command(input, optional?)`; a kit whose check hasn't passed is listed by its slug and command signatures only,
+    `KitLibrary.readKitsForPromptIndex`). `kit(command: "kit/command", inputs)` runs it and returns "kit/command done: <its
     last line>"; a kit's name alone lists its commands. Screen-acting kinds need action mode and Accessibility; a run marks the turn as
     having acted on the screen and drops earlier pointing. By kind: terminal and screen run their script; an agent command's brief goes
     to the screen agent (`ScreenWorkForTurn.handOver` with the command's description, inputs, hints, kit notes and done-when; done only
