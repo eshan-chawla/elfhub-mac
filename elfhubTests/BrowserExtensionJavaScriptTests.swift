@@ -53,6 +53,50 @@ struct BrowserExtensionJavaScriptTests {
         #expect(blankOutcome["wrongHost"] as? Bool == true)
         #expect(blankHarness.context.objectForKeyedSubscript("pageCodeRan").isUndefined)
     }
+
+    private static let linkedInFeed = "https://www.linkedin.com/feed/"
+
+    private func thrownMessage(_ harness: ExtensionJavaScriptHarness, codeOutcome: [String: Any], passwordValues: [String]) throws -> String? {
+        let argumentsJSON = String(decoding: try JSONSerialization.data(withJSONObject: [codeOutcome, passwordValues]), as: UTF8.self)
+        guard case let .failure(thrown) = try harness.callServiceWorkerFunction("pageCodeAnswer", argumentsJSON: argumentsJSON) else { return nil }
+        return thrown.message
+    }
+
+    @Test func anErrorThatHoldsWhatAPasswordFieldHoldsIsDroppedAndAnyOtherIsReported() throws {
+        let harness = try ExtensionJavaScriptHarness()
+        let droppedMessage = "the page code failed: its error held what's in a password field, so it was dropped"
+        #expect(try thrownMessage(harness, codeOutcome: ["ok": false, "error": "unexpected form: {\"password\":\"hunter2!\"}", "url": Self.linkedInFeed], passwordValues: ["hunter2!"]) == droppedMessage)
+        // As JSON text holds it, and past the 300 characters that are reported.
+        #expect(try thrownMessage(harness, codeOutcome: ["ok": false, "error": "saw pa\\\"ss", "url": Self.linkedInFeed], passwordValues: ["pa\"ss"]) == droppedMessage)
+        let longError = String(repeating: "x", count: 296) + "hunter2!"
+        #expect(try thrownMessage(harness, codeOutcome: ["ok": false, "error": longError, "url": Self.linkedInFeed], passwordValues: ["hunter2!"]) == droppedMessage)
+        #expect(try thrownMessage(harness, codeOutcome: ["ok": false, "error": "Connect button not found", "url": Self.linkedInFeed], passwordValues: ["hunter2!"])
+            == "the page code failed: Connect button not found")
+        #expect(try thrownMessage(harness, codeOutcome: ["ok": true, "json": "\"it is hunter2!\"", "url": Self.linkedInFeed], passwordValues: ["hunter2!"])
+            == "its result held what's in a password field, so it was dropped")
+    }
+
+    @Test func aListsReasonIsOnlyEverOneOfTheExtensionsOwnSentences() throws {
+        let harness = try ExtensionJavaScriptHarness()
+        let codeOutcome: [String: Any] = ["ok": true, "json": "[]", "url": Self.linkedInFeed, "lists": [
+            ["count": 0, "complete": false, "reason": "nothing matched hunter2!"],
+            ["count": 32, "complete": true, "reason": "reached the total", "shownCount": 32],
+        ]]
+        let argumentsJSON = String(decoding: try JSONSerialization.data(withJSONObject: [codeOutcome, [String]()]), as: UTF8.self)
+        guard case let .success(answer) = try harness.callServiceWorkerFunction("pageCodeAnswer", argumentsJSON: argumentsJSON),
+              let lists = (answer as? [String: Any])?["lists"] as? [[String: Any]] else {
+            Issue.record("expected an answer")
+            return
+        }
+        #expect(lists.map { $0["reason"] as? String } == ["it stopped", "reached the total"])
+        #expect(lists[1]["shownCount"] as? Int == 32)
+    }
+
+    @Test func loadAllDoesNotRepeatItsSelectorWhenNothingMatched() throws {
+        let harness = try ExtensionJavaScriptHarness()
+        let outcome = try harness.runWrappedPageCode("return (await elfhub.loadAll(\"li.hunter2\")).reason;", timeoutMilliseconds: 30000)
+        #expect(outcome["json"] as? String == "\"nothing matched its item selector\"")
+    }
 }
 
 struct ExtensionJavaScriptThrow: Error, Equatable {
@@ -73,7 +117,7 @@ final class ExtensionJavaScriptHarness {
         }
         self.context = context
         try evaluate(try Self.preludeJavaScript(pageAddress: pageAddress))
-        try evaluate(Self.topLevelConstantLines(of: Self.serviceWorkerSource()).joined(separator: "\n"))
+        try evaluate(Self.topLevelConstantDeclarations(of: Self.serviceWorkerSource()).joined(separator: "\n"))
     }
 
     /// Runs `code` as the extension would on the page and returns the outcome object it resolves to.
@@ -148,23 +192,53 @@ final class ExtensionJavaScriptHarness {
         return serviceWorkerSource
     }
 
-    /// Every top-level `const NAME = literal;` line; they are all literals, so they can run without the rest.
-    private static func topLevelConstantLines(of serviceWorkerSource: String) -> [String] {
-        serviceWorkerSource.components(separatedBy: "\n").filter { line in
-            line.range(of: "^const [A-Z_]+ = .*;$", options: .regularExpression) != nil
+    /// Every top-level `const NAME = literal;` line, and every `const NAME = [` … `];` list written over several lines;
+    /// they are all literals, so they can run without the rest.
+    private static func topLevelConstantDeclarations(of serviceWorkerSource: String) -> [String] {
+        var declarations: [String] = []
+        var openListLines: [String] = []
+        for line in serviceWorkerSource.components(separatedBy: "\n") {
+            if !openListLines.isEmpty {
+                openListLines.append(line)
+                if line == "];" {
+                    declarations.append(openListLines.joined(separator: "\n"))
+                    openListLines = []
+                }
+            } else if line.range(of: "^const [A-Z_]+ = .*;$", options: .regularExpression) != nil {
+                declarations.append(line)
+            } else if line.range(of: "^const [A-Z_]+ = \\[$", options: .regularExpression) != nil {
+                openListLines = [line]
+            }
+        }
+        return declarations
+    }
+
+    /// The names of the source's top-level functions (`function name(` or `async function name(` at the line's start).
+    private static func topLevelFunctionNames(of serviceWorkerSource: String) -> [String] {
+        serviceWorkerSource.components(separatedBy: "\n").compactMap { line in
+            guard line.range(of: "^(async )?function [A-Za-z]+\\(", options: .regularExpression) != nil else { return nil }
+            return line.components(separatedBy: "function ")[1].components(separatedBy: "(")[0]
         }
     }
 
+    /// Loads the function and, so a function that calls a helper (pageCodeAnswer's holdsPasswordFieldText) can run, every
+    /// other top-level function it calls.
     private func loadServiceWorkerFunction(named functionName: String) throws {
         if loadedServiceWorkerFunctionNames.contains(functionName) { return }
-        let lines = try Self.serviceWorkerSource().components(separatedBy: "\n")
+        let serviceWorkerSource = try Self.serviceWorkerSource()
+        let lines = serviceWorkerSource.components(separatedBy: "\n")
         guard let startIndex = lines.firstIndex(where: {
             $0.hasPrefix("function \(functionName)(") || $0.hasPrefix("async function \(functionName)(")
         }), let endIndex = lines[startIndex...].firstIndex(of: "}") else {
             throw ExtensionJavaScriptThrow(message: "service_worker.js has no function \(functionName)")
         }
-        try evaluate(lines[startIndex...endIndex].joined(separator: "\n"))
+        let functionSource = lines[startIndex...endIndex].joined(separator: "\n")
+        try evaluate(functionSource)
         loadedServiceWorkerFunctionNames.insert(functionName)
+        for calledFunctionName in Self.topLevelFunctionNames(of: serviceWorkerSource)
+        where functionSource.range(of: "\\b\(calledFunctionName)\\(", options: .regularExpression) != nil {
+            try loadServiceWorkerFunction(named: calledFunctionName)
+        }
     }
 
     // MARK: - Evaluating

@@ -25,8 +25,9 @@ elfhub checks that address again before using the result), through `chrome.userS
 `elfhub.text`, `elfhub.waitFor`, `elfhub.sleep`, `elfhub.timeLeft`, `elfhub.loadAll(itemSelector, { total, moreButton })` (loads one list, not the
 page: brings its last item into view and presses the list's own "Show more" until nothing more comes after a few tries, the total
 given is reached, or time runs out; it reports the count the page shows for the list) and `elfhub.scrollToEnd()` (the page, a screen
-at a time, at most 12), and returns its result, which goes back to elfhub as JSON (at most 64,000 characters). A result that holds
-what a password or one-time-code field holds is dropped. This needs the `userScripts` permission and, from Chrome 138, the
+at a time, at most 12), and returns its result, which goes back to elfhub as JSON (at most 64,000 characters). A result or an error
+that holds what a password or one-time-code field holds is dropped, and a list's reason is only ever one of the extension's own
+sentences. This needs the `userScripts` permission and, from Chrome 138, the
 extension's "Allow User Scripts" switch on its details page (before 138, Developer mode); the chrome kit's
 `allow-user-scripts` command turns it on.
 

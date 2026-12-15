@@ -1133,7 +1133,9 @@
     `userScripts.execute` in the world `elfhub-kit-commands` (policy `script-src 'self'; object-src 'none'; connect-src 'none'`),
     wrapped in an async function given `elfhub` (`inputs`, `find`, `waitFor(selector, ms)`, `sleep`, `timeLeft`, all within the
     command's time), and returns `{resultJSON, url}` (at most 64,000 characters; dropped when it holds a password or one-time-code
-    field's text, read before and after from its isolated world). The page is still on the host elfhub named, checked inside the
+    field's text, read before and after from its isolated world; an error holding it is dropped too, any other reported to 300
+    characters, and a list's reason leaves only as one of loadAll's own sentences, `LIST_LOAD_REASONS`, else "it stopped" — all in
+    `pageCodeAnswer`). The page is still on the host elfhub named, checked inside the
     injected code (the wrapper's first statements compare `location.hostname`, a host it can't read counting as another one, and answer
     `wrongHost` before any of the code runs; the whole-page load of the completeness check, `elfhubLoadWholePage(ms, expectedHost)`,
     doesn't scroll a page on another host), and its address checked again by elfhub before the result is used: `url` is the page's

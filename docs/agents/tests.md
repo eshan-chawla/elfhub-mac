@@ -351,12 +351,15 @@ One entry per test file, with what it covers.
   unless it was put in front on elfhub's asking), a list out of sight ended once it stops growing for 5 s, no click, event or network
   calls in the JS but the list's own "Show more" press and the out-of-sight scroll events; page code only through one `userScripts.execute`
   in its own world, while the window is focused, and
-  a result holding a password field's text dropped; the expected host passed to the wrapper and to the whole-page load, whose guard
-  in page_map.js answers `wrongHost`)
+  a result holding a password field's text dropped, and runPageCode answering through `pageCodeAnswer`; the expected host passed to
+  the wrapper and to the whole-page load, whose guard in page_map.js answers `wrongHost`)
 - `BrowserExtensionJavaScriptTests` (the extension's own JavaScript run in JavaScriptCore against a fake page by
   `ExtensionJavaScriptHarness`: `wrappedPageCode` runs page code with its inputs and returns its result as JSON, a page code error
   comes back as its message; a page on another host, one whose host can't be read, or no site named answers `wrongHost` before any of
-  the code runs; every answer carries the page's `url`)
+  the code runs; every answer carries the page's `url`; `pageCodeAnswer` drops an error or a result holding a password field's text,
+  plain or JSON-escaped and past the 300 characters reported, and keeps a list's reason only when it is one of `LIST_LOAD_REASONS`;
+  loadAll doesn't repeat its selector when nothing matched; the harness also loads multi-line list constants and the top-level
+  functions a loaded function calls)
 - `BrowserExtensionBridgeTests` (suites `NativeMessageFramingTests`: round trip, split chunks, two in one chunk, over 8 MB refused;
   `BrowserExtensionBridgePeerRulesTests`: nc + Chromium parent + same uid accepted, another executable, a non-browser or Safari parent,
   another uid refused; `ChromiumBrowserListTests`; `BrowserExtensionBridgeSocketTests` over a real socket in a short /tmp path with a fake

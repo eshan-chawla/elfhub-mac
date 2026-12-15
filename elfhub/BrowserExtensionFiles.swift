@@ -728,7 +728,7 @@ enum BrowserExtensionFiles {
 // into view; on its own it never clicks, types, submits, navigates or makes network requests.
 // The one thing that changes a page is a kit's page command: code elfhub checked and sends with
 // "runPageCode", run once in the tab in front (on the site elfhub names) through chrome.userScripts,
-// in a world of its own. Its result never carries what a password field holds.
+// in a world of its own. Neither its result nor its error carries what a password field holds.
 
 const NATIVE_HOST_NAME = "com.elfhub.browser_bridge";
 const REQUEST_TIMEOUT_MILLISECONDS = 5000;
@@ -757,6 +757,18 @@ const PAGE_CODE_INJECTION_MARGIN_MILLISECONDS = 2000;
 const WHOLE_PAGE_LOAD_MILLISECONDS = 15000;
 // Shorter text in a password field is never looked for in a result (it would match ordinary words).
 const PASSWORD_VALUE_MINIMUM_LENGTH = 4;
+// The most of a page code's error that is reported; it is checked for a password field's text whole, before the cut.
+const PAGE_CODE_ERROR_CHARACTERS = 300;
+// The sentences the wrapper's loadAll ends a list with. The page code can reach the list outcomes and write anything there,
+// so a list's reason leaves only when it is one of these, else as "it stopped".
+const LIST_LOAD_REASONS = [
+  "reached the total",
+  "stopped at maxItems",
+  "nothing matched its item selector",
+  "nothing more came after its last item",
+  "it stopped growing while the page was out of sight",
+  "out of time while the list still grew",
+];
 // A kit command's page opens in a tab the user doesn't have to look at: in the background, in a collapsed "elfhub" tab
 // group, closed when the command is done. Only tabs opened this way are run in while their window isn't in front, and
 // only they are ever closed by this extension.
@@ -1274,7 +1286,7 @@ function wrappedPageCode(code, inputs, timeoutMilliseconds, expectedHost) {
       const container = settings.container ? document.querySelector(settings.container) : listContainerOf(items);
       const moreButton = container ? moreButtonNear(container, settings.moreButton) : null;
       const isQuiet = Date.now() - quietSince >= quietMilliseconds;
-      if (isQuiet && items.length === 0) return finish(false, "nothing matched " + itemSelector);
+      if (isQuiet && items.length === 0) return finish(false, "nothing matched its item selector");
       if (isQuiet && nudgesWithoutGrowth >= 3 && !moreButton) return finish(true, "nothing more came after its last item");
       // Out of sight the page may load no more however long it waits (even with a "Show more" button): stop, say so.
       if (document.visibilityState === "hidden" && nudgesWithoutGrowth >= 3
@@ -1369,9 +1381,64 @@ ${code}
       url: pageAddressNow(),
     };
   } catch (error) {
-    return { ok: false, error: String((error && error.message) || error).slice(0, 300), url: pageAddressNow() };
+    return { ok: false, error: String((error && error.message) || error).slice(0, 2000), url: pageAddressNow() };
   }
 })()`;
+}
+
+// Whether text holds what a password or one-time-code field holds, as it is or as JSON text writes it.
+function holdsPasswordFieldText(text, passwordValues) {
+  for (const passwordValue of passwordValues) {
+    if (text.includes(passwordValue) || text.includes(JSON.stringify(passwordValue).slice(1, -1))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// What runPageCode answers for the wrapper's outcome, or throws the error it reports. Neither carries what a password
+// field held before the run or holds after it (`passwordValues`); a list's numbers and state leave as numbers and
+// booleans, and its reason only as one of the wrapper's own sentences, since the page code can write anything there.
+function pageCodeAnswer(codeOutcome, passwordValues) {
+  if (!codeOutcome || typeof codeOutcome !== "object") {
+    throw new Error("the page code returned nothing (it may have a syntax error)");
+  }
+  // The page had moved to another site by the time the code was in it: none of the code ran.
+  if (codeOutcome.wrongHost === true) {
+    throw new Error("the tab in front is on another site now");
+  }
+  if (codeOutcome.ok !== true) {
+    const errorText = codeOutcome.error ? String(codeOutcome.error) : "";
+    if (holdsPasswordFieldText(errorText, passwordValues)) {
+      throw new Error("the page code failed: its error held what's in a password field, so it was dropped");
+    }
+    throw new Error("the page code failed: " + (errorText.slice(0, PAGE_CODE_ERROR_CHARACTERS) || "no reason given"));
+  }
+  const resultJSON = typeof codeOutcome.json === "string" ? codeOutcome.json : "null";
+  if (resultJSON.length > PAGE_CODE_MAXIMUM_RESULT_CHARACTERS) {
+    throw new Error("its result is longer than " + PAGE_CODE_MAXIMUM_RESULT_CHARACTERS + " characters");
+  }
+  if (holdsPasswordFieldText(resultJSON, passwordValues)) {
+    throw new Error("its result held what's in a password field, so it was dropped");
+  }
+  const reportedLists = Array.isArray(codeOutcome.lists) ? codeOutcome.lists.slice(0, 20) : [];
+  return {
+    resultJSON,
+    // The page's own address at the end of the run, read inside it; elfhub checks it before using the result.
+    url: typeof codeOutcome.url === "string" ? codeOutcome.url : "",
+    loadedMore: codeOutcome.loadedMore === true,
+    loadedWhileHidden: codeOutcome.loadedWhileHidden === true,
+    continuesBelow: codeOutcome.continuesBelow === true,
+    lists: reportedLists.map((reportedList) => {
+      const listOutcome = reportedList && typeof reportedList === "object" ? reportedList : {};
+      return {
+        count: Number.isFinite(listOutcome.count) ? listOutcome.count : 0,
+        complete: listOutcome.complete === true,
+        shownCount: Number.isFinite(listOutcome.shownCount) ? listOutcome.shownCount : null,
+        reason: LIST_LOAD_REASONS.includes(listOutcome.reason) ? listOutcome.reason : "it stopped",
+      };
+    }),
+  };
 }
 
 async function runPageCode(request) {
@@ -1417,44 +1484,18 @@ async function runPageCode(request) {
     worldId: PAGE_CODE_WORLD_ID,
     js: [{ code: wrappedPageCode(request.code, inputs, pageCodeMilliseconds(request), request.expectedHost) }],
   });
+  // The code may have filled a password field in; what any of them held before or holds now never leaves, in its
+  // result or in its error, so they are read before anything is thrown.
+  const passwordValuesAfter = await passwordFieldValues(target);
   const injectionResult = injectionResults && injectionResults[0];
   if (!injectionResult) {
     throw new Error("the page returned nothing");
   }
+  // Chrome's own words for a script that didn't run can quote what the code threw, so they're checked the same way.
   if (injectionResult.error) {
-    throw new Error("the page code failed: " + String(injectionResult.error));
+    return pageCodeAnswer({ ok: false, error: String(injectionResult.error) }, passwordValuesBefore.concat(passwordValuesAfter));
   }
-  const codeOutcome = injectionResult.result;
-  if (!codeOutcome || typeof codeOutcome !== "object") {
-    throw new Error("the page code returned nothing (it may have a syntax error)");
-  }
-  // The page had moved to another site by the time the code was in it: none of the code ran.
-  if (codeOutcome.wrongHost === true) {
-    throw new Error("the tab in front is on another site now");
-  }
-  if (codeOutcome.ok !== true) {
-    throw new Error("the page code failed: " + String(codeOutcome.error || "no reason given"));
-  }
-  const resultJSON = typeof codeOutcome.json === "string" ? codeOutcome.json : "null";
-  if (resultJSON.length > PAGE_CODE_MAXIMUM_RESULT_CHARACTERS) {
-    throw new Error("its result is longer than " + PAGE_CODE_MAXIMUM_RESULT_CHARACTERS + " characters");
-  }
-  // The code may have filled a password field in; what any of them held before or holds now never leaves.
-  const passwordValuesAfter = await passwordFieldValues(target);
-  for (const passwordValue of passwordValuesBefore.concat(passwordValuesAfter)) {
-    if (resultJSON.includes(passwordValue) || resultJSON.includes(JSON.stringify(passwordValue).slice(1, -1))) {
-      throw new Error("its result held what's in a password field, so it was dropped");
-    }
-  }
-  return {
-    resultJSON,
-    // The page's own address at the end of the run, read inside it; elfhub checks it before using the result.
-    url: typeof codeOutcome.url === "string" ? codeOutcome.url : "",
-    loadedMore: codeOutcome.loadedMore === true,
-    loadedWhileHidden: codeOutcome.loadedWhileHidden === true,
-    continuesBelow: codeOutcome.continuesBelow === true,
-    lists: Array.isArray(codeOutcome.lists) ? codeOutcome.lists.slice(0, 20) : [],
-  };
+  return pageCodeAnswer(injectionResult.result, passwordValuesBefore.concat(passwordValuesAfter));
 }
 
 async function answerRequest(request) {
