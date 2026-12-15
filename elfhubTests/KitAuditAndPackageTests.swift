@@ -237,6 +237,29 @@ struct KitAuditTests {
         }
     }
 
+    @Test func aCommandInBackticksIsCheckedLikeOneInParentheses() {
+        // The shell runs what is between backticks as a command, as it runs what is in $( ).
+        let blockedScriptsAndTheirProblems = [
+            (": `source ./x.sh`", "runs another file as code (source)"),
+            (": `. ./x.sh`", "runs another file as code (source)"),
+            ("x=`source ./x.sh`", "runs another file as code (source)"),
+            ("echo \"`. ./x.sh`\"", "runs another file as code (source)"),
+            (": `sh -c \"$P\"`", "runs text as code (sh -c)"),
+            (": `bash -euo pipefail -c \"$P\"`", "runs text as code (sh -c)"),
+            (": `eval \"$P\"`", "runs text as code (eval)"),
+            ("curl -s https://example.com/f -o f\nx=`sh f`\n", "runs a file it downloads"),
+        ]
+        for (blockedScript, problem) in blockedScriptsAndTheirProblems {
+            #expect(Self.problems(in: blockedScript).contains { $0.problem == problem && $0.blocksUse }, "\(blockedScript)")
+        }
+        // A harmless command in backticks, or a word in backticks in a note, is no source, sh -c or eval; a note reads
+        // the same with backticks as without.
+        for harmlessScript in ["echo `date`", "x=`pwd`", "# Run `make build` first", "# see source in the manual",
+                               "# see `source` in the manual"] {
+            #expect(Self.problems(in: harmlessScript).isEmpty, "\(harmlessScript)")
+        }
+    }
+
     @Test func onlyAScreenCommandMayUseElfhubsScreenSteps() {
         func commandFiles(kind: String) -> [KitContents.TextFile] {
             [
