@@ -366,6 +366,23 @@ struct KitScreenActionExecutorTests {
         }
     }
 
+    @Test func keysAreNotPressedWhenAHardLineStopsHoldingWhileTheFocusedFieldIsLookedUp() async throws {
+        let changes: [(reason: String, change: (FakeKitScreen) -> Void)] = [
+            ("the screen is locked or asleep.", { $0.screenUnavailable = true }),
+            ("com.google.Chrome isn't in front any more.", { $0.frontmostBundleIdentifier = "com.apple.finder" }),
+            (KitScreenActionExecutor.privateWebsiteRefusal, { fakeScreen in
+                fakeScreen.currentPageAddress = "https://bank.example.com/accounts"
+                fakeScreen.privateHosts = ["bank.example.com"]
+            }),
+        ]
+        for (reason, change) in changes {
+            let fakeScreen = FakeKitScreen()
+            fakeScreen.duringFocusedFieldLookup = { change(fakeScreen) }
+            #expect(try await Self.perform(["keys", "--app", Self.chrome, "return"], on: fakeScreen) == .failure(reason))
+            #expect(fakeScreen.actions.isEmpty, "\(reason)")
+        }
+    }
+
     @Test func anUnknownKeyComboIsReportedAsNotDone() async throws {
         let fakeScreen = FakeKitScreen()
         let response = try await Self.perform(["keys", "--app", Self.chrome, "hyper+z"], on: fakeScreen)

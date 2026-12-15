@@ -345,10 +345,9 @@ final class KitScreenActionExecutor {
                 && (!Self.keyComboHoldsCommandOrControl(comboString) || Self.keyComboPastes(comboString))) {
             return .failure("that's a password field: pressing keys there is the user's step.")
         }
-        // The focused-field lookup waits on Accessibility, so Stop or the run's end may have landed meanwhile.
-        if let stoppedReason = session.reasonItCantGoOn() {
-            return .failure(stoppedReason)
-        }
+        // The focused-field lookup waits on Accessibility, so Stop, the run's end, a locked screen, another app in
+        // front or a private website may have come meanwhile: every hard line is asked again right before the key.
+        if let refusal = await refusalBeforeActing(in: applicationBundleIdentifier, session: session) { return .failure(refusal) }
         guard await controller.postKeyCombo(comboString) else {
             return .failure("\"\(comboString)\" isn't a key combination elfhub knows.")
         }
