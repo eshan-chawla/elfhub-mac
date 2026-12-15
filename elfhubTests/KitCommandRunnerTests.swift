@@ -549,6 +549,46 @@ struct KitCommandRunnerTests {
         #expect(reviewCount == 0)
     }
 
+    @Test func aRefusedCommandOfAnUncheckedKitIsNeverReviewed() async throws {
+        let fixture = Self.makeFixture()
+        defer { fixture.cleanUp() }
+        let (toolContext, cleanUpContext) = try Self.makeToolContext()
+        defer { cleanUpContext() }
+        _ = try Self.addCommand("click-it", kind: .screen, script: "echo clicked\n", isChecked: false, to: fixture.library)
+        try "---\nname: Tools\nsource: third-party\n---\n".write(
+            to: fixture.library.directory.appendingPathComponent("tools/KIT.md"), atomically: true, encoding: .utf8
+        )
+        // A checked kit whose chain runs the unchecked kit's command.
+        try Self.addChain("click-through", runs: ["tools/click-it"], inKit: "flows", to: fixture.library)
+        try "---\nname: Flows\nsource: made-by-elf\n---\n".write(
+            to: fixture.library.directory.appendingPathComponent("flows/KIT.md"), atomically: true, encoding: .utf8
+        )
+        try Self.markChecked(kitSlug: "flows", in: fixture.library)
+        var reviewCount = 0
+        let countingAuditor = KitAuditor(library: fixture.library, modelReviewer: {
+            KitModelReviewer(modelName: "test model") { _ in
+                reviewCount += 1
+                return #"{"verdict":"pass","reason":"fine"}"#
+            }
+        })
+        let tool = Self.kitTool(fixture, actionModeOn: false, auditor: countingAuditor)
+
+        let refused = try await tool.run(argumentsJSON: #"{"command":"tools/click-it"}"#, context: toolContext)
+        #expect(refused.isFailure)
+        #expect(refused.resultText == "tools/click-it acts on the screen and action mode is off: tell the user, who can turn it on.")
+        #expect(reviewCount == 0)
+
+        let chainRefused = try await tool.run(argumentsJSON: #"{"command":"flows/click-through"}"#, context: toolContext)
+        #expect(chainRefused.isFailure)
+        #expect(chainRefused.resultText.contains(
+            "(tools/click-it): tools/click-it acts on the screen and action mode is off: tell the user, who can turn it on."
+        ))
+        #expect(reviewCount == 0)
+        // Still unchecked, and nothing started.
+        #expect(fixture.library.trust(forKitSlug: "tools") == .needsCheck)
+        #expect(fixture.registry.begunReferences.isEmpty)
+    }
+
     @Test func aChainRunsItsCommandsInOrderAndStopsAtTheFirstThatFails() async throws {
         let fixture = Self.makeFixture()
         defer { fixture.cleanUp() }
@@ -634,9 +674,15 @@ struct KitCommandRunnerTests {
         #expect(fixture.library.readKitsInUse().map(\.slug) == ["tools"])
     }
 
-    /// A chain command (no script) in the "tools" kit.
-    private static func addChain(_ commandSlug: String, runs runsLines: [String], inputs: String = "", to library: KitLibrary) throws {
-        let commandFolderURL = library.directory.appendingPathComponent("tools/commands/\(commandSlug)", isDirectory: true)
+    /// A chain command (no script) in the "tools" kit, or in `kitSlug`'s.
+    private static func addChain(
+        _ commandSlug: String,
+        runs runsLines: [String],
+        inputs: String = "",
+        inKit kitSlug: String = "tools",
+        to library: KitLibrary
+    ) throws {
+        let commandFolderURL = library.directory.appendingPathComponent("\(kitSlug)/commands/\(commandSlug)", isDirectory: true)
         try FileManager.default.createDirectory(at: commandFolderURL, withIntermediateDirectories: true)
         let inputsLine = inputs.isEmpty ? "" : "inputs: |\n" + inputs.components(separatedBy: "\n").map { "  " + $0 }.joined(separator: "\n") + "\n"
         let runsBlock = "runs: |\n" + runsLines.map { "  " + $0 }.joined(separator: "\n") + "\n"

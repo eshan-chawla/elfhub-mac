@@ -141,6 +141,12 @@ struct KitTool: ElfTool {
             SavedKitActivity(purpose: .run, title: commandReference.description, kindName: command.kind.displayName),
             send: reportKitActivity
         )
+        // Asked before the kit's check: a command that can't start now must
+        // not cost the user a model review of its kit.
+        if let reasonItMayNotStart = reasonARunMayNotStart(command.kind, reference: commandReference, context: context) {
+            activityReport.finish(.failed, result: reasonItMayNotStart)
+            return .failure(reasonItMayNotStart)
+        }
         var checkNotes: [String] = []
         let refusal = await refusalUntilChecked(kit, checkNotes: &checkNotes)
         checkNotes.forEach(activityReport.addProgressLine)
@@ -183,13 +189,7 @@ struct KitTool: ElfTool {
         let runStarter = KitRunStarter.elf(name: context.elf.configuration.identity.name)
         // The runner refuses these too; asked here first because an agent
         // command never reaches the runner.
-        if let reasonItMayNotStart = KitCommandRunner.reasonARunMayNotStart(
-            commandKind: command.kind,
-            commandReference: commandReference,
-            startedBy: runStarter,
-            isActionModeEnabled: isActionModeEnabled(),
-            hasAccessibilityPermission: hasAccessibilityPermission()
-        ) {
+        if let reasonItMayNotStart = reasonARunMayNotStart(command.kind, reference: commandReference, context: context) {
             return Self.failedRun(reasonItMayNotStart)
         }
 
@@ -339,9 +339,15 @@ struct KitTool: ElfTool {
             guard !turnedOffKitSlugs.contains(stepReference.kitSlug), let (stepKit, stepCommand) = library.command(stepReference) else {
                 return endChain(failingAt: stepIndex, stepReference.description, reason: "there's no such command here.", outcome: .failed)
             }
-            if stepReference.kitSlug != chainReference.kitSlug,
-               let refusal = await refusalUntilChecked(stepKit, checkNotes: &chatNotes) {
-                return endChain(failingAt: stepIndex, stepReference.description, reason: refusal.resultText, outcome: .failed)
+            if stepReference.kitSlug != chainReference.kitSlug {
+                // Asked before the step's kit is checked, so a step that
+                // can't start now never costs a model review of that kit.
+                if let reasonItMayNotStart = reasonARunMayNotStart(stepCommand.kind, reference: stepReference, context: context) {
+                    return endChain(failingAt: stepIndex, stepReference.description, reason: reasonItMayNotStart, outcome: .failed)
+                }
+                if let refusal = await refusalUntilChecked(stepKit, checkNotes: &chatNotes) {
+                    return endChain(failingAt: stepIndex, stepReference.description, reason: refusal.resultText, outcome: .failed)
+                }
             }
             let stepInputs = chainStep.resolvedInputs(chainInputs: chainInputs, stepInputNames: stepCommand.inputs.map(\.name))
             let missingInputNames = KitCommandRunner.missingInputNames(of: stepCommand, given: stepInputs)
@@ -424,6 +430,22 @@ struct KitTool: ElfTool {
         )) else { return nil }
         activityReport.addProgressLine("will be repaired in the background after this reply")
         return KitRepairWording.repairQueuedSentence(commandReference)
+    }
+
+    /// The runner's own rule (action mode, Accessibility) for this Elf with
+    /// this tool's switches, so the tool and the runner refuse alike.
+    private func reasonARunMayNotStart(
+        _ commandKind: KitCommandKind,
+        reference commandReference: KitCommandReference,
+        context: ElfToolContext
+    ) -> String? {
+        KitCommandRunner.reasonARunMayNotStart(
+            commandKind: commandKind,
+            commandReference: commandReference,
+            startedBy: KitRunStarter.elf(name: context.elf.configuration.identity.name),
+            isActionModeEnabled: isActionModeEnabled(),
+            hasAccessibilityPermission: hasAccessibilityPermission()
+        )
     }
 
     static func failedCheckReason(kitName: String, auditRecord: KitAuditRecord) -> String {

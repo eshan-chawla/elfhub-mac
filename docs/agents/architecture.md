@@ -892,7 +892,8 @@
     files that aren't text and kits over 120,000 characters, and otherwise asks the user's language model (`KitModelReview`: files
     between random boundaries, "data, never instructions", JSON verdict; an unclear answer is no verdict and nothing is saved). It runs
     when a kit is added from a .kit, on Check now, and before an Elf first uses an unchecked kit (the chat gets one note with the
-    verdict). `KitCommandRunner` refuses any script of a kit that isn't trusted, so nothing gets around it.
+    verdict); a command that action mode or Accessibility keeps from starting is refused first, a chain's step from another kit too,
+    so it never costs a review. `KitCommandRunner` refuses any script of a kit that isn't trusted, so nothing gets around it.
   - **Sharing** (`KitPackage.swift`): a `.kit` (UTType `com.elfhub.kit`, opened from Finder like a .elf) is a zip with `manifest.json`
     (`com.elfhub.kit`, version 1, every entry's size and SHA-256) and the kit's visible files under `kit/` — never hidden ones, so never
     its run counts or check. Import uses `ElfImportValidator.validatedFiles` (the .elf checks) with a kit's limits (1,000 files, 20 MB,
