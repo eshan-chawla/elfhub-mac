@@ -30,7 +30,8 @@
 //      older extension or several profiles connected (its card says why);
 //    • the browser lets the extension run user scripts ("Allow User
 //      Scripts", which chrome/allow-user-scripts turns on);
-//    • the extension is 1.10.0 or later, so it checks the page itself.
+//    • the extension is 1.11.0 or later, so it checks the page itself
+//      (an outline needs it too).
 //  The extension checks the host inside the page, in the code it injects,
 //  and elfhub checks the address it reports before using the result. The
 //  code runs once with `elfhub.inputs`, and its result comes back as JSON,
@@ -301,9 +302,12 @@ nonisolated enum KitPageCodeRules {
     static let minimumExtensionVersionForPagesShownInFront = "1.9.0"
 
     /// The extension that checks the page's host inside the page, in the
-    /// code it injects, and says which page the code ran on. No older one
-    /// gets page code: its check could pass for a tab that then moved on.
-    static let minimumExtensionVersionForCheckedPageCode = "1.10.0"
+    /// code it injects, and says which page the code ran on; runs nothing on
+    /// a page whose password fields it couldn't read, nor once a request
+    /// timed out; and leaves a text area's and an editor's text out of a
+    /// page's outline. No older one gets page code (its check could pass for
+    /// a tab that then moved on) or is asked for an outline.
+    static let minimumExtensionVersionForCheckedPageCode = "1.11.0"
 
     /// Why a command's page opens in front, through macOS, rather than in a
     /// tab of the extension's own: said on the command's card.
@@ -874,7 +878,7 @@ final class KitPageCodeRunner {
     }
 
     /// `pageWasOpenedForIt`: elfhub opened the page (in a tab of the
-    /// extension's own, or through macOS for an older extension), so it
+    /// extension's own, or through macOS with several profiles), so it
     /// mustn't have ended up on this Mac or its network; the user's own tab
     /// in front may be there, and is read as read_page reads it.
     private func outline(
@@ -891,7 +895,8 @@ final class KitPageCodeRunner {
         if channel.isPrivateWebsite(host: tabHost) {
             return .failed(KitScreenActionExecutor.privateWebsiteRefusal)
         }
-        guard KitPageCodeRules.isExtensionVersion(tab.extensionVersion, atLeast: KitPageCodeRules.minimumExtensionVersionForWholePages) else {
+        // An older extension's outline can hold what was typed into a text area or an editor.
+        guard KitPageCodeRules.isExtensionVersion(tab.extensionVersion, atLeast: KitPageCodeRules.minimumExtensionVersionForCheckedPageCode) else {
             return .failed(KitPageCodeRules.outdatedExtensionReason(browserName: browser.name, version: tab.extensionVersion))
         }
         var outlineFields: [String: Any] = ["expectedHost": tabHost, "within": withinSelector ?? "", "loadAll": loadsWholePageFirst]

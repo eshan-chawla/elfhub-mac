@@ -944,7 +944,7 @@
     (`socketInUseByAnotherApp`) or that elfhub couldn't open the extension's connection
     (`BrowserExtensionSetupStatus.bridgeProblemText`); the row's state and actions are
     `BrowserExtensionSettingsRowState` (tested). A connected extension whose
-    hello version isn't the embedded manifest's (1.10.0) gets "Reload the
+    hello version isn't the embedded manifest's (1.11.0) gets "Reload the
     extension
     in your browser to update it." The files on disk are refreshed at every launch (and before a reload), so a reload always loads
     the embedded version. Nothing is downloaded; a browser is opened only by Install or Manage.
@@ -1203,7 +1203,8 @@
     rounds that only wait for a slow list's next batch don't —, "show / load / view more" buttons pressed, never links; it ends
     `complete` at the end with nothing new for 1.5 s, `endless` at its 12th screen when the page grew during it (→ an "endless"
     fact), else neither, `stillGrowing` when it grew during the last screen (neither but still growing → a "still loading" fact)).
-    Code that calls the loaders, a whole-page run and an outline need 1.6.0; an older extension (or "unknown request type") gets
+    Code that calls the loaders and a whole-page run need 1.6.0, and an outline 1.11.0 (`minimumExtensionVersionForCheckedPageCode`:
+    an older one may put a text area's or an editor's text into it); an older extension (or "unknown request type") gets
     "reload it: run chrome/reload-extension or press Reload in Settings" (`KitPageCodeRules.isExtensionVersion`).
   - **Personal numbers in what the model reads**: the same numbers are hidden in page outlines and page command results the model
     reads. `InspectPageTool.hidesPersonalNumbers` (default: the screenshot setting) hides them in the outline and its title
@@ -1310,7 +1311,7 @@
     loads (nothing resolves it first). `userScriptsAllowed` must be true (else the reason names chrome/allow-user-scripts). The kit
     card says "in a background tab", "in a small window of its own…", or why it ran in front. Then
     "runPageCode" (`BrowserExtensionBridge.request(_:fields:on:timeoutSeconds:)`) with the code, inputs, that host and the time left,
-    only to an extension at 1.10.0 or later (`KitPageCodeRules.minimumExtensionVersionForCheckedPageCode`; an older one gets the reload
+    only to an extension at 1.11.0 or later (`KitPageCodeRules.minimumExtensionVersionForCheckedPageCode`; an older one gets the reload
     notice and no code); the extension (`userScripts` permission) checks the window is focused (or the tab is one it opened) and the
     tab still on that host (refusing early), runs the code with
     `userScripts.execute` in the world `elfhub-kit-commands` (policy `script-src 'self'; object-src 'none'; connect-src 'none'`),

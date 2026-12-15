@@ -661,15 +661,19 @@ struct KitPageCodeRunnerTests {
 
     @Test func aPageOpenedForAnInspectionThatMovesOntoThisMacsNetworkIsntOutlinedButTheUsersOwnTabIs() async {
         let clock = PageTestClock()
-        // Opened by the extension in a tab of its own (1.8.0), and opened
-        // through macOS (an older extension): both are pages elfhub opened.
-        for extensionVersion in ["1.8.0", "1.6.0"] {
+        // Opened by the extension in a tab of its own (one profile), and
+        // opened through macOS (several profiles connected): both are pages
+        // elfhub opened. (An extension too old for its own tabs is too old to
+        // outline.)
+        for connectionCount in [1, 2] {
             let openedChannel = FakeKitPageCodeChannel(clock: clock)
-            openedChannel.extensionVersion = extensionVersion
+            openedChannel.connectionCount = connectionCount
             openedChannel.outlineAnswer = .success(["url": "http://192.168.1.1/setup", "outline": "body"])
             let openedRunner = KitPageCodeRunner(channel: openedChannel, currentDate: { clock.now })
             #expect(await openedRunner.inspectPage(opening: URL(string: "https://www.linkedin.com/feed/"), within: nil, stopSignal: KitRunStopSignal())
-                == .failed(KitPageCodeRules.privateNetworkRefusal(host: "192.168.1.1")), "\(extensionVersion)")
+                == .failed(KitPageCodeRules.privateNetworkRefusal(host: "192.168.1.1")), "\(connectionCount) connections")
+            #expect(openedChannel.openTabRequests.count == (connectionCount == 1 ? 1 : 0), "\(connectionCount) connections")
+            #expect(openedChannel.openedAddresses.count == (connectionCount == 1 ? 0 : 1), "\(connectionCount) connections")
         }
 
         // The user's own tab in front stays readable, as read_page reads it.
@@ -767,6 +771,27 @@ struct KitPageCodeRunnerTests {
         #expect(KitPageCodeRules.isExtensionVersion("1.10.0", atLeast: "1.5.0"))
         #expect(!KitPageCodeRules.isExtensionVersion("1.4.9", atLeast: "1.5.0"))
         #expect(!KitPageCodeRules.isExtensionVersion(nil, atLeast: "1.5.0"))
+    }
+
+    @Test func anExtensionWhoseOutlineMayHoldAFieldsTextIsToldToReloadForInspectPage() async {
+        // 1.10.0 still puts a text area's and an editor's text into the outline: inspect_page asks it for none.
+        let clock = PageTestClock()
+        let channel = FakeKitPageCodeChannel(clock: clock)
+        channel.extensionVersion = "1.10.0"
+        let runner = KitPageCodeRunner(channel: channel, currentDate: { clock.now })
+        guard case let .failed(inspectionReason) = await runner.inspectPage(opening: nil, within: nil, stopSignal: KitRunStopSignal()) else {
+            Issue.record("a 1.10.0 extension can't outline")
+            return
+        }
+        #expect(inspectionReason.contains("older version (1.10.0): reload it"))
+        #expect(channel.sentOutlineFields.isEmpty)
+        // 1.11.0 leaves that text out, and outlines the page.
+        channel.extensionVersion = "1.11.0"
+        guard case .outline = await runner.inspectPage(opening: nil, within: nil, stopSignal: KitRunStopSignal()) else {
+            Issue.record("a 1.11.0 extension outlines the page")
+            return
+        }
+        #expect(channel.sentOutlineFields.count == 1)
     }
 
     @Test func savingKeepsAPageCommandOnlyWhenTheWholePageDoesntReturnMore() {

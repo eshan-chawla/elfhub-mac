@@ -550,8 +550,9 @@ One entry per test file, with what it covers.
   (after one pause), a run whose code is running and an inspection waiting for its page, each as stopped, not failed;
   a stopped or cancelled run's late tab closed only when it had an id; stop handlers taken back; a result dropped when the page it
   reports moved off the kit's sites, onto a private one, or isn't said (never the code's fault); no code for an extension older than
-  1.10.0 (the fake's default is that version); through `KitCommandRunner` with the kit's check (an unchecked kit's code never sent)
-  and run counts; run.js on disk; page rules of the check; `save_command`'s page or site; the chrome
+  1.11.0 (the fake's default is that version), and no outline for 1.10.0
+  (`anExtensionWhoseOutlineMayHoldAFieldsTextIsToldToReloadForInspectPage`); through `KitCommandRunner` with the kit's check
+  (an unchecked kit's code never sent) and run counts; run.js on disk; page rules of the check; `save_command`'s page or site; the chrome
   kit's allow-user-scripts by DOM id; inspecting: the page opened and its outline returned without running code, never a private
   website before or after, the extension's reason passed on, inspect_page opening only a page the Elf was led to or on a kit's site;
   this Mac and its network: never opened by inspect_page (even when the user or a kit names it), a page command or `inspectPage`, nor
