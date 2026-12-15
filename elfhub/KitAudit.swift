@@ -991,22 +991,44 @@ nonisolated enum KitStaticChecks {
         return false
     }
 
-    /// Whether the line's bytes have << in them, which may start a
-    /// here-document. Its delimiter can end in \ (<<'E\', <<'E F\',
+    /// The index of the line with the first < of the script's first <<,
+    /// which may start a here-document, or the number of lines if it has
+    /// none. A here-document's delimiter can end in \ (<<'E\', <<'E F\',
     /// <<"E)\\"), and then the line that ends it ends in a \ that doesn't
     /// run on. Any << counts, whatever follows it, since how the shell
-    /// reads the delimiter's quotes is not this check's to work out; and
-    /// it is read as bytes, since a combining mark after the second <
-    /// makes the two one character with it.
-    private static func hasTwoLessThanSignsInARow(_ scriptLine: String) -> Bool {
-        var previousByte: UInt8?
-        for lineByte in scriptLine.utf8 {
-            if lineByte == UInt8(ascii: "<"), previousByte == UInt8(ascii: "<") {
-                return true
+    /// reads the delimiter's quotes is not this check's to work out. It is
+    /// found in the script's bytes, since a combining mark after the second
+    /// < makes the two one character with it, and with each \ at a line's
+    /// end taken out with that line's end, since the shell joins `cat <\`
+    /// and a next line starting with < into `cat <<`.
+    private static func firstLineIndexThatMayStartAHereDocument(in scriptLines: [String]) -> Int {
+        // The line of the < just before the byte read next, with nothing
+        // between them but line ends taken out: the first half of a << if
+        // that byte is a < too.
+        var lineIndexOfTheLessThanSignJustBefore: Int?
+        for (lineIndex, scriptLine) in scriptLines.enumerated() {
+            let lineBytes = scriptLine.utf8
+            // The script's \r\n and \r were read as \n before it was split
+            // into lines, so a \ before any of them is the line's last byte.
+            let endsInABackslash = lineBytes.last == UInt8(ascii: "\\")
+            let bytesLeftWhenTheLineEndIsTakenOut = endsInABackslash ? lineBytes.dropLast() : lineBytes[...]
+            for lineByte in bytesLeftWhenTheLineEndIsTakenOut {
+                if lineByte == UInt8(ascii: "<") {
+                    if let lineIndexOfTheFirstLessThanSign = lineIndexOfTheLessThanSignJustBefore {
+                        return lineIndexOfTheFirstLessThanSign
+                    }
+                    lineIndexOfTheLessThanSignJustBefore = lineIndex
+                } else {
+                    lineIndexOfTheLessThanSignJustBefore = nil
+                }
             }
-            previousByte = lineByte
+            // A line end that stays comes between this line's last byte and
+            // the next line's first.
+            if !endsInABackslash {
+                lineIndexOfTheLessThanSignJustBefore = nil
+            }
         }
-        return false
+        return scriptLines.count
     }
 
     /// A command of a script, by the indices of its lines.
@@ -1037,15 +1059,14 @@ nonisolated enum KitStaticChecks {
     /// command, which joining would hide when the \ gave nothing to start
     /// it after (unlike |, && or ||): the \ may not run on
     /// (LineToJoin.mayNotRunOnAfterAll), a blank or # line between them
-    /// ends the command, or, after any << (hasTwoLessThanSignsInARow), the
-    /// \ may end a here-document's last line.
+    /// ends the command, or, after any << (firstLineIndexThatMayStartAHereDocument),
+    /// the \ may end a here-document's last line.
     private static func commandsSplitOverLines(scriptLines: [String], linesToJoin: [LineToJoin]) -> [CommandSplitOverLines] {
         let isLeftOutOfACommand = scriptLines.map { scriptLine in
             let trimmedLine = scriptLine.trimmingCharacters(in: .whitespaces)
             return trimmedLine.isEmpty || trimmedLine.hasPrefix("#")
         }
-        let firstLineIndexThatMayStartAHereDocument = scriptLines.firstIndex(where: hasTwoLessThanSignsInARow)
-            ?? scriptLines.count
+        let firstLineIndexThatMayStartAHereDocument = firstLineIndexThatMayStartAHereDocument(in: scriptLines)
         var commands: [CommandSplitOverLines] = []
         // The # lines that run on since the last command, read with the next.
         var commentLineIndicesBeforeTheNextCommand: [Int] = []

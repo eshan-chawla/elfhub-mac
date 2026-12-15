@@ -302,6 +302,20 @@ struct KitAuditTests {
         }
     }
 
+    @Test func aHereDocumentWhoseLessThanSignsASplitLineJoinsDoesntHideTheCommandAfterIt() {
+        // Each time /bin/sh runs `source ./x.sh` from the last two lines: the \ after the first < joins it to the second
+        // (past a line of only \ in the second script), so the here-document's delimiter ends in \ as before.
+        let blockedScripts = [
+            "cat <\\\n<'E\\'\nbody\nE\\\nsource\\\n ./x.sh\n",
+            "cat <\\\n\\\n<'E\\'\nbody\nE\\\nsource\\\n ./x.sh\n",
+            "cat <\\\n<-'E F\\'\nbody\nE F\\\nsource\\\n ./x.sh\n",
+        ]
+        for blockedScript in blockedScripts {
+            #expect(Self.problems(in: blockedScript).contains { $0.problem == "runs another file as code (source)" && $0.blocksUse },
+                    "\(blockedScript)")
+        }
+    }
+
     @Test func readingsAfterBackslashesPastTheKitsAllowanceAreTooLongToCheck() {
         // Each line after a \ in a comment is read again with the rest of its command (about 3,000 characters each here);
         // past 120,000 characters of such readings in a kit, the rest are too long to check, which blocks the kit.
