@@ -104,6 +104,73 @@ struct KitRecordingTests {
         }
     }
 
+    private static func writtenActLines(for steps: [KitRecordedStep]) throws -> [String] {
+        let draft = try KitCommandWriter.screenCommand(
+            from: steps,
+            saveRequest: KitSaveRequest(kitName: nil, commandName: "near", description: "", inputs: []),
+            doneWhen: "", recordedOn: Date()
+        ).get()
+        let script = try #require(draft.script)
+        return script.components(separatedBy: "\n").filter { $0.hasPrefix("\"$ELFHUB_ACT\" ") }
+    }
+
+    private static func parsedRequest(fromActLine actLine: String) throws -> KitActRequest {
+        let actArguments = try shellWords(String(actLine.dropFirst("\"$ELFHUB_ACT\" ".count)))
+        return try KitActArguments.request(from: actArguments, token: "t")
+    }
+
+    @Test func aControlFoundByRoleAndNameIsRecordedWithWhereItWas() throws {
+        let deleteButton = KitRecordedTarget(
+            applicationBundleIdentifier: Self.numbers, role: "AXButton", name: "Delete", pointInWindow: CGPoint(x: 330, y: 150)
+        )
+        let actLines = try Self.writtenActLines(for: [.click(deleteButton)])
+        let waitLine = try #require(actLines.first { $0.contains(" wait ") })
+        let clickLine = try #require(actLines.first { $0.contains(" click ") })
+        #expect(waitLine.contains("--role 'AXButton' --title 'Delete' --near 330,150 --timeout"))
+        #expect(clickLine.hasSuffix("--role 'AXButton' --title 'Delete' --near 330,150"))
+        for actLine in [waitLine, clickLine] {
+            let request = try Self.parsedRequest(fromActLine: actLine)
+            #expect(request.locator?.nearWindowPoint == CGPoint(x: 330, y: 150))
+        }
+    }
+
+    @Test func aControlWithNoSpotOrFoundAnotherWayIsRecordedWithoutNear() throws {
+        let noSpot = KitRecordedTarget(applicationBundleIdentifier: Self.numbers, role: "AXButton", name: "Delete")
+        let foundByDomId = KitRecordedTarget(
+            applicationBundleIdentifier: Self.chrome, domIdentifier: "row", webPageHost: "trello.com", pointInWindow: CGPoint(x: 5, y: 6)
+        )
+        let roleOnly = KitRecordedTarget(applicationBundleIdentifier: Self.numbers, role: "AXButton", pointInWindow: CGPoint(x: 120, y: 48))
+        let actLines = try Self.writtenActLines(for: [.click(noSpot), .click(foundByDomId), .click(roleOnly)])
+        #expect(!actLines.isEmpty)
+        for actLine in actLines { #expect(!actLine.contains("--near")) }
+        #expect(actLines.contains { $0.contains("--window-point 120,48 --role 'AXButton'") })
+    }
+
+    @Test func aDragOntoAnotherControlGivesNearForItsStartOnly() throws {
+        let start = KitRecordedTarget(applicationBundleIdentifier: Self.numbers, role: "AXRow", name: "Report.pdf", pointInWindow: CGPoint(x: 100, y: 40))
+        let drop = KitRecordedTarget(applicationBundleIdentifier: Self.numbers, role: "AXRow", name: "Archive", pointInWindow: CGPoint(x: 100, y: 200))
+        let actLines = try Self.writtenActLines(for: [.drag(from: start, onto: drop, offset: CGSize(width: 0, height: 160))])
+        let dragLine = try #require(actLines.first { $0.contains(" drag ") })
+        #expect(dragLine.contains("--role 'AXRow' --title 'Report.pdf' --near 100,40 --to-role 'AXRow' --to-title 'Archive'"))
+        #expect(dragLine.hasSuffix("--to-title 'Archive'"))
+        #expect(!dragLine.contains("--to-near"))
+        #expect(throws: Never.self) { try Self.parsedRequest(fromActLine: dragLine) }
+    }
+
+    @Test func aSliderDragIsStillRecordedByHowFarItMoved() throws {
+        let thumbBefore = KitRecordedTarget(applicationBundleIdentifier: Self.numbers, role: "AXValueIndicator", name: "Volume", pointInWindow: CGPoint(x: 50, y: 10))
+        let thumbAfter = KitRecordedTarget(applicationBundleIdentifier: Self.numbers, role: "AXValueIndicator", name: "Volume", pointInWindow: CGPoint(x: 90, y: 10))
+        var dragReceipt = Self.receipt(target: thumbBefore, application: Self.numbers)
+        dragReceipt.kitDragOffset = CGSize(width: 40, height: 0)
+        dragReceipt.kitDropTarget = thumbAfter
+        let drag = CompanionScreenAction.drag(fromScreenshotPixel: .zero, toScreenshotPixel: CGPoint(x: 10, y: 0), screenNumber: nil)
+        let steps = KitRecordedStep.steps(for: drag, repeatCount: 1, receipt: dragReceipt)
+        #expect(steps == [.drag(from: thumbBefore, onto: nil, offset: CGSize(width: 40, height: 0))])
+        let actLines = try Self.writtenActLines(for: steps)
+        let dragLine = try #require(actLines.first { $0.contains(" drag ") })
+        #expect(dragLine.hasSuffix("--near 50,10 --by 40,0"))
+    }
+
     /// Splits a line of the scripts elfhub writes into words ('…' and "…"
     /// quoting, as /bin/sh would), with $VARIABLES left as they are.
     private static func shellWords(_ line: String) throws -> [String] {

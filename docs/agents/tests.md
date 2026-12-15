@@ -486,6 +486,7 @@ One entry per test file, with what it covers.
   more; save_screen_steps' sub-tasks by number, in order, joined, refused when unfinished; the prompt's wording per setting; a
   clicked name that is an input's value found by that input; screen steps as kit steps — double, right and held-key clicks, hovers, drags
   onto an element or by an offset,
+  a role-and-name control recorded with `--near X,Y` (start only, never a drop; a slider still by `--by`),
   a window spot for an unnamed control —, scrolls dropped; each pointer step written as an `elfhub act` line that parses; an imported
   kit improved with its KIT.md untouched and the change noted; a hand-written command keeping its script and its latest three
   runs by hand as notes the screen agent reads; a recording written as a screen
