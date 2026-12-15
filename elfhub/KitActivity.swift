@@ -73,7 +73,7 @@ nonisolated struct SavedKitActivity: Codable, Equatable, Sendable, Identifiable 
     }
 
     mutating func addProgressLine(_ progressLine: String) {
-        let trimmedLine = progressLine.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedLine = UntrustedContentFence.textForPeople(progressLine).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedLine.isEmpty, progressLines.last != trimmedLine else { return }
         progressLines.append(String(trimmedLine.prefix(200)))
         if progressLines.count > Self.maximumProgressLines {
@@ -83,7 +83,8 @@ nonisolated struct SavedKitActivity: Codable, Equatable, Sendable, Identifiable 
 
     mutating func finish(_ endingStatus: Status, result: String, at finishedAt: Date = Date()) {
         status = endingStatus
-        resultPreview = String(result.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.maximumResultPreviewCharacters))
+        // Whatever path built the text, the card is the user's: fenced words (for the model) show as plain ones.
+        resultPreview = String(UntrustedContentFence.textForPeople(result).trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.maximumResultPreviewCharacters))
         self.finishedAt = finishedAt
     }
 

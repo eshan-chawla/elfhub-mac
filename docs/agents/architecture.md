@@ -1119,8 +1119,12 @@
     or page command goes to the screen agent too, with why it stopped (fenced as content, like a command's output; a page command then
     gets a "Done by hand" note, never a rewrite). A run refused before it started (`wasRefusedBeforeStarting`: elfhub's own words) is
     neither counted, logged nor handed over. The same fence covers a background repair's "What was wrong", a save's failed first run
-    (`not saved: its first run didn't work: …`) and a failed check's reason ("What the check said"), in the runner's and the kit tool's
-    refusals; the user's activity card shows a failed run's words plain (`CommandRun.textForTheCard`). A kit that hasn't passed its check is listed by slugs only (`KitTool.commandListing`).
+    (`not saved: its first run didn't work: …`), a refused save's check reason (`it didn't pass elfhub's check: …`) and a failed check's
+    reason ("What the check said", cut to 300 characters first, in the runner's and the kit tool's refusals). A result whose summary is
+    elfhub's own advice (a trial's completeness check: `KitCommandResult.summaryIsSafeToPassPlain`) goes to the Elf plain, with only a
+    second run's words fenced inside its sentence. Every card (`SavedKitActivity.finish` and `addProgressLine`) shows fenced text plain,
+    through `UntrustedContentFence.textForPeople`: each fence replaced by its content and its description line dropped; never for text
+    sent to a model. A kit that hasn't passed its check is listed by slugs only (`KitTool.commandListing`).
     Page commands need action mode, not Accessibility. Agent and chain runs are counted and logged like scripts
     (`KitCommandRunner.recordRunWithoutScript`). Kits the user turned off don't exist for Elfs (`KitLibrary.readKitsInUse`). Refused on
     the last round, like a hand-over. Each run, save (save_command, save_as) and inspection reports a `SavedKitActivity` through the

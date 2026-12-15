@@ -108,10 +108,6 @@ struct KitTool: ElfTool {
         var outcome: KitCommandOutcome
         var toolOutcome: ElfToolOutcome
         var wasHandedToScreenAgent = false
-        /// What the user's activity card shows, when it differs from what the Elf reads: a failed run's
-        /// card gets the script's words plain, without the fence the Elf's copy has. Nil: the card shows
-        /// `toolOutcome.resultText`.
-        var textForTheCard: String? = nil
     }
 
     func run(argumentsJSON: String, context: ElfToolContext) async throws -> ElfToolOutcome {
@@ -193,7 +189,7 @@ struct KitTool: ElfTool {
         case .failed: endingStatus = .failed
         case .stopped: endingStatus = .stopped
         }
-        activityReport.finish(endingStatus, result: commandRun.textForTheCard ?? commandRun.toolOutcome.resultText)
+        activityReport.finish(endingStatus, result: commandRun.toolOutcome.resultText)
         return commandRun.toolOutcome
     }
 
@@ -322,11 +318,7 @@ struct KitTool: ElfTool {
                     return handedOverRun
                 }
                 var failedRun = Self.failedRun("\(commandReference) didn't work: " + failureReason)
-                failedRun.textForTheCard = "\(commandReference) didn't work: \(result.summary)"
-                if let repairNote {
-                    failedRun.toolOutcome.resultText += "\n\n" + repairNote
-                    failedRun.textForTheCard? += "\n\n" + repairNote
-                }
+                if let repairNote { failedRun.toolOutcome.resultText += "\n\n" + repairNote }
                 return failedRun
             }
         }
@@ -510,7 +502,7 @@ struct KitTool: ElfTool {
 
     static func failedCheckReason(kitName: String, auditRecord: KitAuditRecord) -> String {
         "the \(kitName) kit didn't pass its check, so its commands can't run. What the check said: "
-            + UntrustedContentFence.fenced(auditRecord.reason, describedAs: "what the check said")
+            + KitCommandRunner.fencedCheckReason(auditRecord.reason)
             + "\nThe user can see why in Settings › Kits."
     }
 
@@ -610,10 +602,10 @@ struct KitTool: ElfTool {
         )
     }
 
-    /// What the Elf reads of a failed run: elfhub's own refusal as it is, anything after a start fenced,
+    /// What the Elf reads of a failed run: elfhub's own refusal (or a result whose summary is already safe) as it is, anything after a start fenced,
     /// because the script (or the page's code) wrote it, and elfhub can't tell its words from the script's.
     static func failureReasonForModel(_ result: KitCommandResult) -> String {
-        result.wasRefusedBeforeStarting
+        result.wasRefusedBeforeStarting || result.summaryIsSafeToPassPlain
             ? result.summary
             : UntrustedContentFence.fenced(result.summary, describedAs: "why the command says it failed")
     }

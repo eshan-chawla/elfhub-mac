@@ -31,9 +31,9 @@ import Foundation
 
 enum KitSaveOutcome: Equatable {
     case saved(reference: KitCommandReference, kitName: String, isNewKit: Bool, replacedEarlierVersion: Bool)
-    /// `reason` is what the Elf reads: words a script or the check's reviewer wrote are fenced in it.
-    /// `reasonForTheCard` is the same sentence plain, for the user's card; nil when `reason` has nothing to fence.
-    case notSaved(reason: String, reasonForTheCard: String? = nil)
+    /// `reason` is what the Elf reads: words a script or the check's reviewer wrote are fenced in it
+    /// (the user's card shows them plain, see `SavedKitActivity.finish`).
+    case notSaved(reason: String)
 }
 
 @MainActor
@@ -126,20 +126,17 @@ final class KitCommandSaver {
         } catch {
             return .notSaved(reason: "it couldn't be written: \(error.localizedDescription)")
         }
-        func putBack(_ reason: String, reasonForTheCard: String? = nil) -> KitSaveOutcome {
+        func putBack(_ reason: String) -> KitSaveOutcome {
             try? library.restoreKit(slug: kit.slug, fromBackup: backupURL)
-            return .notSaved(reason: reason, reasonForTheCard: reasonForTheCard)
+            return .notSaved(reason: reason)
         }
 
         switch await auditor.check(kitSlug: kit.slug) {
         case let .recorded(auditRecord) where auditRecord.verdict == .passed:
             break
         case let .recorded(auditRecord):
-            // The reviewing model's words, about code its author can steer: fenced for the Elf, plain on the card.
-            return putBack(
-                "it didn't pass elfhub's check: " + UntrustedContentFence.fenced(auditRecord.reason, describedAs: "what the check said"),
-                reasonForTheCard: "it didn't pass elfhub's check: \(auditRecord.reason)"
-            )
+            // The reviewing model's words, about code its author can steer: fenced for the Elf.
+            return putBack("it didn't pass elfhub's check: " + KitCommandRunner.fencedCheckReason(auditRecord.reason))
         case let .couldNotCheck(reason):
             return putBack("it couldn't be checked: \(reason)")
         }
@@ -148,10 +145,7 @@ final class KitCommandSaver {
             guard trialResult.outcome == .done else {
                 // What the script said reaches the Elf in this reason, so it is fenced here, once (a refusal
                 // before the run started is elfhub's own and stays plain).
-                return putBack(
-                    "its first run didn't work: \(KitTool.failureReasonForModel(trialResult))",
-                    reasonForTheCard: "its first run didn't work: \(trialResult.summary)"
-                )
+                return putBack("its first run didn't work: \(KitTool.failureReasonForModel(trialResult))")
             }
         }
 
@@ -193,7 +187,7 @@ final class KitCommandSaver {
                     "Saved as the kit command \(commandReference)\(replacedEarlierVersion ? " (replacing its earlier version)" : ""): next time, call kit with it instead of handing this over.",
                     "added “\(draft.command.name)” to the \(kitName) kit"
                 )
-            case let .notSaved(reason, _):
+            case let .notSaved(reason):
                 return ("Not saved as a kit command: \(reason)", nil)
             }
         }
@@ -236,7 +230,7 @@ final class KitCommandSaver {
         ) {
         case let .saved(commandReference, kitName, _, _):
             return ("\(commandReference) was rewritten from these steps (its earlier version is kept).", "repaired “\(command.name)” in the \(kitName) kit")
-        case let .notSaved(reason, _):
+        case let .notSaved(reason):
             return ("\(kit.slug)/\(command.slug) wasn't rewritten: \(reason)", nil)
         }
     }
@@ -270,7 +264,7 @@ final class KitCommandSaver {
                 "\(commandReference) is written by hand, so its script was kept; what worked by hand is now noted with it for next time.",
                 "noted in the \(kitName) kit how “\(command.name)” was done by hand"
             )
-        case let .notSaved(reason, _):
+        case let .notSaved(reason):
             return ("what worked by hand wasn't noted with \(kit.slug)/\(command.slug): \(reason)", nil)
         }
     }
@@ -435,8 +429,8 @@ struct SaveCommandTool: ElfTool {
                 resultText: resultText,
                 chatNotes: ["added “\(command.name)” to the \(savedKitName) kit"]
             )
-        case let .notSaved(reason, reasonForTheCard):
-            activityReport.finish(.failed, result: reasonForTheCard ?? reason)
+        case let .notSaved(reason):
+            activityReport.finish(.failed, result: reason)
             return .failure("not saved: \(reason)")
         }
     }
@@ -453,35 +447,29 @@ struct SaveCommandTool: ElfTool {
     /// The first run's result when the run with the whole page loaded
     /// first agrees; else why the command isn't kept.
     static func completenessChecked(asLoaded asLoadedResult: KitCommandResult, wholePageLoaded wholePageResult: KitCommandResult) -> KitCommandResult {
+        // The advice below is elfhub's own, so it reaches the Elf plain; only words from the command's second
+        // run (a script's or the page's) are fenced, inside the one sentence that holds them.
+        func elfhubsOwnFailure(_ summary: String) -> KitCommandResult {
+            KitCommandResult(outcome: .failed, summary: summary, summaryIsSafeToPassPlain: true)
+        }
         // A list that stopped while its page was out of sight says nothing
         // about the code: the site loads more only on screen.
         if (asLoadedResult.listLoadingProblem != nil && asLoadedResult.loadedWhileHidden)
             || (wholePageResult.listLoadingProblem != nil && wholePageResult.loadedWhileHidden) {
-            return KitCommandResult(
-                outcome: .failed,
-                summary: "its page was out of sight while its list loaded (the small window elfhub shows it in was behind other windows), so the check couldn't tell whether the code gets everything: save it again."
-            )
+            return elfhubsOwnFailure("its page was out of sight while its list loaded (the small window elfhub shows it in was behind other windows), so the check couldn't tell whether the code gets everything: save it again.")
         }
         if let listLoadingProblem = asLoadedResult.listLoadingProblem ?? wholePageResult.listLoadingProblem {
-            return KitCommandResult(
-                outcome: .failed,
-                summary: String("\(listLoadingProblem). Wait for the list's first item, then load it with elfhub.loadAll(<one item's selector>) (pass total when the page shows the count), and save it again.".prefix(KitCommandResult.maximumSummaryCharacters))
-            )
+            return elfhubsOwnFailure(String("\(listLoadingProblem). Wait for the list's first item, then load it with elfhub.loadAll(<one item's selector>) (pass total when the page shows the count), and save it again.".prefix(KitCommandResult.maximumSummaryCharacters)))
         }
         guard wholePageResult.outcome == .done else {
-            return KitCommandResult(
-                outcome: .failed,
-                summary: String("its second run, with the whole page loaded first, didn't work: \(wholePageResult.summary)".prefix(KitCommandResult.maximumSummaryCharacters))
-            )
+            // Not cut to the usual 600 characters: a cut could drop the fence's closing tag.
+            return elfhubsOwnFailure("its second run, with the whole page loaded first, didn't work: \(KitTool.failureReasonForModel(wholePageResult))")
         }
         switch KitCompletenessRules.verdict(asLoadedResultText: asLoadedResult.standardOutput, wholePageResultText: wholePageResult.standardOutput) {
         case .complete:
             return asLoadedResult
         case let .returnsMore(asLoadedCount, wholePageCount):
-            return KitCommandResult(
-                outcome: .failed,
-                summary: String(KitCompletenessRules.returnsMoreReason(asLoaded: asLoadedCount, wholePageLoaded: wholePageCount).prefix(KitCommandResult.maximumSummaryCharacters))
-            )
+            return elfhubsOwnFailure(String(KitCompletenessRules.returnsMoreReason(asLoaded: asLoadedCount, wholePageLoaded: wholePageCount).prefix(KitCommandResult.maximumSummaryCharacters)))
         }
     }
 

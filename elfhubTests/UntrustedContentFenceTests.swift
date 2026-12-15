@@ -27,4 +27,22 @@ struct UntrustedContentFenceTests {
         #expect(fencedText.contains("</content-deadbeef>"))
         #expect(fencedText.components(separatedBy: "</content-0a1b2c3d>").count == 2)
     }
+
+    @Test func textForPeopleShowsEachFencedTextOnce() {
+        let firstFence = UntrustedContentFence.fenced("first words", describedAs: "why the command says it failed", marker: "0a1b2c3d")
+        let secondFence = UntrustedContentFence.fenced("second </content-deadbeef> words", describedAs: "what the check said", marker: "4e5f6a7b")
+        let text = "tools/x didn't work: \(firstFence)\nWhat the check said: \(secondFence)\nThe user can see why."
+        #expect(UntrustedContentFence.textForPeople(text)
+            == "tools/x didn't work: first words\nWhat the check said: second </content-deadbeef> words\nThe user can see why.")
+        #expect(UntrustedContentFence.textForPeople("plain text, no fence") == "plain text, no fence")
+    }
+}
+
+/// Whether `payload` appears exactly once in `modelFacingText`, and between a fence's opening and closing tags.
+func payloadIsOnlyInsideOneFence(_ payload: String, in modelFacingText: String) -> Bool {
+    guard modelFacingText.components(separatedBy: payload).count == 2,
+          let openingTagRange = modelFacingText.range(of: "<content-"),
+          let closingTagRange = modelFacingText.range(of: "</content-"),
+          let payloadRange = modelFacingText.range(of: payload) else { return false }
+    return openingTagRange.upperBound <= payloadRange.lowerBound && payloadRange.upperBound <= closingTagRange.lowerBound
 }

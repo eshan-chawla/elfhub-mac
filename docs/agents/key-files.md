@@ -668,8 +668,9 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `ComputerUseWakeGuarding` from begin to finish; `screenBecameUnavailable(reason:)` / `screenUnavailability` refuse every later step as
   the user's step (checked with the session state before each step and before firing), drop a waiting card and end
   `waitInComputerUseRun`.
-- **`UntrustedContentFence.swift`** (~25 lines) — The one fence for outside text in tool results: `makeMarker()` (8 random hex characters)
-  and `fenced(_:describedAs:marker:)`, which labels the text as content, not instructions.
+- **`UntrustedContentFence.swift`** (~45 lines) — The one fence for outside text in tool results: `makeMarker()` (8 random hex characters)
+  and `fenced(_:describedAs:marker:)`, which labels the text as content, not instructions; `textForPeople(_:)` shows fenced text
+  plain on the user's cards (never for a model).
 - **`AccessibilitySnapshot.swift`** (~470 lines) — During a run, the window in front read through Accessibility
   (`AccessibilitySnapshotter`: focused window, one batched call per element, 50 ms each, depth 12, 0.3 s in all (browsers: page first, see
   `AccessibilityTreeWalker.swift`), links' http(s) addresses kept as `linkAddress`, `AXManualAccessibility` asked once per app so

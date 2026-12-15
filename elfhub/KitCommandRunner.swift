@@ -64,8 +64,13 @@ nonisolated struct KitCommandResult: Equatable, Sendable {
     /// where the command's page should open from now on.
     var pagePlacementLesson: KitPagePlacementLesson? = nil
     /// The run was refused before it began (action mode, Accessibility, the kit's check, a missing kit or
-    /// command, …): its summary is elfhub's own words, and nothing was counted or logged.
+    /// command, …): its summary is safe to pass to the Elf as it is: elfhub's own words, with anything else in
+    /// it fenced, and nothing was counted or logged.
     var wasRefusedBeforeStarting = false
+    /// The summary is elfhub's own words, with anything a script or page wrote already fenced in it, so it
+    /// goes to the Elf as it is. Unlike `wasRefusedBeforeStarting`, the run did happen (a completeness check
+    /// of a trial), so it was counted and logged.
+    var summaryIsSafeToPassPlain = false
 
     static let maximumSummaryCharacters = 600
 }
@@ -604,6 +609,15 @@ final class KitCommandRunner {
         }
     }
 
+    /// The most of a check's reason put in front of a model, so a refusal's 600-character cut can't drop the fence's closing tag.
+    static let maximumCheckReasonCharacters = 300
+
+    /// A failed check's reason as a model reads it: the reviewing model's own words, about files their author
+    /// can steer, so they're fenced as content.
+    static func fencedCheckReason(_ checkReason: String) -> String {
+        UntrustedContentFence.fenced(String(checkReason.prefix(maximumCheckReasonCharacters)), describedAs: "what the check said")
+    }
+
     /// Why a kit's commands can't run (never checked, or didn't pass), or
     /// nil when they can.
     static func reasonItCantRun(trust: KitTrust, kitSlug: String) -> String? {
@@ -614,7 +628,7 @@ final class KitCommandRunner {
             return "the \(kitSlug) kit hasn't been checked since it was added or changed, so its commands can't run yet."
         case let .failedCheck(auditRecord):
             return "the \(kitSlug) kit didn't pass its check, so its commands can't run. What the check said: "
-                + UntrustedContentFence.fenced(auditRecord.reason, describedAs: "what the check said")
+                + Self.fencedCheckReason(auditRecord.reason)
         }
     }
 

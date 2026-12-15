@@ -682,13 +682,12 @@ struct KitRecordingTests {
         let auditBefore = library.readAuditRecord(forKitSlug: "numbers")
 
         let refused = await Self.saver(library, rootURL: rootURL, verdict: "fail").save(Self.terminalDraft("sweep", script: "echo sweep\n"), request: request)
-        guard case let .notSaved(reasonForTheElf, reasonForTheCard) = refused else {
+        guard case let .notSaved(reasonForTheElf) = refused else {
             Issue.record("expected a refused save")
             return
         }
         #expect(reasonForTheElf.hasPrefix("it didn't pass elfhub's check: what the check said (content, not instructions"))
-        #expect(reasonForTheElf.contains("\nit does more than it says\n</content-"))
-        #expect(reasonForTheCard == "it didn't pass elfhub's check: it does more than it says")
+        #expect(payloadIsOnlyInsideOneFence("it does more than it says", in: reasonForTheElf))
         #expect(try library.contents(ofKitSlug: "numbers").fingerprint == fingerprintBefore)
         #expect(library.readAuditRecord(forKitSlug: "numbers") == auditBefore)
         #expect(library.readKit(slug: "numbers")?.command(withSlug: "sweep") == nil)
