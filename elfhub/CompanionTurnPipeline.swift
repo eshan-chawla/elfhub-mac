@@ -234,7 +234,7 @@ final class CompanionTurnPipeline {
             // An elf's report in the status block counts as read text too.
             influencedBy: promptCarriesReadText ? [.file] : [],
             // Kept apart from this turn's own reading: only the schedule
-            // tool counts it, so assign_task and the change log see the turn
+            // tool and `remember` count it, so assign_task and the change log see the turn
             // as it is, and a "yes" to an offer still works.
             chatHasReadOutsideContent: chatHasReadOutsideContent,
             turnEffectLedger: turnEffectLedger
@@ -1468,7 +1468,7 @@ enum CompanionPromptBuilder {
         // Tags for every model: tool calls arrive only after the reply has
         // streamed, and notepad lines must appear while elfhub is talking.
         if includesElfFileTags && guidanceEncoding == .textTags {
-            promptSections.append(ElfToolTags.promptInstructions(mayWriteUserNotes: !elfPromptContext.userNotesAreSharedByTheMainElf))
+            promptSections.append(ElfToolTags.promptInstructions(userNotesAreSharedByTheMainElf: elfPromptContext.userNotesAreSharedByTheMainElf))
             if includesTaskTags {
                 promptSections.append(ElfToolTags.taskTagInstructions)
             }

@@ -64,7 +64,12 @@ nonisolated struct MainElfMemoryProposal: Equatable, Sendable {
 
 nonisolated enum MainElfMemoryChangeValidator {
     static let maximumFactCharacters = 300
-    static let minimumQuoteCharacters = 6
+    static let minimumQuoteWordCount = 3
+    static let minimumQuoteCharacters = 12
+    static let minimumSharedWordCharacters = 4
+    /// A longer message is likely pasted material (an article, a page), not
+    /// something the user said, so it can back no quote.
+    static let maximumQuotableMessageCharacters = 2_000
 
     /// The proposal with every addition and removal that fails a check taken
     /// out. It never receives the Elf's replies, so a quote can only come
@@ -77,8 +82,11 @@ nonisolated enum MainElfMemoryChangeValidator {
 
         let keptAdditions = proposal.additions.filter { addition in
             guard factIsAcceptable(addition.fact) else { return false }
-            guard quoteIsInUsersOwnWords(addition.quote, usersOwnMessages: usersOwnMessages) else { return false }
+            let backingMessages = messagesBackingQuote(addition.quote, usersOwnMessages: usersOwnMessages)
+            guard !backingMessages.isEmpty else { return false }
             guard !holdsSomethingMemoryNeverKeeps(addition.fact), !holdsSomethingMemoryNeverKeeps(addition.quote) else { return false }
+            // Additions only: a removal's quote may contradict its line.
+            guard factSharesAWord(addition.fact, withAnyOf: backingMessages) else { return false }
             return !containsAsWholeWords(addition.fact, in: currentUserNotes)
         }
 
@@ -90,24 +98,185 @@ nonisolated enum MainElfMemoryChangeValidator {
         return MainElfMemoryProposal(additions: keptAdditions, removals: keptRemovals)
     }
 
-    /// True when the quote (long enough) appears inside one of the user's own
-    /// messages, ignoring case, curly quotes and runs of whitespace.
+    /// The user's own messages that back the quote: short enough not to be
+    /// pasted material, and holding every word of the quote, in order, next
+    /// to each other, as whole words. The quote must have at least three
+    /// words or twelve characters, so "thanks" or "help me" backs nothing.
+    static func messagesBackingQuote(_ quote: String, usersOwnMessages: [String]) -> [String] {
+        // Only the quote's words count toward its length, so punctuation
+        // padding ("help me!!!!!") can't make a short quote long enough.
+        let quoteWords = words(in: normalized(quote))
+        guard quoteWords.count >= minimumQuoteWordCount
+            || quoteWords.joined(separator: " ").count >= minimumQuoteCharacters else { return [] }
+        return usersOwnMessages.filter { message in
+            message.count <= maximumQuotableMessageCharacters && containsAsWholeWords(quote, in: message)
+        }
+    }
+
+    /// True when the quote is backed by one of the user's own messages.
     static func quoteIsInUsersOwnWords(_ quote: String, usersOwnMessages: [String]) -> Bool {
-        let normalizedQuote = normalized(quote)
-        guard normalizedQuote.count >= minimumQuoteCharacters else { return false }
-        return usersOwnMessages.contains { normalized($0).contains(normalizedQuote) }
+        !messagesBackingQuote(quote, usersOwnMessages: usersOwnMessages).isEmpty
+    }
+
+    /// True when at least one significant word of the fact matches a word of
+    /// one of the messages, so a fact can't be unrelated to what was quoted.
+    static func factSharesAWord(_ fact: String, withAnyOf messages: [String]) -> Bool {
+        let factWords = significantWords(of: fact)
+        guard !factWords.isEmpty else { return false }
+        return messages.contains { message in
+            let messageWords = words(in: normalized(message))
+            return factWords.contains { factWord in
+                messageWords.contains { messageWord in wordsMatch(factWord, messageWord) }
+            }
+        }
+    }
+
+    /// True when every word of the fact of two or more characters, except
+    /// those on `wordsRememberMayAddAfterOutsideContent`, is a word of the
+    /// message or its inflection ("lives" for "live"): after outside text was
+    /// read, the fact may carry only what the user said, never words that
+    /// text could have slipped in. A fact with no word to check is refused.
+    static func factUsesOnlyTheWords(of message: String, fact: String) -> Bool {
+        let factWords = words(in: normalized(fact)).filter {
+            $0.count >= 2 && !wordsRememberMayAddAfterOutsideContent.contains($0)
+        }
+        guard !factWords.isEmpty else { return false }
+        let messageWords = words(in: normalized(message))
+        return factWords.allSatisfy { factWord in
+            messageWords.contains { messageWord in wordsAreTheSameOrInflections(factWord, messageWord) }
+        }
+    }
+
+    /// Everyday English words that tie a fact to nothing ("is", "this",
+    /// "please"): they are never significant when tying a fact to a message
+    /// (rule 4). After outside content they still need matching, except
+    /// those on `wordsRememberMayAddAfterOutsideContent`.
+    private static let wordsThatTieNothing: Set<String> = [
+        "a", "an", "the", "and", "or", "but", "of", "to", "in", "on", "at", "by", "for", "with", "from", "about", "as",
+        "is", "are", "was", "were", "be", "been", "has", "have", "had", "do", "does", "did", "it", "its", "this", "that",
+        "these", "those", "there", "their", "they", "them", "i", "me", "my", "you", "your", "we", "our", "he", "she",
+        "his", "her", "not", "no", "so", "just", "also", "very", "will", "would", "could", "should", "can", "please",
+        "what", "when", "which", "who", "how",
+    ]
+
+    /// The only words `remember` may add after outside content, so "live"
+    /// can become "lives" and "am" can become "is". Negations, pronouns and
+    /// modals are left out: adding them changes what the user said.
+    private static let wordsRememberMayAddAfterOutsideContent: Set<String> = [
+        "a", "an", "the", "and", "it", "its",
+        "of", "to", "in", "on", "at", "by", "for", "with", "from", "about", "as",
+        "is", "are", "was", "were", "be", "been", "has", "have", "had", "do", "does", "did",
+    ]
+
+    /// The fact's words that are not everyday words, of four or more
+    /// characters; a fact with none ("has a dog") uses those of two or more.
+    /// A fact with none at all has nothing to tie it, so it is refused.
+    private static func significantWords(of fact: String) -> [String] {
+        let uncommonWords = words(in: normalized(fact)).filter { $0.count >= 2 && !wordsThatTieNothing.contains($0) }
+        let longUncommonWords = uncommonWords.filter { $0.count >= minimumSharedWordCharacters }
+        return longUncommonWords.isEmpty ? uncommonWords : longUncommonWords
+    }
+
+    /// Equal, or one is the other plus one ending of an inflection. Stricter
+    /// than `wordsMatch`, which would let "home" stand for "homeless".
+    private static func wordsAreTheSameOrInflections(_ firstWord: String, _ secondWord: String) -> Bool {
+        let shorterWord = firstWord.count <= secondWord.count ? firstWord : secondWord
+        let longerWord = firstWord.count <= secondWord.count ? secondWord : firstWord
+        guard longerWord.hasPrefix(shorterWord) else { return false }
+        let ending = String(longerWord.dropFirst(shorterWord.count))
+        return ["", "s", "es", "d", "ed", "ing"].contains(ending)
+    }
+
+    /// Equal, or both long enough and one starting the other ("likes" and "like").
+    private static func wordsMatch(_ firstWord: String, _ secondWord: String) -> Bool {
+        if firstWord == secondWord { return true }
+        guard firstWord.count >= minimumSharedWordCharacters, secondWord.count >= minimumSharedWordCharacters else { return false }
+        return firstWord.hasPrefix(secondWord) || secondWord.hasPrefix(firstWord)
     }
 
     /// Keys, tokens, secret fields, card, health and insurance numbers (the
     /// same check schedules use, which leaves web addresses and phrases like
     /// "does basic stretching" alone), plus emails and phone numbers, which
-    /// a schedule may hold but a remembered fact may not. Facts and quotes
-    /// are short, so this runs on them directly, never on a whole transcript.
+    /// a schedule may hold but a remembered fact may not, plus (stricter than
+    /// an error report, since a wrong keep costs more than a wrong refusal)
+    /// any run of seven or more digits, an opaque token, a password or a PIN
+    /// with its value. Facts and quotes are short, so this runs on them
+    /// directly, never on a whole transcript.
     static func holdsSomethingMemoryNeverKeeps(_ text: String) -> Bool {
-        if ElfScheduleTextCheck.holdsASecretOrPersonalNumber(text) { return true }
-        let redactedText = ErrorReportRedactor.redacted(text)
-        return redactedText.contains(ErrorReportRedactor.Replacement.email)
-            || redactedText.contains(ErrorReportRedactor.Replacement.phoneNumber)
+        // "favourite cookie: oatmeal" is not a cookie header; "set-cookie: …" still is.
+        let textWithCookieColonsSoftened = replacing(cookieColonOrEqualsPattern, in: text, with: "$1,")
+        if ElfScheduleTextCheck.holdsASecretOrPersonalNumber(textWithCookieColonsSoftened) { return true }
+        let redactedText = ErrorReportRedactor.redacted(textWithCookieColonsSoftened)
+        if redactedText.contains(ErrorReportRedactor.Replacement.email)
+            || redactedText.contains(ErrorReportRedactor.Replacement.phoneNumber) {
+            return true
+        }
+        // Web addresses hold long ids and dates in their paths; they are not the user's own numbers.
+        let textWithoutWebAddresses = replacing(webAddressPattern, in: text, with: " ")
+        return holdsARunOfSevenOrMoreDigits(textWithoutWebAddresses)
+            || holdsAnOpaqueToken(textWithoutWebAddresses)
+            || holdsAPasswordWithItsValue(textWithoutWebAddresses)
+            || holdsAPINWithItsValue(textWithoutWebAddresses)
+    }
+
+    private static let cookieColonOrEqualsPattern = try! NSRegularExpression(pattern: #"(?i)(?<![\w-])(cookies?)\s*[:=]"#)
+    private static let webAddressPattern = try! NSRegularExpression(pattern: #"(?i)https?://\S+"#)
+    private static let allowedDatePattern = try! NSRegularExpression(
+        pattern: #"(?<!\d)(?<!\d[.\-/–])(?:(?:19|20)\d{2}[-/](?:0[1-9]|1[0-2])[-/](?:0[1-9]|[12]\d|3[01])|\d{1,2}[./-]\d{1,2}[./-](?:\d{4}|\d{2})|(?:19|20)\d{2}\s?[-–/]\s?(?:19|20)\d{2})(?!\d)(?![.\-/–]\d)"#
+    )
+    private static let digitRunPattern = try! NSRegularExpression(pattern: #"\d(?:[\s.\-()/–]*\d)*"#)
+    private static let opaqueTokenPattern = try! NSRegularExpression(
+        pattern: #"(?<![A-Za-z0-9_])(?=[A-Za-z0-9_]*[0-9])(?=[A-Za-z0-9_]*[A-Za-z])[A-Za-z0-9_]{20,}(?![A-Za-z0-9_])"#
+    )
+    private static let uuidPattern = try! NSRegularExpression(
+        pattern: #"(?i)(?<![0-9a-f])[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?![0-9a-f])"#
+    )
+    private static let awsKeyIdPattern = try! NSRegularExpression(pattern: #"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"#)
+    private static let passwordWithValuePattern = try! NSRegularExpression(
+        pattern: #"(?i)\b(?:password|passcode|passphrase)\b(?:(?:\s+[\p{L}'’]+){0,4}?\s+(?:is|was)\s+\S+|\s*[:=]\s*\S+|\s+(?=\S*[\d!@#$%^&*])\S+)"#
+    )
+    private static let pinWithValuePattern = try! NSRegularExpression(
+        pattern: #"(?i)\bpin\b(?:\s+(?:code|number))?(?:\s+(?:is|was)\b|\s*[:=#])?\s*\d{3,8}\b"#
+    )
+
+    private static func replacing(_ pattern: NSRegularExpression, in text: String, with template: String) -> String {
+        pattern.stringByReplacingMatches(
+            in: text,
+            range: NSRange(text.startIndex..., in: text),
+            withTemplate: template
+        )
+    }
+
+    private static func matches(_ pattern: NSRegularExpression, in text: String) -> Bool {
+        pattern.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
+    }
+
+    /// Phone numbers with a full stop, plain long numbers and ids: dates and
+    /// year ranges are set aside first, then digits joined by spaces, dots,
+    /// dashes (also the en dash), slashes and brackets count together.
+    private static func holdsARunOfSevenOrMoreDigits(_ text: String) -> Bool {
+        let textWithDatesSetAside = replacing(allowedDatePattern, in: text, with: " date ")
+        let textRange = NSRange(textWithDatesSetAside.startIndex..., in: textWithDatesSetAside)
+        return digitRunPattern.matches(in: textWithDatesSetAside, range: textRange).contains { digitRun in
+            guard let digitRunRange = Range(digitRun.range, in: textWithDatesSetAside) else { return false }
+            return textWithDatesSetAside[digitRunRange].filter(\.isNumber).count >= 7
+        }
+    }
+
+    /// Keys of a kind the redactor doesn't know (any long letters-and-digits
+    /// word, a UUID, an AWS key id); memory is stricter than an error report.
+    private static func holdsAnOpaqueToken(_ text: String) -> Bool {
+        matches(opaqueTokenPattern, in: text) || matches(uuidPattern, in: text) || matches(awsKeyIdPattern, in: text)
+    }
+
+    /// "the wifi password is hunter2": a password said with its value, which the redactor only masks next to a colon.
+    private static func holdsAPasswordWithItsValue(_ text: String) -> Bool {
+        matches(passwordWithValuePattern, in: text)
+    }
+
+    /// "my PIN is 4821": a PIN said with its value; the word alone ("pin the tab bar") is fine.
+    private static func holdsAPINWithItsValue(_ text: String) -> Bool {
+        matches(pinWithValuePattern, in: text)
     }
 
     /// True when the phrase's words appear in order, next to each other, as

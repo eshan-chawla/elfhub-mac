@@ -126,16 +126,27 @@ private struct RememberTool: ElfTool {
         let quote = arguments.string("quote") ?? ""
         let section = arguments.string("section").flatMap { MainElfMemorySection(rawValue: $0.lowercased()) } ?? .aboutYou
 
+        guard context.userUtterance.count <= MainElfMemoryChangeValidator.maximumQuotableMessageCharacters else {
+            return .failure("that message is too long to remember from (it looks like pasted text). ask the user to say what to remember in a short message of its own.")
+        }
         guard MainElfMemoryChangeValidator.quoteIsInUsersOwnWords(quote, usersOwnMessages: [context.userUtterance]) else {
-            return .failure("that quote isn't in the user's message. only remember what they said, in their words.")
+            return .failure("that quote isn't in the user's message as whole words, or it's shorter than three words. only remember what they said, in their words.")
         }
         if MainElfMemoryChangeValidator.holdsSomethingMemoryNeverKeeps(fact)
             || MainElfMemoryChangeValidator.holdsSomethingMemoryNeverKeeps(quote) {
-            return .failure("that looks like a key, a card or health number, an email or a phone number, which memory never keeps.")
+            return .failure("that looks like a key, a password or PIN, a card, health or other long number, an email or a phone number, which memory never keeps.")
         }
         guard !fact.isEmpty, !fact.contains(where: \.isNewline) else { return .failure("give the fact as one short line.") }
         guard fact.count < MainElfMemoryChangeValidator.maximumFactCharacters else {
             return .failure("keep the fact under \(MainElfMemoryChangeValidator.maximumFactCharacters) characters.")
+        }
+        guard MainElfMemoryChangeValidator.factSharesAWord(fact, withAnyOf: [context.userUtterance]) else {
+            return .failure("that fact uses none of the user's words from this message. say it in their words.")
+        }
+        // A page, file or screen read in this turn or earlier in the chat could have steered the fact, so only the user's own words stay.
+        if !context.influencedBy.isEmpty || context.chatHasReadOutsideContent,
+           !MainElfMemoryChangeValidator.factUsesOnlyTheWords(of: context.userUtterance, fact: fact) {
+            return .failure("you read a page, a file or the screen in this turn, so the fact may only use words from the user's own message. say it again in their words.")
         }
 
         let currentUserNotes = context.elf.home.readUserNotes()

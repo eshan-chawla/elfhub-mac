@@ -34,10 +34,11 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`MainElfMemory.swift`** (~380 lines) — The main Elf's memory: `MainElfMemorySettings` (on by default), `MainElfMemoryState` (per Mac),
   `MainElfMemoryPlanner` (pure: which quiet chats to fold, the transcript, the request that asks for quoted additions) and
   `MainElfMemoryKeeper` (the timer, the checks and the change-log write).
-- **`MainElfMemoryChanges.swift`** (~320 lines) — What the memory keeper may change in user.md, checked in code:
+- **`MainElfMemoryChanges.swift`** (~520 lines) — What the memory keeper may change in user.md, checked in code:
   `MainElfMemorySection`, `MainElfMemoryProposal` (the model's quoted additions and removals, read leniently from its JSON) and
   `MainElfMemoryChangeValidator` (a quote must be in the user's own messages, never the Elf's replies; a fact is one line under 300
-  characters, not already in user.md, and holds no key, card/health number, email or phone number), `MainElfMemoryLineRecord` and
+  characters, not already in user.md, and holds no key, token, password/PIN with its value, card/health or other long number, email or
+  phone number), `MainElfMemoryLineRecord` and
   `MainElfMemoryEditor` (writes additions with
   their source comment, removes only lines the keeper wrote and nobody changed, the 40-line cap and the character limit).
 - **`MainElfMemoryTools.swift`** (~260 lines) — The main Elf's `remember` and `forget` tools (group memory, main Elf in the user's turn
@@ -376,8 +377,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   (every file change of the turn, reported as it happens so an Esc-stopped reply still shows it; a restarted turn doesn't repeat writes or
   task assignments), `ElfToolRegistry` and `SkillSaveRequest` (did the user's own words ask to save a skill).
 - **`ElfFileTools.swift`** (~400 lines) — The elf's tools on its own folder: `list_files`, `read_file` (pages of 20,000 characters; marks
-  the turn as file-influenced), `write_file` / `delete_file` / `rename_file` (only user.md when it takes notes, and files/…; through the
-  change log), `load_skill`, `save_skill` (only when the user asked and it learns skills).
+  the turn as file-influenced), `write_file` / `delete_file` / `rename_file` (only files/…, never user.md, which the file tools read only;
+  through the change log), `load_skill`, `save_skill` (only when the user asked and it learns skills).
 - **`ElfAgentLoop.swift`** (~585 lines) — Lets the model use its tools within one turn: runs the elf's tool calls (`hand_to_screen_agent`
   among them in action mode) and feeds results back for another round, hands a run's screen calls to its `ComputerUseStepExecutor` (only the
   screen agent's run has one; Elf turns and background workers pass none) — each one starting as soon as the provider announces it complete

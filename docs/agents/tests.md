@@ -73,11 +73,17 @@ One entry per test file, with what it covers.
   removes only a line it wrote and nobody edited; 40 keeper lines kept in talked about with legacy lines untouched; the character limit;
   missing headings added back)
 - `MainElfMemoryToolTests` (remember writes a quoted, sourced line through the change log and ledger; the same fact twice writes once; quote
-  not in this message, no remember word, notes off and a card number refused; forget removes matching lines, including the user's, says
-  which and undoes; words the user didn't say, no match and more than 5 matches; tools only for the main Elf answering the user, never a
-  task; whole-word matching)
+  not in this message, no remember word, notes off, a card number and a phone number ending in a full stop refused; forget removes
+  matching lines, including the user's, says which and undoes; words the user didn't say, no match and more than 5 matches; tools only
+  for the main Elf answering the user, never a
+  task; whole-word matching; fact sharing no word refused; only the user's words after a turn or an earlier turn read outside
+  content; a message over 2,000 characters refused)
 - `MainElfMemoryChangeValidatorTests` (a quote only in the Elf's reply refused; matching ignores case, spacing and curly apostrophes; card,
-  email, phone and keys refused while web addresses and "basic stretching" pass; fact under 300 characters and one line; short quote;
+  email, phone and keys refused, and the never-keeps tables (phone formats, long numbers, tokens, passwords, PINs refused; dates, years,
+  short numbers, "password manager" and "pin the tab" kept; secrets beside dates still refused) while web addresses and "basic
+  stretching" pass; fact under 300 characters and one line; quote of whole
+  words, three words or twelve characters (punctuation padding doesn't count), in one message of at most 2,000 characters; fact shares
+  a word with that message, everyday words tie nothing (removals exempt); after outside content every word of the fact must be the user's;
   duplicate of user.md; removals need a user quote; JSON read in a code fence or with text around; transcript marks the Elf's lines)
 - `UserNotesRenameTests` (profile.md becomes user.md once; empty sections count as no notes; old files import)
 - `ElfPagesTests` (the files list skips the app's data and links out, folders grouped with the Elf's own files first, user.md split into
@@ -113,8 +119,9 @@ One entry per test file, with what it covers.
   don't bring back a removed row, legacy items collected per service and custom host, replacing updates and removing deletes the old copies,
   the same key reused, which account a use picks, a model using its service's key, usages, kinds, what each service powers, fallbacks to
   Apple's, older saved models, saving a model saves the account and removing it keeps the key)
-- `SharedUserNotesTests` (only the main Elf has user.md, side Elfs read it in their prompt and with read_file but can't write it, tag models
-  told the same, only the main Elf's export carries it, imports leave it out)
+- `SharedUserNotesTests` (only the main Elf has user.md, side Elfs read it in their prompt and with read_file (any case), no Elf's file tools
+  or tag write it in any spelling or role (refusal text, rename onto it), tag models told the same per role, only the main Elf's export
+  carries it, imports leave it out)
 - `ElevenLabsScribeTests` (the realtime address and keyterms within the budget, the chosen language sent or left to detection, the
   language setting and Apple's locale for it, audio in chunks of at least 100 ms, the committing chunk ending in silence, advisory
   warnings, reading answers, the missing-key message; v3 Live by default and v2 as a choice, a long take committed at a pause after 20 s
@@ -338,8 +345,8 @@ One entry per test file, with what it covers.
   turn, the first look awaiting a key-up capture still being taken (a fresh one when it failed or doesn't fit), a turn whose Elf may
   never look not waiting for it, no look while the screen is locked, the voice screenshot taken at key-up and dropped when no turn
   takes it)
-- `ElfToolTests` (writes through the change log, read-only soul, reserved paths, skills only via save_skill when asked, profile needs notes,
-  paging, influence, size caps, same-content no-op)
+- `ElfToolTests` (writes through the change log, read-only soul, reserved paths, skills only via save_skill when asked, user.md read-only to the
+  file tools (`userNotesAreReadOnlyForTheFileTools`), paging, influence, size caps, same-content no-op)
 - `ElfChangeLogTests` (undo of create / modify / delete / rename, refused when changed, force, undo of undo, pruning, backups once per
   content)
 - `ElfPromptAssemblerTests` (prompt order and content per role, notes index, roster only for main)

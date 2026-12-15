@@ -243,17 +243,19 @@
   it: `elf.json` (`ElfConfiguration`: identity, behaviour — reply length, tone, language, takes notes, learns skills, file access — and
   `preferredModels` without keys; every field decodes with a default; an elf.json that doesn't parse is never written over —
   `ElfHomeError.configurationUnreadable`), `soul.md` (the user's forever instructions; starter = elfhub's original conversation rules; the
-  elf may only suggest changes), `user.md` (the user's personal preferences, noted by the elf — only the main Elf has one; side Elfs read
-  the main Elf's (`ElfHome.mainElfHomeBesideThis`, `ElfPromptContext.reading(…, isMainElf: false)`), can't write it
-  (`ElfFileTools.writablePath`; `read_file user.md` reads main's), get none when created or imported (`createIfNeeded(createsUserNotes:
-  false)`), and their page shows `SharedUserNotesNotice` instead of an editor; an older side Elf's own user.md is left on disk unused),
+  elf may only suggest changes), `user.md` (the user's personal preferences, noted by the elf — only the main Elf has one, and no Elf's file
+  tools write it (`ElfFileTools.writablePath`). Side Elfs read the main Elf's (`ElfHome.mainElfHomeBesideThis`,
+  `ElfPromptContext.reading(…, isMainElf: false)`; `read_file user.md` reads main's), get none when created or imported
+  (`createIfNeeded(createsUserNotes: false)`), and their page shows `SharedUserNotesNotice` instead of an editor; an older side Elf's own
+  user.md is left on disk unused),
   `skills/<slug>/SKILL.md` (`ElfSkill`, the agentskills.io / Hermes layout: YAML frontmatter `name`, `description`, other keys kept
   verbatim, then a markdown body — working knowledge; Hermes skill folders can be dropped in; the phase-1 single-file `skills/*.md` are
   moved into folders once per elf by `migrateLegacySkillFilesIfNeeded`, marked done in `.elfhub/legacy-skills-migrated`), `files/` (its own
   files), `access.json` (this Mac's folder grants, never exported) and `.elfhub/` (the app's own data about the elf — `local-settings.json`
   = `ElfLocalSettings`, which of this Mac's models and voices the elf uses; `avatar.png`, the picture the user chose for it; never
   exported). Elf tools resolve paths with `ElfHome.resolvedURLForElfTool(_:access:)`: `.elfhub/`, `elf.json` and `access.json` are
-  unreachable and `soul.md` is read-only (`ElfHomeError.reservedPath`). Paths are checked with `resolvedURLInsideHome` (no `..`, absolute
+  unreachable and `soul.md` and `user.md` are read-only (`ElfHomeError.reservedPath`). Paths are checked with
+  `resolvedURLInsideHome` (no `..`, absolute
   paths or symlinks out; it returns the resolved path, so a link swapped in after the check can't redirect a write); text is size-capped.
   `ElfManager` (owned by `CompanionManager`) builds `ElfPromptContext` from disk every turn, off the main actor — name, soul, the user's
   settings for it, profile, a skills index (capped at `skillsIndexCharacterBudget`) plus skill bodies within a budget — which opens the
@@ -264,8 +266,9 @@
   `ElfImporter` previews and installs one after `ElfImportValidator` has checked it. Each elf's page in the Elfs hub (`ElfHubPage`) edits
   all of it — identity with other names (aliases), how it answers, soul, profile, skills, home folder, export — and deletes side Elfs (to
   the Trash). The main elf has tools on its own folder (`ElfFileTools`, run by `ElfAgentLoop`; tags for models without tool calling,
-  `ElfToolTags`): it writes user.md and files/ freely, saves a skill only when the user asks, and every change goes through `ElfChangeLog` —
-  shown under the reply in chat (`SavedElfFileChange`, Undo) and in the elf's Changes card. Side Elfs answer when called by name
+  `ElfToolTags`): it writes files/ freely (user.md only through `remember`, `forget` and the memory keeper), saves a skill only when
+  the user asks, and every change goes through `ElfChangeLog` — shown under the reply in chat (`SavedElfFileChange`, Undo) and in the
+  elf's Changes card. Side Elfs answer when called by name
   (`ElfAddressRouter` in `CompanionManager.addressedElf`): `CompanionTurnPipeline.runTurn(…, speakingElf:)` uses that elf's folder, prompt
   (`.sideElfForeground`), tools, four model rounds, its own model (`configurationForNextTurn(preferredConfigurationIdentifier:)`, with a new
   screenshot when the key-up one is too big for it) and voice (`CompanionManager.speechProvider(for:)`), and the last six exchanges with
@@ -336,8 +339,13 @@
   that has been quiet for 30 minutes and changed since it was last folded in (`MainElfMemoryPlanner.conversationsToFold`, oldest first),
   sends the current `user.md` and that chat's text (no screenshots, notepads as text, newest 16,000 characters; the Elf's own lines marked
   as context only) to the main model, once for each change to the chat. A chat is dated by its last message that is not a task report (`MainElfMemoryPlanner.lastExchangeDate`), so a scheduled run's report never makes it due again. The model replies with JSON of lines to add and remove, each with a quote
-  (`MainElfMemoryProposal`); code keeps a change only if the quote is found in the user's own messages of that chat, never the Elf's, and
-  neither the fact nor the quote holds a key, card, health or insurance number, email or phone number (`MainElfMemoryChangeValidator`). An
+  (`MainElfMemoryProposal`); code keeps a change only under these rules (`MainElfMemoryChangeValidator`): the quote has at least
+  three words or twelve characters (punctuation doesn't count); it appears in order, as whole words, in one of the user's own messages of
+  that chat, never the Elf's; a message over 2,000 characters backs no quote (it is pasted material); an addition's fact shares a
+  word with that message, ignoring everyday words such as "is" and "this" (words of four or more characters match when one starts
+  the other; removals are exempt); and
+  neither the fact nor the quote holds a key, token, password or PIN with its value, card, health or insurance number, any other run of
+  seven or more digits (dates and year ranges aside), email or phone number (the same validator, stricter than an error report). An
   unreadable reply changes nothing and the chat counts as folded. `MainElfMemoryEditor` only adds lines — `- fact <!-- from “Chat title”,
   yyyy-MM-dd -->`, about you at the end of its section, talked about first — and removes only a line the keeper wrote that nobody has
   changed since: it records each line it writes by SHA-256 in `MainElfMemoryState.keeperWrittenLines` (title, date, quote), and lines
@@ -358,8 +366,12 @@
   In the user's own turn the main Elf also has `remember` and `forget` (`MainElfMemoryTools.swift`, group memory, `.mainForeground` only,
   never
   a task or side Elf): `remember` needs a remember word (`MainElfMemoryRequest`: whole words, "remember", "note", "keep in mind"…) in the
-  user's current message and a quote found in that message alone, runs the same never-keep and 300-character checks, writes one sourced
-  line (never recorded as the keeper's) and does nothing for a fact already in user.md; `forget` needs a forget word and `about` words
+  user's current message, refuses a message over 2,000 characters, takes a quote of whole words (at least three words or twelve
+  characters) found in that message alone, runs the same never-keep and 300-character checks, refuses a fact that shares no word with the
+  message, and, when this turn read a page, a file or the screen or an earlier turn of the chat did, keeps only a fact whose every
+  word (bar articles, "and", "it", "its", prepositions and forms of be, have and do, so negations and pronouns must be the user's) is
+  the user's message's word or its inflection (plus s, es, d, ed or ing: "lives" for "live", never "homeless" for "home"); it writes
+  one sourced line (never recorded as the keeper's) and does nothing for a fact already in user.md; `forget` needs a forget word and `about` words
   copied from the message, removes up to 5 matching list lines (even ones the user wrote, `MainElfMemoryForgetting`) or asks which; both
   write through `ElfChangeLog` with `Origin.turn` (Undo) and the turn's effect ledger, and refuse when "takes notes" is off.
   This and chat titles (`ChatTitleGenerator`, below) are the only background requests elfhub makes without being asked in the moment, and
@@ -425,8 +437,8 @@
   an imported Elf's merged chat starts with it, `mergedElfThread`) is set when a turn ends (stopped or failed too) with anything in
   `influencedBy`, through `CompanionTurnPipeline`'s `onConversationReadOutsideContent`, and every later turn of that chat gets
   `ElfToolContext.chatHasReadOutsideContent` (`CompanionTurnPipeline.turnToolContext`), since what was read stays in the history the
-  model sees. Only the schedule tool reads that field: it never goes into `influencedBy`, so `assign_task` takes a "yes" to an offer and
-  the change log marks a write as steered only when that turn read something. After outside content, and always
+  model sees. Only the schedule tool and `remember` read that field: it never goes into `influencedBy`, so `assign_task` takes a
+  "yes" to an offer and the change log marks a write as steered only when that turn read something. After outside content, and always
   for a side Elf (an imported Elf's soul and skills are someone else's text in each of its prompts), create needs an outright word
   (remind, reminder, schedule, daily, weekly, weekdays, everyday, nightly, a plural weekday like "mondays", or every/each followed by day,
   morning, afternoon, evening, night, week, weekday or a weekday; for a watch, watch wording with the address or file name too) — a time

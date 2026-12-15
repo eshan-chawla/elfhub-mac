@@ -94,8 +94,9 @@ nonisolated struct ElfHome: Equatable, Sendable {
     static let pathsReservedForTheApp: Set<String> = [appDataFolderName, "elf.json", "access.json"]
     /// Top-level items elf tools may read but never write: the soul is the
     /// user's, so text the elf read somewhere can't rewrite its standing
-    /// instructions.
-    static let pathsElfToolsMayOnlyRead: Set<String> = ["soul.md"]
+    /// instructions; the notes about the user change only through remember,
+    /// forget and the memory keeper, which check every line.
+    static let pathsElfToolsMayOnlyRead: Set<String> = ["soul.md", userNotesFileName]
 
     /// ~/Library/Application Support/elfhub
     static var defaultElfhubDataDirectory: URL {
@@ -422,7 +423,7 @@ nonisolated struct ElfHome: Equatable, Sendable {
     /// A path an elf's own tools name (reading or writing its notes, for
     /// example). Same checks as `resolvedURLInsideHome`, and the app's own
     /// files are off limits: .elfhub/, elf.json and access.json can't be
-    /// read or written, and soul.md can only be read. Compared ignoring
+    /// read or written, and soul.md and user.md can only be read. Compared ignoring
     /// case, as the Mac's disk does.
     func resolvedURLForElfTool(_ relativePath: String, access: ElfToolPathAccess) throws -> URL {
         let resolvedURL = try resolvedURLInsideHome(relativePath)
@@ -437,13 +438,19 @@ nonisolated struct ElfHome: Equatable, Sendable {
         let firstPathComponent = pathRelativeToHome
             .split(separator: "/")
             .first
-            .map { String($0).precomposedStringWithCanonicalMapping.folding(options: [.caseInsensitive], locale: nil) } ?? ""
+            .map { Self.foldedAsTheDiskCompares(String($0)) } ?? ""
         let isReservedForTheApp = Self.pathsReservedForTheApp.contains(firstPathComponent)
         let isReadOnlyForElfTools = access == .write && Self.pathsElfToolsMayOnlyRead.contains(firstPathComponent)
         guard !isReservedForTheApp, !isReadOnlyForElfTools else {
             throw ElfHomeError.reservedPath(relativePath)
         }
         return resolvedURL
+    }
+
+    /// A file name folded the way the Mac's disk compares names, so look-alikes
+    /// ("ACCESS.json", "acceſs.json") count as the same name.
+    static func foldedAsTheDiskCompares(_ name: String) -> String {
+        name.precomposedStringWithCanonicalMapping.folding(options: [.caseInsensitive], locale: nil)
     }
 
     /// The path from the home an elf tool's path really lands on ("./files/a.md"
