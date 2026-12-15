@@ -650,16 +650,25 @@ final class AccessibilityKitScreenController: KitScreenControlling {
         guard let windowElement = pageWindow(of: applicationElement), let windowFrame = frame(of: windowElement) else { return nil }
         let screenPoint = CGPoint(x: windowFrame.minX + nearWindowPoint.x, y: windowFrame.minY + nearWindowPoint.y)
         let webArea = pageWebArea(of: applicationElement)
-        let searchRoot = webArea ?? windowElement
-        let visibleMatches = AccessibilityElementMatching.allNodes(under: searchRoot, children: children(of:)) {
-            AccessibilityElementMatching.matchesRoleAndTitle(nodeFacts(of: $0), locator: locator)
-        }.filter { control in
-            guard let controlFrame = frame(of: control) else { return false }
-            return controlFrame.width > 1 && controlFrame.height > 1
+        // Like the plain search: the page first, then the whole window (the browser's own controls).
+        let searchRoots: [(root: AXUIElement, isInsideWebContent: Bool)] =
+            (webArea.map { [($0, true)] } ?? []) + [(windowElement, false)]
+        for searchRoot in searchRoots {
+            // Up to 256: a list of many rows with one button is what --near is for, and breadth first isn't screen order.
+            let matchingControls = AccessibilityElementMatching.allNodes(under: searchRoot.root, children: children(of:), matches: {
+                AccessibilityElementMatching.matchesRoleAndTitle(nodeFacts(of: $0), locator: locator)
+            }, limit: 256)
+            var visibleControls: [(control: AXUIElement, controlFrame: CGRect)] = []
+            for control in matchingControls {
+                if let controlFrame = frame(of: control), controlFrame.width > 1, controlFrame.height > 1 {
+                    visibleControls.append((control, controlFrame))
+                }
+            }
+            if let nearestIndex = AccessibilityElementMatching.indexOfFrame(nearest: screenPoint, among: visibleControls.map(\.controlFrame)) {
+                return foundElement(visibleControls[nearestIndex].control, isInsideWebContent: searchRoot.isInsideWebContent, applicationElement: applicationElement)
+            }
         }
-        let matchFrames = visibleMatches.map { frame(of: $0) ?? .zero }
-        guard let nearestIndex = AccessibilityElementMatching.indexOfFrame(nearest: screenPoint, among: matchFrames) else { return nil }
-        return foundElement(visibleMatches[nearestIndex], isInsideWebContent: webArea != nil, applicationElement: applicationElement)
+        return nil
     }
 
     /// What's at a spot in the app's window (points from its top-left):

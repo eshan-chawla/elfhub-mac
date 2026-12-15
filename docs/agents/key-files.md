@@ -839,8 +839,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   and an on-top check, AXPress on native controls —, keys, type, checks, progress), `AccessibilityKitScreenController` (the real one:
   elements by DOM id or role/title, the open panel and Go to Folder field, the extension's connection).
 - **`AccessibilityElementMatching.swift`** (~175 lines) — pure: `KitToggleState`, node and window facts, `find` (DOM id, else role and
-  title, breadth first within 60 levels / 8,000 nodes), `allNodes` (every match, same order), `indexOfFrame(nearest:among:)` (the frame
-  within 24 points of a spot, nearest first; for `--near`), `isFolderPickerWindow`, `toggleState(fromAccessibilityValue:)`.
+  title, breadth first within 60 levels / 8,000 nodes), `allNodes` (every match, same order), `indexOfFrame(nearest:among:)` (the nearest
+  frame within 24 points of a spot; for `--near`), `isFolderPickerWindow`, `toggleState(fromAccessibilityValue:)`.
 - **`ElfhubEntryPoint.swift`** (~30 lines) — `@main`: `elfhub act …` runs `KitActCommandLine` and exits; otherwise `elfhubApp.main()`.
 - **`BrowserExtensionSettingsRow.swift`** (~105 lines) — Settings › Tools & capabilities › Acting on your screen › "Browser
   extension": status badge, description, `BrowserExtensionBrowserList`, and once set up Show folder and Remove.
