@@ -1024,7 +1024,7 @@
   - **inspect_page** (`KitInspectPageTool.swift`, group `.kits`, needs action mode): a page's structure for writing page code — the
     `address` opened first (else the tab in front): a page the Elf was led to or one of its checked kits' sites; never a private
     website, this Mac or its network (`ElfToolContext.fetchPageURLPolicy`, the sites of kits whose commands may run,
-    `FetchPageURLPolicy.isPrivateNetworkHost`; refused before its card, `InspectPageTool.addressNotAllowedRefusal` /
+    `KitPageCodeRules.isOnThisMacOrItsNetwork`; refused before its card, `InspectPageTool.addressNotAllowedRefusal` /
     `privateNetworkRefusal`) — through `KitPageCodeRunner.inspectPage` (the same browser and tab steps as page code; never a private
     website or app, checked before and on the address the outline comes back from; a page it opened that ends up on this Mac or its
     network isn't outlined, while the user's own tab in front is read wherever it is, as read_page reads it), then the extension's
@@ -1119,10 +1119,13 @@
     browser brought to the front, the `page:` address opened through macOS and the focused window's tab must reach its host within
     15 s, and the card says why (`KitPageCodeRules.reasonForOpeningInFront`). The tab (from a ping; exactly one connection must answer for
     a focused window) must be on one of the kit's sites (host or a subdomain, "www." aside), not private, not on this Mac or its
-    network whatever the kit lists (`FetchPageURLPolicy.isPrivateNetworkHost`, checked on the `page:` address before it's opened too;
-    `KitPageCodeRules.privateNetworkRefusal(host:)`), and `userScriptsAllowed`
-    true (else the reason names chrome/allow-user-scripts). The kit card says "in a background tab", "in a small window of its own…", or why
-    it ran in front. Then
+    network whatever the kit lists (`KitPageCodeRules.isOnThisMacOrItsNetwork`, checked on the `page:` address before it's opened too;
+    `KitPageCodeRules.privateNetworkRefusal(host:)`). That rule takes in `FetchPageURLPolicy.isPrivateNetworkHost` and goes further,
+    since the browser looks names up and reads numbers its own way: every IP literal, public or not (IPv6, and any host whose last
+    label is a number in decimal, octal or hex, as `0x7f.1`, `127.1`, `2130706433`), one-word names, localhost and names under
+    `.localhost`, `.local`, `.lan`, `.home.arpa`, `.internal` or `.intranet`. A public name that resolves to a private address still
+    loads (nothing resolves it first). `userScriptsAllowed` must be true (else the reason names chrome/allow-user-scripts). The kit
+    card says "in a background tab", "in a small window of its own…", or why it ran in front. Then
     "runPageCode" (`BrowserExtensionBridge.request(_:fields:on:timeoutSeconds:)`) with the code, inputs, that host and the time left;
     the extension (1.3.0 and later, `userScripts` permission) checks the window is focused (or the tab is one it opened) and the tab still
     on that host, runs the code with

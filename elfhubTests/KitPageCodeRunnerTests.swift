@@ -465,6 +465,62 @@ struct KitPageCodeRunnerTests {
         #expect(inspectChannel.sentRequestTypes.isEmpty)
     }
 
+    /// Every way of writing a host the browser would take to this Mac or its
+    /// network, or to a raw IP address: numbers shortened or in any base,
+    /// IPv6, one-word and local names. URL decodes percent-escapes and
+    /// full-width digits before the host is read, as the browser does.
+    nonisolated private static let addressesOnThisMacOrItsNetwork = [
+        "http://127.0.0.1/", "http://0x7f.1/", "http://0X7F.1/", "http://2130706433/", "http://017700000001/",
+        "http://127.1/", "http://0x7f000001/", "http://%31%32%37.0.0.1/", "http://１２７.０.０.１/", "http://93.184.216.34/",
+        "http://[::1]/", "http://[::ffff:127.0.0.1]/", "http://[2606:4700::1111]/",
+        "http://router/", "http://ROUTER./", "http://localhost:3000/", "http://app.localhost/", "http://nas.local./",
+        "http://box.lan/", "http://printer.home.arpa/", "http://svc.internal/", "http://wiki.intranet/",
+    ]
+
+    @Test func everyFormOfAHostOnThisMacOrItsNetworkIsRefusedWhileAPublicNameIsNot() async throws {
+        let publicAddresses = ["https://www.linkedin.com/feed/", "https://1password.com/"]
+        let allAddresses = Self.addressesOnThisMacOrItsNetwork + publicAddresses
+        let (toolContext, cleanUpContext) = try Self.makeToolContext(userUtterance: "inspect " + allAddresses.joined(separator: " "))
+        defer { cleanUpContext() }
+        let toolChannel = FakeKitPageCodeChannel(clock: PageTestClock())
+        // Every host is also a kit's site, so only the network check can refuse it.
+        let tool = Self.inspectPageTool(toolChannel, kitWebsiteHosts: allAddresses.compactMap { URL(string: $0)?.host?.lowercased() })
+
+        for address in Self.addressesOnThisMacOrItsNetwork {
+            let host = try #require(URL(string: address)?.host, "\(address)")
+            let outcome = try await tool.run(argumentsJSON: "{\"address\":\"\(address)\"}", context: toolContext)
+            #expect(outcome.resultText == InspectPageTool.privateNetworkRefusal, "\(address)")
+
+            var localKit = Self.linkedInKit
+            localKit.websiteHosts = [host.lowercased()]
+            let pageChannel = FakeKitPageCodeChannel(clock: PageTestClock())
+            let pageResult = await Self.run(pageChannel, command: Self.pageCommand(pageAddress: address), kit: localKit)
+            #expect(pageResult.summary == KitPageCodeRules.privateNetworkRefusal(host: host.lowercased()), "\(address)")
+            #expect(pageChannel.openedAddresses.isEmpty && pageChannel.openTabRequests.isEmpty && pageChannel.sentFields.isEmpty, "\(address)")
+
+            // The tab in front gives its host as the browser has it.
+            let frontChannel = FakeKitPageCodeChannel(clock: PageTestClock())
+            frontChannel.tabAddress = address
+            let frontResult = await Self.run(frontChannel, kit: localKit)
+            #expect(frontResult.summary == KitPageCodeRules.privateNetworkRefusal(host: host), "\(address)")
+            #expect(frontChannel.sentFields.isEmpty, "\(address)")
+
+            let clock = PageTestClock()
+            let inspectChannel = FakeKitPageCodeChannel(clock: clock)
+            let runner = KitPageCodeRunner(channel: inspectChannel, currentDate: { clock.now })
+            #expect(await runner.inspectPage(opening: URL(string: address), within: nil, stopSignal: KitRunStopSignal())
+                == .failed(KitPageCodeRules.privateNetworkRefusal(host: host.lowercased())), "\(address)")
+            #expect(inspectChannel.sentRequestTypes.isEmpty, "\(address)")
+        }
+        #expect(toolChannel.sentRequestTypes.isEmpty && toolChannel.openedAddresses.isEmpty)
+
+        // An ordinary public name, digits in it or not, still opens and runs.
+        for address in publicAddresses {
+            #expect(!(try await tool.run(argumentsJSON: "{\"address\":\"\(address)\"}", context: toolContext)).isFailure, "\(address)")
+        }
+        #expect(await Self.run(FakeKitPageCodeChannel(clock: PageTestClock())).outcome == .done)
+    }
+
     @Test func aPageOpenedForAnInspectionThatMovesOntoThisMacsNetworkIsntOutlinedButTheUsersOwnTabIs() async {
         let clock = PageTestClock()
         // Opened by the extension in a tab of its own (1.8.0), and opened

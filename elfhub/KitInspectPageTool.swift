@@ -83,11 +83,12 @@ struct InspectPageTool: ElfTool {
             guard let pageURL = KitPageCodeRules.resolvedPageAddress(addressText, inputs: [:]) else {
                 return .failure("address must be an http or https address.")
             }
-            // Like fetch_page: never this Mac or its network, even when the
+            // As with fetch_page: never this Mac or its network (nor any raw
+            // IP address, which the browser reads its own way), even when the
             // user or a kit names it, and only a page the Elf was led to or
             // one on its kits' sites — so a page it read can't send it to
             // an address of the page's choosing. Both before the card.
-            guard let pageHost = pageURL.host, !FetchPageURLPolicy.isPrivateNetworkHost(pageHost) else {
+            guard let pageHost = pageURL.host, !KitPageCodeRules.isOnThisMacOrItsNetwork(host: pageHost) else {
                 return .failure(Self.privateNetworkRefusal)
             }
             guard context.fetchPageURLPolicy.allows(pageURL)

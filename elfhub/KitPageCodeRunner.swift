@@ -153,11 +153,49 @@ nonisolated enum KitPageCodeRules {
         }
     }
 
-    /// Why page code never runs, and no page is opened, on `host`: localhost,
-    /// a .local name or a private address (`FetchPageURLPolicy.isPrivateNetworkHost`),
-    /// whatever a kit lists, so no page or kit can reach the user's router or printer.
+    /// Why page code never runs, and no page is opened, on `host`
+    /// (`isOnThisMacOrItsNetwork`), whatever a kit lists, so no page or kit
+    /// can reach the user's router or printer.
     static func privateNetworkRefusal(host: String) -> String {
         "\(host) is on this Mac or its own network, which elfhub never opens or runs page code on."
+    }
+
+    /// Whether `host` may be on this Mac or its network, so no page there is
+    /// opened and no page code runs there. It goes further than fetch_page's
+    /// `FetchPageURLPolicy.isPrivateNetworkHost` (which it includes): here the
+    /// browser looks the name up and reads numbers its own way, so:
+    /// - every IP literal, public or not, is refused: IPv6, and any host the
+    ///   browser reads as IPv4, which is one whose last label is a number in
+    ///   decimal, octal or hex (the URL standard's rule), so 0x7f.1, 127.1
+    ///   and 2130706433 too. Kits and Elfs name sites, so little is lost;
+    /// - so are one-word names, localhost, and names under .localhost,
+    ///   .local, .lan, .home.arpa, .internal or .intranet.
+    /// A host that can't be read is refused.
+    static func isOnThisMacOrItsNetwork(host: String) -> Bool {
+        if FetchPageURLPolicy.isPrivateNetworkHost(host) { return true }
+        var normalizedHost = host.lowercased()
+        while normalizedHost.hasSuffix(".") { normalizedHost.removeLast() }
+        guard !normalizedHost.isEmpty else { return true }
+        if normalizedHost.contains(":") || normalizedHost.hasPrefix("[") { return true }
+        let hostLabels = normalizedHost.split(separator: ".", omittingEmptySubsequences: false)
+        guard hostLabels.count > 1, let lastLabel = hostLabels.last else { return true }
+        if isIPv4Number(lastLabel) { return true }
+        return localNetworkNames.contains { localNetworkName in
+            normalizedHost == localNetworkName || normalizedHost.hasSuffix("." + localNetworkName)
+        }
+    }
+
+    /// Names that only ever reach this Mac or the network it's on.
+    private static let localNetworkNames = ["localhost", "local", "lan", "home.arpa", "internal", "intranet"]
+
+    /// Whether a host's label is a number the browser reads as part of an
+    /// IPv4 address: digits (decimal, or octal after a leading 0), or 0x
+    /// and hex digits (0x alone is 0).
+    private static func isIPv4Number(_ hostLabel: Substring) -> Bool {
+        let decimalDigits = "0123456789"
+        if !hostLabel.isEmpty, hostLabel.allSatisfy({ decimalDigits.contains($0) }) { return true }
+        guard hostLabel.hasPrefix("0x") else { return false }
+        return hostLabel.dropFirst(2).allSatisfy { (decimalDigits + "abcdef").contains($0) }
     }
 
     /// The `page:` address with each `{name}` replaced by that input,
@@ -500,7 +538,7 @@ final class KitPageCodeRunner {
             guard KitPageCodeRules.isOnKitSite(host: pageHost, siteHosts: kit.websiteHosts) else {
                 return Self.failed("\(commandReference)'s page (\(pageHost)) isn't one of the \(kit.name) kit's sites (\(KitPageCodeRules.sitesText(kit.websiteHosts))).")
             }
-            if FetchPageURLPolicy.isPrivateNetworkHost(pageHost) {
+            if KitPageCodeRules.isOnThisMacOrItsNetwork(host: pageHost) {
                 return Self.failed(KitPageCodeRules.privateNetworkRefusal(host: pageHost))
             }
             if channel.isPrivateWebsite(host: pageHost) {
@@ -619,7 +657,7 @@ final class KitPageCodeRunner {
         }
         // Before the kit-site check, so a tab on this Mac or its network
         // gets this reason whether the kit lists its host or not.
-        if FetchPageURLPolicy.isPrivateNetworkHost(tabHost) {
+        if KitPageCodeRules.isOnThisMacOrItsNetwork(host: tabHost) {
             return Self.failed(KitPageCodeRules.privateNetworkRefusal(host: tabHost))
         }
         if channel.isPrivateWebsite(host: tabHost) {
@@ -695,7 +733,7 @@ final class KitPageCodeRunner {
             guard let pageHost = pageToOpen.host?.lowercased(), !pageHost.isEmpty else {
                 return .failed("\(pageToOpen.absoluteString) isn't a web address.")
             }
-            if FetchPageURLPolicy.isPrivateNetworkHost(pageHost) {
+            if KitPageCodeRules.isOnThisMacOrItsNetwork(host: pageHost) {
                 return .failed(KitPageCodeRules.privateNetworkRefusal(host: pageHost))
             }
             if channel.isPrivateWebsite(host: pageHost) {
@@ -778,7 +816,7 @@ final class KitPageCodeRunner {
               !channel.isPrivateWebsite(host: returnedHost) else {
             return .failed(KitScreenActionExecutor.privateWebsiteRefusal)
         }
-        if pageWasOpenedForIt, FetchPageURLPolicy.isPrivateNetworkHost(returnedHost) {
+        if pageWasOpenedForIt, KitPageCodeRules.isOnThisMacOrItsNetwork(host: returnedHost) {
             return .failed(KitPageCodeRules.privateNetworkRefusal(host: returnedHost))
         }
         return .outline(
