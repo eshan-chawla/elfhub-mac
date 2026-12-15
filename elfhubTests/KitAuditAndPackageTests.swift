@@ -174,8 +174,16 @@ struct KitAuditTests {
 
     @Test func downloadedDataThatIsOnlyReadOrKeptPrivateIsNotRun() {
         for downloadLine in ["curl -s https://example.com/data.json -o data.json\n", "curl -sO https://example.com/data.json\n"] {
-            for readingLine in ["jq . data.json", "find . -name data.json", "chmod 600 data.json", "chmod 644 data.json", "chmod 0644 data.json",
-                                "python3 process.py data.json", "cat data.json | jq ."] {
+            // An interpreter given its own script or code reads the data as input, from a pipe or < as from its name.
+            let readingLines = [
+                "jq . data.json", "find . -name data.json", "chmod 600 data.json", "chmod 644 data.json", "chmod 0644 data.json",
+                "python3 process.py data.json", "cat data.json | jq .",
+                "cat data.json | python3 -m json.tool", "cat data.json | python3 parse.py",
+                "cat data.json | python3 -c 'import json,sys; json.load(sys.stdin)'", "cat data.json | perl -ne 'print'",
+                "cat data.json | ruby -e 'puts 1'", "cat data.json | sh ./handle.sh",
+                "python3 parse.py < data.json", "python3 -mjson.tool < data.json", "perl -e1 < data.json",
+            ]
+            for readingLine in readingLines {
                 #expect(!Self.problems(in: downloadLine + readingLine + "\n").contains { $0.problem == "runs a file it downloads" },
                         "\(downloadLine)\(readingLine)")
             }
@@ -198,6 +206,7 @@ struct KitAuditTests {
             "bash -euo pipefail f", "bash -o pipefail f", "sh -e -o errexit f", "osascript -l JavaScript f",
             // Standard input.
             "sh < f", "bash <f", "sh -s < f", "python3 < f", "cat f | sh", "cat helper.sh f | bash",
+            "cat f | bash -s", "cat f | python3 -", "cat f | sh > /dev/null", "cat f | bash -s -- arg 2>&1",
             // chmod naming the file among others.
             "chmod +x helper.sh f", "chmod 755 a f", "chmod +x -- f",
         ]

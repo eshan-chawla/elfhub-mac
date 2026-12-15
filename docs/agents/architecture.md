@@ -888,9 +888,11 @@
     blank and `#` lines; Markdown is scanned too unless it is KIT.md, a COMMAND.md or a note beside KIT.md that no script names (by
     its name or `*.md`, any case). Blocking: running downloaded code, running a file it downloaded (a name curl or wget saves, by `-o`
     / `-O` / `--output` / `>` or the address's last part, that a line of any of the kit's scripts runs through an interpreter (after
-    its options, also `-o pipefail` or osascript's `-l JavaScript`, or as its standard input: `sh < f`, `cat f | sh`) or makes
-    executable with `chmod` (`+x`, `u+x`, `ug=rwx`, an odd octal digit, after any options, the file anywhere among its files; not
-    `600` / `644`; `chmod +x *` isn't caught); matched by file name only, so `jq . data.json` runs nothing), sudo / administrator
+    its options, also `-o pipefail` or osascript's `-l JavaScript`, or as its standard input: `sh < f`, `cat f | sh`, `sh -s`,
+    `python3 -`; not when the interpreter has a script or code of its own, as in `cat f | python3 parse.py` or
+    `python3 -m json.tool < f`) or makes executable with `chmod` (`+x`, `u+x`, `ug=rwx`, an odd octal digit, after any options,
+    the file anywhere among its files; not `600` / `644`; `chmod +x *` isn't caught); matched by file name only, so
+    `jq . data.json` runs nothing), sudo / administrator
     rights, base64 / xxd / eval, `sh -c` (whatever options come first: `-ce`, `-euo pipefail -c`, `--norc -c`), `source` / `.` where
     a command starts (also after `if`, `elif`, `while`, `until`, `! `, `then`, `do`, `else`; not before a comparison such as `is`,
     `in` or `==`, as in Python's `if source is None:`), elfhub's screen steps (`ELFHUB_ACT`, `ELFHUB_RUN_TOKEN`, `elfhub act`) in

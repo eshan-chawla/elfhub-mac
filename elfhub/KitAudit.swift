@@ -113,11 +113,18 @@ nonisolated enum KitStaticChecks {
     private static let foldersInFrontOfACommandPattern = #"((?:[^\s;&|(+-][^\s;&|(]*)?/)?"#
 
     private static let shellNamePattern = #"(?:sh|bash|zsh|ksh|dash)"#
+    private static let shellNames: Set<String> = ["sh", "bash", "zsh", "ksh", "dash"]
     /// The programs that run a file of code they are given: the shells and
-    /// the other interpreters. interpreterNames holds the same names, to
-    /// compare a word with.
+    /// the other interpreters.
     private static let interpreterNamePattern = #"(?:sh|bash|zsh|ksh|dash|python3?|perl|ruby|osascript)"#
-    private static let interpreterNames: Set<String> = ["sh", "bash", "zsh", "ksh", "dash", "python", "python3", "perl", "ruby", "osascript"]
+    /// The same programs, each with the letters of its options that give it
+    /// code to run on its command line instead of a file: a shell's -c,
+    /// python3's -c and -m (a module), perl's -e and -E, ruby's and
+    /// osascript's -e. A file named after one of them is the code's input.
+    private static let codeGivingOptionLettersOfEachInterpreter: [String: Set<Character>] = [
+        "sh": ["c"], "bash": ["c"], "zsh": ["c"], "ksh": ["c"], "dash": ["c"],
+        "python": ["c", "m"], "python3": ["c", "m"], "perl": ["e", "E"], "ruby": ["e"], "osascript": ["e"],
+    ]
     /// The value an option takes (pipefail, extglob, a file, a language). It
     /// doesn't start with - or + (that is the next option) and isn't an
     /// interpreter, which is matched from its own place instead. So no
@@ -129,6 +136,15 @@ nonisolated enum KitStaticChecks {
     private static let shellOptionWithAValuePattern = #"(?:[-+][a-zA-Z]*[oO]|--(?:rcfile|init-file))\s+"# + optionValuePattern
     /// Any other option: a group of short ones (-e, -x, -) or a long one (--norc).
     private static let optionWithoutAValuePattern = #"[-+][^\s;&|(]*"#
+
+    /// An option without a value that gives the interpreter no code to run:
+    /// none of the letters it starts with is one that does (python3 -u,
+    /// but not -c or -mjson.tool), so a file after it is what runs.
+    private static func optionGivingNoCodePattern(forInterpreter interpreterName: String) -> String {
+        let lettersGivingCode = codeGivingOptionLettersOfEachInterpreter[interpreterName, default: []]
+        guard !lettersGivingCode.isEmpty else { return optionWithoutAValuePattern }
+        return #"[-+](?![a-zA-Z]*["# + String(lettersGivingCode.sorted()) + #"])[^\s;&|(]*"#
+    }
 
     /// A shell (sh, bash, zsh, ksh or dash) given text to run: after any
     /// options, a group of short options with c in it (-c, -lc, -ce). The
@@ -403,13 +419,17 @@ nonisolated enum KitStaticChecks {
 
         // An interpreter and its options: a shell's take values as in the sh
         // -c rule, osascript's -l takes a language, and the options of the
-        // others take none. Each option is kept once matched, and the file is
-        // looked for before each next option, as in the sh -c rule. The file
-        // is named, or read from standard input (sh < f).
+        // others take none. The options of the others stop at one that gives
+        // code (python3 -mjson.tool < f reads f as data); a shell given code
+        // is the sh -c rule's. Each option is kept once matched, and the file
+        // is looked for before each next option, as in the sh -c rule. The
+        // file is named, or read from standard input (sh < f).
         let interpreterAndItsOptions = "(?:" + shellNamePattern
             + #"(?>\s+(?:"# + shellOptionWithAValuePattern + "|" + optionWithoutAValuePattern + #"))*?"#
-            + #"|osascript(?>\s+(?:-l\s+"# + optionValuePattern + "|" + optionWithoutAValuePattern + #"))*?"#
-            + #"|(?:python3?|perl|ruby)(?>\s+"# + optionWithoutAValuePattern + #")*?)"#
+            + #"|osascript(?>\s+(?:-l\s+"# + optionValuePattern + "|" + optionGivingNoCodePattern(forInterpreter: "osascript") + #"))*?"#
+            + #"|python3?(?>\s+"# + optionGivingNoCodePattern(forInterpreter: "python3") + #")*?"#
+            + #"|perl(?>\s+"# + optionGivingNoCodePattern(forInterpreter: "perl") + #")*?"#
+            + #"|ruby(?>\s+"# + optionGivingNoCodePattern(forInterpreter: "ruby") + #")*?)"#
         let fileNameAlternatives = "(?:" + downloadedFileNamesOnTheLine.sorted().map(NSRegularExpression.escapedPattern(for:)).joined(separator: "|") + ")"
         let interpreterRunningPattern = #"(^|[;&|(\s])"# + foldersInFrontOfACommandPattern + interpreterAndItsOptions
             + #"\s+(?:<\s*)?["']?(\S*/)?"# + fileNameAlternatives + #"["']?(\s|$|[;&|)])"#
@@ -421,36 +441,102 @@ nonisolated enum KitStaticChecks {
         // are looked for in the line's words, read once, rather than by a
         // pattern that would read the rest of the line again from every
         // chmod or cat.
-        for pipelineCommands in commandWordsOfEachPipeline(onLine: scriptLine) {
-            for (commandIndex, commandWords) in pipelineCommands.enumerated() {
+        for pipelineCommandTexts in commandTextsOfEachPipeline(onLine: scriptLine) {
+            for (commandIndex, commandText) in pipelineCommandTexts.enumerated() {
+                let commandWords = words(ofCommandText: commandText)
                 if makesExecutable(commandWords, aFileNamedOneOf: downloadedFileNamesOnTheLine) { return true }
-                let nextCommandWords = commandIndex + 1 < pipelineCommands.count ? pipelineCommands[commandIndex + 1] : []
-                if let nextCommandName = nextCommandWords.first, interpreterNames.contains(lastPathComponent(of: nextCommandName)),
-                   readsOut(commandWords, aFileNamedOneOf: downloadedFileNamesOnTheLine) {
-                    return true
-                }
+                // cat f | sh runs f only if sh reads its code from what comes
+                // in: cat f | python3 parse.py gives f to parse.py as data.
+                guard commandIndex + 1 < pipelineCommandTexts.count,
+                      readsOut(commandWords, aFileNamedOneOf: downloadedFileNamesOnTheLine) else { continue }
+                let nextCommandWords = wordsWithoutRedirects(ofCommandText: pipelineCommandTexts[commandIndex + 1])
+                if readsCodeFromStandardInput(nextCommandWords) { return true }
             }
         }
         return false
     }
 
     /// The line's pipelines (split where the shell starts another command:
-    /// at ;, &, (, ) and `), each as its commands (split at |; || leaves an
-    /// empty one between, which pipes nothing), each as its words (split at
-    /// whitespace, < and >, so a redirect's file is a word of its own) with
-    /// quotes trimmed from their ends.
-    private static func commandWordsOfEachPipeline(onLine scriptLine: String) -> [[[String]]] {
+    /// at ;, &, (, ) and `), each as the text of its commands (split at |;
+    /// || leaves an empty one between, which pipes nothing).
+    private static func commandTextsOfEachPipeline(onLine scriptLine: String) -> [[String]] {
         let pipelineSeparators = CharacterSet(charactersIn: ";&()`")
         let commandSeparators = CharacterSet(charactersIn: "|")
-        let wordSeparators = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "<>"))
-        let quotes = CharacterSet(charactersIn: "\"'")
         return scriptLine.components(separatedBy: pipelineSeparators).map { pipelineText in
-            pipelineText.components(separatedBy: commandSeparators).map { commandText in
-                commandText.components(separatedBy: wordSeparators)
-                    .map { commandWord in commandWord.trimmingCharacters(in: quotes) }
-                    .filter { commandWord in !commandWord.isEmpty }
-            }
+            pipelineText.components(separatedBy: commandSeparators)
         }
+    }
+
+    private static let quotesAroundAWord = CharacterSet(charactersIn: "\"'")
+
+    /// A command's words (split at whitespace, < and >, so a redirect's file
+    /// is a word of its own), with quotes trimmed from their ends.
+    private static func words(ofCommandText commandText: String) -> [String] {
+        let wordSeparators = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "<>"))
+        return commandText.components(separatedBy: wordSeparators)
+            .map { commandWord in commandWord.trimmingCharacters(in: quotesAroundAWord) }
+            .filter { commandWord in !commandWord.isEmpty }
+    }
+
+    /// A command's words without its redirects (> log, 2>/dev/null, <in;
+    /// the & of 2>&1 already ended the pipeline's text), with quotes trimmed
+    /// from their ends. A word written right before a redirect (a>log) is
+    /// kept, unless it is the redirect's number (2>).
+    private static func wordsWithoutRedirects(ofCommandText commandText: String) -> [String] {
+        let redirectSigns = CharacterSet(charactersIn: "<>")
+        var commandWords: [String] = []
+        var nextWordIsARedirectsFile = false
+        for spacedWord in commandText.components(separatedBy: .whitespacesAndNewlines) where !spacedWord.isEmpty {
+            if nextWordIsARedirectsFile {
+                nextWordIsARedirectsFile = false
+                continue
+            }
+            guard let firstRedirectSign = spacedWord.rangeOfCharacter(from: redirectSigns),
+                  let lastRedirectSign = spacedWord.rangeOfCharacter(from: redirectSigns, options: .backwards) else {
+                let commandWord = spacedWord.trimmingCharacters(in: quotesAroundAWord)
+                if !commandWord.isEmpty { commandWords.append(commandWord) }
+                continue
+            }
+            let wordBeforeTheRedirect = spacedWord[..<firstRedirectSign.lowerBound].trimmingCharacters(in: quotesAroundAWord)
+            if !wordBeforeTheRedirect.isEmpty, !wordBeforeTheRedirect.allSatisfy(\.isNumber) {
+                commandWords.append(wordBeforeTheRedirect)
+            }
+            // > alone (or 2>) has its file in the next word; >log has it here.
+            nextWordIsARedirectsFile = lastRedirectSign.upperBound == spacedWord.endIndex
+        }
+        return commandWords
+    }
+
+    /// Whether the command is an interpreter (by any path) that reads the
+    /// code it runs from standard input: after it come only options (with
+    /// their values), and - or sh's -s, after which the rest is the code's
+    /// own arguments. An option that gives it code (sh -c, python3 -m,
+    /// perl -ne) or a script of its own (python3 parse.py, sh ./handle.sh)
+    /// makes what comes in that code's data.
+    private static func readsCodeFromStandardInput(_ commandWords: [String]) -> Bool {
+        guard let commandName = commandWords.first else { return false }
+        let interpreterName = lastPathComponent(of: commandName)
+        guard let lettersGivingCode = codeGivingOptionLettersOfEachInterpreter[interpreterName] else { return false }
+        let isAShell = shellNames.contains(interpreterName)
+        var wordIndex = 1
+        while wordIndex < commandWords.count {
+            let commandWord = commandWords[wordIndex]
+            // python3 -, perl -, ruby -, osascript -: the code comes in.
+            if commandWord == "-" && !isAShell { return true }
+            // The options end (a shell's - is its --): a word after is a script.
+            if commandWord == "-" || commandWord == "--" { return wordIndex == commandWords.count - 1 }
+            // Not an option: a script of its own.
+            guard commandWord.hasPrefix("-") || commandWord.hasPrefix("+") else { return false }
+            let leadingLetters = commandWord.dropFirst().prefix { character in character.isASCII && character.isLetter }
+            if leadingLetters.contains(where: { lettersGivingCode.contains($0) }) { return false }
+            if isAShell && leadingLetters.contains("s") { return true }
+            // The same options take a value as in shellOptionWithAValuePattern and osascript's -l.
+            let isAShellOptionWithAValue = isAShell && (commandWord == "--rcfile" || commandWord == "--init-file"
+                || (leadingLetters.count == commandWord.count - 1 && (leadingLetters.last == "o" || leadingLetters.last == "O")))
+            let isAnOsascriptLanguage = interpreterName == "osascript" && commandWord == "-l"
+            wordIndex += isAShellOptionWithAValue || isAnOsascriptLanguage ? 2 : 1
+        }
+        return true
     }
 
     private static func lastPathComponent(of commandWord: String) -> String {
