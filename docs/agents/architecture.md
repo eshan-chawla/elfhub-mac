@@ -1022,8 +1022,12 @@
     too, so a page command written for a question answers it at once (`kitMakingHint` says to do this for information on a website the
     user may ask for again).
   - **inspect_page** (`KitInspectPageTool.swift`, group `.kits`, needs action mode): a page's structure for writing page code — the
-    `address` opened first (else the tab in front), through `KitPageCodeRunner.inspectPage` (the same browser and tab steps as page
-    code; never a private website or app, checked before and on the address the outline comes back from), then the extension's
+    `address` opened first (else the tab in front): a page the Elf was led to or one of its checked kits' sites; never a private
+    website, this Mac or its network (`ElfToolContext.fetchPageURLPolicy`, the sites of kits whose commands may run,
+    `FetchPageURLPolicy.isPrivateNetworkHost`; refused before its card, `InspectPageTool.addressNotAllowedRefusal` /
+    `privateNetworkRefusal`) — through `KitPageCodeRunner.inspectPage` (the same browser and tab steps as page code; never a private
+    website or app, checked before and on the address the outline comes back from; a page it opened that ends up on this Mac or its
+    network isn't outlined, while the user's own tab in front is read wherever it is, as read_page reads it), then the extension's
     read-only "pageOutline" (`page_map.js` `readPageOutline`: one line per element, `tag#id.class` (3 classes of at most 40
     characters), role / aria-label / data-testid / name / type / placeholder / title / alt, a link's path, its own text up to 80
     characters, "password field" but never a value; plain one-child wrappers folded; a run of siblings alike shown 3 times and "(N more
@@ -1114,7 +1118,9 @@
     which): the
     browser brought to the front, the `page:` address opened through macOS and the focused window's tab must reach its host within
     15 s, and the card says why (`KitPageCodeRules.reasonForOpeningInFront`). The tab (from a ping; exactly one connection must answer for
-    a focused window) must be on one of the kit's sites (host or a subdomain, "www." aside), not private, and `userScriptsAllowed`
+    a focused window) must be on one of the kit's sites (host or a subdomain, "www." aside), not private, not on this Mac or its
+    network whatever the kit lists (`FetchPageURLPolicy.isPrivateNetworkHost`, checked on the `page:` address before it's opened too;
+    `KitPageCodeRules.privateNetworkRefusal(host:)`), and `userScriptsAllowed`
     true (else the reason names chrome/allow-user-scripts). The kit card says "in a background tab", "in a small window of its own…", or why
     it ran in front. Then
     "runPageCode" (`BrowserExtensionBridge.request(_:fields:on:timeoutSeconds:)`) with the code, inputs, that host and the time left;

@@ -6,7 +6,8 @@
 //  browser extension ("runPageCode", chrome.userScripts in a world of its
 //  own). Before the code is sent:
 //    • the kit lists sites, and the page is on one of them (host or a
-//      subdomain of it, "www." aside) and not on elfhub's private list;
+//      subdomain of it, "www." aside), not on elfhub's private list, and
+//      not on this Mac or its network (whatever the kit lists);
 //    • the browser is one the extension is connected from (the one in
 //      front, else the default browser, else the first), not a private
 //      app;
@@ -37,7 +38,9 @@
 //  KitCommandRunner calls this for page commands, after the kit's check,
 //  so the trust rules are the same as for scripts. inspect_page uses the
 //  same browser and tab steps to read a page's outline ("pageOutline",
-//  read only, any site but a private one) for an Elf writing page code.
+//  read only; a page the Elf was led to or one of its checked kits' sites;
+//  never a private website, this Mac or its network) for an Elf writing
+//  page code.
 //
 
 import AppKit
@@ -148,6 +151,13 @@ nonisolated enum KitPageCodeRules {
             let comparedSite = KitCommandPlacement.withoutWWW(siteHost)
             return !comparedSite.isEmpty && (comparedHost == comparedSite || comparedHost.hasSuffix("." + comparedSite))
         }
+    }
+
+    /// Why page code never runs, and no page is opened, on `host`: localhost,
+    /// a .local name or a private address (`FetchPageURLPolicy.isPrivateNetworkHost`),
+    /// whatever a kit lists, so no page or kit can reach the user's router or printer.
+    static func privateNetworkRefusal(host: String) -> String {
+        "\(host) is on this Mac or its own network, which elfhub never opens or runs page code on."
     }
 
     /// The `page:` address with each `{name}` replaced by that input,
@@ -490,6 +500,9 @@ final class KitPageCodeRunner {
             guard KitPageCodeRules.isOnKitSite(host: pageHost, siteHosts: kit.websiteHosts) else {
                 return Self.failed("\(commandReference)'s page (\(pageHost)) isn't one of the \(kit.name) kit's sites (\(KitPageCodeRules.sitesText(kit.websiteHosts))).")
             }
+            if FetchPageURLPolicy.isPrivateNetworkHost(pageHost) {
+                return Self.failed(KitPageCodeRules.privateNetworkRefusal(host: pageHost))
+            }
             if channel.isPrivateWebsite(host: pageHost) {
                 return Self.failed(KitScreenActionExecutor.privateWebsiteRefusal)
             }
@@ -604,6 +617,11 @@ final class KitPageCodeRunner {
         guard let tabHost = BrowserPageMapBuilder.pageHost(fromWebAreaAddress: tab.address) else {
             return Self.failed("the tab in front in \(browser.name) isn't a web page: open one of the \(kit.name) kit's sites (\(KitPageCodeRules.sitesText(kit.websiteHosts))) first.")
         }
+        // Before the kit-site check, so a tab on this Mac or its network
+        // gets this reason whether the kit lists its host or not.
+        if FetchPageURLPolicy.isPrivateNetworkHost(tabHost) {
+            return Self.failed(KitPageCodeRules.privateNetworkRefusal(host: tabHost))
+        }
         if channel.isPrivateWebsite(host: tabHost) {
             return Self.failed(KitScreenActionExecutor.privateWebsiteRefusal)
         }
@@ -669,10 +687,20 @@ final class KitPageCodeRunner {
     /// A page's structure as an outline (the extension's "pageOutline",
     /// read only), for an Elf writing page code: the page at `pageToOpen`
     /// (opened first), else the tab in front; `withinSelector` narrows it
-    /// to one part. Never a private website or app.
+    /// to one part. Never a private website or app, and never a page it
+    /// opens on this Mac or its network.
     func inspectPage(opening pageToOpen: URL?, within withinSelector: String?, loadsWholePageFirst: Bool = false, stopSignal: KitRunStopSignal) async -> KitPageInspection {
-        if let pageHost = pageToOpen?.host?.lowercased(), channel.isPrivateWebsite(host: pageHost) {
-            return .failed(KitScreenActionExecutor.privateWebsiteRefusal)
+        if let pageToOpen {
+            // An address without a host that can be read is refused, not opened.
+            guard let pageHost = pageToOpen.host?.lowercased(), !pageHost.isEmpty else {
+                return .failed("\(pageToOpen.absoluteString) isn't a web address.")
+            }
+            if FetchPageURLPolicy.isPrivateNetworkHost(pageHost) {
+                return .failed(KitPageCodeRules.privateNetworkRefusal(host: pageHost))
+            }
+            if channel.isPrivateWebsite(host: pageHost) {
+                return .failed(KitScreenActionExecutor.privateWebsiteRefusal)
+            }
         }
         let deadline = currentDate().addingTimeInterval(Self.inspectionTimeoutInSeconds)
         let browser: KitPageBrowser
@@ -694,12 +722,26 @@ final class KitPageCodeRunner {
         case .stopped:
             return .stopped
         }
-        let inspection = await outline(of: tab, in: browser, within: withinSelector, loadsWholePageFirst: loadsWholePageFirst, stopSignal: stopSignal)
+        let inspection = await outline(
+            of: tab, in: browser, within: withinSelector, loadsWholePageFirst: loadsWholePageFirst,
+            pageWasOpenedForIt: pageToOpen != nil, stopSignal: stopSignal
+        )
         await closeKitTab(tab)
         return inspection
     }
 
-    private func outline(of tab: KitPageTab, in browser: KitPageBrowser, within withinSelector: String?, loadsWholePageFirst: Bool, stopSignal: KitRunStopSignal) async -> KitPageInspection {
+    /// `pageWasOpenedForIt`: elfhub opened the page (in a tab of the
+    /// extension's own, or through macOS for an older extension), so it
+    /// mustn't have ended up on this Mac or its network; the user's own tab
+    /// in front may be there, and is read as read_page reads it.
+    private func outline(
+        of tab: KitPageTab,
+        in browser: KitPageBrowser,
+        within withinSelector: String?,
+        loadsWholePageFirst: Bool,
+        pageWasOpenedForIt: Bool,
+        stopSignal: KitRunStopSignal
+    ) async -> KitPageInspection {
         guard let tabHost = BrowserPageMapBuilder.pageHost(fromWebAreaAddress: tab.address) else {
             return .failed("the tab in front in \(browser.name) isn't a web page.")
         }
@@ -735,6 +777,9 @@ final class KitPageCodeRunner {
         guard let returnedHost = BrowserPageMapBuilder.pageHost(fromWebAreaAddress: returnedAddress),
               !channel.isPrivateWebsite(host: returnedHost) else {
             return .failed(KitScreenActionExecutor.privateWebsiteRefusal)
+        }
+        if pageWasOpenedForIt, FetchPageURLPolicy.isPrivateNetworkHost(returnedHost) {
+            return .failed(KitPageCodeRules.privateNetworkRefusal(host: returnedHost))
         }
         return .outline(
             host: returnedHost,

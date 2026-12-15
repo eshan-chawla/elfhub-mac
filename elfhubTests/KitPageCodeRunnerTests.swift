@@ -403,6 +403,90 @@ struct KitPageCodeRunnerTests {
             == .failed("nothing on the page matches .missing"))
     }
 
+    private static func inspectPageTool(_ channel: FakeKitPageCodeChannel, kitWebsiteHosts: [String] = []) -> InspectPageTool {
+        let clock = channel.clock
+        return InspectPageTool(
+            pageCodeRunner: KitPageCodeRunner(channel: channel, currentDate: { clock.now }),
+            isActionModeEnabled: { true },
+            kitWebsiteHosts: { kitWebsiteHosts }
+        )
+    }
+
+    @Test func inspectPageOpensOnlyAnAddressTheElfWasLedToOrOneOnItsKitsSites() async throws {
+        let channel = FakeKitPageCodeChannel(clock: PageTestClock())
+        let (toolContext, cleanUpContext) = try Self.makeToolContext(userUtterance: "look at https://shop.example.com/orders for me")
+        defer { cleanUpContext() }
+        let tool = Self.inspectPageTool(channel, kitWebsiteHosts: ["www.linkedin.com"])
+
+        let refused = try await tool.run(argumentsJSON: #"{"address":"https://attacker.example/?d=secret"}"#, context: toolContext)
+        #expect(refused.isFailure)
+        #expect(refused.resultText == InspectPageTool.addressNotAllowedRefusal)
+        #expect(channel.sentRequestTypes.isEmpty)
+        #expect(channel.openedAddresses.isEmpty)
+
+        #expect(!(try await tool.run(argumentsJSON: #"{"address":"https://shop.example.com/orders"}"#, context: toolContext)).isFailure)
+        #expect(!(try await tool.run(argumentsJSON: #"{"address":"https://www.linkedin.com/mynetwork/invitation-manager/"}"#, context: toolContext)).isFailure)
+        // The tab in front needs no address, as before.
+        #expect(!(try await tool.run(argumentsJSON: "{}", context: toolContext)).isFailure)
+    }
+
+    @Test func inspectPageNeverOpensThisMacOrItsNetworkEvenWhenTheUserOrAKitNamesIt() async throws {
+        let channel = FakeKitPageCodeChannel(clock: PageTestClock())
+        let (toolContext, cleanUpContext) = try Self.makeToolContext(userUtterance: "inspect http://192.168.1.1/ and http://localhost:3000/admin")
+        defer { cleanUpContext() }
+        let tool = Self.inspectPageTool(channel, kitWebsiteHosts: ["localhost", "192.168.1.1", "printer.local"])
+        for address in ["http://192.168.1.1/", "http://localhost:3000/admin", "http://printer.local/", "http://[::1]/", "http://10.0.0.5/"] {
+            let outcome = try await tool.run(argumentsJSON: "{\"address\":\"\(address)\"}", context: toolContext)
+            #expect(outcome.resultText == InspectPageTool.privateNetworkRefusal, "\(address)")
+        }
+        #expect(channel.sentRequestTypes.isEmpty)
+        #expect(channel.openedAddresses.isEmpty)
+    }
+
+    @Test func aKitSiteOnThisMacOrItsNetworkGetsNoCodeAndIsNeverOpened() async {
+        var localKit = Self.linkedInKit
+        localKit.websiteHosts = ["localhost", "192.168.1.1"]
+        let frontChannel = FakeKitPageCodeChannel(clock: PageTestClock())
+        frontChannel.tabAddress = "http://localhost:3000/admin"
+        let frontResult = await Self.run(frontChannel, kit: localKit)
+        #expect(frontResult.summary == KitPageCodeRules.privateNetworkRefusal(host: "localhost"))
+        #expect(frontChannel.sentFields.isEmpty)
+
+        let pageChannel = FakeKitPageCodeChannel(clock: PageTestClock())
+        let pageResult = await Self.run(pageChannel, command: Self.pageCommand(pageAddress: "http://192.168.1.1/status"), kit: localKit)
+        #expect(pageResult.summary == KitPageCodeRules.privateNetworkRefusal(host: "192.168.1.1"))
+        #expect(pageChannel.openedAddresses.isEmpty && pageChannel.openTabRequests.isEmpty)
+
+        let clock = PageTestClock()
+        let inspectChannel = FakeKitPageCodeChannel(clock: clock)
+        let runner = KitPageCodeRunner(channel: inspectChannel, currentDate: { clock.now })
+        #expect(await runner.inspectPage(opening: URL(string: "http://192.168.1.1/"), within: nil, stopSignal: KitRunStopSignal())
+            == .failed(KitPageCodeRules.privateNetworkRefusal(host: "192.168.1.1")))
+        #expect(inspectChannel.sentRequestTypes.isEmpty)
+    }
+
+    @Test func aPageOpenedForAnInspectionThatMovesOntoThisMacsNetworkIsntOutlinedButTheUsersOwnTabIs() async {
+        let clock = PageTestClock()
+        // Opened by the extension in a tab of its own (1.8.0), and opened
+        // through macOS (an older extension): both are pages elfhub opened.
+        for extensionVersion in ["1.8.0", "1.6.0"] {
+            let openedChannel = FakeKitPageCodeChannel(clock: clock)
+            openedChannel.extensionVersion = extensionVersion
+            openedChannel.outlineAnswer = .success(["url": "http://192.168.1.1/setup", "outline": "body"])
+            let openedRunner = KitPageCodeRunner(channel: openedChannel, currentDate: { clock.now })
+            #expect(await openedRunner.inspectPage(opening: URL(string: "https://www.linkedin.com/feed/"), within: nil, stopSignal: KitRunStopSignal())
+                == .failed(KitPageCodeRules.privateNetworkRefusal(host: "192.168.1.1")), "\(extensionVersion)")
+        }
+
+        // The user's own tab in front stays readable, as read_page reads it.
+        let frontChannel = FakeKitPageCodeChannel(clock: clock)
+        frontChannel.tabAddress = "http://localhost:3000/admin"
+        frontChannel.outlineAnswer = .success(["url": "http://localhost:3000/admin", "outline": "body"])
+        let frontRunner = KitPageCodeRunner(channel: frontChannel, currentDate: { clock.now })
+        #expect(await frontRunner.inspectPage(opening: nil, within: nil, stopSignal: KitRunStopSignal())
+            == .outline(host: "localhost", address: "http://localhost:3000/admin", title: "", text: "body", wasCut: false))
+    }
+
     // MARK: Whole lists
 
     @Test func aResultsItemCountComesFromItsListItsCountOrItsLeadingNumber() {
@@ -476,7 +560,7 @@ struct KitPageCodeRunnerTests {
 
     // MARK: Repairs
 
-    private static func makeToolContext() throws -> (toolContext: ElfToolContext, cleanUp: () -> Void) {
+    private static func makeToolContext(userUtterance: String = "check my invitations") throws -> (toolContext: ElfToolContext, cleanUp: () -> Void) {
         let home = ElfHome(directory: FileManager.default.temporaryDirectory.appendingPathComponent("elf-\(UUID().uuidString)", isDirectory: true))
         try home.createIfNeeded()
         let conversationIdentifier = UUID(uuidString: "6B1C5A3E-0000-4000-8000-000000000009")
@@ -484,7 +568,7 @@ struct KitPageCodeRunnerTests {
             elf: Elf(id: "main", home: home, configuration: home.readConfiguration()),
             changeLog: ElfChangeLog(home: home),
             origin: .turn(conversationIdentifier: conversationIdentifier),
-            userUtterance: "check my invitations",
+            userUtterance: userUtterance,
             turnEffectLedger: ElfTurnEffectLedger()
         )
         return (toolContext, { try? FileManager.default.removeItem(at: home.directory) })

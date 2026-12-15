@@ -226,6 +226,13 @@ final class CompanionManager: ObservableObject {
                     InspectPageTool(
                         pageCodeRunner: runner.pageCodeRunner,
                         isActionModeEnabled: isActionModeEnabled,
+                        // Only kits that may run count, so importing an unchecked
+                        // kit doesn't widen what inspect_page opens.
+                        kitWebsiteHosts: { [kitLibrary] in
+                            kitLibrary.readKitsInUse()
+                                .filter { KitCommandRunner.reasonItCantRun(trust: kitLibrary.trust(forKitSlug: $0.slug), kitSlug: $0.slug) == nil }
+                                .flatMap(\.websiteHosts)
+                        },
                         reportKitActivity: reportKitActivity
                     ),
                 ]

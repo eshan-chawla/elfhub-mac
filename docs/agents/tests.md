@@ -410,11 +410,13 @@ One entry per test file, with what it covers.
   redirect off the site timing out; the extension's reasons passed on; Stop; through `KitCommandRunner` with the kit's check (an
   unchecked kit's code never sent) and run counts; run.js on disk; page rules of the check; `save_command`'s page or site; the chrome
   kit's allow-user-scripts by DOM id; inspecting: the page opened and its outline returned without running code, never a private
-  website before or after, the extension's reason passed on; whole lists: item counts, the incomplete warning, the whole-page run's
-  field and time, an older extension told to reload, a save refused when the whole page returns more; repairs: held until the request
-  is answered and never twice, the instruction with the code, fix_command queuing and counting the wrong answer, an incomplete list
-  repaired only while learning is on; only the code's own failures repaired; an unfinished list load making the run incomplete and
-  the save refused; loaders needing 1.6.0; the chrome kit's reload-extension; background tabs: a command's page opened in the
+  website before or after, the extension's reason passed on, inspect_page opening only a page the Elf was led to or on a kit's site;
+  this Mac and its network: never opened by inspect_page (even when the user or a kit names it), a page command or `inspectPage`, nor
+  an opened page that moved there outlined, while the user's own tab there is; whole lists: item counts, the incomplete warning, the
+  whole-page run's field and time, an older extension told to reload, a save refused when the whole page returns more; repairs: held
+  until the request is answered and never twice, the instruction with the code, fix_command queuing and counting the wrong answer, an
+  incomplete list repaired only while learning is on; only the code's own failures repaired; an unfinished list load making the run
+  incomplete and the save refused; loaders needing 1.6.0; the chrome kit's reload-extension; background tabs: a command's page opened in the
   background and closed after, in front with the reason on the card without a page / with an older extension (1.6.0, 1.7.0) / with
   several profiles, a connection given a moment to say its version, a tab that lands elsewhere closed with nothing run, a stopped
   run's tab still closed, a list loaded out of sight checked once shown apart and the lesson kept (shown apart from then on, never
