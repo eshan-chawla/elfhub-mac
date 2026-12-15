@@ -12,7 +12,8 @@ hand.
 
 **Whatever is on this repo's `main` branch reaches every elfhub within a day.** Kits aren't signed: being here is what
 makes a kit official. An official kit runs without the check elfhub gives other kits, and Elfs leave it as published. So
-review every kit before it goes into `kits/`, keep two-factor authentication on for this account, and don't give others
+review every kit before it goes into `kits/`. The index tool refuses a kit that trips one of elfhub's blocking rules,
+which catches slips, not a determined author. Keep two-factor authentication on for this account, and don't give others
 write access lightly. elfhub checks each `.kit` against the size and SHA-256 `index.json` lists for it, which catches a
 broken or half-written file, not a bad kit.
 
@@ -48,12 +49,12 @@ when its version goes up.
 3. Write the index with the tool in the elfhub repo:
 
    ```bash
-   swift <elfhub repo>/scripts/kits/kit-registry.swift index .
-   swift <elfhub repo>/scripts/kits/kit-registry.swift check .
+   <elfhub repo>/scripts/kits/kit-registry.sh index .
+   <elfhub repo>/scripts/kits/kit-registry.sh check .
    ```
 
-   `index` checks each `.kit` and rewrites `index.json`. A kit whose file changed while its version didn't is refused,
-   because elfhub updates by version.
+   `index` checks each `.kit` (including elfhub's blocking rules) and rewrites `index.json`. A kit whose file changed
+   while its version didn't is refused, because elfhub updates by version.
 4. Commit `kits/<slug>.kit` and `index.json` together, and push to `main`. Users get it within a day.
 
 To take a kit back, remove it from `kits/` and run `index` again: elfhub stops offering it. Copies already added stay on

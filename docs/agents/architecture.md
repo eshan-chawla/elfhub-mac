@@ -1091,8 +1091,8 @@
     whether or not GitHub answered, so the registry is asked at most once a day; Settings shows
     when it last checked and what it did (`OfficialKitsText.reportSentences`). Elfs never change official kits
     (`KitSource.isKeptAsPublished`, `Kit.reasonElfsDontChangeIt`: no saves, repairs or placement into them). The maintainer's
-    `scripts/kits/kit-registry.swift` writes (`index`) and checks (`check`) `index.json`, refusing a kit changed without a new
-    version; `scripts/kits/registry-template/` holds the repo's first files.
+    `scripts/kits/kit-registry.sh` (it compiles `KitStaticChecks` into `kit-registry.swift`) writes (`index`) and checks (`check`)
+    `index.json`, refusing a kit changed without a new version or one that trips a blocking rule; `scripts/kits/registry-template/` holds the repo's first files.
   - **The `kit` tool** (`KitTool`, group `.kits`): offered to Elfs whose model calls tools (and to background runs the user let use the
     screen), with the kits listed in the prompt after the skills (`ElfPromptContext.kitsSection`, 4,000-character index:
     `kit (description): command(input, optional?)`; a kit whose check hasn't passed is listed by its slug and command signatures only,

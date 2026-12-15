@@ -1,4 +1,3 @@
-#!/usr/bin/env swift
 //
 //  kit-registry.swift
 //
@@ -9,12 +8,17 @@
 //  size and SHA-256 its entry gives. Nothing is signed: whatever is in the
 //  repo's main branch is official, so review a kit before it goes in.
 //
-//    swift scripts/kits/kit-registry.swift index <registry folder>
+//  The tool runs the same blocking rules elfhub runs on any other kit
+//  (KitStaticChecks, compiled in by kit-registry.sh) and refuses a kit that
+//  trips one. That is a first filter that does not replace reading the kit.
+//
+//    scripts/kits/kit-registry.sh index <registry folder>
 //        Checks every kits/<slug>.kit (its manifest, every file's SHA-256,
-//        its name and version) and writes index.json with each kit's size
-//        and SHA-256. A changed kit must have a new version in its KIT.md:
-//        elfhub updates a kit only when the version goes up.
-//    swift scripts/kits/kit-registry.swift check <registry folder>
+//        its name and version, elfhub's blocking rules) and writes index.json
+//        with each kit's size and SHA-256. A changed kit must have a new
+//        version in its KIT.md: elfhub updates a kit only when the version
+//        goes up.
+//    scripts/kits/kit-registry.sh check <registry folder>
 //        Checks index.json against the files (run it before pushing).
 //
 
@@ -123,12 +127,25 @@ func registryEntry(forPackageAt packageURL: URL) -> RegistryEntry {
     guard listedNames == Set(manifest.entries.map(\.path) + ["manifest.json"]) else {
         fail("\(fileName)'s files aren't the ones its manifest lists")
     }
+    var kitTextFiles: [KitContents.TextFile] = []
     for manifestEntry in manifest.entries {
         guard manifestEntry.path.hasPrefix("kit/") else { fail("\(fileName) has \(manifestEntry.path) outside kit/") }
         let entryData = unzipOutput(["-p", packageURL.path, manifestEntry.path])
         guard entryData.count == manifestEntry.size, sha256Hex(entryData) == manifestEntry.sha256 else {
             fail("\(fileName): \(manifestEntry.path) doesn't match its manifest")
         }
+        guard let entryText = String(data: entryData, encoding: .utf8) else {
+            fail("\(fileName): \(manifestEntry.path) isn't text, so it can't be checked")
+        }
+        // elfhub's checks name files without the kit/ prefix.
+        kitTextFiles.append(KitContents.TextFile(path: String(manifestEntry.path.dropFirst("kit/".count)), text: entryText))
+    }
+    let staticCheckFindings = KitStaticChecks.findings(inFiles: kitTextFiles)
+    for finding in staticCheckFindings where !finding.blocksUse {
+        print("look at    \(fileName): \(finding.shortDescription)")
+    }
+    if let blockingFinding = staticCheckFindings.first(where: { $0.blocksUse }) {
+        fail("\(fileName): \(blockingFinding.shortDescription) — elfhub blocks a kit that does this")
     }
     guard manifest.entries.contains(where: { $0.path == "kit/KIT.md" }) else { fail("\(fileName) has no KIT.md") }
     let commandSlugs = manifest.entries.compactMap { manifestEntry -> String? in

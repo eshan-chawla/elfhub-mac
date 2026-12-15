@@ -43,20 +43,6 @@ nonisolated struct KitElfChange: Codable, Equatable, Sendable {
     var summary: String
 }
 
-/// A kit's files as its check reads them (KitLibrary.contents).
-nonisolated struct KitContents: Sendable {
-    struct TextFile: Equatable, Sendable {
-        let path: String
-        let text: String
-    }
-
-    var textFiles: [TextFile]
-    /// Files that can't be checked: links, files that aren't text.
-    var problems: [KitAuditFinding]
-    /// SHA-256 over every file's path and SHA-256 (and every link).
-    var fingerprint: String
-}
-
 nonisolated struct KitLibrary: Equatable, Sendable {
     let directory: URL
 
