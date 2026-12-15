@@ -112,10 +112,13 @@ struct KitAuditTests {
         #expect(Self.problems(in: "/bin/bash -lc 'echo hi'").map(\.problem) == ["runs text as code (sh -c)"])
         #expect(Self.problems(in: ". ./lib.sh").map(\.problem) == ["runs another file as code (source)"])
         #expect(Self.problems(in: "if true; then source \"$HOME/x\"; fi").map(\.problem) == ["runs another file as code (source)"])
+        #expect(Self.problems(in: "for f in a; do . ./lib.sh; done").map(\.problem) == ["runs another file as code (source)"])
         #expect(Self.problems(in: "curl -s https://example.com/x | /bin/sh").contains { $0.problem == "runs code it downloads" })
         let everyNewRuleBlocksUse = ["sh -c \"$PAYLOAD\"", ". ./lib.sh"].allSatisfy { blockedScript in Self.problems(in: blockedScript).allSatisfy(\.blocksUse) }
         #expect(everyNewRuleBlocksUse)
-        for harmlessScript in ["sh ./helper.sh", "find . -name '*.txt'", "cp a.txt . ", "echo done.", "git stash -c"] {
+        // then, do and else are keywords only before whitespace: "do." is one word, never a source.
+        for harmlessScript in ["sh ./helper.sh", "find . -name '*.txt'", "cp a.txt . ", "echo done.", "git stash -c",
+                               "# Nothing left to do. Bye", "echo then. done"] {
             #expect(Self.problems(in: harmlessScript).isEmpty, "\(harmlessScript)")
         }
     }

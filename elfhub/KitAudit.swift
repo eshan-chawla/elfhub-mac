@@ -111,7 +111,9 @@ nonisolated enum KitStaticChecks {
         Rule(#"\bxxd\s+-r\b"#, "decodes hidden content (xxd)", blocksUse: true),
         Rule(#"(^|[;&|(\s])eval\s"#, "runs text as code (eval)", blocksUse: true),
         Rule(#"(^|[;&|(\s])(\S*/)?(sh|bash|zsh|ksh|dash)\s+(-[a-zA-Z]+\s+)*-[a-zA-Z]*c\b"#, "runs text as code (sh -c)", blocksUse: true),
-        Rule(#"(^|[;&|({]|\b(then|do|else))\s*(\.|source)\s+\S"#, "runs another file as code (source)", blocksUse: true),
+        // then, do and else are keywords only when whitespace follows them
+        // ("do." is one word), while ";. file" is a source.
+        Rule(#"(^|[;&|({])\s*(\.|source)\s+\S|\b(then|do|else)\s+(\.|source)\s+\S"#, "runs another file as code (source)", blocksUse: true),
         Rule(#"/dev/(tcp|udp)/"#, "opens a raw network connection", blocksUse: true),
         Rule(#"\bsecurity\s+(find|dump|export)-"#, "reads the keychain", blocksUse: true),
         Rule(#"Library/Keychains"#, "reaches into the keychain's files", blocksUse: true),
