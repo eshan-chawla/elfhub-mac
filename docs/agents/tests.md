@@ -461,7 +461,8 @@ One entry per test file, with what it covers.
 - `KitCommandSaverTests` (`aSavedCommandsFailedTrialReachesTheElfFenced`, `aFailedSavesCardShowsTheReasonWithoutTheFence`,
   `aSaveScreenStepsCardShowsItsReasonWithoutTheFence`, `elfhubsOwnCompletenessAdviceReachesTheElfPlain`: a failed trial and a refused
   save's words fenced for the Elf and plain on the card; elfhub's own completeness advice not fenced, a second run's words fenced)
-- `KitRepairTests` (`aRepairsInstructionFencesWhatWasWrong`: a repair's problem reaches the Elf only inside a fence)
+- `KitRepairTests` (`aRepairsInstructionFencesWhatWasWrong`: a repair's problem reaches the Elf only inside a fence;
+  `aRepairsInstructionNamesTheKitAndCommandBySlug`: save_command is told the kit and command slugs, the user still reads names)
 - `KitPageCodeRunnerTests` (`aPageOutlineCountsAsWebContent`: an inspect_page outline marks the turn `.web`, a refused address
   doesn't; a fake channel: kit sites with subdomains but not lookalikes, `page:` inputs URL-encoded and only web
   addresses, which browser, the result's text; code sent with its inputs, host and time to the tab in front on a kit site; nothing
@@ -500,7 +501,7 @@ One entry per test file, with what it covers.
   runs by hand as notes the screen agent reads; a recording written as a screen
   command — typed values as inputs and never in the script, an input in an address, open-app and page checks between apps; nothing or
   an unrepeatable step not written; addresses lose queries; save_as read; which kit — the Elf's for its site or app, never a built-in,
-  a new one by site or app; saving into a new Elf-made kit, a failed check restoring the kit exactly or removing a new one, earlier
+  a new one by site or app, a named kit found by its slug or its name's slug before a new one; saving into a new Elf-made kit, a failed check restoring the kit exactly or removing a new one, earlier
   versions kept out of the check, built-in kits never changed; a finished hand-over's steps saved, an unfinished one's not; a repair
   rewriting a recorded command and never a built-in; save_command kept only when its first run works; the kits section's how-to)
 - `KitRegistryTests` (the index keeping only kits elfhub could add; an entry pointing only at its own .kit; a registry kit added as

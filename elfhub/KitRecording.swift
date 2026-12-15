@@ -778,6 +778,13 @@ nonisolated struct KitCommandPlacement: Equatable, Sendable {
             if improvableKits.contains(where: { $0.slug == requestedSlug }) {
                 return KitCommandPlacement(kitSlug: requestedSlug)
             }
+            // A kit's slug can differ from its name's slug (the name was taken when it was made), so a request
+            // by the name still finds it rather than making a second kit.
+            if let kitNamedLikeTheRequest = improvableKits
+                .filter({ ElfSkill.slug(forName: $0.name, fallback: "kit") == requestedSlug })
+                .min(by: { $0.slug < $1.slug }) {
+                return KitCommandPlacement(kitSlug: kitNamedLikeTheRequest.slug)
+            }
             return KitCommandPlacement(kitSlug: library.uniqueSlug(startingFrom: requestedSlug), newKitName: requestedKitName)
         }
         let draftHosts = Set(draft.websiteHosts.map(Self.withoutWWW))

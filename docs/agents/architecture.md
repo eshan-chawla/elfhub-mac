@@ -1177,7 +1177,7 @@
     the turn ends (`CompanionTurnPipeline` `onTurnEnded`) or a background task finishes. Each is an `ElfTask` with `kitRepairCommand`
     for the Elf that ran it (one per command at a time, `ElfTaskScheduler.isKitRepairUnderway`), which gets the kit tools without the
     screen grant and an instruction with the command's code and steps (`KitRepairInstruction`: inspect with load_all, rewrite with
-    loadAll, save_command under the same kit and name, one sentence for the user, never "updated" unless saved). Its report lands in
+    loadAll, save_command under the same kit and command slugs, one sentence for the user, never "updated" unless saved). Its report lands in
     the chat the request came from, titled "fix the <kit> kit's “<command>”" (`ElfTask.title`; reports and lists use
     `ElfTask.displayTitle`, never the instruction with its code). A repair never asks for the screen (`mayRequestScreen` off); its kit
     tools bring the browser forward themselves (through Launch Services, `NSWorkspace.openApplication`, which works while elfhub isn't

@@ -788,7 +788,7 @@ struct KitPageCodeRunnerTests {
         #expect(instruction.contains("Never scroll the page to its end"))
         #expect(instruction.contains("Never include the code or selectors"))
         #expect(KitRepairInstruction.title(command: addressedCommand, kit: Self.linkedInKit) == "fix the LinkedIn kit's “list pending invitations”")
-        #expect(instruction.contains("kit \"LinkedIn\", command \"list pending invitations\", kind page, page \"https://www.linkedin.com/mynetwork/invitation-manager/\""))
+        #expect(instruction.contains("kit \"linkedin\", command \"accept-invitations\", kind page, page \"https://www.linkedin.com/mynetwork/invitation-manager/\""))
         #expect(instruction.contains("Only say it was updated if save_command said it was saved."))
     }
 

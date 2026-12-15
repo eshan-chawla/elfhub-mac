@@ -595,6 +595,29 @@ struct KitRecordingTests {
             version: "1", author: "", source: source, formatVersion: 1, notes: "", commands: [])
     }
 
+    @Test func aNamedKitIsFoundByItsSlugOrItsNameBeforeANewOneIsMade() throws {
+        let (library, _, cleanUp) = Self.makeLibrary()
+        defer { cleanUp() }
+        var officialKit = Self.elfKit("linkedin", sites: ["www.linkedin.com"], source: .official)
+        officialKit.name = "LinkedIn"
+        var elfsKit = Self.elfKit("linkedin-2", sites: ["www.linkedin.com"])
+        elfsKit.name = "LinkedIn"
+        let anyCommand = Self.terminalDraft("x", script: "echo x\n").command
+        for kit in [officialKit, elfsKit] {
+            try library.writeCommand(anyCommand, script: "echo x\n", kitMarkdown: kit.markdown, inKitSlug: kit.slug)
+        }
+        let draft = Self.terminalDraft("list-x", script: "echo x\n")
+        func placement(kitName: String) -> KitCommandPlacement {
+            KitCommandPlacement.choose(
+                saveRequest: KitSaveRequest(kitName: kitName, commandName: "list x", description: "", inputs: []),
+                draft: draft, kitsInUse: library.readKitsInUse(), library: library, applicationName: { _ in "Numbers" }
+            )
+        }
+        #expect(placement(kitName: "LinkedIn") == KitCommandPlacement(kitSlug: "linkedin-2"))
+        #expect(placement(kitName: "linkedin-2") == KitCommandPlacement(kitSlug: "linkedin-2"))
+        #expect(placement(kitName: "Notes") == KitCommandPlacement(kitSlug: "notes", newKitName: "Notes"))
+    }
+
     @Test func aCommandGoesToTheElfsKitForItsSiteOrAppElseANewOne() {
         let (library, _, cleanUp) = Self.makeLibrary()
         defer { cleanUp() }

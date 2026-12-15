@@ -97,13 +97,13 @@ nonisolated enum KitRepairInstruction {
                 "Do this:",
                 "1. inspect_page with address \(inspectTarget) (no load_all at first) to find the element that holds what the command reads: its lists (with the label and count the page shows above each), what scrolls, what loads more. Use within with that element's selector to see one item whole.",
                 "2. Rewrite the code to read only that element, and to load it only as far as it goes: await elfhub.waitFor(\"<one item's selector>\"), then const { items, complete, shownCount } = await elfhub.loadAll(\"<one item's selector>\", { total }) — it brings the list's last item into view and presses the list's own Show more until nothing more comes; pass total when the page shows the list's count. Never scroll the page to its end or loop scrolling yourself: pages like this keep loading other things below the list for ever. Pick an item selector that matches that list's items and nothing else. Return the data (with the count) and say when it isn't complete.",
-                "3. Save it with save_command: kit \"\(kit.name)\", command \"\(command.name)\", kind page, \(whereItRuns), \(inputsText), the same description, and outputs. elfhub keeps it only if it passes the check and its runs (as the page loads and, for code that only reads, once more with the page loaded first) work, agree and finish their lists; if not, fix what the result says and save again.",
+                "3. Save it with save_command: kit \"\(kit.slug)\", command \"\(command.slug)\", kind page, \(whereItRuns), \(inputsText), the same description, and outputs. elfhub keeps it only if it passes the check and its runs (as the page loads and, for code that only reads, once more with the page loaded first) work, agree and finish their lists; if not, fix what the result says and save again.",
             ]
         } else {
             instructionLines += [
                 "Do this:",
                 "1. Work out from the code and the problem what goes wrong (run it with kit if that helps).",
-                "2. Save the fixed script with save_command: kit \"\(kit.name)\", command \"\(command.name)\", kind terminal, \(inputsText), the same description, and outputs. elfhub keeps it only if it passes the check and its first run works.",
+                "2. Save the fixed script with save_command: kit \"\(kit.slug)\", command \"\(command.slug)\", kind terminal, \(inputsText), the same description, and outputs. elfhub keeps it only if it passes the check and its first run works.",
             ]
         }
         instructionLines.append("4. Finish with one or two plain sentences for the user: that the \(kit.name) kit's “\(command.name)” was updated, what was wrong, and what it returns now (with the count, for a list). Never include the code or selectors: the user can see the code in Settings › Kits. If you couldn't fix it, say why. Only say it was updated if save_command said it was saved.")
