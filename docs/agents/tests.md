@@ -395,7 +395,9 @@ One entry per test file, with what it covers.
   the code runs; every answer carries the page's `url`; `pageCodeAnswer` drops an error or a result holding a password field's text,
   plain or JSON-escaped and past the 300 characters reported, and keeps a list's reason only when it is one of `LIST_LOAD_REASONS`;
   loadAll doesn't repeat its selector when nothing matched; the harness also loads multi-line list constants and the top-level
-  functions a loaded function calls)
+  functions a loaded function calls, and runs async ones to their resolved promise over a fake `chrome` with session storage;
+  `closeOpenedTab` closes a window made for a tab unless the user went into it in front and not minimized, closes a tab they never
+  went to, and keeps a record when `tabs.remove` fails so the alarm sweep retries)
 - `BrowserExtensionBridgeTests` (suites `NativeMessageFramingTests`: round trip, split chunks, two in one chunk, over 8 MB refused;
   `BrowserExtensionBridgePeerRulesTests`: nc + Chromium parent + same uid accepted, another executable, a non-browser or Safari parent,
   another uid refused; `ChromiumBrowserListTests`; `BrowserExtensionBridgeSocketTests` over a real socket in a short /tmp path with a fake

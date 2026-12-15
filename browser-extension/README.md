@@ -48,8 +48,8 @@ way it never takes focus or changes your tabs — except that, when you've said 
 small window opens in front, and elfhub puts you back where you were once the run is done. The extension waits up to 15 seconds for it to load and returns its id; elfhub checks
 the address, runs the command there (`runPageCode` with that `tabId`, which works without the window being in front, for tabs it
 opened only) and asks for it to be closed (`closeTab`). It closes only tabs it opened (remembered in `chrome.storage.session`), with
-their window when it was their own, never one you've gone to (that one leaves the group and stays), and closes ones left over after
-10 minutes; a window it put in front because elfhub asked is closed even though it has focus. Out of sight, Chrome doesn't send a
+their window when it was their own, never one you've gone to (that one leaves the group and stays), and closes ones left over (elfhub quit, or a
+request timed out) within about 10 minutes, from its 30-second alarm; a window it put in front because elfhub asked is closed even though it has focus. Out of sight, Chrome doesn't send a
 page its scroll events, so after bringing a list's last item into view `loadAll` sends them itself (to the scrolling boxes around it
 and to the page) while the tab is hidden. Hidden tabs are barely drawn even so: a list that stops growing for 5 seconds out of sight
 ends there ("it stopped growing while the page was out of sight") instead of waiting out the command's time, a run reports when it

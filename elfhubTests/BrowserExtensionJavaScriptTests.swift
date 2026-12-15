@@ -159,6 +159,69 @@ struct BrowserExtensionJavaScriptTests {
         let pressCount = Int(outcome["json"] as? String ?? "") ?? 0
         #expect(pressCount >= 1)
     }
+
+    // MARK: - Tabs and windows the extension opened
+
+    private func closeOpenedTab(
+        harness: ExtensionJavaScriptHarness, tabIdentifier: Int
+    ) throws -> [String: Any] {
+        let result = try harness.callAsyncFunction("closeOpenedTab", argumentsJSON: "[\(tabIdentifier)]")
+        return try #require(try result.get() as? [String: Any])
+    }
+
+    @Test func aWindowOfItsOwnIsClosedUnlessTheUserWentIntoIt() throws {
+        let harness = try ExtensionJavaScriptHarness()
+        try harness.installFakeChromeForOpenedTabs(
+            storedRecordsJSON: """
+            { "41": { "openedAt": 1, "tookFocus": false, "ownWindowId": 7 },
+              "42": { "openedAt": 1, "tookFocus": false, "ownWindowId": null } }
+            """,
+            tabsJSON: """
+            { "41": { "id": 41, "windowId": 7, "active": true }, "42": { "id": 42, "windowId": 3, "active": false } }
+            """,
+            windowsJSON: """
+            { "7": { "id": 7, "type": "normal", "state": "minimized", "focused": false },
+              "3": { "id": 3, "type": "normal", "state": "normal", "focused": true } }
+            """
+        )
+        // A minimized window made for the tab (no normal window was open): nobody went into it, so it closes.
+        let minimizedWindowAnswer = try closeOpenedTab(harness: harness, tabIdentifier: 41)
+        #expect(minimizedWindowAnswer["closed"] as? Bool == true)
+        #expect(try harness.readJSON("removedTabIdentifiers") == "[41]")
+        #expect(try harness.readJSON("Object.keys(sessionStore.elfhubOpenedTabs || {})") == "[\"42\"]")
+
+        // A tab in the user's window that they never went to closes too.
+        let backgroundTabAnswer = try closeOpenedTab(harness: harness, tabIdentifier: 42)
+        #expect(backgroundTabAnswer["closed"] as? Bool == true)
+        #expect(try harness.readJSON("removedTabIdentifiers") == "[41,42]")
+        #expect(try harness.readJSON("Object.keys(sessionStore.elfhubOpenedTabs || {})") == "[]")
+
+        // The user brought that window in front: the tab is theirs, so it is kept and forgotten.
+        try harness.installFakeChromeForOpenedTabs(
+            storedRecordsJSON: "{ \"41\": { \"openedAt\": 1, \"tookFocus\": false, \"ownWindowId\": 7 } }",
+            tabsJSON: "{ \"41\": { \"id\": 41, \"windowId\": 7, \"active\": true } }",
+            windowsJSON: "{ \"7\": { \"id\": 7, \"type\": \"normal\", \"state\": \"normal\", \"focused\": true } }"
+        )
+        let wentIntoItAnswer = try closeOpenedTab(harness: harness, tabIdentifier: 41)
+        #expect(wentIntoItAnswer["closed"] as? Bool == false)
+        #expect(wentIntoItAnswer["keptForUser"] as? Bool == true)
+        #expect(try harness.readJSON("removedTabIdentifiers") == "[]")
+        #expect(try harness.readJSON("Object.keys(sessionStore.elfhubOpenedTabs || {})") == "[]")
+    }
+
+    @Test func aTabThatCouldNotBeRemovedStaysRememberedForTheSweep() throws {
+        let harness = try ExtensionJavaScriptHarness()
+        try harness.installFakeChromeForOpenedTabs(
+            storedRecordsJSON: "{ \"41\": { \"openedAt\": 1, \"tookFocus\": false, \"ownWindowId\": 7 } }",
+            tabsJSON: "{ \"41\": { \"id\": 41, \"windowId\": 7, \"active\": true } }",
+            windowsJSON: "{ \"7\": { \"id\": 7, \"type\": \"popup\", \"state\": \"normal\", \"focused\": false } }",
+            failsToRemove: true
+        )
+        let answer = try closeOpenedTab(harness: harness, tabIdentifier: 41)
+        #expect(answer["closed"] as? Bool == false)
+        #expect(try harness.readJSON("removedTabIdentifiers") == "[]")
+        #expect(try harness.readJSON("Object.keys(sessionStore.elfhubOpenedTabs || {})") == "[\"41\"]")
+    }
 }
 
 struct ExtensionJavaScriptThrow: Error, Equatable {
@@ -234,6 +297,81 @@ final class ExtensionJavaScriptHarness {
             return .success(callResult["value"] ?? NSNull())
         }
         return .failure(ExtensionJavaScriptThrow(message: callResult["message"] as? String ?? ""))
+    }
+
+    /// Calls an async function of service_worker.js with the JSON array `argumentsJSON` spread as its arguments, and
+    /// returns what its promise resolved to (or the error it rejected with).
+    func callAsyncFunction(_ functionName: String, argumentsJSON: String) throws -> Result<Any, ExtensionJavaScriptThrow> {
+        try loadServiceWorkerFunction(named: functionName)
+        context.evaluateScript("globalThis.elfhubTestAsyncOutcome = undefined;")
+        try evaluate("""
+        \(functionName)(...\(argumentsJSON)).then(
+          (returnedValue) => { globalThis.elfhubTestAsyncOutcome = JSON.stringify({ ok: true, value: returnedValue === undefined ? null : returnedValue }); },
+          (error) => { globalThis.elfhubTestAsyncOutcome = JSON.stringify({ ok: false, message: String(error && error.message !== undefined ? error.message : error) }); }
+        );
+        """)
+        var outcomeValue = context.objectForKeyedSubscript("elfhubTestAsyncOutcome")
+        if outcomeValue?.isUndefined ?? true {
+            // A JSContext drains its promise jobs when a script returns; one more empty script covers a late job.
+            context.evaluateScript("")
+            outcomeValue = context.objectForKeyedSubscript("elfhubTestAsyncOutcome")
+        }
+        try throwIfJavaScriptRaised()
+        guard let outcomeText = outcomeValue?.toString(), outcomeValue?.isString == true,
+              let outcomeData = outcomeText.data(using: .utf8),
+              let outcome = try JSONSerialization.jsonObject(with: outcomeData) as? [String: Any] else {
+            throw ExtensionJavaScriptThrow(message: "the promise did not settle")
+        }
+        if outcome["ok"] as? Bool == true {
+            return .success(outcome["value"] ?? NSNull())
+        }
+        return .failure(ExtensionJavaScriptThrow(message: outcome["message"] as? String ?? ""))
+    }
+
+    /// Loads several service worker functions (each with the helpers it calls) so they can call one another.
+    func loadServiceWorkerFunctions(_ functionNames: [String]) throws {
+        for functionName in functionNames {
+            try loadServiceWorkerFunction(named: functionName)
+        }
+    }
+
+    /// Replaces `chrome` with a fake that keeps the opened-tab records in session storage and answers `tabs.get`,
+    /// `tabs.remove`, `tabs.ungroup` and `windows.get` from the given dictionaries (by id). `removedTabIdentifiers` lists
+    /// the tabs removed; with `failsToRemove`, `tabs.remove` rejects.
+    func installFakeChromeForOpenedTabs(
+        storedRecordsJSON: String, tabsJSON: String, windowsJSON: String, failsToRemove: Bool = false
+    ) throws {
+        try loadServiceWorkerFunctions(["closeOpenedTab"])
+        try evaluate("""
+        globalThis.sessionStore = { elfhubOpenedTabs: \(storedRecordsJSON) };
+        globalThis.fakeTabs = \(tabsJSON);
+        globalThis.fakeWindows = \(windowsJSON);
+        globalThis.removedTabIdentifiers = [];
+        globalThis.failsToRemove = \(failsToRemove);
+        globalThis.chrome = {
+          storage: { session: {
+            get: async (key) => ({ [key]: JSON.parse(JSON.stringify(sessionStore[key] ?? {})) }),
+            set: async (items) => { Object.assign(sessionStore, JSON.parse(JSON.stringify(items))); },
+          } },
+          tabs: {
+            get: async (tabIdentifier) => { if (!(tabIdentifier in fakeTabs)) throw new Error("no such tab"); return fakeTabs[tabIdentifier]; },
+            remove: async (tabIdentifier) => {
+              if (failsToRemove) throw new Error("could not remove");
+              removedTabIdentifiers.push(tabIdentifier);
+              delete fakeTabs[tabIdentifier];
+            },
+            ungroup: async () => {},
+          },
+          windows: {
+            get: async (windowIdentifier) => { if (!(windowIdentifier in fakeWindows)) throw new Error("no such window"); return fakeWindows[windowIdentifier]; },
+          },
+        };
+        """)
+    }
+
+    /// The JSON text of a JavaScript expression, to check the fake chrome's state.
+    func readJSON(_ expression: String) throws -> String {
+        try evaluateToString("JSON.stringify(\(expression))")
     }
 
     /// Evaluates `fakePageJavaScript` (which sets up the fake page), then page_map.js.

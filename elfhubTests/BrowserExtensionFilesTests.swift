@@ -115,8 +115,10 @@ struct BrowserExtensionFilesTests {
         // front on elfhub's asking, for the run).
         #expect(serviceWorker.components(separatedBy: "chrome.tabs.remove(").count == 2)
         #expect(serviceWorker.contains("async function closeOpenedTab(tabIdentifier) {\n  const openedTabsByIdentifier = await openedTabs();\n  if (!Object.prototype.hasOwnProperty.call(openedTabsByIdentifier, String(tabIdentifier))) return { closed: false };"))
-        #expect(serviceWorker.contains("const userWentToIt = !tookFocus && openedTab.active && (!isInWindowOfItsOwn || tabWindow.focused === true);"))
-        #expect(serviceWorker.contains("openedTabsByIdentifier[String(openedTab.id)] = { openedAt: Date.now(), tookFocus: takesFocus };"))
+        #expect(serviceWorker.contains("const userWentToIt = !tookFocus && openedTab.active && (!isInWindowOfItsOwn || (tabWindow.focused === true && tabWindow.state !== \"minimized\"));"))
+        #expect(serviceWorker.contains("openedTabsByIdentifier[String(openedTab.id)] = { openedAt: Date.now(), tookFocus: takesFocus, ownWindowId };"))
+        #expect(serviceWorker.contains("if (alarm.name === RECONNECT_ALARM_NAME) {\n    connectToElfhub();\n    closeStaleOpenedTabs();"))
+        #expect(serviceWorker.contains("if (request.type === \"openTab\") closeTabOnceOpened(answerPromise);"))
         // A list loaded out of sight is reported, so elfhub can check it shown.
         #expect(serviceWorker.contains("if (document.visibilityState === \"hidden\") loadedWhileHidden = true;"))
     }

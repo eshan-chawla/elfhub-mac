@@ -193,12 +193,17 @@ async function isOpenedTab(tabIdentifier) {
   return Object.prototype.hasOwnProperty.call(await openedTabs(), String(tabIdentifier));
 }
 
-// When the tab was opened (an older entry is just that time) and whether its window was put in front on purpose.
+// When the tab was opened (an older entry is just that time), whether its window was put in front on purpose, and the
+// id of the window made for it (null for a tab in the user's own window, and for an entry from before this was kept).
 function openedTabRecord(storedValue) {
   if (storedValue && typeof storedValue === "object") {
-    return { openedAt: Number(storedValue.openedAt), tookFocus: storedValue.tookFocus === true };
+    return {
+      openedAt: Number(storedValue.openedAt),
+      tookFocus: storedValue.tookFocus === true,
+      ownWindowId: Number.isFinite(storedValue.ownWindowId) ? storedValue.ownWindowId : null,
+    };
   }
-  return { openedAt: Number(storedValue), tookFocus: false };
+  return { openedAt: Number(storedValue), tookFocus: false, ownWindowId: null };
 }
 
 async function forgetOpenedTab(tabIdentifier) {
@@ -208,26 +213,44 @@ async function forgetOpenedTab(tabIdentifier) {
   await saveOpenedTabs(openedTabsByIdentifier);
 }
 
-// Closes a tab this extension opened (its own small window goes with it), unless the user has gone to it: then it is
+// Closes a tab this extension opened (the window made for it goes with it), unless the user has gone to it: then it is
 // theirs, taken out of the group. A tab in the user's window is theirs once it's the active one; the tab of a window of
-// its own is always active there, so it is theirs only once they went into that window — except a window put in front
-// because elfhub asked (the user said yes to seeing the page for the run), which closes when the run is done.
+// its own is always active there, so it is theirs only once they went into that window (in front, not minimized) —
+// except a window put in front because elfhub asked (the user said yes to seeing the page for the run), which closes
+// when the run is done. The record is forgotten only when the tab is gone, was kept for the user, or was removed: a tab
+// that could not be removed stays remembered, so the sweep tries again.
 async function closeOpenedTab(tabIdentifier) {
   const openedTabsByIdentifier = await openedTabs();
   if (!Object.prototype.hasOwnProperty.call(openedTabsByIdentifier, String(tabIdentifier))) return { closed: false };
-  const tookFocus = openedTabRecord(openedTabsByIdentifier[String(tabIdentifier)]).tookFocus;
-  await forgetOpenedTab(tabIdentifier);
+  const { tookFocus, ownWindowId } = openedTabRecord(openedTabsByIdentifier[String(tabIdentifier)]);
   const openedTab = await chrome.tabs.get(tabIdentifier).catch(() => null);
-  if (!openedTab) return { closed: false };
+  if (!openedTab) {
+    await forgetOpenedTab(tabIdentifier);
+    return { closed: false };
+  }
   const tabWindow = await chrome.windows.get(openedTab.windowId).catch(() => null);
-  const isInWindowOfItsOwn = tabWindow !== null && tabWindow.type === "popup";
-  const userWentToIt = !tookFocus && openedTab.active && (!isInWindowOfItsOwn || tabWindow.focused === true);
+  const isInWindowOfItsOwn = tabWindow !== null && ownWindowId !== null && openedTab.windowId === ownWindowId;
+  const userWentToIt = !tookFocus && openedTab.active && (!isInWindowOfItsOwn || (tabWindow.focused === true && tabWindow.state !== "minimized"));
   if (userWentToIt) {
+    await forgetOpenedTab(tabIdentifier);
     await chrome.tabs.ungroup(tabIdentifier).catch(() => {});
     return { closed: false, keptForUser: true };
   }
-  await chrome.tabs.remove(tabIdentifier).catch(() => {});
+  try {
+    await chrome.tabs.remove(tabIdentifier);
+  } catch (error) {
+    return { closed: false };
+  }
+  await forgetOpenedTab(tabIdentifier);
   return { closed: true };
+}
+
+// Closes the tab an openTab request opened once its answer is in, for an answer that came after elfhub's bridge gave
+// up: elfhub never heard of that tab, so it can't ask for it to be closed.
+function closeTabOnceOpened(openingPromise) {
+  return openingPromise
+    .then((answer) => (answer && answer.tabId !== undefined ? closeOpenedTab(answer.tabId) : null))
+    .catch(() => {});
 }
 
 async function closeStaleOpenedTabs() {
@@ -286,6 +309,7 @@ async function openKitTab(request) {
   const isShownApart = request.shownApart === true;
   const takesFocus = isShownApart && request.takesFocus === true;
   let openedTab = null;
+  let ownWindowId = null;
   if (isShownApart) {
     const createdWindow = await chrome.windows.create({
       url: request.address,
@@ -294,17 +318,19 @@ async function openKitTab(request) {
       ...shownApartWindowBounds(lastFocusedWindow),
     });
     openedTab = createdWindow && createdWindow.tabs ? createdWindow.tabs[0] : null;
+    ownWindowId = createdWindow && createdWindow.id !== undefined ? createdWindow.id : null;
   } else if (lastFocusedWindow !== null) {
     openedTab = await chrome.tabs.create({ url: request.address, active: false, windowId: lastFocusedWindow.id });
   } else {
     const createdWindow = await chrome.windows.create({ url: request.address, focused: false, state: "minimized" });
     openedTab = createdWindow && createdWindow.tabs ? createdWindow.tabs[0] : null;
+    ownWindowId = createdWindow && createdWindow.id !== undefined ? createdWindow.id : null;
   }
   if (!openedTab || openedTab.id === undefined) {
     throw new Error("the page didn't open");
   }
   const openedTabsByIdentifier = await openedTabs();
-  openedTabsByIdentifier[String(openedTab.id)] = { openedAt: Date.now(), tookFocus: takesFocus };
+  openedTabsByIdentifier[String(openedTab.id)] = { openedAt: Date.now(), tookFocus: takesFocus, ownWindowId };
   await saveOpenedTabs(openedTabsByIdentifier);
   try {
     if (!isShownApart && lastFocusedWindow !== null) {
@@ -860,11 +886,16 @@ async function handleRequest(port, request) {
       requestTimeoutMilliseconds = REQUEST_TIMEOUT_MILLISECONDS + BACKGROUND_TAB_LOAD_MILLISECONDS;
     }
     let timeoutIdentifier;
+    const answerPromise = answerRequest(request);
     const timeoutPromise = new Promise((_, reject) => {
-      timeoutIdentifier = setTimeout(() => reject(new Error("timed out")), requestTimeoutMilliseconds);
+      timeoutIdentifier = setTimeout(() => {
+        // The tab may still open after elfhub stopped waiting; close it when it does.
+        if (request.type === "openTab") closeTabOnceOpened(answerPromise);
+        reject(new Error("timed out"));
+      }, requestTimeoutMilliseconds);
     });
     try {
-      const payload = await Promise.race([answerRequest(request), timeoutPromise]);
+      const payload = await Promise.race([answerPromise, timeoutPromise]);
       response = { ...payload, id: requestIdentifier, ok: true };
     } finally {
       clearTimeout(timeoutIdentifier);
@@ -886,6 +917,7 @@ chrome.runtime.onInstalled.addListener(connectToElfhub);
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === RECONNECT_ALARM_NAME) {
     connectToElfhub();
+    closeStaleOpenedTabs();
   }
 });
 chrome.windows.onFocusChanged.addListener(connectToElfhubAfterBrowserEvent);
