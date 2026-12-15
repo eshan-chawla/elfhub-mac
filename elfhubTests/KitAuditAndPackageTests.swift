@@ -260,6 +260,20 @@ struct KitAuditTests {
         }
     }
 
+    @Test func aCommandInBackticksInACommentOrStringIsCheckedToo() {
+        // Backticks run inside double quotes, and a comment-looking line may sit inside a quoted string, so a command in
+        // backticks there blocks the kit even where the same words without backticks don't.
+        let blockedScriptsAndTheirProblems = [
+            ("# run `source env.sh` first", "runs another file as code (source)"),
+            ("# Use `sh -c` to run it", "runs text as code (sh -c)"),
+            ("# Don't use `eval ` here", "runs text as code (eval)"),
+            ("echo \"Run `. ./x` to load\"", "runs another file as code (source)"),
+        ]
+        for (blockedScript, problem) in blockedScriptsAndTheirProblems {
+            #expect(Self.problems(in: blockedScript).contains { $0.problem == problem && $0.blocksUse }, "\(blockedScript)")
+        }
+    }
+
     @Test func onlyAScreenCommandMayUseElfhubsScreenSteps() {
         func commandFiles(kind: String) -> [KitContents.TextFile] {
             [

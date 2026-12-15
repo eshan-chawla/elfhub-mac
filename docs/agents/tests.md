@@ -445,7 +445,8 @@ One entry per test file, with what it covers.
 - `KitAuditAndPackageTests` (suites `KitAuditTests`: what blocks a kit and what only goes to the review, comment-looking lines
   scanned, descriptions left to the review, Markdown a script could run scanned, split commands joined, `sh -c` / `source` / screen
   steps outside a screen command blocked, a `source`, `sh -c`, eval or run of a downloaded file in backticks blocked as in `$( )`
-  (a harmless command or a note's word in backticks not), a downloaded file run by a later line or another command blocked
+  (also in a note or a string; a harmless command or a note's word in backticks not), a downloaded file run by a later line or
+  another command blocked
   (data run through the kit's own script only worth a look), the verdict read from the review's JSON and never from an unclear
   answer, the review's file boundaries, a blocking finding failing without the model, nothing saved without a verdict, links and
   non-text files failing, a line too long to check blocking without being matched, a kit too large to check failing before its

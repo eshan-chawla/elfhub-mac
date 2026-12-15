@@ -902,7 +902,8 @@
     backtick, as the shell runs what is between backticks; for `sh -c` whatever options come first: `-ce`, `-euo pipefail -c`,
     `--norc -c`; folders and options end at a backtick as at `(`), `source` / `.` where a command starts (the line's start, or
     after `;`, `&`, `|`, `(`, `{` or a backtick; also after `if`, `elif`, `while`, `until`, `! `, `then`, `do`, `else`; not before
-    a comparison such as `is`, `in` or `==`, as in Python's `if source is None:`), elfhub's screen steps (`ELFHUB_ACT`,
+    a comparison such as `is`, `in` or `==`, as in Python's `if source is None:`; a command in backticks counts even in a
+    comment-looking line or a string, since backticks run inside double quotes), elfhub's screen steps (`ELFHUB_ACT`,
     `ELFHUB_RUN_TOKEN`, `elfhub act`) in a script outside a screen command's folder (its COMMAND.md's front matter says
     `kind: screen`, read without `KitCommand`), raw sockets, keychain, ssh / cloud keys,
     browser cookies and logins, LaunchAgents / crontab, tccutil / csrutil / spctl, removing quarantine, `rm -rf` of / or home; worth a
