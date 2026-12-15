@@ -448,6 +448,8 @@ One entry per test file, with what it covers.
   kit's own script only worth a look), the verdict read from the review's JSON and never from an unclear answer, the review's
   file boundaries, a blocking finding failing without the model, nothing saved without a verdict, links and non-text files failing,
   a line too long to check blocking without being matched, a kit too large to check failing before its files are scanned,
+  a command the shell starts after a `\` that doesn't run on read from its start, a split command or extra readings past the
+  kit's allowance too long to check,
   a built-in kit trusted only as shipped, built-ins turned off but never deleted; `KitPackageTests`: a .kit without run counts or
   check, an import renamed, marked third-party and needing a check, built-in names never taken, a forged check / files outside kit/
   / climbing paths refused, a .elf isn't a .kit)

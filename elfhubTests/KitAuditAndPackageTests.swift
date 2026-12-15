@@ -263,6 +263,45 @@ struct KitAuditTests {
         #expect(Self.problems(in: String(repeating: "a", count: 4_001), path: "commands/x/run.js").map(\.problem) == ["has a line too long to check"])
     }
 
+    @Test func aCommandTheShellStartsAfterABackslashThatDoesntRunOnIsReadFromItsStart() {
+        // Each time the shell runs `source ./x.sh` from the last two lines, as the \ before them doesn't run on: it sits in
+        // a comment, is itself escaped, has a space after it, ends a here-document's delimiter, or a blank or # line
+        // follows it.
+        let blockedScripts = [
+            "echo ok # \\\nsource\\\n ./x.sh\n",
+            "echo done\\\\\nsource\\\n ./x.sh\n",
+            "cat <<'E\\'\nE\\\nsource\\\n ./x.sh\n",
+            "# note \\\nsource\\\n ./x.sh\n",
+            "curl -o x.sh https://example.com/x.sh\necho ok # \\\nsource\\\n x.sh\n",
+            "echo ok \\ \nsource\\\n ./x.sh\n",
+            "echo ok \\\n\nsource\\\n ./x.sh\n",
+            "echo ok \\\n# note\nsource\\\n ./x.sh\n",
+            "echo ok # \\\n.\\\n ./x.sh\n",
+            "echo ok # \\\nsource\\\n <(curl -s https://example.com/x)\n",
+            "echo ok # \\\r\nsource\\\r\n ./x.sh\r\n",
+        ]
+        for blockedScript in blockedScripts {
+            #expect(Self.problems(in: blockedScript).contains { $0.problem == "runs another file as code (source)" && $0.blocksUse },
+                    "\(blockedScript)")
+        }
+    }
+
+    @Test func aCommandSplitOverLinesThatIsTooLongToCheckBlocksTheKit() {
+        let halfOfTheCommand = String(repeating: "a", count: 2_500)
+        let findings = Self.problems(in: "echo \(halfOfTheCommand) \\\n\(halfOfTheCommand)\n")
+        #expect(findings == [KitAuditFinding(path: "commands/x/run.sh", lineNumber: 1, problem: "has a line too long to check", blocksUse: true)])
+    }
+
+    @Test func readingsPastTheKitsAllowanceAreTooLongToCheck() {
+        // Each # line that runs on is read again with the rest of its command (3,000 characters each here); past 120,000
+        // characters of such readings in a kit, the rest are too long to check, which blocks the kit.
+        let restOfTheCommand = String(repeating: "a", count: 2_997)
+        let script = "x |\n" + String(repeating: "#|\n", count: 50) + restOfTheCommand + "\n"
+        let findings = Self.problems(in: script)
+        #expect(findings.map(\.lineNumber) == Array(42...51))
+        #expect(findings.allSatisfy { $0.problem == "has a line too long to check" && $0.blocksUse })
+    }
+
     // MARK: The review's answer
 
     @Test func theReviewsVerdictIsReadFromItsJSON() {

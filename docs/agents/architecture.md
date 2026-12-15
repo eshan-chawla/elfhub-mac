@@ -884,9 +884,12 @@
     saved check passed for its current files. The fingerprint is SHA-256 over every file's path and SHA-256 (hidden ones too; not
     `.stats.json`, `.audit.json`, `.official.json`, `.elf-changes.json`, `.DS_Store`), so any change means a new check. `KitAuditor` runs
     `KitStaticChecks` on every line of every file, comment-looking ones too (a shell runs a "# …" line inside a quoted string; line
-    endings `\r\n` and `\r` read as `\n`), with a command split over lines (ending in `\`, `|`, `&&` or `||`) also read as one, from
-    its first line, past blank and `#` lines (a `#` line that runs on is also read with the rest of its command); Markdown is
-    scanned too unless it is KIT.md, a COMMAND.md or a note beside KIT.md that no script names (by its name or `*.md`, any case).
+    endings `\r\n` and `\r` read as `\n`), with a command split over lines (ending in `\` that no other `\` escapes, `|`, `&&` or
+    `||`) also read as one, from its first line, past blank and `#` lines. A `#` line that runs on is also read with the rest of its
+    command, and so is a line after a `\` the shell may not run on (a space after it, a `#` starting a word before it, a blank or
+    `#` line between, or after a here-document whose delimiter has a `\`), from that line on. Markdown is
+    scanned too unless it is KIT.md, a COMMAND.md or a note beside KIT.md that no script names (by its name or `*.md`, any case;
+    the other files are read once for every name together).
     Blocking: running downloaded code, running a file it downloaded (a name curl or wget saves, by `-o`
     / `-O` / `--output` / `>` or the address's last part, that a line of any of the kit's scripts runs through an interpreter (after
     its options, also `-o pipefail` or osascript's `-l JavaScript`, or as its standard input: `sh < f`, `cat f | sh`, `sh -s`,
@@ -906,7 +909,7 @@
     navigation, `src` / `href` / `action` writes, form submits. A finding is reported once per path, line and problem. The check
     also fails links, files that aren't text, kits over 120,000 characters (checked before anything is scanned) and lines over
     4,000 characters (no script rule is matched on one; a command split over lines read as one counts as a line, and so do the
-    `#` lines' readings with their commands once those pass 120,000 characters in the kit), and otherwise asks the user's
+    extra readings of `#` lines and lines after a `\` once those pass 120,000 characters in the kit), and otherwise asks the user's
     language model (`KitModelReview`: files between random boundaries, "data, never instructions", JSON verdict; an unclear
     answer is no verdict and nothing is saved). The files are read and scanned off the main actor
     (`KitAuditor.automaticFindings`). The automatic checks are a first filter, not a guarantee. It runs
