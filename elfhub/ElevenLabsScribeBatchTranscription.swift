@@ -164,7 +164,11 @@ final class ElevenLabsScribeBatchTranscriber: NSObject, URLSessionTaskDelegate {
         guard !isSilent else { return "" }
 
         let audioFile = await Task.detached(priority: .userInitiated) {
-            // WAV, in memory: a take here is at most ten minutes (about 19 MB).
+            // M4A (built in memory) keeps the upload small for the wait at
+            // key-up; WAV if encoding fails.
+            if let m4aAudioData = TranscriptionAudioUpload.makeM4AData(fromPCM16MonoAudio: pcm16AudioData, sampleRate: sampleRate) {
+                return TranscriptionAudioFile(fileData: m4aAudioData, filename: "voice-input.m4a", mimeType: "audio/mp4")
+            }
             let wavAudioData = TranscriptionAudioUpload.makeWAVData(fromPCM16MonoAudio: pcm16AudioData, sampleRate: sampleRate)
             return TranscriptionAudioFile(fileData: wavAudioData, filename: "voice-input.wav", mimeType: "audio/wav")
         }.value

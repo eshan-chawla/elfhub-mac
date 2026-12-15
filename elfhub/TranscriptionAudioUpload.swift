@@ -6,13 +6,12 @@
 //   - Nothing at all for a silent take: no 100 ms window got louder than
 //     near-silence, and a model given silence can only make words up
 //     ("Thank you for watching!"). `AudioSilenceGate`.
-//   - To OpenAI itself, AAC in an M4A file (32 kbps mono): a minute is about
+//   - To OpenAI itself and to ElevenLabs Scribe's batch endpoint, AAC in an M4A file (32 kbps mono): a minute is about
 //     0.24 MB instead of 1.9 MB of WAV, so long takes upload quickly and
 //     stay far under the 25 MB limit. Encoded by AudioToolbox into a buffer
 //     in memory, no package.
 //   - To any other server (Groq, a local Whisper), WAV, which every server
-//     takes. Also the fallback if encoding fails. ElevenLabs Scribe's batch
-//     upload is WAV too (a take there is at most ten minutes, about 19 MB).
+//     takes. Also the fallback if encoding fails.
 //   - No recording is ever written to a file.
 //
 
@@ -154,12 +153,19 @@ nonisolated enum TranscriptionAudioUpload {
             mBitsPerChannel: 0,
             mReserved: 0
         )
+        // The callbacks reach the buffer through an unretained pointer, so it
+        // must outlive the last call into them, which is the close below.
+        defer { withExtendedLifetime(growingFileBytes) {} }
+
         var audioFileID: AudioFileID?
         guard AudioFileInitializeWithCallbacks(
             clientData, readCallback, writeCallback, getSizeCallback, setSizeCallback,
             kAudioFileM4AType, &compressedFormat, AudioFileFlags(rawValue: 0), &audioFileID
         ) == noErr, let audioFileID else { return nil }
-        defer { AudioFileClose(audioFileID) }
+        // Only for the early returns: the success path closes the file itself
+        // before reading the bytes.
+        var isAudioFileClosed = false
+        defer { if !isAudioFileClosed { AudioFileClose(audioFileID) } }
 
         var extendedAudioFile: ExtAudioFileRef?
         guard ExtAudioFileWrapAudioFileID(audioFileID, true, &extendedAudioFile) == noErr,
@@ -186,36 +192,50 @@ nonisolated enum TranscriptionAudioUpload {
         }
 
         // The bit rate is only honoured with the constant strategy (the
-        // encoder's own choice ignores it).
+        // encoder's own choice ignores it). Any refusal means no M4A, so the
+        // caller sends WAV rather than an unintended bit rate.
         var audioConverter: AudioConverterRef?
         var audioConverterSize = UInt32(MemoryLayout<AudioConverterRef?>.size)
-        if ExtAudioFileGetProperty(extendedAudioFile, kExtAudioFileProperty_AudioConverter, &audioConverterSize, &audioConverter) == noErr,
-           let audioConverter {
-            var constantStrategy = UInt32(kAudioCodecBitRateControlMode_Constant)
-            AudioConverterSetProperty(audioConverter, kAudioCodecPropertyBitRateControlMode, UInt32(MemoryLayout<UInt32>.size), &constantStrategy)
-            var bitRate = UInt32(compressedBitRate)
-            AudioConverterSetProperty(audioConverter, kAudioConverterEncodeBitRate, UInt32(MemoryLayout<UInt32>.size), &bitRate)
-            // Setting the converter's config to nil makes the file take the changes.
-            var noConfiguration: CFArray?
-            ExtAudioFileSetProperty(extendedAudioFile, kExtAudioFileProperty_ConverterConfig, UInt32(MemoryLayout<CFArray?>.size), &noConfiguration)
+        var constantStrategy = UInt32(kAudioCodecBitRateControlMode_Constant)
+        var bitRate = UInt32(compressedBitRate)
+        let uInt32Size = UInt32(MemoryLayout<UInt32>.size)
+        var noConverterConfiguration: CFArray?
+        let applyConverterChanges: () -> Bool = { withUnsafePointer(to: &noConverterConfiguration) { noConfigurationPointer in
+            ExtAudioFileSetProperty(
+                extendedAudioFile, kExtAudioFileProperty_ConverterConfig,
+                UInt32(MemoryLayout<CFArray?>.size), UnsafeRawPointer(noConfigurationPointer)
+            ) == noErr
+        } }
+        guard ExtAudioFileGetProperty(extendedAudioFile, kExtAudioFileProperty_AudioConverter, &audioConverterSize, &audioConverter) == noErr,
+              let audioConverter,
+              AudioConverterSetProperty(audioConverter, kAudioCodecPropertyBitRateControlMode, uInt32Size, &constantStrategy) == noErr,
+              AudioConverterSetProperty(audioConverter, kAudioConverterEncodeBitRate, uInt32Size, &bitRate) == noErr,
+              // A nil config makes the file take the converter's changes.
+              applyConverterChanges()
+        else {
+            ExtAudioFileDispose(extendedAudioFile)
+            return nil
         }
 
-        var didWrite = false
-        var mutablePCM16AudioData = pcm16AudioData
-        mutablePCM16AudioData.withUnsafeMutableBytes { rawBuffer in
+        // ExtAudioFileWrite only reads its input, so the take isn't copied.
+        let didWrite: Bool = pcm16AudioData.withUnsafeBytes { rawBuffer in
             var audioBufferList = AudioBufferList(
                 mNumberBuffers: 1,
                 mBuffers: AudioBuffer(
                     mNumberChannels: 1,
                     mDataByteSize: UInt32(sampleCount * MemoryLayout<Int16>.size),
-                    mData: rawBuffer.baseAddress
+                    mData: UnsafeMutableRawPointer(mutating: rawBuffer.baseAddress)
                 )
             )
-            didWrite = ExtAudioFileWrite(extendedAudioFile, UInt32(sampleCount), &audioBufferList) == noErr
+            return ExtAudioFileWrite(extendedAudioFile, UInt32(sampleCount), &audioBufferList) == noErr
         }
-        // Disposing flushes the encoder's last packets and writes the header.
-        let didFinish = ExtAudioFileDispose(extendedAudioFile) == noErr
-        guard didWrite, didFinish, !growingFileBytes.bytes.isEmpty else { return nil }
+        // Disposing flushes the encoder's last packets; closing the audio file
+        // is what writes the container's header boxes, so the bytes are only
+        // complete after both.
+        let didDispose = ExtAudioFileDispose(extendedAudioFile) == noErr
+        isAudioFileClosed = true
+        let didClose = AudioFileClose(audioFileID) == noErr
+        guard didWrite, didDispose, didClose, !growingFileBytes.bytes.isEmpty else { return nil }
         return growingFileBytes.bytes
     }
 }
