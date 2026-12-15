@@ -649,9 +649,8 @@ struct KitPageCodeRunnerTests {
         let rootURL = FileManager.default.temporaryDirectory.appendingPathComponent("kit-pages-\(UUID().uuidString)", isDirectory: true)
         let library = KitLibrary(directory: rootURL.appendingPathComponent("Kits", isDirectory: true))
         try library.writeCommand(
-            // Declares outputs, like a list command: its "Load more" click may be run again.
             pageCommand(pageAddress: pageAddress, outputs: "the pending invitations"),
-            script: "const button = await elfhub.waitFor('button.accept', 2000);\nbutton.click();\nreturn 'accepted';\n",
+            script: "const { items } = await elfhub.loadAll('li.invitation');\nreturn items.map((item) => elfhub.text(item));\n",
             kitMarkdown: linkedInKit.markdown,
             inKitSlug: "linkedin"
         )
@@ -675,7 +674,7 @@ struct KitPageCodeRunnerTests {
         )
         let result = await runner.run(Self.reference, inputs: [:], startedBy: .elf(name: "Pip"))
         #expect(result.outcome == .done)
-        #expect((channel.sentFields.first?["code"] as? String)?.contains("elfhub.waitFor('button.accept'") == true)
+        #expect((channel.sentFields.first?["code"] as? String)?.contains("elfhub.loadAll('li.invitation')") == true)
         #expect(auditEntries.count == 1)
         #expect(library.runStats(forKitSlug: "linkedin")["accept-invitations"]?.successfulRuns == 1)
     }
@@ -704,7 +703,7 @@ struct KitPageCodeRunnerTests {
         let commandFolderURL = try library.commandFolderURL(for: Self.reference)
         #expect(FileManager.default.fileExists(atPath: commandFolderURL.appendingPathComponent(KitCommand.pageScriptFileName).path))
         #expect(!FileManager.default.fileExists(atPath: commandFolderURL.appendingPathComponent(KitCommand.scriptFileName).path))
-        #expect(library.readScript(of: Self.reference)?.contains("button.click()") == true)
+        #expect(library.readScript(of: Self.reference)?.contains("elfhub.loadAll('li.invitation')") == true)
 
         var addressedCommand = Self.pageCommand(pageAddress: "https://www.linkedin.com/mynetwork/?q={query}")
         addressedCommand.slug = "accept-invitations"
@@ -1032,20 +1031,20 @@ struct KitPageCodeRunnerTests {
 
     @Test func listReadingCodeMayRunAgain() {
         #expect(!KitPageCodeRules.pageCodeMayChangeThePage(Self.listReadingPageCode))
-        #expect(KitPageCodeRules.mayRunPageCodeAgainAutomatically(Self.listReadingPageCode, declaresOutputs: false))
+        #expect(KitPageCodeRules.mayRunPageCodeAgainAutomatically(Self.listReadingPageCode))
     }
 
     @Test func clickingCodeIsNotRunAgain() {
         #expect(KitPageCodeRules.pageCodeMayChangeThePage("button.click();"))
         #expect(KitPageCodeRules.pageCodeMayChangeThePage("button.click ();"))
-        #expect(!KitPageCodeRules.mayRunPageCodeAgainAutomatically("button.click();", declaresOutputs: false))
+        #expect(!KitPageCodeRules.mayRunPageCodeAgainAutomatically("button.click();"))
     }
 
     @Test func valueSettingCodeIsNotRunAgain() {
         #expect(KitPageCodeRules.pageCodeMayChangeThePage("input.value = x;"))
         #expect(KitPageCodeRules.pageCodeMayChangeThePage("input.value= x;"))
         #expect(KitPageCodeRules.pageCodeMayChangeThePage("box.checked = true;"))
-        #expect(!KitPageCodeRules.mayRunPageCodeAgainAutomatically("input.value = x;", declaresOutputs: true))
+        #expect(!KitPageCodeRules.mayRunPageCodeAgainAutomatically("input.value = x;"))
     }
 
     @Test func comparingAValueDoesNotChangeThePage() {
@@ -1062,10 +1061,39 @@ struct KitPageCodeRunnerTests {
         #expect(!KitPageCodeRules.pageCodeChangesMoreThanClicks("button.click();"))
     }
 
-    @Test func aLoadMoreButtonPresserWithDeclaredOutputsMayRunAgainButNotWithout() {
-        #expect(KitPageCodeRules.mayRunPageCodeAgainAutomatically(Self.loadMoreClickingPageCode, declaresOutputs: true))
-        #expect(!KitPageCodeRules.mayRunPageCodeAgainAutomatically(Self.loadMoreClickingPageCode, declaresOutputs: false))
-        #expect(!KitPageCodeRules.mayRunPageCodeAgainAutomatically("form.requestSubmit(); return 1;", declaresOutputs: true))
+    @Test func codeThatPressesAnythingIsNeverRunAgainEvenWhenItDeclaresOutputs() {
+        let neverRunAgain = [
+            Self.loadMoreClickingPageCode,
+            "rows.forEach((row) => row.querySelector('button.withdraw').click()); return rows.length;",
+            "element[\"click\"](); return 1;",
+            "element.click.call(element); return 1;",
+            "select.selectedIndex = 2; return 1;",
+            "option.selected = true; return 1;",
+            "form.requestSubmit(); return 1;",
+        ]
+        for pageCode in neverRunAgain {
+            #expect(!KitPageCodeRules.mayRunPageCodeAgainAutomatically(pageCode), "\(pageCode)")
+            #expect(!KitPageCodeRules.mayRunPageCodeAgainAutomatically(pageCode, declaresOutputs: true), "\(pageCode)")
+        }
+        #expect(KitPageCodeRules.mayRunPageCodeAgainAutomatically("const { items } = await elfhub.loadAll('li.invitation'); return items.length;"))
+        #expect(KitPageCodeRules.mayRunPageCodeAgainAutomatically("if (select.selectedIndex === 2) { return 1; }"))
+        #expect(KitPageCodeRules.mayRunPageCodeAgainAutomatically("return document.querySelectorAll('[onclick]').length;"))
+    }
+
+    @Test func aCommandThatWithdrawsInvitationsRunsOnceEvenWhenItLoadedItsListOutOfSight() async {
+        let clock = PageTestClock()
+        let channel = FakeKitPageCodeChannel(clock: clock)
+        channel.extensionVersion = "1.8.0"
+        channel.queuedAnswers = [Self.hiddenListAnswer(count: 5, loadedWhileHidden: true), Self.hiddenListAnswer(count: 5, loadedWhileHidden: false)]
+        let runner = KitPageCodeRunner(channel: channel, currentDate: { clock.now })
+        let withdrawingCode = "const { items } = await elfhub.loadAll('li.invitation'); items.forEach((item) => item.querySelector('button.withdraw').click()); return { count: items.length };"
+        let result = await runner.run(
+            code: withdrawingCode, of: Self.pageCommand(pageAddress: Self.invitationsAddress, outputs: "how many were withdrawn"),
+            in: Self.linkedInKit, reference: Self.reference, inputs: [:], stopSignal: KitRunStopSignal()
+        )
+        #expect(result.standardOutput == "{\"count\":5}")
+        #expect(channel.sentFields.count == 1)
+        #expect(channel.openTabRequests.count == 1)
     }
 
     @Test func aFailedBackgroundRunOfClickingCodeIsNotRunAgainAndKeepsItsResult() async {

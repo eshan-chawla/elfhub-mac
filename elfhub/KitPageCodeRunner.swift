@@ -272,10 +272,13 @@ nonisolated enum KitPageCodeRules {
 
     /// Calls and assignments (whitespace allowed before "(" and "="; `=` not
     /// followed by another `=`, so comparisons don't count) that change a
-    /// page, or send something from it, other than a plain click.
+    /// page, or send something from it, other than a click.
     private static let changesMoreThanClicksPattern =
-        #"\.submit\s*\(|requestSubmit\s*\(|dispatchEvent\s*\(|\.value\s*=(?!=)|\.checked\s*=(?!=)|execCommand\s*\(|\.reset\s*\("#
-    private static let clickPattern = #"\.click\s*\("#
+        #"\.submit\s*\(|requestSubmit\s*\(|dispatchEvent\s*\(|\.value\s*=(?!=)|\.checked\s*=(?!=)|execCommand\s*\(|\.reset\s*\(|selectedIndex\s*=(?!=)|\.selected\s*=(?!=)"#
+    /// The word "click" anywhere, as a name or as text, so a method call,
+    /// `["click"]` and `.click.call` all count. A false match only means one
+    /// run instead of two.
+    private static let clickPattern = #"\bclick\b"#
 
     private static func pageCode(_ pageCode: String, matches pattern: String) -> Bool {
         pageCode.range(of: pattern, options: .regularExpression) != nil
@@ -287,18 +290,25 @@ nonisolated enum KitPageCodeRules {
         Self.pageCode(pageCode, matches: changesMoreThanClicksPattern) || Self.pageCode(pageCode, matches: clickPattern)
     }
 
-    /// Like `pageCodeMayChangeThePage`, but not counting `.click(`: a list
-    /// command presses its list's own "Load more" button.
+    /// Like `pageCodeMayChangeThePage`, but not counting clicks.
     static func pageCodeChangesMoreThanClicks(_ pageCode: String) -> Bool {
         Self.pageCode(pageCode, matches: changesMoreThanClicksPattern)
     }
 
     /// Whether a run that may have missed part of the page may be repeated
-    /// by itself, shown apart: only code that just reads, or one that
-    /// declares outputs (a list) and only presses buttons to load more of it.
-    /// Running something that submits or types twice could repeat its effect.
+    /// by itself, shown apart: only code that presses, submits and types
+    /// nothing, since running anything else twice could repeat its effect.
+    /// The list loaders' own "Show more" presses are the extension's, not in
+    /// the code's text, so a list command that uses `elfhub.loadAll` still
+    /// runs again; code that presses anything itself never does, whatever it
+    /// declares.
+    static func mayRunPageCodeAgainAutomatically(_ pageCode: String) -> Bool {
+        !pageCodeMayChangeThePage(pageCode)
+    }
+
+    /// The earlier form: what a command declares no longer matters.
     static func mayRunPageCodeAgainAutomatically(_ pageCode: String, declaresOutputs: Bool) -> Bool {
-        !pageCodeMayChangeThePage(pageCode) || (declaresOutputs && !pageCodeChangesMoreThanClicks(pageCode))
+        mayRunPageCodeAgainAutomatically(pageCode)
     }
 
     /// Where the page should open from now on, from the run in the
@@ -499,10 +509,10 @@ final class KitPageCodeRunner {
         if firstResult.ranInBackgroundTab {
             onProgress("in a background tab")
         }
-        // Page code that submits or types isn't run a second time by itself:
-        // its effect could happen twice. The first result keeps its own
-        // "may be incomplete" signalling.
-        let mayRunAgain = KitPageCodeRules.mayRunPageCodeAgainAutomatically(code, declaresOutputs: !command.outputs.isEmpty)
+        // Page code that presses, submits or types isn't run a second time by
+        // itself: its effect could happen twice. The first result keeps its
+        // own "may be incomplete" signalling.
+        let mayRunAgain = KitPageCodeRules.mayRunPageCodeAgainAutomatically(code)
         guard !stopSignal.isStopRequested, mayRunAgain, KitPageCodeRules.mayHaveMissedWhileHidden(firstResult, placement: placement) else {
             return firstResult
         }
