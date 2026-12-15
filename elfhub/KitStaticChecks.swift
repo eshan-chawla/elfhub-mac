@@ -178,15 +178,19 @@ nonisolated enum KitStaticChecks {
     /// elf* reaches the folder by a glob.
     private static let elfhubsDataFolderPattern = #"(?i:Application(?: |\\ )Support["']?/["']?elf)"#
 
-    /// The same folder as Python or AppleScript spells it: a quoted
-    /// Application Support, then , or / and a quoted name starting with elf
+    /// The same folder as Python or AppleScript spells it: Application
+    /// Support at the start of a quoted string or after a / in one, the
+    /// string closed (and maybe a call's parenthesis), then a comma, / or +
+    /// and a quoted name starting with elf or /elf
     /// (os.path.join(home, "Library", "Application Support", "elfhub"),
-    /// Path.home() / … / "Application Support" / "elfhub"); or AppleScript's
-    /// path to application support (folder) with a quoted name starting
-    /// with elf at most 200 characters after it, as in
+    /// Path.home() / "Library/Application Support" / "elfhub",
+    /// os.path.expanduser("~/Library/Application Support") + "/elfhub"); or
+    /// AppleScript's path to application support (folder) with a quoted
+    /// name starting with elf at most 200 characters after it, as in
     /// (path to application support folder as text) & "elfhub:Elfs:".
     private static let elfhubsDataFolderInCodePattern =
-        #"(?i:["']Application Support["']\s{0,16}[,/]\s{0,16}["']elf|\bpath\s{1,16}to\s{1,16}application\s{1,16}support\b.{0,200}["']elf)"#
+        #"(?i:["'/]Application Support["']\)?\s{0,16}[,/+]\s{0,16}["']/?elf"#
+        + #"|\bpath\s{1,16}to\s{1,16}application\s{1,16}support\b.{0,200}["']elf)"#
 
     /// An id of elfhub's, which names its settings (defaults write
     /// com.elfhub.os, and the .dev and .tests builds), its caches and
@@ -226,12 +230,14 @@ nonisolated enum KitStaticChecks {
         #"(?:\$ELFHUB_COMMAND_FOLDER|\$\{ELFHUB_COMMAND_FOLDER\}|"# + scriptsOwnFolderByDirnamePattern + #")(?:["']?/["']?\.\.){3}"#
 
     /// Where the shell starts a command, as a look back reads it, which
-    /// must have a limit: the line's start, or ;, &, |, (, ` or { (so $(
-    /// too), then up to 64 spaces (an indent), then up to three of if,
+    /// must have a limit: the line's start, or ;, (, ` or { (so $( too),
+    /// or & or | but not right after < or > (&&, || and |& start one; the
+    /// & and | of >&, >| and <& are part of a redirect, whose file comes
+    /// next), then up to 64 spaces (an indent), then up to three of if,
     /// elif, while, until, then, do, else and ! each with spaces after
     /// (if ! "$ELFHUB_ACT" …).
     private static let commandStartLookedBackOnPattern =
-        #"(?:^|[;&|(`{])\s{0,64}(?:(?:if|elif|while|until|then|do|else|!)\s{1,8}){0,3}"#
+        #"(?:^|[;(`{]|(?:^|[^<>])[&|])\s{0,64}(?:(?:if|elif|while|until|then|do|else|!)\s{1,8}){0,3}"#
 
     /// The act wrapper's paths, which a screen command is given and which
     /// lie in elfhub's data folder ($ELFHUB_ACT is …/elfhub/KitRuntime/

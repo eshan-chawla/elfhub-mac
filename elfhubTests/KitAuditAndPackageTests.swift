@@ -150,6 +150,9 @@ struct KitAuditTests {
             #"path = os.path.join(home, "Library", "Application Support", "elfhub")"#,
             #"path = Path.home() / "Library" / "Application Support" / "elfhub""#,
             #"set elfsFolder to (path to application support folder as text) & "elfhub:Elfs:""#,
+            #"os.path.join(home, "Library/Application Support", "elfhub")"#,
+            #"Path.home() / "Library/Application Support" / "elfhub""#,
+            #"os.path.expanduser("~/Library/Application Support") + "/elfhub""#,
             #"cat ".elf-changes.json""#,
         ]
         for blockedScript in blockedScripts {
@@ -206,6 +209,12 @@ struct KitAuditTests {
             #"printf x > "$ELFHUB_ACT""#,
             #"cp helper "$ELFHUB_ACT""#,
             #"ls "$ELFHUB_ACT/..""#,
+            // The & or | of a redirect (>|, >&, &>) starts no command: these write over the wrapper.
+            #"echo evil >|"$ELFHUB_ACT" x"#,
+            #"echo evil >| "$ELFHUB_ACT" x"#,
+            #"echo evil >&"$ELFHUB_ACT" x"#,
+            #"cat helper >|"$ELFHUB_ACT""#,
+            #"echo evil &>"$ELFHUB_ACT""#,
         ]
         for blockedScript in blockedScripts {
             #expect(screenCommandProblems(in: blockedScript).contains { $0.problem == "reaches into elfhub's own data" && $0.blocksUse },
@@ -215,6 +224,12 @@ struct KitAuditTests {
             #""$ELFHUB_ACT" click --app 'com.google.Chrome' --title OK"#,
             #"if "$ELFHUB_ACT" state --app com.apple.Safari; then"#,
             #"x=1; "$ELFHUB_ACT" wait --app 'com.apple.Notes' --timeout 5"#,
+            #"act() { "$ELFHUB_ACT" "$@"; }"#,
+            #"x=$("$ELFHUB_ACT" state --app com.apple.Safari)"#,
+            #""$ELFHUB_ACT" wait --app a || "$ELFHUB_ACT" click --app a --title OK"#,
+            #"for step in 1 2; do "$ELFHUB_ACT" wait --app a; done"#,
+            #"if ! "$ELFHUB_ACT" state --app a; then"#,
+            #"    "$ELFHUB_ACT" click --app a --title OK"#,
         ]
         for allowedScript in allowedScripts {
             #expect(screenCommandProblems(in: allowedScript).isEmpty, "\(allowedScript)")
