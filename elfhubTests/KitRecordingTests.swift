@@ -641,7 +641,7 @@ struct KitRecordingTests {
         defer { cleanUp() }
         let (toolContext, cleanUpContext) = try Self.toolContext()
         defer { cleanUpContext() }
-        let runner = KitCommandRunner(library: library, sessionRegistry: nil, recordAuditEntry: { _ in })
+        let runner = KitCommandRunner(library: library, sessionRegistry: nil, isActionModeEnabled: { true }, hasAccessibilityPermission: { true }, recordAuditEntry: { _ in })
         let saveCommandTool = SaveCommandTool(saver: Self.saver(library, rootURL: rootURL), runner: runner)
 
         let saved = try await saveCommandTool.run(argumentsJSON: #"""

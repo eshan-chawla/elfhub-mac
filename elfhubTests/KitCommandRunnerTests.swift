@@ -48,9 +48,16 @@ struct KitCommandRunnerTests {
 
     private static let juniper = KitRunStarter.elf(name: "Juniper")
 
+    /// Action mode and Accessibility as the runner sees them; a test turns either off.
+    private final class GateSwitches {
+        var isActionModeOn = true
+        var hasAccessibility = true
+    }
+
     private struct Fixture {
         let library: KitLibrary
         let registry: FakeKitSessionRegistry
+        let gates: GateSwitches
         let runner: KitCommandRunner
         let auditEntries: () -> [ComputerUseAuditEntry]
         let cleanUp: () -> Void
@@ -60,10 +67,17 @@ struct KitCommandRunnerTests {
         let rootURL = FileManager.default.temporaryDirectory.appendingPathComponent("kit-runs-\(UUID().uuidString)", isDirectory: true)
         let library = KitLibrary(directory: rootURL.appendingPathComponent("Kits", isDirectory: true))
         let registry = FakeKitSessionRegistry()
+        let gates = GateSwitches()
         var recordedEntries: [ComputerUseAuditEntry] = []
-        let runner = KitCommandRunner(library: library, sessionRegistry: registry, recordAuditEntry: { recordedEntries.append($0) })
+        let runner = KitCommandRunner(
+            library: library,
+            sessionRegistry: registry,
+            isActionModeEnabled: { gates.isActionModeOn },
+            hasAccessibilityPermission: { gates.hasAccessibility },
+            recordAuditEntry: { recordedEntries.append($0) }
+        )
         return Fixture(
-            library: library, registry: registry, runner: runner,
+            library: library, registry: registry, gates: gates, runner: runner,
             auditEntries: { recordedEntries },
             cleanUp: { try? FileManager.default.removeItem(at: rootURL) }
         )
@@ -264,6 +278,47 @@ struct KitCommandRunnerTests {
         let screenCommand = try Self.addCommand("click-it", kind: .screen, script: "echo ran\n", to: fixture.library)
         let result = await fixture.runner.run(screenCommand, inputs: [:], startedBy: .elf(name: "Juniper"))
         #expect(result == KitCommandResult(outcome: .failed, summary: "elfhub's screen steps aren't available right now."))
+    }
+
+    @Test func theRunnerItselfRefusesAScreenOrPageCommandWithActionModeOff() async throws {
+        let fixture = Self.makeFixture()
+        defer { fixture.cleanUp() }
+        fixture.gates.isActionModeOn = false
+        let screenCommand = try Self.addCommand("click-it", kind: .screen, script: "echo clicked\n", to: fixture.library)
+        let pageCommand = try Self.addCommand("read-it", kind: .page, script: "return 1\n", to: fixture.library)
+        let terminalCommand = try Self.addCommand("list-it", script: "echo listed\n", to: fixture.library)
+        #expect(await fixture.runner.run(screenCommand, inputs: [:], startedBy: Self.juniper) == KitCommandResult(
+            outcome: .failed,
+            summary: "tools/click-it acts on the screen and action mode is off: tell the user, who can turn it on.",
+            wasRefusedBeforeStarting: true
+        ))
+        #expect(await fixture.runner.run(pageCommand, inputs: [:], startedBy: Self.juniper).summary
+            == "tools/read-it acts on the screen and action mode is off: tell the user, who can turn it on.")
+        // Nothing started, nothing was counted or logged.
+        #expect(fixture.registry.begunReferences.isEmpty)
+        #expect(fixture.auditEntries().isEmpty)
+        #expect(fixture.library.runStats(forKitSlug: "tools")["click-it"] == nil)
+        // The user's own button doesn't need action mode; a terminal command never did.
+        #expect(await fixture.runner.run(screenCommand, inputs: [:], startedBy: .userPress(buttonTitle: "Set up for me")).summary == "clicked")
+        #expect(await fixture.runner.run(terminalCommand, inputs: [:], startedBy: Self.juniper).summary == "listed")
+    }
+
+    @Test func noStarterGetsAScreenCommandPastMissingAccessibility() async throws {
+        let fixture = Self.makeFixture()
+        defer { fixture.cleanUp() }
+        fixture.gates.hasAccessibility = false
+        let screenCommand = try Self.addCommand("click-it", kind: .screen, script: "echo clicked\n", to: fixture.library)
+        #expect(await fixture.runner.run(screenCommand, inputs: [:], startedBy: Self.juniper).summary
+            == "tools/click-it acts on the screen and elfhub doesn't have Accessibility: tell the user.")
+        let byTheUser = await fixture.runner.run(screenCommand, inputs: [:], startedBy: .userPress(buttonTitle: "Set up for me"))
+        #expect(byTheUser.summary == "elfhub needs Accessibility (System Settings › Privacy & Security › Accessibility).")
+        #expect(byTheUser.wasRefusedBeforeStarting)
+        #expect(fixture.registry.begunReferences.isEmpty)
+        // A page command runs through the extension: action mode, not Accessibility.
+        #expect(KitCommandRunner.reasonARunMayNotStart(
+            commandKind: .page, commandReference: screenCommand, startedBy: Self.juniper,
+            isActionModeEnabled: true, hasAccessibilityPermission: false
+        ) == nil)
     }
 
     // MARK: The kit tool
@@ -539,6 +594,24 @@ struct KitCommandRunnerTests {
         #expect(outcome.isFailure)
         #expect(outcome.resultText.contains("isn't readable"))
         #expect(fixture.auditEntries().isEmpty)
+    }
+
+    @Test func anAgentCommandAndAChainsStepsNeedActionModeToo() async throws {
+        let fixture = Self.makeFixture()
+        defer { fixture.cleanUp() }
+        let (toolContext, cleanUpContext) = try Self.makeToolContext()
+        defer { cleanUpContext() }
+        _ = try Self.addCommand("by-agent", kind: .agent, script: "", to: fixture.library)
+        _ = try Self.addCommand("click-it", kind: .screen, script: "echo clicked\n", to: fixture.library)
+        try Self.addChain("both", runs: ["tools/click-it"], to: fixture.library)
+        try Self.markChecked(kitSlug: "tools", in: fixture.library)
+        fixture.gates.isActionModeOn = false
+        let tool = Self.kitTool(fixture, actionModeOn: false)
+        #expect(try await tool.run(argumentsJSON: #"{"command":"tools/by-agent"}"#, context: toolContext).resultText
+            == "tools/by-agent acts on the screen and action mode is off: tell the user, who can turn it on.")
+        #expect(try await tool.run(argumentsJSON: #"{"command":"tools/both"}"#, context: toolContext).resultText
+            .contains("tools/click-it acts on the screen and action mode is off"))
+        #expect(fixture.registry.begunReferences.isEmpty)
     }
 
     @Test func aKitTheUserTurnedOffDoesntExistForElfs() async throws {

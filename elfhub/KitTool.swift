@@ -180,15 +180,18 @@ struct KitTool: ElfTool {
         activityReport: KitActivityReport,
         context: ElfToolContext
     ) async throws -> CommandRun {
-        if command.kind.actsOnScreen {
-            guard isActionModeEnabled() else {
-                return Self.failedRun("\(commandReference) acts on the screen and action mode is off: tell the user, who can turn it on.")
-            }
-            guard !command.kind.needsAccessibility || hasAccessibilityPermission() else {
-                return Self.failedRun("\(commandReference) acts on the screen and elfhub doesn't have Accessibility: tell the user.")
-            }
-        }
         let runStarter = KitRunStarter.elf(name: context.elf.configuration.identity.name)
+        // The runner refuses these too; asked here first because an agent
+        // command never reaches the runner.
+        if let reasonItMayNotStart = KitCommandRunner.reasonARunMayNotStart(
+            commandKind: command.kind,
+            commandReference: commandReference,
+            startedBy: runStarter,
+            isActionModeEnabled: isActionModeEnabled(),
+            hasAccessibilityPermission: hasAccessibilityPermission()
+        ) {
+            return Self.failedRun(reasonItMayNotStart)
+        }
 
         switch command.kind {
         case .chain:
@@ -251,6 +254,11 @@ struct KitTool: ElfTool {
             case .stopped:
                 return CommandRun(outcome: .stopped, toolOutcome: .failure("\(commandReference) was stopped."))
             case .failed:
+                // A run the runner refused never started: nothing to hand
+                // to the screen agent and nothing in its code to repair.
+                if result.wasRefusedBeforeStarting {
+                    return Self.failedRun(result.summary)
+                }
                 // A page command whose own code failed is rewritten in the
                 // background too (a screen command is repaired from the
                 // screen agent's steps below). One that couldn't reach its

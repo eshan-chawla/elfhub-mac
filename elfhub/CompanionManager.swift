@@ -135,6 +135,8 @@ final class CompanionManager: ObservableObject {
     lazy var kitCommandRunner = KitCommandRunner(
         library: kitLibrary,
         sessionRegistry: CompanionManager.isRunningUnitTests ? nil : KitActServer.shared,
+        isActionModeEnabled: { [weak self] in self?.screenActionCoordinator.isActionModeEnabled ?? false },
+        hasAccessibilityPermission: { [weak self] in self?.hasAccessibilityPermission ?? false },
         pageCodeRunner: CompanionManager.isRunningUnitTests ? nil : KitPageCodeRunner(channel: LiveKitPageCodeChannel(bridge: .shared))
     )
 
@@ -199,7 +201,9 @@ final class CompanionManager: ObservableObject {
             commandSaver: commandSaver,
             learnsCommandsAutomatically: learnsCommandsAutomatically,
             makeTools: { [weak self, kitLibrary] screenWork, reportKitActivity in
-                let runner = self?.kitCommandRunner ?? KitCommandRunner(library: kitLibrary, sessionRegistry: nil)
+                let runner = self?.kitCommandRunner ?? KitCommandRunner(
+                    library: kitLibrary, sessionRegistry: nil, isActionModeEnabled: { false }, hasAccessibilityPermission: { false }
+                )
                 let isActionModeEnabled: () -> Bool = { [weak self] in self?.screenActionCoordinator.isActionModeEnabled ?? false }
                 let requestRepair: (KitRepairRequest) -> Bool = { [weak self] repairRequest in
                     self?.kitRepairQueue.request(repairRequest) ?? false

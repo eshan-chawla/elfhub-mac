@@ -779,7 +779,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   order; failed screen and page commands handed to the screen agent, and an Elf-made command it then did by hand repaired;
   `screenAgentSubtask`), `KitsForTurn` (kits, tools, saver), and
   `ElfPromptContext.kitsSection` (the prompt's index, 4,000 characters, and how to make commands).
-- **`KitCommandRunner.swift`** (~510 lines) — runs a command: `KitCommandRunner` (inputs checked, the kit's trust checked, page code to
+- **`KitCommandRunner.swift`** (~600 lines) — runs a command: `KitCommandRunner` (`reasonARunMayNotStart`: action mode and
+  Accessibility, refused before anything is counted or logged; inputs checked, the kit's trust checked, page code to
   `KitPageCodeRunner`, a session for screen steps, `/bin/sh run.sh` with a plain environment, timeout / Stop, result line or reason, stats,
   one action-log entry per run,
   `recordRunWithoutScript` for agent and chain runs, `KitRunStarter`), `KitScriptLaunching` / `ProcessKitScriptLauncher` (the child

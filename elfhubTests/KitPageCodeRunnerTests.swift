@@ -557,7 +557,7 @@ struct KitPageCodeRunnerTests {
         let clock = PageTestClock()
         let channel = FakeKitPageCodeChannel(clock: clock)
         channel.answer = .success(["resultJSON": "\"9 pending invitations: Ada, Grace, Alan\"", "continuesBelow": true, "loadedMore": false])
-        let runner = KitCommandRunner(library: library, sessionRegistry: nil, pageCodeRunner: KitPageCodeRunner(channel: channel, currentDate: { clock.now }), recordAuditEntry: { _ in })
+        let runner = KitCommandRunner(library: library, sessionRegistry: nil, isActionModeEnabled: { true }, hasAccessibilityPermission: { true }, pageCodeRunner: KitPageCodeRunner(channel: channel, currentDate: { clock.now }), recordAuditEntry: { _ in })
         for learnsCommandsAutomatically in [true, false] {
             var requestedRepairs: [KitRepairRequest] = []
             var reportedActivities: [SavedKitActivity] = []
@@ -589,7 +589,7 @@ struct KitPageCodeRunnerTests {
         defer { cleanUpContext() }
         let clock = PageTestClock()
         let channel = FakeKitPageCodeChannel(clock: clock)
-        let runner = KitCommandRunner(library: library, sessionRegistry: nil, pageCodeRunner: KitPageCodeRunner(channel: channel, currentDate: { clock.now }), recordAuditEntry: { _ in })
+        let runner = KitCommandRunner(library: library, sessionRegistry: nil, isActionModeEnabled: { true }, hasAccessibilityPermission: { true }, pageCodeRunner: KitPageCodeRunner(channel: channel, currentDate: { clock.now }), recordAuditEntry: { _ in })
         var requestedRepairs: [KitRepairRequest] = []
         let tool = KitTool(
             library: library, runner: runner, auditor: nil, learnsCommandsAutomatically: true,
@@ -668,6 +668,8 @@ struct KitPageCodeRunnerTests {
         let runner = KitCommandRunner(
             library: library,
             sessionRegistry: nil,
+            isActionModeEnabled: { true },
+            hasAccessibilityPermission: { true },
             pageCodeRunner: KitPageCodeRunner(channel: channel, currentDate: { clock.now }),
             recordAuditEntry: { auditEntries.append($0) }
         )
@@ -685,6 +687,8 @@ struct KitPageCodeRunnerTests {
         let runner = KitCommandRunner(
             library: library,
             sessionRegistry: nil,
+            isActionModeEnabled: { true },
+            hasAccessibilityPermission: { true },
             pageCodeRunner: KitPageCodeRunner(channel: channel),
             recordAuditEntry: { _ in }
         )
@@ -904,7 +908,7 @@ struct KitPageCodeRunnerTests {
         let channel = FakeKitPageCodeChannel(clock: clock)
         channel.extensionVersion = "1.8.0"
         channel.queuedAnswers = [Self.hiddenListAnswer(count: 9, loadedWhileHidden: true), Self.hiddenListAnswer(count: 32, loadedWhileHidden: false)]
-        let runner = KitCommandRunner(library: library, sessionRegistry: nil, pageCodeRunner: KitPageCodeRunner(channel: channel, currentDate: { clock.now }), recordAuditEntry: { _ in })
+        let runner = KitCommandRunner(library: library, sessionRegistry: nil, isActionModeEnabled: { true }, hasAccessibilityPermission: { true }, pageCodeRunner: KitPageCodeRunner(channel: channel, currentDate: { clock.now }), recordAuditEntry: { _ in })
         var progressLines: [String] = []
         let result = await runner.run(Self.reference, inputs: [:], startedBy: .elf(name: "Pip"), onProgress: { progressLines.append($0) })
         #expect(result.standardOutput == "{\"count\":32}")
@@ -934,7 +938,7 @@ struct KitPageCodeRunnerTests {
         let channel = FakeKitPageCodeChannel(clock: clock)
         channel.extensionVersion = "1.8.0"
         channel.queuedAnswers = [Self.hiddenListAnswer(count: 9, loadedWhileHidden: true), Self.hiddenListAnswer(count: 9, loadedWhileHidden: false)]
-        let runner = KitCommandRunner(library: library, sessionRegistry: nil, pageCodeRunner: KitPageCodeRunner(channel: channel, currentDate: { clock.now }), recordAuditEntry: { _ in })
+        let runner = KitCommandRunner(library: library, sessionRegistry: nil, isActionModeEnabled: { true }, hasAccessibilityPermission: { true }, pageCodeRunner: KitPageCodeRunner(channel: channel, currentDate: { clock.now }), recordAuditEntry: { _ in })
         _ = await runner.run(Self.reference, inputs: [:], startedBy: .elf(name: "Pip"))
         #expect(library.pagePlacement(of: Self.reference) == .backgroundConfirmed)
 
@@ -988,7 +992,7 @@ struct KitPageCodeRunnerTests {
         let channel = FakeKitPageCodeChannel(clock: clock)
         channel.extensionVersion = "1.8.0"
         channel.queuedAnswers = [Self.hiddenListAnswer(count: 20, loadedWhileHidden: true), Self.hiddenListAnswer(count: 20, loadedWhileHidden: true)]
-        let runner = KitCommandRunner(library: library, sessionRegistry: nil, pageCodeRunner: KitPageCodeRunner(channel: channel, currentDate: { clock.now }), recordAuditEntry: { _ in })
+        let runner = KitCommandRunner(library: library, sessionRegistry: nil, isActionModeEnabled: { true }, hasAccessibilityPermission: { true }, pageCodeRunner: KitPageCodeRunner(channel: channel, currentDate: { clock.now }), recordAuditEntry: { _ in })
         let result = await runner.run(Self.reference, inputs: [:], startedBy: .elf(name: "Pip"))
         #expect(result.loadedWhileHidden)
         #expect(result.pagePlacementLesson == nil)
@@ -1091,7 +1095,7 @@ struct KitPageCodeRunnerTests {
             "lists": [["count": 20, "complete": false, "reason": "out of time while the list still grew", "shownCount": 31]],
         ])
         channel.queuedAnswers = [unfinishedHiddenLoad, unfinishedHiddenLoad]
-        let runner = KitCommandRunner(library: library, sessionRegistry: nil, pageCodeRunner: KitPageCodeRunner(channel: channel, currentDate: { clock.now }), recordAuditEntry: { _ in })
+        let runner = KitCommandRunner(library: library, sessionRegistry: nil, isActionModeEnabled: { true }, hasAccessibilityPermission: { true }, pageCodeRunner: KitPageCodeRunner(channel: channel, currentDate: { clock.now }), recordAuditEntry: { _ in })
         var requestedRepairs: [KitRepairRequest] = []
         var reportedActivities: [SavedKitActivity] = []
         let tool = KitTool(
@@ -1178,7 +1182,7 @@ struct KitPageCodeRunnerTests {
         // The user is in elfhub's chat.
         channel.frontmostProcessIdentifier = 999
         channel.queuedAnswers = [Self.hiddenListAnswer(count: 31, loadedWhileHidden: false)]
-        let runner = KitCommandRunner(library: library, sessionRegistry: nil, pageCodeRunner: KitPageCodeRunner(channel: channel, currentDate: { clock.now }), recordAuditEntry: { _ in })
+        let runner = KitCommandRunner(library: library, sessionRegistry: nil, isActionModeEnabled: { true }, hasAccessibilityPermission: { true }, pageCodeRunner: KitPageCodeRunner(channel: channel, currentDate: { clock.now }), recordAuditEntry: { _ in })
         var reportedActivities: [SavedKitActivity] = []
         let tool = KitTool(
             library: library, runner: runner, auditor: nil, learnsCommandsAutomatically: true,
