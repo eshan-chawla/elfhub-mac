@@ -7,8 +7,9 @@
 //  exposes each web element's id as AXDOMIdentifier, which no language
 //  changes — else by role and title; breadth first, within a depth and node
 //  budget. Also how macOS's open panel is told apart from the browser's own
-//  windows, and how a toggle's value reads as on or off. Generic over the
-//  node and pure, so tests use plain values.
+//  windows, how a toggle's value reads as on or off, and which page an
+//  element or the keyboard focus is in. Generic over the node and pure, so
+//  tests use plain values.
 //
 
 import CoreGraphics
@@ -146,6 +147,36 @@ nonisolated enum AccessibilityElementMatching {
             }
         }
         return matchingNodes
+    }
+
+    /// The page a node is in: the nearest web area among it and its own
+    /// parents (a frame's page before the page around it), looking no
+    /// further up than `AccessibilityElementLocator.maximumAncestorDepthForWebArea`;
+    /// nil outside web content.
+    static func enclosingWebArea<Node>(of node: Node, parent: (Node) -> Node?, isWebArea: (Node) -> Bool) -> Node? {
+        var currentNode = node
+        for _ in 0..<AccessibilityElementLocator.maximumAncestorDepthForWebArea {
+            if isWebArea(currentNode) { return currentNode }
+            guard let parentNode = parent(currentNode) else { return nil }
+            currentNode = parentNode
+        }
+        return nil
+    }
+
+    /// The page the keyboard focus is in, where keys and text land: the
+    /// web area above the focused node, else (the focus in the address bar,
+    /// a sheet such as the folder picker, or nowhere) the main window's
+    /// first web area, the page that's showing.
+    static func focusedPageWebArea<Node>(
+        focusedNode: Node?,
+        parent: (Node) -> Node?,
+        isWebArea: (Node) -> Bool,
+        mainWindowFirstWebArea: () -> Node?
+    ) -> Node? {
+        if let focusedNode, let focusedWebArea = enclosingWebArea(of: focusedNode, parent: parent, isWebArea: isWebArea) {
+            return focusedWebArea
+        }
+        return mainWindowFirstWebArea()
     }
 
     /// How far from the recorded spot a control may be and still be the

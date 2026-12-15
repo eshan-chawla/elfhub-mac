@@ -1247,8 +1247,11 @@
     `AccessibilityKitScreenController`; elements found by DOM id, else role and title, page first then window —
     `AccessibilityElementMatching`): before each, the run hasn't been stopped, hasn't ended and is within its time — asked again
     right before the action and before every typed character —, Accessibility, screen unlocked, app not private, and for clicks /
-    keys / text the app in front and its page not a private website; text is never typed, and keys never pressed, into a password
-    field; under Secure Event Input only a ⌘ or ⌃ shortcut goes through, never paste (⌘V). Typing stops at the next character when
+    keys / text the app in front and its page (the one the element or the keyboard focus is in) not a private website, and in a
+    browser a page that can be told (`AccessibilityElementMatching`: an element's page is the web area among its own parents, which
+    also makes it web content; the focus's is the web area above it, else the main window's first, as with the folder picker open);
+    text is never typed, and keys never pressed, into a password field; under Secure Event Input only a ⌘ or ⌃ shortcut goes
+    through, never paste (⌘V). Typing stops at the next character when
     the run is stopped, ends (`KitActServer.endSession` marks its session ended before the pointer goes back) or runs out of time,
     the screen locks, the app leaves the front or Secure Event Input comes on, and the step answers why; `elfhub act` waits for a
     `type` step's answer as long as its text takes (`KitActCommandLine.answerTimeoutInSeconds`: 20 ms a character, 30–300 s, plus

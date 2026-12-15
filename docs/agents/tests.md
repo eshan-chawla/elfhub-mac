@@ -429,7 +429,10 @@ One entry per test file, with what it covers.
   website never opened; Stop and the run's time; unknown keys; waits ending on appearing, being gone or the limit, and cut short by
   Stop; toggles read; the extension's connection waited for, and whether it may run page code; progress lines; open-app bringing an app
   forward unless it's private;
-  double, right and held-key clicks always the pointer, even on native controls; hover and drag; a window spot for an unnamed control)
+  double, right and held-key clicks always the pointer, even on native controls; hover and drag; a window spot for an unnamed control;
+  in a browser nothing acts when the page can't be told; an element on a private page never clicked, hovered or dragged to or from
+  whatever the window's first page is, nor once read again after scrolling; on a made-up tree, the focus's page, else the main
+  window's first (the folder picker's sheet), and an element's page as the nearest web area among its own parents)
 - `KitCommandRunnerTests` (`aKitsListingAndACommandsOutputCountAsWebContent`: a run and a kit's listing mark the turn `.web`, the
   tool's own refusal doesn't, a failed check's reason does;
   real `/bin/sh` scripts in a temp Kits folder: inputs in the environment and the last line as the result,

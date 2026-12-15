@@ -23,6 +23,7 @@ private final class FakeKitScreen: KitScreenControlling {
     var focusedFieldIsSecure = false
     var blockedBundleIdentifiers: Set<String> = []
     var privateHosts: Set<String> = []
+    var browserBundleIdentifiers: Set<String> = ["com.google.Chrome"]
     var currentPageAddress: String? = "chrome://extensions/"
     var elementsByDomIdentifier: [String: KitFoundElement] = [:]
     var shownNamedElements: Set<KitNamedElement> = []
@@ -52,6 +53,7 @@ private final class FakeKitScreen: KitScreenControlling {
     }
     func isApplicationPrivacyBlocked(_ bundleIdentifier: String) -> Bool { blockedBundleIdentifiers.contains(bundleIdentifier) }
     func isPrivateWebsite(host: String) -> Bool { privateHosts.contains(host) }
+    func isWebBrowser(_ bundleIdentifier: String) -> Bool { browserBundleIdentifiers.contains(bundleIdentifier) }
 
     func openAddress(_ address: String, inApplication bundleIdentifier: String) async -> Bool {
         actions.append("open \(address)")
@@ -137,11 +139,29 @@ private final class FakeKitScreen: KitScreenControlling {
         duringPause?()
     }
 
-    static func webElement(x: CGFloat = 100, onTop: Bool = true, toggleState: KitToggleState? = nil) -> KitFoundElement {
+    static func webElement(
+        x: CGFloat = 100, onTop: Bool = true, toggleState: KitToggleState? = nil, pageAddress: String? = "chrome://extensions/"
+    ) -> KitFoundElement {
         KitFoundElement(
             frame: CGRect(x: x, y: 200, width: 40, height: 20), role: "AXCheckBox",
-            isInsideWebContent: true, isOnTopAtItsCentre: onTop, toggleState: toggleState, handle: nil
+            isInsideWebContent: true, pageAddress: pageAddress, isOnTopAtItsCentre: onTop, toggleState: toggleState, handle: nil
         )
+    }
+}
+
+/// A node of a made-up Accessibility tree, for the real controller's rule
+/// of which page an element or the keyboard focus is in.
+private final class FakeAccessibilityNode {
+    let role: String
+    let parent: FakeAccessibilityNode?
+
+    init(_ role: String, in parent: FakeAccessibilityNode? = nil) {
+        self.role = role
+        self.parent = parent
+    }
+
+    static func enclosingWebArea(of node: FakeAccessibilityNode) -> FakeAccessibilityNode? {
+        AccessibilityElementMatching.enclosingWebArea(of: node, parent: { $0.parent }, isWebArea: { $0.role == "AXWebArea" })
     }
 }
 
@@ -295,6 +315,57 @@ struct KitScreenActionExecutorTests {
         let response = try await Self.perform(["open-url", "--app", Self.chrome, "https://bank.example.com/"], on: fakeScreen)
         #expect(!response.ok)
         #expect(fakeScreen.actions.isEmpty)
+    }
+
+    @Test func inABrowserNothingActsWhenThePageCantBeTold() async throws {
+        let fakeScreen = FakeKitScreen()
+        fakeScreen.currentPageAddress = nil
+        fakeScreen.elementsByDomIdentifier["devMode"] = FakeKitScreen.webElement()
+        for arguments in [["keys", "--app", Self.chrome, "return"], ["type", "--app", Self.chrome, "hello"],
+                          ["click", "--app", Self.chrome, "--dom-id", "devMode"]] {
+            #expect(try await Self.perform(arguments, on: fakeScreen)
+                == .failure("couldn't tell which page is showing in com.google.Chrome: that's the user's step."))
+        }
+        #expect(fakeScreen.actions.isEmpty)
+        fakeScreen.browserBundleIdentifiers = []          // an app that isn't a browser has no page to tell
+        #expect(try await Self.perform(["keys", "--app", Self.chrome, "return"], on: fakeScreen).ok)
+    }
+
+    @Test func anElementOnAPrivatePageIsNeverClickedWhateverTheWindowsFirstPageIs() async throws {
+        let fakeScreen = FakeKitScreen()
+        fakeScreen.currentPageAddress = "https://news.example.com/"
+        fakeScreen.privateHosts = ["bank.example.com"]
+        fakeScreen.elementsByDomIdentifier["pay"] = FakeKitScreen.webElement(pageAddress: "https://bank.example.com/accounts")
+        for step in ["click", "hover"] {
+            #expect(try await Self.perform([step, "--app", Self.chrome, "--dom-id", "pay"], on: fakeScreen)
+                == .failure(KitScreenActionExecutor.privateWebsiteRefusal))
+        }
+        #expect(fakeScreen.actions.isEmpty)
+    }
+
+    @Test func aDragNeitherStartsNorEndsOnAnElementOfAPrivatePage() async throws {
+        let fakeScreen = FakeKitScreen()
+        fakeScreen.privateHosts = ["bank.example.com"]
+        fakeScreen.elementsByDomIdentifier["card"] = FakeKitScreen.webElement()
+        fakeScreen.elementsByDomIdentifier["account"] = FakeKitScreen.webElement(x: 300, pageAddress: "https://bank.example.com/accounts")
+        #expect(try await Self.perform(["drag", "--app", Self.chrome, "--dom-id", "account", "--by", "40,0"], on: fakeScreen)
+            == .failure(KitScreenActionExecutor.privateWebsiteRefusal))
+        #expect(try await Self.perform(["drag", "--app", Self.chrome, "--dom-id", "card", "--to-dom-id", "account"], on: fakeScreen)
+            == .failure(KitScreenActionExecutor.privateWebsiteRefusal))
+        #expect(fakeScreen.actions.isEmpty)
+    }
+
+    @Test func anElementReadAgainAfterScrollingIsCheckedAgainstItsOwnPage() async throws {
+        let fakeScreen = FakeKitScreen()
+        fakeScreen.privateHosts = ["bank.example.com"]
+        fakeScreen.elementsByDomIdentifier["pay"] = FakeKitScreen.webElement(onTop: false, pageAddress: "https://shop.example.com/cart")
+        // While the page settles, the element read again is a private page's (the tab went on to the bank).
+        fakeScreen.duringPause = {
+            fakeScreen.elementsByDomIdentifier["pay"] = FakeKitScreen.webElement(pageAddress: "https://bank.example.com/pay")
+        }
+        #expect(try await Self.perform(["click", "--app", Self.chrome, "--dom-id", "pay"], on: fakeScreen)
+            == .failure(KitScreenActionExecutor.privateWebsiteRefusal))
+        #expect(fakeScreen.actions == ["scroll"])
     }
 
     @Test func aStoppedOrTimedOutRunTakesNoFurtherStep() async throws {
@@ -527,5 +598,46 @@ struct KitScreenActionExecutorTests {
         #expect(response.ok)
         #expect(fakeScreen.actions == ["pointer click at 420,148"])
         #expect(KitScreenActionExecutor.description(of: KitElementLocator(role: "AXButton", windowPoint: CGPoint(x: 120, y: 48))) == "the button at 120,48 in its window")
+    }
+
+    // MARK: The page a step is on (the real controller's rule, on a made-up tree)
+
+    @Test func aStepsPageIsTheOneTheKeyboardFocusIsInElseTheMainWindowsFirstPage() {
+        let window = FakeAccessibilityNode("AXWindow")
+        let mainPage = FakeAccessibilityNode("AXWebArea", in: FakeAccessibilityNode("AXGroup", in: window))
+        let sidePanelPage = FakeAccessibilityNode("AXWebArea", in: FakeAccessibilityNode("AXGroup", in: window))
+        let sidePanelField = FakeAccessibilityNode("AXTextField", in: FakeAccessibilityNode("AXGroup", in: sidePanelPage))
+        let addressBar = FakeAccessibilityNode("AXTextField", in: FakeAccessibilityNode("AXToolbar", in: window))
+        // The Chrome kit's folder picker: a sheet on the window, in no page.
+        let goToFolderField = FakeAccessibilityNode("AXTextField", in: FakeAccessibilityNode("AXSheet", in: window))
+        func focusedPage(_ focusedNode: FakeAccessibilityNode?) -> FakeAccessibilityNode? {
+            AccessibilityElementMatching.focusedPageWebArea(
+                focusedNode: focusedNode, parent: { $0.parent }, isWebArea: { $0.role == "AXWebArea" },
+                mainWindowFirstWebArea: { mainPage }
+            )
+        }
+        #expect(focusedPage(sidePanelField) === sidePanelPage)
+        // Focus in no page: the window's page is the one showing, so chrome://extensions/ is still told with the picker open.
+        #expect(focusedPage(goToFolderField) === mainPage)
+        #expect(focusedPage(addressBar) === mainPage)
+        #expect(focusedPage(nil) === mainPage)
+    }
+
+    @Test func anElementsPageIsTheNearestWebAreaAmongItsOwnParents() throws {
+        let window = FakeAccessibilityNode("AXWindow")
+        let page = FakeAccessibilityNode("AXWebArea", in: FakeAccessibilityNode("AXGroup", in: window))
+        let framedPage = FakeAccessibilityNode("AXWebArea", in: FakeAccessibilityNode("AXGroup", in: page))
+        let framedButton = FakeAccessibilityNode("AXButton", in: FakeAccessibilityNode("AXGroup", in: framedPage))
+        let toolbarButton = FakeAccessibilityNode("AXButton", in: FakeAccessibilityNode("AXToolbar", in: window))
+        #expect(FakeAccessibilityNode.enclosingWebArea(of: framedButton) === framedPage)
+        #expect(FakeAccessibilityNode.enclosingWebArea(of: page) === page)
+        #expect(FakeAccessibilityNode.enclosingWebArea(of: toolbarButton) == nil)
+        // No further up than the walk looks.
+        var deepNode = page
+        for _ in 0..<AccessibilityElementLocator.maximumAncestorDepthForWebArea {
+            deepNode = FakeAccessibilityNode("AXGroup", in: deepNode)
+        }
+        #expect(FakeAccessibilityNode.enclosingWebArea(of: deepNode) == nil)
+        #expect(FakeAccessibilityNode.enclosingWebArea(of: try #require(deepNode.parent)) === page)
     }
 }
