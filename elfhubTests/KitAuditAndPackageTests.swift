@@ -253,6 +253,16 @@ struct KitAuditTests {
         #expect(KitStaticChecks.findings(inFiles: [strayScript]).map(\.lineNumber) == [1, 2])
     }
 
+    @Test func aLineTooLongToCheckBlocksTheKitWithoutBeingMatched() {
+        let longLine = String(repeating: "curl ", count: 801)   // 4,005 characters
+        #expect(Self.problems(in: longLine).map(\.problem) == ["has a line too long to check"])
+        let theLongLineBlocksUse = Self.problems(in: longLine).allSatisfy(\.blocksUse)
+        #expect(theLongLineBlocksUse)
+        #expect(Self.problems(in: "echo ok\n" + longLine).map(\.problem) == ["has a line too long to check"])
+        #expect(Self.problems(in: String(repeating: "a", count: KitStaticChecks.maximumCheckedLineCharacters)).isEmpty)
+        #expect(Self.problems(in: String(repeating: "a", count: 4_001), path: "commands/x/run.js").map(\.problem) == ["has a line too long to check"])
+    }
+
     // MARK: The review's answer
 
     @Test func theReviewsVerdictIsReadFromItsJSON() {
@@ -339,6 +349,14 @@ struct KitAuditTests {
             return
         }
         #expect(auditRecord.verdict == .failed)
+    }
+
+    @Test func aKitTooLargeToCheckFailsBeforeItsFilesAreScanned() async {
+        let hugeScript = KitContents.TextFile(path: "commands/x/run.sh", text: String(repeating: "sudo true\n", count: 12_001))   // 120,010 characters
+        let kitContents = KitContents(textFiles: [hugeScript], problems: [], fingerprint: "fingerprint")
+        // Called off the main actor: it must be nonisolated to compile.
+        let findings = await Task.detached { KitAuditor.automaticFindings(inKitContents: kitContents, kitSlug: "notes") }.value
+        #expect(findings == [KitAuditFinding(path: "notes", lineNumber: 0, problem: "is too large to check", blocksUse: true)])
     }
 
     // MARK: Trust
