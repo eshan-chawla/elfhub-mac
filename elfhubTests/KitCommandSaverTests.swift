@@ -428,21 +428,39 @@ struct KitCommandSaverTests {
         #expect(!KitCommandAuthorship.isElfWritten(reference, library: library))           // a note doesn't make it the Elf's
     }
 
+    /// An imported kit "trello" (source third-party, site trello.com) with one command written by hand straight into its
+    /// folder: its COMMAND.md and one code file. Returns the code file's URL.
+    private static func addImportedTrelloKit(
+        to library: KitLibrary, commandSlug: String, commandMarkdown: String, codeFileName: String, code: String
+    ) throws -> URL {
+        let commandFolderURL = library.directory.appendingPathComponent("trello/commands/\(commandSlug)", isDirectory: true)
+        try FileManager.default.createDirectory(at: commandFolderURL, withIntermediateDirectories: true)
+        try "---\nname: Trello\ndescription: boards\nsites: trello.com\nsource: third-party\n---\nBy someone.\n".write(
+            to: library.directory.appendingPathComponent("trello/KIT.md"), atomically: true, encoding: .utf8
+        )
+        try commandMarkdown.write(to: commandFolderURL.appendingPathComponent(KitCommand.fileName), atomically: true, encoding: .utf8)
+        let codeURL = commandFolderURL.appendingPathComponent(codeFileName)
+        try code.write(to: codeURL, atomically: true, encoding: .utf8)
+        return codeURL
+    }
+
+    /// A hand-written screen command's script, as KitRecordingTests' imported kit has it.
+    private static let handWrittenArchiveScript = "#!/bin/sh\nif \"$ELFHUB_ACT\" state --app com.google.Chrome --dom-id menu; then echo open; fi\n"
+
+    private static func trelloTarget(domIdentifier: String) -> KitRecordedTarget {
+        KitRecordedTarget(applicationBundleIdentifier: Self.chrome, domIdentifier: domIdentifier, role: nil, name: nil, webPageHost: "trello.com")
+    }
+
     @Test func saveCommandInABackgroundTaskNeverReplacesHandWrittenCode() async throws {
         let (library, rootURL, cleanUp) = Self.makeLibrary()
         defer { cleanUp() }
         // An imported kit "trello" (source third-party) with a hand-written terminal command "count", run.sh "wc -l notes.txt\n".
         let reference = try #require(KitCommandReference("trello/count"))
-        let commandFolderURL = library.directory.appendingPathComponent("trello/commands/count", isDirectory: true)
-        try FileManager.default.createDirectory(at: commandFolderURL, withIntermediateDirectories: true)
-        try "---\nname: Trello\ndescription: boards\nsites: trello.com\nsource: third-party\n---\nBy someone.\n".write(
-            to: library.directory.appendingPathComponent("trello/KIT.md"), atomically: true, encoding: .utf8
+        let scriptURL = try Self.addImportedTrelloKit(
+            to: library, commandSlug: "count",
+            commandMarkdown: "---\nname: count\ndescription: counts the notes\nkind: terminal\n---\nCounts the lines of notes.txt.\n",
+            codeFileName: KitCommand.scriptFileName, code: "wc -l notes.txt\n"
         )
-        try "---\nname: count\ndescription: counts the notes\nkind: terminal\n---\nCounts the lines of notes.txt.\n".write(
-            to: commandFolderURL.appendingPathComponent(KitCommand.fileName), atomically: true, encoding: .utf8
-        )
-        let scriptURL = commandFolderURL.appendingPathComponent(KitCommand.scriptFileName)
-        try "wc -l notes.txt\n".write(to: scriptURL, atomically: true, encoding: .utf8)
         let (taskContext, cleanUpTaskContext) = try Self.makeToolContext(origin: .task(taskIdentifier: UUID()))
         defer { cleanUpTaskContext() }
         let (turnContext, cleanUpTurnContext) = try Self.makeToolContext(origin: .turn(conversationIdentifier: nil))
@@ -458,5 +476,163 @@ struct KitCommandSaverTests {
         #expect(!(try await tool.run(argumentsJSON: arguments, context: turnContext)).isFailure)
         #expect(KitCommandAuthorship.isElfWritten(reference, library: library))
         #expect(!(try await tool.run(argumentsJSON: #"{"kit":"trello","command":"count","description":"counts","script":"echo 4"}"#, context: taskContext)).isFailure)
+    }
+
+    @Test func saveScreenStepsInABackgroundTaskNeverReplacesHandWrittenCode() async throws {
+        let (library, rootURL, cleanUp) = Self.makeLibrary()
+        defer { cleanUp() }
+        // The imported "trello" kit's hand-written screen command "archive-card".
+        let reference = try #require(KitCommandReference("trello/archive-card"))
+        let scriptURL = try Self.addImportedTrelloKit(
+            to: library, commandSlug: "archive-card",
+            commandMarkdown: "---\nname: archive card\ndescription: archives a card\nkind: screen\n---\nOpen the card first.\n",
+            codeFileName: KitCommand.scriptFileName, code: Self.handWrittenArchiveScript
+        )
+        let saver = Self.saver(library, rootURL: rootURL, reviewer: Self.passingReviewer)
+        let recording = ScreenWorkForTurn.FinishedSubtaskRecording(
+            subtask: ScreenAgentSubtask(task: "archive the card", contextFromElf: "", doneWhen: ""),
+            recordedKitSteps: [.click(Self.trelloTarget(domIdentifier: "archive"))],
+            stepRecordLines: []
+        )
+        let request = KitSaveRequest(kitName: "trello", commandName: "archive card", description: "archives a card", inputs: [])
+
+        // save_as and save_screen_steps pass what the tool context's origin allows, as save_command does.
+        let inTask = await saver.saveScreenSteps(
+            recording, as: request,
+            mayReplaceHandWrittenCode: KitCommandAuthorship.mayReplaceHandWrittenCode(savingFrom: .task(taskIdentifier: UUID()))
+        )
+        #expect(inTask.resultSentence == "Not saved as a kit command: " + KitCommandAuthorship.handWrittenRefusal(reference))
+        #expect(inTask.chatNote == nil)
+        #expect(try String(contentsOf: scriptURL, encoding: .utf8) == Self.handWrittenArchiveScript)
+        // In the user's own turn the steps replace it, and from then on the code is the Elf's.
+        let inTurn = await saver.saveScreenSteps(
+            recording, as: request,
+            mayReplaceHandWrittenCode: KitCommandAuthorship.mayReplaceHandWrittenCode(savingFrom: .turn(conversationIdentifier: nil))
+        )
+        #expect(inTurn.chatNote == "added “archive card” to the Trello kit")
+        #expect(KitCommandAuthorship.isElfWritten(reference, library: library))
+    }
+
+    @Test(.timeLimit(.minutes(1))) func aNoteWaitingBehindAnElfsSaveNeverWritesTheOldCodeBackOrMarksIt() async throws {
+        let (library, rootURL, cleanUp) = Self.makeLibrary()
+        defer { cleanUp() }
+        let scriptURL = try Self.addImportedTrelloKit(
+            to: library, commandSlug: "archive-card",
+            commandMarkdown: "---\nname: archive card\ndescription: archives a card\nkind: screen\n---\nOpen the card first.\n",
+            codeFileName: KitCommand.scriptFileName, code: Self.handWrittenArchiveScript
+        )
+        let kit = try #require(library.readKit(slug: "trello"))
+        let handWrittenCommand = try #require(kit.command(withSlug: "archive-card"))
+        let gate = GatedKitReview(laterVerdict: "pass")
+        let saver = Self.saver(library, rootURL: rootURL, reviewer: gate.reviewer)
+        let runner = KitCommandRunner(library: library, sessionRegistry: nil, isActionModeEnabled: { true }, hasAccessibilityPermission: { true }, recordAuditEntry: { _ in })
+        let saveCommandTool = SaveCommandTool(saver: saver, runner: runner)
+        let (turnContext, cleanUpTurnContext) = try Self.makeToolContext()
+        defer { cleanUpTurnContext() }
+        let workedByHand = ScreenWorkForTurn.FinishedSubtaskRecording(
+            subtask: ScreenAgentSubtask(task: "archive the card", contextFromElf: "", doneWhen: ""),
+            recordedKitSteps: [.click(Self.trelloTarget(domIdentifier: "archive"))],
+            stepRecordLines: []
+        )
+
+        // An earlier save into the kit holds it while the gated reviewer checks it.
+        var tidyDraft = Self.terminalDraft("tidy", script: "echo tidy\n")
+        tidyDraft.applicationBundleIdentifiers = []
+        let earlierSave = Task {
+            await saver.save(tidyDraft, request: KitSaveRequest(kitName: "trello", commandName: "tidy", description: "", inputs: []), intoKitSlug: "trello")
+        }
+        await yieldUntil { gate.isWaiting }
+        // In the user's turn, save_command replaces "archive-card" with the Elf's code; it waits for the kit.
+        let elfsSave = Task {
+            try await saveCommandTool.run(argumentsJSON: #"{"kit":"trello","command":"archive card","description":"archives","script":"echo archived"}"#, context: turnContext)
+        }
+        for _ in 0..<100 { await Task.yield() }                     // lets it get as far as waiting its turn
+        // The screen agent did the job by hand: the note reads the hand-written code now, and waits behind the Elf's save.
+        let note = Task {
+            await saver.repair(handWrittenCommand, of: kit, inputsThisTime: [:], failureReason: "the menu didn't open", recording: workedByHand)
+        }
+        for _ in 0..<100 { await Task.yield() }
+        gate.answer(verdict: "pass")
+
+        #expect(Self.reasonNotSaved(await earlierSave.value) == nil)
+        #expect(!(try await elfsSave.value).isFailure)
+        let noting = try #require(await note.value)
+        #expect(noting.chatNote == nil)
+        #expect(noting.resultSentence == "what worked by hand wasn't noted with trello/archive-card: trello/archive-card changed while the note was being written, so nothing was noted.")
+        // The Elf's code stays as written, still marked as the Elf's; the old code isn't written back or marked.
+        #expect(try String(contentsOf: scriptURL, encoding: .utf8) == "echo archived\n")
+        #expect(library.readKit(slug: "trello")?.command(withSlug: "archive-card")?.kind == .terminal)
+        #expect(library.runStats(forKitSlug: "trello")["archive-card"]?.elfWrittenCodeSHA256 == KitCommandAuthorship.codeSHA256("echo archived\n"))
+    }
+
+    @Test func aBackgroundSaveNeverDeletesCodeBesideACommandFileThatDoesntParse() async throws {
+        let (library, rootURL, cleanUp) = Self.makeLibrary()
+        defer { cleanUp() }
+        // "trello/list-cards": hand-written page code beside a COMMAND.md naming no kind elfhub knows, so the kit doesn't list it.
+        let reference = try #require(KitCommandReference("trello/list-cards"))
+        let codeURL = try Self.addImportedTrelloKit(
+            to: library, commandSlug: "list-cards",
+            commandMarkdown: "---\nname: list cards\ndescription: lists the cards\nkind: spaceship\n---\n",
+            codeFileName: KitCommand.pageScriptFileName, code: "return elfhub.findAll('.card').length;\n"
+        )
+        #expect(library.readKit(slug: "trello")?.command(withSlug: "list-cards") == nil)
+        let (taskContext, cleanUpTaskContext) = try Self.makeToolContext(origin: .task(taskIdentifier: UUID()))
+        defer { cleanUpTaskContext() }
+        let runner = KitCommandRunner(library: library, sessionRegistry: nil, isActionModeEnabled: { true }, hasAccessibilityPermission: { true }, recordAuditEntry: { _ in })
+        let tool = SaveCommandTool(saver: Self.saver(library, rootURL: rootURL, reviewer: Self.passingReviewer), runner: runner)
+
+        let inTask = try await tool.run(argumentsJSON: #"{"kit":"trello","command":"list cards","description":"lists","script":"echo 3"}"#, context: taskContext)
+        #expect(inTask.resultText == "not saved: " + KitCommandAuthorship.handWrittenRefusal(reference))
+        #expect(try String(contentsOf: codeURL, encoding: .utf8) == "return elfhub.findAll('.card').length;\n")
+    }
+
+    @Test func aMarkThatCantBeReadCountsAsHandWritten() async throws {
+        let (library, rootURL, cleanUp) = Self.makeLibrary()
+        defer { cleanUp() }
+        await Self.saveCheckedCommands([("tidy", "echo tidy\n")], library: library, rootURL: rootURL)
+        let reference = try #require(KitCommandReference("numbers/tidy"))
+        #expect(KitCommandAuthorship.isElfWritten(reference, library: library))
+        let statsURL = library.directory.appendingPathComponent("numbers/\(KitLibrary.statsFileName)")
+        // A mark of the wrong type: the run counts still read, and the command counts as hand-written.
+        try #"{"tidy":{"successfulRuns":2,"elfWrittenCodeSHA256":42}}"#.write(to: statsURL, atomically: true, encoding: .utf8)
+        #expect(!KitCommandAuthorship.isElfWritten(reference, library: library))
+        #expect(library.runStats(forKitSlug: "numbers")["tidy"]?.successfulRuns == 2)
+        // A .stats.json that isn't JSON at all: hand-written too.
+        try "not json".write(to: statsURL, atomically: true, encoding: .utf8)
+        #expect(!KitCommandAuthorship.isElfWritten(reference, library: library))
+    }
+
+    @Test func aSaveThatIsPutBackLeavesTheMarkAsItWas() async throws {
+        let (library, rootURL, cleanUp) = Self.makeLibrary()
+        defer { cleanUp() }
+        await Self.saveCheckedCommands([("tidy", "echo one\n")], library: library, rootURL: rootURL)
+        let reference = try #require(KitCommandReference("numbers/tidy"))
+        #expect(library.runStats(forKitSlug: "numbers")["tidy"]?.elfWrittenCodeSHA256 == KitCommandAuthorship.codeSHA256("echo one\n"))
+        let failingReviewer = KitModelReviewer(modelName: "test model") { _ in #"{"verdict":"fail","reason":"it does more than it says"}"# }
+        let refused = await Self.saver(library, rootURL: rootURL, reviewer: failingReviewer).save(
+            Self.terminalDraft("tidy", script: "echo two\n"),
+            request: KitSaveRequest(kitName: "Numbers", commandName: "tidy", description: "", inputs: [])
+        )
+        #expect(Self.reasonNotSaved(refused) != nil)
+        #expect(try String(contentsOf: library.directory.appendingPathComponent("numbers/commands/tidy/run.sh"), encoding: .utf8) == "echo one\n")
+        #expect(library.runStats(forKitSlug: "numbers")["tidy"]?.elfWrittenCodeSHA256 == KitCommandAuthorship.codeSHA256("echo one\n"))
+        #expect(KitCommandAuthorship.isElfWritten(reference, library: library))
+    }
+
+    @Test func aSaveThatCantBeWrittenTellsTheElfInElfhubsOwnWords() async throws {
+        let (library, rootURL, cleanUp) = Self.makeLibrary()
+        defer { cleanUp() }
+        await Self.saveCheckedCommands([("tidy", "echo tidy\n")], library: library, rootURL: rootURL)
+        // The staging folder is a file now, so the save's backup can't be made and nothing is written.
+        let importsURL = rootURL.appendingPathComponent("Imports")
+        try? FileManager.default.removeItem(at: importsURL)
+        try "not a folder".write(to: importsURL, atomically: true, encoding: .utf8)
+        let outcome = await Self.saver(library, rootURL: rootURL, reviewer: Self.passingReviewer).save(
+            Self.terminalDraft("sweep", script: "echo sweep\n"),
+            request: KitSaveRequest(kitName: "Numbers", commandName: "sweep", description: "", inputs: [])
+        )
+        // elfhub's own sentence, never the error's words (which can name a path or a kit's file names).
+        #expect(outcome == .notSaved(reason: "it couldn't be written into the kit; ask the user to look at it in Settings › Kits."))
+        #expect(library.readKit(slug: "numbers")?.command(withSlug: "sweep") == nil)
     }
 }

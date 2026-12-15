@@ -554,7 +554,7 @@ struct HandToScreenAgentTool: ElfTool {
             SavedKitActivity(purpose: .save, title: "“\(saveRequest.commandName)”", kindName: KitCommandKind.screen.displayName),
             send: reportKitActivity
         )
-        let saving = await commandSaver.saveScreenSteps(screenWork.lastFinishedSubtaskRecording, as: saveRequest)
+        let saving = await commandSaver.saveScreenSteps(screenWork.lastFinishedSubtaskRecording, as: saveRequest, mayReplaceHandWrittenCode: KitCommandAuthorship.mayReplaceHandWrittenCode(savingFrom: context.origin))
         try Task.checkCancellation()
         // A chat note comes only with a saved command.
         activityReport.finish(saving.chatNote == nil ? .failed : .done, result: saving.chatNote ?? saving.resultSentence)

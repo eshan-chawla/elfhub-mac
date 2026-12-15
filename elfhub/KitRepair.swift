@@ -161,10 +161,6 @@ struct FixCommandTool: ElfTool {
         if let reasonElfsDontChangeIt = kit.reasonElfsDontChangeIt {
             return .failure(reasonElfsDontChangeIt)
         }
-        // A repair would rewrite its code: only code an Elf's save wrote is rewritten in the background.
-        guard KitCommandAuthorship.isElfWritten(commandReference, library: library) else {
-            return .failure(KitCommandAuthorship.handWrittenRefusal(commandReference))
-        }
         // Its list came back short this turn only because its page was out
         // of sight while it loaded: a repair would test its code with the
         // page shown, pass, and change nothing about the next run.
@@ -179,6 +175,11 @@ struct FixCommandTool: ElfTool {
         }
         // A wrong answer doesn't count as a run that worked.
         library.recordRun(of: commandReference, succeeded: false)
+        // A repair would rewrite its code: only code an Elf's save wrote is rewritten in the background. Asked after
+        // the run is counted, so a hand-written command the user said was wrong still counts the wrong answer.
+        guard KitCommandAuthorship.isElfWritten(commandReference, library: library) else {
+            return .failure(KitCommandAuthorship.handWrittenRefusal(commandReference))
+        }
         var conversationIdentifier: UUID?
         if case let .turn(turnConversationIdentifier) = context.origin {
             conversationIdentifier = turnConversationIdentifier

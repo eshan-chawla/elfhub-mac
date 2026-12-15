@@ -27,9 +27,10 @@
 //  Elf's kept save wrote (KitCommandAuthorship: its SHA-256 against the
 //  one kept in .stats.json). Any other — written by hand, imported or
 //  edited by the user — isn't rewritten from one run's steps (its logic
-//  would be lost) nor replaced by a background task's save_command; what
-//  worked by hand is noted with it instead, for the screen agent next
-//  time. Each change is noted for Settings › Kits.
+//  would be lost) nor replaced by a save in a background task (save_command,
+//  save_as, save_screen_steps); what worked by hand is noted with it
+//  instead, for the screen agent next time, and a note never changes the
+//  code. Each change is noted for Settings › Kits.
 //
 
 import Foundation
@@ -59,6 +60,13 @@ final class KitCommandSaver {
     static let filesChangedDuringCheckReason = "it couldn't be checked: the kit's files changed while it was being checked. Save it again."
     /// Why a save isn't kept when its first run changed the kit's files: what it left was never checked.
     static let trialChangedFilesReason = "its first run left the kit different from what was checked, so it isn't kept. A command must not write into its own folder."
+    /// Why a save isn't kept when it couldn't be backed up or written: elfhub's words, never the error's.
+    static let couldNotWriteReason = "it couldn't be written into the kit; ask the user to look at it in Settings › Kits."
+
+    /// Why a note isn't written when the command's code changed (or the command went) after the note read it.
+    static func codeChangedWhileNotingReason(_ commandReference: KitCommandReference) -> String {
+        "\(commandReference) changed while the note was being written, so nothing was noted."
+    }
 
     init(
         library: KitLibrary,
@@ -84,13 +92,17 @@ final class KitCommandSaver {
     /// files as they are after each. Without `mayReplaceHandWrittenCode`
     /// (a background task's save, a repair) it never replaces code that
     /// isn't an Elf's (`KitCommandAuthorship`). A kept save that wrote new
-    /// code marks that code as the Elf's.
+    /// code marks that code as the Elf's. A note (`onlyAddsANote`) changes
+    /// only COMMAND.md: the draft carries the code as the note read it, the
+    /// save is refused when the code on disk isn't that any more, and it
+    /// never marks the code.
     func save(
         _ draft: KitCommandDraft,
         request saveRequest: KitSaveRequest,
         intoKitSlug fixedKitSlug: String? = nil,
         changeSummary: String? = nil,
         mayReplaceHandWrittenCode: Bool = true,
+        onlyAddsANote: Bool = false,
         trialRun: ((KitCommandReference) async -> KitCommandResult)? = nil
     ) async -> KitSaveOutcome {
         let placement = fixedKitSlug.map { KitCommandPlacement(kitSlug: $0) } ?? KitCommandPlacement.choose(
@@ -151,12 +163,21 @@ final class KitCommandSaver {
         let replacesEarlierVersion = kit.command(withSlug: draft.command.slug) != nil
         // Read while this save holds the kit, so it is the code as the save before this one left it.
         let codeBeforeThisSave = library.readScript(of: commandReference)
-        // A command is there when its kit lists it or its code is on disk (a COMMAND.md that doesn't parse still
-        // leaves someone's code). Refused before anything is backed up or written.
-        let commandIsThere = replacesEarlierVersion || codeBeforeThisSave != nil
-        if !mayReplaceHandWrittenCode, commandIsThere, codeBeforeThisSave != draft.script,
-           !KitCommandAuthorship.isElfWritten(commandReference, library: library) {
-            return .notSaved(reason: KitCommandAuthorship.handWrittenRefusal(commandReference))
+        // Both refusals come before anything is backed up or written.
+        if onlyAddsANote {
+            // The note read the code before this save held the kit; the user or another save may have changed it (or
+            // removed the command) since. Writing the note then would put the code it read back over the newer code.
+            guard replacesEarlierVersion, codeBeforeThisSave == draft.script else {
+                return .notSaved(reason: Self.codeChangedWhileNotingReason(commandReference))
+            }
+        } else if !mayReplaceHandWrittenCode {
+            // A command is there when its kit lists it or its folder holds code (run.sh or run.js), even beside a
+            // COMMAND.md that doesn't parse: someone's code is still there.
+            let commandIsThere = replacesEarlierVersion || library.commandFolderHoldsCode(commandReference)
+            if commandIsThere, codeBeforeThisSave != draft.script,
+               !KitCommandAuthorship.isElfWritten(commandReference, library: library) {
+                return .notSaved(reason: KitCommandAuthorship.handWrittenRefusal(commandReference))
+            }
         }
 
         let backupURL: URL?
@@ -164,7 +185,10 @@ final class KitCommandSaver {
             backupURL = try library.backUpCommand(slug: draft.command.slug, inKitSlug: kit.slug, into: stagingDirectory)
             try library.writeCommand(draft.command, script: draft.script, kitMarkdown: kitMarkdownToWrite, inKitSlug: kit.slug)
         } catch {
-            return .notSaved(reason: "it couldn't be written: \(error.localizedDescription)")
+            // elfhub's own sentence for the Elf, never the error's words (they can name a path with the user's name or a
+            // kit's file names); those go only to this Mac's log.
+            companionLogger.error("A kit save couldn't be written (\(kit.slug, privacy: .public)/\(draft.command.slug, privacy: .public)): \(error.localizedDescription, privacy: .private)")
+            return .notSaved(reason: Self.couldNotWriteReason)
         }
         // Only what this save wrote is put back (its command's folder, KIT.md when it wrote it, and the check's record),
         // so an edit the user made elsewhere in the kit while it was checked stays.
@@ -220,8 +244,8 @@ final class KitCommandSaver {
         }
 
         // Kept: new code is the Elf's from now on (.stats.json is outside the check's fingerprint, so this leaves the
-        // kit's trust as it is). A save that keeps the code (a note) leaves the mark as it was.
-        if let savedCode = draft.script, savedCode != codeBeforeThisSave {
+        // kit's trust as it is). A note never marks the code, and a save that kept the code leaves the mark as it was.
+        if !onlyAddsANote, let savedCode = draft.script, savedCode != codeBeforeThisSave {
             library.updateRunStats(of: commandReference) { $0.elfWrittenCodeSHA256 = KitCommandAuthorship.codeSHA256(savedCode) }
         }
         if let backupURL {
@@ -263,10 +287,13 @@ final class KitCommandSaver {
     }
 
     /// The finished sub-task's steps saved as `saveRequest` asks: the
-    /// sentence the hand-over's result gets, and the chat's note.
+    /// sentence the hand-over's result gets, and the chat's note. Its tools
+    /// pass `mayReplaceHandWrittenCode` as their context's origin allows
+    /// (`KitCommandAuthorship.mayReplaceHandWrittenCode(savingFrom:)`).
     func saveScreenSteps(
         _ recording: ScreenWorkForTurn.FinishedSubtaskRecording?,
-        as saveRequest: KitSaveRequest
+        as saveRequest: KitSaveRequest,
+        mayReplaceHandWrittenCode: Bool = true
     ) async -> (resultSentence: String, chatNote: String?) {
         guard let recording else {
             return ("Not saved as a kit command: the screen agent didn't report it done.", nil)
@@ -280,7 +307,7 @@ final class KitCommandSaver {
         case let .failure(writerProblem):
             return ("Not saved as a kit command: \(writerProblem.reason)", nil)
         case let .success(draft):
-            switch await save(draft, request: saveRequest) {
+            switch await save(draft, request: saveRequest, mayReplaceHandWrittenCode: mayReplaceHandWrittenCode) {
             case let .saved(commandReference, kitName, _, replacedEarlierVersion):
                 return (
                     "Saved as the kit command \(commandReference)\(replacedEarlierVersion ? " (replacing its earlier version)" : ""): next time, call kit with it instead of handing this over.",
@@ -308,10 +335,10 @@ final class KitCommandSaver {
     ) async -> (resultSentence: String, chatNote: String?)? {
         guard !kit.source.isKeptAsPublished, command.kind == .screen || command.kind == .page, let recording,
               let commandReference = KitCommandReference(kitSlug: kit.slug, commandSlug: command.slug) else { return nil }
-        let currentScript = library.readScript(of: commandReference) ?? ""
         guard command.kind == .screen, KitCommandAuthorship.isElfWritten(commandReference, library: library) else {
             return await noteWhatWorkedByHand(
-                command, of: kit, script: currentScript, inputsThisTime: inputsThisTime, failureReason: failureReason, recording: recording
+                command, of: kit, codeAsRead: library.readScript(of: commandReference), inputsThisTime: inputsThisTime,
+                failureReason: failureReason, recording: recording
             )
         }
         guard case var .success(draft) = KitCommandWriter.screenCommand(
@@ -340,7 +367,7 @@ final class KitCommandSaver {
     private func noteWhatWorkedByHand(
         _ command: KitCommand,
         of kit: Kit,
-        script: String,
+        codeAsRead: String?,
         inputsThisTime: [String: String],
         failureReason: String,
         recording: ScreenWorkForTurn.FinishedSubtaskRecording
@@ -354,15 +381,15 @@ final class KitCommandSaver {
             inputs: KitSaveRequest(repairing: command, inputsThisTime: inputsThisTime).inputs,
             date: currentDate()
         )
-        let draft = KitCommandDraft(command: notedCommand, script: script.isEmpty ? nil : script, applicationBundleIdentifiers: [], websiteHosts: [])
-        // A note keeps the code as it was read; if the user changed it since, the note doesn't write the old code back
-        // (nor mark it as the Elf's).
+        let draft = KitCommandDraft(command: notedCommand, script: codeAsRead, applicationBundleIdentifiers: [], websiteHosts: [])
+        // The code was read before the save holds the kit, so the user or another save may change it meanwhile: a note's
+        // save is refused then, so it never writes the code it read back over newer code, and it never marks the code.
         switch await save(
             draft,
             request: KitSaveRequest(repairing: command, inputsThisTime: [:]),
             intoKitSlug: kit.slug,
             changeSummary: "noted how “\(command.name)” was done by hand",
-            mayReplaceHandWrittenCode: false
+            onlyAddsANote: true
         ) {
         case let .saved(commandReference, kitName, _, _):
             return (
@@ -384,11 +411,20 @@ final class KitCommandSaver {
 /// by hand are hand-written without any rule about them, and a mark that
 /// can't be read fails towards "hand-written". Its COMMAND.md (a
 /// description, a note) doesn't count: the rule protects the logic. Only
-/// an Elf's code is rewritten by a repair or replaced by a background
-/// task's save.
+/// an Elf's code is rewritten by a repair or replaced by a save in a
+/// background task (save_command, save_as or save_screen_steps).
 nonisolated enum KitCommandAuthorship {
     static func codeSHA256(_ code: String) -> String {
         ElfImportValidator.sha256Hex(Data(code.utf8))
+    }
+
+    /// Whether a save made from `origin` may replace code that isn't an Elf's: only in the user's own turn, never in a
+    /// background task (a repair, a scheduled run) or anywhere else. save_command, save_as and save_screen_steps all ask.
+    static func mayReplaceHandWrittenCode(savingFrom origin: ElfChangeLogEntry.Origin) -> Bool {
+        if case .turn = origin {
+            return true
+        }
+        return false
     }
 
     static func isElfWritten(_ commandReference: KitCommandReference, library: KitLibrary) -> Bool {
@@ -517,11 +553,8 @@ struct SaveCommandTool: ElfTool {
         var wasSecondRunMade = false
         // Only in the user's own turn may a save replace code that isn't an Elf's: a background task (a repair, say)
         // never rewrites a hand-written, imported or edited command.
-        var isTheUsersOwnTurn = false
-        if case .turn = context.origin {
-            isTheUsersOwnTurn = true
-        }
-        let saveOutcome = await saver.save(draft, request: saveRequest, mayReplaceHandWrittenCode: isTheUsersOwnTurn, trialRun: { commandReference in
+        let mayReplaceHandWrittenCode = KitCommandAuthorship.mayReplaceHandWrittenCode(savingFrom: context.origin)
+        let saveOutcome = await saver.save(draft, request: saveRequest, mayReplaceHandWrittenCode: mayReplaceHandWrittenCode, trialRun: { commandReference in
             activityReport.addProgressLine("checked; first run of \(commandReference)")
             // Set before the run so a failed or stopped one counts too.
             context.turnEffectLedger.recordKitCommandStarted(commandReference.description)
@@ -716,7 +749,10 @@ struct SaveScreenStepsTool: ElfTool {
             send: reportKitActivity
         )
         activityReport.addProgressLine("from sub-task" + (chosenRecordings.count == 1 ? " " : "s ") + chosenRecordings.map { String($0.subtaskNumber) }.joined(separator: ", "))
-        let saving = await commandSaver.saveScreenSteps(Self.combined(chosenRecordings), as: saveRequest)
+        let saving = await commandSaver.saveScreenSteps(
+            Self.combined(chosenRecordings), as: saveRequest,
+            mayReplaceHandWrittenCode: KitCommandAuthorship.mayReplaceHandWrittenCode(savingFrom: context.origin)
+        )
         try Task.checkCancellation()
         // A chat note comes only with a saved command.
         guard let chatNote = saving.chatNote else {

@@ -654,6 +654,15 @@ nonisolated struct KitLibrary: Equatable, Sendable {
         return try? String(contentsOf: commandFolderURL.appendingPathComponent(codeFileName), encoding: .utf8)
     }
 
+    /// Whether the command's folder holds a code file (run.sh or run.js, a link counting too), whatever its COMMAND.md
+    /// says or whether it parses at all.
+    func commandFolderHoldsCode(_ commandReference: KitCommandReference) -> Bool {
+        guard let commandFolderURL = try? commandFolderURL(for: commandReference) else { return false }
+        return [KitCommand.scriptFileName, KitCommand.pageScriptFileName].contains { codeFileName in
+            (try? FileManager.default.attributesOfItem(atPath: commandFolderURL.appendingPathComponent(codeFileName).path)) != nil
+        }
+    }
+
     // MARK: What Elfs changed
 
     /// What Elfs added to or changed in a kit, newest last (shown in

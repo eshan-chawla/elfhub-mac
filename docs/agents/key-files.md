@@ -766,12 +766,14 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   action and its receipt), `KitSaveInput` / `KitSaveRequest` (hand_to_screen_agent's `save_as`, a repair's request, the schema),
   `KitCommandDraft`, `KitCommandWriter` (steps → screen command and run.sh, typed values as inputs, addresses without queries),
   `KitShell` (quoting), `KitCommandPlacement` (which kit).
-- **`KitCommandSaver.swift`** (~765 lines) — `KitCommandSaver` (save into any kit but a built-in or official one, one save per kit at
+- **`KitCommandSaver.swift`** (~800 lines) — `KitCommandSaver` (save into any kit but a built-in or official one, one save per kit at
   a time (`waitForTurn` / `endTurn`), with the command's backup, check, optional trial run and rollback of only that command, KIT.md
-  and the check's record; outside the user's turn never over code that isn't an Elf's (`mayReplaceHandWrittenCode`); a kept save's
-  new code marked as the Elf's; `saveScreenSteps` for save_as; `repair`, rewriting only an Elf's code and keeping the earlier
-  version; any other, and a page command, only noted), `KitSaveOutcome`, `KitCommandAuthorship` (whose code a command is: its
-  SHA-256 against the mark in .stats.json; `handWrittenRefusal`), and `SaveCommandTool` (`save_command`: terminal scripts and page
+  and the check's record; save_command, save_as and save_screen_steps outside the user's turn never over code that isn't an Elf's
+  (`mayReplaceHandWrittenCode`); a kept save's new code marked as the Elf's; a note (`onlyAddsANote`) refused when the code changed
+  after it was read, never changing the code or the mark; `saveScreenSteps` for save_as; `repair`, rewriting only an Elf's code and
+  keeping the earlier version; any other, and a page command, only noted), `KitSaveOutcome`, `KitCommandAuthorship` (whose code a
+  command is: its SHA-256 against the mark in .stats.json; `handWrittenRefusal`; `mayReplaceHandWrittenCode(savingFrom:)`, only in
+  the user's turn), and `SaveCommandTool` (`save_command`: terminal scripts and page
   code, `pageCommandSite`), `KitLearningSettings` ("Learn kit commands as Elfs work", on by default) and `SaveScreenStepsTool`
   (`save_screen_steps`: the turn's finished sub-tasks saved after the fact as one command).
 - **`KitPackage.swift`** (~255 lines) — the .kit file: `KitPackageManifest` (`com.elfhub.kit` version 1), `KitPackage` (layout, limits,

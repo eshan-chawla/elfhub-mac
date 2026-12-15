@@ -78,12 +78,13 @@ struct KitRepairTests {
         return (toolContext, { try? FileManager.default.removeItem(at: home.directory) })
     }
 
-    @Test func aHandWrittenCommandIsNeverQueuedForABackgroundRepair() async throws {
-        // A library with a hand-written page command "trello/list-cards" (written with library.writeCommand, checked).
+    private static let listCardsCode = "const { items } = await elfhub.loadAll('.card');\nreturn items.map((item) => elfhub.text(item));\n"
+
+    /// A checked third-party kit "trello" with a hand-written page command "list-cards" (written with library.writeCommand)
+    /// and, when asked, a hand-written screen command "archive-card".
+    private static func makeLibraryWithHandWrittenTrelloKit(withScreenCommand: Bool = false) throws -> (library: KitLibrary, cleanUp: () -> Void) {
         let rootURL = FileManager.default.temporaryDirectory.appendingPathComponent("kit-repairs-\(UUID().uuidString)", isDirectory: true)
-        defer { try? FileManager.default.removeItem(at: rootURL) }
         let library = KitLibrary(directory: rootURL.appendingPathComponent("Kits", isDirectory: true))
-        let reference = try #require(KitCommandReference("trello/list-cards"))
         let trelloKit = Kit(
             slug: "trello", name: "Trello", description: "boards",
             applicationBundleIdentifiers: [], websiteHosts: ["trello.com"],
@@ -95,9 +96,24 @@ struct KitRepairTests {
             kind: .page, inputs: [], outputs: "the cards", doneWhen: "", timeoutInSeconds: 30, body: ""
         )
         listCards.pageAddress = "https://trello.com/b/board"
-        let code = "const { items } = await elfhub.loadAll('.card');\nreturn items.map((item) => elfhub.text(item));\n"
-        try library.writeCommand(listCards, script: code, kitMarkdown: trelloKit.markdown, inKitSlug: "trello")
+        try library.writeCommand(listCards, script: Self.listCardsCode, kitMarkdown: trelloKit.markdown, inKitSlug: "trello")
+        if withScreenCommand {
+            let archiveCard = KitCommand(
+                slug: "archive-card", name: "archive card", description: "archives a card",
+                kind: .screen, inputs: [], outputs: "", doneWhen: "", timeoutInSeconds: 30, body: "Open the card first."
+            )
+            try library.writeCommand(archiveCard, script: "#!/bin/sh\n\"$ELFHUB_ACT\" click --app com.google.Chrome --dom-id archive\n", kitMarkdown: nil, inKitSlug: "trello")
+        }
         try KitCommandRunnerTests.markChecked(kitSlug: "trello", in: library)
+        return (library, { try? FileManager.default.removeItem(at: rootURL) })
+    }
+
+    @Test func aHandWrittenCommandIsNeverQueuedForABackgroundRepair() async throws {
+        // A library with a hand-written page command "trello/list-cards" (written with library.writeCommand, checked).
+        let (library, cleanUpLibrary) = try Self.makeLibraryWithHandWrittenTrelloKit()
+        defer { cleanUpLibrary() }
+        let reference = try #require(KitCommandReference("trello/list-cards"))
+        let code = Self.listCardsCode
         let (toolContext, cleanUpContext) = try Self.makeToolContext()
         defer { cleanUpContext() }
 
@@ -113,5 +129,26 @@ struct KitRepairTests {
         // Only the request made once the code was the Elf's ever starts.
         repairQueue.startWaitingRepairs()
         #expect(startedRepairs.map(\.commandReference) == [reference])
+    }
+
+    @Test func aHandWrittenCommandTheUserSaidWasWrongStillCountsAsAFailedRun() async throws {
+        let (library, cleanUpLibrary) = try Self.makeLibraryWithHandWrittenTrelloKit(withScreenCommand: true)
+        defer { cleanUpLibrary() }
+        let pageReference = try #require(KitCommandReference("trello/list-cards"))
+        let (toolContext, cleanUpContext) = try Self.makeToolContext()
+        defer { cleanUpContext() }
+        var requestedRepairs: [KitRepairRequest] = []
+        let fixTool = FixCommandTool(library: library, requestRepair: { requestedRepairs.append($0); return true })
+
+        // The hand-written page command isn't repaired, but the wrong answer still counts as a failed run.
+        let refused = try await fixTool.run(argumentsJSON: #"{"command":"trello/list-cards","problem":"it lists 2 of 9"}"#, context: toolContext)
+        #expect(refused.isFailure)
+        #expect(refused.resultText == KitCommandAuthorship.handWrittenRefusal(pageReference))
+        #expect(library.runStats(forKitSlug: "trello")["list-cards"]?.failedRuns == 1)
+        // A screen command still gets the kind's own answer.
+        let screenOutcome = try await fixTool.run(argumentsJSON: #"{"command":"trello/archive-card","problem":"it archived the wrong card"}"#, context: toolContext)
+        #expect(screenOutcome.isFailure)
+        #expect(screenOutcome.resultText == "trello/archive-card is a screen command: it's repaired when it fails and the screen agent then does the job, so run it again with kit.")
+        #expect(requestedRepairs.isEmpty)
     }
 }

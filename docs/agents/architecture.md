@@ -1041,7 +1041,10 @@
     `withoutThisRunsValues`), which the screen agent reads next time; and `save_command` (`SaveCommandTool`: a terminal script the
     Elf wrote, kept only when its first run with `test_inputs` works). A mark that can't be read counts as hand-written; COMMAND.md
     doesn't count (the rule protects the logic), and `KitCommandWriter.recordedScriptMarker`, the comment in recorded scripts, is
-    for readers and decides nothing. A kept save that wrote new code marks it; one that keeps the code (a note) leaves the mark.
+    for readers and decides nothing. A kept save that wrote new code marks it. A note (`save`'s `onlyAddsANote`) changes only
+    COMMAND.md and never the code or the mark: it carries the code as it read it, before its save held the kit, and once it holds
+    the kit it's refused when the code on disk isn't that any more (the user's edit or another Elf's save came between;
+    `codeChangedWhileNotingReason`), so it never writes old code back over newer code or marks it as the Elf's.
     Commands saved before the mark existed have none and count as hand-written until an Elf saves them again in the user's turn.
     `KitCommandWriter` turns steps into a screen command with no model: `set -e`, `open-url` / `open-app` (opens or brings an app
     forward and waits until it's in front), `wait` + `click` (with `--count`, `--right`, `--keys`) / `hover` / `drag` (`--to-…` or
@@ -1063,11 +1066,14 @@
     A save that isn't kept puts back only its command's folder, KIT.md (when it wrote it) and the check's record (`restoreCommand`; a
     new kit is removed), so the user's edits elsewhere in the kit stay; a put-back that fails ends the reason with elfhub's own
     sentence (the kit couldn't be put back; ask the user to look at it in Settings › Kits), never the error's words, which can name a
-    path with the user's name or a kit's file names (those go only to the Mac's log, private). Without `mayReplaceHandWrittenCode`
-    (save_command outside the user's own turn, as in a background repair task, and `repair`'s own rewrite and note) a save never
-    replaces code that isn't an Elf's: once it holds the kit, a command that is there whose code differs and isn't the Elf's is refused with
-    `KitCommandAuthorship.handWrittenRefusal` before anything is backed up or written. A save that waited for a new kit that was then
-    put back makes it again under the name the Elf gave, or its slug when the save named no kit. Each change is noted in the kit's
+    path with the user's name or a kit's file names (those go only to the Mac's log, private); so does a save that couldn't be
+    backed up or written (`couldNotWriteReason`). Without `mayReplaceHandWrittenCode` (save_command, save_as and save_screen_steps
+    outside the user's own turn, as in a background task, by `KitCommandAuthorship.mayReplaceHandWrittenCode(savingFrom:)`, and
+    `repair`'s own rewrite) a save never replaces code that isn't an Elf's: once it holds the kit, a command that is there (its kit
+    lists it, or its folder holds run.sh or run.js even beside a COMMAND.md that doesn't parse: `commandFolderHoldsCode`) whose code
+    differs and isn't the Elf's is refused with `KitCommandAuthorship.handWrittenRefusal` before anything is backed up or written.
+    A save that waited for a new kit that was then put back makes it again under the name the Elf gave, or its slug when the save
+    named no kit. Each change is noted in the kit's
     `.elf-changes.json` (outside the fingerprint, never exported; Settings › Kits shows "Improved by your Elfs: …"). The chat gets
     "added “X” to the Y kit" / "repaired “X” in the Y kit" / "noted in the Y kit how “X” was done by hand". The prompt's kits section
     says how to make commands whenever the kit tools are offered (`ElfPromptContext.offersKitTools`, `kitMakingHint`);
@@ -1194,8 +1200,9 @@
     the turn ends (`CompanionTurnPipeline` `onTurnEnded`) or a background task finishes. Only a command whose code is exactly what an
     Elf's kept save wrote is repaired (`KitCommandAuthorship.isElfWritten`, `KitCommandRunStats.elfWrittenCodeSHA256`): the queue
     (`KitRepairQueue`, given the library) never holds a hand-written, imported or user-edited one, `fix_command` answers
-    `KitCommandAuthorship.handWrittenRefusal` (right after the built-in and official kits' refusal), and save_command in a background
-    task never replaces such code (`mayReplaceHandWrittenCode` only in the user's turn). Each is an `ElfTask` with `kitRepairCommand`
+    `KitCommandAuthorship.handWrittenRefusal` (after the built-in and official kits' refusal and the kind's answer, once the wrong
+    answer is counted as a failed run), and save_command, save_as and save_screen_steps in a background task never replace such code
+    (`mayReplaceHandWrittenCode` only in the user's turn). Each is an `ElfTask` with `kitRepairCommand`
     for the Elf that ran it (one per command at a time, `ElfTaskScheduler.isKitRepairUnderway`), which gets the kit tools without the
     screen grant and an instruction with the command's code and steps (`KitRepairInstruction`: inspect with load_all, rewrite with
     loadAll, save_command under the same kit and command slugs, one sentence for the user, never "updated" unless saved). Its report lands

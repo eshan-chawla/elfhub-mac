@@ -467,20 +467,30 @@ One entry per test file, with what it covers.
   `puttingASaveBackTouchesOnlyItsCommandTheKitFileAndTheCheck`: a refused save puts back only its command, KIT.md and the check's
   record (the record from before the save, which doesn't vouch for the user's edit), keeping the user's edit to another command,
   and its backup is removed; `aRefusedSaveThatCouldntBePutBackTellsTheElfSo`: a put-back that fails ends the usual reason with
-  elfhub's own sentence, never the error's words (no path);
+  elfhub's own sentence, never the error's words (no path); `aSaveThatCantBeWrittenTellsTheElfInElfhubsOwnWords`: a save whose
+  backup can't be made says elfhub's fixed sentence and writes nothing;
   `aSaveThatWaitedForANewKitThatWasPutBackMakesItUnderItsName`: a kit made again after the one it waited for was put back keeps
   the Elf's name for it; `aSaveThatJoinsARunningCheckIsNeverReportedSavedForFilesThatWerentChecked`,
   `aSaveWhoseKitChangedWhileItWasCheckedIsNotReportedSaved`, `aTrialRunThatChangesTheKitsFilesIsNotKept`: a save is kept only when
   the kit's trust allows running with the files on disk after the check and after the trial run;
   `aCommandBackupHoldsOnlyTheCommandTheKitFileAndTheCheck`: a command's backup holds KIT.md, .audit.json and that command's files,
   not .versions/; `aRecordedScriptTheUserEditedIsHandWrittenAndOnlyGetsANote`: a recorded script the user edited (its marker
-  comment still there) is no longer the Elf's, and a repair only notes what worked by hand, keeping the edit and the mark;
-  `saveCommandInABackgroundTaskNeverReplacesHandWrittenCode`: save_command in a background task is refused over an imported kit's
-  hand-written code, replaces it in the user's turn, and from then on the code is the Elf's and a task may replace it)
+  comment still there) is no longer the Elf's, and a repair only notes what worked by hand, keeping the edit, and the code still
+  isn't the Elf's; `saveCommandInABackgroundTaskNeverReplacesHandWrittenCode`: save_command in a background task is refused over an
+  imported kit's hand-written code, replaces it in the user's turn, and from then on the code is the Elf's and a task may replace
+  it; `saveScreenStepsInABackgroundTaskNeverReplacesHandWrittenCode`: saveScreenSteps with a task's origin is refused over a
+  hand-written screen command of the same name and allowed with a turn's;
+  `aNoteWaitingBehindAnElfsSaveNeverWritesTheOldCodeBackOrMarksIt`: a note that read hand-written code while save_command waited
+  to replace it with the Elf's (behind a gated check) is refused, the Elf's code staying as written and marked;
+  `aBackgroundSaveNeverDeletesCodeBesideACommandFileThatDoesntParse`: a folder with run.js beside a COMMAND.md that doesn't parse
+  counts as a command, so a task's save_command is refused and run.js kept; `aMarkThatCantBeReadCountsAsHandWritten`: a mark of
+  the wrong type (run counts kept) or a .stats.json that isn't JSON reads as hand-written; `aSaveThatIsPutBackLeavesTheMarkAsItWas`:
+  a refused save leaves the code and its mark as they were)
 - `KitRepairTests` (`aRepairsInstructionFencesWhatWasWrong`: a repair's problem reaches the Elf only inside a fence;
   `aRepairsInstructionNamesTheKitAndCommandBySlug`: save_command is told the kit and command slugs, the user still reads names;
   `aHandWrittenCommandIsNeverQueuedForABackgroundRepair`: the queue and fix_command refuse a hand-written page command until its
-  code carries the Elf's mark)
+  code carries the Elf's mark; `aHandWrittenCommandTheUserSaidWasWrongStillCountsAsAFailedRun`: fix_command on a hand-written page
+  command is refused but counts a failed run, and a hand-written screen command still gets the kind's answer)
 - `KitPageCodeRunnerTests` (`aPageOutlineCountsAsWebContent`: an inspect_page outline marks the turn `.web`, a refused address
   doesn't; a fake channel: kit sites with subdomains but not lookalikes, `page:` inputs URL-encoded and only web
   addresses, which browser, the result's text; code sent with its inputs, host and time to the tab in front on a kit site; nothing
