@@ -1048,9 +1048,12 @@
     that input, every other query item and the fragment are left out (`addressTemplate`); its hints are built from the recorded steps (`hintLines`: an input's value as `{name}`, an address as its template, typed text never written). `KitCommandPlacement` picks the kit: the one the Elf named (else a new one
     by that name), a kit with the same site, then the same app (a browser's pages count as sites) — imported kits as much as the Elfs'
     own —, else a new kit named after the site ("Linkedin") or app; never one of elfhub's built-in kits (kept as shipped, refreshed at
-    launch). `KitCommandSaver` backs the kit up (Imports/), writes the command (an existing kit's KIT.md only when the command adds a
-    site or app, so an imported kit keeps its own), checks the whole kit and runs a save_command's trial; anything that doesn't pass
-    puts the kit back exactly as it was (a new kit is removed). Each change is noted in the kit's `.elf-changes.json` (outside the
+    launch). `KitCommandSaver` makes one save per kit at a time: a second save into the same kit waits, first come first served,
+    from before it reads the kit until the first is kept or put back, and one stopped while it waits writes nothing. A save backs up
+    its command's folder, KIT.md and the check's record (`backUpCommand`, Imports/), writes the command (an existing kit's KIT.md
+    only when the command adds a site or app, so an imported kit keeps its own), checks the whole kit and runs a save_command's trial;
+    a save that isn't kept puts back only its command's folder, KIT.md (when it wrote it) and the check's record (`restoreCommand`; a
+    new kit is removed), so the user's edits elsewhere in the kit stay. Each change is noted in the kit's `.elf-changes.json` (outside the
     fingerprint, never exported; Settings › Kits shows "Improved by your Elfs: …"). The chat gets "added “X” to the Y kit" /
     "repaired “X” in the Y kit" / "noted in the Y kit how “X” was done by hand". The prompt's kits
     section says how to make commands whenever the kit tools are offered (`ElfPromptContext.offersKitTools`, `kitMakingHint`);
@@ -1177,8 +1180,8 @@
     the turn ends (`CompanionTurnPipeline` `onTurnEnded`) or a background task finishes. Each is an `ElfTask` with `kitRepairCommand`
     for the Elf that ran it (one per command at a time, `ElfTaskScheduler.isKitRepairUnderway`), which gets the kit tools without the
     screen grant and an instruction with the command's code and steps (`KitRepairInstruction`: inspect with load_all, rewrite with
-    loadAll, save_command under the same kit and command slugs, one sentence for the user, never "updated" unless saved). Its report lands in
-    the chat the request came from, titled "fix the <kit> kit's “<command>”" (`ElfTask.title`; reports and lists use
+    loadAll, save_command under the same kit and command slugs, one sentence for the user, never "updated" unless saved). Its report lands
+    in the chat the request came from, titled "fix the <kit> kit's “<command>”" (`ElfTask.title`; reports and lists use
     `ElfTask.displayTitle`, never the instruction with its code). A repair never asks for the screen (`mayRequestScreen` off); its kit
     tools bring the browser forward themselves (through Launch Services, `NSWorkspace.openApplication`, which works while elfhub isn't
     in front). Never in the unit-test host.

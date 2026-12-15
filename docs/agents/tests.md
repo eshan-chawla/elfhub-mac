@@ -460,7 +460,14 @@ One entry per test file, with what it covers.
   run's words fenced for the Elf (once, closed), plain on the card, and fenced in a hand-over's context)
 - `KitCommandSaverTests` (`aSavedCommandsFailedTrialReachesTheElfFenced`, `aFailedSavesCardShowsTheReasonWithoutTheFence`,
   `aSaveScreenStepsCardShowsItsReasonWithoutTheFence`, `elfhubsOwnCompletenessAdviceReachesTheElfPlain`: a failed trial and a refused
-  save's words fenced for the Elf and plain on the card; elfhub's own completeness advice not fenced, a second run's words fenced)
+  save's words fenced for the Elf and plain on the card; elfhub's own completeness advice not fenced, a second run's words fenced;
+  `aSecondSaveIntoTheSameKitWaitsForTheFirst`, `savesWaitingForAKitGoInTheOrderTheyCameAndAStoppedOneWritesNothing`: one save into
+  a kit at a time, the second writing nothing until the first is put back, waiting saves going in the order they came, a stopped
+  waiting save writing nothing and the next ones still saved, the kit free after and no backup left;
+  `puttingASaveBackTouchesOnlyItsCommandTheKitFileAndTheCheck`: a refused save puts back only its command, KIT.md and the check's
+  record, keeping the user's edit to another command, and its backup is removed;
+  `aCommandBackupHoldsOnlyTheCommandTheKitFileAndTheCheck`: a command's backup holds KIT.md, .audit.json and that command's files,
+  not .versions/)
 - `KitRepairTests` (`aRepairsInstructionFencesWhatWasWrong`: a repair's problem reaches the Elf only inside a fence;
   `aRepairsInstructionNamesTheKitAndCommandBySlug`: save_command is told the kit and command slugs, the user still reads names)
 - `KitPageCodeRunnerTests` (`aPageOutlineCountsAsWebContent`: an inspect_page outline marks the turn `.web`, a refused address
@@ -501,7 +508,8 @@ One entry per test file, with what it covers.
   runs by hand as notes the screen agent reads; a recording written as a screen
   command — typed values as inputs and never in the script, an input in an address, open-app and page checks between apps; nothing or
   an unrepeatable step not written; addresses lose queries; save_as read; which kit — the Elf's for its site or app, never a built-in,
-  a new one by site or app, a named kit found by its slug or its name's slug before a new one; saving into a new Elf-made kit, a failed check restoring the kit exactly or removing a new one, earlier
+  a new one by site or app, a named kit found by its slug or its name's slug before a new one; saving into a new Elf-made kit, a failed
+  check restoring the kit exactly or removing a new one, earlier
   versions kept out of the check, built-in kits never changed; a finished hand-over's steps saved, an unfinished one's not; a repair
   rewriting a recorded command and never a built-in; save_command kept only when its first run works; the kits section's how-to)
 - `KitRegistryTests` (the index keeping only kits elfhub could add; an entry pointing only at its own .kit; a registry kit added as
@@ -539,7 +547,10 @@ One entry per test file, with what it covers.
   a built-in kit trusted only as shipped, built-ins turned off but never deleted; `KitPackageTests`: a .kit without run counts or
   check, an import renamed, marked third-party and needing a check, built-in names never taken, a forged check / files outside kit/
   / climbing paths refused, a .elf isn't a .kit)
-- `GatedReviewAnswers` (test double, not a suite: a kit check's model whose first review waits for `release()`; counts reviews)
+- `GatedReviewAnswers` (test doubles, not a suite: a kit check's model whose first review waits for `release()` or
+  `release(answeringFirstWith:)`, counting reviews and saying while it waits; `GatedKitReview`, a `KitModelReviewer` whose first
+  review waits for `answer(verdict:)` and later ones answer `laterVerdict` at once, every one with the reason `GatedKitReview.reason`;
+  `yieldUntil`, at most 10,000 `Task.yield()` calls until a condition holds, no clock)
 - `ExtensionBrowserPageSourceTests` (suites `ExtensionPageGeometryTests`: 100 % and 150 % zoom, non-zero origin;
   `ExtensionPageAddressMatchingTests`: fragment and host case ignored, another path / query / scheme or none differs, a long
   address compared as far as the extension sends it;

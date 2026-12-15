@@ -114,4 +114,147 @@ struct KitCommandSaverTests {
         let longFailureForTheElf = KitTool.failureReasonForModel(SaveCommandTool.completenessChecked(asLoaded: firstRun, wholePageLoaded: longSecondRun))
         #expect((longFailureForTheElf.components(separatedBy: "\n").last ?? "").hasPrefix("</content-"))
     }
+
+    // MARK: One save into a kit at a time
+
+    private static let numbers = "com.apple.iWork.Numbers"
+
+    private static func makeLibrary() -> (library: KitLibrary, rootURL: URL, cleanUp: () -> Void) {
+        let rootURL = FileManager.default.temporaryDirectory.appendingPathComponent("kit-saver-\(UUID().uuidString)", isDirectory: true)
+        return (KitLibrary(directory: rootURL.appendingPathComponent("Kits", isDirectory: true)), rootURL, { try? FileManager.default.removeItem(at: rootURL) })
+    }
+
+    private static func saver(_ library: KitLibrary, rootURL: URL, reviewer: KitModelReviewer) -> KitCommandSaver {
+        KitCommandSaver(
+            library: library,
+            auditor: KitAuditor(library: library, modelReviewer: { reviewer }),
+            stagingDirectory: rootURL.appendingPathComponent("Imports", isDirectory: true),
+            applicationName: { _ in "Numbers" }
+        )
+    }
+
+    private static func terminalDraft(_ slug: String, script: String) -> KitCommandDraft {
+        KitCommandDraft(
+            command: KitCommand(slug: slug, name: slug, description: "does \(slug)", kind: .terminal, inputs: [], outputs: "", doneWhen: "", timeoutInSeconds: 10, body: ""),
+            script: script,
+            applicationBundleIdentifiers: [Self.numbers],
+            websiteHosts: []
+        )
+    }
+
+    /// Saves each command, in order, into the "Numbers" kit with a review that passes, so the kit starts checked.
+    private static func saveCheckedCommands(_ scriptsByCommandSlug: [(commandSlug: String, script: String)], library: KitLibrary, rootURL: URL) async {
+        let passingReviewer = KitModelReviewer(modelName: "test model") { _ in #"{"verdict":"pass","reason":"fine"}"# }
+        let passingSaver = Self.saver(library, rootURL: rootURL, reviewer: passingReviewer)
+        for (commandSlug, script) in scriptsByCommandSlug {
+            let request = KitSaveRequest(kitName: "Numbers", commandName: commandSlug, description: "", inputs: [])
+            guard case .saved = await passingSaver.save(Self.terminalDraft(commandSlug, script: script), request: request) else {
+                Issue.record("setting up: \(commandSlug) wasn't saved")
+                return
+            }
+        }
+    }
+
+    /// The reason a save wasn't kept, or nil when it was.
+    private static func reasonNotSaved(_ saveOutcome: KitSaveOutcome) -> String? {
+        guard case let .notSaved(reason) = saveOutcome else { return nil }
+        return reason
+    }
+
+    @Test(.timeLimit(.minutes(1))) func aSecondSaveIntoTheSameKitWaitsForTheFirst() async throws {
+        let (library, rootURL, cleanUp) = Self.makeLibrary()
+        defer { cleanUp() }
+        // "numbers" already holds a checked command "tidy" (saved with a reviewer that passes).
+        await Self.saveCheckedCommands([("tidy", "echo tidy\n")], library: library, rootURL: rootURL)
+        let gate = GatedKitReview(laterVerdict: "pass")
+        let saver = Self.saver(library, rootURL: rootURL, reviewer: gate.reviewer)
+        let request = KitSaveRequest(kitName: "Numbers", commandName: "x", description: "", inputs: [])
+        let firstSave = Task { await saver.save(Self.terminalDraft("sweep", script: "echo sweep\n"), request: request) }
+        await yieldUntil { gate.isWaiting }
+        let secondSave = Task { await saver.save(Self.terminalDraft("polish", script: "echo polish\n"), request: request) }
+        for _ in 0..<100 { await Task.yield() }                     // lets the second save get as far as it can
+        // While the first is being checked, the second has written nothing.
+        #expect(library.readKit(slug: "numbers")?.command(withSlug: "polish") == nil)
+        gate.answer(verdict: "fail")
+        let firstSaveOutcome = await firstSave.value
+        let firstSaveReason = try #require(Self.reasonNotSaved(firstSaveOutcome))
+        #expect(firstSaveReason.hasPrefix("it didn't pass elfhub's check: "))
+        #expect(payloadIsOnlyInsideOneFence(GatedKitReview.reason, in: firstSaveReason))
+        #expect(await secondSave.value == .saved(reference: try #require(KitCommandReference("numbers/polish")), kitName: "Numbers", isNewKit: false, replacedEarlierVersion: false))
+        #expect(library.readKit(slug: "numbers")?.commands.map(\.slug) == ["polish", "tidy"])
+        #expect(library.trust(forKitSlug: "numbers").allowsRunning)
+    }
+
+    @Test(.timeLimit(.minutes(1))) func puttingASaveBackTouchesOnlyItsCommandTheKitFileAndTheCheck() async throws {
+        let (library, rootURL, cleanUp) = Self.makeLibrary()
+        defer { cleanUp() }
+        // "numbers" holds checked commands "tidy" and "greet" (run.sh "echo one\n").
+        await Self.saveCheckedCommands([("tidy", "echo tidy\n"), ("greet", "echo one\n")], library: library, rootURL: rootURL)
+        let kitFolderURL = library.directory.appendingPathComponent("numbers", isDirectory: true)
+        let kitMarkdownBefore = try String(contentsOf: kitFolderURL.appendingPathComponent("KIT.md"), encoding: .utf8)
+        let gate = GatedKitReview()
+        var newVersion = Self.terminalDraft("greet", script: "echo two\n")
+        newVersion.applicationBundleIdentifiers = ["com.apple.finder"]          // so KIT.md is rewritten
+        let save = Task { await Self.saver(library, rootURL: rootURL, reviewer: gate.reviewer).save(newVersion, request: KitSaveRequest(kitName: "Numbers", commandName: "greet", description: "", inputs: [])) }
+        await yieldUntil { gate.isWaiting }
+        // The user edits another command while the check runs.
+        try "echo edited by the user\n".write(to: kitFolderURL.appendingPathComponent("commands/tidy/run.sh"), atomically: true, encoding: .utf8)
+        gate.answer(verdict: "fail")
+        let saveOutcome = await save.value
+        let saveReason = try #require(Self.reasonNotSaved(saveOutcome))
+        #expect(saveReason.hasPrefix("it didn't pass elfhub's check: "))
+        #expect(payloadIsOnlyInsideOneFence(GatedKitReview.reason, in: saveReason))
+        #expect(try String(contentsOf: kitFolderURL.appendingPathComponent("commands/tidy/run.sh"), encoding: .utf8) == "echo edited by the user\n")
+        #expect(try String(contentsOf: kitFolderURL.appendingPathComponent("commands/greet/run.sh"), encoding: .utf8) == "echo one\n")
+        #expect(try String(contentsOf: kitFolderURL.appendingPathComponent("KIT.md"), encoding: .utf8) == kitMarkdownBefore)
+        #expect(((try? FileManager.default.contentsOfDirectory(atPath: rootURL.appendingPathComponent("Imports").path)) ?? []).isEmpty)
+    }
+
+    @Test func aCommandBackupHoldsOnlyTheCommandTheKitFileAndTheCheck() async throws {
+        let (library, rootURL, cleanUp) = Self.makeLibrary()
+        defer { cleanUp() }
+        // "numbers" holds checked "tidy" and "greet", and an earlier version under .versions/greet/.
+        await Self.saveCheckedCommands([("tidy", "echo tidy\n"), ("greet", "echo one\n"), ("greet", "echo two\n")], library: library, rootURL: rootURL)
+        #expect(FileManager.default.fileExists(atPath: library.directory.appendingPathComponent("numbers/.versions/greet").path))
+        let stagingURL = rootURL.appendingPathComponent("Staging", isDirectory: true)
+        // (03.B4's KitTests cover restoring; this pins the layout the saver's keepEarlierVersion reads.)
+        let backupURL = try #require(try library.backUpCommand(slug: "greet", inKitSlug: "numbers", into: stagingURL))
+        // relativePaths: every regular file under backupURL, sorted
+        let relativePaths = try FileManager.default.subpathsOfDirectory(atPath: backupURL.path).filter { relativePath in
+            try backupURL.appendingPathComponent(relativePath).resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true
+        }.sorted()
+        #expect(relativePaths == [".audit.json", "KIT.md", "commands/greet/COMMAND.md", "commands/greet/run.sh"])
+    }
+
+    @Test(.timeLimit(.minutes(1))) func savesWaitingForAKitGoInTheOrderTheyCameAndAStoppedOneWritesNothing() async throws {
+        let (library, rootURL, cleanUp) = Self.makeLibrary()
+        defer { cleanUp() }
+        await Self.saveCheckedCommands([("tidy", "echo tidy\n")], library: library, rootURL: rootURL)
+        let gate = GatedKitReview(laterVerdict: "pass")
+        let saver = Self.saver(library, rootURL: rootURL, reviewer: gate.reviewer)
+        let request = KitSaveRequest(kitName: "Numbers", commandName: "x", description: "", inputs: [])
+        let firstSave = Task { await saver.save(Self.terminalDraft("sweep", script: "echo sweep\n"), request: request) }
+        await yieldUntil { gate.isWaiting }
+        let stoppedSave = Task { await saver.save(Self.terminalDraft("polish", script: "echo polish\n"), request: request) }
+        let thirdSave = Task { await saver.save(Self.terminalDraft("shine", script: "echo shine\n"), request: request) }
+        let fourthSave = Task { await saver.save(Self.terminalDraft("gleam", script: "echo gleam\n"), request: request) }
+        for _ in 0..<100 { await Task.yield() }                     // all three get as far as they can: waiting their turns
+        stoppedSave.cancel()
+        gate.answer(verdict: "pass")
+        #expect(await firstSave.value == .saved(reference: try #require(KitCommandReference("numbers/sweep")), kitName: "Numbers", isNewKit: false, replacedEarlierVersion: false))
+        #expect(await stoppedSave.value == .notSaved(reason: "it was stopped before it was written."))
+        #expect(await thirdSave.value == .saved(reference: try #require(KitCommandReference("numbers/shine")), kitName: "Numbers", isNewKit: false, replacedEarlierVersion: false))
+        #expect(await fourthSave.value == .saved(reference: try #require(KitCommandReference("numbers/gleam")), kitName: "Numbers", isNewKit: false, replacedEarlierVersion: false))
+        #expect(library.readKit(slug: "numbers")?.commands.map(\.slug) == ["gleam", "shine", "sweep", "tidy"])
+        // The saves that waited went in the order they came, past the stopped one.
+        #expect(library.elfChanges(forKitSlug: "numbers").map(\.summary) == ["added “tidy”", "added “sweep”", "added “shine”", "added “gleam”"])
+        // The kit is free again: a save now goes straight through.
+        let laterSaveOutcome = await saver.save(Self.terminalDraft("buff", script: "echo buff\n"), request: request)
+        #expect(laterSaveOutcome == .saved(reference: try #require(KitCommandReference("numbers/buff")), kitName: "Numbers", isNewKit: false, replacedEarlierVersion: false))
+        // The stopped save never asked for a review.
+        #expect(gate.askedCount == 4)
+        #expect(library.trust(forKitSlug: "numbers").allowsRunning)
+        // Every kept save removed its backup.
+        #expect(((try? FileManager.default.contentsOfDirectory(atPath: rootURL.appendingPathComponent("Imports").path)) ?? []).isEmpty)
+    }
 }

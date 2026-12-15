@@ -17,14 +17,15 @@
 //  default), Elfs save reusable jobs without being asked, and a finished
 //  hand-over that wasn't saved reminds the Elf to.
 //  Each is saved only if the whole kit then passes its check (KitAuditor)
-//  and, for save_command, its first run works; otherwise the kit is put
-//  back exactly as it was (a backup copy in Imports/). Elfs improve any kit
-//  but elfhub's built-in ones (which elfhub keeps as shipped and refreshes
-//  at launch): their own, and imported ones too — an imported kit keeps
-//  its own KIT.md unless the command adds a site or app to it. A command
-//  someone wrote by hand isn't rewritten from one run's steps (its logic
-//  would be lost); what worked by hand is noted with it instead, for the
-//  screen agent next time. Each change is noted for Settings › Kits.
+//  and, for save_command, its first run works; otherwise the command is
+//  put back as it was (a backup of it, KIT.md and the check in Imports/).
+//  Elfs improve any kit but elfhub's built-in ones (which elfhub keeps as
+//  shipped and refreshes at launch): their own, and imported ones too — an
+//  imported kit keeps its own KIT.md unless the command adds a site or app
+//  to it. A command someone wrote by hand isn't rewritten from one run's
+//  steps (its logic would be lost); what worked by hand is noted with it
+//  instead, for the screen agent next time. Each change is noted for
+//  Settings › Kits.
 //
 
 import Foundation
@@ -43,6 +44,10 @@ final class KitCommandSaver {
     private let stagingDirectory: URL
     private let applicationName: (String) -> String
     private let currentDate: () -> Date
+    /// Kits a save is writing into now, and the saves waiting for each: a save holds its kit from its first write until
+    /// it is kept or put back, so a second one never writes into the window of the first's check and trial run.
+    private var kitSlugsBeingSaved: Set<String> = []
+    private var savesWaitingByKitSlug: [String: [CheckedContinuation<Void, Never>]] = [:]
 
     init(
         library: KitLibrary,
@@ -79,6 +84,13 @@ final class KitCommandSaver {
             library: library,
             applicationName: applicationName
         )
+        // Taken before the kit is read, so it is read as the save before this one left it.
+        await waitForTurn(toSaveIntoKitSlug: placement.kitSlug)
+        defer { endTurn(toSaveIntoKitSlug: placement.kitSlug) }
+        // A save stopped while it waited writes nothing: its turn may come long after the turn that asked for it ended.
+        if Task.isCancelled {
+            return .notSaved(reason: "it was stopped before it was written.")
+        }
         var kit: Kit
         let isNewKit: Bool
         if let existingKit = library.readKit(slug: placement.kitSlug) {
@@ -121,13 +133,17 @@ final class KitCommandSaver {
 
         let backupURL: URL?
         do {
-            backupURL = try library.backUpKit(slug: kit.slug, into: stagingDirectory)
+            backupURL = try library.backUpCommand(slug: draft.command.slug, inKitSlug: kit.slug, into: stagingDirectory)
             try library.writeCommand(draft.command, script: draft.script, kitMarkdown: kitMarkdownToWrite, inKitSlug: kit.slug)
         } catch {
             return .notSaved(reason: "it couldn't be written: \(error.localizedDescription)")
         }
+        // Only what this save wrote is put back (its command's folder, KIT.md when it wrote it, and the check's record),
+        // so an edit the user made elsewhere in the kit while it was checked stays.
         func putBack(_ reason: String) -> KitSaveOutcome {
-            try? library.restoreKit(slug: kit.slug, fromBackup: backupURL)
+            try? library.restoreCommand(
+                slug: draft.command.slug, inKitSlug: kit.slug, fromBackup: backupURL, restoringKitMarkdown: kitMarkdownToWrite != nil
+            )
             return .notSaved(reason: reason)
         }
 
@@ -161,6 +177,30 @@ final class KitCommandSaver {
             at: currentDate()
         )
         return .saved(reference: commandReference, kitName: kit.name, isNewKit: isNewKit, replacedEarlierVersion: replacesEarlierVersion)
+    }
+
+    /// Takes the kit at once when no save holds it, else waits behind the saves already waiting for it. Returns only
+    /// holding the kit, even when the save was stopped meanwhile, so every call is matched by one `endTurn`.
+    private func waitForTurn(toSaveIntoKitSlug kitSlug: String) async {
+        guard kitSlugsBeingSaved.contains(kitSlug) else {
+            kitSlugsBeingSaved.insert(kitSlug)
+            return
+        }
+        await withCheckedContinuation { continuation in
+            savesWaitingByKitSlug[kitSlug, default: []].append(continuation)
+        }
+    }
+
+    /// Hands the kit to the save that has waited longest (it stays taken, so no save arriving now can go first), or
+    /// frees it when none is waiting.
+    private func endTurn(toSaveIntoKitSlug kitSlug: String) {
+        guard var waitingSaves = savesWaitingByKitSlug[kitSlug], !waitingSaves.isEmpty else {
+            kitSlugsBeingSaved.remove(kitSlug)
+            return
+        }
+        let nextSave = waitingSaves.removeFirst()
+        savesWaitingByKitSlug[kitSlug] = waitingSaves.isEmpty ? nil : waitingSaves
+        nextSave.resume()
     }
 
     /// The finished sub-task's steps saved as `saveRequest` asks: the
