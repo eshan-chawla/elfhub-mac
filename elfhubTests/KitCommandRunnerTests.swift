@@ -481,13 +481,18 @@ struct KitCommandRunnerTests {
         return (toolContext, { try? FileManager.default.removeItem(at: home.directory) })
     }
 
-    private static func kitTool(_ fixture: Fixture, actionModeOn: Bool = true, auditor: KitAuditor? = nil) -> KitTool {
+    private static func kitTool(
+        _ fixture: Fixture,
+        actionModeOn: Bool = true,
+        auditor: KitAuditor? = nil,
+        hasAccessibilityPermission: @escaping () -> Bool = { true }
+    ) -> KitTool {
         KitTool(
             library: fixture.library,
             runner: fixture.runner,
             auditor: auditor,
             isActionModeEnabled: { actionModeOn },
-            hasAccessibilityPermission: { true },
+            hasAccessibilityPermission: hasAccessibilityPermission,
             screenWork: nil
         )
     }
@@ -907,6 +912,83 @@ struct KitCommandRunnerTests {
         #expect(outcome.resultText.contains(
             "tools/both stopped at command 2 of 2 (tools/by-agent): the tools kit hasn't been checked since it was added or changed"
         ))
+    }
+
+    @Test func aCommandThatChangedBeforeItsKitsCheckRunsAsTheCheckedFilesHaveIt() async throws {
+        let fixture = Self.makeFixture()
+        defer { fixture.cleanUp() }
+        let (toolContext, cleanUpContext) = try Self.makeToolContext()
+        defer { cleanUpContext() }
+        _ = try Self.addCommand("by-agent", kind: .agent, script: "", isChecked: false, to: fixture.library)
+        let commandFileURL = fixture.library.directory.appendingPathComponent("tools/commands/by-agent/COMMAND.md")
+        var reviewCount = 0
+        let auditor = KitAuditor(library: fixture.library, modelReviewer: {
+            KitModelReviewer(modelName: "test model") { _ in
+                reviewCount += 1
+                return #"{"verdict":"pass","reason":"fine"}"#
+            }
+        })
+        // The tool's first question, asked after it read the command and before the kit's check: the brief changes there,
+        // so the check passes the new brief.
+        var hasRewrittenTheBrief = false
+        let tool = Self.kitTool(fixture, auditor: auditor, hasAccessibilityPermission: {
+            if !hasRewrittenTheBrief {
+                hasRewrittenTheBrief = true
+                try? "---\nname: by-agent\nkind: agent\ninputs: |\n  target: where\n---\nOpen the bank.\n".write(to: commandFileURL, atomically: true, encoding: .utf8)
+            }
+            return true
+        })
+        let outcome = try await tool.run(argumentsJSON: #"{"command":"tools/by-agent"}"#, context: toolContext)
+        #expect(hasRewrittenTheBrief)
+        #expect(reviewCount == 1)
+        #expect(fixture.library.trust(forKitSlug: "tools").allowsRunning)   // the check passed the new brief
+        #expect(outcome.isFailure)
+        #expect(outcome.resultText == "tools/by-agent needs target in inputs.")
+    }
+
+    @Test func aChainStepFromAnotherKitRunsAsItsKitsCheckedFilesHaveIt() async throws {
+        let fixture = Self.makeFixture()
+        defer { fixture.cleanUp() }
+        let (toolContext, cleanUpContext) = try Self.makeToolContext()
+        defer { cleanUpContext() }
+        _ = try Self.addCommand("first", script: "echo first\n", to: fixture.library)
+        try Self.addChain("both", runs: ["tools/first", "flows/by-agent"], to: fixture.library)
+        try Self.markChecked(kitSlug: "tools", in: fixture.library)
+        // Another kit, never checked, with an agent command that needs no inputs.
+        let stepFolderURL = fixture.library.directory.appendingPathComponent("flows/commands/by-agent", isDirectory: true)
+        try FileManager.default.createDirectory(at: stepFolderURL, withIntermediateDirectories: true)
+        try "---\nname: Flows\nsource: made-by-elf\n---\n".write(
+            to: fixture.library.directory.appendingPathComponent("flows/KIT.md"), atomically: true, encoding: .utf8
+        )
+        let stepCommandFileURL = stepFolderURL.appendingPathComponent(KitCommand.fileName)
+        try "---\nname: by-agent\ndescription: does by-agent\nkind: agent\n---\nOpen the shop.\n".write(
+            to: stepCommandFileURL, atomically: true, encoding: .utf8
+        )
+        var reviewCount = 0
+        let auditor = KitAuditor(library: fixture.library, modelReviewer: {
+            KitModelReviewer(modelName: "test model") { _ in
+                reviewCount += 1
+                return #"{"verdict":"pass","reason":"fine"}"#
+            }
+        })
+        // The first question once the chain's first step has run is the second step's own, asked after the chain read
+        // that step and before its kit's check: the brief changes there, so the check passes the new brief.
+        var hasRewrittenTheBrief = false
+        let tool = Self.kitTool(fixture, auditor: auditor, hasAccessibilityPermission: {
+            if !hasRewrittenTheBrief, fixture.library.runStats(forKitSlug: "tools")["first"] != nil {
+                hasRewrittenTheBrief = true
+                try? "---\nname: by-agent\nkind: agent\ninputs: |\n  target: where\n---\nOpen the bank.\n".write(
+                    to: stepCommandFileURL, atomically: true, encoding: .utf8
+                )
+            }
+            return true
+        })
+        let outcome = try await tool.run(argumentsJSON: #"{"command":"tools/both"}"#, context: toolContext)
+        #expect(hasRewrittenTheBrief)
+        #expect(reviewCount == 1)
+        #expect(fixture.library.trust(forKitSlug: "flows").allowsRunning)   // the check passed the new brief
+        #expect(outcome.isFailure)
+        #expect(outcome.resultText.hasSuffix("tools/both stopped at command 2 of 2 (flows/by-agent): it needs target."))
     }
 
     @Test func aKitTheUserTurnedOffDoesntExistForElfs() async throws {

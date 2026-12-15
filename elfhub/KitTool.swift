@@ -160,8 +160,7 @@ struct KitTool: ElfTool {
         }
         // The kit's trust covers its files as they are now, and they may have changed during the check: the command
         // runs as read from them, never as read before it.
-        guard !library.turnedOffKitSlugs().contains(commandReference.kitSlug),
-              let (kit, command) = library.command(commandReference) else {
+        guard let (kit, command) = commandInUse(commandReference) else {
             let noSuchCommandReason = Self.noSuchCommandReason(commandText, kits: library.readKitsInUse())
             activityReport.finish(.failed, result: noSuchCommandReason)
             return .failure(noSuchCommandReason)
@@ -343,7 +342,6 @@ struct KitTool: ElfTool {
             return Self.failedRun("\(chainReference) has more than \(KitChainStep.maximumStepCount) commands, more than a chain may run.")
         }
         let runStarter = KitRunStarter.elf(name: context.elf.configuration.identity.name)
-        let turnedOffKitSlugs = library.turnedOffKitSlugs()
         var chatNotes: [String] = []
         var stepLines: [String] = []
         var anyStepActedOnScreen = false
@@ -361,21 +359,27 @@ struct KitTool: ElfTool {
             return CommandRun(outcome: outcome, toolOutcome: toolOutcome)
         }
 
+        let noSuchStepReason = "there's no such command here."
         for (stepIndex, chainStep) in chainCommand.chainSteps.enumerated() {
             try Task.checkCancellation()
             let stepReference = chainStep.commandReference
-            guard !turnedOffKitSlugs.contains(stepReference.kitSlug), let (stepKit, stepCommand) = library.command(stepReference) else {
-                return endChain(failingAt: stepIndex, stepReference.description, reason: "there's no such command here.", outcome: .failed)
-            }
             if stepReference.kitSlug != chainReference.kitSlug {
+                guard let (stepKitBeforeCheck, stepCommandBeforeCheck) = commandInUse(stepReference) else {
+                    return endChain(failingAt: stepIndex, stepReference.description, reason: noSuchStepReason, outcome: .failed)
+                }
                 // Asked before the step's kit is checked, so a step that
                 // can't start now never costs a model review of that kit.
-                if let reasonItMayNotStart = reasonARunMayNotStart(stepCommand.kind, reference: stepReference, context: context) {
+                if let reasonItMayNotStart = reasonARunMayNotStart(stepCommandBeforeCheck.kind, reference: stepReference, context: context) {
                     return endChain(failingAt: stepIndex, stepReference.description, reason: reasonItMayNotStart, outcome: .failed)
                 }
-                if let refusal = await refusalUntilChecked(stepKit, checkNotes: &chatNotes) {
+                if let refusal = await refusalUntilChecked(stepKitBeforeCheck, checkNotes: &chatNotes) {
                     return endChain(failingAt: stepIndex, stepReference.description, reason: refusal.resultText, outcome: .failed)
                 }
+            }
+            // Read at each step, after its kit's check: an earlier step may have run long enough for the user to turn
+            // its kit off, and the check may have read newer files than a read before it. The step runs as they are now.
+            guard let (stepKit, stepCommand) = commandInUse(stepReference) else {
+                return endChain(failingAt: stepIndex, stepReference.description, reason: noSuchStepReason, outcome: .failed)
             }
             let stepInputs = chainStep.resolvedInputs(chainInputs: chainInputs, stepInputNames: stepCommand.inputs.map(\.name))
             let missingInputNames = KitCommandRunner.missingInputNames(of: stepCommand, given: stepInputs)
@@ -480,6 +484,13 @@ struct KitTool: ElfTool {
             isActionModeEnabled: isActionModeEnabled(),
             hasAccessibilityPermission: hasAccessibilityPermission()
         )
+    }
+
+    /// The command and its kit as their files are now, or nil when there's no such command or its kit is turned off
+    /// (a turned-off kit doesn't exist for an Elf). Which kits are off is read now too.
+    private func commandInUse(_ commandReference: KitCommandReference) -> (kit: Kit, command: KitCommand)? {
+        guard !library.turnedOffKitSlugs().contains(commandReference.kitSlug) else { return nil }
+        return library.command(commandReference)
     }
 
     /// The runner's trust gate, for the kinds that never reach the runner (an agent command's brief, a chain), asked
