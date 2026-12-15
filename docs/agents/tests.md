@@ -430,7 +430,8 @@ One entry per test file, with what it covers.
   socket replaced, a failing accept pausing instead of spinning, hello kept, response matched by id, the extension's error,
   timeout, a closed connection failing its request at once, an 8 MB+ header dropping the connection, a refused peer, stop, the
   published listening state and last start error, a quitting browser's connection dropped and its request failed (a notification
-  posted on an injected center) while another app quitting changes nothing; the exact Chromium prefix set, Edge's channels)
+  posted on an injected center) while another app quitting changes nothing, `closingAllConnectionsForgetsThemAndFailsWhatWasWaiting`
+  (Remove: connections forgotten, the pending request fails, still listening); the exact Chromium prefix set, Edge's channels)
 - `BrowserExtensionSetupTests` (suites `BrowserExtensionSetupTests` in a temp home: the folders, each browser's NativeMessagingHosts
   folder, the extension files equal the embedded ones and replace older ones, the embedded version, the script text with the quoted socket
   path and 0755, escaping, manifests only for installed browsers (Chrome + Brave, not Edge) with the exact fields, isSetUp through
@@ -438,7 +439,8 @@ One entry per test file, with what it covers.
   file number) with the script's mode fixed, remove going on past a failure (a read-only folder) and throwing, refresh only when
   set up; `BrowserExtensionInstallTests`: Install for a browser that never ran still writes its manifest (and no other's), Install
   remembers the browser through Show folder until Remove; `BrowserExtensionSettingsRowStateTests`: a failed refresh says so and a
-  working one clears it, set up and remove; `BrowserExtensionSetupStatusTests`: the three statuses' words,
+  working one clears it, set up and remove (closing the
+  connections, the "also remove it in your browser" note, cleared by set up); `BrowserExtensionSetupStatusTests`: the three statuses' words,
   `theDescriptionsSayThatKitsRunPageCommandsAndWhatSetUpTurnsOn` (row and onboarding words), when a connected
   extension needs reloading, the two steps' words naming the browser and its page, every browser's extensions page, only installed
   browsers listed in order, connected by bundle identifier, onboarding's Browser step between permissions and your data, and the
@@ -533,7 +535,8 @@ One entry per test file, with what it covers.
   `aCutOutlineLosesItsPartialLastLineSoASplitNumberCantShowThrough`: a cut outline's partial last line is dropped;
   `aPageOutlineCountsAsWebContent`: an inspect_page outline marks the turn `.web`, a refused address doesn't;
   a fake channel: kit sites with subdomains but not lookalikes, `page:` inputs URL-encoded and only web addresses, which browser,
-  the result's text; code sent with its inputs, host and time to the tab in front on a kit site; nothing sent for another site, a private site or app, no sites, no browser, a window the extension can't see, or user scripts off (naming
+  the result's text; code sent with its inputs, host and time to the tab in front on a kit site; nothing sent for another site,
+  a private site or app, no sites, no browser, a window the extension can't see, or user scripts off (naming
   chrome/allow-user-scripts); a browser behind brought forward and the page opened first; a page off the kit's sites never opened; a
   redirect off the site timing out; the extension's reasons passed on; Stop; cancelling the task stops a run waiting for its page
   (after one pause), a run whose code is running and an inspection waiting for its page, each as stopped, not failed;

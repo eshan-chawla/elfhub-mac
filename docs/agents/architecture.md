@@ -316,8 +316,9 @@
   (or one asking a question) is reported by `CompanionManager.reportBackgroundTask`: a sound and a pill line, a "Task" bubble in the chat it
   came from (`StoredChatMessage.kind = .taskReport`), and spoken by the main elf when the user is idle (`ElfTaskReportPlanner`; Settings ›
   Controls "Say when background work is done"), and, through `ElfNotificationPolicy` and `ElfNotificationPosting` (a macOS notification),
-  when
-  it came from a schedule (done or failed) or asks a question while elfhub isn't in front; the notification's body is the report redacted (`ErrorReportRedactor.redactedPrefix`) and cut to 400 characters with "…" (the chat and the task card keep the whole text); a click opens the chat or the Elf's Work tab
+  when it came from a schedule (done or failed) or asks a question while elfhub isn't in front; the notification's body is the report
+  redacted (`ErrorReportRedactor.redactedPrefix`) and cut to 400 characters with "…" (the chat and the task card keep the whole text);
+  a click opens the chat or the Elf's Work tab
   (`CompanionManager.openNotificationRoute`, `requestedElfWorkPage`); permission is asked only when the first schedule is saved.
   Elfs with the web on use `ElfWebTools` and, for folders the user granted, `ElfFolderTools`
   Outside text in tool results (fetch_page, web_search, kit output, inspect_page (with its title and address), read_file except
@@ -934,7 +935,10 @@
     anyway). "Set up" means the script plus at least one
     manifest pointing at it. The row's status: "Connected in …" (the bridge's browsers), "Set up — load it in your browser" or "Not
     set up"; Show folder writes everything again (a browser installed since gets its manifest) and Remove deletes only the manifests,
-    the script and the extension folder (going on past a failure, then throwing the first). Opening Settings writes the files again
+    the script and the extension folder (going on past a failure, then throwing the first), closes the bridge's connections
+    (`closeAllConnections`: their requests fail, the socket keeps listening so a re-added extension can connect) and says under the list
+    that the user must also remove the extension on the browser's extensions page (`removedNote`; Show folder or Install clears it).
+    Opening Settings writes the files again
     when already set up (a refresh that works clears an earlier failure); showing the list tries to start the bridge when it isn't
     listening, and in place of the steps says "Another elfhub is using the browser extension." (`socketInUseByAnotherApp`) or that elfhub
     couldn't open

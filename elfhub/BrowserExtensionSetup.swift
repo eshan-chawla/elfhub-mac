@@ -366,12 +366,16 @@ struct BrowserExtensionSettingsRowState {
     /// The browser Install was last pressed for: its loading steps show
     /// until it connects.
     var browserWaitingToLoad: ChromiumBrowserList.KnownBrowser?
+    /// Set by Remove: elfhub can delete its own files and close the
+    /// connections, but only the user can remove the extension from the browser.
+    var removedNote: String?
 
     /// Install (with the browser) or Show folder (without): writes
     /// everything; returns whether it worked, so the view opens the browser
     /// and shows the folder only then.
     mutating func setUp(using browserExtensionSetup: BrowserExtensionSetup, chosenBrowser: ChromiumBrowserList.KnownBrowser? = nil) -> Bool {
         var didSetUp = false
+        removedNote = nil
         do {
             let browsersSetUp = try browserExtensionSetup.setUp(chosenBrowser: chosenBrowser)
             foundNoBrowserToSetUp = browsersSetUp.isEmpty
@@ -387,13 +391,16 @@ struct BrowserExtensionSettingsRowState {
         return didSetUp
     }
 
-    mutating func remove(using browserExtensionSetup: BrowserExtensionSetup) {
+    mutating func remove(using browserExtensionSetup: BrowserExtensionSetup, closingConnections closeConnections: () -> Void) {
         do {
             try browserExtensionSetup.remove()
             setupFailureText = nil
         } catch {
             setupFailureText = "Couldn't remove the extension's files: \(error.localizedDescription)"
         }
+        // The browser still has the extension loaded, so "Connected" would stay until it is closed here.
+        closeConnections()
+        removedNote = "Removed from elfhub. Also remove elfhub on your browser's extensions page: only you can do that."
         foundNoBrowserToSetUp = false
         browserWaitingToLoad = nil
         isSetUp = browserExtensionSetup.isSetUp

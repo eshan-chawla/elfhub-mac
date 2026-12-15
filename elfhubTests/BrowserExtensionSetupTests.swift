@@ -404,7 +404,7 @@ struct BrowserExtensionInstallTests {
         #expect(didShowFolder)
         #expect(rowState.browserWaitingToLoad == arcBrowser)
 
-        rowState.remove(using: browserExtensionSetup)
+        rowState.remove(using: browserExtensionSetup, closingConnections: {})
         #expect(rowState.browserWaitingToLoad == nil)
         #expect(!rowState.isSetUp)
     }
@@ -449,9 +449,14 @@ struct BrowserExtensionSettingsRowStateTests {
         #expect(rowState.setupFailureText == nil)
         #expect(rowState.isSetUp)
 
-        rowState.remove(using: browserExtensionSetup)
+        var didCloseConnections = false
+        rowState.remove(using: browserExtensionSetup, closingConnections: { didCloseConnections = true })
+        #expect(didCloseConnections)
         #expect(!rowState.isSetUp)
         #expect(rowState.setupFailureText == nil)
+        #expect(rowState.removedNote == "Removed from elfhub. Also remove elfhub on your browser's extensions page: only you can do that.")
+        _ = rowState.setUp(using: browserExtensionSetup)
+        #expect(rowState.removedNote == nil)
     }
 }
 

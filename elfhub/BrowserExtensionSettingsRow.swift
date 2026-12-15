@@ -63,6 +63,13 @@ struct BrowserExtensionSettingsRow: View {
 
                 BrowserExtensionBrowserList(rowState: $rowState, browserExtensionSetup: browserExtensionSetup)
 
+                if let removedNote = rowState.removedNote {
+                    Text(removedNote)
+                        .font(SettingsRowMetrics.detailFont(usesSettingsListStyle: usesSettingsListStyle))
+                        .foregroundColor(DS.Colors.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
                 if rowState.isSetUp {
                     managementButtons
                 }
@@ -100,6 +107,6 @@ struct BrowserExtensionSettingsRow: View {
     }
 
     private func removeSetUp() {
-        rowState.remove(using: browserExtensionSetup)
+        rowState.remove(using: browserExtensionSetup, closingConnections: { browserExtensionBridge.closeAllConnections() })
     }
 }

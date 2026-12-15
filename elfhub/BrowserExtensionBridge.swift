@@ -510,6 +510,17 @@ final class BrowserExtensionBridge: ObservableObject {
         }
     }
 
+    /// Remove in Settings: the extension is no longer wanted, so every
+    /// connection is forgotten, its requests failed and nc's end closed. The
+    /// socket keeps listening, so an extension added again can connect.
+    func closeAllConnections() {
+        let closedConnectionIdentifiers = connections.map(\.connectionIdentifier)
+        for closedConnectionIdentifier in closedConnectionIdentifiers {
+            forgetConnection(closedConnectionIdentifier)
+            socketServer?.closeConnectionFromApp(closedConnectionIdentifier)
+        }
+    }
+
     private func forgetConnection(_ connectionIdentifier: UUID) {
         connections.removeAll { $0.connectionIdentifier == connectionIdentifier }
         updateConnectedBrowserNames()
