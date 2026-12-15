@@ -31,7 +31,9 @@ import Foundation
 
 enum KitSaveOutcome: Equatable {
     case saved(reference: KitCommandReference, kitName: String, isNewKit: Bool, replacedEarlierVersion: Bool)
-    case notSaved(reason: String)
+    /// `reason` is what the Elf reads: words a script or the check's reviewer wrote are fenced in it.
+    /// `reasonForTheCard` is the same sentence plain, for the user's card; nil when `reason` has nothing to fence.
+    case notSaved(reason: String, reasonForTheCard: String? = nil)
 }
 
 @MainActor
@@ -124,16 +126,20 @@ final class KitCommandSaver {
         } catch {
             return .notSaved(reason: "it couldn't be written: \(error.localizedDescription)")
         }
-        func putBack(_ reason: String) -> KitSaveOutcome {
+        func putBack(_ reason: String, reasonForTheCard: String? = nil) -> KitSaveOutcome {
             try? library.restoreKit(slug: kit.slug, fromBackup: backupURL)
-            return .notSaved(reason: reason)
+            return .notSaved(reason: reason, reasonForTheCard: reasonForTheCard)
         }
 
         switch await auditor.check(kitSlug: kit.slug) {
         case let .recorded(auditRecord) where auditRecord.verdict == .passed:
             break
         case let .recorded(auditRecord):
-            return putBack("it didn't pass elfhub's check: \(auditRecord.reason)")
+            // The reviewing model's words, about code its author can steer: fenced for the Elf, plain on the card.
+            return putBack(
+                "it didn't pass elfhub's check: " + UntrustedContentFence.fenced(auditRecord.reason, describedAs: "what the check said"),
+                reasonForTheCard: "it didn't pass elfhub's check: \(auditRecord.reason)"
+            )
         case let .couldNotCheck(reason):
             return putBack("it couldn't be checked: \(reason)")
         }
@@ -142,7 +148,10 @@ final class KitCommandSaver {
             guard trialResult.outcome == .done else {
                 // What the script said reaches the Elf in this reason, so it is fenced here, once (a refusal
                 // before the run started is elfhub's own and stays plain).
-                return putBack("its first run didn't work: \(KitTool.failureReasonForModel(trialResult))")
+                return putBack(
+                    "its first run didn't work: \(KitTool.failureReasonForModel(trialResult))",
+                    reasonForTheCard: "its first run didn't work: \(trialResult.summary)"
+                )
             }
         }
 
@@ -184,7 +193,7 @@ final class KitCommandSaver {
                     "Saved as the kit command \(commandReference)\(replacedEarlierVersion ? " (replacing its earlier version)" : ""): next time, call kit with it instead of handing this over.",
                     "added “\(draft.command.name)” to the \(kitName) kit"
                 )
-            case let .notSaved(reason):
+            case let .notSaved(reason, _):
                 return ("Not saved as a kit command: \(reason)", nil)
             }
         }
@@ -227,7 +236,7 @@ final class KitCommandSaver {
         ) {
         case let .saved(commandReference, kitName, _, _):
             return ("\(commandReference) was rewritten from these steps (its earlier version is kept).", "repaired “\(command.name)” in the \(kitName) kit")
-        case let .notSaved(reason):
+        case let .notSaved(reason, _):
             return ("\(kit.slug)/\(command.slug) wasn't rewritten: \(reason)", nil)
         }
     }
@@ -261,7 +270,7 @@ final class KitCommandSaver {
                 "\(commandReference) is written by hand, so its script was kept; what worked by hand is now noted with it for next time.",
                 "noted in the \(kitName) kit how “\(command.name)” was done by hand"
             )
-        case let .notSaved(reason):
+        case let .notSaved(reason, _):
             return ("what worked by hand wasn't noted with \(kit.slug)/\(command.slug): \(reason)", nil)
         }
     }
@@ -426,8 +435,8 @@ struct SaveCommandTool: ElfTool {
                 resultText: resultText,
                 chatNotes: ["added “\(command.name)” to the \(savedKitName) kit"]
             )
-        case let .notSaved(reason):
-            activityReport.finish(.failed, result: reason)
+        case let .notSaved(reason, reasonForTheCard):
+            activityReport.finish(.failed, result: reasonForTheCard ?? reason)
             return .failure("not saved: \(reason)")
         }
     }
