@@ -947,8 +947,8 @@
     `--by dx,dy`) by DOM id, else role and title, else `--window-point x,y` with the role, `keys`, `type "$ELFHUB_INPUT_…"`; a step in
     another app brings it forward first, a page step on a site the command didn't open checks
     `page-address` first; a typed value equal to an input's becomes that input, any other becomes a new input (`text-1`, "what to type
-    into “Subject”"), so typed text is never written; an address keeps an input's value as the input, else loses its query and
-    fragment; the action log's step lines become its hints. `KitCommandPlacement` picks the kit: the one the Elf named (else a new one
+    into “Subject”"), so typed text is never written; an address keeps its host and path; a path segment or query value that is an input's value becomes
+    that input, every other query item and the fragment are left out (`addressTemplate`); the action log's step lines become its hints. `KitCommandPlacement` picks the kit: the one the Elf named (else a new one
     by that name), a kit with the same site, then the same app (a browser's pages count as sites) — imported kits as much as the Elfs'
     own —, else a new kit named after the site ("Linkedin") or app; never one of elfhub's built-in kits (kept as shipped, refreshed at
     launch). `KitCommandSaver` backs the kit up (Imports/), writes the command (an existing kit's KIT.md only when the command adds a

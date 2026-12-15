@@ -452,26 +452,56 @@ nonisolated enum KitCommandWriter {
         ))
     }
 
-    /// The address as a shell word: an input's value in it becomes the
-    /// input; without one, its query and fragment are left out (they can
-    /// carry searches, tokens or someone's data).
-    static func addressExpression(for url: URL, inputs: [KitSaveInput]) -> String {
-        let fullAddress = String(url.absoluteString.prefix(maximumAddressCharacters))
-        let inputsInAddress = inputs.filter { !$0.valueThisTime.isEmpty && fullAddress.contains($0.valueThisTime) }
-        var addressText = fullAddress
-        if inputsInAddress.isEmpty, var addressComponents = URLComponents(url: url, resolvingAgainstBaseURL: false) {
-            addressComponents.query = nil
-            addressComponents.fragment = nil
-            addressText = addressComponents.string ?? fullAddress
+    /// The address with this run's values taken out: scheme, host, port and path, a path segment that is an input's
+    /// value as {input-name}, and only the query items whose whole value is an input's value (as name={input-name}).
+    /// Every other query item and the fragment are left out: they can carry searches, tokens or someone's data.
+    static func addressTemplate(for url: URL, inputs: [KitSaveInput]) -> String {
+        guard let addressComponents = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              let scheme = addressComponents.scheme,
+              let host = addressComponents.host, !host.isEmpty else {
+            return ""
         }
-        var quotedAddress = KitShell.escapedForDoubleQuotes(addressText)
-        // Longest values first, so one value inside another isn't split.
-        for addressInput in inputsInAddress.sorted(by: { $0.valueThisTime.count > $1.valueThisTime.count }) {
+        let inputsWithValues = inputs.filter { !$0.valueThisTime.isEmpty }
+        func inputNameMatching(wholeValue: String) -> String? {
+            inputsWithValues.first { $0.valueThisTime == wholeValue }?.name
+        }
+
+        let hostText = host.contains(":") ? "[\(host)]" : host
+        var addressText = scheme + "://" + hostText
+        if let port = addressComponents.port {
+            addressText += ":\(port)"
+        }
+        let pathSegments = addressComponents.percentEncodedPath
+            .components(separatedBy: "/")
+            .map { encodedSegment -> String in
+                guard let decodedSegment = encodedSegment.removingPercentEncoding else { return encodedSegment }
+                if let inputName = inputNameMatching(wholeValue: decodedSegment) {
+                    return "{\(inputName)}"
+                }
+                return encodedSegment
+            }
+        addressText += pathSegments.joined(separator: "/")
+
+        // A query item is kept only when its whole value is an input's value; one that can't be decided is dropped.
+        let queryItemsThatAreInputs = (addressComponents.percentEncodedQueryItems ?? []).compactMap { queryItem -> String? in
+            guard let encodedValue = queryItem.value,
+                  let decodedValue = encodedValue.removingPercentEncoding,
+                  let inputName = inputNameMatching(wholeValue: decodedValue) else { return nil }
+            return "\(queryItem.name)={\(inputName)}"
+        }
+        if !queryItemsThatAreInputs.isEmpty {
+            addressText += "?" + queryItemsThatAreInputs.joined(separator: "&")
+        }
+        return String(addressText.prefix(maximumAddressCharacters))
+    }
+
+    /// The address as a shell word: each {input-name} of its template becomes that input's variable.
+    static func addressExpression(for url: URL, inputs: [KitSaveInput]) -> String {
+        var quotedAddress = KitShell.escapedForDoubleQuotes(addressTemplate(for: url, inputs: inputs))
+        // The path and query are percent-encoded, so a literal { can only be a placeholder.
+        for addressInput in inputs {
             let inputVariable = KitCommandInput(name: addressInput.name, description: "").environmentVariableName
-            quotedAddress = quotedAddress.replacingOccurrences(
-                of: KitShell.escapedForDoubleQuotes(addressInput.valueThisTime),
-                with: "${\(inputVariable)}"
-            )
+            quotedAddress = quotedAddress.replacingOccurrences(of: "{\(addressInput.name)}", with: "${\(inputVariable)}")
         }
         return "\"" + quotedAddress + "\""
     }

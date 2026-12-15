@@ -171,7 +171,8 @@ struct KitRecordingTests {
             recordedOn: Date(timeIntervalSince1970: 0)
         ).get()
         let script = try #require(draft.script)
-        #expect(script.contains(#""$ELFHUB_ACT" open-url --app 'com.google.Chrome' "https://www.linkedin.com/messaging/thread/${ELFHUB_INPUT_RECIPIENT}/?ref=abc""#))
+        #expect(script.contains(#""$ELFHUB_ACT" open-url --app 'com.google.Chrome' "https://www.linkedin.com/messaging/thread/${ELFHUB_INPUT_RECIPIENT}/""#))
+        #expect(!script.contains("ref=abc"))
         #expect(script.contains("\"$ELFHUB_ACT\" wait --app 'com.google.Chrome' --dom-id 'msg-box' --timeout 15\n\"$ELFHUB_ACT\" click --app 'com.google.Chrome' --dom-id 'msg-box'"))
         #expect(script.contains(#""$ELFHUB_ACT" type --app 'com.google.Chrome' "$ELFHUB_INPUT_MESSAGE""#))
         #expect(script.contains(#""$ELFHUB_ACT" type --app 'com.google.Chrome' "$ELFHUB_INPUT_TEXT_1""#))
@@ -315,6 +316,23 @@ struct KitRecordingTests {
         #expect(unrepeatable == .failure(.unrepeatableStep(stepNumber: 2, description: "a drag with keys held")))
         let empty = KitCommandWriter.screenCommand(from: [], saveRequest: Self.sendMessageRequest(), doneWhen: "", stepRecordLines: [], recordedOn: Date())
         #expect(empty == .failure(.nothingToSave))
+    }
+
+    @Test func aRecordedAddressKeepsItsHostAndPathAndOnlyQueryItemsThatAreInputs() throws {
+        let inputs = [
+            KitSaveInput(name: "recipient", description: "", valueThisTime: "ada-lovelace"),
+            KitSaveInput(name: "query", description: "", valueThisTime: "swift jobs"),
+            KitSaveInput(name: "letter", description: "", valueThisTime: "a"),
+        ]
+        let threadAddress = try #require(URL(string: "https://www.linkedin.com/messaging/thread/ada-lovelace/?ref=abc&token=s3cret#top"))
+        #expect(KitCommandWriter.addressTemplate(for: threadAddress, inputs: inputs) == "https://www.linkedin.com/messaging/thread/{recipient}/")
+        #expect(KitCommandWriter.addressExpression(for: threadAddress, inputs: inputs) == #""https://www.linkedin.com/messaging/thread/${ELFHUB_INPUT_RECIPIENT}/""#)
+        let searchAddress = try #require(URL(string: "https://www.example.com/search?q=swift%20jobs&session=XYZ"))
+        #expect(KitCommandWriter.addressTemplate(for: searchAddress, inputs: inputs) == "https://www.example.com/search?q={query}")
+        #expect(KitCommandWriter.addressExpression(for: searchAddress, inputs: inputs) == #""https://www.example.com/search?q=${ELFHUB_INPUT_QUERY}""#)
+        // A value is matched only as a whole path segment or a whole query value, never inside the host or another word.
+        let lookalikeAddress = try #require(URL(string: "https://a.example.com/data/banana?tag=aa"))
+        #expect(KitCommandWriter.addressTemplate(for: lookalikeAddress, inputs: inputs) == "https://a.example.com/data/banana")
     }
 
     @Test func anAddressWithoutAnInputLosesItsQueryAndFragment() throws {
