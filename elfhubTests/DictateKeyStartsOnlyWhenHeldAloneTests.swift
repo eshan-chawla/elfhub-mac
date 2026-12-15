@@ -186,11 +186,44 @@ struct DictateKeyStartsOnlyWhenHeldAloneTests {
         controller.handle(.pressed)
         let gateTask = controller.takeStartGateTask
         controller.handle(.released)
+        #expect(!controller.keyGesture.isHandsFree, "a refused tap leaves no hands-free gesture")
         await gateTask?.value
 
         #expect(listeningPillCount == listeningPillCountAfterFirstTake)
-        #expect(!controller.keyGesture.isHandsFree, "a refused tap leaves no hands-free gesture")
+        #expect(!controller.keyGesture.isHandsFree)
         #expect(counts.prepareForTakeCount == 1)
+        controller.cancelTake()
+    }
+
+    @Test func aTapHeldPastTheDelayKeepsItsTakeHandsFreeAndTheNextPressFinishesIt() async {
+        let delay = HandReleasedDelay()
+        let counts = StartedWorkCounts()
+        let companionEventBus = CompanionEventBus()
+        let controller = makeController(
+            delay: delay,
+            counts: counts,
+            keyBehavior: .tapToStartAndStop,
+            companionEventBus: companionEventBus
+        )
+        var listeningPillStopHints: [String?] = []
+        let subscription = companionEventBus.events.sink { event in
+            if case let .dictationListening(handsFreeStopHint) = event { listeningPillStopHints.append(handsFreeStopHint) }
+        }
+        defer { subscription.cancel() }
+
+        controller.handle(.pressed)
+        delay.release()
+        await controller.takeStartGateTask?.value
+        #expect(controller.isTakeActive, "the delay began this press's take")
+
+        controller.handle(.released)
+        #expect(controller.isTakeActive)
+        #expect(controller.keyGesture.isHandsFree, "the take is still this tap's, so it can be stopped")
+        #expect(listeningPillStopHints.last != nil, "the pill now says how to stop")
+        #expect(counts.prepareForTakeCount == 1, "no second take was started")
+
+        controller.handle(.pressed)
+        #expect(controller.keyGesture.phase == .waitingForReleaseAfterHandsFreeTake, "the next press finishes the take")
         controller.cancelTake()
     }
 }

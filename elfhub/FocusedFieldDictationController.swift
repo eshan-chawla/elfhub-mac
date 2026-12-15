@@ -211,13 +211,18 @@ final class FocusedFieldDictationController: ObservableObject {
         let takeAction = keyGesture.handle(keyEvent, atTime: ProcessInfo.processInfo.systemUptime, keyBehavior: keyBehavior)
         perform(takeAction)
         // A quick tap in tap mode: the take goes on hands-free, and the pill
-        // says how to stop it.
+        // says how to stop it. This runs both before the delay (the wait is
+        // still pending: the key was held alone, so the take begins now) and
+        // after it (the wait already began this press's take).
         if keyEvent == .released, takeAction == .none, keyGesture.isHandsFree {
-            // The key was tapped and let go before the delay with no other
-            // key pressed: it was held alone, so the take begins now. A press
-            // refused (the last take is still finishing) shows nothing.
+            let waitWasStillPending = takeStartGateTask != nil
             takeStartGateTask?.cancel()
-            if beginTakeIfKeyWasHeldAlone() {
+            if waitWasStillPending {
+                // A press refused (the last take is still finishing) shows nothing.
+                if beginTakeIfKeyWasHeldAlone() {
+                    showListeningPill()
+                }
+            } else if isTakeActive {
                 showListeningPill()
             }
         }
