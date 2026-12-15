@@ -19,6 +19,8 @@ private final class FakeKitSessionRegistry: KitActSessionRegistering {
     var isAvailable = true
     var failureToReportForNextSession: String?
     var actingStepsToReportForNextSession = 0
+    /// Presses Stop as the session begins, so the run ends stopped without waiting on anything.
+    var stopsTheRunWhenItBegins = false
     var actCommandPath = "/usr/bin/false"
     private(set) var begunReferences: [KitCommandReference] = []
     private(set) var endedTokens: [String] = []
@@ -36,6 +38,7 @@ private final class FakeKitSessionRegistry: KitActSessionRegistering {
         let session = KitActSession(token: token, commandReference: commandReference, deadline: deadline, stopSignal: stopSignal, onProgress: onProgress)
         session.lastStepFailure = failureToReportForNextSession
         session.performedActingStepCount = actingStepsToReportForNextSession
+        if stopsTheRunWhenItBegins { stopSignal.stop() }
         sessionsByToken[token] = session
         return KitActSessionTicket(token: token, socketPath: "/tmp/not-a-socket", actCommandPath: actCommandPath)
     }
@@ -348,6 +351,21 @@ struct KitCommandRunnerTests {
         let resultWithStepFailure = await fixture.runner.run(reference, inputs: [:], startedBy: .elf(name: "Juniper"))
         #expect(resultWithStepFailure.summary == "the element with id devMode is covered or off screen.")
         #expect(fixture.library.runStats(forKitSlug: "tools")["fail"]?.failedRuns == 2)
+    }
+
+    @Test func aScreenRunsActingStepCountReachesItsResultWhenItIsDoneOrStopped() async throws {
+        let fixture = Self.makeFixture()
+        defer { fixture.cleanUp() }
+        let reference = try Self.addCommand("click-it", kind: .screen, script: "echo clicked\n", to: fixture.library)
+        fixture.registry.actingStepsToReportForNextSession = 2
+        let done = await fixture.runner.run(reference, inputs: [:], startedBy: Self.juniper)
+        #expect(done.outcome == .done)
+        #expect(done.actingStepsPerformed == 2)
+
+        fixture.registry.stopsTheRunWhenItBegins = true
+        let stopped = await fixture.runner.run(reference, inputs: [:], startedBy: Self.juniper)
+        #expect(stopped.outcome == .stopped)
+        #expect(stopped.actingStepsPerformed == 2)
     }
 
     @Test func aCommandThatRunsTooLongIsEnded() async throws {

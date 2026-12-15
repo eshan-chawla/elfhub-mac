@@ -1036,16 +1036,18 @@
     (`KitCommandAuthorship`: the code file's SHA-256 equals `KitCommandRunStats.elfWrittenCodeSHA256`, kept in the kit's .stats.json
     when that save was kept) is rewritten from those steps, its earlier version kept under `.versions/<command>/<date>/` (left out of
     the fingerprint, the check and exports), only when they are the whole job (`KitCommandSaver.handStepsAreTheWholeJob`): its script
-    had performed no acting step (an open-url, open-app, click, hover, drag, keys or type that worked, counted by the executor in
-    `KitActSession.performedActingStepCount` and passed on as `KitCommandResult.actingStepsPerformed`), or the hand run starts by
-    opening a site or app; any other — one that failed part-way, so the hand run only finished its job, or one written by hand, from
-    a .kit (.stats.json is never exported) or edited by the user — keeps its script (its logic would be lost) and gets a "## Done by
-    hand" note in its hints with what worked (the latest 3; built from the recorded steps like the hints, the failure reason losing
-    input values and address queries: `withoutThisRunsValues`), which the screen agent reads next time; and `save_command`
-    (`SaveCommandTool`: a terminal script the Elf wrote, kept only when its first run with `test_inputs` works). A run that failed
-    because of the Mac's state (`KitCommandSaver.isFailureOfTheMacsState`, matched against the executor's own sentences: the app
-    wasn't in front any more, the screen was locked or asleep, or a hard line — a private app or website, a page that can't be
-    told, a password field) changes nothing: no rewrite and no note. A mark that can't be read counts as hand-written; COMMAND.md
+    had performed no acting step (an open-url, click, hover, drag, keys or type that worked, counted by the executor in
+    `KitActSession.performedActingStepCount` and passed on as `KitCommandResult.actingStepsPerformed`; not open-app, which the writer
+    puts back in any rewritten script), or the hand run starts by opening an address (opening an app isn't a fresh start: it
+    brings the app forward with its window and page as they were); any other — one that failed part-way, so the hand run only
+    finished its job, or one written by hand, from a .kit (.stats.json is never exported) or edited by the user — keeps its script
+    (its logic would be lost) and gets a "## Done by hand" note in its hints with what worked (the latest 3; built from the recorded
+    steps like the hints, the failure reason losing input values and address queries: `withoutThisRunsValues`), which the screen
+    agent reads next time; and `save_command` (`SaveCommandTool`: a terminal script the Elf wrote, kept only when its first run
+    with `test_inputs` works). A run that failed because of the Mac's state (`KitCommandSaver.isFailureOfTheMacsState`, matched
+    against the executor's own sentences: the app wasn't in front any more, the screen was locked or asleep, or a hard line — a
+    private app or website, a page that can't be told, a password field) changes nothing: no rewrite and no note. A mark that
+    can't be read counts as hand-written; COMMAND.md
     doesn't count (the rule protects the logic), and `KitCommandWriter.recordedScriptMarker`, the comment in recorded scripts, is
     for readers and decides nothing. A kept save that wrote new code marks it. A note (`save`'s `onlyAddsANote`) changes only
     COMMAND.md and never the code or the mark: it carries the code as it read it, before its save held the kit, and once it holds

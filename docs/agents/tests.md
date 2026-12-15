@@ -431,7 +431,8 @@ One entry per test file, with what it covers.
   private app, private website — stops a click before anything; never typing into a password field or under Secure Input; a private
   website never opened; Stop and the run's time; unknown keys; waits ending on appearing, being gone or the limit, and cut short by
   Stop; toggles read; the extension's connection waited for, and whether it may run page code; progress lines; open-app bringing an app
-  forward unless it's private;
+  forward unless it's private; acting steps counted for a repair (a click or open-url that worked; not a failed click, a check or
+  open-app);
   double, right and held-key clicks always the pointer, even on native controls; hover and drag; a window spot for an unnamed control;
   in a browser nothing acts when the page can't be told; an element on a private page never clicked, hovered or dragged to or from
   whatever the window's first page is, nor once read again after scrolling; a frame that isn't private inside a private page
@@ -443,7 +444,8 @@ One entry per test file, with what it covers.
 - `KitCommandRunnerTests` (`aKitsListingAndACommandsOutputCountAsWebContent`: a run and a kit's listing mark the turn `.web`, the
   tool's own refusal doesn't, a failed check's reason does;
   real `/bin/sh` scripts in a temp Kits folder: inputs in the environment and the last line as the result,
-  a plain environment with the run's token and only the command's inputs, a failure's reason from the failing step first, the timeout,
+  a plain environment with the run's token and only the command's inputs, a failure's reason from the failing step first, the
+  session's count of acting steps in a done, stopped or failed result, the timeout,
   Stop (nothing it started left running; every process a script started found), missing inputs / unrun kinds / unknown commands start
   nothing, screen commands need the step service, the action-log entry
   and run counts; the runner's own gate (screen and page commands refused with action mode off unless the user's button started them,
@@ -486,9 +488,12 @@ One entry per test file, with what it covers.
   counts as a command, so a task's save_command is refused and run.js kept; `aMarkThatCantBeReadCountsAsHandWritten`: a mark of
   the wrong type (run counts kept) or a .stats.json that isn't JSON reads as hand-written; `aSaveThatIsPutBackLeavesTheMarkAsItWas`:
   a refused save leaves the code and its mark as they were; `aCommandThatFailedPartWayIsNotedNotReplacedByItsTail`: an Elf's
-  recorded command whose script acted before failing, done by hand from where it stopped, gets a note and keeps its script; hand
-  steps are the whole job when the script acted on nothing or they start by opening a site or app; a failure of the Mac's state —
-  an app not in front, a locked screen, a hard line — is neither rewritten nor noted)
+  recorded command whose script acted before failing, done by hand from where it stopped — even after opening the app first —,
+  gets a note and keeps its script; hand steps are the whole job when the script acted on nothing or they start by opening an
+  address; a failure of the Mac's state — an app not in front, a locked screen, a hard line — is neither rewritten nor noted;
+  `aCommandDoneByHandFromItsAddressIsRewrittenEvenAfterItsScriptActed`: a hand run that starts by opening the address rewrites
+  the Elf's command though its script had acted; `aFailureOfTheMacsStateLeavesAHandWrittenCommandAsItWas`: a locked screen leaves
+  a hand-written command's script and COMMAND.md untouched, no note)
 - `KitRepairTests` (`aRepairsInstructionFencesWhatWasWrong`: a repair's problem reaches the Elf only inside a fence;
   `aRepairsInstructionNamesTheKitAndCommandBySlug`: save_command is told the kit and command slugs, the user still reads names;
   `aHandWrittenCommandIsNeverQueuedForABackgroundRepair`: the queue and fix_command refuse a hand-written page command until its

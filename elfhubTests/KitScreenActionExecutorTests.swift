@@ -693,10 +693,16 @@ struct KitScreenActionExecutorTests {
 
     @Test func openAppBringsTheAppToTheFrontUnlessItsPrivate() async throws {
         let fakeScreen = FakeKitScreen()
-        let response = try await Self.perform(["open-app", "--app", "com.apple.iWork.Numbers"], on: fakeScreen)
+        let session = Self.session()
+        let response = try await Self.perform(["open-app", "--app", "com.apple.iWork.Numbers"], on: fakeScreen, in: session)
         #expect(response.ok)
         #expect(fakeScreen.actions == ["open app com.apple.iWork.Numbers"])
         #expect(fakeScreen.frontmostBundleIdentifier == "com.apple.iWork.Numbers")
+        // Not an acting step for a repair: it brings the app forward as it was, and a rewritten script gets it back anyway.
+        #expect(session.performedActingStepCount == 0)
+        // An address opened is one: a script rewritten from the steps after it would lose the address.
+        #expect(try await Self.perform(["open-url", "--app", Self.chrome, "https://mail.example.com/"], on: fakeScreen, in: session).ok)
+        #expect(session.performedActingStepCount == 1)
 
         let privateScreen = FakeKitScreen()
         privateScreen.blockedBundleIdentifiers = ["com.apple.MobileSMS"]

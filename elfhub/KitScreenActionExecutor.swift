@@ -131,11 +131,13 @@ final class KitScreenActionExecutor {
     /// Whether a step changes something on screen, as opposed to waiting,
     /// reading, checking or reporting progress. A repair counts these: steps
     /// done by hand after some of a script's own are only the rest of its job.
+    /// Not open-app: it brings an app forward as it was, and a script
+    /// rewritten from steps by hand gets it back anyway.
     private static func isActingStep(_ step: KitActStep) -> Bool {
         switch step {
-        case .openURL, .openApp, .click, .hover, .drag, .keys, .type:
+        case .openURL, .click, .hover, .drag, .keys, .type:
             return true
-        case .wait, .state, .check, .progress:
+        case .openApp, .wait, .state, .check, .progress:
             return false
         }
     }

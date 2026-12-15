@@ -417,18 +417,17 @@ final class KitCommandSaver {
     }
 
     /// Whether the steps done by hand are the command's whole job, so they may become its script: its script acted
-    /// on nothing before it failed, or the steps by hand start from a known place (opening a site or an app). Otherwise
-    /// they began where the script stopped, and as a script they would be only the job's last part.
+    /// on nothing before it failed, or the steps by hand start by opening an address. Otherwise they began where the
+    /// script stopped, and as a script they would be only the job's last part. Opening an app isn't a fresh start: it
+    /// brings the app forward with its window and page as they were.
     static func handStepsAreTheWholeJob(recordedSteps: [KitRecordedStep], actingStepsPerformedByScript: Int) -> Bool {
         if actingStepsPerformedByScript == 0 {
             return true
         }
-        switch recordedSteps.first {
-        case .openWebsite, .openApplication:
+        if case .openWebsite = recordedSteps.first {
             return true
-        default:
-            return false
         }
+        return false
     }
 
     /// Whether a run failed because of the Mac rather than its code: the app left the front, the screen locked, or one

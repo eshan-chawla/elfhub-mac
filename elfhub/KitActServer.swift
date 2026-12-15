@@ -62,7 +62,8 @@ final class KitActSession {
     private let currentDate: () -> Date
 
     var performedStepCount = 0
-    /// Steps of this run that worked and act: open-url, open-app, click, hover, drag, keys, type.
+    /// Steps of this run that worked and act: open-url, click, hover, drag, keys, type. Not open-app, which a script
+    /// rewritten from steps by hand gets back anyway.
     var performedActingStepCount = 0
     /// Why the latest step that failed wasn't done: the run's reason when
     /// the script then gives up.

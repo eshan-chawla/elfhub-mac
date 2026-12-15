@@ -422,6 +422,7 @@ struct KitCommandSaverTests {
         #expect(editedScript.contains(KitCommandWriter.recordedScriptMarker))
         try editedScript.write(to: scriptURL, atomically: true, encoding: .utf8)
         #expect(!KitCommandAuthorship.isElfWritten(reference, library: library))
+        // Its script's open-app worked (not an acting step: a rewrite puts it back) and its wait for old-box failed: 0, as a real run reports.
         let repair = try #require(await saver.repair(command, of: kit, inputsThisTime: [:], failureReason: "couldn't find the element with id old-box.", actingStepsPerformedByScript: 0, recording: workedByHand))
         #expect(repair.chatNote == "noted in the Linkedin kit how “send message” was done by hand")
         #expect(try String(contentsOf: scriptURL, encoding: .utf8) == editedScript)
@@ -729,10 +730,22 @@ struct KitCommandSaverTests {
         // The Elf isn't told the code is hand-written: it's the Elf's, kept because the steps by hand were only its end.
         #expect(noted.resultSentence == "mail/send-note failed part-way and the steps by hand only finished its job, so its script was kept; what worked by hand is now noted with it for next time.")
         #expect(try String(contentsOf: scriptURL, encoding: .utf8) == scriptBefore)
+        // Opening Chrome first changes nothing: it comes forward with its page as it was, so the steps after it are still
+        // only the job's end (and a rewrite would get its open-app back anyway).
+        let fromChromeInFront = ScreenWorkForTurn.FinishedSubtaskRecording(
+            subtask: ScreenAgentSubtask(task: "send it", contextFromElf: "", doneWhen: ""),
+            recordedKitSteps: [.openApplication(bundleIdentifier: Self.chrome)] + onlyTheLastStep.recordedKitSteps, stepRecordLines: []
+        )
+        let notedCommand = try #require(library.readKit(slug: "mail")?.command(withSlug: "send-note"))
+        let notedAgain = try #require(await saver.repair(notedCommand, of: kit, inputsThisTime: [:], failureReason: "couldn't find the element with id send.", actingStepsPerformedByScript: 3, recording: fromChromeInFront))
+        #expect(notedAgain.chatNote == "noted in the Mail kit how “send note” was done by hand")
+        #expect(try String(contentsOf: scriptURL, encoding: .utf8) == scriptBefore)
 
         #expect(!KitCommandSaver.handStepsAreTheWholeJob(recordedSteps: onlyTheLastStep.recordedKitSteps, actingStepsPerformedByScript: 3))
         #expect(KitCommandSaver.handStepsAreTheWholeJob(recordedSteps: onlyTheLastStep.recordedKitSteps, actingStepsPerformedByScript: 0))
-        #expect(KitCommandSaver.handStepsAreTheWholeJob(recordedSteps: [.openApplication(bundleIdentifier: Self.chrome)] + onlyTheLastStep.recordedKitSteps, actingStepsPerformedByScript: 3))
+        #expect(!KitCommandSaver.handStepsAreTheWholeJob(recordedSteps: fromChromeInFront.recordedKitSteps, actingStepsPerformedByScript: 3))
+        let mailAddress = try #require(URL(string: "https://mail.example.com/"))
+        #expect(KitCommandSaver.handStepsAreTheWholeJob(recordedSteps: [.openWebsite(url: mailAddress, browserBundleIdentifier: Self.chrome)] + onlyTheLastStep.recordedKitSteps, actingStepsPerformedByScript: 3))
         // The Mac's state isn't something a new script fixes: nothing is rewritten or noted.
         #expect(KitCommandSaver.isFailureOfTheMacsState("com.google.Chrome isn't in front any more."))
         #expect(KitCommandSaver.isFailureOfTheMacsState("the screen is locked or asleep."))
@@ -745,5 +758,54 @@ struct KitCommandSaverTests {
         #expect(!KitCommandSaver.isFailureOfTheMacsState("couldn't find the element with id send."))
         #expect(await saver.repair(command, of: kit, inputsThisTime: [:], failureReason: "com.google.Chrome isn't in front any more.", actingStepsPerformedByScript: 0, recording: onlyTheLastStep) == nil)
         #expect(try String(contentsOf: scriptURL, encoding: .utf8) == scriptBefore)
+    }
+
+    @Test func aCommandDoneByHandFromItsAddressIsRewrittenEvenAfterItsScriptActed() async throws {
+        let (library, rootURL, cleanUp) = Self.makeLibrary()
+        defer { cleanUp() }
+        let saver = Self.saver(library, rootURL: rootURL, reviewer: Self.passingReviewer)
+        let (kit, command, scriptURL) = try await Self.saveRecordedSendNoteCommand(library: library, saver: saver)
+        // Its script acted three times before it failed, but the hand run began by opening the site: the whole job.
+        let fromTheAddress = ScreenWorkForTurn.FinishedSubtaskRecording(
+            subtask: ScreenAgentSubtask(task: "send the note", contextFromElf: "", doneWhen: ""),
+            recordedKitSteps: [
+                .openWebsite(url: try #require(URL(string: "https://mail.example.com/")), browserBundleIdentifier: Self.chrome),
+                .click(Self.pageTarget(domIdentifier: "compose-new", host: "mail.example.com")),
+                .type(text: "See you at noon", applicationBundleIdentifier: Self.chrome, fieldName: "Message"),
+                .click(Self.pageTarget(domIdentifier: "send-now", host: "mail.example.com")),
+            ],
+            stepRecordLines: []
+        )
+        let repaired = try #require(await saver.repair(command, of: kit, inputsThisTime: ["note": "See you at noon"], failureReason: "couldn't find the element with id send.", actingStepsPerformedByScript: 3, recording: fromTheAddress))
+        #expect(repaired.chatNote == "repaired “send note” in the Mail kit")
+        let rewrittenScript = try String(contentsOf: scriptURL, encoding: .utf8)
+        #expect(rewrittenScript.contains("open-url"))
+        #expect(rewrittenScript.contains("'compose-new'") && rewrittenScript.contains("'send-now'"))
+        #expect(!rewrittenScript.contains("See you at noon"))
+    }
+
+    @Test func aFailureOfTheMacsStateLeavesAHandWrittenCommandAsItWas() async throws {
+        let (library, rootURL, cleanUp) = Self.makeLibrary()
+        defer { cleanUp() }
+        let scriptURL = try Self.addImportedTrelloKit(
+            to: library, commandSlug: "archive-card",
+            commandMarkdown: "---\nname: archive card\ndescription: archives a card\nkind: screen\n---\nOpen the card first.\n",
+            codeFileName: KitCommand.scriptFileName, code: Self.handWrittenArchiveScript
+        )
+        let commandFileURL = scriptURL.deletingLastPathComponent().appendingPathComponent(KitCommand.fileName)
+        let commandFileBefore = try String(contentsOf: commandFileURL, encoding: .utf8)
+        let kit = try #require(library.readKit(slug: "trello"))
+        let handWrittenCommand = try #require(kit.command(withSlug: "archive-card"))
+        let workedByHand = ScreenWorkForTurn.FinishedSubtaskRecording(
+            subtask: ScreenAgentSubtask(task: "archive the card", contextFromElf: "", doneWhen: ""),
+            recordedKitSteps: [.click(Self.trelloTarget(domIdentifier: "archive"))],
+            stepRecordLines: []
+        )
+        let saver = Self.saver(library, rootURL: rootURL, reviewer: Self.passingReviewer)
+
+        // No note either: the script wasn't what went wrong.
+        #expect(await saver.repair(handWrittenCommand, of: kit, inputsThisTime: [:], failureReason: "the screen is locked or asleep.", actingStepsPerformedByScript: 0, recording: workedByHand) == nil)
+        #expect(try String(contentsOf: commandFileURL, encoding: .utf8) == commandFileBefore)
+        #expect(try String(contentsOf: scriptURL, encoding: .utf8) == Self.handWrittenArchiveScript)
     }
 }
