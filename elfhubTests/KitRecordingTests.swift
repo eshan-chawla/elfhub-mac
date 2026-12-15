@@ -88,7 +88,7 @@ struct KitRecordingTests {
                 .click(KitRecordedTarget(applicationBundleIdentifier: Self.numbers, role: "AXButton", pointInWindow: CGPoint(x: 120, y: 48))),
             ],
             saveRequest: KitSaveRequest(kitName: nil, commandName: "move card", description: "", inputs: []),
-            doneWhen: "", stepRecordLines: [], recordedOn: Date()
+            doneWhen: "", recordedOn: Date()
         ).get()
         let script = try #require(draft.script)
         #expect(script.contains("\"$ELFHUB_ACT\" click --app 'com.google.Chrome' --dom-id 'row' --count 2\n"))
@@ -154,6 +154,65 @@ struct KitRecordingTests {
         )
     }
 
+    @Test func hintsAreBuiltFromTheStepsAndNeverCarryThisRunsValues() throws {
+        let draft = try KitCommandWriter.screenCommand(
+            from: [
+                .openWebsite(url: try #require(URL(string: "https://www.linkedin.com/messaging/thread/ada-lovelace/?ref=abc&token=s3cret")), browserBundleIdentifier: Self.chrome),
+                .click(Self.pageTarget(domIdentifier: "msg-box")),
+                .type(text: "Hello Ada", applicationBundleIdentifier: Self.chrome, fieldName: "Write a message"),
+                .type(text: "a private aside", applicationBundleIdentifier: Self.chrome, fieldName: "Subject"),
+                .keys(combo: "cmd+return", applicationBundleIdentifier: Self.chrome),
+                .click(KitRecordedTarget(applicationBundleIdentifier: Self.chrome, role: "AXRow", name: "Ada-Lovelace", webPageHost: "www.linkedin.com"), style: KitClickStyle(clickCount: 2)),
+                .click(Self.pageTarget(role: "AXButton", name: "Send")),
+            ],
+            saveRequest: Self.sendMessageRequest(),
+            doneWhen: "",
+            recordedOn: Date(timeIntervalSince1970: 0)
+        ).get()
+        let hintLines = draft.command.body.components(separatedBy: "\n").filter { $0.hasPrefix("- ") }
+        #expect(hintLines == [
+            "- open https://www.linkedin.com/messaging/thread/{recipient}/ in com.google.Chrome",
+            "- click the element with id “msg-box” in com.google.Chrome (www.linkedin.com)",
+            "- type {message} in com.google.Chrome",
+            "- type {text-1} in com.google.Chrome",
+            "- press cmd+return in com.google.Chrome",
+            "- click “{recipient}” (AXRow) in com.google.Chrome (www.linkedin.com), 2 clicks",
+            "- click “Send” (AXButton) in com.google.Chrome (www.linkedin.com)",
+        ])
+        for thisRunsValue in ["ada-lovelace", "Ada-Lovelace", "Hello Ada", "private aside", "ref=abc", "s3cret"] {
+            #expect(!draft.command.body.contains(thisRunsValue))
+        }
+    }
+
+    @Test func anAddressThatCannotBeMadeSafeIsLeftOutOfAHintNotShownRaw() throws {
+        let hintLines = KitCommandWriter.hintLines(
+            for: [.openWebsite(url: try #require(URL(string: "https://exa%2Fmple.com/secret?token=s3cret")), browserBundleIdentifier: Self.chrome)],
+            inputs: [],
+            typedTextInputNames: []
+        )
+        #expect(hintLines == ["- open a web page in com.google.Chrome"])
+    }
+
+    @Test func aDoneByHandNoteIsBuiltFromTheStepsAndItsReasonLosesThisRunsValues() throws {
+        let inputs = [KitSaveInput(name: "card", description: "", valueThisTime: "Quarterly numbers")]
+        let noted = KitCommandWriter.bodyWithHandRunNote(
+            "Open the card first.",
+            failureReason: "couldn't find “Quarterly numbers” at https://trello.com/b/abc?invite=T0KEN#x",
+            recordedSteps: [
+                .click(KitRecordedTarget(applicationBundleIdentifier: Self.chrome, role: "AXLink", name: "Quarterly numbers", webPageHost: "trello.com")),
+                .type(text: "done by Friday", applicationBundleIdentifier: Self.chrome, fieldName: "Comment"),
+            ],
+            inputs: inputs,
+            date: Date(timeIntervalSince1970: 0)
+        )
+        #expect(noted.contains("When the script stopped (couldn't find “{card}” at https://trello.com/b/abc)"))
+        #expect(noted.contains("- click “{card}” (AXLink) in com.google.Chrome (trello.com)"))
+        #expect(noted.contains("- type text into “Comment” in com.google.Chrome"))
+        for thisRunsValue in ["Quarterly numbers", "done by Friday", "T0KEN"] {
+            #expect(!noted.contains(thisRunsValue))
+        }
+    }
+
     @Test func aRecordingBecomesAScreenCommandWithTypedValuesAsInputs() throws {
         let recordedSteps: [KitRecordedStep] = [
             .openWebsite(url: try #require(URL(string: "https://www.linkedin.com/messaging/thread/ada-lovelace/?ref=abc")), browserBundleIdentifier: Self.chrome),
@@ -167,7 +226,6 @@ struct KitRecordingTests {
             from: recordedSteps,
             saveRequest: Self.sendMessageRequest(),
             doneWhen: "the message shows in the thread",
-            stepRecordLines: ["click “Send” (button) in Google Chrome (www.linkedin.com)"],
             recordedOn: Date(timeIntervalSince1970: 0)
         ).get()
         let script = try #require(draft.script)
@@ -193,7 +251,7 @@ struct KitRecordingTests {
         #expect(command.inputs.last?.description == "what to type into “Subject”")
         #expect(command.doneWhen == "the message shows in the thread")
         #expect(command.timeoutInSeconds == 30 + 15 * 6)
-        #expect(command.body.contains("- click “Send” (button) in Google Chrome (www.linkedin.com)"))
+        #expect(command.body.contains("- click “Send it's” (AXButton) in com.google.Chrome (www.linkedin.com)"))
         #expect(!command.body.contains("Hello Ada"))
         // A browser's pages are sites, not apps.
         #expect(draft.websiteHosts == ["www.linkedin.com"])
@@ -208,7 +266,6 @@ struct KitRecordingTests {
             ],
             saveRequest: KitSaveRequest(kitName: nil, commandName: "export and upload", description: "", inputs: []),
             doneWhen: "",
-            stepRecordLines: [],
             recordedOn: Date()
         ).get()
         let script = try #require(draft.script)
@@ -229,7 +286,6 @@ struct KitRecordingTests {
                 inputs: [KitSaveInput(name: "file", description: "the file's name in the picker", valueThisTime: "untitled 2.MOV")]
             ),
             doneWhen: "",
-            stepRecordLines: [],
             recordedOn: Date()
         ).get()
         let script = try #require(draft.script)
@@ -311,10 +367,10 @@ struct KitRecordingTests {
     @Test func aRecordingThatCantBeRepeatedIsntWritten() {
         let unrepeatable = KitCommandWriter.screenCommand(
             from: [.click(Self.pageTarget(domIdentifier: "a")), .unrepeatable("a drag with keys held")],
-            saveRequest: Self.sendMessageRequest(), doneWhen: "", stepRecordLines: [], recordedOn: Date()
+            saveRequest: Self.sendMessageRequest(), doneWhen: "", recordedOn: Date()
         )
         #expect(unrepeatable == .failure(.unrepeatableStep(stepNumber: 2, description: "a drag with keys held")))
-        let empty = KitCommandWriter.screenCommand(from: [], saveRequest: Self.sendMessageRequest(), doneWhen: "", stepRecordLines: [], recordedOn: Date())
+        let empty = KitCommandWriter.screenCommand(from: [], saveRequest: Self.sendMessageRequest(), doneWhen: "", recordedOn: Date())
         #expect(empty == .failure(.nothingToSave))
     }
 
@@ -698,11 +754,11 @@ struct KitRecordingTests {
         #expect(try String(contentsOf: scriptURL, encoding: .utf8) == scriptBefore)
         // …and the hints keep the latest three runs by hand, for the screen agent.
         #expect(latestCommand.body.hasPrefix("Open the card first.\n\n## Done by hand\n"))
-        #expect(!latestCommand.body.contains("Archive 1"))
-        #expect(latestCommand.body.contains("“Archive 2”") && latestCommand.body.contains("“Archive 4”"))
+        #expect(!latestCommand.body.contains("“archive-1”"))
+        #expect(latestCommand.body.contains("“archive-2”") && latestCommand.body.contains("“archive-4”"))
         #expect(latestCommand.body.contains("When the script stopped (the menu didn't open (try 4))"))
         let subtask = KitTool.screenAgentSubtask(for: latestCommand, of: kit, inputs: [:], whyHandedOver: nil)
-        #expect(subtask.contextFromElf.contains("“Archive 4”"))
+        #expect(subtask.contextFromElf.contains("“archive-4”"))
     }
 
     // MARK: save_command

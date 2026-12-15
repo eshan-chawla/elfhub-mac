@@ -939,7 +939,7 @@
     of a failed screen command the screen agent then did by hand — one elfhub recorded (its script carries
     `KitCommandWriter.recordedScriptMarker`) is rewritten from those steps, its earlier version kept under
     `.versions/<command>/<date>/` (left out of the fingerprint, the check and exports); one written by hand keeps its script (its
-    logic would be lost) and gets a "## Done by hand" note in its hints with what worked (the latest 3), which the screen agent reads
+    logic would be lost) and gets a "## Done by hand" note in its hints with what worked (the latest 3; built from the recorded steps like the hints, the failure reason losing input values and address queries: `withoutThisRunsValues`), which the screen agent reads
     next time; and `save_command` (`SaveCommandTool`: a terminal script the Elf wrote, kept only when its first run with
     `test_inputs` works).
     `KitCommandWriter` turns steps into a screen command with no model: `set -e`, `open-url` / `open-app` (opens or brings an app
@@ -948,7 +948,7 @@
     another app brings it forward first, a page step on a site the command didn't open checks
     `page-address` first; a typed value equal to an input's becomes that input, any other becomes a new input (`text-1`, "what to type
     into “Subject”"), so typed text is never written; an address keeps its host and path; a path segment or query value that is an input's value becomes
-    that input, every other query item and the fragment are left out (`addressTemplate`); the action log's step lines become its hints. `KitCommandPlacement` picks the kit: the one the Elf named (else a new one
+    that input, every other query item and the fragment are left out (`addressTemplate`); its hints are built from the recorded steps (`hintLines`: an input's value as `{name}`, an address as its template, typed text never written). `KitCommandPlacement` picks the kit: the one the Elf named (else a new one
     by that name), a kit with the same site, then the same app (a browser's pages count as sites) — imported kits as much as the Elfs'
     own —, else a new kit named after the site ("Linkedin") or app; never one of elfhub's built-in kits (kept as shipped, refreshed at
     launch). `KitCommandSaver` backs the kit up (Imports/), writes the command (an existing kit's KIT.md only when the command adds a

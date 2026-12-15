@@ -171,7 +171,6 @@ final class KitCommandSaver {
             from: recording.recordedKitSteps,
             saveRequest: saveRequest,
             doneWhen: recording.subtask.doneWhen,
-            stepRecordLines: recording.stepRecordLines,
             recordedOn: currentDate()
         ) {
         case let .failure(writerProblem):
@@ -206,13 +205,14 @@ final class KitCommandSaver {
               let commandReference = KitCommandReference(kitSlug: kit.slug, commandSlug: command.slug) else { return nil }
         let currentScript = library.readScript(of: commandReference) ?? ""
         guard command.kind == .screen, currentScript.contains(KitCommandWriter.recordedScriptMarker) else {
-            return await noteWhatWorkedByHand(command, of: kit, script: currentScript, failureReason: failureReason, recording: recording)
+            return await noteWhatWorkedByHand(
+                command, of: kit, script: currentScript, inputsThisTime: inputsThisTime, failureReason: failureReason, recording: recording
+            )
         }
         guard case var .success(draft) = KitCommandWriter.screenCommand(
             from: recording.recordedKitSteps,
             saveRequest: KitSaveRequest(repairing: command, inputsThisTime: inputsThisTime),
             doneWhen: command.doneWhen,
-            stepRecordLines: recording.stepRecordLines,
             recordedOn: currentDate()
         ) else { return nil }
         draft.command.name = command.name
@@ -234,15 +234,17 @@ final class KitCommandSaver {
         _ command: KitCommand,
         of kit: Kit,
         script: String,
+        inputsThisTime: [String: String],
         failureReason: String,
         recording: ScreenWorkForTurn.FinishedSubtaskRecording
     ) async -> (resultSentence: String, chatNote: String?)? {
-        guard !recording.stepRecordLines.isEmpty else { return nil }
+        guard !recording.recordedKitSteps.isEmpty else { return nil }
         var notedCommand = command
         notedCommand.body = KitCommandWriter.bodyWithHandRunNote(
             command.body,
             failureReason: failureReason,
-            stepRecordLines: recording.stepRecordLines,
+            recordedSteps: recording.recordedKitSteps,
+            inputs: KitSaveRequest(repairing: command, inputsThisTime: inputsThisTime).inputs,
             date: currentDate()
         )
         let draft = KitCommandDraft(command: notedCommand, script: script.isEmpty ? nil : script, applicationBundleIdentifiers: [], websiteHosts: [])
