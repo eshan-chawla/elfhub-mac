@@ -1052,9 +1052,14 @@
     from before it reads the kit until the first is kept or put back, and one stopped while it waits writes nothing. A save backs up
     its command's folder, KIT.md and the check's record (`backUpCommand`, Imports/), writes the command (an existing kit's KIT.md
     only when the command adds a site or app, so an imported kit keeps its own), checks the whole kit and runs a save_command's trial;
-    a save that isn't kept puts back only its command's folder, KIT.md (when it wrote it) and the check's record (`restoreCommand`; a
-    new kit is removed), so the user's edits elsewhere in the kit stay. Each change is noted in the kit's `.elf-changes.json` (outside the
-    fingerprint, never exported; Settings › Kits shows "Improved by your Elfs: …"). The chat gets "added “X” to the Y kit" /
+    it is kept only when the kit's trust allows running for its files after the check and again after the trial run
+    (`library.trust`, not the check's verdict: a pass for files the user changed meanwhile is `filesChangedDuringCheckReason`, a trial
+    that wrote into the kit `trialChangedFilesReason`; a failing verdict is still said as the check's reason).
+    A save that isn't kept puts back only its command's folder, KIT.md (when it wrote it) and the check's record (`restoreCommand`; a
+    new kit is removed), so the user's edits elsewhere in the kit stay; a put-back that fails adds why to the reason. A save that
+    waited for a new kit that was then put back makes it again under the name the Elf gave. Each change is noted in the kit's
+    `.elf-changes.json` (outside the fingerprint, never exported; Settings › Kits shows "Improved by your Elfs: …"). The chat gets
+    "added “X” to the Y kit" /
     "repaired “X” in the Y kit" / "noted in the Y kit how “X” was done by hand". The prompt's kits
     section says how to make commands whenever the kit tools are offered (`ElfPromptContext.offersKitTools`, `kitMakingHint`);
     `save_command` is refused on the last round like `kit`.

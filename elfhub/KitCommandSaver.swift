@@ -17,8 +17,9 @@
 //  default), Elfs save reusable jobs without being asked, and a finished
 //  hand-over that wasn't saved reminds the Elf to.
 //  Each is saved only if the whole kit then passes its check (KitAuditor)
-//  and, for save_command, its first run works; otherwise the command is
-//  put back as it was (a backup of it, KIT.md and the check in Imports/).
+//  and, for save_command, its first run works, and the kit's trust lets it
+//  run with the files on disk after each; otherwise the command is put
+//  back as it was (a backup of it, KIT.md and the check in Imports/).
 //  Elfs improve any kit but elfhub's built-in ones (which elfhub keeps as
 //  shipped and refreshes at launch): their own, and imported ones too — an
 //  imported kit keeps its own KIT.md unless the command adds a site or app
@@ -44,10 +45,16 @@ final class KitCommandSaver {
     private let stagingDirectory: URL
     private let applicationName: (String) -> String
     private let currentDate: () -> Date
-    /// Kits a save is writing into now, and the saves waiting for each: a save holds its kit from its first write until
-    /// it is kept or put back, so a second one never writes into the window of the first's check and trial run.
+    /// Kits a save holds now, and the saves waiting for each: a save takes its kit before it reads it and holds it until
+    /// it is kept or put back, so a second one never reads or writes the kit in the window of the first's check and
+    /// trial run.
     private var kitSlugsBeingSaved: Set<String> = []
     private var savesWaitingByKitSlug: [String: [CheckedContinuation<Void, Never>]] = [:]
+
+    /// Why a save isn't kept when the check passed files that changed while it ran (the user edited the kit meanwhile).
+    static let filesChangedDuringCheckReason = "it couldn't be checked: the kit's files changed while it was being checked. Save it again."
+    /// Why a save isn't kept when its first run changed the kit's files: what it left was never checked.
+    static let trialChangedFilesReason = "its first run left the kit different from what was checked, so it isn't kept. A command must not write into its own folder."
 
     init(
         library: KitLibrary,
@@ -69,7 +76,8 @@ final class KitCommandSaver {
 
     /// Saves the draft into its kit (`intoKitSlug`, or the one
     /// KitCommandPlacement picks), checks the kit, runs `trialRun` when
-    /// given, and keeps it only if both work.
+    /// given, and keeps it only if both work and the kit may run with its
+    /// files as they are after each.
     func save(
         _ draft: KitCommandDraft,
         request saveRequest: KitSaveRequest,
@@ -87,7 +95,8 @@ final class KitCommandSaver {
         // Taken before the kit is read, so it is read as the save before this one left it.
         await waitForTurn(toSaveIntoKitSlug: placement.kitSlug)
         defer { endTurn(toSaveIntoKitSlug: placement.kitSlug) }
-        // A save stopped while it waited writes nothing: its turn may come long after the turn that asked for it ended.
+        // A save already stopped when it holds the kit writes nothing, whether it waited or took the kit at once: a
+        // turn that waited may come long after the Elf's turn that asked for it ended.
         if Task.isCancelled {
             return .notSaved(reason: "it was stopped before it was written.")
         }
@@ -100,7 +109,9 @@ final class KitCommandSaver {
             kit = existingKit
             isNewKit = false
         } else {
-            let newKitName = placement.newKitName ?? placement.kitSlug
+            // A kit the placement found may be gone by this save's turn (the save before it was put back): it is made
+            // again under the name the Elf gave, not its slug.
+            let newKitName = placement.newKitName ?? saveRequest.kitName ?? placement.kitSlug
             kit = Kit(
                 slug: placement.kitSlug,
                 name: newKitName,
@@ -141,20 +152,36 @@ final class KitCommandSaver {
         // Only what this save wrote is put back (its command's folder, KIT.md when it wrote it, and the check's record),
         // so an edit the user made elsewhere in the kit while it was checked stays.
         func putBack(_ reason: String) -> KitSaveOutcome {
-            try? library.restoreCommand(
-                slug: draft.command.slug, inKitSlug: kit.slug, fromBackup: backupURL, restoringKitMarkdown: kitMarkdownToWrite != nil
-            )
+            do {
+                try library.restoreCommand(
+                    slug: draft.command.slug, inKitSlug: kit.slug, fromBackup: backupURL, restoringKitMarkdown: kitMarkdownToWrite != nil
+                )
+            } catch {
+                // The Elf must not take the kit to be as it was: it may still hold this save's command.
+                return .notSaved(reason: "\(reason) The kit couldn't be put back as it was before this save: \(error.localizedDescription)")
+            }
             return .notSaved(reason: reason)
         }
 
-        switch await auditor.check(kitSlug: kit.slug) {
-        case let .recorded(auditRecord) where auditRecord.verdict == .passed:
-            break
-        case let .recorded(auditRecord):
+        // The check's verdict is for the files it read, which may be older than the files now (the user edited the kit
+        // while it ran), so the save is kept only when the kit may run with the files on disk.
+        let checkOutcome = await auditor.check(kitSlug: kit.slug)
+        let kitTrustAfterCheck = library.trust(forKitSlug: kit.slug)
+        if !kitTrustAfterCheck.allowsRunning {
             // The reviewing model's words, about code its author can steer: fenced for the Elf.
-            return putBack("it didn't pass elfhub's check: " + KitCommandRunner.fencedCheckReason(auditRecord.reason))
-        case let .couldNotCheck(reason):
-            return putBack("it couldn't be checked: \(reason)")
+            if case let .failedCheck(auditRecord) = kitTrustAfterCheck {
+                return putBack("it didn't pass elfhub's check: " + KitCommandRunner.fencedCheckReason(auditRecord.reason))
+            }
+            switch checkOutcome {
+            case let .recorded(auditRecord) where auditRecord.verdict == .failed:
+                // Said even when the files changed since: the check read them after this command was written.
+                return putBack("it didn't pass elfhub's check: " + KitCommandRunner.fencedCheckReason(auditRecord.reason))
+            case let .couldNotCheck(reason):
+                return putBack("it couldn't be checked: \(reason)")
+            case .recorded:
+                // A pass for files that changed while they were checked.
+                return putBack(Self.filesChangedDuringCheckReason)
+            }
         }
         if let trialRun {
             let trialResult = await trialRun(commandReference)
@@ -162,6 +189,10 @@ final class KitCommandSaver {
                 // What the script said reaches the Elf in this reason, so it is fenced here, once (a refusal
                 // before the run started is elfhub's own and stays plain).
                 return putBack("its first run didn't work: \(KitTool.failureReasonForModel(trialResult))")
+            }
+            // A run that wrote into the kit (its own folder, say) left files that were never checked.
+            guard library.trust(forKitSlug: kit.slug).allowsRunning else {
+                return putBack(Self.trialChangedFilesReason)
             }
         }
 

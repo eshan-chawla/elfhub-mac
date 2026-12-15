@@ -465,7 +465,12 @@ One entry per test file, with what it covers.
   a kit at a time, the second writing nothing until the first is put back, waiting saves going in the order they came, a stopped
   waiting save writing nothing and the next ones still saved, the kit free after and no backup left;
   `puttingASaveBackTouchesOnlyItsCommandTheKitFileAndTheCheck`: a refused save puts back only its command, KIT.md and the check's
-  record, keeping the user's edit to another command, and its backup is removed;
+  record (the record from before the save, which doesn't vouch for the user's edit), keeping the user's edit to another command,
+  and its backup is removed; `aRefusedSaveThatCouldntBePutBackTellsTheElfSo`: a put-back that fails adds why after the usual reason;
+  `aSaveThatWaitedForANewKitThatWasPutBackMakesItUnderItsName`: a kit made again after the one it waited for was put back keeps
+  the Elf's name for it; `aSaveThatJoinsARunningCheckIsNeverReportedSavedForFilesThatWerentChecked`,
+  `aSaveWhoseKitChangedWhileItWasCheckedIsNotReportedSaved`, `aTrialRunThatChangesTheKitsFilesIsNotKept`: a save is kept only when
+  the kit's trust allows running with the files on disk after the check and after the trial run;
   `aCommandBackupHoldsOnlyTheCommandTheKitFileAndTheCheck`: a command's backup holds KIT.md, .audit.json and that command's files,
   not .versions/)
 - `KitRepairTests` (`aRepairsInstructionFencesWhatWasWrong`: a repair's problem reaches the Elf only inside a fence;

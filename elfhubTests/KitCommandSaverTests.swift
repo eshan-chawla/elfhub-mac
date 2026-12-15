@@ -124,6 +124,10 @@ struct KitCommandSaverTests {
         return (KitLibrary(directory: rootURL.appendingPathComponent("Kits", isDirectory: true)), rootURL, { try? FileManager.default.removeItem(at: rootURL) })
     }
 
+    private static var passingReviewer: KitModelReviewer {
+        KitModelReviewer(modelName: "test model") { _ in #"{"verdict":"pass","reason":"fine"}"# }
+    }
+
     private static func saver(_ library: KitLibrary, rootURL: URL, reviewer: KitModelReviewer) -> KitCommandSaver {
         KitCommandSaver(
             library: library,
@@ -144,8 +148,7 @@ struct KitCommandSaverTests {
 
     /// Saves each command, in order, into the "Numbers" kit with a review that passes, so the kit starts checked.
     private static func saveCheckedCommands(_ scriptsByCommandSlug: [(commandSlug: String, script: String)], library: KitLibrary, rootURL: URL) async {
-        let passingReviewer = KitModelReviewer(modelName: "test model") { _ in #"{"verdict":"pass","reason":"fine"}"# }
-        let passingSaver = Self.saver(library, rootURL: rootURL, reviewer: passingReviewer)
+        let passingSaver = Self.saver(library, rootURL: rootURL, reviewer: Self.passingReviewer)
         for (commandSlug, script) in scriptsByCommandSlug {
             let request = KitSaveRequest(kitName: "Numbers", commandName: commandSlug, description: "", inputs: [])
             guard case .saved = await passingSaver.save(Self.terminalDraft(commandSlug, script: script), request: request) else {
@@ -192,6 +195,7 @@ struct KitCommandSaverTests {
         await Self.saveCheckedCommands([("tidy", "echo tidy\n"), ("greet", "echo one\n")], library: library, rootURL: rootURL)
         let kitFolderURL = library.directory.appendingPathComponent("numbers", isDirectory: true)
         let kitMarkdownBefore = try String(contentsOf: kitFolderURL.appendingPathComponent("KIT.md"), encoding: .utf8)
+        let auditRecordBefore = try #require(library.readAuditRecord(forKitSlug: "numbers"))
         let gate = GatedKitReview()
         var newVersion = Self.terminalDraft("greet", script: "echo two\n")
         newVersion.applicationBundleIdentifiers = ["com.apple.finder"]          // so KIT.md is rewritten
@@ -207,6 +211,9 @@ struct KitCommandSaverTests {
         #expect(try String(contentsOf: kitFolderURL.appendingPathComponent("commands/tidy/run.sh"), encoding: .utf8) == "echo edited by the user\n")
         #expect(try String(contentsOf: kitFolderURL.appendingPathComponent("commands/greet/run.sh"), encoding: .utf8) == "echo one\n")
         #expect(try String(contentsOf: kitFolderURL.appendingPathComponent("KIT.md"), encoding: .utf8) == kitMarkdownBefore)
+        #expect(library.readAuditRecord(forKitSlug: "numbers") == auditRecordBefore)
+        // The check's record is the one from before the save, and it isn't for the kit with the user's edit.
+        #expect(!library.trust(forKitSlug: "numbers").allowsRunning)
         #expect(((try? FileManager.default.contentsOfDirectory(atPath: rootURL.appendingPathComponent("Imports").path)) ?? []).isEmpty)
     }
 
@@ -256,5 +263,116 @@ struct KitCommandSaverTests {
         #expect(library.trust(forKitSlug: "numbers").allowsRunning)
         // Every kept save removed its backup.
         #expect(((try? FileManager.default.contentsOfDirectory(atPath: rootURL.appendingPathComponent("Imports").path)) ?? []).isEmpty)
+    }
+
+    @Test(.timeLimit(.minutes(1))) func aSaveThatWaitedForANewKitThatWasPutBackMakesItUnderItsName() async throws {
+        let (library, rootURL, cleanUp) = Self.makeLibrary()
+        defer { cleanUp() }
+        let gate = GatedKitReview(laterVerdict: "pass")
+        let saver = Self.saver(library, rootURL: rootURL, reviewer: gate.reviewer)
+        let request = KitSaveRequest(kitName: "Numbers", commandName: "x", description: "", inputs: [])
+        // The first save makes the kit "Numbers"; the second finds it there, so it has no new kit's name, and waits.
+        let firstSave = Task { await saver.save(Self.terminalDraft("sweep", script: "echo sweep\n"), request: request) }
+        await yieldUntil { gate.isWaiting }
+        let secondSave = Task { await saver.save(Self.terminalDraft("polish", script: "echo polish\n"), request: request) }
+        for _ in 0..<100 { await Task.yield() }                     // lets the second save get as far as it can
+        gate.answer(verdict: "fail")                                // the first is put back, and its new kit with it
+        #expect(Self.reasonNotSaved(await firstSave.value) != nil)
+        #expect(await secondSave.value == .saved(reference: try #require(KitCommandReference("numbers/polish")), kitName: "Numbers", isNewKit: true, replacedEarlierVersion: false))
+        #expect(library.readKit(slug: "numbers")?.name == "Numbers")
+    }
+
+    @Test(.timeLimit(.minutes(1))) func aRefusedSaveThatCouldntBePutBackTellsTheElfSo() async throws {
+        let (library, rootURL, cleanUp) = Self.makeLibrary()
+        defer { cleanUp() }
+        await Self.saveCheckedCommands([("tidy", "echo tidy\n")], library: library, rootURL: rootURL)
+        let gate = GatedKitReview()
+        let request = KitSaveRequest(kitName: "Numbers", commandName: "sweep", description: "", inputs: [])
+        let save = Task { await Self.saver(library, rootURL: rootURL, reviewer: gate.reviewer).save(Self.terminalDraft("sweep", script: "echo sweep\n"), request: request) }
+        await yieldUntil { gate.isWaiting }
+        // The save's backup, the only folder in Imports/, gets a check record the put-back can't read.
+        let importsURL = rootURL.appendingPathComponent("Imports", isDirectory: true)
+        let backupNames = try FileManager.default.contentsOfDirectory(atPath: importsURL.path)
+        #expect(backupNames.count == 1)
+        let unreadableURL = importsURL.appendingPathComponent(try #require(backupNames.first)).appendingPathComponent(KitAuditRecord.fileName)
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: unreadableURL.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: unreadableURL.path) }
+        gate.answer(verdict: "fail")
+        let saveReason = try #require(Self.reasonNotSaved(await save.value))
+        // The reason starts as a refused save's always does, and then says the kit wasn't put back.
+        #expect(saveReason.hasPrefix("it didn't pass elfhub's check: "))
+        #expect(payloadIsOnlyInsideOneFence(GatedKitReview.reason, in: saveReason))
+        let putBackNote = try #require(saveReason.range(of: " The kit couldn't be put back as it was before this save: "))
+        #expect(saveReason.range(of: "</content-").map { $0.upperBound <= putBackNote.lowerBound } == true)
+        #expect(!saveReason[putBackNote.upperBound...].isEmpty)
+    }
+
+    // MARK: Kept only when the kit may run with the files on disk
+
+    /// KIT.md of a kit named "Numbers" (slug "numbers"), for a kit written without a save.
+    private static var numbersKitMarkdown: String {
+        Kit(slug: "numbers", name: "Numbers", description: "Commands for Numbers.", applicationBundleIdentifiers: [Self.numbers],
+            websiteHosts: [], version: "1", author: "your Elfs", source: .madeByElf, formatVersion: Kit.currentFormatVersion,
+            notes: "", commands: []).markdown
+    }
+
+    @Test(.timeLimit(.minutes(1))) func aSaveThatJoinsARunningCheckIsNeverReportedSavedForFilesThatWerentChecked() async throws {
+        let (library, rootURL, cleanUp) = Self.makeLibrary()
+        defer { cleanUp() }
+        // "numbers/tidy" written with library.writeCommand, never checked.
+        try library.writeCommand(Self.terminalDraft("tidy", script: "echo tidy\n").command, script: "echo tidy\n", kitMarkdown: Self.numbersKitMarkdown, inKitSlug: "numbers")
+        // The first review (of the files before the save) waits; any later one (plan 03's re-check) fails at once.
+        let gate = GatedKitReview(laterVerdict: "fail")
+        let auditor = KitAuditor(library: library, modelReviewer: { gate.reviewer })
+        let saver = KitCommandSaver(library: library, auditor: auditor, stagingDirectory: rootURL.appendingPathComponent("Imports", isDirectory: true), applicationName: { _ in "Numbers" })
+        let checkBeforeFirstUse = Task { await auditor.check(kitSlug: "numbers") }
+        await yieldUntil { gate.isWaiting }
+        let save = Task { await saver.save(Self.terminalDraft("sweep", script: "echo sweep\n"), request: KitSaveRequest(kitName: "Numbers", commandName: "sweep", description: "", inputs: [])) }
+        await yieldUntil { library.readKit(slug: "numbers")?.command(withSlug: "sweep") != nil }
+        gate.answer(verdict: "pass")                      // passes the files that had no "sweep"
+        _ = await checkBeforeFirstUse.value
+        guard case .notSaved = await save.value else {
+            Issue.record("a command whose files were never checked was reported saved")
+            return
+        }
+        #expect(library.readKit(slug: "numbers")?.command(withSlug: "sweep") == nil)
+    }
+
+    @Test func aSaveWhoseKitChangedWhileItWasCheckedIsNotReportedSaved() async throws {
+        let (library, rootURL, cleanUp) = Self.makeLibrary()
+        defer { cleanUp() }
+        await Self.saveCheckedCommands([("tidy", "echo tidy\n")], library: library, rootURL: rootURL)
+        let auditRecordBefore = try #require(library.readAuditRecord(forKitSlug: "numbers"))
+        let tidyScriptURL = library.directory.appendingPathComponent("numbers/commands/tidy/run.sh")
+        // The review passes, but the user edits "tidy" while it reads the kit: the pass is for files that are gone, so
+        // the record passes and the kit's trust is still "needs a check".
+        let reviewerWhileTheUserEdits = KitModelReviewer(modelName: "test model") { _ in
+            try "echo edited by the user\n".write(to: tidyScriptURL, atomically: true, encoding: .utf8)
+            return #"{"verdict":"pass","reason":"fine"}"#
+        }
+        let saveOutcome = await Self.saver(library, rootURL: rootURL, reviewer: reviewerWhileTheUserEdits).save(
+            Self.terminalDraft("sweep", script: "echo sweep\n"),
+            request: KitSaveRequest(kitName: "Numbers", commandName: "sweep", description: "", inputs: [])
+        )
+        #expect(saveOutcome == .notSaved(reason: KitCommandSaver.filesChangedDuringCheckReason))
+        #expect(library.readKit(slug: "numbers")?.command(withSlug: "sweep") == nil)
+        #expect(try String(contentsOf: tidyScriptURL, encoding: .utf8) == "echo edited by the user\n")
+        #expect(library.readAuditRecord(forKitSlug: "numbers") == auditRecordBefore)
+        #expect(!library.trust(forKitSlug: "numbers").allowsRunning)
+    }
+
+    @Test func aTrialRunThatChangesTheKitsFilesIsNotKept() async throws {
+        let (library, rootURL, cleanUp) = Self.makeLibrary()
+        defer { cleanUp() }
+        let outcome = await Self.saver(library, rootURL: rootURL, reviewer: Self.passingReviewer).save(
+            Self.terminalDraft("export", script: "echo x\n"),
+            request: KitSaveRequest(kitName: "Numbers", commandName: "export", description: "", inputs: []),
+            trialRun: { _ in
+                try? "left behind".write(to: library.directory.appendingPathComponent("numbers/commands/export/out.txt"), atomically: true, encoding: .utf8)
+                return KitCommandResult(outcome: .done, summary: "Done.")
+            }
+        )
+        #expect(outcome == .notSaved(reason: KitCommandSaver.trialChangedFilesReason))
+        #expect(library.readKit(slug: "numbers") == nil)
     }
 }
