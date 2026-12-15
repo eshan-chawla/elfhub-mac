@@ -1628,8 +1628,12 @@ final class CompanionManager: ObservableObject {
             WhisperTranscriptionSettings.migrateRetiredOpenAIModelIfNeeded()
         }
         applyTranscriptionProviderChoice()
-        Task {
-            await onDeviceModelAssistant.refresh()
+        // Asks the local Ollama server for its version and models, so the test
+        // host (which never touches network services) skips it.
+        if !Self.isRunningUnitTests {
+            Task {
+                await onDeviceModelAssistant.refresh()
+            }
         }
 
         // If permissions were revoked (e.g. signing change), the overlay stays
