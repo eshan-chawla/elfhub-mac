@@ -792,7 +792,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   the path, Return twice, wait for the extension's connection, then try Allow User Scripts), `allow-user-scripts` (the extension's
   details page, its `allow-user-scripts` row by DOM id, then `check browser-extension-user-scripts`) and `reload-extension` (Chrome's
   Reload button, `dev-reload-button`).
-- **`KitTool.swift`** (~565 lines) — `KitsForTurn` (the kits and the tool maker per turn), `KitTool` (`kit`: run "kit/command" with
+- **`KitTool.swift`** (~675 lines) — `KitsForTurn` (the kits and the tool maker per turn), `KitTool` (`kit`: run "kit/command" with
   inputs, or list a kit, either marking the turn web-influenced; `show_page` for one page-command run with its page in front, once the
   user said yes; turned-off kits hidden; a
   check before an unchecked kit's first use; action mode for screen-acting kinds and
@@ -805,7 +805,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `KitPageCodeRunner`, a session for screen steps, `/bin/sh run.sh` with a plain environment, timeout / Stop, result line or reason, stats,
   one action-log entry per run,
   `recordRunWithoutScript` for agent and chain runs, `KitRunStarter`), `KitScriptLaunching` / `ProcessKitScriptLauncher` (the child
-  process and its whole process group ended on Stop or timeout, output taken only as it arrives and capped at 64 KB), `KitCommandResult`.
+  process and its whole process group ended on Stop or timeout, output taken only as it arrives and the first and last 32 KB kept,
+  and the Elf is told when the middle was left out), `KitCommandResult`.
 - **`KitActivity.swift`** (~270 lines) — what Elfs did with kits during a reply: `SavedKitActivity` (run / save / inspect, status,
   progress lines, result preview, handed to the screen agent; decoded field by field), `KitActivityReport` (keeps one and sends each
   change), `KitActivityWording`, `KitActivityCard` (one line with a status badge, opened to its steps and result).
@@ -833,12 +834,17 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   it has ended, progress, failure, pointer to put back), `KitActSessionRegistering`, `KitActPeerRules` (only elfhub's own binary as
   this user; the wrapper script's text), `KitActServer` (the socket via `BrowserExtensionSocketServer`, the KitRuntime/elfhub-act
   wrapper, sessions, steps to the executor).
-- **`KitScreenActionExecutor.swift`** (~950 lines) — performs each step with the hard lines checked first: `KitScreenControlling` (the
-  seam), `KitFoundElement`, `KitScreenActionExecutor` (open, wait, state, click — real pointer clicks on web content after scrolling
-  and an on-top check, AXPress on native controls —, keys, type, checks, progress), `AccessibilityKitScreenController` (the real one:
-  elements by DOM id or role/title, the open panel and Go to Folder field, the extension's connection).
-- **`AccessibilityElementMatching.swift`** (~125 lines) — pure: `KitToggleState`, node and window facts, `find` (DOM id, else role and
-  title, breadth first within 60 levels / 8,000 nodes), `isFolderPickerWindow`, `toggleState(fromAccessibilityValue:)`.
+- **`KitScreenActionExecutor.swift`** (~1,070 lines) — performs each step with the hard lines checked first: `KitScreenControlling`
+  (the seam), `KitFoundElement` (with every page it's in), `KitScreenActionExecutor` (open, wait, state, click — real pointer
+  clicks on web content after scrolling and an on-top check, AXPress on native controls —, keys, type, checks, progress; the
+  private-website line on the tab's page, the focus's pages and each element's or drop point's pages, and in a browser a page that
+  can't be told refused), `AccessibilityKitScreenController` (the real one: elements by DOM id or role/title, the open panel and Go
+  to Folder field, the extension's connection).
+- **`AccessibilityElementMatching.swift`** (~250 lines) — pure: `KitToggleState`, `KitPageChain`, node and window facts, `find` (DOM
+  id, else role and title, breadth first within 60 levels / 8,000 nodes), `allNodes` (every match, same order),
+  `indexOfFrame(nearest:among:)` (the nearest frame within 24 points of a spot; for `--near`), `isFolderPickerWindow`,
+  `toggleState(fromAccessibilityValue:)`, `pageChain` (every web area among a node's own parents up to the application, within 256
+  nodes), `readablePageAddress(fromAccessibilityValue:)` (an AXURL that tells the page, else nil).
 - **`ElfhubEntryPoint.swift`** (~30 lines) — `@main`: `elfhub act …` runs `KitActCommandLine` and exits; otherwise `elfhubApp.main()`.
 - **`BrowserExtensionSettingsRow.swift`** (~105 lines) — Settings › Tools & capabilities › Acting on your screen › "Browser
   extension": status badge, description, `BrowserExtensionBrowserList`, and once set up Show folder and Remove.

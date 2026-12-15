@@ -293,7 +293,7 @@ struct SaveCommandTool: ElfTool {
                     ],
                 ],
                 "kind": ["type": "string", "enum": ["terminal", "page"], "description": "terminal (a shell script, the default) or page (JavaScript in a web page)"],
-                "script": ["type": "string", "description": "the run.sh (run with /bin/sh in the command's folder), or for a page command the JavaScript function body"],
+                "script": ["type": "string", "description": "the run.sh (run with /bin/sh in a scratch folder; \"$ELFHUB_COMMAND_FOLDER\" is the command's own folder), or for a page command the JavaScript function body"],
                 "page": ["type": "string", "description": "page kind: the address it opens first, like https://www.example.com/search?q={query}"],
                 "site": ["type": "string", "description": "page kind without page: the site it runs on, like www.example.com"],
                 "outputs": ["type": "string", "description": "what it returns, when it returns data (\"the pending invitations: name, headline, profile link\")"],

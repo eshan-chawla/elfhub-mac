@@ -126,37 +126,50 @@ struct KitTool: ElfTool {
             }
             // What a kit's author wrote about its commands may steer what the elf does next.
             context.influencedBy.insert(.web)
-            return ElfToolOutcome(resultText: Self.commandListing(of: kit))
+            return ElfToolOutcome(resultText: Self.commandListing(of: kit, trust: library.trust(forKitSlug: kit.slug)))
         }
 
         guard let commandReference = KitCommandReference(commandText.lowercased()),
               !turnedOffKitSlugs.contains(commandReference.kitSlug),
-              let (kit, command) = library.command(commandReference) else {
-            return .failure("there's no command \(commandText). " + Self.availableCommandsSentence(kits: library.readKitsInUse()))
+              let (kitAsFirstRead, commandAsFirstRead) = library.command(commandReference) else {
+            return .failure(Self.noSuchCommandReason(commandText, kits: library.readKitsInUse()))
         }
-        let missingInputNames = KitCommandRunner.missingInputNames(of: command, given: arguments.inputs)
+        let missingInputNames = KitCommandRunner.missingInputNames(of: commandAsFirstRead, given: arguments.inputs)
         guard missingInputNames.isEmpty else {
-            return .failure("\(commandReference) needs \(missingInputNames.joined(separator: ", ")) in inputs.")
+            return .failure(Self.missingInputsReason(commandReference, missingInputNames: missingInputNames))
         }
 
         let activityReport = KitActivityReport(
-            SavedKitActivity(purpose: .run, title: commandReference.description, kindName: command.kind.displayName),
+            SavedKitActivity(purpose: .run, title: commandReference.description, kindName: commandAsFirstRead.kind.displayName),
             send: reportKitActivity
         )
         // Asked before the kit's check: a command that can't start now must
         // not cost the user a model review of its kit.
-        if let reasonItMayNotStart = reasonARunMayNotStart(command.kind, reference: commandReference, context: context) {
+        if let reasonItMayNotStart = reasonARunMayNotStart(commandAsFirstRead.kind, reference: commandReference, context: context) {
             activityReport.finish(.failed, result: reasonItMayNotStart)
             return .failure(reasonItMayNotStart)
         }
         var checkNotes: [String] = []
-        let refusal = await refusalUntilChecked(kit, checkNotes: &checkNotes)
+        let refusal = await refusalUntilChecked(kitAsFirstRead, checkNotes: &checkNotes)
         checkNotes.forEach(activityReport.addProgressLine)
         if let refusal {
             activityReport.finish(.failed, result: refusal.resultText)
             // A failed check's reason is a model's words about someone else's code.
             context.influencedBy.insert(.web)
             return refusal
+        }
+        // The kit's trust covers its files as they are now, and they may have changed during the check: the command
+        // runs as read from them, never as read before it.
+        guard let (kit, command) = commandInUse(commandReference) else {
+            let noSuchCommandReason = Self.noSuchCommandReason(commandText, kits: library.readKitsInUse())
+            activityReport.finish(.failed, result: noSuchCommandReason)
+            return .failure(noSuchCommandReason)
+        }
+        let missingInputNamesNow = KitCommandRunner.missingInputNames(of: command, given: arguments.inputs)
+        guard missingInputNamesNow.isEmpty else {
+            let missingInputsReason = Self.missingInputsReason(commandReference, missingInputNames: missingInputNamesNow)
+            activityReport.finish(.failed, result: missingInputsReason)
+            return .failure(missingInputsReason)
         }
         try Task.checkCancellation()
         var commandRun = try await perform(
@@ -201,12 +214,18 @@ struct KitTool: ElfTool {
 
         switch command.kind {
         case .chain:
+            if let reasonItCantRun = reasonTheKitCantRunNow(commandReference) {
+                return Self.failedRun(reasonItCantRun)
+            }
             guard !isInsideChain else {
                 return Self.failedRun("\(commandReference) is a chain, and a chain can't run another chain.")
             }
             return try await performChain(command, reference: commandReference, inputs: inputs, activityReport: activityReport, context: context)
 
         case .agent:
+            if let reasonItCantRun = reasonTheKitCantRunNow(commandReference) {
+                return Self.failedRun(reasonItCantRun)
+            }
             // An agent command is a brief for the screen agent. Set before
             // it runs: a stopped or failed run may have done part of its work.
             context.turnEffectLedger.recordKitCommandStarted(commandReference.description)
@@ -265,6 +284,8 @@ struct KitTool: ElfTool {
                 if result.wasRefusedBeforeStarting {
                     return Self.failedRun(result.summary)
                 }
+                // What the script said is the script's words, not elfhub's.
+                let failureReason = Self.failureReasonForModel(result)
                 // A page command whose own code failed is rewritten in the
                 // background too (a screen command is repaired from the
                 // screen agent's steps below). One that couldn't reach its
@@ -276,7 +297,7 @@ struct KitTool: ElfTool {
                 if let screenWork, command.kind.actsOnScreen {
                     activityReport.addProgressLine("didn't work: \(result.summary)")
                     activityReport.markHandedToScreenAgent()
-                    var handedOverRun = try await handOverToScreenAgent(command, of: kit, reference: commandReference, inputs: inputs, whyHandedOver: result.summary, context: context)
+                    var handedOverRun = try await handOverToScreenAgent(command, of: kit, reference: commandReference, inputs: inputs, whyHandedOver: failureReason, context: context)
                     // Done by hand: the steps that worked become the
                     // command's next version (Elf-made kits only).
                     if handedOverRun.outcome == .done,
@@ -296,7 +317,7 @@ struct KitTool: ElfTool {
                     if let repairNote { handedOverRun.toolOutcome.resultText += "\n\n" + repairNote }
                     return handedOverRun
                 }
-                var failedRun = Self.failedRun("\(commandReference) didn't work: \(result.summary)")
+                var failedRun = Self.failedRun("\(commandReference) didn't work: " + failureReason)
                 if let repairNote { failedRun.toolOutcome.resultText += "\n\n" + repairNote }
                 return failedRun
             }
@@ -321,7 +342,6 @@ struct KitTool: ElfTool {
             return Self.failedRun("\(chainReference) has more than \(KitChainStep.maximumStepCount) commands, more than a chain may run.")
         }
         let runStarter = KitRunStarter.elf(name: context.elf.configuration.identity.name)
-        let turnedOffKitSlugs = library.turnedOffKitSlugs()
         var chatNotes: [String] = []
         var stepLines: [String] = []
         var anyStepActedOnScreen = false
@@ -339,21 +359,27 @@ struct KitTool: ElfTool {
             return CommandRun(outcome: outcome, toolOutcome: toolOutcome)
         }
 
+        let noSuchStepReason = "there's no such command here."
         for (stepIndex, chainStep) in chainCommand.chainSteps.enumerated() {
             try Task.checkCancellation()
             let stepReference = chainStep.commandReference
-            guard !turnedOffKitSlugs.contains(stepReference.kitSlug), let (stepKit, stepCommand) = library.command(stepReference) else {
-                return endChain(failingAt: stepIndex, stepReference.description, reason: "there's no such command here.", outcome: .failed)
-            }
             if stepReference.kitSlug != chainReference.kitSlug {
+                guard let (stepKitBeforeCheck, stepCommandBeforeCheck) = commandInUse(stepReference) else {
+                    return endChain(failingAt: stepIndex, stepReference.description, reason: noSuchStepReason, outcome: .failed)
+                }
                 // Asked before the step's kit is checked, so a step that
                 // can't start now never costs a model review of that kit.
-                if let reasonItMayNotStart = reasonARunMayNotStart(stepCommand.kind, reference: stepReference, context: context) {
+                if let reasonItMayNotStart = reasonARunMayNotStart(stepCommandBeforeCheck.kind, reference: stepReference, context: context) {
                     return endChain(failingAt: stepIndex, stepReference.description, reason: reasonItMayNotStart, outcome: .failed)
                 }
-                if let refusal = await refusalUntilChecked(stepKit, checkNotes: &chatNotes) {
+                if let refusal = await refusalUntilChecked(stepKitBeforeCheck, checkNotes: &chatNotes) {
                     return endChain(failingAt: stepIndex, stepReference.description, reason: refusal.resultText, outcome: .failed)
                 }
+            }
+            // Read at each step, after its kit's check: an earlier step may have run long enough for the user to turn
+            // its kit off, and the check may have read newer files than a read before it. The step runs as they are now.
+            guard let (stepKit, stepCommand) = commandInUse(stepReference) else {
+                return endChain(failingAt: stepIndex, stepReference.description, reason: noSuchStepReason, outcome: .failed)
             }
             let stepInputs = chainStep.resolvedInputs(chainInputs: chainInputs, stepInputNames: stepCommand.inputs.map(\.name))
             let missingInputNames = KitCommandRunner.missingInputNames(of: stepCommand, given: stepInputs)
@@ -401,6 +427,12 @@ struct KitTool: ElfTool {
             switch await auditor.check(kitSlug: kit.slug) {
             case let .recorded(auditRecord) where auditRecord.verdict == .passed:
                 checkNotes.append("checked the \(kit.name) kit before its first use: it passed")
+                // The verdict is for the files the check read; a file changed since is unchecked.
+                guard library.trust(forKitSlug: kit.slug).allowsRunning else {
+                    var refusal = ElfToolOutcome.failure("the \(kit.name) kit changed while it was being checked, so its commands can't run yet: try again.")
+                    refusal.chatNotes = checkNotes
+                    return refusal
+                }
                 return nil
             case let .recorded(auditRecord):
                 var refusal = ElfToolOutcome.failure(Self.failedCheckReason(kitName: kit.name, auditRecord: auditRecord))
@@ -454,6 +486,20 @@ struct KitTool: ElfTool {
         )
     }
 
+    /// The command and its kit as their files are now, or nil when there's no such command or its kit is turned off
+    /// (a turned-off kit doesn't exist for an Elf). Which kits are off is read now too.
+    private func commandInUse(_ commandReference: KitCommandReference) -> (kit: Kit, command: KitCommand)? {
+        guard !library.turnedOffKitSlugs().contains(commandReference.kitSlug) else { return nil }
+        return library.command(commandReference)
+    }
+
+    /// The runner's trust gate, for the kinds that never reach the runner (an agent command's brief, a chain), asked
+    /// right before one starts: an earlier step of a chain may have changed the kit. Nothing suspends between this
+    /// and the start.
+    private func reasonTheKitCantRunNow(_ commandReference: KitCommandReference) -> String? {
+        KitCommandRunner.reasonItCantRun(trust: library.trust(forKitSlug: commandReference.kitSlug), kitSlug: commandReference.kitSlug)
+    }
+
     static func failedCheckReason(kitName: String, auditRecord: KitAuditRecord) -> String {
         "the \(kitName) kit didn't pass its check (\(auditRecord.reason)), so its commands can't run. The user can see why in Settings › Kits."
     }
@@ -482,9 +528,14 @@ struct KitTool: ElfTool {
         )
         let newReport = screenWork.reports.count > reportCountBefore ? screenWork.reports.last : nil
         let didFinish = !handoverOutcome.isFailure && newReport?.ending == .reported && newReport?.status == .done
-        let lead = whyHandedOver.map { "\(commandReference) didn't work (\($0)), so the screen agent did it by hand: " }
-            ?? "\(commandReference) was done by the screen agent: "
+        let lead = whyHandedOver == nil
+            ? "\(commandReference) was done by the screen agent: "
+            : "\(commandReference) didn't work, so the screen agent did it by hand: "
         handoverOutcome.resultText = lead + handoverOutcome.resultText
+        // A fenced reason can't sit inside brackets, so it follows the hand-over's text.
+        if let whyHandedOver {
+            handoverOutcome.resultText += "\n\nWhy the packaged command didn't work — " + whyHandedOver
+        }
         let stoppedByUser = newReport?.ending == .stoppedByUser
         return CommandRun(outcome: didFinish ? .done : (stoppedByUser ? .stopped : .failed), toolOutcome: handoverOutcome)
     }
@@ -495,18 +546,20 @@ struct KitTool: ElfTool {
     /// command or of one that declares outputs (cut at 20,000 characters),
     /// else its last line.
     static func resultForModel(of command: KitCommand, result: KitCommandResult) -> String {
+        let outputWasCutNote = result.outputWasCut ? "\n… (it printed more than \(ProcessKitScriptLauncher.maximumCapturedBytes / 1024) KB: the middle was left out)" : ""
         let fullOutput = result.standardOutput.trimmingCharacters(in: .whitespacesAndNewlines)
         let returnsData = command.kind == .page || !command.outputs.isEmpty
         guard returnsData, !fullOutput.isEmpty, fullOutput != result.summary else {
             // When the script printed nothing, the summary is elfhub's own "Done."; otherwise it is the script's last line.
-            return fullOutput.isEmpty ? result.summary : UntrustedContentFence.fenced(result.summary, describedAs: "the command's output")
+            let summaryText = fullOutput.isEmpty ? result.summary : UntrustedContentFence.fenced(result.summary, describedAs: "the command's output")
+            return summaryText + outputWasCutNote
         }
         guard fullOutput.count > maximumResultCharactersForModel else {
-            return UntrustedContentFence.fenced(fullOutput, describedAs: "the command's output")
+            return UntrustedContentFence.fenced(fullOutput, describedAs: "the command's output") + outputWasCutNote
         }
-        // The cut note is elfhub's own words, so it stays outside the fence.
+        // The cut notes are elfhub's own words, so they stay outside the fence.
         let fencedOutput = UntrustedContentFence.fenced(String(fullOutput.prefix(maximumResultCharactersForModel)), describedAs: "the command's output")
-        return fencedOutput + "\n… (cut at \(maximumResultCharactersForModel) characters)"
+        return fencedOutput + "\n… (cut at \(maximumResultCharactersForModel) characters)" + outputWasCutNote
     }
 
     static func parsedArguments(_ argumentsJSON: String) -> (command: String, inputs: [String: String], showsPage: Bool) {
@@ -547,11 +600,22 @@ struct KitTool: ElfTool {
         )
     }
 
-    static func commandListing(of kit: Kit) -> String {
-        var listingLines = ["\(kit.slug) — \(kit.description)"]
+    /// What the Elf reads of a failed run: elfhub's own refusal as it is, anything after a start fenced,
+    /// because the script (or the page's code) wrote it, and elfhub can't tell its words from the script's.
+    static func failureReasonForModel(_ result: KitCommandResult) -> String {
+        result.wasRefusedBeforeStarting
+            ? result.summary
+            : UntrustedContentFence.fenced(result.summary, describedAs: "why the command says it failed")
+    }
+
+    /// A kit that hasn't passed its check is listed by slugs only: its author's descriptions
+    /// would reach the Elf as if elfhub wrote them.
+    static func commandListing(of kit: Kit, trust: KitTrust) -> String {
+        let describes = trust.allowsRunning
+        var listingLines = [describes ? "\(kit.slug) — \(kit.description)" : kit.slug]
         for command in kit.commands {
             var commandLine = "- \(kit.slug)/\(command.signatureForIndex)"
-            if !command.description.isEmpty { commandLine += ": " + command.description }
+            if describes, !command.description.isEmpty { commandLine += ": " + command.description }
             listingLines.append(commandLine)
         }
         if kit.commands.isEmpty { listingLines.append("(no commands yet)") }
@@ -563,6 +627,14 @@ struct KitTool: ElfTool {
         return kitSlugs.isEmpty
             ? "there's no kit called \(kitName), and no kits yet."
             : "there's no kit called \(kitName). your kits: \(kitSlugs.joined(separator: ", "))."
+    }
+
+    static func noSuchCommandReason(_ commandText: String, kits: [Kit]) -> String {
+        "there's no command \(commandText). " + availableCommandsSentence(kits: kits)
+    }
+
+    static func missingInputsReason(_ commandReference: KitCommandReference, missingInputNames: [String]) -> String {
+        "\(commandReference) needs \(missingInputNames.joined(separator: ", ")) in inputs."
     }
 
     static func availableCommandsSentence(kits: [Kit]) -> String {

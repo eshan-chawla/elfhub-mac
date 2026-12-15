@@ -3,17 +3,20 @@
 //  elfhub
 //
 //  Runs one kit command: a page command's run.js inside a web page
-//  (KitPageCodeRunner), or its run.sh, as `/bin/sh run.sh` in the command's
-//  folder (an exported kit loses the file's execute bit), with
+//  (KitPageCodeRunner), or its run.sh, as `/bin/sh run.sh` in a
+//  scratch folder made for the run and removed after it (ELFHUB_COMMAND_FOLDER is
+//  the command's own folder; an exported kit loses the file's execute bit), with
 //  these three set for a screen command only:
 //    ELFHUB_ACT          the `elfhub act` wrapper, for screen steps
 //    ELFHUB_RUN_TOKEN    the run's token, so those steps are accepted
 //    ELFHUB_ACT_SOCKET   where to send them
 //  and, for every command,
+//    ELFHUB_COMMAND_FOLDER the command's own folder
 //    ELFHUB_INPUT_<NAME> each input ("folder" → ELFHUB_INPUT_FOLDER)
 //  and a plain PATH. The command's timeout (COMMAND.md, at most 5 minutes)
-//  ends it, and so do Stop and the task being cancelled. Output is kept up
-//  to 64 KB. A run that worked reports its last line of output (or
+//  ends it, and so do Stop and the task being cancelled. The first and
+//  last 32 KB of output are kept, and the Elf is told when the middle was
+//  left out. A run that worked reports its last line of output (or
 //  "Done."); one that didn't reports why: the step that failed
 //  (KitActSession.lastStepFailure), else its last line of errors.
 //
@@ -41,6 +44,8 @@ nonisolated struct KitCommandResult: Equatable, Sendable {
     /// output, or why it didn't work. At most 600 characters.
     var summary: String
     var standardOutput: String = ""
+    /// Its output was over the cap, so the middle of standardOutput was left out.
+    var outputWasCut = false
     /// A page command's list came from a page that went on below what its
     /// code loaded (KitCompletenessRules.mayBeIncomplete).
     var mayBeIncomplete = false
@@ -88,6 +93,8 @@ nonisolated struct KitScriptExit: Equatable, Sendable {
     var standardError: String
     var didTimeOut = false
     var wasStopped = false
+    /// Its output was over the cap, so the middle of standardOutput was left out.
+    var standardOutputWasCut = false
 }
 
 @MainActor
@@ -190,7 +197,8 @@ final class ProcessKitScriptLauncher: KitScriptLaunching {
             standardOutput: standardOutputCollector.text,
             standardError: standardErrorCollector.text,
             didTimeOut: runFlags.didTimeOut,
-            wasStopped: runFlags.wasStopped
+            wasStopped: runFlags.wasStopped,
+            standardOutputWasCut: standardOutputCollector.wasCut
         )
     }
 
@@ -262,15 +270,23 @@ final class ProcessKitScriptLauncher: KitScriptLaunching {
 }
 
 /// Bytes from a pipe, kept up to a cap; appended to from the pipe's queue.
+/// Over the cap it keeps the first and the last half of the cap, so a
+/// command's last line (usually its answer) survives a long progress log.
 nonisolated final class CappedOutputCollector: @unchecked Sendable {
     private let maximumBytes: Int
-    private var collectedData = Data()
+    private var headData = Data()
+    private var tailData = Data()
+    private var totalByteCount = 0
     private var hasReachedEndOfFile = false
     private let lock = NSLock()
 
     init(maximumBytes: Int) {
         self.maximumBytes = maximumBytes
     }
+
+    private var headMaximumBytes: Int { maximumBytes / 2 }
+    // The rest of the cap, so head plus tail is exactly the cap even when it is odd.
+    private var tailMaximumBytes: Int { maximumBytes - headMaximumBytes }
 
     func markEndOfFile() {
         lock.lock()
@@ -287,15 +303,56 @@ nonisolated final class CappedOutputCollector: @unchecked Sendable {
     func append(_ data: Data) {
         lock.lock()
         defer { lock.unlock() }
-        let bytesLeft = maximumBytes - collectedData.count
-        guard bytesLeft > 0, !data.isEmpty else { return }
-        collectedData.append(data.prefix(bytesLeft))
+        guard !data.isEmpty else { return }
+        totalByteCount += data.count
+        var bytesForTail = data
+        let roomLeftInHead = headMaximumBytes - headData.count
+        if roomLeftInHead > 0 {
+            headData.append(data.prefix(roomLeftInHead))
+            bytesForTail = data.dropFirst(roomLeftInHead)
+        }
+        tailData.append(bytesForTail)
+        if tailData.count > tailMaximumBytes {
+            tailData = Data(tailData.suffix(tailMaximumBytes))
+        }
+    }
+
+    /// More came than the cap, so the middle was left out of `text`.
+    var wasCut: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return totalByteCount > maximumBytes
     }
 
     var text: String {
         lock.lock()
         defer { lock.unlock() }
-        return String(decoding: collectedData, as: UTF8.self)
+        guard totalByteCount > maximumBytes else {
+            return String(decoding: headData + tailData, as: UTF8.self)
+        }
+        // Neither cut may land inside a character, or it would decode as U+FFFD.
+        let completeHead = Self.withoutIncompleteLastCharacter(headData)
+        let completeTail = Data(tailData.drop(while: { ($0 & 0b1100_0000) == 0b1000_0000 }))
+        let leftOutByteCount = totalByteCount - completeHead.count - completeTail.count
+        return String(decoding: completeHead, as: UTF8.self)
+            + "\n… (\(leftOutByteCount) bytes left out) …\n"
+            + String(decoding: completeTail, as: UTF8.self)
+    }
+
+    private static func withoutIncompleteLastCharacter(_ bytes: Data) -> Data {
+        guard !bytes.isEmpty else { return bytes }
+        // Look back at most 3 bytes for the lead byte of the last character.
+        for distanceFromEnd in 1...min(3, bytes.count) {
+            let byte = bytes[bytes.endIndex - distanceFromEnd]
+            if (byte & 0b1100_0000) == 0b1000_0000 { continue }   // a continuation byte
+            let expectedLength: Int
+            if byte >= 0b1111_0000 { expectedLength = 4 }
+            else if byte >= 0b1110_0000 { expectedLength = 3 }
+            else if byte >= 0b1100_0000 { expectedLength = 2 }
+            else { expectedLength = 1 }
+            return expectedLength > distanceFromEnd ? Data(bytes.dropLast(distanceFromEnd)) : bytes
+        }
+        return bytes
     }
 }
 
@@ -317,6 +374,8 @@ final class KitCommandRunner {
     private let elfhubExtensionFolderPath: @MainActor () -> String
     private let recordAuditEntry: @MainActor (ComputerUseAuditEntry) -> Void
     private let currentDate: () -> Date
+    /// Where each run's own working folder is made (tests give a throwaway one).
+    private let scratchDirectory: URL
 
     /// The PATH a script gets: the system's own tools only.
     static let scriptSearchPath = "/usr/bin:/bin:/usr/sbin:/sbin"
@@ -327,6 +386,7 @@ final class KitCommandRunner {
         isActionModeEnabled: @escaping () -> Bool,
         hasAccessibilityPermission: @escaping () -> Bool,
         scriptLauncher: KitScriptLaunching = ProcessKitScriptLauncher(),
+        scratchDirectory: URL = FileManager.default.temporaryDirectory,
         pageCodeRunner: KitPageCodeRunner? = nil,
         elfhubExtensionFolderPath: @escaping @MainActor () -> String = { BrowserExtensionSetup().extensionFolder.path },
         recordAuditEntry: @escaping @MainActor (ComputerUseAuditEntry) -> Void = { ComputerUseAuditLog.shared.record($0) },
@@ -337,6 +397,7 @@ final class KitCommandRunner {
         self.isActionModeEnabled = isActionModeEnabled
         self.hasAccessibilityPermission = hasAccessibilityPermission
         self.scriptLauncher = scriptLauncher
+        self.scratchDirectory = scratchDirectory
         self.pageCodeRunner = pageCodeRunner
         self.elfhubExtensionFolderPath = elfhubExtensionFolderPath
         self.recordAuditEntry = recordAuditEntry
@@ -371,6 +432,8 @@ final class KitCommandRunner {
             commandReference, inputs: inputs, loadsWholePageFirst: loadsWholePageFirst, showsPageInFront: showsPageInFront,
             stopSignal: stopSignal, onProgress: onProgress
         )
+        // Nothing started, so nothing is counted or logged.
+        if result.wasRefusedBeforeStarting { return result }
         library.recordRun(of: commandReference, succeeded: result.outcome == .done, at: currentDate())
         recordAuditEntry(Self.auditEntry(for: commandReference, result: result, startedBy: runStarter, date: currentDate()))
         return result
@@ -387,27 +450,27 @@ final class KitCommandRunner {
         onProgress: @escaping (String) -> Void
     ) async -> KitCommandResult {
         guard let (kit, command) = readCommand else {
-            return Self.failed("there's no command \(commandReference).")
+            return Self.refusedBeforeStarting("there's no command \(commandReference).")
         }
         guard command.kind.runsScript || command.kind == .page else {
-            return Self.failed("\(commandReference) has no script to run (its kind is \(command.kind.rawValue)).")
+            return Self.refusedBeforeStarting("\(commandReference) has no script to run (its kind is \(command.kind.rawValue)).")
         }
         // The one place a script starts, so no path around the check.
         let kitTrust = library.trust(forKitSlug: commandReference.kitSlug)
         if let reasonItCantRun = Self.reasonItCantRun(trust: kitTrust, kitSlug: commandReference.kitSlug) {
-            return Self.failed(reasonItCantRun)
+            return Self.refusedBeforeStarting(reasonItCantRun)
         }
         let missingInputNames = Self.missingInputNames(of: command, given: inputs)
         guard missingInputNames.isEmpty else {
-            return Self.failed("\(commandReference) needs \(missingInputNames.joined(separator: ", ")).")
+            return Self.refusedBeforeStarting("\(commandReference) needs \(missingInputNames.joined(separator: ", ")).")
         }
         if command.kind == .page {
             guard let pageCode = library.readScript(of: commandReference),
                   !pageCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                return Self.failed("\(commandReference) has no \(KitCommand.pageScriptFileName).")
+                return Self.refusedBeforeStarting("\(commandReference) has no \(KitCommand.pageScriptFileName).")
             }
             guard let pageCodeRunner else {
-                return Self.failed("page commands can't run here.")
+                return Self.refusedBeforeStarting("page commands can't run here.")
             }
             if stopSignal.isStopRequested {
                 return KitCommandResult(outcome: .stopped, summary: "stopped.")
@@ -430,15 +493,26 @@ final class KitCommandRunner {
             return pageResult
         }
         guard let commandFolderURL = try? library.commandFolderURL(for: commandReference) else {
-            return Self.failed("there's no command \(commandReference).")
+            return Self.refusedBeforeStarting("there's no command \(commandReference).")
         }
         let scriptURL = commandFolderURL.appendingPathComponent(KitCommand.scriptFileName)
         guard FileManager.default.fileExists(atPath: scriptURL.path) else {
-            return Self.failed("\(commandReference) has no \(KitCommand.scriptFileName).")
+            return Self.refusedBeforeStarting("\(commandReference) has no \(KitCommand.scriptFileName).")
         }
         if stopSignal.isStopRequested {
             return KitCommandResult(outcome: .stopped, summary: "stopped.")
         }
+
+        // The script runs in a folder of its own, not in its kit: whatever it writes
+        // there would change the kit's files and void the kit's check. Removed when
+        // the run ends, however it ends (this scope's exit covers every return).
+        let runFolderURL = scratchDirectory.appendingPathComponent("elfhub-kit-run-\(UUID().uuidString)", isDirectory: true)
+        do {
+            try FileManager.default.createDirectory(at: runFolderURL, withIntermediateDirectories: true)
+        } catch {
+            return Self.refusedBeforeStarting("elfhub couldn't make a folder for the run.")
+        }
+        defer { try? FileManager.default.removeItem(at: runFolderURL) }
 
         let deadline = currentDate().addingTimeInterval(TimeInterval(command.timeoutInSeconds))
         // Only a screen command gets `elfhub act` and a run token: a terminal script
@@ -452,17 +526,18 @@ final class KitCommandRunner {
             )
             : nil
         if command.kind == .screen, sessionTicket == nil {
-            return Self.failed("elfhub's screen steps aren't available right now.")
+            return Self.refusedBeforeStarting("elfhub's screen steps aren't available right now.")
         }
 
         let scriptExit = await scriptLauncher.run(
             scriptURL: scriptURL,
-            workingDirectoryURL: commandFolderURL,
+            workingDirectoryURL: runFolderURL,
             environment: Self.environment(
                 for: command, inputs: inputs, sessionTicket: sessionTicket,
                 // Only elfhub's own kit as shipped is told where the extension is, so no
                 // other script can type that folder (or any folder it chose) into a picker.
-                elfhubExtensionFolderPath: kitTrust == .elfhubsOwn ? elfhubExtensionFolderPath() : nil
+                elfhubExtensionFolderPath: kitTrust == .elfhubsOwn ? elfhubExtensionFolderPath() : nil,
+                commandFolderPath: commandFolderURL.path
             ),
             timeoutInSeconds: command.timeoutInSeconds,
             stopSignal: stopSignal
@@ -470,22 +545,23 @@ final class KitCommandRunner {
         let endedSession = sessionTicket.flatMap { sessionRegistry?.endSession(token: $0.token) }
 
         if scriptExit.wasStopped || stopSignal.isStopRequested {
-            return KitCommandResult(outcome: .stopped, summary: "stopped.", standardOutput: scriptExit.standardOutput)
+            return KitCommandResult(outcome: .stopped, summary: "stopped.", standardOutput: scriptExit.standardOutput, outputWasCut: scriptExit.standardOutputWasCut)
         }
         if scriptExit.didTimeOut {
-            return Self.failed("\(commandReference) took longer than \(command.timeoutInSeconds) s.", standardOutput: scriptExit.standardOutput)
+            return Self.failed("\(commandReference) took longer than \(command.timeoutInSeconds) s.", standardOutput: scriptExit.standardOutput, outputWasCut: scriptExit.standardOutputWasCut)
         }
         guard scriptExit.exitStatus == 0 else {
             let failureReason = endedSession?.lastStepFailure
                 ?? Self.lastLine(of: scriptExit.standardError).map(Self.withoutActPrefix)
                 ?? "it ended with status \(scriptExit.exitStatus)."
-            return Self.failed(failureReason, standardOutput: scriptExit.standardOutput)
+            return Self.failed(failureReason, standardOutput: scriptExit.standardOutput, outputWasCut: scriptExit.standardOutputWasCut)
         }
         let doneSummary = Self.lastLine(of: scriptExit.standardOutput) ?? "Done."
         return KitCommandResult(
             outcome: .done,
             summary: String(doneSummary.prefix(KitCommandResult.maximumSummaryCharacters)),
-            standardOutput: scriptExit.standardOutput
+            standardOutput: scriptExit.standardOutput,
+            outputWasCut: scriptExit.standardOutputWasCut
         )
     }
 
@@ -552,13 +628,16 @@ final class KitCommandRunner {
         for command: KitCommand,
         inputs: [String: String],
         sessionTicket: KitActSessionTicket?,
-        elfhubExtensionFolderPath: String?
+        elfhubExtensionFolderPath: String?,
+        commandFolderPath: String
     ) -> [String: String] {
         var environment: [String: String] = [
             "PATH": scriptSearchPath,
             "HOME": NSHomeDirectory(),
             "LANG": "en_US.UTF-8",
             "TMPDIR": NSTemporaryDirectory(),
+            // The script runs in a scratch folder; this is where its own files are.
+            "ELFHUB_COMMAND_FOLDER": commandFolderPath,
         ]
         if let sessionTicket {
             environment["ELFHUB_ACT"] = sessionTicket.actCommandPath
@@ -586,11 +665,21 @@ final class KitCommandRunner {
         line.hasPrefix("elfhub act: ") ? String(line.dropFirst("elfhub act: ".count)) : line
     }
 
-    private static func failed(_ reason: String, standardOutput: String = "") -> KitCommandResult {
+    /// A refusal that comes before any script or page code starts: the reason is elfhub's own words.
+    private static func refusedBeforeStarting(_ reason: String) -> KitCommandResult {
         KitCommandResult(
             outcome: .failed,
             summary: String(reason.prefix(KitCommandResult.maximumSummaryCharacters)),
-            standardOutput: standardOutput
+            wasRefusedBeforeStarting: true
+        )
+    }
+
+    private static func failed(_ reason: String, standardOutput: String = "", outputWasCut: Bool = false) -> KitCommandResult {
+        KitCommandResult(
+            outcome: .failed,
+            summary: String(reason.prefix(KitCommandResult.maximumSummaryCharacters)),
+            standardOutput: standardOutput,
+            outputWasCut: outputWasCut
         )
     }
 

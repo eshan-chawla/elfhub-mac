@@ -9,8 +9,10 @@
 //    - the run hasn't been stopped, hasn't ended and is within its time —
 //      asked again right before the action and before every typed character;
 //    - elfhub has Accessibility, and the screen isn't locked or asleep;
-//    - the app is not on the private apps list, and a browser's page is not
-//      a private website;
+//    - the app is not on the private apps list; every page the element or
+//      the keyboard focus is in (a frame and each page around it, a side
+//      panel), and the tab's own page, is not a private website and, in a
+//      browser, is a page that can be told;
 //    - a click, key or text goes only to the app in front;
 //    - text is never typed, and keys never pressed, into a password field;
 //      under Secure Event Input text is never typed and only a ⌘ or ⌃
@@ -36,6 +38,10 @@ struct KitFoundElement {
     var frame: CGRect
     var role: String?
     var isInsideWebContent: Bool
+    /// Every page the element is in (the web area among its own parents,
+    /// then each page around it): the private-website line is checked
+    /// against each, whichever page the window shows first.
+    var pages = KitPageChain.none
     /// Accessibility's hit test at its centre finds it (or something inside
     /// it, or one of its two nearest parents): a click there reaches it.
     var isOnTopAtItsCentre: Bool
@@ -55,12 +61,23 @@ protocol KitScreenControlling: AnyObject {
     func isFocusedElementSecureTextField() async -> Bool
     func isApplicationPrivacyBlocked(_ bundleIdentifier: String) -> Bool
     func isPrivateWebsite(host: String) -> Bool
+    /// Whether the app is a web browser: it always shows a page, so a page
+    /// whose address can't be read may be a private website.
+    func isWebBrowser(_ bundleIdentifier: String) -> Bool
 
     func openAddress(_ address: String, inApplication bundleIdentifier: String) async -> Bool
     /// Opens the app (or brings it to the front when it's running).
     func openApplication(_ bundleIdentifier: String) async -> Bool
-    /// The address of the page in the app's main window, for browsers.
+    /// The address of the tab's own page (the main window's first web
+    /// area); nil when there's none or its address can't be read.
     func pageAddress(inApplication bundleIdentifier: String) -> String?
+    /// Every page the keyboard focus is in, where keys and text land; none
+    /// when it's in no page (the address bar, a sheet such as the folder
+    /// picker, nowhere).
+    func pagesOfTheKeyboardFocus(inApplication bundleIdentifier: String) -> KitPageChain
+    /// Every page what's at a point on screen is in (a drag's drop point);
+    /// none when nothing of the app's page is there.
+    func pagesAtScreenPoint(_ screenPoint: CGPoint, inApplication bundleIdentifier: String) -> KitPageChain
     func findElement(_ locator: KitElementLocator, inApplication bundleIdentifier: String) -> KitFoundElement?
     func isNamedElementShown(_ namedElement: KitNamedElement, inApplication bundleIdentifier: String) -> Bool
     func scrollIntoView(_ element: KitFoundElement) async
@@ -227,6 +244,7 @@ final class KitScreenActionExecutor {
               firstFoundElement.isVisible || firstFoundElement.isInsideWebContent else {
             return .failure("couldn't find \(Self.description(of: locator)).")
         }
+        if let refusal = refusal(forPages: firstFoundElement.pages, in: applicationBundleIdentifier) { return .failure(refusal) }
         // Only a plain click on a native control may be AXPress; anything
         // else (and anything on a page) is the real pointer.
         if clickStyle.isSingle, !firstFoundElement.isInsideWebContent, controller.pressWithAccessibility(firstFoundElement) {
@@ -286,9 +304,13 @@ final class KitScreenActionExecutor {
                   dropElement.isVisible else {
                 return .failure("couldn't find \(Self.description(of: dropLocator)) to drop onto.")
             }
+            if let refusal = refusal(forPages: dropElement.pages, in: applicationBundleIdentifier) { return .failure(refusal) }
             endPoint = CGPoint(x: dropElement.frame.midX, y: dropElement.frame.midY)
         } else if let dragOffsetX = request.dragOffsetX, let dragOffsetY = request.dragOffsetY {
             endPoint = CGPoint(x: startPoint.x + dragOffsetX, y: startPoint.y + dragOffsetY)
+            // The drop lands on whatever is there, so its pages are judged as an element's are.
+            let dropPointPages = controller.pagesAtScreenPoint(endPoint, inApplication: applicationBundleIdentifier)
+            if let refusal = refusal(forPages: dropPointPages, in: applicationBundleIdentifier) { return .failure(refusal) }
         } else {
             return .failure("drag needs where to let go.")
         }
@@ -303,9 +325,10 @@ final class KitScreenActionExecutor {
         let reason: String
     }
 
-    /// The element, found, in view and on top at its centre, for a pointer
-    /// action. A page element scrolled out of view, or under a sticky
-    /// header, is brought into view once and checked again.
+    /// The element, found, in view and on top at its centre, and its pages
+    /// past the private-website line, for a pointer action. A page element
+    /// scrolled out of view, or under a sticky header, is brought into view
+    /// once and checked again.
     private func elementReadyForThePointer(
         _ locator: KitElementLocator,
         inApplication applicationBundleIdentifier: String,
@@ -314,6 +337,9 @@ final class KitScreenActionExecutor {
         guard let foundElement = alreadyFoundElement ?? controller.findElement(locator, inApplication: applicationBundleIdentifier),
               foundElement.isVisible || foundElement.isInsideWebContent else {
             return .failure(ElementNotReady(reason: "couldn't find \(Self.description(of: locator))."))
+        }
+        if let refusal = refusal(forPages: foundElement.pages, in: applicationBundleIdentifier) {
+            return .failure(ElementNotReady(reason: refusal))
         }
         if foundElement.isVisible && foundElement.isOnTopAtItsCentre {
             return .success(foundElement)
@@ -326,6 +352,10 @@ final class KitScreenActionExecutor {
         guard let elementAfterScrolling = controller.findElement(locator, inApplication: applicationBundleIdentifier),
               elementAfterScrolling.isVisible, elementAfterScrolling.isOnTopAtItsCentre else {
             return .failure(ElementNotReady(reason: "\(Self.description(of: locator)) is covered or off screen."))
+        }
+        // Its pages are read again with it: the tab may have gone on to another site while the page settled.
+        if let refusal = refusal(forPages: elementAfterScrolling.pages, in: applicationBundleIdentifier) {
+            return .failure(ElementNotReady(reason: refusal))
         }
         return .success(elementAfterScrolling)
     }
@@ -437,6 +467,10 @@ final class KitScreenActionExecutor {
 
     static let privateWebsiteRefusal = "this website is on the private list: that's the user's step."
 
+    static func unknownPageRefusal(in applicationBundleIdentifier: String) -> String {
+        "couldn't tell which page is showing in \(applicationBundleIdentifier): that's the user's step."
+    }
+
     /// Before a step that only reads: Accessibility, an unlocked screen and
     /// an app that isn't private.
     private func refusalBeforeReading(in applicationBundleIdentifier: String) -> String? {
@@ -454,8 +488,9 @@ final class KitScreenActionExecutor {
 
     /// Before a click, key or text: the run still going (asked again here,
     /// right before the action, since Stop or the run's end can land while
-    /// a page settles), what reading needs, the app in front, and a page
-    /// that isn't a private website.
+    /// a page settles), what reading needs, the app in front, and pages past
+    /// the private-website line: the tab's own page and every page the
+    /// keyboard focus is in.
     private func refusalBeforeActing(in applicationBundleIdentifier: String, session: KitActSession) async -> String? {
         if let stoppedReason = session.reasonItCantGoOn() {
             return stoppedReason
@@ -466,9 +501,31 @@ final class KitScreenActionExecutor {
         guard controller.frontmostApplicationBundleIdentifier() == applicationBundleIdentifier else {
             return "\(applicationBundleIdentifier) isn't in front any more."
         }
-        if let pageHost = BrowserPageMapBuilder.pageHost(fromWebAreaAddress: controller.pageAddress(inApplication: applicationBundleIdentifier)),
-           controller.isPrivateWebsite(host: pageHost) {
+        // The tab's own page as before, with every page the focus is in (a frame of it, a side panel, and each page
+        // around that): the focus's pages are added to the tab's, never put in its place.
+        let tabPageAddress = controller.pageAddress(inApplication: applicationBundleIdentifier)
+        let focusPages = controller.pagesOfTheKeyboardFocus(inApplication: applicationBundleIdentifier)
+        let pagesActedIn = KitPageChain(
+            readableAddresses: focusPages.readableAddresses + (tabPageAddress.map { [$0] } ?? []),
+            includesAPageThatCantBeTold: focusPages.includesAPageThatCantBeTold || tabPageAddress == nil
+        )
+        return refusal(forPages: pagesActedIn, in: applicationBundleIdentifier)
+    }
+
+    /// The private-website line on a step's pages: none may be a private
+    /// website, and in a browser each must be a page that can be told. A
+    /// browser always shows a page, so one whose address can't be read
+    /// (its tree not built yet, a frame with no address) could be a private
+    /// website: fail closed. An app that isn't a browser has no page to tell.
+    private func refusal(forPages pages: KitPageChain, in applicationBundleIdentifier: String) -> String? {
+        let isAnyPagePrivate = pages.readableAddresses.contains { pageAddress in
+            BrowserPageMapBuilder.pageHost(fromWebAreaAddress: pageAddress).map { controller.isPrivateWebsite(host: $0) } ?? false
+        }
+        if isAnyPagePrivate {
             return Self.privateWebsiteRefusal
+        }
+        if pages.includesAPageThatCantBeTold, controller.isWebBrowser(applicationBundleIdentifier) {
+            return Self.unknownPageRefusal(in: applicationBundleIdentifier)
         }
         return nil
     }
@@ -587,6 +644,8 @@ final class AccessibilityKitScreenController: KitScreenControlling {
 
     func isPrivateWebsite(host: String) -> Bool { PrivateWebsiteList.shared.isPrivate(host: host) }
 
+    func isWebBrowser(_ bundleIdentifier: String) -> Bool { AccessibilityElementLocator.isBrowser(bundleIdentifier: bundleIdentifier) }
+
     func openAddress(_ address: String, inApplication bundleIdentifier: String) async -> Bool {
         guard let applicationURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleIdentifier),
               let addressURL = URL(string: address) else { return false }
@@ -615,10 +674,23 @@ final class AccessibilityKitScreenController: KitScreenControlling {
     func pageAddress(inApplication bundleIdentifier: String) -> String? {
         guard let applicationElement = applicationElement(for: bundleIdentifier),
               let webArea = pageWebArea(of: applicationElement) else { return nil }
-        if let pageURL = attribute("AXURL", of: webArea) as? URL {
-            return pageURL.absoluteString
-        }
-        return attribute("AXURL", of: webArea) as? String
+        return AccessibilityElementMatching.readablePageAddress(fromAccessibilityValue: attribute("AXURL", of: webArea))
+    }
+
+    func pagesOfTheKeyboardFocus(inApplication bundleIdentifier: String) -> KitPageChain {
+        guard let applicationElement = applicationElement(for: bundleIdentifier),
+              let focusedElement = elementAttribute(kAXFocusedUIElementAttribute, of: applicationElement) else { return .none }
+        return pages(of: focusedElement)
+    }
+
+    /// Hit-tested as `elementAtWindowPoint` does: the app's own element at
+    /// the point.
+    func pagesAtScreenPoint(_ screenPoint: CGPoint, inApplication bundleIdentifier: String) -> KitPageChain {
+        guard let applicationElement = applicationElement(for: bundleIdentifier) else { return .none }
+        var hitElement: AXUIElement?
+        guard AXUIElementCopyElementAtPosition(applicationElement, Float(screenPoint.x), Float(screenPoint.y), &hitElement) == .success,
+              let hitElement else { return .none }
+        return pages(of: hitElement)
     }
 
     /// Looks in the page first (a browser's web area), then the whole
@@ -629,22 +701,54 @@ final class AccessibilityKitScreenController: KitScreenControlling {
         if let windowPoint = locator.windowPoint {
             return elementAtWindowPoint(windowPoint, expectedRole: locator.role, applicationElement: applicationElement)
         }
+        if locator.domIdentifier == nil, let nearWindowPoint = locator.nearWindowPoint {
+            return elementNearestWindowPoint(nearWindowPoint, locator: locator, applicationElement: applicationElement)
+        }
         if let webArea = pageWebArea(of: applicationElement),
            let pageElement = AccessibilityElementMatching.find(locator, under: webArea, children: children(of:), facts: nodeFacts(of:)) {
-            return foundElement(pageElement, isInsideWebContent: true, applicationElement: applicationElement)
+            return foundElement(pageElement, foundUnderAWebArea: true, applicationElement: applicationElement)
         }
         guard let windowElement = pageWindow(of: applicationElement),
               let windowControl = AccessibilityElementMatching.find(locator, under: windowElement, children: children(of:), facts: nodeFacts(of:)) else {
             return nil
         }
-        return foundElement(windowControl, isInsideWebContent: false, applicationElement: applicationElement)
+        return foundElement(windowControl, foundUnderAWebArea: false, applicationElement: applicationElement)
+    }
+
+    /// Of the controls with the locator's role and name, the one nearest the
+    /// recorded spot (points from the window's top-left), else none: the
+    /// page first, then the window, as `findElement` does.
+    private func elementNearestWindowPoint(_ nearWindowPoint: CGPoint, locator: KitElementLocator, applicationElement: AXUIElement) -> KitFoundElement? {
+        guard let windowElement = pageWindow(of: applicationElement), let windowFrame = frame(of: windowElement) else { return nil }
+        let screenPoint = CGPoint(x: windowFrame.minX + nearWindowPoint.x, y: windowFrame.minY + nearWindowPoint.y)
+        let webArea = pageWebArea(of: applicationElement)
+        // Like the plain search: the page first, then the whole window (the browser's own controls).
+        let searchRoots: [(root: AXUIElement, isAWebArea: Bool)] = (webArea.map { [($0, true)] } ?? []) + [(windowElement, false)]
+        for searchRoot in searchRoots {
+            // Up to 256: a list of many rows with one button is what --near is for, and breadth first isn't screen order.
+            let matchingControls = AccessibilityElementMatching.allNodes(under: searchRoot.root, children: children(of:), matches: {
+                AccessibilityElementMatching.matchesRoleAndTitle(nodeFacts(of: $0), locator: locator)
+            }, limit: 256)
+            var visibleControls: [(control: AXUIElement, controlFrame: CGRect)] = []
+            for control in matchingControls {
+                if let controlFrame = frame(of: control), controlFrame.width > 1, controlFrame.height > 1 {
+                    visibleControls.append((control, controlFrame))
+                }
+            }
+            if let nearestIndex = AccessibilityElementMatching.indexOfFrame(nearest: screenPoint, among: visibleControls.map(\.controlFrame)) {
+                return foundElement(
+                    visibleControls[nearestIndex].control, foundUnderAWebArea: searchRoot.isAWebArea, applicationElement: applicationElement
+                )
+            }
+        }
+        return nil
     }
 
     /// What's at a spot in the app's window (points from its top-left):
     /// only inside the window, only the app's own element, and only of
     /// `expectedRole` when one is given. Always clicked with the pointer
     /// (it's reported as web content, so it's never pressed), and never
-    /// scrolled (it's where it is).
+    /// scrolled (it's where it is); its pages are the web areas above it.
     private func elementAtWindowPoint(_ windowPoint: CGPoint, expectedRole: String?, applicationElement: AXUIElement) -> KitFoundElement? {
         guard let windowElement = pageWindow(of: applicationElement), let windowFrame = frame(of: windowElement) else { return nil }
         let screenPoint = CGPoint(x: windowFrame.minX + windowPoint.x, y: windowFrame.minY + windowPoint.y)
@@ -658,18 +762,28 @@ final class AccessibilityKitScreenController: KitScreenControlling {
             frame: CGRect(x: screenPoint.x - 1, y: screenPoint.y - 1, width: 2.5, height: 2.5),
             role: hitRole,
             isInsideWebContent: true,
+            pages: pages(of: hitElement),
             isOnTopAtItsCentre: true,
             toggleState: nil,
             handle: hitElement
         )
     }
 
-    private func foundElement(_ element: AXUIElement, isInsideWebContent: Bool, applicationElement: AXUIElement) -> KitFoundElement {
+    /// Whether the element is web content, and its pages, come from the web
+    /// areas among its own parents, not from which search found it: a
+    /// control in a side panel or a second page, found by the window-wide
+    /// search, is still web content (the pointer, never AXPress) and is
+    /// checked against its own pages. One found under a web area stays web
+    /// content even when its walk up is cut short.
+    private func foundElement(_ element: AXUIElement, foundUnderAWebArea: Bool, applicationElement: AXUIElement) -> KitFoundElement {
         let elementFrame = frame(of: element) ?? .zero
+        let walkedPages = pages(of: element)
+        let elementPages = foundUnderAWebArea ? walkedPages.forAnElementFoundUnderAWebArea() : walkedPages
         return KitFoundElement(
             frame: elementFrame,
             role: attribute(kAXRoleAttribute, of: element) as? String,
-            isInsideWebContent: isInsideWebContent,
+            isInsideWebContent: elementPages.isInsideWebContent,
+            pages: elementPages,
             isOnTopAtItsCentre: elementFrame.width > 1 && elementFrame.height > 1
                 && AccessibilityBrowserPageSource.isOnTop(element, atCentreOf: elementFrame, applicationElement: applicationElement),
             toggleState: AccessibilityElementMatching.toggleState(fromAccessibilityValue: attribute(kAXValueAttribute, of: element)),
@@ -838,9 +952,20 @@ final class AccessibilityKitScreenController: KitScreenControlling {
 
     private func pageWebArea(of applicationElement: AXUIElement) -> AXUIElement? {
         guard let pageWindow = pageWindow(of: applicationElement) else { return nil }
-        return AccessibilityElementMatching.firstNode(under: pageWindow, children: children(of:)) { element in
-            attribute(kAXRoleAttribute, of: element) as? String == "AXWebArea"
-        }
+        return AccessibilityElementMatching.firstNode(under: pageWindow, children: children(of:), matches: isWebArea(_:))
+    }
+
+    private func isWebArea(_ element: AXUIElement) -> Bool {
+        attribute(kAXRoleAttribute, of: element) as? String == "AXWebArea"
+    }
+
+    private func pages(of element: AXUIElement) -> KitPageChain {
+        AccessibilityElementMatching.pageChain(
+            of: element,
+            parent: { elementAttribute(kAXParentAttribute, of: $0) },
+            isWebArea: isWebArea(_:),
+            addressValue: { attribute("AXURL", of: $0) }
+        )
     }
 
     /// The open panel a page's button opened: a sheet, dialog or modal

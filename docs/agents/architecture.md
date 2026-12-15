@@ -1002,7 +1002,8 @@
     verdict); a command that action mode or Accessibility keeps from starting is refused first, a chain's step from another kit too,
     so it never costs a review. Asked twice at once, the second waits and takes the first's verdict only for unchanged files (the
     fingerprint it recorded; else it checks again); callers decide on `KitLibrary.trust` after the check. `KitCommandRunner`
-    refuses any script of a kit that isn't trusted, so nothing gets around it.
+    refuses any script of a kit that isn't trusted, and `KitTool` asks the same of an agent command's brief and of a chain, right
+    before each starts, so nothing gets around it.
   - **Sharing** (`KitPackage.swift`): a `.kit` (UTType `com.elfhub.kit`, opened from Finder like a .elf) is a zip with `manifest.json`
     (`com.elfhub.kit`, version 1, every entry's size and SHA-256) and the kit's visible files under `kit/` — never hidden ones, so never
     its run counts or check. Import uses `ElfImportValidator.validatedFiles` (the .elf checks) with a kit's limits (1,000 files, 20 MB,
@@ -1094,7 +1095,9 @@
     to the screen agent (`ScreenWorkForTurn.handOver` with the command's description, inputs, hints, kit notes and done-when; done only
     when the agent reports done); a chain runs its commands in order (at most 10, never another chain, each command's kit in use and
     checked) and stops at the first that doesn't finish; a page command runs its code through the extension (below). A failed screen
-    or page command goes to the screen agent too, with why it stopped (a page command then gets a "Done by hand" note, never a rewrite).
+    or page command goes to the screen agent too, with why it stopped (fenced as content, like a command's output; a page command then
+    gets a "Done by hand" note, never a rewrite). A run refused before it started (`wasRefusedBeforeStarting`: elfhub's own words) is
+    neither counted, logged nor handed over. A kit that hasn't passed its check is listed by slugs only (`KitTool.commandListing`).
     Page commands need action mode, not Accessibility. Agent and chain runs are counted and logged like scripts
     (`KitCommandRunner.recordRunWithoutScript`). Kits the user turned off don't exist for Elfs (`KitLibrary.readKitsInUse`). Refused on
     the last round, like a hand-over. Each run, save (save_command, save_as) and inspection reports a `SavedKitActivity` through the
@@ -1159,16 +1162,18 @@
     ("reload" → `chrome.runtime.reload()`), else runs the Chrome kit's `reload-extension` (Chrome's Reload button, DOM id
     `dev-reload-button`, only on unpacked extensions; the first one found when there are several), else says to reload it by hand,
     and waits up to 15 s for it to connect again with the shipped version.
-  - **Running** (`KitCommandRunner`): `/bin/sh run.sh` in the command's folder with a plain PATH, `ELFHUB_INPUT_<NAME>` per input, and
+  - **Running** (`KitCommandRunner`): `/bin/sh run.sh` in a scratch folder made for the run and removed after it (`ELFHUB_COMMAND_FOLDER` is the
+    command's own folder) with a plain PATH, `ELFHUB_INPUT_<NAME>` per input, and
     for screen steps `ELFHUB_ACT` (the wrapper), `ELFHUB_RUN_TOKEN` and `ELFHUB_ACT_SOCKET`; `ELFHUB_EXTENSION_FOLDER` (elfhub's
     own extension folder) only for a built-in kit as shipped; the timeout, Stop (`KitRunStopSignal`) or
     the task being cancelled ends it and everything it started (each process it started, found by parent first, and its process
     group: SIGTERM, then SIGKILL to the group a second later); output is
     taken only as it arrives, never with a blocking read, and a group still holding the pipes 2 s after the script ended is ended too;
-    output kept to 64 KB. Done → its last line of output (or "Done."); failed → the failing step's
-    reason, else its last stderr line. One action-log entry per run (actionKind `kitCommand`, "the user pressed …" or "<Elf> ran a kit
-    command"). `run` refuses a screen or page command with action mode off unless the user's own button started it, and a screen
-    command without Accessibility for anyone; a refused run is neither counted nor logged.
+    the first and last 32 KB of output are kept, and the Elf is told when the middle was left out. Done → its last line of output
+    (or "Done."); failed → the failing step's reason, else its last stderr line.
+    One action-log entry per run (actionKind `kitCommand`, "the user pressed …" or "<Elf> ran a kit command").
+    `run` refuses a screen or page command with action mode off unless the user's own button started it, and a screen command
+    without Accessibility for anyone; a refused run is neither counted nor logged.
   - **Page code** (`KitPageCodeRunner.swift`, through `KitCommandRunner` after the kit's check; the live channel is
     `LiveKitPageCodeChannel`, none in the unit-test host): the kit must list `sites`; a `page:` address must be on them and not
     private; the browser is the connected one in front, else the default browser, else the first connected (not a private app). With
@@ -1234,15 +1239,23 @@
     AppKit), which sends one framed JSON request (`KitActProtocol`: open-url, open-app, wait [--gone], state, click [--count, --right,
     --keys], hover, drag, keys, type, check
     frontmost / page-address / browser-extension-connected / browser-extension-user-scripts, progress; elements by `--dom-id`,
-    `--role`/`--title`, `--open-panel`,
+    `--role`/`--title` (with `--near x,y`: of several controls with one role and name, the one within 24 points of `--near`, else
+    none; without it the first), `--open-panel`,
     `--go-to-folder-field`) to `KitActServer` (~/Library/Application Support/elfhub/kit-act.sock; the wrapper is KitRuntime/elfhub-act).
     It accepts only this user's process running elfhub's own binary (`KitActPeerRules`) with a live run's token; started at launch,
     never in the unit-test host. `KitScreenActionExecutor` performs each step behind `KitScreenControlling` (real one:
     `AccessibilityKitScreenController`; elements found by DOM id, else role and title, page first then window —
     `AccessibilityElementMatching`): before each, the run hasn't been stopped, hasn't ended and is within its time — asked again
     right before the action and before every typed character —, Accessibility, screen unlocked, app not private, and for clicks /
-    keys / text the app in front and its page not a private website; text is never typed, and keys never pressed, into a password
-    field; under Secure Event Input only a ⌘ or ⌃ shortcut goes through, never paste (⌘V). Typing stops at the next character when
+    keys / text the app in front, and every page the element or the keyboard focus is in, and the tab's own page (the main window's
+    first web area), not a private website and, in a browser, each a page that can be told (`AccessibilityElementMatching.pageChain`:
+    every web area among its own parents up to the application element, a frame with each page around it, which also makes the
+    element web content; an AXURL that's missing, empty or not an address, or a walk past its 256-node cap, is a page that can't be
+    told, and so is an element the page search found whose walk read no web area (`KitPageChain.forAnElementFoundUnderAWebArea`:
+    still web content, never AXPress); a drag by an offset is judged by what's at its drop point; the focus in no page, as with
+    the folder picker open, adds none);
+    `check page-address` reads the tab's own page; text is never typed, and keys never pressed, into a password field; under
+    Secure Event Input only a ⌘ or ⌃ shortcut goes through, never paste (⌘V). Typing stops at the next character when
     the run is stopped, ends (`KitActServer.endSession` marks its session ended before the pointer goes back) or runs out of time,
     the screen locks, the app leaves the front or Secure Event Input comes on, and the step answers why; `elfhub act` waits for a
     `type` step's answer as long as its text takes (`KitActCommandLine.answerTimeoutInSeconds`: 20 ms a character, 30–300 s, plus
