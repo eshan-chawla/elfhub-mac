@@ -879,7 +879,7 @@
     another page of the same site). The web area's frame places the
     viewport's CSS-pixel rects on screen (points per CSS pixel = web-area width ÷ viewport width, any zoom). Roles map to the
     controls list's words (textbox → text field, a textarea → text area, a select → pop-up menu, a typed combobox → combo box, …);
-    a password field never carries a value; the extension's "truncated" means more elements only at its 1,000-element cap.
+    a password field never carries a value, nor a text area's or an editor's text; the extension's "truncated" means more elements only at its 1,000-element cap.
   - click_element: the latest map only, the same browser in front and connected, the same page host and address, then
     "scrollIntoView" (the
     extension scrolls only an element that isn't in view and on top; "element not found" — no element or several with that id —,
@@ -1296,9 +1296,10 @@
     wrapped in an async function given `elfhub` (`inputs`, `find`, `waitFor(selector, ms)`, `sleep`, `timeLeft`, all within the
     command's time), and returns `{resultJSON, url}` (at most 64,000 characters; dropped when it holds the text of a field page_map.js
     counts as a password (`elfhubIsPasswordLike`: password, one-time-code or card fields, or one the page masks with CSS; every one,
-    with no cap; a masked contenteditable by its `textContent`, its `innerText` too when that differs, since the mask renders as
-    bullets), read before and after from its isolated world in every frame (`injectImmediately`, not waiting for subframes to
-    load), though the code runs in the main frame only; a main frame whose fields can't be
+    with no cap; a masked contenteditable by its `textContent`, its `innerText` too when that differs and holds more than mask
+    characters, since the mask renders as bullets), read before and after from its isolated world in every frame
+    (`injectImmediately`, not waiting for subframes to load, after page_map.js went into the main frame alone and waited for its
+    document), though the code runs in the main frame only; a main frame whose fields can't be
     read runs nothing before, or drops the answer after, never as the code's fault; an error holding it is dropped too, any other
     reported to 300 characters, and a list's reason leaves only as one of loadAll's own sentences, `LIST_LOAD_REASONS`, else
     "it stopped" — all in `pageCodeAnswer`). The page is still on the host elfhub named, checked inside the

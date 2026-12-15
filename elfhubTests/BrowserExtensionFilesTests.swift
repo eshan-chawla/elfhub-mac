@@ -178,6 +178,8 @@ struct BrowserExtensionFilesTests {
         let serviceWorker = try #require(BrowserExtensionFiles.files["service_worker.js"])
         // page_map.js, whose isPasswordLike is the one rule for a password field, goes into every frame before the read.
         #expect(serviceWorker.contains("target: { tabId: target.tabId, allFrames: true }"))
+        // The main frame alone goes first, waiting for its document, so a half-parsed page isn't what is read.
+        #expect(serviceWorker.contains("await chrome.scripting.executeScript({ target: { tabId: target.tabId }, files: [\"page_map.js\"] });"))
         // Both go in at once, without waiting for every frame to finish loading (a slow subframe would hold the read
         // after the run past its margin).
         #expect(serviceWorker.contains("await chrome.scripting.executeScript({\n      target: { tabId: target.tabId, allFrames: true },\n      files: [\"page_map.js\"],\n      injectImmediately: true,\n    });"))

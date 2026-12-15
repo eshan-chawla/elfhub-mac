@@ -434,8 +434,13 @@
     return parts.length > 0 ? " [" + parts.join(" ") + "]" : "";
   }
 
+  // A text area's or an editor's text is what the user typed into it, a field's value, so it is never shown.
+  function holdsWhatAUserTyped(element) {
+    return element.tagName.toLowerCase() === "textarea" || element.isContentEditable === true;
+  }
+
   function ownText(element) {
-    if (isMaskedByStyle(element)) return "";
+    if (isMaskedByStyle(element) || holdsWhatAUserTyped(element)) return "";
     let text = "";
     for (const childNode of element.childNodes) {
       if (childNode.nodeType === Node.TEXT_NODE) text += childNode.textContent + " ";
@@ -444,6 +449,8 @@
   }
 
   function childElementsForOutline(element) {
+    // An editor's children (its paragraphs, spans) are its typed text too.
+    if (element.isContentEditable === true) return [];
     const children = element.shadowRoot ? Array.from(element.shadowRoot.children) : [];
     children.push(...element.children);
     return children.filter((child) => !OUTLINE_SKIPPED_TAGS.has(child.tagName.toLowerCase())

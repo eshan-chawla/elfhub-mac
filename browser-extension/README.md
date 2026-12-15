@@ -28,14 +28,14 @@ button, not a link) until nothing more comes after a few tries, the total
 given is reached, or time runs out; it reports the count the page shows for the list) and `elfhub.scrollToEnd()` (the page, a screen
 at a time, at most 12), and returns its result, which goes back to elfhub as JSON (at most 64,000 characters). A result or an error
 that holds what a password, one-time-code or card field holds (or a field the page masks, by the page map's own rule) is dropped;
-every such field is read, however many, and a masked box the page edits as text by the text it holds, not the bullets it shows.
+every such field is read, however many, and a masked box the page edits as text by the text it holds, not the bullets it shows (bullets alone aren't kept as a value).
 When those fields can't be read, the code isn't run, or what it answered is dropped. A list's reason is only ever one of the
 extension's own sentences. This needs the `userScripts` permission and, from Chrome 138, the
 extension's "Allow User Scripts" switch on its details page (before 138, Developer mode); the chrome kit's
 `allow-user-scripts` command turns it on.
 
 Page outline: to write that code, elfhub can ask for a page's structure (`pageOutline`, read only, like the page map): one line
-per element with its tag, id and classes, role, labels, link path and its own text (never a field's value), siblings alike shown
+per element with its tag, id and classes, role, labels, link path and its own text (never a field's value: a text area's or an editor's text is left out, and an editor's children), siblings alike shown
 three times with how many more, at most 1,500 lines or 40,000 characters, after a few facts: how many screens tall the page is,
 what scrolls, which buttons load more, the counts the page shows, and its lists (runs of items alike, with the label just before
 them). With `loadAll` it loads the page first, a screen at a time and at most 12 screens, and says when the page is endless.

@@ -471,8 +471,13 @@ enum BrowserExtensionFiles {
     return parts.length > 0 ? " [" + parts.join(" ") + "]" : "";
   }
 
+  // A text area's or an editor's text is what the user typed into it, a field's value, so it is never shown.
+  function holdsWhatAUserTyped(element) {
+    return element.tagName.toLowerCase() === "textarea" || element.isContentEditable === true;
+  }
+
   function ownText(element) {
-    if (isMaskedByStyle(element)) return "";
+    if (isMaskedByStyle(element) || holdsWhatAUserTyped(element)) return "";
     let text = "";
     for (const childNode of element.childNodes) {
       if (childNode.nodeType === Node.TEXT_NODE) text += childNode.textContent + " ";
@@ -481,6 +486,8 @@ enum BrowserExtensionFiles {
   }
 
   function childElementsForOutline(element) {
+    // An editor's children (its paragraphs, spans) are its typed text too.
+    if (element.isContentEditable === true) return [];
     const children = element.shadowRoot ? Array.from(element.shadowRoot.children) : [];
     children.push(...element.children);
     return children.filter((child) => !OUTLINE_SKIPPED_TAGS.has(child.tagName.toLowerCase())
@@ -1171,9 +1178,10 @@ function readPasswordFieldValuesInPage(minimumLength) {
         continue;
       }
       // A box the page edits as text has no value. The text it holds is its textContent, what page code reads; its
-      // rendered text (innerText) is the mask's bullets when CSS masks it, so that is kept as well only when it differs.
+      // rendered text (innerText) is the mask's bullets when CSS masks it, so that is kept as well only when it differs
+      // and holds something besides mask characters (bullets alone protect nothing and would drop a saved card's "•••• 1234").
       keepFieldTextIfLongEnough(element.textContent);
-      if (element.innerText !== element.textContent) {
+      if (element.innerText !== element.textContent && /[^\s•◦■]/.test(element.innerText)) {
         keepFieldTextIfLongEnough(element.innerText);
       }
     }
@@ -1205,9 +1213,12 @@ function passwordValuesFromInjectionResults(injectionResults) {
 // What the password fields of every frame of the target's tab hold now, read by page_map.js's own rule, or null when
 // they couldn't be read: runPageCode then runs nothing, or drops what the code answered. Both injections go in at once
 // (injectImmediately) instead of waiting for every frame to finish loading, so a slow subframe can't hold the read after
-// the run past its margin; a subframe still loading is read as far as it has come.
+// the run past its margin; the main frame alone is injected first and waits for its document; a subframe still loading is
+// read as far as it has come.
 async function passwordFieldValues(target) {
   try {
+    // The main frame first, without injectImmediately, so the read waits for its document as the page code does.
+    await chrome.scripting.executeScript({ target: { tabId: target.tabId }, files: ["page_map.js"] });
     await chrome.scripting.executeScript({
       target: { tabId: target.tabId, allFrames: true },
       files: ["page_map.js"],

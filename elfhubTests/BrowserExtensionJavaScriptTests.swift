@@ -150,7 +150,74 @@ struct BrowserExtensionJavaScriptTests {
         let editableReturnedValue = try editableHarness.callServiceWorkerFunction("readPasswordFieldValuesInPage", argumentsJSON: "[4]").get()
         let editableValues = try #require(editableReturnedValue as? [String])
         #expect(editableValues.contains("5150-secret"))
-        #expect(editableValues == ["5150-secret", "•••••••••••", "7788-code", "deep-secret"])
+        #expect(editableValues == ["5150-secret", "7788-code", "deep-secret"])
+    }
+
+    @Test func aMaskedBoxsBulletsAreNotAPasswordValueSoASavedCardResultIsKept() throws {
+        let harness = try ExtensionJavaScriptHarness()
+        try harness.loadPageMap(fakePageJavaScript: Self.fakePageJavaScript(fieldsJavaScript: """
+            [fakeField("DIV", { contenteditable: "true" }, { textContent: "5150-secret", innerText: "••••", textSecurity: "disc" })]
+            """))
+        let returnedValue = try harness.callServiceWorkerFunction("readPasswordFieldValuesInPage", argumentsJSON: "[4]").get()
+        let passwordValues = try #require(returnedValue as? [String])
+        #expect(passwordValues == ["5150-secret"])
+        // A result that shows a saved card as bullets and its last digits is the page's own data, not the box's text.
+        let keptAnswer = try harness.callServiceWorkerFunction("pageCodeAnswer", argumentsJSON: String(
+            decoding: try JSONSerialization.data(withJSONObject: [["ok": true, "json": "\"•••• 1234\"", "url": Self.linkedInFeed], passwordValues]),
+            as: UTF8.self))
+        _ = try keptAnswer.get()
+        // A box whose rendered text is bullets and something else (a visible digit, say) still counts by that text.
+        let partlyMaskedHarness = try ExtensionJavaScriptHarness()
+        try partlyMaskedHarness.loadPageMap(fakePageJavaScript: Self.fakePageJavaScript(fieldsJavaScript: """
+            [fakeField("DIV", { contenteditable: "true" }, { textContent: "5150-secret", innerText: "•••• 1234", textSecurity: "disc" })]
+            """))
+        let partlyMaskedValue = try partlyMaskedHarness.callServiceWorkerFunction("readPasswordFieldValuesInPage", argumentsJSON: "[4]").get()
+        #expect(partlyMaskedValue as? [String] == ["5150-secret", "•••• 1234"])
+    }
+
+    /// A fake page for the page outline: `makeElement(tagName, { id, classes, attributes, children, text, isContentEditable })`
+    /// builds an element, `text` being a text node of its own.
+    private static let fakeOutlinePageJavaScript = """
+        globalThis.Node = { TEXT_NODE: 3 };
+        globalThis.CSS = { escape: (text) => text };
+        const makeElement = (tagName, options = {}) => {
+          const attributes = options.attributes || {};
+          const children = options.children || [];
+          const element = {
+            tagName: tagName.toUpperCase(),
+            id: options.id || "",
+            classList: options.classes || [],
+            children,
+            shadowRoot: null,
+            isContentEditable: options.isContentEditable === true,
+            childNodes: options.text === undefined ? [] : [{ nodeType: 3, textContent: options.text }],
+            getAttribute: (attributeName) => (attributeName in attributes ? attributes[attributeName] : null),
+            querySelectorAll: () => [],
+          };
+          return element;
+        };
+        globalThis.getComputedStyle = (element) => ({ display: "block", overflowY: "visible", getPropertyValue: () => "" });
+        document.baseURI = "https://example.com/";
+        """
+
+    @Test func theOutlineListsAFieldButNeverItsText() throws {
+        let harness = try ExtensionJavaScriptHarness()
+        try harness.loadPageMap(fakePageJavaScript: Self.fakeOutlinePageJavaScript + """
+        const sendButton = makeElement("button", { text: "Send" });
+        const noteField = makeElement("textarea", { id: "note", text: "draft secret" });
+        const editorField = makeElement("div", {
+          classes: ["editor"], attributes: { contenteditable: "true" }, isContentEditable: true,
+          children: [makeElement("p", { text: "typed reply" })],
+        });
+        document.body = makeElement("body", { children: [makeElement("form", { children: [noteField, editorField, sendButton] })] });
+        """)
+        try harness.runScript("globalThis.outlineOutcome = undefined; elfhubReadPageOutline('', false).then((outcome) => { globalThis.outlineOutcome = outcome; });")
+        let outline = try harness.readJSON("outlineOutcome.outline")
+        #expect(outline.contains("textarea#note"))
+        #expect(outline.contains("div.editor"))
+        #expect(!outline.contains("draft secret"))
+        #expect(!outline.contains("typed reply"))
+        #expect(outline.contains("button \\\"Send\\\""))
     }
 
     @Test func everyPasswordFieldIsReadHoweverManyAFrameHas() throws {

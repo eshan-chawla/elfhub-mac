@@ -401,7 +401,9 @@ One entry per test file, with what it covers.
   error, a subframe's list only) and joins every frame's lists of text only, a blocked subframe adding nothing;
   `readPasswordFieldValuesInPage` over page_map.js keeps password, one-time-code and CSS-masked fields (a masked contenteditable by
   its `textContent` though its `innerText` is the mask's bullets, and its `innerText` too only when that differs; a field in a shadow
-  root), never a plain one, and all 60 of a frame with 60 filled fields;
+  root), never a plain one, and all 60 of a frame with 60 filled fields; a masked box's bullets alone aren't a password value, so a
+  result showing a saved card as "•••• 1234" is kept, while bullets with other text count; the page outline lists a text area and
+  an editor (contenteditable) but never their text or an editor's children;
   loadAll doesn't repeat its selector when nothing matched; the harness also loads multi-line list constants and the top-level
   functions a loaded function calls, and runs async ones to their resolved promise over a fake `chrome` with session storage;
   `closeOpenedTab` closes a popup made for a tab unless the user went into it in front and not minimized, closes a tab they never
