@@ -1165,8 +1165,8 @@
     the task being cancelled ends it and everything it started (each process it started, found by parent first, and its process
     group: SIGTERM, then SIGKILL to the group a second later); output is
     taken only as it arrives, never with a blocking read, and a group still holding the pipes 2 s after the script ended is ended too;
-    the first and last 32 KB of output are kept, and the Elf is told when the middle was left out. Done → its last line of output (or "Done."); failed → the failing step's
-    reason, else its last stderr line. One action-log entry per run (actionKind `kitCommand`, "the user pressed …" or "<Elf> ran a kit
+    the first and last 32 KB of output are kept, and the Elf is told when the middle was left out. Done → its last line of output
+    (or "Done."); failed → the failing step's reason, else its last stderr line. One action-log entry per run (actionKind `kitCommand`, "the user pressed …" or "<Elf> ran a kit
     command"). `run` refuses a screen or page command with action mode off unless the user's own button started it, and a screen
     command without Accessibility for anyone; a refused run is neither counted nor logged.
   - **Page code** (`KitPageCodeRunner.swift`, through `KitCommandRunner` after the kit's check; the live channel is

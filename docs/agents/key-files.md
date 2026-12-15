@@ -805,7 +805,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `KitPageCodeRunner`, a session for screen steps, `/bin/sh run.sh` with a plain environment, timeout / Stop, result line or reason, stats,
   one action-log entry per run,
   `recordRunWithoutScript` for agent and chain runs, `KitRunStarter`), `KitScriptLaunching` / `ProcessKitScriptLauncher` (the child
-  process and its whole process group ended on Stop or timeout, output taken only as it arrives and the first and last 32 KB kept, and the Elf is told when the middle was left out), `KitCommandResult`.
+  process and its whole process group ended on Stop or timeout, output taken only as it arrives and the first and last 32 KB kept,
+  and the Elf is told when the middle was left out), `KitCommandResult`.
 - **`KitActivity.swift`** (~270 lines) — what Elfs did with kits during a reply: `SavedKitActivity` (run / save / inspect, status,
   progress lines, result preview, handed to the screen agent; decoded field by field), `KitActivityReport` (keeps one and sends each
   change), `KitActivityWording`, `KitActivityCard` (one line with a status badge, opened to its steps and result).

@@ -169,6 +169,46 @@ struct KitCommandRunnerTests {
         #expect(KitTool.resultForModel(of: listingCommand, result: result).hasSuffix("\n… (it printed more than 64 KB: the middle was left out)"))
     }
 
+    @Test func aCutNeverLandsInsideAMultiByteCharacter() {
+        // Caps of 10 and 11 put the head's end inside "€" (3 bytes) and inside "😀" (4 bytes), and the tail's start too.
+        for character in ["€", "😀"] {
+            for maximumBytes in 9...14 {
+                let collector = CappedOutputCollector(maximumBytes: maximumBytes)
+                collector.append(Data(String(repeating: character, count: 20).utf8))
+                #expect(collector.wasCut)
+                #expect(!collector.text.contains("\u{FFFD}"))
+                let pieces = collector.text.components(separatedBy: "\n… (")
+                #expect(pieces.first?.allSatisfy { String($0) == character } == true)
+                #expect(collector.text.hasSuffix(character))
+            }
+        }
+    }
+
+    @Test func outputArrivingOneByteAtATimeKeepsExactlyTheLastBytes() {
+        let collector = CappedOutputCollector(maximumBytes: 20)
+        for byte in Array("abcdefghijklmnopqrstuvwxyz0123456789".utf8) { collector.append(Data([byte])) }
+        #expect(collector.wasCut)
+        #expect(collector.text.hasPrefix("abcdefghij\n… ("))
+        #expect(collector.text.hasSuffix(") …\n0123456789"))
+    }
+
+    @Test func theLeftOutCountIsTheTotalMinusTheBytesKept() throws {
+        let collector = CappedOutputCollector(maximumBytes: 20)
+        collector.append(Data(String(repeating: "a", count: 100).utf8))
+        let text = collector.text
+        #expect(text == String(repeating: "a", count: 10) + "\n… (80 bytes left out) …\n" + String(repeating: "a", count: 10))
+    }
+
+    @Test func outputOfExactlyAnOddCapIsKeptWholeAndNotCut() {
+        let collector = CappedOutputCollector(maximumBytes: 11)
+        collector.append(Data("abcdefghijk".utf8))
+        #expect(!collector.wasCut)
+        #expect(collector.text == "abcdefghijk")
+        collector.append(Data("l".utf8))
+        #expect(collector.wasCut)
+        #expect(collector.text == "abcde\n… (1 bytes left out) …\nghijkl")
+    }
+
     @Test func aCommandGetsItsInputsAndReportsItsLastLine() async throws {
         let fixture = Self.makeFixture()
         defer { fixture.cleanUp() }

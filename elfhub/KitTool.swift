@@ -495,7 +495,7 @@ struct KitTool: ElfTool {
     /// command or of one that declares outputs (cut at 20,000 characters),
     /// else its last line.
     static func resultForModel(of command: KitCommand, result: KitCommandResult) -> String {
-        let outputWasCutNote = result.outputWasCut ? "\n… (it printed more than 64 KB: the middle was left out)" : ""
+        let outputWasCutNote = result.outputWasCut ? "\n… (it printed more than \(ProcessKitScriptLauncher.maximumCapturedBytes / 1024) KB: the middle was left out)" : ""
         let fullOutput = result.standardOutput.trimmingCharacters(in: .whitespacesAndNewlines)
         let returnsData = command.kind == .page || !command.outputs.isEmpty
         guard returnsData, !fullOutput.isEmpty, fullOutput != result.summary else {

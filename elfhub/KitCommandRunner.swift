@@ -282,7 +282,9 @@ nonisolated final class CappedOutputCollector: @unchecked Sendable {
         self.maximumBytes = maximumBytes
     }
 
-    private var halfOfMaximumBytes: Int { maximumBytes / 2 }
+    private var headMaximumBytes: Int { maximumBytes / 2 }
+    // The rest of the cap, so head plus tail is exactly the cap even when it is odd.
+    private var tailMaximumBytes: Int { maximumBytes - headMaximumBytes }
 
     func markEndOfFile() {
         lock.lock()
@@ -302,14 +304,14 @@ nonisolated final class CappedOutputCollector: @unchecked Sendable {
         guard !data.isEmpty else { return }
         totalByteCount += data.count
         var bytesForTail = data
-        let roomLeftInHead = halfOfMaximumBytes - headData.count
+        let roomLeftInHead = headMaximumBytes - headData.count
         if roomLeftInHead > 0 {
             headData.append(data.prefix(roomLeftInHead))
             bytesForTail = data.dropFirst(roomLeftInHead)
         }
         tailData.append(bytesForTail)
-        if tailData.count > halfOfMaximumBytes {
-            tailData = Data(tailData.suffix(halfOfMaximumBytes))
+        if tailData.count > tailMaximumBytes {
+            tailData = Data(tailData.suffix(tailMaximumBytes))
         }
     }
 
@@ -336,6 +338,7 @@ nonisolated final class CappedOutputCollector: @unchecked Sendable {
     }
 
     private static func withoutIncompleteLastCharacter(_ bytes: Data) -> Data {
+        guard !bytes.isEmpty else { return bytes }
         // Look back at most 3 bytes for the lead byte of the last character.
         for distanceFromEnd in 1...min(3, bytes.count) {
             let byte = bytes[bytes.endIndex - distanceFromEnd]
