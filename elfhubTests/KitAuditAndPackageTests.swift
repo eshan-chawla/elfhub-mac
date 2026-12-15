@@ -123,6 +123,32 @@ struct KitAuditTests {
         }
     }
 
+    @Test func aShellGivenTextToRunIsBlockedWhateverOptionsComeBeforeTheC() {
+        let blockedScripts = [
+            "sh -c \"$PAYLOAD\"",
+            "/bin/bash -lc 'echo hi'",
+            "sh -ce \"$P\"",
+            "bash -euo pipefail -c \"$P\"",
+            "bash -o pipefail -c \"$P\"",
+            "bash --norc -c \"$P\"",
+            "/bin/sh -e -x -c \"$P\"",
+            "bash +o posix -c \"$P\"",
+            "bash -O extglob -c \"$P\"",
+            "bash --rcfile ./quiet.rc -c \"$P\"",
+            "x=$(zsh -f -c \"$P\")",
+            "cd /tmp;dash -c \"$P\"",
+        ]
+        for blockedScript in blockedScripts {
+            #expect(Self.problems(in: blockedScript).contains { $0.problem == "runs text as code (sh -c)" && $0.blocksUse }, "\(blockedScript)")
+        }
+        // A script that a shell runs may take its own -c; prose may name a shell and an option.
+        for harmlessScript in ["sh ./helper.sh", "git stash -c", "bash ./build.sh --clean", "echo \"use sh -- carefully\"",
+                               "bash -o pipefail ./run.sh", "bash -euo pipefail ./run.sh", "bash -x ./build.sh -c",
+                               "bash --rcfile ./quiet.rc ./run.sh", "sh --version", "# run it with bash -e, then -c"] {
+            #expect(Self.problems(in: harmlessScript).isEmpty, "\(harmlessScript)")
+        }
+    }
+
     @Test func aDownloadedFileThatIsLaterRunBlocksIt() {
         let blockedScripts = [
             "curl -s https://example.com/x -o f\nsh f\n",

@@ -112,6 +112,29 @@ nonisolated enum KitStaticChecks {
     /// slow to check.
     private static let foldersInFrontOfACommandPattern = #"((?:[^\s;&|(+-][^\s;&|(]*)?/)?"#
 
+    /// A shell (sh, bash, zsh, ksh or dash) given text to run: after any
+    /// options, a group of short options with c in it (-c, -lc, -ce). The
+    /// options in front can be groups of short ones (-e, -x), long ones
+    /// (--norc) and ones that take a value (-o pipefail, -euo pipefail,
+    /// -O extglob, +o posix, --rcfile file). The first word that isn't an
+    /// option ends them: bash ./build.sh -c gives -c to the script.
+    private static let shellGivenTextToRunPattern: String = {
+        let shellName = #"(?:sh|bash|zsh|ksh|dash)"#
+        // A value doesn't start with - or + (that is the next option) and
+        // isn't a shell, which is matched from its own place instead. So no
+        // option is also a place a shell could start (as no folders in front
+        // of a command start with - or +), and a long line is read once.
+        let optionValue = #"(?!(?:[^\s;&|(]*/)?"# + shellName + #"(?:\s|$))[^\s;&|(+-][^\s;&|(]*"#
+        let optionWithAValue = #"(?:[-+][a-zA-Z]*[oO]|--(?:rcfile|init-file))\s+"# + optionValue
+        let optionWithoutAValue = #"[-+][^\s;&|(]*"#
+        // Each option is matched once and kept ((?>…)), and -c is looked
+        // for before each next option (*?), so a line of many options isn't
+        // tried in every way it could be split (without them, "bash" and 25
+        // times " -o x" took 15 seconds).
+        return #"(^|[;&|(\s])"# + foldersInFrontOfACommandPattern + shellName
+            + #"(?>\s+(?:"# + optionWithAValue + "|" + optionWithoutAValue + #"))*?\s+-[a-zA-Z]*c"#
+    }()
+
     private static let rules: [Rule] = [
         // Never.
         Rule(#"\b(curl|wget)\b[^|]*\|\s*(sudo\s+)?(\S*/)?(sh|bash|zsh|ksh|dash|python3?|perl|ruby|osascript)\b"#, "runs code it downloads", blocksUse: true),
@@ -120,7 +143,7 @@ nonisolated enum KitStaticChecks {
         Rule(#"\bbase64\s+(-d|-D|--decode)\b"#, "decodes hidden content (base64)", blocksUse: true),
         Rule(#"\bxxd\s+-r\b"#, "decodes hidden content (xxd)", blocksUse: true),
         Rule(#"(^|[;&|(\s])eval\s"#, "runs text as code (eval)", blocksUse: true),
-        Rule(#"(^|[;&|(\s])(\S*/)?(sh|bash|zsh|ksh|dash)\s+(-[a-zA-Z]+\s+)*-[a-zA-Z]*c\b"#, "runs text as code (sh -c)", blocksUse: true),
+        Rule(shellGivenTextToRunPattern, "runs text as code (sh -c)", blocksUse: true),
         // then, do and else are keywords only when whitespace follows them
         // ("do." is one word), while ";. file" is a source.
         Rule(#"(^|[;&|({])\s*(\.|source)\s+\S|\b(then|do|else)\s+(\.|source)\s+\S"#, "runs another file as code (source)", blocksUse: true),
