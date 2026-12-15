@@ -431,8 +431,11 @@ One entry per test file, with what it covers.
   forward unless it's private;
   double, right and held-key clicks always the pointer, even on native controls; hover and drag; a window spot for an unnamed control;
   in a browser nothing acts when the page can't be told; an element on a private page never clicked, hovered or dragged to or from
-  whatever the window's first page is, nor once read again after scrolling; on a made-up tree, the focus's page, else the main
-  window's first (the folder picker's sheet), and an element's page as the nearest web area among its own parents)
+  whatever the window's first page is, nor once read again after scrolling; a frame that isn't private inside a private page
+  refused for keys, text and clicks; keys refused with the focus in a side panel while the tab is private, and going on with the
+  folder picker open; a page that can't be told around an element or the focus refused in a browser only; a drag by an offset
+  judged by its drop point; `check page-address` reading the tab's own page; on a made-up tree, every web area among a node's
+  parents up to the window and the 256-node cap; which AXURL values tell a page)
 - `KitCommandRunnerTests` (`aKitsListingAndACommandsOutputCountAsWebContent`: a run and a kit's listing mark the turn `.web`, the
   tool's own refusal doesn't, a failed check's reason does;
   real `/bin/sh` scripts in a temp Kits folder: inputs in the environment and the last line as the result,

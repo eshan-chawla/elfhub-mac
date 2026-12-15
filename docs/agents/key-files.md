@@ -834,15 +834,17 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   it has ended, progress, failure, pointer to put back), `KitActSessionRegistering`, `KitActPeerRules` (only elfhub's own binary as
   this user; the wrapper script's text), `KitActServer` (the socket via `BrowserExtensionSocketServer`, the KitRuntime/elfhub-act
   wrapper, sessions, steps to the executor).
-- **`KitScreenActionExecutor.swift`** (~1,050 lines) — performs each step with the hard lines checked first: `KitScreenControlling`
-  (the seam), `KitFoundElement` (with its own page's address), `KitScreenActionExecutor` (open, wait, state, click — real pointer
-  clicks on web content after scrolling and an on-top check, AXPress on native controls —, keys, type, checks, progress; in a browser
-  a page that can't be told is refused), `AccessibilityKitScreenController` (the real one: elements by DOM id or role/title, the open
-  panel and Go to Folder field, the extension's connection).
-- **`AccessibilityElementMatching.swift`** (~205 lines) — pure: `KitToggleState`, node and window facts, `find` (DOM id, else role and
-  title, breadth first within 60 levels / 8,000 nodes), `allNodes` (every match, same order), `indexOfFrame(nearest:among:)` (the nearest
-  frame within 24 points of a spot; for `--near`), `isFolderPickerWindow`, `toggleState(fromAccessibilityValue:)`, `enclosingWebArea`
-  (an element's page: the nearest web area among its own parents), `focusedPageWebArea` (the focus's page, else the main window's).
+- **`KitScreenActionExecutor.swift`** (~1,070 lines) — performs each step with the hard lines checked first: `KitScreenControlling`
+  (the seam), `KitFoundElement` (with every page it's in), `KitScreenActionExecutor` (open, wait, state, click — real pointer
+  clicks on web content after scrolling and an on-top check, AXPress on native controls —, keys, type, checks, progress; the
+  private-website line on the tab's page, the focus's pages and each element's or drop point's pages, and in a browser a page that
+  can't be told refused), `AccessibilityKitScreenController` (the real one: elements by DOM id or role/title, the open panel and Go
+  to Folder field, the extension's connection).
+- **`AccessibilityElementMatching.swift`** (~250 lines) — pure: `KitToggleState`, `KitPageChain`, node and window facts, `find` (DOM
+  id, else role and title, breadth first within 60 levels / 8,000 nodes), `allNodes` (every match, same order),
+  `indexOfFrame(nearest:among:)` (the nearest frame within 24 points of a spot; for `--near`), `isFolderPickerWindow`,
+  `toggleState(fromAccessibilityValue:)`, `pageChain` (every web area among a node's own parents up to the window, within 256
+  nodes), `readablePageAddress(fromAccessibilityValue:)` (an AXURL that tells the page, else nil).
 - **`ElfhubEntryPoint.swift`** (~30 lines) — `@main`: `elfhub act …` runs `KitActCommandLine` and exits; otherwise `elfhubApp.main()`.
 - **`BrowserExtensionSettingsRow.swift`** (~105 lines) — Settings › Tools & capabilities › Acting on your screen › "Browser
   extension": status badge, description, `BrowserExtensionBrowserList`, and once set up Show folder and Remove.

@@ -7,7 +7,7 @@
 //  exposes each web element's id as AXDOMIdentifier, which no language
 //  changes — else by role and title; breadth first, within a depth and node
 //  budget. Also how macOS's open panel is told apart from the browser's own
-//  windows, how a toggle's value reads as on or off, and which page an
+//  windows, how a toggle's value reads as on or off, and which pages an
 //  element or the keyboard focus is in. Generic over the node and pure, so
 //  tests use plain values.
 //
@@ -19,6 +19,23 @@ import Foundation
 nonisolated enum KitToggleState: String, Equatable, Sendable {
     case on
     case off
+}
+
+/// The pages something on screen is in, as the private-website line
+/// judges them: the web area among its own parents (a frame's page), then
+/// each page around it, up to the window.
+nonisolated struct KitPageChain: Equatable, Sendable {
+    /// The addresses that could be read, nearest first.
+    var readableAddresses: [String] = []
+    /// A web area among them whose address couldn't be read (none, empty or
+    /// not an address), or a walk up that stopped at its cap before the
+    /// window: in a browser, a page that can't be told.
+    var includesAPageThatCantBeTold = false
+
+    /// Outside web content: no web area among its parents.
+    static let none = KitPageChain()
+
+    var isInsideWebContent: Bool { !readableAddresses.isEmpty || includesAPageThatCantBeTold }
 }
 
 nonisolated enum AccessibilityElementMatching {
@@ -149,34 +166,58 @@ nonisolated enum AccessibilityElementMatching {
         return matchingNodes
     }
 
-    /// The page a node is in: the nearest web area among it and its own
-    /// parents (a frame's page before the page around it), looking no
-    /// further up than `AccessibilityElementLocator.maximumAncestorDepthForWebArea`;
-    /// nil outside web content.
-    static func enclosingWebArea<Node>(of node: Node, parent: (Node) -> Node?, isWebArea: (Node) -> Bool) -> Node? {
-        var currentNode = node
-        for _ in 0..<AccessibilityElementLocator.maximumAncestorDepthForWebArea {
-            if isWebArea(currentNode) { return currentNode }
-            guard let parentNode = parent(currentNode) else { return nil }
-            currentNode = parentNode
-        }
-        return nil
-    }
+    /// How many nodes the walk up to a node's pages reads, the node itself
+    /// included: far more than a page nests, so it reaches the window, and
+    /// cheap (each node's role and parent are all it reads).
+    static let maximumAncestorDepthForPages = 256
 
-    /// The page the keyboard focus is in, where keys and text land: the
-    /// web area above the focused node, else (the focus in the address bar,
-    /// a sheet such as the folder picker, or nowhere) the main window's
-    /// first web area, the page that's showing.
-    static func focusedPageWebArea<Node>(
-        focusedNode: Node?,
+    /// Every page a node is in: each web area among it and its own parents,
+    /// nearest first, up to the window. A frame is judged with the pages
+    /// around it, never instead of them, so a frame that isn't private
+    /// (about:blank, a widget, a PDF viewer) can't stand in for a private
+    /// page around it. A walk that reaches its cap first counts as web
+    /// content whose page can't be told.
+    static func pageChain<Node>(
+        of node: Node,
         parent: (Node) -> Node?,
         isWebArea: (Node) -> Bool,
-        mainWindowFirstWebArea: () -> Node?
-    ) -> Node? {
-        if let focusedNode, let focusedWebArea = enclosingWebArea(of: focusedNode, parent: parent, isWebArea: isWebArea) {
-            return focusedWebArea
+        addressValue: (Node) -> Any?
+    ) -> KitPageChain {
+        var pages = KitPageChain.none
+        var currentNode: Node? = node
+        var visitedNodeCount = 0
+        while let visitedNode = currentNode {
+            guard visitedNodeCount < maximumAncestorDepthForPages else {
+                pages.includesAPageThatCantBeTold = true
+                return pages
+            }
+            visitedNodeCount += 1
+            if isWebArea(visitedNode) {
+                if let readableAddress = readablePageAddress(fromAccessibilityValue: addressValue(visitedNode)) {
+                    pages.readableAddresses.append(readableAddress)
+                } else {
+                    pages.includesAPageThatCantBeTold = true
+                }
+            }
+            currentNode = parent(visitedNode)
         }
-        return mainWindowFirstWebArea()
+        return pages
+    }
+
+    /// A web area's AXURL as an address that tells the page: a URL, or
+    /// text that reads as one (with a scheme); nil when it's missing, empty
+    /// or not an address, which is a page that can't be told.
+    static func readablePageAddress(fromAccessibilityValue accessibilityValue: Any?) -> String? {
+        let addressText: String?
+        if let pageURL = accessibilityValue as? URL {
+            addressText = pageURL.absoluteString
+        } else {
+            addressText = accessibilityValue as? String
+        }
+        guard let trimmedAddressText = addressText?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !trimmedAddressText.isEmpty,
+              let addressScheme = URL(string: trimmedAddressText)?.scheme, !addressScheme.isEmpty else { return nil }
+        return trimmedAddressText
     }
 
     /// How far from the recorded spot a control may be and still be the
