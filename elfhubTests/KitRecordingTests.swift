@@ -763,7 +763,7 @@ struct KitRecordingTests {
         let (library, rootURL, cleanUp) = Self.makeLibrary()
         defer { cleanUp() }
         let saver = Self.saver(library, rootURL: rootURL)
-        let notDone = await saver.saveScreenSteps(nil, as: Self.sendMessageRequest())
+        let notDone = await saver.saveScreenSteps(nil, as: Self.sendMessageRequest(), mayReplaceHandWrittenCode: true)
         #expect(notDone.resultSentence == "Not saved as a kit command: the screen agent didn't report it done.")
         #expect(notDone.chatNote == nil)
 
@@ -776,7 +776,7 @@ struct KitRecordingTests {
             ],
             stepRecordLines: ["open https://www.linkedin.com/messaging/", "click (text field)", "type 9 characters"]
         )
-        let saved = await saver.saveScreenSteps(recording, as: Self.sendMessageRequest())
+        let saved = await saver.saveScreenSteps(recording, as: Self.sendMessageRequest(), mayReplaceHandWrittenCode: true)
         #expect(saved.resultSentence.hasPrefix("Saved as the kit command linkedin/send-message"))
         #expect(saved.chatNote == "added “send message” to the Linkedin kit")
         let savedCommand = try #require(library.readKit(slug: "linkedin")?.command(withSlug: "send-message"))
@@ -795,7 +795,7 @@ struct KitRecordingTests {
             recordedKitSteps: [.click(Self.pageTarget(domIdentifier: "old-box")), .type(text: "Hello Ada", applicationBundleIdentifier: Self.chrome, fieldName: nil)],
             stepRecordLines: []
         )
-        _ = await saver.saveScreenSteps(firstRecording, as: Self.sendMessageRequest())
+        _ = await saver.saveScreenSteps(firstRecording, as: Self.sendMessageRequest(), mayReplaceHandWrittenCode: true)
         let kit = try #require(library.readKit(slug: "linkedin"))
         let command = try #require(kit.command(withSlug: "send-message"))
 
@@ -848,7 +848,8 @@ struct KitRecordingTests {
                 recordedKitSteps: [.drag(from: Self.pageTarget(domIdentifier: "card", host: "trello.com"), onto: Self.pageTarget(domIdentifier: "done", host: "trello.com"), offset: .zero)],
                 stepRecordLines: ["drag (card) in Google Chrome (trello.com)"]
             ),
-            as: KitSaveRequest(kitName: nil, commandName: "move card", description: "moves a card to Done", inputs: [])
+            as: KitSaveRequest(kitName: nil, commandName: "move card", description: "moves a card to Done", inputs: []),
+            mayReplaceHandWrittenCode: true
         )
         #expect(saved.chatNote == "added “move card” to the Trello kit")
         // Its KIT.md (and the keys elfhub doesn't know) stay as they were.

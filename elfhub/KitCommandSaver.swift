@@ -103,6 +103,7 @@ final class KitCommandSaver {
         changeSummary: String? = nil,
         mayReplaceHandWrittenCode: Bool = true,
         onlyAddsANote: Bool = false,
+        keepsEarlierDetails: Bool = false,
         trialRun: ((KitCommandReference) async -> KitCommandResult)? = nil
     ) async -> KitSaveOutcome {
         let placement = fixedKitSlug.map { KitCommandPlacement(kitSlug: $0) } ?? KitCommandPlacement.choose(
@@ -161,6 +162,12 @@ final class KitCommandSaver {
             return .notSaved(reason: "\(draft.command.slug) isn't a name a command can have.")
         }
         let replacesEarlierVersion = kit.command(withSlug: draft.command.slug) != nil
+        // The earlier command is read while this save holds the kit, so its details are as the save before this one
+        // left them. Only COMMAND.md's details are carried, never the code, so authorship (the mark) is unaffected.
+        var commandToWrite = draft.command
+        if keepsEarlierDetails, let earlierCommand = kit.command(withSlug: draft.command.slug) {
+            commandToWrite = Self.carryingOverDetails(of: earlierCommand, into: draft.command)
+        }
         // Read while this save holds the kit, so it is the code as the save before this one left it.
         let codeBeforeThisSave = library.readScript(of: commandReference)
         // Both refusals come before anything is backed up or written.
@@ -183,7 +190,7 @@ final class KitCommandSaver {
         let backupURL: URL?
         do {
             backupURL = try library.backUpCommand(slug: draft.command.slug, inKitSlug: kit.slug, into: stagingDirectory)
-            try library.writeCommand(draft.command, script: draft.script, kitMarkdown: kitMarkdownToWrite, inKitSlug: kit.slug)
+            try library.writeCommand(commandToWrite, script: draft.script, kitMarkdown: kitMarkdownToWrite, inKitSlug: kit.slug)
         } catch {
             // elfhub's own sentence for the Elf, never the error's words (they can name a path with the user's name or a
             // kit's file names); those go only to this Mac's log.
@@ -255,11 +262,46 @@ final class KitCommandSaver {
             try? FileManager.default.removeItem(at: backupURL)
         }
         library.recordElfChange(
-            changeSummary ?? (replacesEarlierVersion ? "replaced “\(draft.command.name)”" : "added “\(draft.command.name)”"),
+            changeSummary ?? (replacesEarlierVersion ? "replaced “\(commandToWrite.name)”" : "added “\(commandToWrite.name)”"),
             forKitSlug: kit.slug,
             at: currentDate()
         )
         return .saved(reference: commandReference, kitName: kit.name, isNewKit: isNewKit, replacedEarlierVersion: replacesEarlierVersion)
+    }
+
+    /// `newCommand` with what an earlier command of the same kind had and the new one leaves out, so replacing a command's
+    /// code doesn't drop its details (a repair that made an optional input required, say): the earlier name and timeout,
+    /// the earlier description of each input the new one names (inputs it doesn't name are dropped: its code doesn't
+    /// take them), the earlier outputs, done-when and description when the new one's are empty, and the earlier hints
+    /// when the new ones are `SaveCommandTool.defaultBody`. Its slug, kind and page address are the new command's, and
+    /// another kind of command is another command: nothing is carried. Never touches code.
+    static func carryingOverDetails(of earlierCommand: KitCommand, into newCommand: KitCommand) -> KitCommand {
+        guard earlierCommand.kind == newCommand.kind else {
+            return newCommand
+        }
+        var keptCommand = newCommand
+        keptCommand.name = earlierCommand.name
+        keptCommand.timeoutInSeconds = earlierCommand.timeoutInSeconds
+        keptCommand.inputs = newCommand.inputs.map { newInput in
+            guard newInput.description.isEmpty,
+                  let earlierInput = earlierCommand.inputs.first(where: { $0.name == newInput.name }) else {
+                return newInput
+            }
+            return KitCommandInput(name: newInput.name, description: earlierInput.description)
+        }
+        if newCommand.outputs.isEmpty {
+            keptCommand.outputs = earlierCommand.outputs
+        }
+        if newCommand.doneWhen.isEmpty {
+            keptCommand.doneWhen = earlierCommand.doneWhen
+        }
+        if newCommand.description.isEmpty {
+            keptCommand.description = earlierCommand.description
+        }
+        if newCommand.body == SaveCommandTool.defaultBody {
+            keptCommand.body = earlierCommand.body
+        }
+        return keptCommand
     }
 
     /// Takes the kit at once when no save holds it, else waits behind the saves already waiting for it. Returns only
@@ -293,7 +335,7 @@ final class KitCommandSaver {
     func saveScreenSteps(
         _ recording: ScreenWorkForTurn.FinishedSubtaskRecording?,
         as saveRequest: KitSaveRequest,
-        mayReplaceHandWrittenCode: Bool = true
+        mayReplaceHandWrittenCode: Bool
     ) async -> (resultSentence: String, chatNote: String?) {
         guard let recording else {
             return ("Not saved as a kit command: the screen agent didn't report it done.", nil)
@@ -448,6 +490,8 @@ nonisolated enum KitCommandAuthorship {
 struct SaveCommandTool: ElfTool {
     static let toolName = "save_command"
     static let maximumScriptCharacters = 32_000
+    /// The hints a command saved without any gets, so a replaced command's own hints are told from them.
+    static let defaultBody = "Written by an Elf."
 
     static let toolDefinition = LanguageModelToolDefinition(
         name: toolName,
@@ -530,7 +574,7 @@ struct SaveCommandTool: ElfTool {
             outputs: "",
             doneWhen: "",
             timeoutInSeconds: KitCommand.defaultTimeoutInSeconds,
-            body: "Written by an Elf."
+            body: Self.defaultBody
         )
         command.pageAddress = pageAddress
         command.outputs = KitCommandWriter.oneLine((parsedObject["outputs"] as? String) ?? "")
@@ -554,7 +598,7 @@ struct SaveCommandTool: ElfTool {
         // Only in the user's own turn may a save replace code that isn't an Elf's: a background task (a repair, say)
         // never rewrites a hand-written, imported or edited command.
         let mayReplaceHandWrittenCode = KitCommandAuthorship.mayReplaceHandWrittenCode(savingFrom: context.origin)
-        let saveOutcome = await saver.save(draft, request: saveRequest, mayReplaceHandWrittenCode: mayReplaceHandWrittenCode, trialRun: { commandReference in
+        let saveOutcome = await saver.save(draft, request: saveRequest, mayReplaceHandWrittenCode: mayReplaceHandWrittenCode, keepsEarlierDetails: true, trialRun: { commandReference in
             activityReport.addProgressLine("checked; first run of \(commandReference)")
             // Set before the run so a failed or stopped one counts too.
             context.turnEffectLedger.recordKitCommandStarted(commandReference.description)

@@ -1059,7 +1059,10 @@
     launch). `KitCommandSaver` makes one save per kit at a time: a second save into the same kit waits, first come first served,
     from before it reads the kit until the first is kept or put back, and one stopped while it waits writes nothing. A save backs up
     its command's folder, KIT.md and the check's record (`backUpCommand`, Imports/), writes the command (an existing kit's KIT.md
-    only when the command adds a site or app, so an imported kit keeps its own), checks the whole kit and runs a save_command's trial;
+    only when the command adds a site or app, so an imported kit keeps its own; save_command, which passes `keepsEarlierDetails`,
+    first carries over what the command it replaces had and the new one leaves out, `KitCommandSaver.carryingOverDetails`: its name,
+    timeout, each named input's description, and its outputs, done-when, description and hints when the new ones are empty or
+    `SaveCommandTool.defaultBody`, for a command of the same kind only and never its code), checks the whole kit and runs a save_command's trial;
     it is kept only when the kit's trust allows running for its files after the check and again after the trial run
     (`library.trust`, not the check's verdict: a pass for files the user changed meanwhile is `filesChangedDuringCheckReason`, a trial
     that wrote into the kit `trialChangedFilesReason`; a failing verdict is still said as the check's reason).
