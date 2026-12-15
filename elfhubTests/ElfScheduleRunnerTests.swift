@@ -51,7 +51,8 @@ private final class FakeClock {
 }
 
 @MainActor
-@Suite struct ElfScheduleRunnerTests {
+// The signal waits below have no clock; the limit makes a signal that never comes fail the test instead of hanging the run.
+@Suite(.timeLimit(.minutes(1))) struct ElfScheduleRunnerTests {
 
     private static let newYork = TimeZone(identifier: "America/New_York")!
 
