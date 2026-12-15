@@ -747,7 +747,7 @@ struct OnboardingPane: View {
         VStack(alignment: .leading, spacing: 20) {
             OnboardingStepHeading(
                 title: "Your data stays on this Mac",
-                explanation: "elfhub keeps what you choose here, in your Library folder. Only your questions go to the model you picked."
+                explanation: "elfhub keeps what you choose here, in your Library folder. Your words go only to the models and services you picked."
             )
 
             NaturalVoiceDownloadStatusRow(
