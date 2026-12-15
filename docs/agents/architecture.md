@@ -527,7 +527,7 @@
   first word isn't lost. A take let go while connecting is still transcribed once connected (15 s at most); Esc or a slip before the
   microphone is on throws it away. At key-up each streaming service also gets the resampler's tail (`flushRemainingAudio`). Apple's
   on-device model is downloaded ahead of time when it's the chosen layer (at launch and on onboarding's Dictate step). Uploads: a take
-  whose loudest 100 ms is near silence isn't sent (`AudioSilenceGate`); `api.openai.com` gets AAC in M4A at 32 kbps, other servers WAV
+  whose loudest 100 ms is near silence isn't sent (`AudioSilenceGate`); `api.openai.com` gets AAC in M4A at 32 kbps (encoded in memory through AudioToolbox callbacks, never a file), other servers WAV (Scribe batch too)
   (`TranscriptionAudioUpload`). ElevenLabs Scribe: v3 Live by default (v2 Realtime in the Scribe row's editor); long takes are committed
   at the first 0.2 s pause after 20 s, or at 30 s (`ScribeCommitScheduler`), and the answer at key-up waits for every commit; the first
   chunk carries `previous_text` (≤ 50 characters): the text before the caret when dictating, the last spoken message to the Elf for

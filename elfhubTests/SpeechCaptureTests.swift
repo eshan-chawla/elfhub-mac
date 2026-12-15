@@ -156,4 +156,39 @@ struct SpeechCaptureTests {
         #expect(groqFile.filename == "voice-input.wav")
         #expect(groqFile.fileData.count == speech.count + 44)
     }
+    private func voiceTemporaryFileNames() -> Set<String> {
+        let temporaryFileNames = (try? FileManager.default.contentsOfDirectory(atPath: NSTemporaryDirectory())) ?? []
+        return Set(temporaryFileNames.filter { $0.hasPrefix("elfhub-voice-") })
+    }
+
+    @Test func aRecordingIsEncodedWithoutWritingAFile() {
+        let voiceFilesBefore = voiceTemporaryFileNames()
+        let tone = makeSinePCM16(seconds: 1, sampleRate: 16_000, amplitude: 0.2)
+        let m4aData = TranscriptionAudioUpload.makeM4AData(fromPCM16MonoAudio: tone, sampleRate: 16_000)
+        let wavData = TranscriptionAudioUpload.makeWAVData(fromPCM16MonoAudio: tone, sampleRate: 16_000)
+        #expect(m4aData != nil)
+        #expect(!wavData.isEmpty)
+        #expect(voiceTemporaryFileNames().subtracting(voiceFilesBefore).isEmpty)
+    }
+
+    // 10 s, not 1 s: the M4A container has about 25 KB of fixed overhead.
+    @Test func theInMemoryM4AIsAnAACFileMuchSmallerThanTheWAV() throws {
+        let tone = makeSinePCM16(seconds: 10, sampleRate: 16_000, amplitude: 0.2)
+        let m4aData = try #require(TranscriptionAudioUpload.makeM4AData(fromPCM16MonoAudio: tone, sampleRate: 16_000))
+        let wavData = TranscriptionAudioUpload.makeWAVData(fromPCM16MonoAudio: tone, sampleRate: 16_000)
+        #expect(!m4aData.isEmpty)
+        #expect(String(data: m4aData.subdata(in: 4..<8), encoding: .ascii) == "ftyp")
+        #expect(m4aData.count < wavData.count / 4)
+    }
+
+    @Test func theWAVHeaderDescribesTheAudio() {
+        let tone = makeSinePCM16(seconds: 1, sampleRate: 16_000, amplitude: 0.2)
+        let wavData = TranscriptionAudioUpload.makeWAVData(fromPCM16MonoAudio: tone, sampleRate: 16_000)
+        #expect(String(data: wavData.subdata(in: 0..<4), encoding: .ascii) == "RIFF")
+        #expect(String(data: wavData.subdata(in: 8..<12), encoding: .ascii) == "WAVE")
+        #expect(wavData.count == 44 + tone.count)
+        let sampleRateBytes = wavData.subdata(in: 24..<28)
+        let sampleRateInHeader = sampleRateBytes.withUnsafeBytes { UInt32(littleEndian: $0.loadUnaligned(as: UInt32.self)) }
+        #expect(sampleRateInHeader == 16_000)
+    }
 }

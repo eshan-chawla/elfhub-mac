@@ -211,7 +211,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `stream=true` (`OpenAITranscriptionStreaming`, `OpenAITranscriptionStreamedText`: partials to the pill); `transcribeRecording` sends
   a whole recording (OpenAI live's fallback).
 - **`TranscriptionAudioUpload.swift`** (~125 lines) — `AudioSilenceGate` (pure: loudest 100 ms window below 0.002 RMS is silence) and
-  `TranscriptionAudioUpload` (AAC in M4A at 32 kbps through `AVAudioFile` for `api.openai.com`, WAV for any other server).
+  `TranscriptionAudioUpload` (AAC in M4A at 32 kbps encoded in memory (AudioToolbox callbacks) for `api.openai.com`, WAV for any other server and Scribe batch; never a file).
 - **`TranscriptionVocabulary.swift`** (~370 lines) — `TranscriptionKeytermBudget` (pure): each service's keyterm limits (ElevenLabs
   realtime 100 terms / 1,000 characters / 50 each, AssemblyAI 100, OpenAI `keywords` 900 with `<>` and line breaks removed, Apple 100),
   first terms kept, blanks and repeats dropped; the Whisper prompt (≤ 890 characters, most important last). `TranscriptionVocabularyStore`:
@@ -951,7 +951,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ElevenLabsScribeBatchTranscription.swift`** (~250 lines) — Scribe's batch endpoint (`POST /v1/speech-to-text`, scribe_v3):
   `ElevenLabsScribeBatch` (pure: the "Dictate with Scribe v3" setting, which takes use it, the multipart body without audio events or
   timestamps, keyterms within the batch limits and ≤ 5 words, and the answer: `[pause]` and audio too short are no words, refused
-  keyterms retried once without them) and `ElevenLabsScribeBatchTranscriber` (silence gate, M4A, redirects refused).
+  keyterms retried once without them) and `ElevenLabsScribeBatchTranscriber` (silence gate, WAV, redirects refused).
 - **`RecordingFallbackTranscription.swift`** (~325 lines) — `TakeRecording` (pure: the take's 16 kHz audio and its audible seconds,
   ≤ 10 minutes), `RecordingFallbackDecision` (pure) and `RecordingFallbackTranscriptionSession`: wraps a stream, keeps the recording, and
   when the stream fails, can't start, or answers nothing to over 2 s of speech, transcribes the recording once at key-up with the same
