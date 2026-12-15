@@ -172,6 +172,31 @@ struct KitAuditTests {
             .contains { $0.path == "commands/use/run.sh" && $0.lineNumber == 1 && $0.problem == "runs a file it downloads" })
     }
 
+    @Test func downloadedDataThatIsOnlyReadOrKeptPrivateIsNotRun() {
+        for downloadLine in ["curl -s https://example.com/data.json -o data.json\n", "curl -sO https://example.com/data.json\n"] {
+            for readingLine in ["jq . data.json", "find . -name data.json", "chmod 600 data.json", "chmod 644 data.json", "chmod 0644 data.json"] {
+                #expect(!Self.problems(in: downloadLine + readingLine + "\n").contains { $0.problem == "runs a file it downloads" },
+                        "\(downloadLine)\(readingLine)")
+            }
+        }
+        // A mode that adds execute makes the downloaded file something to run.
+        for executableMode in ["+x", "u+x", "a+rx", "ug=rwx", "755", "700", "711", "0755"] {
+            #expect(Self.problems(in: "curl -s https://example.com/f -o f\nchmod \(executableMode) f\n./f\n")
+                .contains { $0.problem == "runs a file it downloads" && $0.lineNumber == 2 && $0.blocksUse }, "\(executableMode)")
+        }
+    }
+
+    @Test func aSourceAfterIfElifWhileUntilOrABangBlocksIt() {
+        for blockedScript in ["if . ./x; then :; fi", "while source ./x; do :; done", "! . ./x",
+                              "if false; then :; elif . ./x; then :; fi", "until source ./x; do :; done"] {
+            #expect(Self.problems(in: blockedScript).contains { $0.problem == "runs another file as code (source)" && $0.blocksUse }, "\(blockedScript)")
+        }
+        // A keyword with no space after it is no keyword.
+        for harmlessScript in ["echo \"if. nothing\"", "x=1 # while. ok"] {
+            #expect(Self.problems(in: harmlessScript).isEmpty, "\(harmlessScript)")
+        }
+    }
+
     @Test func onlyAScreenCommandMayUseElfhubsScreenSteps() {
         func commandFiles(kind: String) -> [KitContents.TextFile] {
             [

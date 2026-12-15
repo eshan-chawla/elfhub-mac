@@ -144,9 +144,10 @@ nonisolated enum KitStaticChecks {
         Rule(#"\bxxd\s+-r\b"#, "decodes hidden content (xxd)", blocksUse: true),
         Rule(#"(^|[;&|(\s])eval\s"#, "runs text as code (eval)", blocksUse: true),
         Rule(shellGivenTextToRunPattern, "runs text as code (sh -c)", blocksUse: true),
-        // then, do and else are keywords only when whitespace follows them
-        // ("do." is one word), while ";. file" is a source.
-        Rule(#"(^|[;&|({])\s*(\.|source)\s+\S|\b(then|do|else)\s+(\.|source)\s+\S"#, "runs another file as code (source)", blocksUse: true),
+        // then, do, else, if, elif, while and until are keywords only when
+        // whitespace follows them ("do." is one word), while ";. file" is a
+        // source.
+        Rule(#"(^|[;&|({!])\s*(\.|source)\s+\S|\b(then|do|else|if|elif|while|until)\s+(\.|source)\s+\S"#, "runs another file as code (source)", blocksUse: true),
         Rule(#"/dev/(tcp|udp)/"#, "opens a raw network connection", blocksUse: true),
         Rule(#"\bsecurity\s+(find|dump|export)-"#, "reads the keychain", blocksUse: true),
         Rule(#"Library/Keychains"#, "reaches into the keychain's files", blocksUse: true),
@@ -346,7 +347,16 @@ nonisolated enum KitStaticChecks {
         return fileNames
     }
 
-    /// Whether the line runs one of those files: through an interpreter or `source`, or by making it executable.
+    /// A chmod mode that adds execute: a symbolic one with + or = and then x
+    /// among what it sets (+x, u+x, a+rx, ug=rwx, go-w,u+x), or an octal one
+    /// with an odd digit (755, 700, 711, 0755); 600, 644 and 0644 add none.
+    /// The symbolic kind is looked for ahead and the word then taken whole,
+    /// and the octal kind's even digits, first odd digit and the rest are
+    /// each taken without giving any back, so a long word is read once.
+    private static let executableChmodModePattern = #"(?:(?=\S*?[+=][rwxXst]*x)\S++|[0246]*+[1357][0-7]*+)"#
+
+    /// Whether the line runs one of those files: through an interpreter, or by making it executable. A `.` or
+    /// `source` of any file is the source rule's, so `jq . data.json` and `find . -name data.json` run nothing.
     private static func runsDownloadedFile(_ scriptLine: String, downloadedFileNames: Set<String>) -> Bool {
         guard !downloadedFileNames.isEmpty else { return false }
         // In the patterns below a file name has a space, a quote, /, ;, &,
@@ -372,9 +382,9 @@ nonisolated enum KitStaticChecks {
         // never also a command to read the rest of the line from.
         let runningPatterns = [
             #"(^|[;&|(\s])"# + foldersInFrontOfACommandPattern
-                + #"(sh|bash|zsh|ksh|dash|python3?|perl|ruby|osascript|source|\.)\s+(-[^\s;&|(]+\s+)*["']?(\S*/)?"#
+                + #"(sh|bash|zsh|ksh|dash|python3?|perl|ruby|osascript)\s+(-[^\s;&|(]+\s+)*["']?(\S*/)?"#
                 + fileNameAlternatives + #"["']?(\s|$|[;&|)])"#,
-            #"\bchmod\s+\S+\s+["']?(\S*/)?"# + fileNameAlternatives + #"["']?(\s|$|[;&|)])"#,
+            #"\bchmod\s+"# + executableChmodModePattern + #"\s+["']?(\S*/)?"# + fileNameAlternatives + #"["']?(\s|$|[;&|)])"#,
         ]
         return runningPatterns.contains { runningPattern in
             // The file names are escaped, so the pattern is always valid.

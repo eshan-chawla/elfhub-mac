@@ -888,10 +888,11 @@
     blank and `#` lines; Markdown is scanned too unless it is KIT.md, a COMMAND.md or a note beside KIT.md that no script names (by
     its name or `*.md`, any case). Blocking: running downloaded code, running a file it downloaded (a name curl or wget saves, by `-o`
     / `-O` / `--output` / `>` or the address's last part, that a line of any of the kit's scripts runs through an interpreter or
-    `source` or passes to `chmod`; matched by file name only), sudo / administrator rights, base64 / xxd / eval, `sh -c` (whatever
-    options come first: `-ce`, `-euo pipefail -c`, `--norc -c`), `source` / `.`, elfhub's screen steps (`ELFHUB_ACT`,
-    `ELFHUB_RUN_TOKEN`, `elfhub act`) in a script outside a screen command's folder (its COMMAND.md's front matter says
-    `kind: screen`, read without `KitCommand`), raw sockets, keychain, ssh / cloud keys,
+    makes executable with `chmod` (`+x`, `u+x`, `ug=rwx`, an odd octal digit; not `600` / `644`); matched by file name only, so
+    `jq . data.json` runs nothing), sudo / administrator rights, base64 / xxd / eval, `sh -c` (whatever options come first: `-ce`,
+    `-euo pipefail -c`, `--norc -c`), `source` / `.` (also after `if`, `elif`, `while`, `until` and `!`), elfhub's screen steps
+    (`ELFHUB_ACT`, `ELFHUB_RUN_TOKEN`, `elfhub act`) in a script outside a screen command's folder (its COMMAND.md's front matter
+    says `kind: screen`, read without `KitCommand`), raw sockets, keychain, ssh / cloud keys,
     browser cookies and logins, LaunchAgents / crontab, tccutil / csrutil / spctl, removing quarantine, `rm -rf` of / or home; worth a
     look: network tools, `rm -r`, writes outside the kit, `do shell script`. Page code (.js) gets its own rules instead, matched over
     its whole text so a call split over lines is seen: blocking fetch / XMLHttpRequest / WebSocket / EventSource / sendBeacon, eval /
