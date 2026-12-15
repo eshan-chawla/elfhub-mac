@@ -344,7 +344,8 @@
   that chat, never the Elf's; a message over 2,000 characters backs no quote (it is pasted material); an addition's fact shares a
   word with that message, ignoring everyday words such as "is" and "this" (words of four or more characters match when one starts
   the other; removals are exempt); and
-  neither the fact nor the quote holds a key, card, health or insurance number, email or phone number (the same validator). An
+  neither the fact nor the quote holds a key, token, password or PIN with its value, card, health or insurance number, any other run of
+  seven or more digits (dates and year ranges aside), email or phone number (the same validator, stricter than an error report). An
   unreadable reply changes nothing and the chat counts as folded. `MainElfMemoryEditor` only adds lines — `- fact <!-- from “Chat title”,
   yyyy-MM-dd -->`, about you at the end of its section, talked about first — and removes only a line the keeper wrote that nobody has
   changed since: it records each line it writes by SHA-256 in `MainElfMemoryState.keeperWrittenLines` (title, date, quote), and lines

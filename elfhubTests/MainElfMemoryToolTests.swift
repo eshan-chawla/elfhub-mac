@@ -192,7 +192,19 @@ import Testing
         let context = fixture.context(userUtterance: "remember that my card is 4111 1111 1111 1111")
         let outcome = try await fixture.run("remember", arguments, context)
         #expect(outcome.isFailure)
-        #expect(outcome.resultText == "that looks like a key, a card or health number, an email or a phone number, which memory never keeps.")
+        #expect(outcome.resultText == "that looks like a key, a password or PIN, a card, health or other long number, an email or a phone number, which memory never keeps.")
+    }
+
+    @Test func rememberRefusesAPhoneNumberWithAFullStop() async throws {
+        let fixture = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.elfsDirectory) }
+        let notesBefore = fixture.mainHome.readUserNotes()
+        let arguments: [String: Any] = ["fact": "number is 416-555-1234", "quote": "my number is 416-555-1234"]
+        let context = fixture.context(userUtterance: "remember my number is 416-555-1234.")
+        let outcome = try await fixture.run("remember", arguments, context)
+        #expect(outcome.isFailure)
+        #expect(outcome.resultText == "that looks like a key, a password or PIN, a card, health or other long number, an email or a phone number, which memory never keeps.")
+        #expect(fixture.mainHome.readUserNotes() == notesBefore)
     }
 
     @Test func forgetRemovesMatchingLinesAndSaysWhich() async throws {

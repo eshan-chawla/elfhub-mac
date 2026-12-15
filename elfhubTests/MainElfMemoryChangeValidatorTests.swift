@@ -308,4 +308,36 @@ struct MainElfMemoryChangeValidatorTests {
             #expect(MainElfMemoryChangeValidator.factUsesOnlyTheWords(of: message, fact: acceptedFact), "\(acceptedFact)")
         }
     }
+
+    @Test(arguments: [
+        "416-555-1234.", "4165551234", "+14165551234", "(416)555-1234", "+44 20 7946 0958", "07700 900123", "+91 98765 43210", "555-1234",
+        "046454286", "123456789", "4111.1111.1111.1111", "call 2026-12-14-555-1234",
+        "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6", "d41d8cd98f00b204e9800998ecf8427e", "AKIAIOSFODNN7EXAMPLE", "AKIAIOSFODNNAEXAMPLE",
+        "123e4567-e89b-12d3-a456-426614174000", "f81d4fae-7dec-11d0-a765-00a0c91e6bf6",
+        "my wifi password is hunter2", "the wifi password at home is hunter2", "password hunter2", "passcode: 4821",
+        "my PIN is 4821", "pin 482913", "bank pin code 4821",
+    ])
+    func memoryNeverKeeps(_ sensitiveText: String) {
+        #expect(MainElfMemoryChangeValidator.holdsSomethingMemoryNeverKeeps(sensitiveText))
+        #expect(MainElfMemoryChangeValidator.holdsSomethingMemoryNeverKeeps("remember my number is \(sensitiveText)"))
+    }
+
+    @Test(arguments: [
+        "born in 1990", "likes the 2024 MacBook Pro 16", "talked about the Q4 2026 roadmap",
+        "moved to Lisbon on 2026-12-14", "trip 2026-12-14 3 people", "flight AC 1234 on 2026-12-14",
+        "birthday party on 14.12.2026", "flies out 12/14/2026", "worked at Acme 2019-2024", "worked at Acme 2019 - 2024",
+        "standup at 10:30 every day", "runs 5 km three times a week", "has 3 kids aged 4, 7 and 11", "sizes 10 11 12",
+        "pays 1,250.50 a month for rent", "is on macOS 15.3.1", "zip 90210", "postal code M5V 3L9", "lives at flat 12, 221B Baker Street",
+        "uses a password manager", "forgot the password again last week", "wants to pin the tab bar", "pinned 3 tabs",
+        "the report is files/2026-12-14-quarterly-competitor-pricing-analysis.md", "uses state-of-the-art-2026 tooling",
+        "favourite cookie: oatmeal",
+    ])
+    func memoryMayKeep(_ harmlessText: String) {
+        #expect(!MainElfMemoryChangeValidator.holdsSomethingMemoryNeverKeeps(harmlessText))
+    }
+
+    @Test func theErrorReportRedactorIsUnchangedForTheNewFormats() {
+        #expect(ErrorReportRedactor.redacted("call 4165551234 about build 123456789") == "call 4165551234 about build 123456789")
+        #expect(ErrorReportRedactor.redacted("favourite cookie: oatmeal") == "favourite cookie: [REDACTED]")
+    }
 }

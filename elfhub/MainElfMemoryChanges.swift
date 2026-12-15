@@ -197,13 +197,89 @@ nonisolated enum MainElfMemoryChangeValidator {
     /// Keys, tokens, secret fields, card, health and insurance numbers (the
     /// same check schedules use, which leaves web addresses and phrases like
     /// "does basic stretching" alone), plus emails and phone numbers, which
-    /// a schedule may hold but a remembered fact may not. Facts and quotes
-    /// are short, so this runs on them directly, never on a whole transcript.
+    /// a schedule may hold but a remembered fact may not, plus (stricter than
+    /// an error report, since a wrong keep costs more than a wrong refusal)
+    /// any run of seven or more digits, an opaque token, a password or a PIN
+    /// with its value. Facts and quotes are short, so this runs on them
+    /// directly, never on a whole transcript.
     static func holdsSomethingMemoryNeverKeeps(_ text: String) -> Bool {
-        if ElfScheduleTextCheck.holdsASecretOrPersonalNumber(text) { return true }
-        let redactedText = ErrorReportRedactor.redacted(text)
-        return redactedText.contains(ErrorReportRedactor.Replacement.email)
-            || redactedText.contains(ErrorReportRedactor.Replacement.phoneNumber)
+        // "favourite cookie: oatmeal" is not a cookie header; "set-cookie: …" still is.
+        let textWithCookieColonsSoftened = replacing(cookieColonOrEqualsPattern, in: text, with: "$1,")
+        // A file name that starts with a date ("files/2026-12-14-quarterly-pricing-analysis.md") is one 40+
+        // character run to the redactor's opaque-token rule, so allowed dates are set aside before it looks.
+        let textForRedactorChecks = replacing(allowedDatePattern, in: textWithCookieColonsSoftened, with: " date ")
+        if ElfScheduleTextCheck.holdsASecretOrPersonalNumber(textForRedactorChecks) { return true }
+        let redactedText = ErrorReportRedactor.redacted(textForRedactorChecks)
+        if redactedText.contains(ErrorReportRedactor.Replacement.email)
+            || redactedText.contains(ErrorReportRedactor.Replacement.phoneNumber) {
+            return true
+        }
+        // Web addresses hold long ids and dates in their paths; they are not the user's own numbers.
+        let textWithoutWebAddresses = replacing(webAddressPattern, in: text, with: " ")
+        return holdsARunOfSevenOrMoreDigits(textWithoutWebAddresses)
+            || holdsAnOpaqueToken(textWithoutWebAddresses)
+            || holdsAPasswordWithItsValue(textWithoutWebAddresses)
+            || holdsAPINWithItsValue(textWithoutWebAddresses)
+    }
+
+    private static let cookieColonOrEqualsPattern = try! NSRegularExpression(pattern: #"(?i)(?<![\w-])(cookies?)\s*[:=]"#)
+    private static let webAddressPattern = try! NSRegularExpression(pattern: #"(?i)https?://\S+"#)
+    private static let allowedDatePattern = try! NSRegularExpression(
+        pattern: #"(?<!\d)(?<!\d[.\-/])(?:(?:19|20)\d{2}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])|\d{1,2}[./-]\d{1,2}[./-](?:\d{4}|\d{2})|(?:19|20)\d{2}\s?-\s?(?:19|20)\d{2})(?!\d)(?![.\-/]\d)"#
+    )
+    private static let digitRunPattern = try! NSRegularExpression(pattern: #"\d(?:[\s.\-()]*\d)*"#)
+    private static let opaqueTokenPattern = try! NSRegularExpression(
+        pattern: #"(?<![A-Za-z0-9_])(?=[A-Za-z0-9_]*[0-9])(?=[A-Za-z0-9_]*[A-Za-z])[A-Za-z0-9_]{20,}(?![A-Za-z0-9_])"#
+    )
+    private static let uuidPattern = try! NSRegularExpression(
+        pattern: #"(?i)(?<![0-9a-f])[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?![0-9a-f])"#
+    )
+    private static let awsKeyIdPattern = try! NSRegularExpression(pattern: #"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"#)
+    private static let passwordWithValuePattern = try! NSRegularExpression(
+        pattern: #"(?i)\b(?:password|passcode|passphrase)\b(?:(?:\s+[\p{L}'’]+){0,4}?\s+(?:is|was)\s+\S+|\s*[:=]\s*\S+|\s+(?=\S*[\d!@#$%^&*])\S+)"#
+    )
+    private static let pinWithValuePattern = try! NSRegularExpression(
+        pattern: #"(?i)\bpin\b(?:\s+(?:code|number))?(?:\s+(?:is|was)\b|\s*[:=#])?\s*\d{3,8}\b"#
+    )
+
+    private static func replacing(_ pattern: NSRegularExpression, in text: String, with template: String) -> String {
+        pattern.stringByReplacingMatches(
+            in: text,
+            range: NSRange(text.startIndex..., in: text),
+            withTemplate: template
+        )
+    }
+
+    private static func matches(_ pattern: NSRegularExpression, in text: String) -> Bool {
+        pattern.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
+    }
+
+    /// Phone numbers with a full stop, plain long numbers and ids: dates and
+    /// year ranges are set aside first, then digits joined by spaces, dots,
+    /// dashes and brackets count together.
+    private static func holdsARunOfSevenOrMoreDigits(_ text: String) -> Bool {
+        let textWithDatesSetAside = replacing(allowedDatePattern, in: text, with: " date ")
+        let textRange = NSRange(textWithDatesSetAside.startIndex..., in: textWithDatesSetAside)
+        return digitRunPattern.matches(in: textWithDatesSetAside, range: textRange).contains { digitRun in
+            guard let digitRunRange = Range(digitRun.range, in: textWithDatesSetAside) else { return false }
+            return textWithDatesSetAside[digitRunRange].filter(\.isNumber).count >= 7
+        }
+    }
+
+    /// Keys of a kind the redactor doesn't know (any long letters-and-digits
+    /// word, a UUID, an AWS key id); memory is stricter than an error report.
+    private static func holdsAnOpaqueToken(_ text: String) -> Bool {
+        matches(opaqueTokenPattern, in: text) || matches(uuidPattern, in: text) || matches(awsKeyIdPattern, in: text)
+    }
+
+    /// "the wifi password is hunter2": a password said with its value, which the redactor only masks next to a colon.
+    private static func holdsAPasswordWithItsValue(_ text: String) -> Bool {
+        matches(passwordWithValuePattern, in: text)
+    }
+
+    /// "my PIN is 4821": a PIN said with its value; the word alone ("pin the tab bar") is fine.
+    private static func holdsAPINWithItsValue(_ text: String) -> Bool {
+        matches(pinWithValuePattern, in: text)
     }
 
     /// True when the phrase's words appear in order, next to each other, as
