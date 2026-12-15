@@ -222,7 +222,7 @@ nonisolated enum MainElfMemoryChangeValidator {
     private static let cookieColonOrEqualsPattern = try! NSRegularExpression(pattern: #"(?i)(?<![\w-])(cookies?)\s*[:=]"#)
     private static let webAddressPattern = try! NSRegularExpression(pattern: #"(?i)https?://\S+"#)
     private static let allowedDatePattern = try! NSRegularExpression(
-        pattern: #"(?<!\d)(?<!\d[.\-/])(?:(?:19|20)\d{2}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])|\d{1,2}[./-]\d{1,2}[./-](?:\d{4}|\d{2})|(?:19|20)\d{2}\s?-\s?(?:19|20)\d{2})(?!\d)(?![.\-/]\d)"#
+        pattern: #"(?<!\d)(?<!\d[.\-/–])(?:(?:19|20)\d{2}[-/](?:0[1-9]|1[0-2])[-/](?:0[1-9]|[12]\d|3[01])|\d{1,2}[./-]\d{1,2}[./-](?:\d{4}|\d{2})|(?:19|20)\d{2}\s?[-–/]\s?(?:19|20)\d{2})(?!\d)(?![.\-/–]\d)"#
     )
     private static let digitRunPattern = try! NSRegularExpression(pattern: #"\d(?:[\s.\-()/–]*\d)*"#)
     private static let opaqueTokenPattern = try! NSRegularExpression(

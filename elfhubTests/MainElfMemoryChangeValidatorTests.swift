@@ -330,6 +330,8 @@ struct MainElfMemoryChangeValidatorTests {
         "pays 1,250.50 a month for rent", "is on macOS 15.3.1", "zip 90210", "postal code M5V 3L9", "lives at flat 12, 221B Baker Street",
         "uses a password manager", "forgot the password again last week", "wants to pin the tab bar", "pinned 3 tabs",
         "uses state-of-the-art-2026 tooling",
+        "worked at Acme 2019\u{2013}2024", "at university 1990\u{2013}1995", "worked at Acme 2019/2020", "the 2018/2019 season",
+        "wedding on 2026/12/14", "renovated 2010\u{2013}2015 and 2020\u{2013}2022",
         "flight AC 856 on 12/03", "version 17.2.1", "3/4 cup of sugar",
         "favourite cookie: oatmeal",
     ])
@@ -341,6 +343,8 @@ struct MainElfMemoryChangeValidatorTests {
         "anna.14.12.1990@gmail.com", "team-2026-12-14@corp.example.com",
         "DOB: 1985-03-12", "date of birth 12/03/1985", "patient ID 12-34-56", "member id 12.34.5678",
         "sk-proj-AbCdEf1-2-26GhIjKlMnOpQrStUv", "Bearer abcdefgh1-2-26ijklmnop",
+        "card 4111\u{2013}2019\u{2013}2024\u{2013}1111", "call 2026-12-14\u{2013}555-1234", "416\u{2013}2019\u{2013}2024",
+        "wJalrXUtnFEMI/K7MDENG/bPx1/2/26RfiCYEXAM",
         "call 416/555/1234", "call 416\u{2013}555\u{2013}1234", "card 4111\u{2013}1111\u{2013}1111\u{2013}1111",
         // Accepted false refusal: the redactor's 40-character run rule refused a dated file name before this task too.
         "the report is files/2026-12-14-quarterly-competitor-pricing-analysis.md",

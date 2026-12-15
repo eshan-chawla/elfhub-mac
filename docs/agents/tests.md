@@ -73,8 +73,9 @@ One entry per test file, with what it covers.
   removes only a line it wrote and nobody edited; 40 keeper lines kept in talked about with legacy lines untouched; the character limit;
   missing headings added back)
 - `MainElfMemoryToolTests` (remember writes a quoted, sourced line through the change log and ledger; the same fact twice writes once; quote
-  not in this message, no remember word, notes off, a card number and a phone number ending in a full stop refused; forget removes matching lines, including the user's, says
-  which and undoes; words the user didn't say, no match and more than 5 matches; tools only for the main Elf answering the user, never a
+  not in this message, no remember word, notes off, a card number and a phone number ending in a full stop refused; forget removes
+  matching lines, including the user's, says which and undoes; words the user didn't say, no match and more than 5 matches; tools only
+  for the main Elf answering the user, never a
   task; whole-word matching; fact sharing no word refused; only the user's words after a turn or an earlier turn read outside
   content; a message over 2,000 characters refused)
 - `MainElfMemoryChangeValidatorTests` (a quote only in the Elf's reply refused; matching ignores case, spacing and curly apostrophes; card,
