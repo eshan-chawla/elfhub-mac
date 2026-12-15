@@ -608,6 +608,23 @@ struct KitCommandRunnerTests {
         #expect(cutResult.hasSuffix("(cut at 20000 characters)"))
     }
 
+    @Test func aPageCommandsPersonalNumbersAreHiddenInWhatTheElfReadsButNotInTheResultItself() {
+        let pageCommand = KitCommand(
+            slug: "read", name: "read", description: "", kind: .page, inputs: [],
+            outputs: "", doneWhen: "", timeoutInSeconds: 10, body: ""
+        )
+        let result = KitCommandResult(
+            outcome: .done, summary: "Visa 4111 1111 1111 1111", standardOutput: "Visa 4111 1111 1111 1111\norder 4111 1111 1111 1112"
+        )
+        let hidingResult = KitTool.resultForModel(of: pageCommand, result: result, hidesPersonalNumbers: true)
+        #expect(hidingResult.contains("Visa [hidden]\norder 4111 1111 1111 1112"))
+        #expect(!hidingResult.contains("4111 1111 1111 1111"))
+        #expect(hidingResult.contains("<content-") && hidingResult.contains("</content-"))
+        let showingResult = KitTool.resultForModel(of: pageCommand, result: result, hidesPersonalNumbers: false)
+        #expect(showingResult.contains("Visa 4111 1111 1111 1111"))
+        #expect(result.standardOutput.contains("4111 1111 1111 1111"))
+    }
+
     @Test func theKitToolListsAKitAndExplainsWhatsMissing() async throws {
         let fixture = Self.makeFixture()
         defer { fixture.cleanUp() }

@@ -1169,6 +1169,9 @@
     too, so a page command written for a question answers it at once (`kitMakingHint` says to do this for information on a website the
     user may ask for again).
   - **inspect_page** (`KitInspectPageTool.swift`, group `.kits`, needs action mode): a page's structure for writing page code — the
+    `InspectPageTool.hidesPersonalNumbers` (default: the screenshot setting) hides personal numbers in the outline and its title
+    (`SensitiveIdentifierDetector.textHidingPersonalNumbers`, before the fence goes on): the same numbers are hidden in page outlines
+    and page command results the model reads (`KitTool.resultForModel`; `standardOutput` itself stays whole for chains and counts).
     `address` opened first (else the tab in front): a page the Elf was led to or one of its checked kits' sites; never a private
     website, this Mac or its network (`ElfToolContext.fetchPageURLPolicy`, the sites of kits whose commands may run,
     `KitPageCodeRules.isOnThisMacOrItsNetwork`; refused before its card, `InspectPageTool.addressNotAllowedRefusal` /

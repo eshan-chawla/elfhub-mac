@@ -492,13 +492,36 @@ struct KitPageCodeRunnerTests {
             == .failed("nothing on the page matches .missing"))
     }
 
-    private static func inspectPageTool(_ channel: FakeKitPageCodeChannel, kitWebsiteHosts: [String] = []) -> InspectPageTool {
+    private static func inspectPageTool(
+        _ channel: FakeKitPageCodeChannel,
+        kitWebsiteHosts: [String] = [],
+        hidesPersonalNumbers: @escaping () -> Bool = { true }
+    ) -> InspectPageTool {
         let clock = channel.clock
         return InspectPageTool(
             pageCodeRunner: KitPageCodeRunner(channel: channel, currentDate: { clock.now }),
             isActionModeEnabled: { true },
-            kitWebsiteHosts: { kitWebsiteHosts }
+            kitWebsiteHosts: { kitWebsiteHosts },
+            hidesPersonalNumbers: hidesPersonalNumbers
         )
+    }
+
+    @Test func anOutlinesPersonalNumbersAreHiddenWhileTheSettingIsOn() async throws {
+        let channel = FakeKitPageCodeChannel(clock: PageTestClock())
+        channel.outlineAnswer = .success([
+            "url": "https://shop.example.com/pay",
+            "title": "Card 4111 1111 1111 1111",
+            "outline": "li \"Visa 4111 1111 1111 1111\"",
+        ])
+        let (toolContext, cleanUpContext) = try Self.makeToolContext(userUtterance: "what's on this page?")
+        defer { cleanUpContext() }
+
+        let hidingOutcome = try await Self.inspectPageTool(channel, hidesPersonalNumbers: { true }).run(argumentsJSON: "{}", context: toolContext)
+        #expect(hidingOutcome.resultText.components(separatedBy: "[hidden]").count - 1 == 2)
+        #expect(!hidingOutcome.resultText.contains("4111 1111 1111 1111"))
+
+        let showingOutcome = try await Self.inspectPageTool(channel, hidesPersonalNumbers: { false }).run(argumentsJSON: "{}", context: toolContext)
+        #expect(showingOutcome.resultText.contains("4111 1111 1111 1111"))
     }
 
     @Test func inspectPageOpensOnlyAnAddressTheElfWasLedToOrOneOnItsKitsSites() async throws {

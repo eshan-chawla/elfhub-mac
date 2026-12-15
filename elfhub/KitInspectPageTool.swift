@@ -46,6 +46,9 @@ struct InspectPageTool: ElfTool {
     let kitWebsiteHosts: () -> [String]
     /// Where the inspection's record goes, for the reply's card.
     var reportKitActivity: ((SavedKitActivity) -> Void)? = nil
+    /// Whether the outline's personal numbers are hidden before the Elf reads
+    /// it: the screenshot setting, so one switch covers what the model sees.
+    var hidesPersonalNumbers: () -> Bool = { ScreenshotSensitiveContentMasker.isEnabled }
 
     let group = ElfToolGroup.kits
     let resultFeedsBackToModel = true
@@ -117,8 +120,14 @@ struct InspectPageTool: ElfTool {
         case let .outline(host, address, title, outlineText, wasCut):
             let lineCount = outlineText.isEmpty ? 0 : outlineText.components(separatedBy: "\n").count
             activityReport.finish(.done, result: "\(lineCount) lines of \(host)\(wasCut ? " (cut short)" : "")")
+            // Masked before the fence goes round it, so "[hidden]" never lands in the fence's own lines.
+            let hidesNumbers = hidesPersonalNumbers()
             let resultText = Self.outlineResultText(
-                address: address, title: title, withinSelector: withinSelector, outlineText: outlineText, wasCut: wasCut
+                address: address,
+                title: hidesNumbers ? SensitiveIdentifierDetector.textHidingPersonalNumbers(title) : title,
+                withinSelector: withinSelector,
+                outlineText: hidesNumbers ? SensitiveIdentifierDetector.textHidingPersonalNumbers(outlineText) : outlineText,
+                wasCut: wasCut
             )
             // What the elf reads on the page may steer what it does next.
             context.influencedBy.insert(.web)
