@@ -708,7 +708,16 @@
   (`CGSSessionScreenIsLocked`, `kCGSessionOnConsoleKey`) are checked; then the step is refused as the user's step ("the Mac went to sleep.",
   "the screen locked.", "you switched to another user." — `ComputerUseStepPerformance.screenUnavailability`), logged as `handedToUser` with
   that reason, and the sub-task ends `.usersStep` (not spoken by the run; the Elf is told, hand-overs close for the turn, a background task
-  asks how to go on). Nothing resumes on its own: the refused step is kept as `stepLeftWaitingForApproval` for "continue", and
+  asks how to go on). Inside a run, `ComputerUseLiveScreen`'s capture methods are the gate for every picture (the model's screenshot and
+  zoom, the settled look and its settle frames, the fresh capture after click_element scrolled, the comparison frame for a click's target,
+  trace frames): each checks `currentScreenUnavailability()` before it captures and again once the picture is in, and a capture that
+  returns on a screen that went away is dropped — `ComputerUseScreenUnavailableError`, nothing sent, recorded or kept (not even the
+  window's controls read beside it); the comparison then reads "unchanged" and the coordinator refuses the step. All of it goes through
+  `ComputerUseScreenCapturer` (`.live`: ScreenCaptureKit, Accessibility, `Task.sleep`; tests pass their own, so none touches the real
+  screen). `ComputerUseSession` ends the run as the user's step when a screenshot, zoom, read_page (checked before the page is read) or
+  click_element's post-scroll capture finds the screen gone ("Not executed: the screen locked.", a `usersStep` trace step; the click kept
+  for "continue"), and when the round's settled look does, the last result gets " (no screenshot afterwards: the screen locked.)" and no
+  image. Nothing resumes on its own: the refused step is kept as `stepLeftWaitingForApproval` for "continue", and
   `ComputerUseSession` / `ScreenAgentRunResult.screenUnavailabilityThatEndedTheRun` say why; `ScreenWorkForTurn`
   (`screenUnavailabilityThatStoppedTheWork`) passes it to the Elf's history: "(you stopped before: … — the screen locked; carry on if they
   ask, …)", or "(the screen work stopped while waiting: …)" when a wait ended. A real system sleep (`willSleep`, `.wentToSleep`) ends the

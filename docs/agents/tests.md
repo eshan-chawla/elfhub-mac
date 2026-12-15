@@ -162,7 +162,8 @@ One entry per test file, with what it covers.
   the test host, the session state's reasons, no step firing on a locked screen or in another user's session — logged as the user's step —,
   sleep ending a wait at once while Esc still does, a wait never starting on a screen the session check finds locked and one that ends on
   another user's session throwing, a lock mid-run ending the sub-task as the user's step, the pointer never put back on a sleeping or
-  locked screen; `FakeComputerUseWakeGuard`)
+  locked screen; the live screen never capturing a locked screen (screenshot, settled look, zoom, comparison frame) and dropping a
+  screenshot or comparison frame taken as it locked, through a counting `ComputerUseScreenCapturer`; `FakeComputerUseWakeGuard`)
 - `ComputerUseFeedbackSettingsTests` (both quiet-screen-work switches on by default; each reads its own key, from an in-memory
   `UserDefaults`
   subclass, so no preferences file is written)
@@ -177,7 +178,8 @@ One entry per test file, with what it covers.
   sentences; the prompt's announcement line swapped and nothing else; the same chat text either way. Updates on: sentence by sentence)
 - `ComputerUseRunTraceTests` (nothing recorded or captured with recording off; a before and after per action, a shared frame stored once,
   the marker where the click landed; a round's later actions getting their own after while `latestCapture` stays the model's; the report
-  round's plain capture; no trace frame of a locked screen; typed text only as a length, also in a failed step's reason and the round's
+  round's plain capture; no trace frame of a locked screen, nor its settled look (the run ends as the user's step); typed text only as a
+  length, also in a failed step's reason and the round's
   words, in another round's words and the sub-task (personal numbers hidden too), a short typed text never overwriting the sleep reason;
   a refused call's words cut; only masked frames stored; declined and user's-step steps with their reason; waits,
   refused waits and a sleep mid-wait; the run's words, ending and identity through `runSubtask`; a hand-over setting `hasTrace`; the 1 GB
@@ -198,7 +200,9 @@ One entry per test file, with what it covers.
   without acting, a locked screen ending the run before anything scrolls; long waits refused with the reason, a run's half hour of
   waiting, a 50-step
   limit going past 15, the waiting pill, the prompt's step limit and waiting advice, rounds in order with one fresh screenshot, stop at the
-  first failure, looking steps, the user stopping ends at once, the guard's summing-up round, in the agent loop, step receipts in the
+  first failure, looking steps, a screenshot, zoom or read_page on a locked screen ending the run as the user's step with nothing
+  captured or read, a lock during the settled look sending no screenshot and ending the run, the user stopping ends at once, the guard's
+  summing-up round, in the agent loop, step receipts in the
   results with typed text never in them, titles cleaned, cut and numbers hidden, approval waits reported for every outcome and summed over
   repeats, the model's thinking and approval cards not counted as active time, a second sub-task sharing a used-up budget starting out of
   time, hand-over offered only with a model that can act, a wait-only round using no active time, the screen agent's prompt and its first

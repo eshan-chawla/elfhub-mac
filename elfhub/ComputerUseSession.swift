@@ -73,9 +73,15 @@ protocol ComputerUseStepExecutor: AnyObject {
 /// The screen a run works on: capturing it and acting on it.
 @MainActor
 protocol ComputerUseScreen: AnyObject {
+    /// Throws ComputerUseScreenUnavailableError, and returns nothing, when
+    /// the screen can't be used (asleep, locked, another user) before the
+    /// capture or after it: a locked screen is never captured, and a picture
+    /// taken as it went away is never sent or recorded.
     func captureScreen() async throws -> CompanionScreenCapture
-    /// After acting: waits until the screen stops changing, then captures it.
+    /// After acting: waits until the screen stops changing, then captures it
+    /// (ComputerUseScreenUnavailableError as for captureScreen).
     func captureScreenAfterSettling(previousCapture: CompanionScreenCapture) async throws -> CompanionScreenCapture
+    /// ComputerUseScreenUnavailableError as for captureScreen.
     func captureZoomedRegion(_ regionInScreenshotPixels: CGRect, of capture: CompanionScreenCapture) async throws -> Data
     /// Carries out one step: its outcome, its receipt when it fired, and how
     /// long an approval card waited for the user (for every outcome).
@@ -89,7 +95,8 @@ protocol ComputerUseScreen: AnyObject {
     /// `capture` was taken (false when that can't be told).
     func targetRegionChanged(since capture: CompanionScreenCapture, aroundScreenshotPixel screenshotPixel: CGPoint) async -> Bool
     /// Why the screen can't be used right now (asleep, locked, another
-    /// user), or nil — checked before a capture only the trace wants.
+    /// user), or nil — checked before read_page and before a capture only
+    /// the trace wants.
     func currentScreenUnavailability() -> ComputerUseScreenUnavailability?
     /// The whole page in the browser in front (read_page), or why not.
     func readBrowserPage() async -> BrowserPageReading
@@ -315,6 +322,8 @@ final class ComputerUseSession: ComputerUseStepExecutor {
                 let interfaceDescription = await screen.describeInterface(on: latestCapture)
                 round.results.append((toolCall, "the screen now." + (interfaceDescription.map { "\n\n" + $0 } ?? ""), screenshotImage(of: latestCapture), false))
                 round.needsFreshScreenshot = false
+            } catch let screenUnavailableError as ComputerUseScreenUnavailableError {
+                endRoundBecauseScreenIsUnavailable(screenUnavailableError.unavailability, for: toolCall, traceKind: .screenshot, traceRecordLine: "take a screenshot", round: &round)
             } catch {
                 round.aStepFailed = true
                 round.results.append((toolCall, "Error: couldn't take a screenshot (\(error.localizedDescription)).", nil, true))
@@ -329,6 +338,14 @@ final class ComputerUseSession: ComputerUseStepExecutor {
                     LanguageModelImage(data: zoomedImageData, label: "zoomed-in part of the screen; keep using the full screenshot's coordinates"),
                     false
                 ))
+            } catch let screenUnavailableError as ComputerUseScreenUnavailableError {
+                endRoundBecauseScreenIsUnavailable(
+                    screenUnavailableError.unavailability,
+                    for: toolCall,
+                    traceKind: ComputerUseRunTraceStep.kind(ofCallNamed: "zoom"),
+                    traceRecordLine: "zoom in",
+                    round: &round
+                )
             } catch {
                 round.aStepFailed = true
                 round.results.append((toolCall, "Error: couldn't zoom (\(error.localizedDescription)).", nil, true))
@@ -396,6 +413,12 @@ final class ComputerUseSession: ComputerUseStepExecutor {
             }
 
         case .readPage:
+            // Asleep, locked or another user's: the page isn't read (it's
+            // on the screen too); the user's step, as for a screenshot.
+            if let screenUnavailability = screen.currentScreenUnavailability() {
+                endRoundBecauseScreenIsUnavailable(screenUnavailability, for: toolCall, traceKind: .readPage, traceRecordLine: "page not read", round: &round)
+                break
+            }
             // The request's rounds of only reading the page are used up:
             // refused like a wait over the limit, as a failed step.
             guard requestBudget.pageReadOnlyRoundsLeft > 0 else {
@@ -672,6 +695,18 @@ final class ComputerUseSession: ComputerUseStepExecutor {
             while true {
                 do {
                     captureForClick = try await screen.captureScreen()
+                } catch let screenUnavailableError as ComputerUseScreenUnavailableError {
+                    // Locked while it scrolled: nothing clicked, and "continue"
+                    // picks up at this click once the screen is back.
+                    stepLeftWaitingForApproval = "click element \(elementNumber)"
+                    endRoundBecauseScreenIsUnavailable(
+                        screenUnavailableError.unavailability,
+                        for: toolCall,
+                        traceKind: .click,
+                        traceRecordLine: "click element \(elementNumber)",
+                        round: &round
+                    )
+                    return
                 } catch {
                     refuseBrowserPageElementClick(number: elementNumber, reason: "couldn't take a screenshot (\(error.localizedDescription)).", for: toolCall, round: &round)
                     return
@@ -733,6 +768,30 @@ final class ComputerUseSession: ComputerUseStepExecutor {
             recordLine: "click element \(elementNumber)",
             outcome: .refused,
             outcomeReason: reason,
+            screenshotTheModelSaw: latestCapture,
+            hasBeforeFrame: false,
+            awaitsAfterFrame: false
+        )
+    }
+
+    /// A call that would have looked at the screen while it's asleep,
+    /// locked or another user's: nothing is captured or read, and the run
+    /// ends at once as the user's step with why, as a refused step does.
+    private func endRoundBecauseScreenIsUnavailable(
+        _ unavailability: ComputerUseScreenUnavailability,
+        for toolCall: LanguageModelToolCall,
+        traceKind: ComputerUseRunTraceStep.Kind,
+        traceRecordLine: String,
+        round: inout RoundInProgress
+    ) {
+        screenUnavailabilityThatEndedTheRun = unavailability
+        round.ending = .stopNow(spokenReason: unavailability.reason)
+        round.results.append((toolCall, "Not executed: " + unavailability.reason, nil, true))
+        traceRecorder?.recordStep(
+            kind: traceKind,
+            recordLine: traceRecordLine,
+            outcome: .usersStep,
+            outcomeReason: unavailability.reason,
             screenshotTheModelSaw: latestCapture,
             hasBeforeFrame: false,
             awaitsAfterFrame: false
@@ -837,6 +896,13 @@ final class ComputerUseSession: ComputerUseStepExecutor {
                 if let interfaceDescription = await screen.describeInterface(on: latestCapture) {
                     round.results[lastIndex].text += "\n\n" + interfaceDescription
                 }
+            } catch let screenUnavailableError as ComputerUseScreenUnavailableError {
+                // The round's steps were done; the screen went away before
+                // the look, so none is sent and the run ends as the user's step.
+                let unavailability = screenUnavailableError.unavailability
+                screenUnavailabilityThatEndedTheRun = unavailability
+                round.ending = .stopNow(spokenReason: unavailability.reason)
+                round.results[round.results.count - 1].text += " (no screenshot afterwards: \(unavailability.reason))"
             } catch {
                 round.results[round.results.count - 1].text += " (couldn't take a screenshot afterwards: \(error.localizedDescription))"
             }
@@ -942,6 +1008,39 @@ final class ComputerUseSession: ComputerUseStepExecutor {
     }
 }
 
+/// How a live screen takes its pictures and reads the window in front; replaced in tests, which never call
+/// ScreenCaptureKit or Accessibility.
+struct ComputerUseScreenCapturer {
+    var captureDisplay: @MainActor (_ displayID: CGDirectDisplayID, _ visionProfile: ModelVisionProfile, _ appliesPrivacyChecks: Bool) async throws -> CompanionScreenCapture
+    var captureComparisonFrame: @MainActor (_ capture: CompanionScreenCapture) async throws -> Data
+    var captureZoomedRegion: @MainActor (_ capture: CompanionScreenCapture, _ regionInScreenshotPixels: CGRect) async throws -> Data
+    var snapshotOfFrontmostWindow: @MainActor () async -> AccessibilitySnapshot?
+    var sleepWhileSettling: @MainActor (_ seconds: TimeInterval) async throws -> Void
+
+    /// CompanionScreenCaptureUtility, AccessibilitySnapshotter and Task.sleep.
+    static let live = ComputerUseScreenCapturer(
+        captureDisplay: { displayID, visionProfile, appliesPrivacyChecks in
+            try await CompanionScreenCaptureUtility.captureDisplayAsJPEG(
+                displayID: displayID,
+                visionProfile: visionProfile,
+                appliesPrivacyChecks: appliesPrivacyChecks
+            )
+        },
+        captureComparisonFrame: { capture in
+            try await CompanionScreenCaptureUtility.captureComparisonFrame(like: capture)
+        },
+        captureZoomedRegion: { capture, regionInScreenshotPixels in
+            try await CompanionScreenCaptureUtility.captureZoomedRegionAsJPEG(of: capture, regionInScreenshotPixels: regionInScreenshotPixels)
+        },
+        snapshotOfFrontmostWindow: {
+            await AccessibilitySnapshotter.snapshotOfFrontmostWindow()
+        },
+        sleepWhileSettling: { seconds in
+            try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+        }
+    )
+}
+
 /// The real screen: captures the display the run started on and acts
 /// through ScreenActionCoordinator (consent, preview, Esc, the action log).
 @MainActor
@@ -963,6 +1062,8 @@ final class ComputerUseLiveScreen: ComputerUseScreen {
     /// browser in front is connected, else Accessibility); it keeps the
     /// latest map's elements.
     let browserPageSource: BrowserPageSource
+    /// The only way this screen captures or reads the window in front.
+    private let capturer: ComputerUseScreenCapturer
 
     init(
         screenActionCoordinator: ScreenActionCoordinator,
@@ -973,7 +1074,8 @@ final class ComputerUseLiveScreen: ComputerUseScreen {
         // Shared by every sub-task of one request, so "Ask first" asks once
         // per app for the request, not once per sub-task.
         runApproval: ComputerUseRunApproval,
-        browserPageSource: BrowserPageSource? = nil
+        browserPageSource: BrowserPageSource? = nil,
+        capturer: ComputerUseScreenCapturer = .live
     ) {
         self.browserPageSource = browserPageSource ?? CompositeBrowserPageSource()
         self.runApproval = runApproval
@@ -982,10 +1084,22 @@ final class ComputerUseLiveScreen: ComputerUseScreen {
         self.displayID = displayID
         self.userUtterance = userUtterance
         self.turnToken = turnToken
+        self.capturer = capturer
+    }
+
+    /// The gate every capture of this screen passes, before it starts and
+    /// again once its picture is in: a screen that's asleep, locked or
+    /// another user's is never captured, and a picture taken while it went
+    /// away (it could be the lock screen) is dropped, never sent or recorded.
+    private func throwIfScreenIsUnavailable() throws {
+        if let unavailability = screenActionCoordinator.currentScreenUnavailability() {
+            throw ComputerUseScreenUnavailableError(unavailability: unavailability)
+        }
     }
 
     private func uncheckedFrame() async throws -> CompanionScreenCapture {
-        try await CompanionScreenCaptureUtility.captureDisplayAsJPEG(displayID: displayID, visionProfile: visionProfile, appliesPrivacyChecks: false)
+        try throwIfScreenIsUnavailable()
+        return try await capturer.captureDisplay(displayID, visionProfile, false)
     }
 
     /// The window's controls read at the same moment as a screenshot, for
@@ -994,17 +1108,27 @@ final class ComputerUseLiveScreen: ComputerUseScreen {
     private var interfaceSnapshotForCapture: (capturedImageData: Data, snapshot: AccessibilitySnapshot?)?
 
     func captureScreen() async throws -> CompanionScreenCapture {
-        async let interfaceSnapshot = AccessibilitySnapshotter.snapshotOfFrontmostWindow()
-        let sentCapture = try await CompanionScreenCaptureUtility.captureDisplayAsJPEG(displayID: displayID, visionProfile: visionProfile)
-        interfaceSnapshotForCapture = (sentCapture.imageData, await interfaceSnapshot)
+        try throwIfScreenIsUnavailable()
+        async let interfaceSnapshot = capturer.snapshotOfFrontmostWindow()
+        let sentCapture = try await capturer.captureDisplay(displayID, visionProfile, true)
+        let snapshotForSentCapture = await interfaceSnapshot
+        // Checked again once both are in, so a dropped capture's controls
+        // are never kept for describeInterface either.
+        try throwIfScreenIsUnavailable()
+        interfaceSnapshotForCapture = (sentCapture.imageData, snapshotForSentCapture)
         return sentCapture
     }
 
     func targetRegionChanged(since capture: CompanionScreenCapture, aroundScreenshotPixel screenshotPixel: CGPoint) async -> Bool {
+        // Nothing is captured while the screen is away, nor compared with a
+        // frame taken as it went away: the step that follows is refused by
+        // the coordinator for the same reason.
+        guard screenActionCoordinator.currentScreenUnavailability() == nil else { return false }
         // The screenshot the model saw, before masking, against the screen now
         // with the same windows left out.
         guard let comparisonImageData = capture.comparisonImageData,
-              let currentFrameData = try? await CompanionScreenCaptureUtility.captureComparisonFrame(like: capture) else { return false }
+              let currentFrameData = try? await capturer.captureComparisonFrame(capture),
+              screenActionCoordinator.currentScreenUnavailability() == nil else { return false }
         let pixelsPerPoint = CGFloat(capture.screenshotWidthInPixels) / CGFloat(max(capture.displayWidthInPoints, 1))
         return ScreenshotRegionComparison.isStale(
             beforeJPEG: comparisonImageData,
@@ -1016,15 +1140,16 @@ final class ComputerUseLiveScreen: ComputerUseScreen {
 
     func captureScreenAfterSettling(previousCapture: CompanionScreenCapture) async throws -> CompanionScreenCapture {
         // Frames compared while waiting skip the privacy checks (they're
-        // only compared, never sent); the one that's sent is taken after.
+        // only compared, never sent); the one that's sent is taken after,
+        // by captureScreen, so it's checked before and after like any other.
         func settleCheckFrame() async throws -> CompanionScreenCapture {
             try await uncheckedFrame()
         }
-        try await Task.sleep(nanoseconds: UInt64(Self.firstSettleDelaySeconds * 1_000_000_000))
+        try await capturer.sleepWhileSettling(Self.firstSettleDelaySeconds)
         var latestFrame = try await settleCheckFrame()
         let settleDeadline = Date().addingTimeInterval(Self.maximumSettleSeconds - Self.firstSettleDelaySeconds)
         while Date() < settleDeadline {
-            try await Task.sleep(nanoseconds: UInt64(Self.settleCheckIntervalSeconds * 1_000_000_000))
+            try await capturer.sleepWhileSettling(Self.settleCheckIntervalSeconds)
             let nextFrame = try await settleCheckFrame()
             defer { latestFrame = nextFrame }
             guard let latestFingerprint = ScreenshotFingerprint(jpegData: latestFrame.imageData),
@@ -1035,7 +1160,10 @@ final class ComputerUseLiveScreen: ComputerUseScreen {
     }
 
     func captureZoomedRegion(_ regionInScreenshotPixels: CGRect, of capture: CompanionScreenCapture) async throws -> Data {
-        try await CompanionScreenCaptureUtility.captureZoomedRegionAsJPEG(of: capture, regionInScreenshotPixels: regionInScreenshotPixels)
+        try throwIfScreenIsUnavailable()
+        let zoomedImageData = try await capturer.captureZoomedRegion(capture, regionInScreenshotPixels)
+        try throwIfScreenIsUnavailable()
+        return zoomedImageData
     }
 
     func perform(_ action: CompanionScreenAction, on capture: CompanionScreenCapture, stepDescription: String) async -> ComputerUseStepPerformance {
@@ -1094,14 +1222,10 @@ final class ComputerUseLiveScreen: ComputerUseScreen {
         if let interfaceSnapshotForCapture, interfaceSnapshotForCapture.capturedImageData == capture.imageData {
             return interfaceSnapshotForCapture.snapshot.flatMap { Self.promptText(for: $0, on: capture, convention: coordinateConvention) }
         }
-        return await Self.interfaceDescription(on: capture, convention: coordinateConvention)
-    }
-
-    /// The window in front's controls as text for the model, or nil when
-    /// they can't be read (or none are on this screen).
-    static func interfaceDescription(on capture: CompanionScreenCapture, convention: ModelCoordinateConvention) async -> String? {
-        guard let snapshot = await AccessibilitySnapshotter.snapshotOfFrontmostWindow() else { return nil }
-        return promptText(for: snapshot, on: capture, convention: convention)
+        // A capture this screen didn't take (the run's first): its controls
+        // are read now, or nil when they can't be (or none are on this screen).
+        guard let snapshot = await capturer.snapshotOfFrontmostWindow() else { return nil }
+        return Self.promptText(for: snapshot, on: capture, convention: coordinateConvention)
     }
 
     private static func promptText(for snapshot: AccessibilitySnapshot, on capture: CompanionScreenCapture, convention: ModelCoordinateConvention) -> String? {
