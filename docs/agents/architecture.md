@@ -336,7 +336,10 @@
   that has been quiet for 30 minutes and changed since it was last folded in (`MainElfMemoryPlanner.conversationsToFold`, oldest first),
   sends the current `user.md` and that chat's text (no screenshots, notepads as text, newest 16,000 characters; the Elf's own lines marked
   as context only) to the main model, once for each change to the chat. A chat is dated by its last message that is not a task report (`MainElfMemoryPlanner.lastExchangeDate`), so a scheduled run's report never makes it due again. The model replies with JSON of lines to add and remove, each with a quote
-  (`MainElfMemoryProposal`); code keeps a change only if the quote is found in the user's own messages of that chat, never the Elf's, and
+  (`MainElfMemoryProposal`); code keeps a change only if the quote is found as whole words, in order, in one of the user's own messages of that chat, never the Elf's
+  (the quote has at least three words or twelve characters; a message over 2,000 characters backs no quote; an addition's fact must share a
+  word with that message, words of four or more characters matching when one starts the other, and `remember` after a turn that read outside
+  content keeps only a fact whose words are all the user's), and
   neither the fact nor the quote holds a key, card, health or insurance number, email or phone number (`MainElfMemoryChangeValidator`). An
   unreadable reply changes nothing and the chat counts as folded. `MainElfMemoryEditor` only adds lines — `- fact <!-- from “Chat title”,
   yyyy-MM-dd -->`, about you at the end of its section, talked about first — and removes only a line the keeper wrote that nobody has

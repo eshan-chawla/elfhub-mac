@@ -64,7 +64,12 @@ nonisolated struct MainElfMemoryProposal: Equatable, Sendable {
 
 nonisolated enum MainElfMemoryChangeValidator {
     static let maximumFactCharacters = 300
-    static let minimumQuoteCharacters = 6
+    static let minimumQuoteWordCount = 3
+    static let minimumQuoteCharacters = 12
+    static let minimumSharedWordCharacters = 4
+    /// A longer message is likely pasted material (an article, a page), not
+    /// something the user said, so it can back no quote.
+    static let maximumQuotableMessageCharacters = 2_000
 
     /// The proposal with every addition and removal that fails a check taken
     /// out. It never receives the Elf's replies, so a quote can only come
@@ -77,8 +82,11 @@ nonisolated enum MainElfMemoryChangeValidator {
 
         let keptAdditions = proposal.additions.filter { addition in
             guard factIsAcceptable(addition.fact) else { return false }
-            guard quoteIsInUsersOwnWords(addition.quote, usersOwnMessages: usersOwnMessages) else { return false }
+            let backingMessages = messagesBackingQuote(addition.quote, usersOwnMessages: usersOwnMessages)
+            guard !backingMessages.isEmpty else { return false }
             guard !holdsSomethingMemoryNeverKeeps(addition.fact), !holdsSomethingMemoryNeverKeeps(addition.quote) else { return false }
+            // Additions only: a removal's quote may contradict its line.
+            guard factSharesAWord(addition.fact, withAnyOf: backingMessages) else { return false }
             return !containsAsWholeWords(addition.fact, in: currentUserNotes)
         }
 
@@ -90,12 +98,60 @@ nonisolated enum MainElfMemoryChangeValidator {
         return MainElfMemoryProposal(additions: keptAdditions, removals: keptRemovals)
     }
 
-    /// True when the quote (long enough) appears inside one of the user's own
-    /// messages, ignoring case, curly quotes and runs of whitespace.
-    static func quoteIsInUsersOwnWords(_ quote: String, usersOwnMessages: [String]) -> Bool {
+    /// The user's own messages that back the quote: short enough not to be
+    /// pasted material, and holding every word of the quote, in order, next
+    /// to each other, as whole words. The quote must have at least three
+    /// words or twelve characters, so "thanks" or "help me" backs nothing.
+    static func messagesBackingQuote(_ quote: String, usersOwnMessages: [String]) -> [String] {
         let normalizedQuote = normalized(quote)
-        guard normalizedQuote.count >= minimumQuoteCharacters else { return false }
-        return usersOwnMessages.contains { normalized($0).contains(normalizedQuote) }
+        guard words(in: normalizedQuote).count >= minimumQuoteWordCount
+            || normalizedQuote.count >= minimumQuoteCharacters else { return [] }
+        return usersOwnMessages.filter { message in
+            message.count <= maximumQuotableMessageCharacters && containsAsWholeWords(quote, in: message)
+        }
+    }
+
+    /// True when the quote is backed by one of the user's own messages.
+    static func quoteIsInUsersOwnWords(_ quote: String, usersOwnMessages: [String]) -> Bool {
+        !messagesBackingQuote(quote, usersOwnMessages: usersOwnMessages).isEmpty
+    }
+
+    /// True when at least one significant word of the fact matches a word of
+    /// one of the messages, so a fact can't be unrelated to what was quoted.
+    static func factSharesAWord(_ fact: String, withAnyOf messages: [String]) -> Bool {
+        let factWords = significantWords(of: fact)
+        guard !factWords.isEmpty else { return false }
+        return messages.contains { message in
+            let messageWords = words(in: normalized(message))
+            return factWords.contains { factWord in
+                messageWords.contains { messageWord in wordsMatch(factWord, messageWord) }
+            }
+        }
+    }
+
+    /// True when every significant word of the fact matches a word of the
+    /// message: after the turn read outside text, the fact may carry only what
+    /// the user said, never words that text could have slipped in.
+    static func factUsesOnlyTheWords(of message: String, fact: String) -> Bool {
+        let messageWords = words(in: normalized(message))
+        return significantWords(of: fact).allSatisfy { factWord in
+            messageWords.contains { messageWord in wordsMatch(factWord, messageWord) }
+        }
+    }
+
+    /// The fact's words of four or more characters; a fact with none (such as
+    /// "has a dog") uses its words of two or more.
+    private static func significantWords(of fact: String) -> [String] {
+        let factWords = words(in: normalized(fact))
+        let longWords = factWords.filter { $0.count >= minimumSharedWordCharacters }
+        return longWords.isEmpty ? factWords.filter { $0.count >= 2 } : longWords
+    }
+
+    /// Equal, or both long enough and one starting the other ("likes" and "like").
+    private static func wordsMatch(_ firstWord: String, _ secondWord: String) -> Bool {
+        if firstWord == secondWord { return true }
+        guard firstWord.count >= minimumSharedWordCharacters, secondWord.count >= minimumSharedWordCharacters else { return false }
+        return firstWord.hasPrefix(secondWord) || secondWord.hasPrefix(firstWord)
     }
 
     /// Keys, tokens, secret fields, card, health and insurance numbers (the

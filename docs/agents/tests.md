@@ -77,7 +77,8 @@ One entry per test file, with what it covers.
   which and undoes; words the user didn't say, no match and more than 5 matches; tools only for the main Elf answering the user, never a
   task; whole-word matching)
 - `MainElfMemoryChangeValidatorTests` (a quote only in the Elf's reply refused; matching ignores case, spacing and curly apostrophes; card,
-  email, phone and keys refused while web addresses and "basic stretching" pass; fact under 300 characters and one line; short quote;
+  email, phone and keys refused while web addresses and "basic stretching" pass; fact under 300 characters and one line; quote of whole words, three words or twelve characters, in one message, not
+  in a message over 2,000 characters; fact shares a word with the quote's message (removals exempt); only-the-user's-words check;
   duplicate of user.md; removals need a user quote; JSON read in a code fence or with text around; transcript marks the Elf's lines)
 - `UserNotesRenameTests` (profile.md becomes user.md once; empty sections count as no notes; old files import)
 - `ElfPagesTests` (the files list skips the app's data and links out, folders grouped with the Elf's own files first, user.md split into
