@@ -5,11 +5,12 @@
 //  Runs a Dictate take from the key press to the words in the field:
 //   1. The Dictate key's presses (GlobalPushToTalkShortcutMonitor) go
 //      through DictationKeyGesture: start, finish or throw away.
-//   2. Start: refused while an Elf acts on the screen; otherwise the Elf
-//      stops talking (so the microphone doesn't hear it), the app in front
-//      and its focused field are noted, and recording starts with the same
-//      speech recognition as push-to-talk. The pill appears after 150 ms, so
-//      fn + arrow doesn't flash it.
+//   2. Start: key-down only waits. Once the key has been held alone for
+//      150 ms (so fn + arrow and Option + arrow start nothing and never flash
+//      the pill) the take is refused while an Elf acts on the screen;
+//      otherwise the Elf stops talking (so the microphone doesn't hear it),
+//      the app in front and its focused field are noted, recording starts with
+//      the same speech recognition as push-to-talk, and the pill appears.
 //   3. Finish: the words are (optionally) cleaned up, typed into that field
 //      by FocusedFieldTextInserter, and logged — length only — in the
 //      action log. The text is kept in memory for Copy in the menu bar panel,
@@ -71,7 +72,7 @@ final class FocusedFieldDictationController: ObservableObject {
 
     // MARK: Take state
 
-    private var keyGesture = DictationKeyGesture()
+    private(set) var keyGesture = DictationKeyGesture()
     /// Identifies the take now running, so a late callback from an earlier
     /// take never ends this one.
     private var currentTakeIdentifier = UUID()
@@ -83,7 +84,9 @@ final class FocusedFieldDictationController: ObservableObject {
     private var liveTyper: FocusedFieldLiveTyper?
     /// Learn from my corrections: reads the last take's field for 30 s.
     private let correctionWatcher = DictationCorrectionWatcher()
-    private var pillDelayTask: Task<Void, Never>?
+    /// Waits for the Dictate key to have been held alone, then begins the
+    /// take. Tests await its value.
+    private(set) var takeStartGateTask: Task<Void, Never>?
     private var takeCapTimer: Timer?
     private var hasShownPillForCurrentTake = false
     /// Esc, a chord, a slip or a mode change: type nothing, say nothing.
@@ -97,12 +100,38 @@ final class FocusedFieldDictationController: ObservableObject {
     /// Elf turns' timeline so their numbers keep their meaning.
     private let dictationLatencyTimeline = CompanionTurnLatencyTimeline()
 
-    /// The pill waits this long, so fn + arrow and slips never flash it.
+    /// The key must be held alone this long before anything starts (the Elf
+    /// stops talking, the microphone and speech service start, the pill
+    /// shows), so fn + arrow and Option + arrow never flash or start a take.
     static let pillDelaySeconds: TimeInterval = 0.15
 
-    init(buddyDictationManager: BuddyDictationManager, companionEventBus: CompanionEventBus) {
+    /// Returns after the key has been held for `pillDelaySeconds`; throws when
+    /// cancelled. Tests replace it with a delay they release by hand.
+    var waitUntilKeyHasBeenHeldAlone: () async throws -> Void = {
+        try await Task.sleep(nanoseconds: UInt64(FocusedFieldDictationController.pillDelaySeconds * 1_000_000_000))
+    }
+
+    /// The time the key gesture is given for each event. Tests set a fixed
+    /// clock, so a slow test machine never turns a tap into a hold.
+    var currentUptimeSeconds: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
+
+    /// Replaces the rest of a take's start once it has begun: noting the
+    /// target, the live typer, the 10-minute cap timer and the speech session.
+    /// Tests set it so no microphone or other app is touched.
+    var beginRecordingAndTargetCapture: ((_ takeIdentifier: UUID) -> Void)?
+
+    /// `initialKeyBehavior` and `initialIsCleanupEnabled` default to the saved
+    /// settings; tests pass their own so they never write shared stored state.
+    init(
+        buddyDictationManager: BuddyDictationManager,
+        companionEventBus: CompanionEventBus,
+        initialKeyBehavior: DictationKeyBehavior = DictationSettings.keyBehavior,
+        initialIsCleanupEnabled: Bool = DictationSettings.isCleanupEnabled
+    ) {
         self.buddyDictationManager = buddyDictationManager
         self.companionEventBus = companionEventBus
+        self.keyBehavior = initialKeyBehavior
+        self.isCleanupEnabled = initialIsCleanupEnabled
         correctionWatcher.onWordsLearned = { [weak self] addedWords in
             // Said in the pill only while nothing else is using it.
             guard let self, !self.isTakeActive, !self.buddyDictationManager.isDictationInProgress,
@@ -183,24 +212,40 @@ final class FocusedFieldDictationController: ObservableObject {
     // MARK: Key events
 
     func handle(_ keyEvent: DictationKeyGesture.KeyEvent) {
-        let takeAction = keyGesture.handle(keyEvent, atTime: ProcessInfo.processInfo.systemUptime, keyBehavior: keyBehavior)
+        let takeAction = keyGesture.handle(keyEvent, atTime: currentUptimeSeconds(), keyBehavior: keyBehavior)
         perform(takeAction)
         // A quick tap in tap mode: the take goes on hands-free, and the pill
-        // says how to stop it.
-        if keyEvent == .released, takeAction == .none, keyGesture.isHandsFree, isTakeActive {
-            pillDelayTask?.cancel()
-            showListeningPill()
+        // says how to stop it. This runs both before the delay (the wait is
+        // still pending: the key was held alone, so the take begins now) and
+        // after it (the wait already began this press's take).
+        if keyEvent == .released, takeAction == .none, keyGesture.isHandsFree {
+            let waitWasStillPending = takeStartGateTask != nil
+            takeStartGateTask?.cancel()
+            if waitWasStillPending {
+                // A press refused (the last take is still finishing) shows nothing.
+                if beginTakeIfKeyWasHeldAlone() {
+                    showListeningPill()
+                }
+            } else if isTakeActive {
+                showListeningPill()
+            }
+        }
+        if keyEvent == .released {
+            takeStartGateTask?.cancel()
+            takeStartGateTask = nil
         }
     }
 
     /// Esc: the take is thrown away (typing in progress stops too).
     func cancelTakeOnEscape() {
-        _ = keyGesture.handle(.escapePressed, atTime: ProcessInfo.processInfo.systemUptime, keyBehavior: keyBehavior)
+        _ = keyGesture.handle(.escapePressed, atTime: currentUptimeSeconds(), keyBehavior: keyBehavior)
         cancelTake()
     }
 
     /// Throws the take away without a word: Esc, a mode change, a setting change.
     func cancelTake() {
+        takeStartGateTask?.cancel()
+        takeStartGateTask = nil
         keyGesture.takeEndedElsewhere()
         guard isTakeActive else { return }
         wasCurrentTakeDiscarded = true
@@ -219,8 +264,14 @@ final class FocusedFieldDictationController: ObservableObject {
         case .startTake:
             startTake()
         case .finishTake:
+            // Finished before the take began (the clock was held back):
+            // nothing was started, so nothing is typed.
+            takeStartGateTask?.cancel()
+            takeStartGateTask = nil
             finishRecording()
         case .discardTake:
+            takeStartGateTask?.cancel()
+            takeStartGateTask = nil
             guard isTakeActive else { return }
             wasCurrentTakeDiscarded = true
             stopRecording(discarding: true)
@@ -229,18 +280,45 @@ final class FocusedFieldDictationController: ObservableObject {
 
     // MARK: Starting
 
+    /// Key down only waits: nothing starts until the key has been held alone
+    /// for `pillDelaySeconds`. Another key, a release or Esc before then ends
+    /// the wait with nothing started.
     private func startTake() {
+        takeStartGateTask?.cancel()
+        takeStartGateTask = Task { @MainActor [weak self] in
+            do {
+                try await self?.waitUntilKeyHasBeenHeldAlone()
+            } catch {
+                return
+            }
+            guard let self, !Task.isCancelled else { return }
+            if self.beginTakeIfKeyWasHeldAlone() {
+                self.showListeningPill()
+            }
+        }
+    }
+
+    /// True only when a take really began. The caller cancels the wait first
+    /// when it isn't the wait itself (a task must not cancel itself).
+    private func beginTakeIfKeyWasHeldAlone() -> Bool {
+        takeStartGateTask = nil
+        guard keyGesture.isTakeActive else { return false }
+        return beginTake()
+    }
+
+    /// False when the press was refused and nothing started.
+    private func beginTake() -> Bool {
         // The last take is still being typed: this press does nothing.
         guard !isTakeActive else {
             keyGesture.takeEndedElsewhere()
-            return
+            return false
         }
         if let refusalReason = buddyDictationManager.isDictationInProgress
             ? "still finishing what you said. try again in a moment"
             : reasonDictationCannotStart() {
             keyGesture.takeEndedElsewhere()
             companionEventBus.emit(.hintRequested(refusalReason))
-            return
+            return false
         }
         // The last take's field is no longer watched once a new one starts.
         correctionWatcher.stopWatching()
@@ -255,6 +333,11 @@ final class FocusedFieldDictationController: ObservableObject {
         prepareForTake()
         if isCleanupEnabled {
             warmUpCleanupModel()
+        }
+
+        if let beginRecordingAndTargetCapture {
+            beginRecordingAndTargetCapture(takeIdentifier)
+            return true
         }
 
         // Note the app and field now: that's where the words go.
@@ -275,10 +358,9 @@ final class FocusedFieldDictationController: ObservableObject {
                 maximumCharactersBeforeCaret: FocusedFieldTextInserter.maximumCharactersBeforeCaret
             )
             // The text before the caret helps speech recognition with names
-            // and capitals (ElevenLabs' previous_text), if it's still in time.
-            let textBeforeCaret = capturedTarget?.isElfhubItself == true
-                ? DictationTarget.textBeforeCaretInElfhubTextView(maximumCharacterCount: FocusedFieldTextInserter.maximumCharactersBeforeCaret)
-                : capturedTarget?.focusedTextFieldContext?.textBeforeCaret
+            // and capitals (ElevenLabs' previous_text), if it's still in time;
+            // never from a privacy-blocked app or a private website.
+            let textBeforeCaret = DictationPrivacyGate.textBeforeSpeech(for: capturedTarget)
             if let textBeforeCaret, !textBeforeCaret.isEmpty, self.isTakeActive, self.currentTakeIdentifier == takeIdentifier {
                 self.buddyDictationManager.provideTextBeforeSpeechForCurrentTake(textBeforeCaret)
             }
@@ -302,17 +384,11 @@ final class FocusedFieldDictationController: ObservableObject {
             )
             : nil
 
-        pillDelayTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(Self.pillDelaySeconds * 1_000_000_000))
-            guard let self, !Task.isCancelled, self.keyGesture.isTakeActive, self.isTakeActive else { return }
-            self.showListeningPill()
-        }
-
         takeCapTimer?.invalidate()
         takeCapTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 guard let self else { return }
-                self.perform(self.keyGesture.handleTimePassing(currentTime: ProcessInfo.processInfo.systemUptime))
+                self.perform(self.keyGesture.handleTimePassing(currentTime: self.currentUptimeSeconds()))
             }
         }
 
@@ -339,6 +415,7 @@ final class FocusedFieldDictationController: ObservableObject {
                 }
             )
         }
+        return true
     }
 
     private func showListeningPill() {
@@ -385,7 +462,6 @@ final class FocusedFieldDictationController: ObservableObject {
     private func recordingEnded(withTranscript transcriptText: String) {
         takeCapTimer?.invalidate()
         takeCapTimer = nil
-        pillDelayTask?.cancel()
         pendingStartTask = nil
         keyGesture.takeEndedElsewhere()
 
@@ -551,7 +627,6 @@ final class FocusedFieldDictationController: ObservableObject {
     private func endTake(resultMessage: String?) {
         takeCapTimer?.invalidate()
         takeCapTimer = nil
-        pillDelayTask?.cancel()
         pendingStartTask = nil
         deliveryTask = nil
         targetCaptureTask = nil

@@ -531,8 +531,9 @@
   (encoded in memory through AudioToolbox callbacks, never a file; WAV if encoding fails), other servers WAV
   (`TranscriptionAudioUpload`). ElevenLabs Scribe: v3 Live by default (v2 Realtime in the Scribe row's editor); long takes are committed
   at the first 0.2 s pause after 20 s, or at 30 s (`ScribeCommitScheduler`), and the answer at key-up waits for every commit; the first
-  chunk carries `previous_text` (≤ 50 characters): the text before the caret when dictating, the last spoken message to the Elf for
-  push-to-talk (only text the speech service already heard). Each session may take that context (`provideTextBeforeSpeech`); only
+  chunk carries `previous_text` (≤ 50 characters): the text before the caret when dictating (never from a privacy-blocked app or a
+  private website, `DictationPrivacyGate`), the last spoken message to the Elf for push-to-talk (only text the speech service already
+  heard). Each session may take that context (`provideTextBeforeSpeech`); only
   Scribe uses it. A Dictate take is timed on its own `CompanionTurnLatencyTimeline`.
 - **Dictation (the Dictate key)**: a second shortcut on the same tap (`DictationSettings`: right Option by default, only the right-hand
   key, read from the event's side bit, `requiredSideSpecificFlagMask`; fn, any held-keys preset, or Off;
@@ -542,14 +543,22 @@
   picker disables the other's) that types the user's own words into the field they're in, in any app — no Elf, no screenshot, no chat.
   `DictationKeyGesture` (pure): hold to talk (a press under 0.3 s is a slip), or tap to start and tap to stop (a quick tap goes
   hands-free, a long hold still works as hold); another key while it's held (fn + arrow) throws the take away, as does Esc; 10 minutes
-  at most. `FocusedFieldDictationController` (owned by `CompanionManager`): refuses while an Elf acts on the screen; stops the Elf's voice;
+  at most. `FocusedFieldDictationController` (owned by `CompanionManager`): key-down only waits, and nothing below starts until the key has been
+  held alone for 150 ms (`pillDelaySeconds`; another key, a release or Esc before then starts nothing, and a quick tap in tap mode begins
+  the take on release); then it refuses while an Elf acts on the screen; stops the Elf's voice;
   notes the app in front and its focused field (`DictationTarget`, `AccessibilityElementLocator.focusedTextFieldContext`: role, whether
   the caret can be set, ≤ 50 characters before it, never from a secure field) and asks Chromium/Electron apps to build their
-  Accessibility tree; records through `BuddyDictationManager.startFocusedFieldDictation` (same speech-to-text as push-to-talk;
-  `currentTakePurpose` keeps it out of the Elf's voice state); shows the pill after 150 ms (`dictating`, in the user's blue, "tap fn to
-  stop" when hands-free, then "transcribing", "cleaning up", "typing", and the result). `FocusedFieldTextInserter` with the pure
-  `DictationInsertionPlanner`: refuses (keeping the words for Copy) under Secure Event Input, in a password field or privacy-blocked app,
-  with the screen locked, or when another app is in front; elfhub's own window gets `NSTextView.insertText` directly; native text fields
+  Accessibility tree. `DictationPrivacyGate` decides what's read: nothing from a privacy-blocked app, judged by the app that owns the
+  focused field as well as the app in front (a non-activating panel, like 1Password's Quick Access over Notes, has the focus while
+  another app stays in front), from a private website, or from a browser in front whose page host can't be read (fail closed; the two
+  website cases only while "Keep private websites private" is on, `PrivateWebsiteList.isGuardEnabled`); the text before the caret then
+  neither goes to the speech service nor sets the spacing, and Learn from my corrections doesn't watch the field.
+  Private websites are still typed into. It records through `BuddyDictationManager.startFocusedFieldDictation` (same speech-to-text as
+  push-to-talk; `currentTakePurpose` keeps it out of the Elf's voice state); shows the pill as the take begins (`dictating`, in the user's
+  blue, "tap fn to stop" when hands-free, then "transcribing", "cleaning up", "typing", and the result). `FocusedFieldTextInserter` with
+  the pure `DictationInsertionPlanner`: refuses (keeping the words for Copy) under Secure Event Input, in a password field or
+  privacy-blocked app (the field's owner or the app in front, as for Type as I speak), with the screen locked, or when another app is in
+  front; elfhub's own window gets `NSTextView.insertText` directly; native text fields
   try the Accessibility insert (value checked to change), then paste if on (`ClipboardPasteInserter`), then typing
   (`ScreenActionSynthesizer.typeText`, line breaks as spaces, after the modifiers are let go); web areas skip the Accessibility insert;
   something that isn't a text field is only pasted into (with Paste on). `DictationSpacing` puts a space before the words after a letter
@@ -574,7 +583,8 @@
   with the caret right after its own words (`AccessibilityElementLocator.liveTypingFieldReading`), waits while a modifier is held, and
   at key-up swaps its words for the cleaned and expanded text in one Accessibility step while they're untouched (never Backspace).
   **Learn from my corrections** (off by default, `DictationCorrectionWatcher`): for 30 s after a take is typed, that field is read every
-  0.5 s (never elfhub, a privacy-blocked app, a secure field, a private website, a field over 10,240 characters or a locked screen);
+  0.5 s (never elfhub, a privacy-blocked app, a secure field, a private website, a field over 10,240 characters or a locked screen;
+  `DictationPrivacyGate` judges both the field noted as the take began and the one found when the watch starts);
   `DictationCorrectionLearner` (ported from OpenWhispr's correctionLearner.js) finds the words the user fixed and adds them to Words to
   recognize, with a note in the pill when no Elf is using it.
 - **Point · Annotate · Act**: An Elf embeds `[POINT:...]` and annotation (`[HIGHLIGHT|CIRCLE|ARROW|UNDERLINE|NOTE:...]`) tags, or calls

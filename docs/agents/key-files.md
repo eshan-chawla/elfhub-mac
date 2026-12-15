@@ -231,10 +231,11 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   macOS's "Press 🌐 key to", only to warn).
 - **`DictationKeyGesture.swift`** (~140 lines) — Pure: the Dictate key's presses → start, finish or throw away a take (slips under 0.3 s,
   hands-free after a tap, another key while held, Esc, the 10-minute cap).
-- **`FocusedFieldDictationController.swift`** (~640 lines) — Runs a Dictate take: refusals, quieting the Elf, noting the target app and
-  field (its text before the caret goes to speech recognition as context), the pill (after 150 ms), the recited-words filter, warming a
-  cleanup model on this Mac, cleanup, spoken snippets, inserting or finishing what was typed as it was said (`FocusedFieldLiveTyper`),
-  the corrections watch, the action-log entry (length only), the last take for Copy, and the take's own latency timeline.
+- **`FocusedFieldDictationController.swift`** (~700 lines) — Runs a Dictate take: the held-alone wait before anything starts, refusals,
+  quieting the Elf, noting the target app and field (its text before the caret goes to speech recognition as context, as
+  `DictationPrivacyGate` allows), the pill, the recited-words filter, warming a cleanup model on this Mac, cleanup, spoken snippets,
+  inserting or finishing what was typed as it was said (`FocusedFieldLiveTyper`), the corrections watch, the action-log entry (length
+  only), the last take for Copy, and the take's own latency timeline.
 - **`DictationTypingLedger.swift`** (~305 lines) — Pure: Type as I speak's bookkeeping — what's typed, what a new committed text adds,
   whether the field still matches (`LiveTypingFieldReading`), when to stop, and the swap to the cleaned text at key-up.
 - **`FocusedFieldLiveTyper.swift`** (~245 lines) — Types committed text into the field while the user speaks: checks the field before
@@ -254,9 +255,14 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   restated), the request (low effort, `usageCategory .dictation`, ≥ 1,024 output tokens, 5 s + 1 s per 100 words, on this Mac 15 s +
   1 s per 20 words, no retry), and
   `checkedCleanText` (pure: cut off, blank, said twice, speech dropped or much longer → typed as heard, with a note).
-- **`FocusedFieldTextInserter.swift`** (~320 lines) — `DictationInsertionPlanner` (pure: the hard lines and the insert → paste → type
+- **`FocusedFieldTextInserter.swift`** (~340 lines) — `DictationInsertionPlanner` (pure: the hard lines and the insert → paste → type
   order), `DictationSpacing`, `DictationTarget`, and the inserter (elfhub's own text view, Accessibility insert, paste, typing with line
   breaks as spaces).
+- **`DictationPrivacyGate.swift`** (~115 lines) — What the Dictate key may read from a field and whether it may type there, judged by
+  the field's owner as well as the app in front (`mayReadOrType`): nothing read from a privacy-blocked app, a private website or a
+  browser in front whose page host can't be read (the last two only while "Keep private websites private" is on, which tests pass in
+  as `isPrivateWebsiteGuardEnabled`); typing refused only for a privacy-blocked app. Gives the take's text before speech
+  (`textBeforeSpeech`), and is asked by the inserter, the live typer and the corrections watch.
 - **`ClipboardPasteInserter.swift`** (~200 lines) — Dictation's paste fallback: a current-host, transient, concealed clipboard promise, ⌘V
   for the layout's "v", the clipboard put back once the app read it (`ClipboardRestoreTiming`, pure), typing if it's never read.
 - **`DictationSettingsViews.swift`** (~540 lines) — Settings › Controls › "Dictate into any app" rows (with "When to type", "Clean up

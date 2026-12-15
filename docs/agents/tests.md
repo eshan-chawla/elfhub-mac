@@ -17,10 +17,17 @@ One entry per test file, with what it covers.
   then fn first, whichever shortcut is pressed first winning, the fn-key warning)
 - `DictationKeyGestureTests` (hold to talk, slips, tap to start and stop, a long hold in tap mode, another key while held, Esc, the
   10-minute cap, a take ended elsewhere)
+- `DictateKeyStartsOnlyWhenHeldAloneTests` (a Dictate key pressed with another key starts nothing and leaves the Elf's speech alone, a key
+  held alone begins the take after the delay, a quick tap in tap mode, Esc during the wait, a press or tap while the previous take is
+  finishing shows no pill and leaves no hands-free gesture, a tap held past the delay stays its own hands-free take; the delay is
+  released by hand and the gesture's clock is fixed)
 - `FocusedFieldTextInserterTests` (the hard lines — password fields, secure input, private apps, a locked screen, another app in front —
-  elfhub's own window, the insert → paste → type order, web areas, non-text targets only pasted into, private websites allowed, no Return
-  or Tab typed, spacing, the paste fallback's restore timing and change count, heard text split, the pill's dictation states, a take
-  typed as it was said still one action-log entry)
+  elfhub's own window, the insert → paste → type order, web areas, non-text targets only pasted into, private websites typed into but
+  never read, `DictationPrivacyGate`'s table (the field's owner or the app in front blocked, a private or unreadable page, and with
+  "Keep private websites private" off only the blocked app still counting), no text
+  before the caret sent from a blocked app or a private website, a panel over another app judged by the field's owner (no read, no
+  typing, no corrections watch), no Return or Tab typed, spacing, the paste fallback's restore timing and change count, heard text
+  split, the pill's dictation states, a take typed as it was said still one action-log entry)
 - `DictationTypingLedgerTests` (Type as I speak: only newly committed words typed, spacing around commits, a revised earlier commit stops
   it, a moved caret or field and the hard lines stop it, keys wait while a modifier is held, line breaks as spaces, the rest at key-up,
   the swap to the cleaned text only while untouched, when you let go by default)

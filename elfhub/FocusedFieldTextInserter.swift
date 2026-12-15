@@ -8,11 +8,13 @@
 //  where the user is, started only by the user's own key (see the
 //  Dictation rule in AGENTS.md). The hard lines stay:
 //   - never into a password field, under Secure Event Input, into a
-//     privacy-blocked app, or with the screen locked;
+//     privacy-blocked app (owning the field or in front), or with the
+//     screen locked;
 //   - only into the app that was in front when the take began;
 //   - never a Return or Tab key: a dictated line break must never send a
 //     chat message. The only other key is ⌘V, when the user turned Paste on.
-//  Private websites are allowed: nothing on the screen is seen.
+//  Private websites are allowed for typing: nothing on the screen is seen,
+//  and nothing is read from them (DictationPrivacyGate).
 //
 //  The ladder (`DictationInsertionPlanner`, pure and tested):
 //   1. elfhub's own window (onboarding's try-it box, the chat input): the
@@ -239,23 +241,32 @@ enum FocusedFieldTextInserter {
         let currentFocusedTextFieldContext = target.isElfhubItself
             ? nil
             : await AccessibilityElementLocator.focusedTextFieldContext(maximumCharactersBeforeCaret: maximumCharactersBeforeCaret)
+        let frontmostApplication = NSWorkspace.shared.frontmostApplication
+        let focusedElementFacts = currentFocusedTextFieldContext?.elementFacts
+        // Nothing from a privacy-blocked app or a private website sets the
+        // spacing either; the last take's words do instead.
+        let mayReadFocusedField = DictationPrivacyGate.mayReadField(
+            focusedElementFacts: focusedElementFacts,
+            frontmostBundleIdentifier: frontmostApplication?.bundleIdentifier
+        )
         let textBeforeCaret = target.isElfhubItself
             ? DictationTarget.textBeforeCaretInElfhubTextView(maximumCharacterCount: maximumCharactersBeforeCaret)
-            : currentFocusedTextFieldContext?.textBeforeCaret
+            : (mayReadFocusedField ? currentFocusedTextFieldContext?.textBeforeCaret : nil)
         let textWithSpacing = DictationSpacing.leadingSeparator(
             textBeforeCaret: textBeforeCaret,
             lastTextInsertedIntoSameField: lastTextInsertedIntoSameField
         ) + text
-        let frontmostProcessIdentifier = NSWorkspace.shared.frontmostApplication?.processIdentifier
-        let focusedElementFacts = currentFocusedTextFieldContext?.elementFacts
         let circumstances = DictationInsertionCircumstances(
             isTargetElfhubItself: target.isElfhubItself,
-            isTargetApplicationStillFrontmost: frontmostProcessIdentifier == target.processIdentifier,
+            isTargetApplicationStillFrontmost: frontmostApplication?.processIdentifier == target.processIdentifier,
             isSecureEventInputEnabled: IsSecureEventInputEnabled(),
             isScreenLockedOrAway: ComputerUseWakeGuards.forThisProcess().currentSessionUnavailability() != nil,
-            isTargetApplicationPrivacyBlocked: target.bundleIdentifier.map {
-                ScreenCapturePrivacyBlocklist.shared.isBlocked(bundleIdentifier: $0)
-            } ?? false,
+            // The field's owner counts too: a panel over another app has
+            // the focus while that app stays in front.
+            isTargetApplicationPrivacyBlocked: DictationPrivacyGate.isPrivacyBlockedApplication(
+                focusedElementFacts: focusedElementFacts,
+                frontmostBundleIdentifier: frontmostApplication?.bundleIdentifier
+            ),
             focusedElementRole: focusedElementFacts?.role,
             isFocusedElementSecure: focusedElementFacts?.isSecureTextField ?? false,
             isFocusedElementInsideWebContent: focusedElementFacts?.isInsideWebContent ?? false,

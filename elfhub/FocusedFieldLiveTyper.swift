@@ -209,23 +209,32 @@ final class FocusedFieldLiveTyper {
     private static func circumstances(from reading: LiveTypingFieldReading, target: DictationTarget) -> LiveTypingCircumstances {
         let role = reading.elementFacts.role ?? ""
         let isSecure = reading.elementFacts.isSecureTextField
+        let frontmostApplication = NSWorkspace.shared.frontmostApplication
+        // Nothing from a private website sets the first words' spacing.
+        let mayReadFocusedField = DictationPrivacyGate.mayReadField(
+            focusedElementFacts: reading.elementFacts,
+            frontmostBundleIdentifier: frontmostApplication?.bundleIdentifier
+        )
         return LiveTypingCircumstances(
-            isTargetApplicationStillFrontmost: NSWorkspace.shared.frontmostApplication?.processIdentifier == target.processIdentifier,
+            isTargetApplicationStillFrontmost: frontmostApplication?.processIdentifier == target.processIdentifier,
             isSameFocusedElement: reading.isSameElement,
             caretLocation: reading.caretLocation,
             selectionLength: reading.selectionLength,
             isSecureEventInputEnabled: IsSecureEventInputEnabled(),
             isFocusedElementSecure: isSecure,
             isScreenLockedOrAway: ComputerUseWakeGuards.forThisProcess().currentSessionUnavailability() != nil,
-            isTargetApplicationPrivacyBlocked: target.bundleIdentifier.map {
-                ScreenCapturePrivacyBlocklist.shared.isBlocked(bundleIdentifier: $0)
-            } ?? false,
+            // The field's owner counts too: a panel over another app has
+            // the focus while that app stays in front.
+            isTargetApplicationPrivacyBlocked: DictationPrivacyGate.isPrivacyBlockedApplication(
+                focusedElementFacts: reading.elementFacts,
+                frontmostBundleIdentifier: frontmostApplication?.bundleIdentifier
+            ),
             takesAccessibilityInsert: DictationInsertionPlanner.accessibilityInsertionRoles.contains(role)
                 && !reading.elementFacts.isInsideWebContent
                 && !isSecure,
             takesText: DictationInsertionPlanner.typingRoles.contains(role) || reading.isSelectedTextRangeSettable,
             areModifierKeysHeld: areModifierKeysHeld(),
-            textBeforeCaret: reading.textBeforeCaret
+            textBeforeCaret: mayReadFocusedField ? reading.textBeforeCaret : nil
         )
     }
 
