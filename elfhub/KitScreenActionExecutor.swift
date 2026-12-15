@@ -706,13 +706,13 @@ final class AccessibilityKitScreenController: KitScreenControlling {
         }
         if let webArea = pageWebArea(of: applicationElement),
            let pageElement = AccessibilityElementMatching.find(locator, under: webArea, children: children(of:), facts: nodeFacts(of:)) {
-            return foundElement(pageElement, applicationElement: applicationElement)
+            return foundElement(pageElement, foundUnderAWebArea: true, applicationElement: applicationElement)
         }
         guard let windowElement = pageWindow(of: applicationElement),
               let windowControl = AccessibilityElementMatching.find(locator, under: windowElement, children: children(of:), facts: nodeFacts(of:)) else {
             return nil
         }
-        return foundElement(windowControl, applicationElement: applicationElement)
+        return foundElement(windowControl, foundUnderAWebArea: false, applicationElement: applicationElement)
     }
 
     /// Of the controls with the locator's role and name, the one nearest the
@@ -723,10 +723,10 @@ final class AccessibilityKitScreenController: KitScreenControlling {
         let screenPoint = CGPoint(x: windowFrame.minX + nearWindowPoint.x, y: windowFrame.minY + nearWindowPoint.y)
         let webArea = pageWebArea(of: applicationElement)
         // Like the plain search: the page first, then the whole window (the browser's own controls).
-        let searchRoots: [AXUIElement] = (webArea.map { [$0] } ?? []) + [windowElement]
+        let searchRoots: [(root: AXUIElement, isAWebArea: Bool)] = (webArea.map { [($0, true)] } ?? []) + [(windowElement, false)]
         for searchRoot in searchRoots {
             // Up to 256: a list of many rows with one button is what --near is for, and breadth first isn't screen order.
-            let matchingControls = AccessibilityElementMatching.allNodes(under: searchRoot, children: children(of:), matches: {
+            let matchingControls = AccessibilityElementMatching.allNodes(under: searchRoot.root, children: children(of:), matches: {
                 AccessibilityElementMatching.matchesRoleAndTitle(nodeFacts(of: $0), locator: locator)
             }, limit: 256)
             var visibleControls: [(control: AXUIElement, controlFrame: CGRect)] = []
@@ -736,7 +736,9 @@ final class AccessibilityKitScreenController: KitScreenControlling {
                 }
             }
             if let nearestIndex = AccessibilityElementMatching.indexOfFrame(nearest: screenPoint, among: visibleControls.map(\.controlFrame)) {
-                return foundElement(visibleControls[nearestIndex].control, applicationElement: applicationElement)
+                return foundElement(
+                    visibleControls[nearestIndex].control, foundUnderAWebArea: searchRoot.isAWebArea, applicationElement: applicationElement
+                )
             }
         }
         return nil
@@ -771,10 +773,12 @@ final class AccessibilityKitScreenController: KitScreenControlling {
     /// areas among its own parents, not from which search found it: a
     /// control in a side panel or a second page, found by the window-wide
     /// search, is still web content (the pointer, never AXPress) and is
-    /// checked against its own pages.
-    private func foundElement(_ element: AXUIElement, applicationElement: AXUIElement) -> KitFoundElement {
+    /// checked against its own pages. One found under a web area stays web
+    /// content even when its walk up is cut short.
+    private func foundElement(_ element: AXUIElement, foundUnderAWebArea: Bool, applicationElement: AXUIElement) -> KitFoundElement {
         let elementFrame = frame(of: element) ?? .zero
-        let elementPages = pages(of: element)
+        let walkedPages = pages(of: element)
+        let elementPages = foundUnderAWebArea ? walkedPages.forAnElementFoundUnderAWebArea() : walkedPages
         return KitFoundElement(
             frame: elementFrame,
             role: attribute(kAXRoleAttribute, of: element) as? String,

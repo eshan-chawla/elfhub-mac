@@ -23,19 +23,28 @@ nonisolated enum KitToggleState: String, Equatable, Sendable {
 
 /// The pages something on screen is in, as the private-website line
 /// judges them: the web area among its own parents (a frame's page), then
-/// each page around it, up to the window.
+/// each page around it, read all the way up to the application element.
 nonisolated struct KitPageChain: Equatable, Sendable {
     /// The addresses that could be read, nearest first.
     var readableAddresses: [String] = []
     /// A web area among them whose address couldn't be read (none, empty or
     /// not an address), or a walk up that stopped at its cap before the
-    /// window: in a browser, a page that can't be told.
+    /// top: in a browser, a page that can't be told.
     var includesAPageThatCantBeTold = false
 
     /// Outside web content: no web area among its parents.
     static let none = KitPageChain()
 
     var isInsideWebContent: Bool { !readableAddresses.isEmpty || includesAPageThatCantBeTold }
+
+    /// These pages, for an element a search found under a web area: that
+    /// page is among its parents whatever the walk read, so a walk that
+    /// found no web area (a parent that couldn't be read: an ancestor
+    /// re-rendering, a read timing out) leaves web content whose page can't
+    /// be told, never "outside web content", which would let it be pressed.
+    func forAnElementFoundUnderAWebArea() -> KitPageChain {
+        isInsideWebContent ? self : KitPageChain(includesAPageThatCantBeTold: true)
+    }
 }
 
 nonisolated enum AccessibilityElementMatching {
@@ -167,16 +176,18 @@ nonisolated enum AccessibilityElementMatching {
     }
 
     /// How many nodes the walk up to a node's pages reads, the node itself
-    /// included: far more than a page nests, so it reaches the window, and
-    /// cheap (each node's role and parent are all it reads).
+    /// included: far more than a page nests, so it reaches the application
+    /// element, and cheap (each node's role and parent are all it reads).
     static let maximumAncestorDepthForPages = 256
 
     /// Every page a node is in: each web area among it and its own parents,
-    /// nearest first, up to the window. A frame is judged with the pages
-    /// around it, never instead of them, so a frame that isn't private
-    /// (about:blank, a widget, a PDF viewer) can't stand in for a private
-    /// page around it. A walk that reaches its cap first counts as web
-    /// content whose page can't be told.
+    /// nearest first, past the window up to the application element, where
+    /// the parents end (or where a parent can't be read: an element a page
+    /// search found is then kept in a page by `forAnElementFoundUnderAWebArea`).
+    /// A frame is judged with the pages around it, never instead of them,
+    /// so a frame that isn't private (about:blank, a widget, a PDF viewer)
+    /// can't stand in for a private page around it. A walk that reaches its
+    /// cap first counts as web content whose page can't be told.
     static func pageChain<Node>(
         of node: Node,
         parent: (Node) -> Node?,

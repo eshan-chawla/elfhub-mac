@@ -408,6 +408,47 @@ struct KitScreenActionExecutorTests {
         }
     }
 
+    @Test func anElementInAFrameOfAPrivatePageIsRefusedByItsOwnPagesAlone() async throws {
+        let fakeScreen = FakeKitScreen()
+        fakeScreen.privateHosts = ["bank.example.com"]
+        // The tab's own page isn't private and the focus is in no page: only the element's own pages can refuse it.
+        fakeScreen.currentPageAddress = "https://news.example.com/"
+        fakeScreen.elementsByDomIdentifier["pay"] = FakeKitScreen.webElement(
+            pageAddress: "about:blank", pagesAround: ["https://bank.example.com/accounts"]
+        )
+        for step in ["click", "hover"] {
+            #expect(try await Self.perform([step, "--app", Self.chrome, "--dom-id", "pay"], on: fakeScreen)
+                == .failure(KitScreenActionExecutor.privateWebsiteRefusal), "\(step)")
+        }
+        #expect(fakeScreen.actions.isEmpty)
+    }
+
+    @Test func anElementThePageSearchFoundIsNeverPressedWhenItsWalkReadsNoPage() async throws {
+        // A parent that couldn't be read (an ancestor re-rendering, a read timing out) ends the walk below the page.
+        let cutOffButton = FakeAccessibilityNode("AXButton", in: FakeAccessibilityNode("AXGroup"))
+        #expect(FakeAccessibilityNode.pages(of: cutOffButton) == .none)
+        let elementPages = FakeAccessibilityNode.pages(of: cutOffButton).forAnElementFoundUnderAWebArea()
+        #expect(elementPages == KitPageChain(includesAPageThatCantBeTold: true))
+        // A walk that read the page keeps what it read.
+        let pageButton = FakeAccessibilityNode("AXButton", in: FakeAccessibilityNode("AXWebArea", addressValue: "https://news.example.com/"))
+        #expect(FakeAccessibilityNode.pages(of: pageButton).forAnElementFoundUnderAWebArea()
+            == KitPageChain(readableAddresses: ["https://news.example.com/"]))
+        // Made as the real controller makes a found element: web content, so the pointer and never AXPress; in a
+        // browser, a page that can't be told.
+        let fakeScreen = FakeKitScreen()
+        fakeScreen.elementsByDomIdentifier["save"] = KitFoundElement(
+            frame: CGRect(x: 0, y: 0, width: 60, height: 20), role: "AXButton",
+            isInsideWebContent: elementPages.isInsideWebContent, pages: elementPages,
+            isOnTopAtItsCentre: true, toggleState: nil, handle: nil
+        )
+        #expect(try await Self.perform(["click", "--app", Self.chrome, "--dom-id", "save"], on: fakeScreen)
+            == .failure(KitScreenActionExecutor.unknownPageRefusal(in: Self.chrome)))
+        #expect(fakeScreen.actions.isEmpty)
+        fakeScreen.browserBundleIdentifiers = []
+        #expect(try await Self.perform(["click", "--app", Self.chrome, "--dom-id", "save"], on: fakeScreen).ok)
+        #expect(fakeScreen.actions == ["pointer click at 30,10"])
+    }
+
     @Test func keysAreRefusedWhenTheFocusIsInAnotherPageWhileTheTabsOwnPageIsPrivate() async throws {
         let fakeScreen = FakeKitScreen()
         fakeScreen.privateHosts = ["bank.example.com"]

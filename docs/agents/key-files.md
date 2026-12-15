@@ -843,7 +843,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`AccessibilityElementMatching.swift`** (~250 lines) — pure: `KitToggleState`, `KitPageChain`, node and window facts, `find` (DOM
   id, else role and title, breadth first within 60 levels / 8,000 nodes), `allNodes` (every match, same order),
   `indexOfFrame(nearest:among:)` (the nearest frame within 24 points of a spot; for `--near`), `isFolderPickerWindow`,
-  `toggleState(fromAccessibilityValue:)`, `pageChain` (every web area among a node's own parents up to the window, within 256
+  `toggleState(fromAccessibilityValue:)`, `pageChain` (every web area among a node's own parents up to the application, within 256
   nodes), `readablePageAddress(fromAccessibilityValue:)` (an AXURL that tells the page, else nil).
 - **`ElfhubEntryPoint.swift`** (~30 lines) — `@main`: `elfhub act …` runs `KitActCommandLine` and exits; otherwise `elfhubApp.main()`.
 - **`BrowserExtensionSettingsRow.swift`** (~105 lines) — Settings › Tools & capabilities › Acting on your screen › "Browser

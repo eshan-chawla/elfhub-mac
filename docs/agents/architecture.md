@@ -1249,9 +1249,11 @@
     right before the action and before every typed character —, Accessibility, screen unlocked, app not private, and for clicks /
     keys / text the app in front, and every page the element or the keyboard focus is in, and the tab's own page (the main window's
     first web area), not a private website and, in a browser, each a page that can be told (`AccessibilityElementMatching.pageChain`:
-    every web area among its own parents up to the window, a frame with each page around it, which also makes the element web
-    content; an AXURL that's missing, empty or not an address, or a walk past its 256-node cap, is a page that can't be told; a
-    drag by an offset is judged by what's at its drop point; the focus in no page, as with the folder picker open, adds none);
+    every web area among its own parents up to the application element, a frame with each page around it, which also makes the
+    element web content; an AXURL that's missing, empty or not an address, or a walk past its 256-node cap, is a page that can't be
+    told, and so is an element the page search found whose walk read no web area (`KitPageChain.forAnElementFoundUnderAWebArea`:
+    still web content, never AXPress); a drag by an offset is judged by what's at its drop point; the focus in no page, as with
+    the folder picker open, adds none);
     `check page-address` reads the tab's own page; text is never typed, and keys never pressed, into a password field; under
     Secure Event Input only a ⌘ or ⌃ shortcut goes through, never paste (⌘V). Typing stops at the next character when
     the run is stopped, ends (`KitActServer.endSession` marks its session ended before the pointer goes back) or runs out of time,
