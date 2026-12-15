@@ -100,6 +100,7 @@ final class SystemComputerUseWakeGuard: ComputerUseWakeGuarding {
     var isHoldingAssertion: Bool { heldAssertionIdentifier != nil }
 
     private var observations: [(notificationCenter: NotificationCenter, observerToken: NSObjectProtocol)] = []
+    private var screenLockNotificationTarget: ScreenLockNotificationTarget?
     private var onScreenBecameUnavailable: ((ComputerUseScreenUnavailability) -> Void)?
 
     func keepAwake() {
@@ -146,7 +147,18 @@ final class SystemComputerUseWakeGuard: ComputerUseWakeGuarding {
         for (notificationName, unavailability) in watchedWorkspaceNotifications {
             observe(notificationName, in: workspaceNotificationCenter, as: unavailability)
         }
-        observe(Self.screenIsLockedNotificationName, in: DistributedNotificationCenter.default(), as: .screenLocked)
+        let screenLockNotificationTarget = ScreenLockNotificationTarget()
+        screenLockNotificationTarget.onScreenLocked = { [weak self] in
+            self?.onScreenBecameUnavailable?(.screenLocked)
+        }
+        DistributedNotificationCenter.default().addObserver(
+            screenLockNotificationTarget,
+            selector: #selector(ScreenLockNotificationTarget.screenDidLock(_:)),
+            name: Self.screenIsLockedNotificationName,
+            object: nil,
+            suspensionBehavior: .deliverImmediately
+        )
+        self.screenLockNotificationTarget = screenLockNotificationTarget
     }
 
     private func observe(_ notificationName: Notification.Name, in notificationCenter: NotificationCenter, as unavailability: ComputerUseScreenUnavailability) {
@@ -165,6 +177,14 @@ final class SystemComputerUseWakeGuard: ComputerUseWakeGuarding {
             observation.notificationCenter.removeObserver(observation.observerToken)
         }
         observations.removeAll()
+        if let screenLockNotificationTarget {
+            DistributedNotificationCenter.default().removeObserver(
+                screenLockNotificationTarget,
+                name: Self.screenIsLockedNotificationName,
+                object: nil
+            )
+            self.screenLockNotificationTarget = nil
+        }
         onScreenBecameUnavailable = nil
     }
 
@@ -173,5 +193,15 @@ final class SystemComputerUseWakeGuard: ComputerUseWakeGuarding {
         let isScreenLocked = (sessionDictionary[Self.sessionScreenIsLockedKey] as? Bool) ?? false
         let isOnConsole = (sessionDictionary[kCGSessionOnConsoleKey as String] as? Bool) ?? true
         return ComputerUseScreenUnavailability.fromSessionState(isScreenLocked: isScreenLocked, isOnConsole: isOnConsole)
+    }
+}
+
+/// The lock notification's target. AppKit holds distributed notifications back for an app that isn't in
+/// front, which elfhub isn't during a run, unless the observer asks for immediate delivery — and only the
+/// target-and-selector registration can ask.
+private final class ScreenLockNotificationTarget: NSObject {
+    var onScreenLocked: (() -> Void)?
+    @objc func screenDidLock(_ notification: Notification) {
+        MainActor.assumeIsolated { onScreenLocked?() }
     }
 }

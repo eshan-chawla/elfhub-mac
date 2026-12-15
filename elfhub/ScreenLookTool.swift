@@ -138,6 +138,10 @@ final class ScreenLookForTurn {
             whatTheImageIs = "here's the user's screen as it is now"
         }
         try Task.checkCancellation()
+        // Locked while the picture was taken: it may show the lock screen.
+        if let screenUnavailability = currentScreenUnavailability() {
+            return .failure(LookAtScreenTool.screenUnavailableReason(screenUnavailability))
+        }
         recordShown(capture, showsTheScreenAsTheUserAsked: showsTheHeldCapture)
         // What's on the screen can steer what the Elf writes next.
         toolContext.influencedBy.insert(.screen)

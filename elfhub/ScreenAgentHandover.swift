@@ -254,6 +254,12 @@ final class ScreenWorkForTurn {
             return .failure(screenWorkUnavailable.reasonForElf)
         }
 
+        // The first screenshot took a moment: a screen that locked meanwhile
+        // starts no sub-task, and the picture is dropped with the setup.
+        if let screenUnavailability = currentScreenUnavailability() {
+            return .failure(Self.screenUnavailableReason(screenUnavailability))
+        }
+
         handoverCount += 1
         let budgetAtSubtaskStart = RequestBudgetReading(requestBudget)
         let subtaskRecordIdentifier = beginSubtaskRecord(for: subtask, modelName: screenAgentSetup.modelName)
@@ -354,7 +360,8 @@ final class ScreenWorkForTurn {
         guard !endsTheElfsRun else { return outcome }
         // A sleeping or locked screen, or another user's, is never captured;
         // looking won't work either until the user is back.
-        guard runResult.screenUnavailabilityThatEndedTheRun == nil else {
+        // The report took a while to write: a lock then is not seen by the run.
+        guard runResult.screenUnavailabilityThatEndedTheRun == nil, currentScreenUnavailability() == nil else {
             outcome.resultText += "\n\n" + Self.noFreshScreenshotNote
             return outcome
         }
@@ -367,6 +374,12 @@ final class ScreenWorkForTurn {
         try Task.checkCancellation()
         guard let captureAfterWork else {
             outcome.resultText += "\n\n" + noFreshScreenshotNoteForThisElf
+            return outcome
+        }
+        // Locked while the picture was taken: it may show the lock screen,
+        // so it is dropped, and looking won't work either.
+        guard currentScreenUnavailability() == nil else {
+            outcome.resultText += "\n\n" + Self.noFreshScreenshotNote
             return outcome
         }
         recordCaptureShownToElf(captureAfterWork)

@@ -697,24 +697,41 @@
   (`kIOPMAssertionTypePreventUserIdleDisplaySleep`, "elfhub is working on your screen" — no display or idle system sleep) for the whole run,
   foreground or background — steps, waits, approval cards, the model's thinking — and `finishComputerUseRun` releases it (a newer begin
   first releases one still held; the guard's deinit too). During the run it watches `NSWorkspace` `willSleep`, `screensDidSleep` and
-  `sessionDidResignActive` and the distributed `com.apple.screenIsLocked`; one firing sets `ScreenActionCoordinator.screenUnavailability`
-  (`screenBecameUnavailable(reason:)`, cleared at the next begin): a waiting approval card is dropped, a step being fired stops, a wait ends
-  at once (`waitInComputerUseRun`, cancelled like Esc ends it, throwing `ComputerUseScreenUnavailableError`). Before every step (first, so
-  an
-  unlock password is never read as taking over) and again right before it fires, the flag and `CGSessionCopyCurrentDictionary`
+  `sessionDidResignActive` and the distributed `com.apple.screenIsLocked`, the lock through its own target-and-selector observer registered
+  for immediate delivery (`suspensionBehavior: .deliverImmediately`: AppKit holds distributed notifications back from an app that isn't in
+  front, as elfhub isn't during a run); one firing sets `ScreenActionCoordinator.screenUnavailability` (`screenBecameUnavailable(reason:)`,
+  cleared at the next begin): a waiting approval card is dropped, a step being fired stops, a wait ends at once (`waitInComputerUseRun`,
+  cancelled like Esc ends it, throwing `ComputerUseScreenUnavailableError`). A wait also checks the session (`currentScreenUnavailability()`)
+  when it starts and when it ends, so none starts on a locked screen and one that ends on it throws the same error, notification or not
+  (`sleepInComputerUseRunWait` does the sleeping; tests replace it). Before every step (first, so an unlock password is never read as
+  taking over) and again right before it fires, the flag and `CGSessionCopyCurrentDictionary`
   (`CGSSessionScreenIsLocked`, `kCGSessionOnConsoleKey`) are checked; then the step is refused as the user's step ("the Mac went to sleep.",
   "the screen locked.", "you switched to another user." — `ComputerUseStepPerformance.screenUnavailability`), logged as `handedToUser` with
   that reason, and the sub-task ends `.usersStep` (not spoken by the run; the Elf is told, hand-overs close for the turn, a background task
-  asks how to go on). Nothing resumes on its own: the refused step is kept as `stepLeftWaitingForApproval` for "continue", and
+  asks how to go on). Inside a run, `ComputerUseLiveScreen`'s capture methods are the gate for every picture (the model's screenshot and
+  zoom, the settled look and its settle frames, the fresh capture after click_element scrolled, the comparison frame for a click's target,
+  trace frames): each checks `currentScreenUnavailability()` before it captures and again once the picture is in (settle frames are
+  checked before they're taken and are never sent), and a capture that returns on a screen that went away is dropped — `ComputerUseScreenUnavailableError`, nothing sent, recorded or kept (not even the
+  window's controls read beside it); the comparison then reads "unchanged" and the coordinator refuses the step. The window's controls
+  read for the run's first screenshot (`describeInterface`, which the pipeline took before the run) are gated the same way: not read on
+  an unavailable screen, and dropped (nil) if it went away during the read. All of it goes through
+  `ComputerUseScreenCapturer` (`.live`: ScreenCaptureKit, Accessibility, `Task.sleep`; tests pass their own, so none touches the real
+  screen). `ComputerUseSession` ends the run as the user's step when a screenshot, zoom, read_page (checked before the page is read) or
+  click_element's post-scroll capture finds the screen gone ("Not executed: the screen locked.", a `usersStep` trace step; the click kept
+  for "continue"), and when the round's settled look does, the last result gets " (no screenshot afterwards: the screen locked.)" and no
+  image. Nothing resumes on its own: the refused step is kept as `stepLeftWaitingForApproval` for "continue", and
   `ComputerUseSession` / `ScreenAgentRunResult.screenUnavailabilityThatEndedTheRun` say why; `ScreenWorkForTurn`
   (`screenUnavailabilityThatStoppedTheWork`) passes it to the Elf's history: "(you stopped before: … — the screen locked; carry on if they
   ask, …)", or "(the screen work stopped while waiting: …)" when a wait ended. A real system sleep (`willSleep`, `.wentToSleep`) ends the
   Elf's run like a stop (`endsTheElfsRunWhenTheMacSleeps`, foreground only) and the turn finishes locally with
   `ScreenWorkForTurn.macWentToSleepReply` and no further model request; a lock, another user or only the display sleeping
   (`screensDidSleep`, `.displayWentToSleep`, same wording) keep the Elf's round. Outside a run, `look_at_screen` (`ScreenLookForTurn`) and a
-  hand-over (`ScreenWorkForTurn.currentScreenUnavailability`, before the first capture; foreground turns and background tasks alike,
-  so a task that starts while the Mac is locked never captures the lock screen) check the session as it is now —
+  hand-over (`ScreenWorkForTurn.currentScreenUnavailability`, before the first capture and again once it is in, so a lock meanwhile starts
+  no sub-task; foreground turns and background tasks alike, so a task that starts while the Mac is locked never captures the lock
+  screen) check the session as it is now —
   `wakeGuard.currentSessionUnavailability()`, never the run's remembered flag — and answer "couldn't look: …" / refuse with the reason;
+  The look checks again once its fresh capture is in, and the hand-over's after-work screenshot is taken only while the session is still
+  available and dropped (with `noFreshScreenshotNote`) if it went away while it was taken or while the report was written;
   `finishComputerUseRun` doesn't put the pointer back (`restorePointerIfUntouched`) while the screen is unavailable. The unit-test host
   gets `InertComputerUseWakeGuard` (no assertion, no observers); tests inject a fake.
 - **Quiet screen work** (`ComputerUseFeedbackSettings`; two switches under Settings › Tools & capabilities › Acting on your screen,

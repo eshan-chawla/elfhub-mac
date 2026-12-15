@@ -628,6 +628,29 @@ struct ScreenLookToolTests {
         #expect(unlockedOutcome.image?.data == heldImageData)
     }
 
+    @Test func aLookTakenWhileTheScreenLockedIsNotShown() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        var sessionUnavailability: ComputerUseScreenUnavailability?
+        let freshCaptureSource = FreshCaptureSource()
+        let screenLook = ScreenLookForTurn(
+            heldCaptures: [],
+            coordinateConvention: .imagePixels,
+            currentScreenUnavailability: { sessionUnavailability },
+            captureFreshScreen: {
+                // The screen locks while the picture is being taken.
+                sessionUnavailability = .screenLocked
+                return try freshCaptureSource.capture()
+            }
+        )
+        let outcome = try await look(with: screenLook, toolContext: toolContext)
+        #expect(outcome.isFailure)
+        #expect(outcome.resultText == "couldn't look: the screen locked.")
+        #expect(outcome.image == nil)
+        #expect(!screenLook.hasShownTheElfTheScreen)
+        #expect(!toolContext.influencedBy.contains(.screen))
+    }
+
     // MARK: - When the voice screenshot is taken
 
     @Test func theVoicePrefetchHappensAtKeyUp() {

@@ -1008,6 +1008,10 @@ final class ScreenActionCoordinator: ObservableObject {
     private(set) var screenUnavailability: ComputerUseScreenUnavailability?
     /// The run's waits in progress, ended at once when the screen goes away.
     private var computerUseRunWaitTasks: [UUID: Task<Void, Error>] = [:]
+    /// Sleeps for a run's wait; replaced in tests so none really waits.
+    var sleepInComputerUseRunWait: (_ seconds: Double) async throws -> Void = { seconds in
+        try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+    }
 
     /// The Mac went to sleep, the screen locked, or the user switched away
     /// during the run: a waiting card is dropped, a step being fired stops
@@ -1049,13 +1053,15 @@ final class ScreenActionCoordinator: ObservableObject {
 
     /// A run's wait (the model's `wait`): ends early, like Esc ends it, when
     /// the screen goes away — then it throws ComputerUseScreenUnavailableError.
+    /// The session itself is checked when the wait starts and when it ends,
+    /// so a lock whose notification never came still ends the run.
     func waitInComputerUseRun(seconds: Double) async throws {
-        if let screenUnavailability {
-            throw ComputerUseScreenUnavailableError(unavailability: screenUnavailability)
+        if let unavailability = currentScreenUnavailability() {
+            throw ComputerUseScreenUnavailableError(unavailability: unavailability)
         }
         let waitIdentifier = UUID()
         let waitTask = Task<Void, Error> {
-            try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+            try await self.sleepInComputerUseRunWait(seconds)
         }
         computerUseRunWaitTasks[waitIdentifier] = waitTask
         defer { computerUseRunWaitTasks[waitIdentifier] = nil }
@@ -1071,6 +1077,9 @@ final class ScreenActionCoordinator: ObservableObject {
                 throw ComputerUseScreenUnavailableError(unavailability: screenUnavailability)
             }
             throw error
+        }
+        if let unavailability = currentScreenUnavailability() {
+            throw ComputerUseScreenUnavailableError(unavailability: unavailability)
         }
     }
 

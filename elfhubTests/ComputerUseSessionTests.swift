@@ -59,14 +59,33 @@ final class FakeComputerUseScreen: ComputerUseScreen {
         return Self.capture(imageData: Self.jpegData(withBoxAt: boxOrigin))
     }
 
-    func captureScreen() async throws -> CompanionScreenCapture { currentCapture() }
+    /// As the live screen does: nothing is captured while the screen is
+    /// asleep, locked or another user's.
+    private func throwIfScreenIsUnavailable() throws {
+        if let screenUnavailabilityToReturn {
+            throw ComputerUseScreenUnavailableError(unavailability: screenUnavailabilityToReturn)
+        }
+    }
+
+    func captureScreen() async throws -> CompanionScreenCapture {
+        try throwIfScreenIsUnavailable()
+        return currentCapture()
+    }
+
+    /// The screen locks while it settles after acting.
+    var locksDuringSettledCapture = false
 
     func captureScreenAfterSettling(previousCapture: CompanionScreenCapture) async throws -> CompanionScreenCapture {
-        currentCapture()
+        if locksDuringSettledCapture {
+            screenUnavailabilityToReturn = .screenLocked
+        }
+        try throwIfScreenIsUnavailable()
+        return currentCapture()
     }
 
     func captureZoomedRegion(_ regionInScreenshotPixels: CGRect, of capture: CompanionScreenCapture) async throws -> Data {
-        Self.jpegData(withBoxAt: nil)
+        try throwIfScreenIsUnavailable()
+        return Self.jpegData(withBoxAt: nil)
     }
 
     /// Receipts handed out in order for performed steps; once used up (or
@@ -628,6 +647,35 @@ struct ComputerUseSessionTests {
         #expect(results[2].resultText.contains("12") && results[2].resultText.contains("34"))
         #expect(screen.waitedSeconds == [2])
         #expect(screen.performedActions.isEmpty)
+    }
+
+    @Test func lookingAtALockedScreenEndsTheRunAsTheUsersStepWithoutACapture() async {
+        // read_page is a tool of its own, not a member of the computer toolset.
+        for lookingCall in [toolsetCall("a", "screenshot"), toolsetCall("a", "zoom", #"{"region":[0,0,400,300]}"#), readPageCall("a")] {
+            let screen = FakeComputerUseScreen()
+            screen.screenUnavailabilityToReturn = .screenLocked
+            let session = makeSession(screen: screen)
+            let stepResult = await session.runStep([lookingCall])
+            #expect(computerResults(stepResult).first?.resultText == "Not executed: the screen locked.")
+            #expect(computerResults(stepResult).first?.image == nil)
+            #expect(stepResult.ending == .stopNow(spokenReason: "the screen locked."))
+            #expect(session.screenUnavailabilityThatEndedTheRun == .screenLocked)
+            #expect(screen.captureCount == 0 && screen.browserPageReadCount == 0)
+        }
+    }
+
+    @Test func aLockDuringTheSettledLookSendsNoScreenshotAndEndsTheRun() async {
+        let screen = FakeComputerUseScreen()
+        screen.locksDuringSettledCapture = true
+        let session = makeSession(screen: screen)
+        let stepResult = await session.runStep([toolsetCall("a", "left_click", #"{"coordinate":[100,200]}"#)])
+        let clickResult = computerResults(stepResult).first
+        #expect(screen.performedActions.count == 1)
+        #expect(clickResult?.image == nil)
+        #expect(clickResult?.resultText.hasSuffix(" (no screenshot afterwards: the screen locked.)") == true)
+        #expect(stepResult.ending == .stopNow(spokenReason: "the screen locked."))
+        #expect(session.screenUnavailabilityThatEndedTheRun == .screenLocked)
+        #expect(session.performedStepDescriptions.count == 1)
     }
 
     @Test func theUserSayingNoOrTakingOverEndsTheRunAtOnce() async {

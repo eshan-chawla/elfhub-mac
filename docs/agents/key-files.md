@@ -445,8 +445,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   acts through with one `ComputerUseRunApproval` for the whole request) gets only the user's own words for consent, never the sub-task; the
   report marks the turn screen-influenced and only the user stopping it ends the Elf's run (their step leaves one round to tell them) —
   and, in a foreground turn, the Mac itself going to sleep (`endsTheElfsRunWhenTheMacSleeps`, `stoppedBecauseTheMacWentToSleep`,
-  `macWentToSleepReply`); a locked session refuses the hand-over before any capture (`currentScreenUnavailability`), a sub-task a sleep or
-  lock ended takes no screenshot for the Elf, and `screenUnavailabilityThatStoppedTheWork` feeds the history note.
+  `macWentToSleepReply`); a locked session refuses the hand-over before any capture and again once the first one is in (`currentScreenUnavailability`), a
+  sub-task a sleep or lock ended, or a lock that came before or during the after-work capture, takes no screenshot for the Elf, and `screenUnavailabilityThatStoppedTheWork` feeds the history note.
   `ComputerUseLiveScreen` takes that shared approval. Every foreground Elf turn in action mode (`CompanionTurnPipeline`, with
   `ComputerUseRequestBudget.foregroundDeadline`) and every background task run the user let use the screen
   (`CompanionManager.screenAccessForBackgroundTask`, with `ElfTaskScheduler.screenWorkDeadline(runDeadline:)`, which ends screen work before
@@ -864,7 +864,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   personal numbers hidden when asked — in the page's text also a value judged with the piece before it as its label, then cut) and
   `AccessibilityBrowserPageSource` (`@MainActor`: refusals, the walk off the main thread, the
   latest map's `AXUIElement`s by number — `elementNode(number:inMapWithIdentifier:)`, for a later step to find element N again).
-- **`ComputerUseSession.swift`** (~1,100 lines) — One multi-step run on the screen (a screen agent's sub-task, foreground or background):
+- **`ComputerUseSession.swift`** (~1,240 lines) — One multi-step run on the screen (a screen agent's sub-task, foreground or background):
   `ComputerUseSession` runs each model round's screen calls in order (`stepsTaken` counts the rounds that acted or looked, waits apart; a
   round counts the moment its first action is performed, so a round that Esc, a declined card or the user's own step ends partway still
   counts beside the action it listed — steps are rounds, while the numbered step lines are actions) (a round can also be fed a call at a
@@ -879,8 +879,12 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   approval cards, plus the look after a round that did more than wait) and the approval cards' waits and count into the request's budget
   (`requestBudget`; its own budget when none is given), applies the guard; `ComputerUseScreen` (pretend screen in tests) and
   `ComputerUseLiveScreen` (capture + the coordinator, settle by fingerprint, the window's controls read alongside each screenshot's
-  capture; its waits go through the coordinator so sleep or a lock ends them). A step or wait ended by sleep, a lock or a user switch ends
-  the run as the user's step, keeps the refused step for "continue" and sets `screenUnavailabilityThatEndedTheRun`. With a
+  capture; its waits go through the coordinator so sleep or a lock ends them; every capture, Accessibility read and settle sleep goes
+  through `ComputerUseScreenCapturer`, `.live` in the app and the test's own in tests; each capture checks the screen before and after
+  (settle frames are checked before they're taken and are never sent) and throws `ComputerUseScreenUnavailableError` rather than return a picture of a screen that's asleep, locked or another user's, and
+  `describeInterface`'s own read of the window's controls checks it the same way and gives nil).
+  A step, wait or look (screenshot, zoom, read_page, the settled look) ended by sleep, a lock or a user switch ends the run as the
+  user's step, keeps the refused step for "continue" and sets `screenUnavailabilityThatEndedTheRun`. With a
   `traceRecorder` it tells the run trace each step and frame (one extra capture between a round's steps, never replacing `latestCapture`
   and not counted as the run's time; a plain capture for a last step no look follows). `.readPage` asks the screen for the page
   (`readBrowserPage`), answers with `BrowserPageFormatter`'s text (or the reason, without stopping the round), keeps

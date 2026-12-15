@@ -65,6 +65,41 @@ struct ComputerUseWakeGuardTests {
         FakeComputerUseScreen.capture(imageData: FakeComputerUseScreen.jpegData(withBoxAt: nil))
     }
 
+    /// A live screen whose pictures come from `capturer`, never the real screen.
+    private func makeLiveScreen(screenActionCoordinator: ScreenActionCoordinator, capturer: ComputerUseScreenCapturer) -> ComputerUseLiveScreen {
+        ComputerUseLiveScreen(
+            screenActionCoordinator: screenActionCoordinator,
+            visionProfile: .claudeStandardResolution,
+            displayID: CGMainDisplayID(),
+            userUtterance: "export my budget",
+            turnToken: screenActionCoordinator.beginTurn(),
+            runApproval: ComputerUseRunApproval(),
+            capturer: capturer
+        )
+    }
+
+    /// Never calls ScreenCaptureKit or Accessibility: every capture calls
+    /// `countCapture` and returns `firstCapture()` or `Data([1])`, the window
+    /// in front reads as nothing, and settling doesn't wait.
+    private func countingCapturer(countCapture: @escaping @MainActor () -> Void) -> ComputerUseScreenCapturer {
+        ComputerUseScreenCapturer(
+            captureDisplay: { _, _, _ in
+                countCapture()
+                return firstCapture()
+            },
+            captureComparisonFrame: { _ in
+                countCapture()
+                return Data([1])
+            },
+            captureZoomedRegion: { _, _ in
+                countCapture()
+                return Data([1])
+            },
+            snapshotOfFrontmostWindow: { nil },
+            sleepWhileSettling: { _ in }
+        )
+    }
+
     // MARK: - Keeping the Mac awake
 
     @Test func theAssertionIsHeldForTheWholeRunAndReleased() {
@@ -199,17 +234,9 @@ struct ComputerUseWakeGuardTests {
     @Test func sleepEndsAWaitAtOnce() async throws {
         let wakeGuard = FakeComputerUseWakeGuard()
         let screenActionCoordinator = ScreenActionCoordinator(wakeGuard: wakeGuard)
-        let turnToken = screenActionCoordinator.beginTurn()
+        let liveScreen = makeLiveScreen(screenActionCoordinator: screenActionCoordinator, capturer: countingCapturer {})
         let runIdentifier = screenActionCoordinator.beginComputerUseRun()
         defer { screenActionCoordinator.finishComputerUseRun(runIdentifier, didTryToAct: false) }
-        let liveScreen = ComputerUseLiveScreen(
-            screenActionCoordinator: screenActionCoordinator,
-            visionProfile: .claudeStandardResolution,
-            displayID: CGMainDisplayID(),
-            userUtterance: "wait for the export",
-            turnToken: turnToken,
-            runApproval: ComputerUseRunApproval()
-        )
         let computerUseSession = ComputerUseSession(
             screen: liveScreen,
             firstCapture: firstCapture(),
@@ -247,6 +274,144 @@ struct ComputerUseWakeGuardTests {
         try? await Task.sleep(nanoseconds: 100_000_000)
         waitTask.cancel()
         await #expect(throws: CancellationError.self) { try await waitTask.value }
+    }
+
+    @Test func aWaitNeverStartsOnAScreenFoundLocked() async {
+        let wakeGuard = FakeComputerUseWakeGuard()
+        let screenActionCoordinator = ScreenActionCoordinator(wakeGuard: wakeGuard)
+        var sleepCount = 0
+        screenActionCoordinator.sleepInComputerUseRunWait = { _ in sleepCount += 1 }
+        let runIdentifier = screenActionCoordinator.beginComputerUseRun()
+        defer { screenActionCoordinator.finishComputerUseRun(runIdentifier, didTryToAct: false) }
+        // No notification arrived: only the session check knows.
+        wakeGuard.sessionUnavailability = .screenLocked
+        await #expect(throws: ComputerUseScreenUnavailableError(unavailability: .screenLocked)) {
+            try await screenActionCoordinator.waitInComputerUseRun(seconds: 30)
+        }
+        #expect(sleepCount == 0)
+    }
+
+    @Test func aWaitThatEndsOnALockedScreenIsTheUsersStep() async {
+        let wakeGuard = FakeComputerUseWakeGuard()
+        let screenActionCoordinator = ScreenActionCoordinator(wakeGuard: wakeGuard)
+        screenActionCoordinator.sleepInComputerUseRunWait = { _ in wakeGuard.sessionUnavailability = .switchedToAnotherUser }
+        let runIdentifier = screenActionCoordinator.beginComputerUseRun()
+        defer { screenActionCoordinator.finishComputerUseRun(runIdentifier, didTryToAct: false) }
+        await #expect(throws: ComputerUseScreenUnavailableError(unavailability: .switchedToAnotherUser)) {
+            try await screenActionCoordinator.waitInComputerUseRun(seconds: 30)
+        }
+        #expect(screenActionCoordinator.screenUnavailability == .switchedToAnotherUser)
+    }
+
+    @Test func aLockedScreenIsNeverCapturedByARun() async {
+        let wakeGuard = FakeComputerUseWakeGuard()
+        let screenActionCoordinator = ScreenActionCoordinator(wakeGuard: wakeGuard)
+        var captureCount = 0
+        let liveScreen = makeLiveScreen(screenActionCoordinator: screenActionCoordinator, capturer: countingCapturer { captureCount += 1 })
+        // No notification arrived: only the session check knows.
+        wakeGuard.sessionUnavailability = .screenLocked
+        await #expect(throws: ComputerUseScreenUnavailableError(unavailability: .screenLocked)) { try await liveScreen.captureScreen() }
+        await #expect(throws: ComputerUseScreenUnavailableError(unavailability: .screenLocked)) {
+            try await liveScreen.captureScreenAfterSettling(previousCapture: firstCapture())
+        }
+        await #expect(throws: ComputerUseScreenUnavailableError(unavailability: .screenLocked)) {
+            try await liveScreen.captureZoomedRegion(CGRect(x: 0, y: 0, width: 100, height: 100), of: firstCapture())
+        }
+        var captureWithComparisonFrame = firstCapture()
+        captureWithComparisonFrame.comparisonImageData = Data([1])
+        #expect(await liveScreen.targetRegionChanged(since: captureWithComparisonFrame, aroundScreenshotPixel: CGPoint(x: 100, y: 200)) == false)
+        #expect(captureCount == 0)
+    }
+
+    @Test func aCaptureTakenWhileTheScreenLockedIsDropped() async {
+        let wakeGuard = FakeComputerUseWakeGuard()
+        let screenActionCoordinator = ScreenActionCoordinator(wakeGuard: wakeGuard)
+        var captureCount = 0
+        var capturer = countingCapturer { captureCount += 1 }
+        // The screen locks while the picture is being taken.
+        capturer.captureDisplay = { _, _, _ in
+            captureCount += 1
+            wakeGuard.sessionUnavailability = .screenLocked
+            return firstCapture()
+        }
+        let liveScreen = makeLiveScreen(screenActionCoordinator: screenActionCoordinator, capturer: capturer)
+        await #expect(throws: ComputerUseScreenUnavailableError(unavailability: .screenLocked)) { try await liveScreen.captureScreen() }
+        #expect(captureCount == 1)
+    }
+
+    @Test func aComparisonFrameTakenWhileTheScreenLockedIsDropped() async {
+        let wakeGuard = FakeComputerUseWakeGuard()
+        let screenActionCoordinator = ScreenActionCoordinator(wakeGuard: wakeGuard)
+        var captureTheModelSaw = firstCapture()
+        captureTheModelSaw.comparisonImageData = FakeComputerUseScreen.jpegData(withBoxAt: nil)
+        let clickTarget = CGPoint(x: 640, y: 400)
+        // Something opened right where the click lands.
+        let frameWithABoxOverTheTarget = FakeComputerUseScreen.jpegData(withBoxAt: CGPoint(x: 580, y: 340))
+        var capturer = countingCapturer {}
+        capturer.captureComparisonFrame = { _ in frameWithABoxOverTheTarget }
+        let liveScreen = makeLiveScreen(screenActionCoordinator: screenActionCoordinator, capturer: capturer)
+        #expect(await liveScreen.targetRegionChanged(since: captureTheModelSaw, aroundScreenshotPixel: clickTarget))
+        // The same frame taken as the screen locked could be the lock screen:
+        // it's dropped, and the coordinator refuses the step as the user's.
+        capturer.captureComparisonFrame = { _ in
+            wakeGuard.sessionUnavailability = .screenLocked
+            return frameWithABoxOverTheTarget
+        }
+        let lockingLiveScreen = makeLiveScreen(screenActionCoordinator: screenActionCoordinator, capturer: capturer)
+        #expect(await lockingLiveScreen.targetRegionChanged(since: captureTheModelSaw, aroundScreenshotPixel: clickTarget) == false)
+    }
+
+    /// The window in front as the controls reader would find it: one button.
+    private func windowWithAnExportButton() -> AccessibilitySnapshot {
+        AccessibilitySnapshot(
+            applicationName: "Numbers",
+            windowTitle: "Budget",
+            elements: [
+                AccessibilitySnapshotElement(
+                    role: "AXButton",
+                    title: "Export",
+                    value: nil,
+                    frameInCoreGraphicsGlobalCoordinates: CGRect(x: 100, y: 100, width: 80, height: 20),
+                    isEnabled: true,
+                    isSecureTextField: false
+                ),
+            ],
+            wasTruncated: false
+        )
+    }
+
+    @Test func theWindowsControlsAreNeverReadFromALockedScreen() async {
+        let wakeGuard = FakeComputerUseWakeGuard()
+        let screenActionCoordinator = ScreenActionCoordinator(wakeGuard: wakeGuard)
+        var controlsReadCount = 0
+        var capturer = countingCapturer {}
+        capturer.snapshotOfFrontmostWindow = {
+            controlsReadCount += 1
+            return windowWithAnExportButton()
+        }
+        let liveScreen = makeLiveScreen(screenActionCoordinator: screenActionCoordinator, capturer: capturer)
+        // The run's first screenshot was taken before the run, so its
+        // controls are read when the screen agent asks for them.
+        #expect(await liveScreen.describeInterface(on: firstCapture())?.contains("Export") == true)
+        #expect(controlsReadCount == 1)
+        // No notification arrived: only the session check knows.
+        wakeGuard.sessionUnavailability = .screenLocked
+        #expect(await liveScreen.describeInterface(on: firstCapture()) == nil)
+        #expect(controlsReadCount == 1)
+    }
+
+    @Test func controlsReadAsTheScreenLockedNeverReachTheModel() async {
+        let wakeGuard = FakeComputerUseWakeGuard()
+        let screenActionCoordinator = ScreenActionCoordinator(wakeGuard: wakeGuard)
+        var capturer = countingCapturer {}
+        // The screen locks while the window is being read: what came back
+        // could be the lock screen's.
+        capturer.snapshotOfFrontmostWindow = {
+            wakeGuard.sessionUnavailability = .screenLocked
+            return windowWithAnExportButton()
+        }
+        let liveScreen = makeLiveScreen(screenActionCoordinator: screenActionCoordinator, capturer: capturer)
+        #expect(await liveScreen.describeInterface(on: firstCapture()) == nil)
     }
 
     @Test func aLockMidRunEndsTheSubtaskAsTheUsersStep() async throws {
