@@ -284,4 +284,28 @@ struct MainElfMemoryChangeValidatorTests {
             usersOwnMessages: ["please summarise this article if you can"]
         ).isEmpty)
     }
+
+    @Test func afterOutsideContentOnlyInflectionsMatchNotOtherWordsSharingAStart() {
+        for (message, refusedFact) in [
+            ("remember I work from home", "is homeless"),
+            ("remember I don't drink alcohol", "is alcoholic"),
+            ("remember I work late", "is a workaholic"),
+            ("remember I'm homeless right now", "has a home"),
+            ("remember where I live", "has liver"),
+        ] {
+            #expect(!MainElfMemoryChangeValidator.factUsesOnlyTheWords(of: message, fact: refusedFact), "\(refusedFact)")
+        }
+        for (message, acceptedFact) in [
+            ("remember I live in Oslo", "lives in Oslo"),
+            ("remember I prefer aisle seats", "prefers aisle seats"),
+            ("remember I work hard", "works hard"),
+            ("remember I like tea", "likes tea"),
+            ("remember I like tea", "liked tea"),
+            ("remember I have two cats", "has two cats"),
+            ("remember I work at Acme", "works at Acme"),
+            ("remember I am vegetarian", "is vegetarian"),
+        ] {
+            #expect(MainElfMemoryChangeValidator.factUsesOnlyTheWords(of: message, fact: acceptedFact), "\(acceptedFact)")
+        }
+    }
 }

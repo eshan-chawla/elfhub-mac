@@ -365,9 +365,9 @@
   user's current message, refuses a message over 2,000 characters, takes a quote of whole words (at least three words or twelve
   characters) found in that message alone, runs the same never-keep and 300-character checks, refuses a fact that shares no word with the
   message, and, when this turn read a page, a file or the screen or an earlier turn of the chat did, keeps only a fact whose every
-  word (bar articles, prepositions and forms of be, have and do, so negations and pronouns must be the user's) is in the user's
-  message; it writes one sourced line (never recorded as the keeper's) and does nothing for a
-  fact already in user.md; `forget` needs a forget word and `about` words
+  word (bar articles, "and", "it", "its", prepositions and forms of be, have and do, so negations and pronouns must be the user's) is
+  the user's message's word or its inflection (plus s, es, d, ed or ing: "lives" for "live", never "homeless" for "home"); it writes
+  one sourced line (never recorded as the keeper's) and does nothing for a fact already in user.md; `forget` needs a forget word and `about` words
   copied from the message, removes up to 5 matching list lines (even ones the user wrote, `MainElfMemoryForgetting`) or asks which; both
   write through `ElfChangeLog` with `Origin.turn` (Undo) and the turn's effect ledger, and refuse when "takes notes" is off.
   This and chat titles (`ChatTitleGenerator`, below) are the only background requests elfhub makes without being asked in the moment, and
@@ -433,8 +433,8 @@
   an imported Elf's merged chat starts with it, `mergedElfThread`) is set when a turn ends (stopped or failed too) with anything in
   `influencedBy`, through `CompanionTurnPipeline`'s `onConversationReadOutsideContent`, and every later turn of that chat gets
   `ElfToolContext.chatHasReadOutsideContent` (`CompanionTurnPipeline.turnToolContext`), since what was read stays in the history the
-  model sees. Only the schedule tool and `remember` read that field: it never goes into `influencedBy`, so `assign_task` takes a "yes" to an offer and
-  the change log marks a write as steered only when that turn read something. After outside content, and always
+  model sees. Only the schedule tool and `remember` read that field: it never goes into `influencedBy`, so `assign_task` takes a
+  "yes" to an offer and the change log marks a write as steered only when that turn read something. After outside content, and always
   for a side Elf (an imported Elf's soul and skills are someone else's text in each of its prompts), create needs an outright word
   (remind, reminder, schedule, daily, weekly, weekdays, everyday, nightly, a plural weekday like "mondays", or every/each followed by day,
   morning, afternoon, evening, night, week, weekday or a weekday; for a watch, watch wording with the address or file name too) — a time

@@ -131,9 +131,11 @@ nonisolated enum MainElfMemoryChangeValidator {
         }
     }
 
-    /// True when every significant word of the fact matches a word of the
-    /// message: after the turn read outside text, the fact may carry only what
-    /// the user said, never words that text could have slipped in.
+    /// True when every word of the fact of two or more characters, except
+    /// those on `wordsRememberMayAddAfterOutsideContent`, is a word of the
+    /// message or its inflection ("lives" for "live"): after outside text was
+    /// read, the fact may carry only what the user said, never words that
+    /// text could have slipped in. A fact with no word to check is refused.
     static func factUsesOnlyTheWords(of message: String, fact: String) -> Bool {
         let factWords = words(in: normalized(fact)).filter {
             $0.count >= 2 && !wordsRememberMayAddAfterOutsideContent.contains($0)
@@ -141,12 +143,14 @@ nonisolated enum MainElfMemoryChangeValidator {
         guard !factWords.isEmpty else { return false }
         let messageWords = words(in: normalized(message))
         return factWords.allSatisfy { factWord in
-            messageWords.contains { messageWord in wordsMatch(factWord, messageWord) }
+            messageWords.contains { messageWord in wordsAreTheSameOrInflections(factWord, messageWord) }
         }
     }
 
     /// Everyday English words that tie a fact to nothing ("is", "this",
-    /// "please"): they are never significant and never need matching.
+    /// "please"): they are never significant when tying a fact to a message
+    /// (rule 4). After outside content they still need matching, except
+    /// those on `wordsRememberMayAddAfterOutsideContent`.
     private static let wordsThatTieNothing: Set<String> = [
         "a", "an", "the", "and", "or", "but", "of", "to", "in", "on", "at", "by", "for", "with", "from", "about", "as",
         "is", "are", "was", "were", "be", "been", "has", "have", "had", "do", "does", "did", "it", "its", "this", "that",
@@ -171,6 +175,16 @@ nonisolated enum MainElfMemoryChangeValidator {
         let uncommonWords = words(in: normalized(fact)).filter { $0.count >= 2 && !wordsThatTieNothing.contains($0) }
         let longUncommonWords = uncommonWords.filter { $0.count >= minimumSharedWordCharacters }
         return longUncommonWords.isEmpty ? uncommonWords : longUncommonWords
+    }
+
+    /// Equal, or one is the other plus one ending of an inflection. Stricter
+    /// than `wordsMatch`, which would let "home" stand for "homeless".
+    private static func wordsAreTheSameOrInflections(_ firstWord: String, _ secondWord: String) -> Bool {
+        let shorterWord = firstWord.count <= secondWord.count ? firstWord : secondWord
+        let longerWord = firstWord.count <= secondWord.count ? secondWord : firstWord
+        guard longerWord.hasPrefix(shorterWord) else { return false }
+        let ending = String(longerWord.dropFirst(shorterWord.count))
+        return ["", "s", "es", "d", "ed", "ing"].contains(ending)
     }
 
     /// Equal, or both long enough and one starting the other ("likes" and "like").
