@@ -741,13 +741,13 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   with optional ones and their `ELFHUB_INPUT_` names, outputs, done_when, timeout ≤ 300 s, body, a chain's `runs:` as `KitChainStep`s
   and any unreadable lines; `signatureForIndex`), `KitCommandReference` ("kit/command", slugs only), `KitCommandRunStats`; read and
   written with the skill frontmatter.
-- **`KitLibrary.swift`** (~695 lines) — the Kits folder beside Elfs/ and the only code touching it: `readKits`, `readKitsInUse`, `readKit`,
+- **`KitLibrary.swift`** (~880 lines) — the Kits folder beside Elfs/ and the only code touching it: `readKits`, `readKitsInUse`, `readKit`,
   `command(_:)`, `commandFolderURL`, `resolvedURLInsideLibrary`, `installBuiltInKits` (never over a kit that isn't built-in), run counts in
   .stats.json, `contents` (`KitContents`: text files, problems, fingerprint), `trust` (`KitTrust`), the check in .audit.json, turning
   kits off, `moveKitToTrash` (not built-ins), `filesForExport`, `uniqueSlug`, `installImportedKit` (through a staging folder),
   `writeCommand`, `backUpKit` / `restoreKit`, `keepEarlierVersion` (.versions/); official kits' `.official.json`
-  (`readOfficialRecord` / `writeOfficialRecord`, `slugOfOfficialKit`, `installOfficialKit`, `visibleFiles`, `fingerprint(ofFileSHA256s:)`)
-  and the deleted ones in .removed-official.json
+  (`readOfficialRecord`, `slugOfOfficialKit`, `filesForOfficialMerge`, `installOfficialKit` (which writes the record) with
+  `swapInStagedKitFolder` and what it carries over, `fingerprint(ofFileSHA256s:)`) and the deleted ones in .removed-official.json
   (`officialKitsRemovedByUser`, `setOfficialKit(_:removedByUser:)`); `BuiltInKit`.
 - **`KitAudit.swift`** (~1,340 lines) — a kit's check: `KitAuditVerdict`, `KitAuditFinding`, `KitAuditRecord` (.audit.json),
   `KitTrust`, `KitStaticChecks` (blocking and worth-a-look patterns over every line, split commands joined, and Markdown a script could

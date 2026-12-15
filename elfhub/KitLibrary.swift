@@ -246,15 +246,12 @@ nonisolated struct KitLibrary: Equatable, Sendable {
             let itemPath = itemURL.standardizedFileURL.path
             guard itemPath.hasPrefix(kitFolderPath + "/") else { continue }
             let relativePath = String(itemPath.dropFirst(kitFolderPath.count + 1))
-            if relativePath == Self.statsFileName || relativePath == KitAuditRecord.fileName
-                || relativePath == Self.elfChangesFileName || relativePath == KitOfficialRecord.fileName
-                || itemURL.lastPathComponent == ".DS_Store" { continue }
-            // Earlier versions of repaired commands are kept, not run.
-            if relativePath == Self.versionsFolderName || relativePath.hasPrefix(Self.versionsFolderName + "/") {
-                folderEnumerator.skipDescendants()
+            let resourceValues = try? itemURL.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .isDirectoryKey, .fileSizeKey])
+            if Self.isElfhubsOwnFile(atRelativePath: relativePath) {
+                // Earlier versions of repaired commands are kept, not run.
+                Self.skipDescendantsIfVersionsFolder(relativePath: relativePath, resourceValues: resourceValues, in: folderEnumerator)
                 continue
             }
-            let resourceValues = try? itemURL.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .isDirectoryKey, .fileSizeKey])
             if resourceValues?.isSymbolicLink == true {
                 let linkDestination = (try? FileManager.default.destinationOfSymbolicLink(atPath: itemURL.path)) ?? ""
                 fingerprintLines.append("link\t\(relativePath)\t\(linkDestination)")
@@ -290,6 +287,27 @@ nonisolated struct KitLibrary: Equatable, Sendable {
             problems: problems,
             fingerprint: Self.fingerprint(ofLines: fingerprintLines)
         )
+    }
+
+    /// elfhub's own files beside a kit's (run counts, its check, its record,
+    /// what Elfs changed, earlier versions of commands, Finder's .DS_Store
+    /// anywhere): never part of what the kit is, so never checked,
+    /// fingerprinted or merged.
+    private static func isElfhubsOwnFile(atRelativePath relativePath: String) -> Bool {
+        if [statsFileName, KitAuditRecord.fileName, elfChangesFileName, KitOfficialRecord.fileName].contains(relativePath) { return true }
+        if (relativePath as NSString).lastPathComponent == ".DS_Store" { return true }
+        return relativePath == versionsFolderName || relativePath.hasPrefix(versionsFolderName + "/")
+    }
+
+    /// What's in .versions/ is elfhub's own too, so it isn't walked. Only a
+    /// real folder's contents are skipped: after a file or a link, the
+    /// enumerator would skip what's in the next folder it comes to instead
+    /// (a kit's commands/, unchecked).
+    private static func skipDescendantsIfVersionsFolder(
+        relativePath: String, resourceValues: URLResourceValues?, in folderEnumerator: FileManager.DirectoryEnumerator
+    ) {
+        guard relativePath == versionsFolderName, resourceValues?.isDirectory == true, resourceValues?.isSymbolicLink != true else { return }
+        folderEnumerator.skipDescendants()
     }
 
     enum FileReadDecision: Equatable {
@@ -369,11 +387,6 @@ nonisolated struct KitLibrary: Equatable, Sendable {
         return try? Self.statsDecoder.decode(KitOfficialRecord.self, from: recordData)
     }
 
-    func writeOfficialRecord(_ officialRecord: KitOfficialRecord, forKitSlug kitSlug: String) throws {
-        let recordURL = try resolvedURLInsideLibrary("\(kitSlug)/\(KitOfficialRecord.fileName)")
-        try Self.statsEncoder.encode(officialRecord).write(to: recordURL, options: .atomic)
-    }
-
     /// The slug the registry kit was added as here ("linkedin", or
     /// "linkedin-2" when another kit had the name), or nil.
     func slugOfOfficialKit(registrySlug: String) -> String? {
@@ -383,44 +396,185 @@ nonisolated struct KitLibrary: Equatable, Sendable {
         return kitSlugs.first { kitSlug in readOfficialRecord(forKitSlug: kitSlug)?.registrySlug == registrySlug }
     }
 
+    /// Every plain file in the kit's folder by path, hidden ones too, for an official kit's update. Not elfhub's own
+    /// files beside them (.stats.json, .audit.json, .official.json, .elf-changes.json, .versions/, .DS_Store), and
+    /// not a link, a file over maximumCheckedFileBytes or anything that isn't a plain file: those are never read,
+    /// and installOfficialKit carries them over as they are.
+    func filesForOfficialMerge(ofKitSlug kitSlug: String) throws -> [String: Data] {
+        guard KitCommandReference.isSlug(kitSlug) else { throw KitLibraryError.pathOutsideLibrary(kitSlug) }
+        let kitFolderURL = try resolvedURLInsideLibrary(kitSlug)
+        guard Self.isDirectory(kitFolderURL), let folderEnumerator = FileManager.default.enumerator(
+            at: kitFolderURL,
+            includingPropertiesForKeys: Array(Self.officialMergeResourceKeys),
+            options: []
+        ) else { throw KitLibraryError.noSuchKit(kitSlug) }
+        let kitFolderPath = kitFolderURL.standardizedFileURL.path
+        var filesByPath: [String: Data] = [:]
+        for case let itemURL as URL in folderEnumerator {
+            let itemPath = itemURL.standardizedFileURL.path
+            guard itemPath.hasPrefix(kitFolderPath + "/") else { continue }
+            let relativePath = String(itemPath.dropFirst(kitFolderPath.count + 1))
+            let resourceValues = try? itemURL.resourceValues(forKeys: Self.officialMergeResourceKeys)
+            if Self.isElfhubsOwnFile(atRelativePath: relativePath) {
+                Self.skipDescendantsIfVersionsFolder(relativePath: relativePath, resourceValues: resourceValues, in: folderEnumerator)
+                continue
+            }
+            guard Self.isReadForOfficialMerge(resourceValues) else { continue }
+            let fileData = try Data(contentsOf: itemURL)
+            // It may have grown since its size was read: then it isn't read
+            // either, and goes over as it is.
+            guard fileData.count <= Self.maximumCheckedFileBytes else { continue }
+            filesByPath[relativePath] = fileData
+        }
+        return filesByPath
+    }
+
+    private static let officialMergeResourceKeys: Set<URLResourceKey> = [.isRegularFileKey, .isSymbolicLinkKey, .isDirectoryKey, .fileSizeKey]
+
+    /// Whether an official kit's update reads the item to merge it: a plain
+    /// file whose size is told and within the limit (readDecision). Links,
+    /// anything else and files it won't read are carried over as they are.
+    private static func isReadForOfficialMerge(_ resourceValues: URLResourceValues?) -> Bool {
+        guard resourceValues?.isSymbolicLink != true else { return false }
+        return readDecision(isRegularFile: resourceValues?.isRegularFile == true, fileSize: resourceValues?.fileSize) == .read
+    }
+
     /// Adds an official kit's files as `kitSlug`, or puts them in place of
-    /// that kit's files when `replacingExistingKit` (an update): staged
-    /// first like an import, its run counts carried over, and the earlier
-    /// folder put back if the new one can't be moved in.
+    /// that kit's files when `replacingExistingKit` (an update). They're
+    /// staged first like an import, with the kit's record (.official.json),
+    /// so the kit is never in place without it. An update swaps the staged
+    /// folder in, in one step, moves into it what filesForOfficialMerge
+    /// didn't read from the earlier folder and the new one doesn't have (run
+    /// counts, what Elfs changed, earlier versions, links, files too large
+    /// to read), then sends the earlier folder to the Trash (`trashItem`).
+    /// Nothing of the user's is deleted before the new folder is in place,
+    /// and a failure before the swap leaves the kit as it was.
     func installOfficialKit(
         files kitFiles: [(path: String, data: Data)],
         kitMarkdown: String,
+        officialRecord: KitOfficialRecord,
         asSlug kitSlug: String,
         replacingExistingKit: Bool,
-        stagingDirectory: URL
+        stagingDirectory: URL,
+        trashItem: (URL) throws -> Void
     ) throws {
-        guard replacingExistingKit else {
-            try installImportedKit(files: kitFiles, kitMarkdown: kitMarkdown, asSlug: kitSlug, stagingDirectory: stagingDirectory)
-            return
-        }
         guard KitCommandReference.isSlug(kitSlug) else { throw KitLibraryError.pathOutsideLibrary(kitSlug) }
         let fileManager = FileManager.default
+        try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
         let kitFolderURL = try resolvedURLInsideLibrary(kitSlug)
-        guard Self.isDirectory(kitFolderURL) else { throw KitLibraryError.noSuchKit(kitSlug) }
+        if replacingExistingKit {
+            guard Self.isDirectory(kitFolderURL) else { throw KitLibraryError.noSuchKit(kitSlug) }
+        } else {
+            guard !fileManager.fileExists(atPath: kitFolderURL.path) else { throw KitLibraryError.kitAlreadyExists(kitSlug) }
+        }
         let stagedKitURL = try stagedKitFolder(files: kitFiles, kitMarkdown: kitMarkdown, stagingDirectory: stagingDirectory)
-        let earlierKitURL = stagingDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        var hasMovedIntoLibrary = false
+        let stagedFolderIdentity = Self.fileIdentity(atPath: stagedKitURL.path)
         defer {
-            if !hasMovedIntoLibrary { try? fileManager.removeItem(at: stagedKitURL) }
+            // Still there only when something failed. Removed only while it's
+            // the folder staged here, never one a swap left part way.
+            if Self.fileIdentity(atPath: stagedKitURL.path) == stagedFolderIdentity { try? fileManager.removeItem(at: stagedKitURL) }
         }
-        let earlierStatsURL = kitFolderURL.appendingPathComponent(Self.statsFileName)
-        if fileManager.fileExists(atPath: earlierStatsURL.path) {
-            try fileManager.copyItem(at: earlierStatsURL, to: stagedKitURL.appendingPathComponent(Self.statsFileName))
-        }
-        try fileManager.moveItem(at: kitFolderURL, to: earlierKitURL)
-        do {
+        try Self.statsEncoder.encode(officialRecord).write(to: stagedKitURL.appendingPathComponent(KitOfficialRecord.fileName), options: .atomic)
+        guard replacingExistingKit else {
             try fileManager.moveItem(at: stagedKitURL, to: kitFolderURL)
-        } catch {
-            try? fileManager.moveItem(at: earlierKitURL, to: kitFolderURL)
-            throw error
+            return
         }
-        hasMovedIntoLibrary = true
-        try? fileManager.removeItem(at: earlierKitURL)
+        // Hidden, so readKits and slugOfOfficialKit never take it for a kit
+        // if it can't be trashed.
+        let earlierKitURL = try Self.swapInStagedKitFolder(
+            stagedKitURL, forKitFolder: kitFolderURL, earlierFolderName: ".\(kitSlug)-earlier-\(UUID().uuidString)"
+        )
+        Self.carryOverWhatWasNotRead(from: earlierKitURL, into: kitFolderURL)
+        try? trashItem(earlierKitURL)
+    }
+
+    /// Puts the staged folder in the kit folder's place and keeps the
+    /// earlier folder beside it as `earlierFolderName`, returning where: in
+    /// one step (`replaceItem`, FileManager's replaceItemAt) or, if that
+    /// fails while both folders are still as they were, in the two moves it
+    /// stands for (the earlier folder put back if the second fails). If the
+    /// one step went part way, nothing more is moved.
+    @discardableResult
+    static func swapInStagedKitFolder(
+        _ stagedKitURL: URL,
+        forKitFolder kitFolderURL: URL,
+        earlierFolderName: String,
+        replaceItem: (_ kitFolderURL: URL, _ stagedKitURL: URL, _ backupItemName: String) throws -> Void = { kitFolderURL, stagedKitURL, backupItemName in
+            _ = try FileManager.default.replaceItemAt(kitFolderURL, withItemAt: stagedKitURL, backupItemName: backupItemName, options: .withoutDeletingBackupItem)
+        }
+    ) throws -> URL {
+        let fileManager = FileManager.default
+        let earlierKitURL = kitFolderURL.deletingLastPathComponent().appendingPathComponent(earlierFolderName, isDirectory: true)
+        let kitFolderIdentity = fileIdentity(atPath: kitFolderURL.path)
+        let stagedFolderIdentity = fileIdentity(atPath: stagedKitURL.path)
+        do {
+            try replaceItem(kitFolderURL, stagedKitURL, earlierFolderName)
+        } catch {
+            guard kitFolderIdentity != nil, stagedFolderIdentity != nil,
+                  fileIdentity(atPath: kitFolderURL.path) == kitFolderIdentity,
+                  fileIdentity(atPath: stagedKitURL.path) == stagedFolderIdentity else { throw error }
+            try fileManager.moveItem(at: kitFolderURL, to: earlierKitURL)
+            do {
+                try fileManager.moveItem(at: stagedKitURL, to: kitFolderURL)
+            } catch {
+                try? fileManager.moveItem(at: earlierKitURL, to: kitFolderURL)
+                throw error
+            }
+        }
+        return earlierKitURL
+    }
+
+    /// Moves into an updated kit's folder what the update didn't read from
+    /// the earlier folder and the new one has nothing at: elfhub's own files
+    /// (not the record or the check, which were for the earlier files),
+    /// links, files too large to read or whose size can't be told, empty
+    /// folders, anything that isn't a plain file. What can't be moved stays
+    /// in the earlier folder, which goes to the Trash.
+    private static func carryOverWhatWasNotRead(from earlierKitURL: URL, into kitFolderURL: URL) {
+        let fileManager = FileManager.default
+        guard let folderEnumerator = fileManager.enumerator(
+            at: earlierKitURL,
+            includingPropertiesForKeys: Array(officialMergeResourceKeys),
+            options: []
+        ) else { return }
+        let earlierFolderPath = earlierKitURL.standardizedFileURL.path
+        // Every item found first, then moved, so nothing moves under the enumerator.
+        var relativePathsToCarryOver: [String] = []
+        for case let itemURL as URL in folderEnumerator {
+            let itemPath = itemURL.standardizedFileURL.path
+            guard itemPath.hasPrefix(earlierFolderPath + "/") else { continue }
+            let relativePath = String(itemPath.dropFirst(earlierFolderPath.count + 1))
+            let resourceValues = try? itemURL.resourceValues(forKeys: officialMergeResourceKeys)
+            if isElfhubsOwnFile(atRelativePath: relativePath) {
+                // .versions/ goes over whole.
+                skipDescendantsIfVersionsFolder(relativePath: relativePath, resourceValues: resourceValues, in: folderEnumerator)
+                let isForTheEarlierFiles = relativePath == KitOfficialRecord.fileName || relativePath == KitAuditRecord.fileName
+                if !isForTheEarlierFiles { relativePathsToCarryOver.append(relativePath) }
+            } else if resourceValues?.isDirectory == true && resourceValues?.isSymbolicLink != true {
+                // An empty folder goes over as it is; what's in one is looked at item by item.
+                if ((try? fileManager.contentsOfDirectory(atPath: itemURL.path)) ?? []).isEmpty {
+                    relativePathsToCarryOver.append(relativePath)
+                }
+            } else if !isReadForOfficialMerge(resourceValues) {
+                relativePathsToCarryOver.append(relativePath)
+            }
+        }
+        for relativePath in relativePathsToCarryOver {
+            let destinationURL = kitFolderURL.appendingPathComponent(relativePath)
+            // What the new folder has at the path is the update's (without following a link there).
+            guard (try? fileManager.attributesOfItem(atPath: destinationURL.path)) == nil else { continue }
+            try? fileManager.createDirectory(at: destinationURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? fileManager.moveItem(at: earlierKitURL.appendingPathComponent(relativePath), to: destinationURL)
+        }
+    }
+
+    /// The volume and file number of what's at the path (nil: nothing), to
+    /// tell whether it's still the same folder.
+    private static func fileIdentity(atPath path: String) -> [Int]? {
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: path),
+              let volumeNumber = (attributes[.systemNumber] as? NSNumber)?.intValue,
+              let fileNumber = (attributes[.systemFileNumber] as? NSNumber)?.intValue else { return nil }
+        return [volumeNumber, fileNumber]
     }
 
     // MARK: Commands Elfs save
@@ -634,16 +788,6 @@ nonisolated struct KitLibrary: Equatable, Sendable {
             exportedFiles.append(ElfArchiveFileToWrite(path: KitPackage.kitFolderPrefix + relativePath, data: try Data(contentsOf: fileURL)))
         }
         return exportedFiles.sorted { $0.path < $1.path }
-    }
-
-    /// The kit's visible files (what it exports), by path inside its
-    /// folder.
-    func visibleFiles(ofKitSlug kitSlug: String) throws -> [String: Data] {
-        var visibleFiles: [String: Data] = [:]
-        for exportedFile in try filesForExport(kitSlug: kitSlug) {
-            visibleFiles[String(exportedFile.path.dropFirst(KitPackage.kitFolderPrefix.count))] = exportedFile.data
-        }
-        return visibleFiles
     }
 
     /// A slug no kit here has and no built-in kit uses: "linkedin",

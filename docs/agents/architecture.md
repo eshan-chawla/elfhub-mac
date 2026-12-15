@@ -1067,12 +1067,15 @@
     (`LiveKitRegistryDownloader`: HTTPS GET, ephemeral session, no cookies or cache, stopped past the limit) and checks, before
     anything is written: its size and SHA-256 against the entry, every .kit check (`KitPackage.validate`), and that its manifest names
     the same slug and version. `KitOfficialInstaller.install` adds it with KIT.md's source set to official, under the registry slug
-    or, when another kit has it, a free one, or in place of the earlier version on an update (`KitLibrary.installOfficialKit`: staged,
-    run counts carried over, the earlier folder put back if the move fails), writes `.official.json` (registry slug, version,
-    SHA-256, the SHA-256 of each of the registry's files as added, their fingerprint, date) and takes it off
-    `Kits/.removed-official.json`. An update never undoes the user's work (`KitOfficialMerge.plan`, part by part: a part is one command's
-    folder or one other file): a part left as added takes the new version (or goes, if the new version dropped it); a part the user
-    changed, added a file to or deleted stays as they have it, and the new version's hashes become what the next update compares it
+    or, when another kit has it, a free one, or in place of the earlier version on an update (`KitLibrary.installOfficialKit`: staged
+    with its `.official.json`, swapped in one step (`swapInStagedKitFolder`: `replaceItemAt`, or the two moves it stands for if that
+    fails with both folders as they were), hidden files merged like any other (`filesForOfficialMerge`), everything not read carried
+    over (run counts, Elf-change notes, `.versions/`, links, files too large to read), the earlier folder to the Trash; a failure
+    before the swap leaves the kit as it was). The record (registry slug, version, SHA-256, the SHA-256 of each of the registry's
+    files as added, their fingerprint, date) goes in with the files, and the kit is taken off `Kits/.removed-official.json`. An
+    update never undoes the user's work (`KitOfficialMerge.plan`, part by part: a part is one command's folder or one other file):
+    a part left as added takes the new version (or goes, if the new version dropped it); a part the user changed, added a file to
+    or deleted stays as they have it, and the new version's hashes become what the next update compares it
     with; a part the user added stays and the registry's of the same path is left out; a part new in the registry is added unless it's
     a command like one of the user's own (the same slug or name, compared as words), which is left out. The record's fingerprint is
     the registry's files' (`KitLibrary.fingerprint(ofFileSHA256s:)`), so a kit holding the user's changes gets the check other kits get

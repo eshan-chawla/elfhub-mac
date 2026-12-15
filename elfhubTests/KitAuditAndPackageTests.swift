@@ -64,6 +64,28 @@ struct KitAuditTests {
         #expect(auditRecord.reason == "commands/save/out.txt is too large to check.")
     }
 
+    @Test func elfhubsOwnFilesNeverHideTheKitsCommandsFromTheCheck() throws {
+        let (library, cleanUp) = Self.makeLibrary()
+        defer { cleanUp() }
+        try Self.addKit(script: "echo saved\n", to: library)
+        let kitFolderURL = library.directory.appendingPathComponent("notes", isDirectory: true)
+        // A file where the folder of earlier versions goes, and elfhub's own files beside the kit's.
+        try "not a folder".write(to: kitFolderURL.appendingPathComponent(".versions"), atomically: true, encoding: .utf8)
+        try "{}".write(to: kitFolderURL.appendingPathComponent(".official.json"), atomically: true, encoding: .utf8)
+        try "{}".write(to: kitFolderURL.appendingPathComponent(".stats.json"), atomically: true, encoding: .utf8)
+        // Enough folders that some come after .versions in the folder's order (by name hash on APFS): any of them
+        // could be the kit's commands/.
+        let partFolderNames = (1...30).map { partNumber in "part-\(partNumber)" }
+        for partFolderName in partFolderNames {
+            try FileManager.default.createDirectory(at: kitFolderURL.appendingPathComponent(partFolderName), withIntermediateDirectories: true)
+            try "echo \(partFolderName)\n".write(to: kitFolderURL.appendingPathComponent("\(partFolderName)/run.sh"), atomically: true, encoding: .utf8)
+        }
+
+        let checkedPaths = try library.contents(ofKitSlug: "notes").textFiles.map(\.path)
+        let kitFilePaths = ["KIT.md", "commands/save/COMMAND.md", "commands/save/run.sh"] + partFolderNames.map { "\($0)/run.sh" }
+        #expect(checkedPaths == kitFilePaths.sorted())
+    }
+
     @Test func aRegularFileWhoseSizeCantBeToldIsNeverRead() {
         #expect(KitLibrary.readDecision(isRegularFile: true, fileSize: nil) == .doNotRead)
         #expect(KitLibrary.readDecision(isRegularFile: false, fileSize: 10) == .doNotRead)
