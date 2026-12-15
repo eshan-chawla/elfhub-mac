@@ -403,6 +403,10 @@ nonisolated struct KitCommandRunStats: Codable, Equatable, Sendable {
     var pagePlacementLesson: KitPagePlacementLesson?
     /// The SHA-256 of the command's code as an Elf's kept save wrote it (nil: no Elf wrote it).
     var elfWrittenCodeSHA256: String?
+    /// The code that passed save_command's two-run completeness check: its runs aren't warned by the page's length.
+    var completeListCodeSHA256: String?
+    /// The code an automatic repair was already started for: one per version of the code.
+    var automaticRepairStartedForCodeSHA256: String?
 
     /// A command is new until it has worked this many times.
     static let successfulRunsToBeProven = 3
@@ -418,6 +422,7 @@ nonisolated struct KitCommandRunStats: Codable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case successfulRuns, failedRuns, lastRunDate, pagePlacementLesson, elfWrittenCodeSHA256
+        case completeListCodeSHA256, automaticRepairStartedForCodeSHA256
     }
 
     /// A lesson this version doesn't know (an earlier "needsFront") reads
@@ -431,5 +436,7 @@ nonisolated struct KitCommandRunStats: Codable, Equatable, Sendable {
         lastRunDate = try container.decodeIfPresent(Date.self, forKey: .lastRunDate)
         pagePlacementLesson = (try? container.decodeIfPresent(String.self, forKey: .pagePlacementLesson)).flatMap { $0.flatMap(KitPagePlacementLesson.init(rawValue:)) }
         elfWrittenCodeSHA256 = (try? container.decodeIfPresent(String.self, forKey: .elfWrittenCodeSHA256)) ?? nil
+        completeListCodeSHA256 = (try? container.decodeIfPresent(String.self, forKey: .completeListCodeSHA256)) ?? nil
+        automaticRepairStartedForCodeSHA256 = (try? container.decodeIfPresent(String.self, forKey: .automaticRepairStartedForCodeSHA256)) ?? nil
     }
 }

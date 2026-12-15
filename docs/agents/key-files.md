@@ -824,7 +824,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`KitInspectPageTool.swift`** (~120 lines) — `InspectPageTool` (`inspect_page`: a page's outline for writing page code; action mode;
   an outline marks the turn web-influenced).
 - **`KitRepair.swift`** (~210 lines) — background repairs of kit commands: `KitRepairRequest`, `KitRepairQueue` (held until the request
-  is answered, one per command, only for code an Elf's save wrote), `KitRepairInstruction` (the repair task's instruction with the
+  is answered, one per command, only for code an Elf's save wrote,
+  an automatic one once per version of the code), `KitRepairInstruction` (the repair task's instruction with the
   code), `FixCommandTool` (`fix_command`; a hand-written, imported or edited command refused), `KitRepairWording`.
 - **`KitPageCodeRunner.swift`** (~1225 lines) — page commands' code in a web page: `KitPageBrowser`, `KitPageTab`, `KitPageConnection`,
   `KitPagePlacement` / `KitPagePlacementLesson` / `KitPageOpening` (background tab, checked once shown apart, or shown apart; shown in

@@ -422,7 +422,7 @@ struct KitCommandSaverTests {
         #expect(editedScript.contains(KitCommandWriter.recordedScriptMarker))
         try editedScript.write(to: scriptURL, atomically: true, encoding: .utf8)
         #expect(!KitCommandAuthorship.isElfWritten(reference, library: library))
-        // Its script's open-app worked (not an acting step: a rewrite puts it back) and its wait for old-box failed: 0, as a real run reports.
+        // Its script's open-app worked (not an acting step: a rewrite puts it back) and it then failed with "couldn't find the element with id old-box.": 0, as a real run reports.
         let repair = try #require(await saver.repair(command, of: kit, inputsThisTime: [:], failureReason: "couldn't find the element with id old-box.", actingStepsPerformedByScript: 0, recording: workedByHand))
         #expect(repair.chatNote == "noted in the Linkedin kit how “send message” was done by hand")
         #expect(try String(contentsOf: scriptURL, encoding: .utf8) == editedScript)

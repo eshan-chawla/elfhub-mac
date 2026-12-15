@@ -151,4 +151,31 @@ struct KitRepairTests {
         #expect(screenOutcome.resultText == "trello/archive-card is a screen command: it's repaired when it fails and the screen agent then does the job, so run it again with kit.")
         #expect(requestedRepairs.isEmpty)
     }
+
+    @Test func anAutomaticRepairIsStartedOncePerVersionOfTheCode() throws {
+        let (library, cleanUpLibrary) = try Self.makeLibraryWithHandWrittenTrelloKit()
+        defer { cleanUpLibrary() }
+        let reference = try #require(KitCommandReference("trello/list-cards"))
+        library.updateRunStats(of: reference) { $0.elfWrittenCodeSHA256 = KitCommandAuthorship.codeSHA256(Self.listCardsCode) }
+        var startedRepairs: [KitRepairRequest] = []
+        let repairQueue = KitRepairQueue(library: library, startRepair: { startedRepairs.append($0) }, isRepairUnderway: { _ in false })
+        let automaticRequest = KitRepairRequest(commandReference: reference, problem: "its list may be incomplete", elfIdentifier: "main", conversationIdentifier: nil)
+        #expect(repairQueue.request(automaticRequest))
+        repairQueue.startWaitingRepairs()
+        #expect(!repairQueue.request(automaticRequest))               // the same code: not again
+        var askedByUser = automaticRequest
+        askedByUser.wasAskedByUser = true
+        #expect(repairQueue.request(askedByUser))                     // the user saying it's wrong always counts
+        repairQueue.startWaitingRepairs()
+        #expect(startedRepairs.count == 2)
+        // New code (a repair that was kept) may be repaired again. Written the way a save writes it, then marked.
+        var listCards = KitCommand(
+            slug: "list-cards", name: "list cards", description: "lists the board's cards",
+            kind: .page, inputs: [], outputs: "the cards", doneWhen: "", timeoutInSeconds: 30, body: ""
+        )
+        listCards.pageAddress = "https://trello.com/b/board"
+        try library.writeCommand(listCards, script: "return [];\n", kitMarkdown: nil, inKitSlug: reference.kitSlug)
+        library.updateRunStats(of: reference) { $0.elfWrittenCodeSHA256 = KitCommandAuthorship.codeSHA256("return [];\n") }
+        #expect(repairQueue.request(automaticRequest))
+    }
 }

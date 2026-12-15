@@ -1038,7 +1038,7 @@
     the fingerprint, the check and exports), only when they are the whole job (`KitCommandSaver.handStepsAreTheWholeJob`): its script
     had performed no acting step (an open-url, click, hover, drag, keys or type that worked, counted by the executor in
     `KitActSession.performedActingStepCount` and passed on as `KitCommandResult.actingStepsPerformed`; not open-app, which the writer
-    puts back in any rewritten script), or the hand run starts by opening an address (opening an app isn't a fresh start: it
+    puts back for the apps the hand steps act in), or the hand run starts by opening an address (opening an app isn't a fresh start: it
     brings the app forward with its window and page as they were); any other — one that failed part-way, so the hand run only
     finished its job, or one written by hand, from a .kit (.stats.json is never exported) or edited by the user — keeps its script
     (its logic would be lost) and gets a "## Done by hand" note in its hints with what worked (the latest 3; built from the recorded
@@ -1047,9 +1047,8 @@
     with `test_inputs` works). A run that failed because of the Mac's state (`KitCommandSaver.isFailureOfTheMacsState`, matched
     against the executor's own sentences: the app wasn't in front any more, the screen was locked or asleep, or a hard line — a
     private app or website, a page that can't be told, a password field) changes nothing: no rewrite and no note. A mark that
-    can't be read counts as hand-written; COMMAND.md
-    doesn't count (the rule protects the logic), and `KitCommandWriter.recordedScriptMarker`, the comment in recorded scripts, is
-    for readers and decides nothing. A kept save that wrote new code marks it. A note (`save`'s `onlyAddsANote`) changes only
+    can't be read counts as hand-written; COMMAND.md doesn't count (the rule protects the logic), and
+    `KitCommandWriter.recordedScriptMarker`, the comment in recorded scripts, is for readers and decides nothing. A kept save that wrote new code marks it. A note (`save`'s `onlyAddsANote`) changes only
     COMMAND.md and never the code or the mark: it carries the code as it read it, before its save held the kit, and once it holds
     the kit it's refused when the code on disk isn't that any more (the user's edit or another Elf's save came between;
     `codeChangedWhileNotingReason`), so it never writes old code back over newer code or marks it as the Elf's.
@@ -1195,9 +1194,11 @@
     chrome/reload-extension or press Reload in Settings" (`KitPageCodeRules.isExtensionVersion`).
   - **Whole lists** (`KitCompletenessRules`): a run reports whether the page went on below what the code loaded, whether it
     loaded more, and how each `loadAll` ended; one that didn't finish (`KitPageCodeRules.listLoadingProblem`: "31 loaded of the 32 the
-    page shows (out of time…)") makes the run incomplete and the code at fault, and a save is refused with it. A list result (an array, an
-    object's count or longest array, text's leading number or 3+ parts) from such a page is
-    `KitCommandResult.mayBeIncomplete`, and the `kit` tool adds a warning. Saving a page command (`SaveCommandTool`) runs it a second
+    page shows (out of time…)") makes the run incomplete and the code at fault, and a save is refused with it. A JSON list result (an
+    array, or an object's longest array: `listedItemCount`; never text, a date or a "count") from such a page is
+    `KitCommandResult.mayBeIncomplete`, and the `kit` tool adds a warning; not for code that passed the check below
+    (`KitCommandRunStats.completeListCodeSHA256`, the hash of the saved script, kept only when the second run was made and agreed
+    and the save was kept; other code has another hash), unless a list load didn't finish. Saving a page command (`SaveCommandTool`) runs it a second
     time with `loadWholePageFirst` (the extension loads the whole page before the code), only when its code cannot change the page
     (`runsSecondTimeWithWholePageLoaded`; code that presses or types is never run twice and the result says so), and refuses it when
     that returns more (`completenessChecked`: "9 as the page first loads, 32 after scrolling to its end … use elfhub.loadAll").
@@ -1209,7 +1210,9 @@
     `ElfTurnEffectLedger.pageWasOutOfSight`, since a repair tests with the page shown, passes and changes nothing; the run is
     counted as failed), asks `CompanionManager.kitRepairQueue` for a repair; the reply comes first — the queue starts its repairs when
     the turn ends (`CompanionTurnPipeline` `onTurnEnded`) or a background task finishes. Only a command whose code is exactly what an
-    Elf's kept save wrote is repaired (`KitCommandAuthorship.isElfWritten`, `KitCommandRunStats.elfWrittenCodeSHA256`): the queue
+    Elf's kept save wrote is repaired, and an automatic one is started once per version of that code
+    (`automaticRepairStartedForCodeSHA256`, recorded when the queue starts it; `fix_command` sets `wasAskedByUser` and is not limited)
+    (`KitCommandAuthorship.isElfWritten`, `KitCommandRunStats.elfWrittenCodeSHA256`): the queue
     (`KitRepairQueue`, given the library) never holds a hand-written, imported or user-edited one, `fix_command` answers
     `KitCommandAuthorship.handWrittenRefusal` (after the built-in and official kits' refusal and the kind's answer, once the wrong
     answer is counted as a failed run), and save_command, save_as and save_screen_steps in a background task never replace such code

@@ -482,7 +482,7 @@ final class KitCommandRunner {
             if stopSignal.isStopRequested {
                 return KitCommandResult(outcome: .stopped, summary: "stopped.")
             }
-            let pageResult = await pageCodeRunner.run(
+            var pageResult = await pageCodeRunner.run(
                 code: pageCode,
                 of: command,
                 in: kit,
@@ -496,6 +496,13 @@ final class KitCommandRunner {
             )
             if let pagePlacementLesson = pageResult.pagePlacementLesson {
                 library.recordPagePlacementLesson(pagePlacementLesson, of: commandReference)
+            }
+            // Code that passed save_command's two-run completeness check isn't warned by the page's length; a list
+            // load that didn't finish is still said. Another version of the code has another hash.
+            if pageResult.listLoadingProblem == nil,
+               let completeListCodeSHA256 = library.runStats(forKitSlug: commandReference.kitSlug)[commandReference.commandSlug]?.completeListCodeSHA256,
+               completeListCodeSHA256 == KitCommandAuthorship.codeSHA256(pageCode) {
+                pageResult.mayBeIncomplete = false
             }
             return pageResult
         }

@@ -804,7 +804,7 @@ struct KitRecordingTests {
             recordedKitSteps: [.click(Self.pageTarget(domIdentifier: "new-box")), .type(text: "Hi Grace", applicationBundleIdentifier: Self.chrome, fieldName: nil)],
             stepRecordLines: []
         )
-        // Its script's open-app worked (not an acting step: a rewrite puts it back) and its wait for old-box failed: 0, as a real run reports.
+        // Its script's open-app worked (not an acting step: a rewrite puts it back) and it then failed with "couldn't find the element with id old-box.": 0, as a real run reports.
         let repair = try #require(await saver.repair(command, of: kit, inputsThisTime: ["recipient": "grace", "message": "Hi Grace"], failureReason: "couldn't find the element with id old-box.", actingStepsPerformedByScript: 0, recording: workedByHand))
         #expect(repair.chatNote == "repaired “send message” in the Linkedin kit")
         let rewrittenScript = try String(contentsOf: library.directory.appendingPathComponent("linkedin/commands/send-message/run.sh"), encoding: .utf8)

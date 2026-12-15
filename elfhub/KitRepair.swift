@@ -33,6 +33,8 @@ nonisolated struct KitRepairRequest: Equatable, Sendable {
     var elfIdentifier: String
     /// Where the user hears it was repaired.
     var conversationIdentifier: UUID?
+    /// The user said the answer was wrong (fix_command), as against a run that looked incomplete or failed.
+    var wasAskedByUser = false
 }
 
 @MainActor
@@ -50,14 +52,26 @@ final class KitRepairQueue {
 
     /// Holds a repair until the request is answered; false when that
     /// command is already waiting or being repaired, or its code isn't
-    /// what an Elf's save wrote (a repair never rewrites someone's own).
+    /// what an Elf's save wrote (a repair never rewrites someone's own),
+    /// or an automatic repair was already started for this very code (the
+    /// user saying an answer was wrong always counts).
     @discardableResult
     func request(_ repairRequest: KitRepairRequest) -> Bool {
         guard !waitingRepairs.contains(where: { $0.commandReference == repairRequest.commandReference }),
               !isRepairUnderway(repairRequest.commandReference),
               KitCommandAuthorship.isElfWritten(repairRequest.commandReference, library: library) else { return false }
+        if !repairRequest.wasAskedByUser {
+            let automaticRepairAlreadyStartedForThisCode = currentCodeSHA256(of: repairRequest.commandReference).map {
+                $0 == library.runStats(forKitSlug: repairRequest.commandReference.kitSlug)[repairRequest.commandReference.commandSlug]?.automaticRepairStartedForCodeSHA256
+            } ?? false
+            guard !automaticRepairAlreadyStartedForThisCode else { return false }
+        }
         waitingRepairs.append(repairRequest)
         return true
+    }
+
+    private func currentCodeSHA256(of commandReference: KitCommandReference) -> String? {
+        library.readScript(of: commandReference).map(KitCommandAuthorship.codeSHA256)
     }
 
     /// The request was answered (a turn or a background task ended): the
@@ -65,7 +79,12 @@ final class KitRepairQueue {
     func startWaitingRepairs() {
         let repairsToStart = waitingRepairs
         waitingRepairs = []
-        repairsToStart.forEach(startRepair)
+        for repairRequest in repairsToStart {
+            if !repairRequest.wasAskedByUser, let codeSHA256 = currentCodeSHA256(of: repairRequest.commandReference) {
+                library.updateRunStats(of: repairRequest.commandReference) { $0.automaticRepairStartedForCodeSHA256 = codeSHA256 }
+            }
+            startRepair(repairRequest)
+        }
     }
 }
 
@@ -188,7 +207,8 @@ struct FixCommandTool: ElfTool {
             commandReference: commandReference,
             problem: problem,
             elfIdentifier: context.elf.id,
-            conversationIdentifier: conversationIdentifier
+            conversationIdentifier: conversationIdentifier,
+            wasAskedByUser: true
         ))
         guard isNewRepair else {
             return ElfToolOutcome(resultText: "\(commandReference) is already being repaired; the user will hear when it's done.")

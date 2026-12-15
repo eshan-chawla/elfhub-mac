@@ -56,6 +56,12 @@ final class KitCommandSaver {
     private var kitSlugsBeingSaved: Set<String> = []
     private var savesWaitingByKitSlug: [String: [CheckedContinuation<Void, Never>]] = [:]
 
+    /// Notes that the code now on disk passed the two-run completeness check, so its runs aren't warned by the page's length.
+    func recordCompleteListCode(of commandReference: KitCommandReference) {
+        guard let savedCode = library.readScript(of: commandReference) else { return }
+        library.updateRunStats(of: commandReference) { $0.completeListCodeSHA256 = KitCommandAuthorship.codeSHA256(savedCode) }
+    }
+
     /// Why a save isn't kept when the check passed files that changed while it ran (the user edited the kit meanwhile).
     static let filesChangedDuringCheckReason = "it couldn't be checked: the kit's files changed while it was being checked. Save it again."
     /// Why a save isn't kept when its first run changed the kit's files: what it left was never checked.
@@ -631,6 +637,7 @@ struct SaveCommandTool: ElfTool {
         }
         let trialRunRecord = TrialRunRecord()
         var wasSecondRunMade = false
+        var didSecondRunAgree = false
         // Only in the user's own turn may a save replace code that isn't an Elf's: a background task (a repair, say)
         // never rewrites a hand-written, imported or edited command.
         let mayReplaceHandWrittenCode = KitCommandAuthorship.mayReplaceHandWrittenCode(savingFrom: context.origin)
@@ -662,6 +669,7 @@ struct SaveCommandTool: ElfTool {
                     onProgress: { progressLine in activityReport.addProgressLine(progressLine) }
                 )
                 trialResult = Self.completenessChecked(asLoaded: trialResult, wholePageLoaded: wholePageResult)
+                didSecondRunAgree = trialResult.outcome == .done
             }
             trialRunRecord.result = trialResult
             return trialResult
@@ -669,6 +677,9 @@ struct SaveCommandTool: ElfTool {
         try Task.checkCancellation()
         switch saveOutcome {
         case let .saved(commandReference, savedKitName, _, replacedEarlierVersion):
+            if didSecondRunAgree {
+                saver.recordCompleteListCode(of: commandReference)
+            }
             var resultText = "saved as \(commandReference)\(replacedEarlierVersion ? " (replacing its earlier version)" : "") — it passed the check and its first run worked. Run it with kit."
             if let trialResult = trialRunRecord.result {
                 resultText += " Its first run returned:\n" + KitTool.resultForModel(of: draft.command, result: trialResult)
