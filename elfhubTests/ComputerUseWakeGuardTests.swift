@@ -249,6 +249,33 @@ struct ComputerUseWakeGuardTests {
         await #expect(throws: CancellationError.self) { try await waitTask.value }
     }
 
+    @Test func aWaitNeverStartsOnAScreenFoundLocked() async {
+        let wakeGuard = FakeComputerUseWakeGuard()
+        let screenActionCoordinator = ScreenActionCoordinator(wakeGuard: wakeGuard)
+        var sleepCount = 0
+        screenActionCoordinator.sleepInComputerUseRunWait = { _ in sleepCount += 1 }
+        let runIdentifier = screenActionCoordinator.beginComputerUseRun()
+        defer { screenActionCoordinator.finishComputerUseRun(runIdentifier, didTryToAct: false) }
+        // No notification arrived: only the session check knows.
+        wakeGuard.sessionUnavailability = .screenLocked
+        await #expect(throws: ComputerUseScreenUnavailableError(unavailability: .screenLocked)) {
+            try await screenActionCoordinator.waitInComputerUseRun(seconds: 30)
+        }
+        #expect(sleepCount == 0)
+    }
+
+    @Test func aWaitThatEndsOnALockedScreenIsTheUsersStep() async {
+        let wakeGuard = FakeComputerUseWakeGuard()
+        let screenActionCoordinator = ScreenActionCoordinator(wakeGuard: wakeGuard)
+        screenActionCoordinator.sleepInComputerUseRunWait = { _ in wakeGuard.sessionUnavailability = .switchedToAnotherUser }
+        let runIdentifier = screenActionCoordinator.beginComputerUseRun()
+        defer { screenActionCoordinator.finishComputerUseRun(runIdentifier, didTryToAct: false) }
+        await #expect(throws: ComputerUseScreenUnavailableError(unavailability: .switchedToAnotherUser)) {
+            try await screenActionCoordinator.waitInComputerUseRun(seconds: 30)
+        }
+        #expect(screenActionCoordinator.screenUnavailability == .switchedToAnotherUser)
+    }
+
     @Test func aLockMidRunEndsTheSubtaskAsTheUsersStep() async throws {
         let home = ElfHome(directory: FileManager.default.temporaryDirectory.appendingPathComponent("elf-\(UUID().uuidString)", isDirectory: true))
         try home.createIfNeeded()

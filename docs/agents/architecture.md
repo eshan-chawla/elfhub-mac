@@ -697,11 +697,14 @@
   (`kIOPMAssertionTypePreventUserIdleDisplaySleep`, "elfhub is working on your screen" — no display or idle system sleep) for the whole run,
   foreground or background — steps, waits, approval cards, the model's thinking — and `finishComputerUseRun` releases it (a newer begin
   first releases one still held; the guard's deinit too). During the run it watches `NSWorkspace` `willSleep`, `screensDidSleep` and
-  `sessionDidResignActive` and the distributed `com.apple.screenIsLocked`; one firing sets `ScreenActionCoordinator.screenUnavailability`
-  (`screenBecameUnavailable(reason:)`, cleared at the next begin): a waiting approval card is dropped, a step being fired stops, a wait ends
-  at once (`waitInComputerUseRun`, cancelled like Esc ends it, throwing `ComputerUseScreenUnavailableError`). Before every step (first, so
-  an
-  unlock password is never read as taking over) and again right before it fires, the flag and `CGSessionCopyCurrentDictionary`
+  `sessionDidResignActive` and the distributed `com.apple.screenIsLocked`, the lock through its own target-and-selector observer registered
+  for immediate delivery (`suspensionBehavior: .deliverImmediately`: AppKit holds distributed notifications back from an app that isn't in
+  front, as elfhub isn't during a run); one firing sets `ScreenActionCoordinator.screenUnavailability` (`screenBecameUnavailable(reason:)`,
+  cleared at the next begin): a waiting approval card is dropped, a step being fired stops, a wait ends at once (`waitInComputerUseRun`,
+  cancelled like Esc ends it, throwing `ComputerUseScreenUnavailableError`). A wait also checks the session (`currentScreenUnavailability()`)
+  when it starts and when it ends, so none starts on a locked screen and one that ends on it throws the same error, notification or not
+  (`sleepInComputerUseRunWait` does the sleeping; tests replace it). Before every step (first, so an unlock password is never read as
+  taking over) and again right before it fires, the flag and `CGSessionCopyCurrentDictionary`
   (`CGSSessionScreenIsLocked`, `kCGSessionOnConsoleKey`) are checked; then the step is refused as the user's step ("the Mac went to sleep.",
   "the screen locked.", "you switched to another user." — `ComputerUseStepPerformance.screenUnavailability`), logged as `handedToUser` with
   that reason, and the sub-task ends `.usersStep` (not spoken by the run; the Elf is told, hand-overs close for the turn, a background task

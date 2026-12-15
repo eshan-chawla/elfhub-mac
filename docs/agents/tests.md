@@ -160,8 +160,9 @@ One entry per test file, with what it covers.
   default button double-click)
 - `ComputerUseWakeGuardTests` (the keep-awake assertion held for the whole run and released, a second begin releasing the first, none in
   the test host, the session state's reasons, no step firing on a locked screen or in another user's session — logged as the user's step —,
-  sleep ending a wait at once while Esc still does, a lock mid-run ending the sub-task as the user's step, the pointer never put back on
-  a sleeping or locked screen; `FakeComputerUseWakeGuard`)
+  sleep ending a wait at once while Esc still does, a wait never starting on a screen the session check finds locked and one that ends on
+  another user's session throwing, a lock mid-run ending the sub-task as the user's step, the pointer never put back on a sleeping or
+  locked screen; `FakeComputerUseWakeGuard`)
 - `ComputerUseFeedbackSettingsTests` (both quiet-screen-work switches on by default; each reads its own key, from an in-memory
   `UserDefaults`
   subclass, so no preferences file is written)
