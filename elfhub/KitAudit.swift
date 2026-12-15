@@ -1271,17 +1271,33 @@ final class KitAuditor {
         self.currentDate = currentDate
     }
 
-    /// Checks the kit's current files and saves the verdict. Asked twice
-    /// at once, the second waits for the first.
+    /// Checks the kit's files and saves the verdict. A verdict it returns is for the files as they were read after this
+    /// call began: a check already running is waited for, and its verdict is passed on only if the files still have the
+    /// fingerprint it recorded; otherwise the kit is checked again. It says nothing about the files now, so callers
+    /// decide on `library.trust(forKitSlug:)` afterwards.
     func check(kitSlug: String) async -> KitAuditOutcome {
-        if let checkInProgress = checksInProgress[kitSlug] {
-            return await checkInProgress.value
+        while let checkInProgress = checksInProgress[kitSlug] {
+            let joinedOutcome = await checkInProgress.value
+            guard case let .recorded(joinedRecord) = joinedOutcome else { return joinedOutcome }
+            if await currentFingerprint(ofKitSlug: kitSlug) == joinedRecord.fingerprint { return joinedOutcome }
         }
-        let checkTask = Task { @MainActor in await self.performCheck(kitSlug: kitSlug) }
+        let checkTask = Task { @MainActor in
+            let outcome = await self.performCheck(kitSlug: kitSlug)
+            // Cleared here, not by the caller: a caller that joined may resume first and must not find this finished task.
+            self.checksInProgress[kitSlug] = nil
+            return outcome
+        }
         checksInProgress[kitSlug] = checkTask
-        let outcome = await checkTask.value
-        checksInProgress[kitSlug] = nil
-        return outcome
+        return await checkTask.value
+    }
+
+    /// The fingerprint of the kit's files as they are now, read off the main actor as `performCheck` reads them. Nil when
+    /// they can't be read, which never equals a record's fingerprint, so the kit is checked again and that check says why.
+    private func currentFingerprint(ofKitSlug kitSlug: String) async -> String? {
+        let library = library
+        return await Task.detached(priority: .userInitiated) {
+            try? library.contents(ofKitSlug: kitSlug).fingerprint
+        }.value
     }
 
     /// The automatic checks' findings for a kit's files: the files that
