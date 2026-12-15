@@ -980,23 +980,25 @@ final class KitPageCodeRunner {
         as pageOpening: KitPageOpening,
         stopSignal: KitRunStopSignal
     ) async -> TabPreparation {
+        if stopSignal.isStopRequested || Task.isCancelled { return .stopped }
         if pageOpening == .shownInFront,
            !KitPageCodeRules.isExtensionVersion(connection.extensionVersion, atLeast: KitPageCodeRules.minimumExtensionVersionForPagesShownInFront) {
             return .failed(KitPageCodeRules.outdatedExtensionReason(browserName: browser.name, version: connection.extensionVersion))
         }
         let answer: [String: Any]
         do {
-            answer = try await sendStoppably(
-                "openTab",
+            guard let openingAnswer = try await openTabWithoutLeavingItBehind(
                 fields: [
                     "address": pageToOpen.absoluteString,
                     "shownApart": pageOpening != .inBackground,
                     "takesFocus": pageOpening == .shownInFront,
                 ],
                 on: connection.connectionIdentifier,
-                timeoutSeconds: Self.kitTabOpeningTimeoutInSeconds,
                 stopSignal: stopSignal
-            )
+            ) else {
+                return .stopped
+            }
+            answer = openingAnswer
         } catch {
             if stopSignal.isStopRequested || error is CancellationError { return .stopped }
             if case let .extensionReported(extensionWords)? = error as? BrowserExtensionBridgeError, !extensionWords.isEmpty {
@@ -1032,6 +1034,78 @@ final class KitPageCodeRunner {
             _ = await channel.bringToFront(browser)
         }
         return .ready(browser, openedTab)
+    }
+
+    /// Sends "openTab" and never cancels it: a cancelled request drops the
+    /// extension's answer, and with it the id of the tab it opens anyway,
+    /// which nothing would then close. The wait ends with whichever comes
+    /// first — the answer, Stop, or the caller's cancellation. Nil: Stop or
+    /// cancellation came first; the request is left to finish, and a task of
+    /// its own closes the tab it opened, when it comes.
+    private func openTabWithoutLeavingItBehind(
+        fields: [String: Any],
+        on connectionIdentifier: UUID,
+        stopSignal: KitRunStopSignal
+    ) async throws -> [String: Any]? {
+        let channel = self.channel
+        let tabOpeningWait = TabOpeningWait()
+        let openingRequest = Task { @MainActor in
+            defer { tabOpeningWait.end(by: .answer) }
+            return try await channel.send("openTab", fields: fields, on: connectionIdentifier, timeoutSeconds: Self.kitTabOpeningTimeoutInSeconds)
+        }
+        let stopHandlerIdentifier = stopSignal.onStop { tabOpeningWait.end(by: .stop) }
+        let firstWayOut = await withTaskCancellationHandler {
+            await tabOpeningWait.waitForTheFirstWayOut()
+        } onCancel: {
+            Task { @MainActor in tabOpeningWait.end(by: .cancellation) }
+        }
+        stopSignal.removeStopHandler(stopHandlerIdentifier)
+        if firstWayOut == .answer {
+            return try await openingRequest.value
+        }
+        // Only the tab this request opened is closed: a request that failed,
+        // or an answer without a tab id, closes nothing.
+        Task { @MainActor in
+            guard let lateAnswer = try? await openingRequest.value,
+                  let tabIdentifier = (lateAnswer["tabId"] as? NSNumber)?.intValue else { return }
+            _ = try? await channel.send(
+                "closeTab",
+                fields: ["tabId": tabIdentifier],
+                on: connectionIdentifier,
+                timeoutSeconds: Self.tabClosingTimeoutInSeconds
+            )
+        }
+        return nil
+    }
+
+    /// The wait for an "openTab" answer, ended by the first of its three ways
+    /// out; a later one changes nothing, and one that came before the wait
+    /// began (Stop already pressed) ends it at once. On the main actor, so
+    /// the continuation is resumed exactly once, whichever comes first.
+    @MainActor
+    private final class TabOpeningWait {
+        enum WayOut {
+            case answer
+            case stop
+            case cancellation
+        }
+
+        private var firstWayOut: WayOut?
+        private var waitingContinuation: CheckedContinuation<WayOut, Never>?
+
+        func end(by wayOut: WayOut) {
+            guard firstWayOut == nil else { return }
+            firstWayOut = wayOut
+            waitingContinuation?.resume(returning: wayOut)
+            waitingContinuation = nil
+        }
+
+        func waitForTheFirstWayOut() async -> WayOut {
+            if let firstWayOut { return firstWayOut }
+            return await withCheckedContinuation { continuation in
+                waitingContinuation = continuation
+            }
+        }
     }
 
     /// Closes a tab the extension opened for a command — also when the run

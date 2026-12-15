@@ -520,13 +520,14 @@ One entry per test file, with what it covers.
   reload-extension; background tabs: a command's page opened in the background and closed after, in front with the reason on the
   card without a page / with an older extension (1.6.0, 1.7.0) / with
   several profiles, a connection given a moment to say its version, a tab that lands elsewhere closed with nothing run, a stopped
-  run's tab still closed, a list loaded out of sight checked once shown apart and the lesson kept (shown apart from then on, never
-  with the browser brought forward, or background confirmed; a re-save forgets it), a shown run out of sight too teaching nothing, a
-  failed shown run or one that got fewer leaving the background's result, a list unfinished out of sight not repaired and the Elf told
-  why, `show_page` (one run in the small window in front with the browser, the user's app brought back after, nothing learnt; only a
-  real true; an extension older than 1.9.0 told to reload with nothing opened), a save checked
-  out of sight refused as unknowable, an earlier "needsFront" read as nothing with the run counts kept, the completeness check and
-  inspect_page's load_all shown apart, an inspected address in a background tab)
+  run's tab still closed (also one stopped or cancelled while its tab was opening, once the tab comes), a list loaded out of sight
+  checked once shown apart and the lesson kept (shown apart from then on, never with the browser brought forward, or background
+  confirmed; a re-save forgets it), a shown run out of sight too teaching nothing, a failed shown run or one that got fewer leaving
+  the background's result, a list unfinished out of sight not repaired and the Elf told why, `show_page` (one run in the small
+  window in front with the browser, the user's app brought back after, nothing learnt; only a real true; an extension older than
+  1.9.0 told to reload with nothing opened), a save checked out of sight refused as unknowable, an earlier "needsFront" read as
+  nothing with the run counts kept, the completeness check and inspect_page's load_all shown apart, an inspected address in a
+  background tab)
 - `KitRecordingTests` (learning on by default and the switch read; the save reminder only while learning is on and for 2 steps or
   more; save_screen_steps' sub-tasks by number, in order, joined, refused when unfinished; the prompt's wording per setting; a
   clicked name that is an input's value found by that input; screen steps as kit steps — double, right and held-key clicks, hovers, drags

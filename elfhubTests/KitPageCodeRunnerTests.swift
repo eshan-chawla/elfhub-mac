@@ -39,6 +39,11 @@ private final class FakeKitPageCodeChannel: KitPageCodeChannel {
     var addressShownAfterOpening: String?
     var answer: Result<[String: Any], Error> = .success(["resultJSON": "\"Sent 3 invitations.\""])
     var waitsUntilCancelled = false
+    /// True: "openTab" goes unanswered until `releaseHeldOpenTab()`, as while
+    /// the extension waits for the tab to load; cancelling the request's task
+    /// ends it with CancellationError, as the bridge does.
+    var holdsOpenTabUntilReleased = false
+    private var heldOpenTabContinuation: CheckedContinuation<Void, Error>?
 
     private(set) var openedAddresses: [URL] = []
     private(set) var broughtToFront: [String] = []
@@ -102,6 +107,9 @@ private final class FakeKitPageCodeChannel: KitPageCodeChannel {
         sentRequestTypes.append(requestType)
         if requestType == "openTab" {
             openTabRequests.append(fields)
+            if holdsOpenTabUntilReleased {
+                try await waitForTheHeldOpenTabToBeReleased()
+            }
             nextTabIdentifier += 1
             let reachedAddress = addressReachedByOpenedTab ?? (fields["address"] as? String ?? "")
             openedTabAddresses[nextTabIdentifier] = reachedAddress
@@ -131,6 +139,28 @@ private final class FakeKitPageCodeChannel: KitPageCodeChannel {
             runAnswer["url"] = sentTabIdentifier.flatMap { openedTabAddresses[$0] } ?? tabAddress
         }
         return runAnswer
+    }
+
+    func releaseHeldOpenTab() {
+        finishHeldOpenTab(with: .success(()))
+    }
+
+    private func waitForTheHeldOpenTabToBeReleased() async throws {
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                heldOpenTabContinuation = continuation
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in
+                self?.finishHeldOpenTab(with: .failure(CancellationError()))
+            }
+        }
+    }
+
+    private func finishHeldOpenTab(with result: Result<Void, Error>) {
+        guard let heldOpenTabContinuation else { return }
+        self.heldOpenTabContinuation = nil
+        heldOpenTabContinuation.resume(with: result)
     }
 
     func isPrivacyBlockedApplication(_ bundleIdentifier: String) -> Bool { blockedBundleIdentifiers.contains(bundleIdentifier) }
@@ -1149,6 +1179,33 @@ struct KitPageCodeRunnerTests {
         #expect(result.outcome == .stopped)
         #expect(channel.closedTabIdentifiers.count == 1)
         #expect(channel.openTabRequests.count == 1)
+    }
+
+    @Test func aRunStoppedWhileItsTabIsOpeningStillClosesThatTab() async {
+        let channel = FakeKitPageCodeChannel(clock: PageTestClock())
+        channel.holdsOpenTabUntilReleased = true
+        let stopSignal = KitRunStopSignal()
+        let runTask = Task { await Self.run(channel, command: Self.pageCommand(pageAddress: Self.invitationsAddress), stopSignal: stopSignal) }
+        for _ in 0..<1000 where channel.openTabRequests.isEmpty { await Task.yield() }
+        stopSignal.stop()
+        #expect(await runTask.value.outcome == .stopped)
+        #expect(channel.closedTabIdentifiers.isEmpty)
+        channel.releaseHeldOpenTab()
+        for _ in 0..<1000 where channel.closedTabIdentifiers.isEmpty { await Task.yield() }
+        #expect(channel.sentRequestTypes == ["openTab", "closeTab"])
+    }
+
+    @Test func aRunCancelledWhileItsTabIsOpeningStillClosesThatTab() async {
+        let channel = FakeKitPageCodeChannel(clock: PageTestClock())
+        channel.holdsOpenTabUntilReleased = true
+        let runTask = Task { await Self.run(channel, command: Self.pageCommand(pageAddress: Self.invitationsAddress)) }
+        for _ in 0..<1000 where channel.openTabRequests.isEmpty { await Task.yield() }
+        runTask.cancel()
+        #expect(await runTask.value.outcome == .stopped)
+        #expect(channel.closedTabIdentifiers.isEmpty)
+        channel.releaseHeldOpenTab()
+        for _ in 0..<1000 where channel.closedTabIdentifiers.isEmpty { await Task.yield() }
+        #expect(channel.sentRequestTypes == ["openTab", "closeTab"])
     }
 
     @Test func whetherABackgroundRunMayHaveMissedPartOfThePageAndWhatTheFrontShows() {
