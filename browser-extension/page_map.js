@@ -513,7 +513,7 @@
 
   // Loading the whole page, for elfhub's completeness check on a kit's page code and for an outline of
   // everything: scrolls the page and every area that scrolls to its end and presses "Show more" / "Load
-  // more" buttons (never links), until nothing new appears for a moment or the time runs out.
+  // more" / "View more" buttons (never links), until nothing new appears for a moment or the time runs out.
   const MORE_BUTTON_PATTERN = /^(show|load|view) more\b/i;
   const LOAD_QUIET_MILLISECONDS = 1500;
   const LOAD_ROUND_MILLISECONDS = 450;
@@ -565,7 +565,8 @@
 
   // `expectedHost`: the site elfhub named for a page command; a page on another one now isn't scrolled at all.
   // How it ended: `complete` (at the end and nothing new for a moment), `endless` (it scrolled its most screens and
-  // the page still grew during the last one), or neither (out of time, or a page longer than its most screens).
+  // the page still grew during the last one), or neither (out of time, or a page longer than its most screens);
+  // `stillGrowing`: the page grew during the last screen it scrolled.
   async function loadWholePage(maximumMilliseconds, expectedHost) {
     if (expectedHost && location.hostname.toLowerCase() !== String(expectedHost).toLowerCase()) return { wrongHost: true };
     const deadline = Date.now() + Math.min(Math.max(Number(maximumMilliseconds) || 15000, 1000), 30000);
@@ -575,19 +576,24 @@
     let pressedButtonCount = 0;
     let signatureAfterTheLastScreen = pageSizeSignature();
     let grewDuringTheLastScreen = false;
-    while (Date.now() < deadline && screenCount < WHOLE_PAGE_MAXIMUM_SCREENS) {
+    // A round is started only when the time left holds all of it, so the load never runs past its time.
+    while (Date.now() + LOAD_ROUND_MILLISECONDS <= deadline && screenCount < WHOLE_PAGE_MAXIMUM_SCREENS) {
       const signature = pageSizeSignature();
       if (signature !== lastSignature) {
         lastSignature = signature;
         quietSince = Date.now();
       } else if (Date.now() - quietSince >= LOAD_QUIET_MILLISECONDS && isScrolledToTheEnd()) {
-        return { complete: true, endless: false, screens: screenCount, pressedButtons: pressedButtonCount };
+        return { complete: true, endless: false, stillGrowing: false, screens: screenCount, pressedButtons: pressedButtonCount };
       }
       const windowScrollBefore = window.scrollY;
       window.scrollBy(0, window.innerHeight);
       const scrollAreas = scrollAreasWithMoreBelow().slice(0, 2);
       const scrollAreaTopsBefore = scrollAreas.map((scrollArea) => scrollArea.scrollTop);
       for (const scrollArea of scrollAreas) scrollArea.scrollTop += scrollArea.clientHeight;
+      const movedSinceTheScroll = () => window.scrollY !== windowScrollBefore
+        || scrollAreas.some((scrollArea, scrollAreaIndex) => scrollArea.scrollTop !== scrollAreaTopsBefore[scrollAreaIndex]);
+      // Right after the scroll calls: a page that snaps back during the wait has had its scroll events all the same.
+      const movedRightAfterTheScroll = movedSinceTheScroll();
       let pressedAButton = false;
       for (const moreButton of visibleMoreButtons().slice(0, 3)) {
         moreButton.click();
@@ -597,9 +603,9 @@
       await new Promise((resolve) => setTimeout(resolve, LOAD_ROUND_MILLISECONDS));
       // Only a round that scrolled the page or one of its areas, or pressed a button, is a screen: at the end of a
       // list that loads in slow batches, rounds that only wait for the next one would otherwise use up the screens.
-      // Measured after the wait, so a page that scrolls smoothly has moved by then.
-      const scrolledAnArea = scrollAreas.some((scrollArea, scrollAreaIndex) => scrollArea.scrollTop !== scrollAreaTopsBefore[scrollAreaIndex]);
-      if (pressedAButton || scrolledAnArea || window.scrollY !== windowScrollBefore) {
+      // Measured right after the scroll calls (so a page that snaps back still uses up its screens) and again after
+      // the wait (so a page that scrolls smoothly has moved by then).
+      if (pressedAButton || movedRightAfterTheScroll || movedSinceTheScroll()) {
         screenCount += 1;
         const signatureNow = pageSizeSignature();
         grewDuringTheLastScreen = signatureNow !== signatureAfterTheLastScreen;
@@ -609,7 +615,13 @@
     // Still growing at the last screen it may scroll: the page loads more for as long as it's scrolled. Out of time,
     // it is neither: part of it may not have loaded yet.
     const scrolledItsMostScreens = screenCount >= WHOLE_PAGE_MAXIMUM_SCREENS;
-    return { complete: false, endless: scrolledItsMostScreens && grewDuringTheLastScreen, screens: screenCount, pressedButtons: pressedButtonCount };
+    return {
+      complete: false,
+      endless: scrolledItsMostScreens && grewDuringTheLastScreen,
+      stillGrowing: grewDuringTheLastScreen,
+      screens: screenCount,
+      pressedButtons: pressedButtonCount,
+    };
   }
 
   // An editor or a text area: what's typed in one is the user's text, so an element holding one never lends its text to
@@ -704,14 +716,18 @@
       return { notFound: true };
     }
     const outline = outlineOf(rootElement);
+    // How the load ended, when the page didn't finish loading: endless at its most screens, or out of time while it
+    // still grew (a page that was only long says nothing).
+    const loadingFacts = [];
+    if (loading && loading.endless) {
+      loadingFacts.push("endless: the page kept loading more for " + loading.screens + " screens; load a list by its items (elfhub.loadAll), never the page to its end");
+    } else if (loading && !loading.complete && loading.stillGrowing) {
+      loadingFacts.push("still loading: the page was still loading more when the load stopped after " + loading.screens + " screens; load a list by its items (elfhub.loadAll), never the page to its end");
+    }
     return {
       url: location.href.slice(0, MAXIMUM_ADDRESS_LENGTH),
       title: document.title.slice(0, MAXIMUM_NAME_LENGTH),
-      outline: pageFacts()
-        .concat(loading && loading.endless
-          ? ["endless: the page kept loading more for " + loading.screens + " screens; load a list by its items (elfhub.loadAll), never the page to its end"]
-          : [])
-        .join("\n") + "\n\n" + outline.lines.join("\n"),
+      outline: pageFacts().concat(loadingFacts).join("\n") + "\n\n" + outline.lines.join("\n"),
       truncated: outline.truncated,
     };
   }

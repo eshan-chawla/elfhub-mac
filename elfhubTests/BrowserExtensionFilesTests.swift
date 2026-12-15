@@ -188,6 +188,15 @@ struct BrowserExtensionFilesTests {
         #expect(BrowserExtensionFiles.files["page_map.js"]?.contains("if (expectedHost && location.hostname.toLowerCase() !== String(expectedHost).toLowerCase()) return { wrongHost: true };") == true)
     }
 
+    @Test func aPageCommandWhoseRequestTimedOutIsNeverRun() throws {
+        let serviceWorker = try #require(BrowserExtensionFiles.files["service_worker.js"])
+        // The timeout marks the request, and runPageCode checks the mark after each wait before it acts on the page: the
+        // whole-page load, setting up the code's world and, last, running the code.
+        #expect(serviceWorker.contains("requestExpiry.expired = true;"))
+        #expect(serviceWorker.contains("const passwordValuesBefore = await passwordFieldValues(target);\n  throwIfTheRequestExpired(requestExpiry);"))
+        #expect(serviceWorker.contains("throwIfTheRequestExpired(requestExpiry);\n  const injectionResults = await chrome.userScripts.execute({"))
+    }
+
     @Test func passwordFieldsAreReadInEveryFrameByThePageMapsRuleAndAPageWhoseFieldsCantBeReadAnswersNothing() throws {
         let serviceWorker = try #require(BrowserExtensionFiles.files["service_worker.js"])
         // page_map.js, whose isPasswordLike is the one rule for a password field, goes into every frame before the read.

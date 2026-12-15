@@ -1198,11 +1198,13 @@
     load is reported back as `lists`. `elfhub.scrollToEnd()` goes down the page a screen at a time, at most 12. The outline starts with
     facts (screens tall, what scrolls, buttons that load more, counts the page shows, and its lists: runs of 3+ siblings alike with the
     label before them); `load_all` loads the page first (`page_map.js` `loadWholePage`: a screen at a time, at most 12 screens or 15 s,
-    only a round that scrolled the page or an area or pressed a button counting as a screen — rounds that only wait for a slow list's
-    next batch don't —, "show / load / view more" buttons pressed, never links; it ends `complete` at the end with nothing new for
-    1.5 s, `endless` at its 12th screen when the page grew during it (→ an "endless" fact), else neither). Code that calls the loaders,
-    a whole-page run and an outline need 1.6.0; an older extension (or "unknown request type") gets "reload it: run
-    chrome/reload-extension or press Reload in Settings" (`KitPageCodeRules.isExtensionVersion`).
+    no 450 ms round started that the time left can't hold, only a round that scrolled the page or an area (moved right after its
+    scroll calls or after its wait, so a page that snaps back still uses up its screens) or pressed a button counting as a screen —
+    rounds that only wait for a slow list's next batch don't —, "show / load / view more" buttons pressed, never links; it ends
+    `complete` at the end with nothing new for 1.5 s, `endless` at its 12th screen when the page grew during it (→ an "endless"
+    fact), else neither, `stillGrowing` when it grew during the last screen (neither but still growing → a "still loading" fact)).
+    Code that calls the loaders, a whole-page run and an outline need 1.6.0; an older extension (or "unknown request type") gets
+    "reload it: run chrome/reload-extension or press Reload in Settings" (`KitPageCodeRules.isExtensionVersion`).
   - **Personal numbers in what the model reads**: the same numbers are hidden in page outlines and page command results the model
     reads. `InspectPageTool.hidesPersonalNumbers` (default: the screenshot setting) hides them in the outline and its title
     (`SensitiveIdentifierDetector.textHidingPersonalNumbers`, before the fence goes on; a cut outline loses its partial last line first,
@@ -1327,7 +1329,10 @@
     doesn't scroll a page on another host), and its address checked again by elfhub before the result is used: `url` is the page's
     own `location.href` at the end of the run, and a missing one, a private website, this Mac or its network, or a host off the kit's
     sites drops the result ("the page moved to <host> while <command> ran"), never as the code's fault. The result reads as its text,
-    "Done." for nothing, or JSON; Stop and cancellation end the wait (the code itself runs to its own time limit in the page).
+    "Done." for nothing, or JSON; Stop and cancellation end the wait (the code itself runs to its own time limit in the page). The
+    extension's own timeout (`handleRequest`) marks the request (`requestExpiry`), and `runPageCode` checks the mark after each wait
+    (`throwIfTheRequestExpired`: the tab, the whole-page load, the password read, setting up the world), so a late answer never loads
+    the page or runs the code after elfhub was told the request failed.
     `save_command` saves page code too (`kind: page`, with `page` or `site`). `elfhub act check browser-extension-user-scripts` waits
     until a ping says the extension may run it.
   - **Screen steps** (`elfhub act`): `ElfhubEntryPoint` runs the binary as `KitActCommandLine` when started as `elfhub act …` (before

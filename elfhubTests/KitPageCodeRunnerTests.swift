@@ -866,6 +866,41 @@ struct KitPageCodeRunnerTests {
         }
     }
 
+    @Test func aSecondRunWhoseLoadWasCutShortButReturnedMoreStillRefusesTheSave() async throws {
+        let rootURL = FileManager.default.temporaryDirectory.appendingPathComponent("kit-pages-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: rootURL) }
+        let library = KitLibrary(directory: rootURL.appendingPathComponent("Kits", isDirectory: true))
+        let (toolContext, cleanUpContext) = try Self.makeToolContext()
+        defer { cleanUpContext() }
+        let clock = PageTestClock()
+        let channel = FakeKitPageCodeChannel(clock: clock)
+        // The first run lists three names; the second, whose load of the whole page ran out of time, lists five.
+        channel.queuedAnswers = [
+            .success(["resultJSON": "[\"Ada\",\"Grace\",\"Alan\"]"]),
+            .success(["resultJSON": "[\"Ada\",\"Grace\",\"Alan\",\"Edsger\",\"Barbara\"]", "wholePageLoad": ["complete": false, "endless": false]]),
+        ]
+        let runner = KitCommandRunner(library: library, sessionRegistry: nil, isActionModeEnabled: { true }, hasAccessibilityPermission: { true }, pageCodeRunner: KitPageCodeRunner(channel: channel, currentDate: { clock.now }), recordAuditEntry: { _ in })
+        let auditor = KitAuditor(library: library, modelReviewer: {
+            KitModelReviewer(modelName: "test model") { _ in #"{"verdict":"pass","reason":"fine"}"# }
+        })
+        let saver = KitCommandSaver(library: library, auditor: auditor, stagingDirectory: rootURL.appendingPathComponent("Imports", isDirectory: true), applicationName: { _ in "Chrome" })
+        let tool = SaveCommandTool(saver: saver, runner: runner)
+
+        let refused = try await tool.run(argumentsJSON: #"""
+        {"kit":"LinkedIn","command":"list names","description":"lists names","kind":"page","site":"www.linkedin.com",
+         "outputs":"the names","script":"return [...document.querySelectorAll('li')].map(item => item.textContent);"}
+        """#, context: toolContext)
+        #expect(channel.sentFields.count == 2)
+        #expect(channel.sentFields[1]["loadWholePageFirst"] as? Bool == true)
+        // A load cut short proves nothing when the counts agree, but more items are more items: the save is refused.
+        #expect(refused.isFailure)
+        #expect(refused.resultText.contains("3 as the page first loads, 5 after scrolling to its end"))
+        #expect(!refused.resultText.contains(SaveCommandTool.wholePageNotLoadedNote))
+        let refusedReference = try #require(KitCommandReference(kitSlug: "linkedin", commandSlug: "list-names"))
+        #expect(library.readScript(of: refusedReference) == nil)
+        #expect(library.runStats(forKitSlug: "linkedin")["list-names"]?.completeListCodeSHA256 == nil)
+    }
+
     @Test func aRefusedTrialRunIsSaidInTheResultAndTheEarlierCommandComesBack() async throws {
         let rootURL = FileManager.default.temporaryDirectory.appendingPathComponent("kit-pages-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: rootURL) }

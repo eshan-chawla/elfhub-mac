@@ -804,7 +804,16 @@ function pageCodeAnswer(codeOutcome, passwordValues, wholePageLoad) {
   return answer;
 }
 
-async function runPageCode(request) {
+// elfhub was told a request failed once its time ran out (handleRequest), while its answer may still be on its way: what
+// would act on the page after a wait (the whole-page load, the page code) must then not happen at all.
+function throwIfTheRequestExpired(requestExpiry) {
+  if (requestExpiry.expired === true) {
+    throw new Error("the request timed out");
+  }
+}
+
+// `requestExpiry`: handleRequest's mark, set when the request's time ran out; checked after every wait before acting.
+async function runPageCode(request, requestExpiry) {
   if (typeof request.code !== "string" || request.code.length === 0 || request.code.length > PAGE_CODE_MAXIMUM_CHARACTERS) {
     throw new Error("no page code, or more than this extension runs");
   }
@@ -819,6 +828,7 @@ async function runPageCode(request) {
     throw new Error("user scripts are off");
   }
   const chosenTab = await requestedTab(request);
+  throwIfTheRequestExpired(requestExpiry);
   if (!chosenTab || chosenTab.id === undefined || !isReadableWebAddress(chosenTab.url)) {
     throw new Error("the tab in front isn't a web page");
   }
@@ -833,11 +843,13 @@ async function runPageCode(request) {
   let wholePageLoad = null;
   if (request.loadWholePageFirst === true) {
     wholePageLoad = await runInTab(chosenTab, loadWholePageInPage, [WHOLE_PAGE_LOAD_MILLISECONDS, request.expectedHost]);
+    throwIfTheRequestExpired(requestExpiry);
     if (wholePageLoad.wrongHost === true) {
       throw new Error("the tab in front is on another site now");
     }
   }
   const passwordValuesBefore = await passwordFieldValues(target);
+  throwIfTheRequestExpired(requestExpiry);
   // What the code answers can't be checked on a page whose password fields can't be read, so it isn't run there.
   if (passwordValuesBefore === null) {
     throw new Error("couldn't read the page's password fields, so the code wasn't run");
@@ -847,6 +859,7 @@ async function runPageCode(request) {
     csp: PAGE_CODE_WORLD_POLICY,
     messaging: false,
   });
+  throwIfTheRequestExpired(requestExpiry);
   const injectionResults = await chrome.userScripts.execute({
     target,
     worldId: PAGE_CODE_WORLD_ID,
@@ -869,7 +882,7 @@ async function runPageCode(request) {
   return pageCodeAnswer(injectionResult.result, passwordValuesBefore.concat(passwordValuesAfter), wholePageLoad);
 }
 
-async function answerRequest(request) {
+async function answerRequest(request, requestExpiry) {
   if (request.type === "ping") {
     const activeTab = await activeTabOfLastFocusedWindow();
     return {
@@ -902,7 +915,7 @@ async function answerRequest(request) {
     throw new Error("browser window not in front");
   }
   if (request.type === "runPageCode") {
-    return await runPageCode(request);
+    return await runPageCode(request, requestExpiry);
   }
   // Reads the page's structure, which an Elf needs to write a kit's page code; with loadAll it first scrolls the page and
   // presses its Show more buttons.
@@ -954,9 +967,12 @@ async function handleRequest(port, request) {
       requestTimeoutMilliseconds = REQUEST_TIMEOUT_MILLISECONDS + BACKGROUND_TAB_LOAD_MILLISECONDS;
     }
     let timeoutIdentifier;
-    const answerPromise = answerRequest(request);
+    // Set when the time runs out, so a page command still on its way never acts after elfhub was told it failed.
+    const requestExpiry = { expired: false };
+    const answerPromise = answerRequest(request, requestExpiry);
     const timeoutPromise = new Promise((_, reject) => {
       timeoutIdentifier = setTimeout(() => {
+        requestExpiry.expired = true;
         // The tab may still open after elfhub stopped waiting; close it when it does.
         if (request.type === "openTab") closeTabOnceOpened(answerPromise);
         reject(new Error("timed out"));

@@ -397,7 +397,8 @@ One entry per test file, with what it covers.
   page_map.js (its `elfhubIsPasswordLike`) goes into the main frame alone first (waiting for its document), then into each
   frame, both with `injectImmediately`, over `input, textarea, [contenteditable]`,
   the page code still in the main frame only, and a read that failed before the run running nothing and after it dropping the
-  answer; the openTab request's timeout pinned to its two constants)
+  answer; the openTab request's timeout pinned to its two constants; `aPageCommandWhoseRequestTimedOutIsNeverRun`: the timeout's
+  mark and its check after the password read and right before `userScripts.execute`)
 - `BrowserExtensionJavaScriptTests` (the extension's own JavaScript run in JavaScriptCore against a fake page by
   `ExtensionJavaScriptHarness`: `wrappedPageCode` runs page code with its inputs and returns its result as JSON, a page code error
   comes back as its message; a page on another host, one whose host can't be read, or no site named answers `wrongHost` before any of
@@ -414,9 +415,15 @@ One entry per test file, with what it covers.
   listed) nor a heading that holds an editor (`<h1><div contenteditable>`), as a count or a label;
   loadAll doesn't repeat its selector when nothing matched; `loadWholePage` on a fake page with a fake clock: a list loading in
   8 slow batches (a second after its end is reached) loaded to its end, complete after 8 counted screens, the waiting rounds not
-  counted; one still loading when the 15 s run out neither complete nor endless; an endless feed stopped at 12 screens and said
-  endless; `pageCodeAnswer` carrying the load's `wholePageLoad` as two booleans, and none without a load; the harness also loads
-  multi-line list constants and the top-level functions a loaded function calls, and runs async ones to their resolved promise
+  counted; one still loading when the 15 s run out neither complete nor endless, stopped by its time without running past it
+  (`aListStillLoadingWhenTheTimeRunsOutIsNeitherCompleteNorEndless`); `twelveScreensOfALongPageThatDidntGrowAreNeitherCompleteNorEndless`;
+  `aPageThatSnapsBackAfterEveryScrollStopsAtTwelveCountedScreens` (12 scroll calls); an endless feed stopped at 12 screens and said
+  endless; `anOutlineWhoseLoadStoppedWhileThePageWasStillGrowingSaysSo` (a "still loading" fact, none for a long page that didn't
+  grow); `pageCodeAnswer` carrying the load's `wholePageLoad` as two booleans, and none without a load;
+  `aPageCommandWhosePasswordReadAnsweredAfterItsRequestTimedOutNeverRuns` and
+  `aPageCommandWhoseTabAnsweredAfterItsRequestTimedOutNeverLoadsThePage` (`handleRequest` over a fake `chrome` and a held
+  `setTimeout`: "timed out" posted, then the late step answers and nothing more runs, "the request timed out"); the harness also
+  loads multi-line list constants and the top-level functions a loaded function calls, and runs async ones to their resolved promise
   over a fake `chrome` with session storage;
   `closeOpenedTab` closes a popup made for a tab unless the user went into it in front and not minimized, closes a tab they never
   went to, and keeps a record when `tabs.remove` fails or its window can't be read so the alarm sweep retries; a restored normal window
@@ -553,7 +560,8 @@ One entry per test file, with what it covers.
   whole lists: item counts, the incomplete warning, the whole-page run's field and time, how its load ended (`wholePageLoad`:
   complete, endless, cut short; nil for a run that didn't ask and from an older extension), an older extension told to reload, a
   save refused when the whole page returns more, and one whose counts agree recording `completeListCodeSHA256` only when the load
-  was complete or not reported (cut short or endless: kept with `wholePageNotLoadedNote`, nothing recorded); repairs: held until the
+  was complete or not reported (cut short or endless: kept with `wholePageNotLoadedNote`, nothing recorded), while one cut short
+  that returned more is still refused (`aSecondRunWhoseLoadWasCutShortButReturnedMoreStillRefusesTheSave`); repairs: held until the
   request is answered and never twice, the instruction with the code, fix_command queuing and counting the wrong answer, an
   incomplete list repaired only while learning is on; only the code's own failures repaired (never a page whose password fields
   couldn't be read); an unfinished list load making the run incomplete and the save refused; loaders needing 1.6.0; the chrome kit's

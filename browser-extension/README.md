@@ -37,9 +37,10 @@ that holds what a password, one-time-code or card field holds (or a field the pa
 every such field is read, however many, and a masked box the page edits as text by the text it holds, not the bullets it shows
 (bullets alone aren't kept as a value).
 When those fields can't be read, the code isn't run, or what it answered is dropped. A list's reason is only ever one of the
-extension's own sentences. This needs the `userScripts` permission and, from Chrome 138, the
-extension's "Allow User Scripts" switch on its details page (before 138, Developer mode); the chrome kit's
-`allow-user-scripts` command turns it on.
+extension's own sentences. Once a request's time runs out, elfhub is told it failed and nothing more happens for it: a tab or a
+password read that answers late neither loads the whole page nor runs the code ("the request timed out"). This needs the
+`userScripts` permission and, from Chrome 138, the extension's "Allow User Scripts" switch on its details page (before 138,
+Developer mode); the chrome kit's `allow-user-scripts` command turns it on.
 
 Page outline: to write that code, elfhub can ask for a page's structure (`pageOutline`, read only unless `loadAll` is set): one line
 per element with its tag, id and classes, role, labels, link path and its own text (never a field's value: a text area's or an
@@ -47,7 +48,9 @@ editor's text is left out, and so are an editor's children), siblings alike show
 lines or 40,000 characters, after a few facts: how many screens tall the page is, what scrolls, which buttons load more, the
 counts the page shows, and its lists (runs of items alike, with the label just before them). An editor's links, headings and
 lists, and a heading or label that holds an editor or a text area, are left out of those facts. With `loadAll` it loads the page first, a
-screen at a time and at most 12 screens (rounds that only wait for the page don't count), and says when the page is endless.
+screen at a time and at most 12 screens (a round counts when it pressed a button or the page or an area moved, right after its scroll
+or after its wait, so a page that snaps back still stops at 12; rounds that only wait for the page don't count), starting no round its
+time can't finish, and says when the page is endless or was still loading more when the load stopped.
 elfhub's check of a new page command runs it a second time with `loadWholePageFirst` (the same loading first) to see whether it
 returns more, and the answer says how that load ended (`wholePageLoad`: complete, endless, or neither when it ran out of time or
 screens); a run also says whether the page continued below what the code loaded and how each list load ended. `reload` makes

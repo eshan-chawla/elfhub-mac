@@ -344,14 +344,14 @@ struct BrowserExtensionJavaScriptTests {
         #expect(outcome["json"] as? String == "\"nothing matched its item selector\"")
     }
 
-    /// A fake page for page_map.js's whole-page load, one screen (600 px) tall to start, that grows a screen at a time:
-    /// on every scroll when `growsOnEveryScroll` (an endless feed), else a second after its end is reached, `batchCount`
-    /// times (a JavaScript number: a list that loads in slow batches). Its clock is the harness's fake one, so each wait
-    /// passes at once; `fakePageHeight` is its height now.
-    private static func growingPageJavaScript(growsOnEveryScroll: Bool, batchCount: String = "0") -> String {
+    /// A fake page for page_map.js's whole-page load, `startingScreenCount` screens (600 px each) tall to start, that grows
+    /// a screen at a time: on every scroll when `growsOnEveryScroll` (an endless feed), else a second after its end is
+    /// reached, `batchCount` times (a JavaScript number: a list that loads in slow batches). Its clock is the harness's
+    /// fake one, so each wait passes at once; `fakePageHeight` is its height now.
+    private static func growingPageJavaScript(growsOnEveryScroll: Bool, batchCount: String = "0", startingScreenCount: Int = 1) -> String {
         """
         const screenHeight = 600;
-        let fakePageHeight = screenHeight;
+        let fakePageHeight = screenHeight * \(startingScreenCount);
         let fakeScrollY = 0;
         let batchesLeft = \(batchCount);
         let endReachedAt = null;
@@ -406,13 +406,56 @@ struct BrowserExtensionJavaScriptTests {
     }
 
     @Test func aListStillLoadingWhenTheTimeRunsOutIsNeitherCompleteNorEndless() throws {
-        // Slow batches without end: fewer than twelve screens scrolled in the 15 s, so the load is only cut short.
+        // Slow batches without end: the load stops because its 15 s ran out, not at its most screens, so it is only cut short.
         let harness = try ExtensionJavaScriptHarness()
         try harness.loadPageMap(fakePageJavaScript: Self.growingPageJavaScript(growsOnEveryScroll: false, batchCount: "Infinity"))
+        let loadStartedAt = try #require(Int(try harness.readJSON("fakeNow")))
         let outcome = try Self.wholePageLoadOutcome(harness)
+        let loadEndedAt = try #require(Int(try harness.readJSON("fakeNow")))
         #expect(outcome["complete"] as? Bool == false)
         #expect(outcome["endless"] as? Bool == false)
-        #expect((outcome["screens"] as? Int ?? 0) < 12)
+        // It went on until the time left couldn't hold another 450 ms round, and never started one that would run past it.
+        #expect(loadEndedAt - loadStartedAt > 15000 - 450)
+        #expect(loadEndedAt - loadStartedAt <= 15000)
+    }
+
+    @Test func twelveScreensOfALongPageThatDidntGrowAreNeitherCompleteNorEndless() throws {
+        // Twenty screens tall and never growing: the load stops at its most screens without reaching the end.
+        let harness = try ExtensionJavaScriptHarness()
+        try harness.loadPageMap(fakePageJavaScript: Self.growingPageJavaScript(growsOnEveryScroll: false, startingScreenCount: 20))
+        let outcome = try Self.wholePageLoadOutcome(harness)
+        #expect(outcome["screens"] as? Int == 12)
+        #expect(outcome["complete"] as? Bool == false)
+        #expect(outcome["endless"] as? Bool == false)
+        #expect(try harness.readJSON("fakeScrollY") == "7200")
+    }
+
+    @Test func aPageThatSnapsBackAfterEveryScrollStopsAtTwelveCountedScreens() throws {
+        // Twenty screens tall; each scroll moves the page, which is back at its top by the time the round's wait is over.
+        let harness = try ExtensionJavaScriptHarness()
+        try harness.loadPageMap(fakePageJavaScript: """
+            const screenHeight = 600;
+            let scrollCallCount = 0;
+            let lastScrolledAt = null;
+            const longPage = { scrollHeight: screenHeight * 20 };
+            document.scrollingElement = longPage;
+            document.documentElement = longPage;
+            document.getElementsByTagName = () => ({ length: 1 });
+            globalThis.window = {
+              innerHeight: screenHeight,
+              get scrollY() { return lastScrolledAt === Date.now() ? screenHeight : 0; },
+              scrollBy() {
+                scrollCallCount += 1;
+                lastScrolledAt = Date.now();
+              },
+            };
+            """)
+        let outcome = try Self.wholePageLoadOutcome(harness)
+        // Each round moved the page right after its scroll, so each counted: scroll events stop after twelve screens.
+        #expect(outcome["screens"] as? Int == 12)
+        #expect(try harness.readJSON("scrollCallCount") == "12")
+        #expect(outcome["complete"] as? Bool == false)
+        #expect(outcome["endless"] as? Bool == false)
     }
 
     @Test func anEndlessPageStopsAfterTwelveScreensAndSaysSo() throws {
@@ -422,6 +465,31 @@ struct BrowserExtensionJavaScriptTests {
         #expect(outcome["complete"] as? Bool == false)
         #expect(outcome["endless"] as? Bool == true)
         #expect(outcome["screens"] as? Int == 12)
+    }
+
+    /// The outline page_map.js reads with `load_all` (`elfhubReadPageOutline('', true)`) on a growing fake page whose body
+    /// is a list of three results.
+    private static func outlineAfterLoadingTheWholePage(_ growingPageJavaScript: String) throws -> String {
+        let harness = try ExtensionJavaScriptHarness()
+        try harness.loadPageMap(fakePageJavaScript: growingPageJavaScript + Self.fakeOutlinePageJavaScript + Self.wiringOutlinePageJavaScript + """
+        wirePage(makeElement("body", { children: [makeElement("ul", { classes: ["results"], children: [1, 2, 3].map(() => makeElement("li", { text: "result" })) })] }));
+        """)
+        try harness.runScript("globalThis.outlineOutcome = undefined; elfhubReadPageOutline('', true).then((outcome) => { globalThis.outlineOutcome = outcome; });")
+        return try Self.decodedOutline(harness)
+    }
+
+    @Test func anOutlineWhoseLoadStoppedWhileThePageWasStillGrowingSaysSo() throws {
+        // Slow batches without end: the 15 s run out while the page still grows.
+        let stillGrowingOutline = try Self.outlineAfterLoadingTheWholePage(
+            Self.growingPageJavaScript(growsOnEveryScroll: false, batchCount: "Infinity"))
+        #expect(stillGrowingOutline.contains("\nstill loading: the page was still loading more when the load stopped after "))
+        #expect(stillGrowingOutline.contains(" screens; load a list by its items (elfhub.loadAll), never the page to its end\n"))
+        #expect(!stillGrowingOutline.contains("endless:"))
+        // A long page that didn't grow is only long: no such fact.
+        let longOutline = try Self.outlineAfterLoadingTheWholePage(
+            Self.growingPageJavaScript(growsOnEveryScroll: false, startingScreenCount: 20))
+        #expect(!longOutline.contains("still loading"))
+        #expect(longOutline.contains("list: ul.results > li (3 now)"))
     }
 
     @Test func theCodesAnswerSaysHowTheWholePageLoadBeforeItEnded() throws {
@@ -498,6 +566,97 @@ struct BrowserExtensionJavaScriptTests {
             pageCodeWithAKitsOwnMoreButton(label: "Show more results", isInsideALink: false), timeoutMilliseconds: 30000)
         let pressCount = Int(outcome["json"] as? String ?? "") ?? 0
         #expect(pressCount >= 1)
+    }
+
+    // MARK: - A request whose time ran out
+
+    /// Replaces `chrome` with a fake for a runPageCode request in tab 41 (one the extension opened), and `setTimeout` with
+    /// one that holds its callbacks in `heldTimeouts` until the test calls them. Every chrome step is listed in
+    /// `calledChromeSteps` (an executeScript by the name of the function it runs, else "page_map.js"); the step named
+    /// `heldStepName` answers only once the test calls `heldStepReleases[0]()`. What handleRequest posts is in
+    /// `postedMessages`, and the error answerRequest's promise ended with in `answerRequestError`.
+    private static func installFakeChromeForATimedOutPageCommand(_ harness: ExtensionJavaScriptHarness, heldStepName: String) throws {
+        try harness.loadServiceWorkerFunctions(["handleRequest", "readPasswordFieldValuesInPage", "loadWholePageInPage"])
+        let heldStepNameLiteral = try Self.javaScriptStringLiteral(heldStepName)
+        try harness.runScript("""
+        globalThis.heldTimeouts = [];
+        globalThis.setTimeout = (callback) => { heldTimeouts.push(callback); return heldTimeouts.length; };
+        globalThis.clearTimeout = () => {};
+        globalThis.postedMessages = [];
+        globalThis.fakePort = { postMessage: (message) => { postedMessages.push(message); } };
+        globalThis.calledChromeSteps = [];
+        globalThis.heldStepReleases = [];
+        globalThis.answerRequestError = null;
+        // JavaScriptCore has no URL; runPageCode only reads a web address's host.
+        if (typeof URL === "undefined") {
+          globalThis.URL = class { constructor(address) { this.hostname = /^https?:\\/\\/([^/?#]+)/i.exec(address)[1]; } };
+        }
+        const originalAnswerRequest = answerRequest;
+        answerRequest = (...requestArguments) => {
+          const answerPromise = originalAnswerRequest(...requestArguments);
+          answerPromise.catch((error) => { answerRequestError = String(error && error.message); });
+          return answerPromise;
+        };
+        globalThis.answerStep = (stepName, answer) => {
+          calledChromeSteps.push(stepName);
+          if (stepName !== \(heldStepNameLiteral)) return Promise.resolve(answer);
+          return new Promise((resolve) => { heldStepReleases.push(() => resolve(answer)); });
+        };
+        globalThis.chrome = {
+          storage: { session: { get: async (key) => ({ [key]: { "41": { openedAt: 1, tookFocus: false, ownWindowId: null } } }) } },
+          tabs: { get: (tabIdentifier) => answerStep("tabs.get", { id: tabIdentifier, url: "https://www.linkedin.com/feed/" }) },
+          scripting: {
+            executeScript: (details) => answerStep(details.func ? details.func.name : "page_map.js",
+              [{ frameId: 0, result: details.func === loadWholePageInPage ? { complete: true, endless: false } : [] }]),
+          },
+          userScripts: {
+            getScripts: async () => [],
+            configureWorld: async () => { calledChromeSteps.push("configureWorld"); },
+            execute: async () => {
+              calledChromeSteps.push("execute");
+              return [{ result: { ok: true, json: "1", url: "https://www.linkedin.com/feed/" } }];
+            },
+          },
+        };
+        """)
+    }
+
+    @Test func aPageCommandWhosePasswordReadAnsweredAfterItsRequestTimedOutNeverRuns() throws {
+        let harness = try ExtensionJavaScriptHarness()
+        try Self.installFakeChromeForATimedOutPageCommand(harness, heldStepName: "readPasswordFieldValuesInPage")
+        try harness.runScript("""
+        handleRequest(fakePort, { id: 7, type: "runPageCode", tabId: 41, expectedHost: "www.linkedin.com", timeoutMilliseconds: 30000,
+          code: "document.querySelector('button.withdraw').click(); return 1;" });
+        """)
+        // The read of the page's password fields before the run is still out when the request's time runs out.
+        let stepsUpToTheRead = #"["tabs.get","page_map.js","page_map.js","readPasswordFieldValuesInPage"]"#
+        #expect(try harness.readJSON("calledChromeSteps") == stepsUpToTheRead)
+        #expect(try harness.readJSON("postedMessages") == "[]")
+        try harness.runScript("heldTimeouts[0]();")
+        #expect(try harness.readJSON("postedMessages") == #"[{"id":7,"ok":false,"error":"timed out"}]"#)
+        // The read answers after elfhub was told the request failed: the code's world isn't set up and the code never runs.
+        try harness.runScript("heldStepReleases[0]();")
+        try harness.runScript("")
+        #expect(try harness.readJSON("calledChromeSteps") == stepsUpToTheRead)
+        #expect(try harness.readJSON("answerRequestError") == "\"the request timed out\"")
+        #expect(try harness.readJSON("postedMessages") == #"[{"id":7,"ok":false,"error":"timed out"}]"#)
+    }
+
+    @Test func aPageCommandWhoseTabAnsweredAfterItsRequestTimedOutNeverLoadsThePage() throws {
+        let harness = try ExtensionJavaScriptHarness()
+        try Self.installFakeChromeForATimedOutPageCommand(harness, heldStepName: "tabs.get")
+        try harness.runScript("""
+        handleRequest(fakePort, { id: 8, type: "runPageCode", tabId: 41, expectedHost: "www.linkedin.com", timeoutMilliseconds: 30000,
+          loadWholePageFirst: true, code: "return 1;" });
+        """)
+        #expect(try harness.readJSON("calledChromeSteps") == #"["tabs.get"]"#)
+        try harness.runScript("heldTimeouts[0]();")
+        #expect(try harness.readJSON("postedMessages") == #"[{"id":8,"ok":false,"error":"timed out"}]"#)
+        // The tab answers late: the page is never scrolled through (the whole-page load), read or run in.
+        try harness.runScript("heldStepReleases[0]();")
+        try harness.runScript("")
+        #expect(try harness.readJSON("calledChromeSteps") == #"["tabs.get"]"#)
+        #expect(try harness.readJSON("answerRequestError") == "\"the request timed out\"")
     }
 
     // MARK: - Tabs and windows the extension opened
