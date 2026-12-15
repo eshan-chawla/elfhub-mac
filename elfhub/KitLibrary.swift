@@ -58,6 +58,10 @@ nonisolated struct KitContents: Sendable {
 nonisolated struct KitLibrary: Equatable, Sendable {
     let directory: URL
 
+    /// The most one file of a .kit may hold, so nothing an import or the
+    /// registry can add is affected. A bigger file is never read.
+    static let maximumCheckedFileBytes = KitPackage.limits.maximumFileBytes
+
     static let statsFileName = ".stats.json"
 
     /// ~/Library/Application Support/elfhub/Kits.
@@ -222,15 +226,16 @@ nonisolated struct KitLibrary: Equatable, Sendable {
 
     /// Every file in the kit's folder that its commands could use (hidden
     /// ones too; not .stats.json, .audit.json, .official.json or Finder's .DS_Store), as
-    /// text for its check, and their fingerprint. A link, or a file that
-    /// isn't text, is a problem that fails the check.
+    /// text for its check, and their fingerprint. A link, a file that
+    /// isn't text, or a file over 5 MB (which is never read) is a problem
+    /// that fails the check.
     func contents(ofKitSlug kitSlug: String) throws -> KitContents {
         guard KitCommandReference.isSlug(kitSlug) else { throw KitLibraryError.pathOutsideLibrary(kitSlug) }
         let kitFolderURL = try resolvedURLInsideLibrary(kitSlug)
         guard Self.isDirectory(kitFolderURL) else { throw KitLibraryError.noSuchKit(kitSlug) }
         guard let folderEnumerator = FileManager.default.enumerator(
             at: kitFolderURL,
-            includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey, .isDirectoryKey],
+            includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey, .isDirectoryKey, .fileSizeKey],
             options: []
         ) else { throw KitLibraryError.noSuchKit(kitSlug) }
         let kitFolderPath = kitFolderURL.standardizedFileURL.path
@@ -249,7 +254,7 @@ nonisolated struct KitLibrary: Equatable, Sendable {
                 folderEnumerator.skipDescendants()
                 continue
             }
-            let resourceValues = try? itemURL.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .isDirectoryKey])
+            let resourceValues = try? itemURL.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .isDirectoryKey, .fileSizeKey])
             if resourceValues?.isSymbolicLink == true {
                 let linkDestination = (try? FileManager.default.destinationOfSymbolicLink(atPath: itemURL.path)) ?? ""
                 fingerprintLines.append("link\t\(relativePath)\t\(linkDestination)")
@@ -257,6 +262,13 @@ nonisolated struct KitLibrary: Equatable, Sendable {
                 continue
             }
             if resourceValues?.isDirectory == true { continue }
+            // The logical size, so a huge file is never read just to be fingerprinted.
+            if resourceValues?.isRegularFile == true,
+               let fileSize = resourceValues?.fileSize, fileSize > Self.maximumCheckedFileBytes {
+                fingerprintLines.append("large\t\(relativePath)\t\(fileSize)")
+                problems.append(KitAuditFinding(path: relativePath, lineNumber: 0, problem: "is too large to check", blocksUse: true))
+                continue
+            }
             guard resourceValues?.isRegularFile == true, let fileData = try? Data(contentsOf: itemURL) else {
                 fingerprintLines.append("other\t\(relativePath)")
                 problems.append(KitAuditFinding(path: relativePath, lineNumber: 0, problem: "can't be read", blocksUse: true))

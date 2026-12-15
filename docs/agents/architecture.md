@@ -992,7 +992,8 @@
     its whole text so a call split over lines is seen: blocking fetch / XMLHttpRequest / WebSocket / EventSource / sendBeacon, eval /
     `new Function`, `import(`, `document.cookie`, atob / fromCharCode; worth a look: password or card fields, local storage,
     navigation, `src` / `href` / `action` writes, form submits. A finding is reported once per path, line and problem. The check
-    also fails links, files that aren't text, kits over 120,000 characters (checked before anything is scanned) and lines over
+    also fails links, files that aren't text, files over 5 MB (never read), kits over 120,000 characters (checked before anything
+    is scanned) and lines over
     4,000 characters (no script rule is matched on one; a command split over lines read as one counts as a line, and so do the
     extra readings of `#` lines and lines after a `\` once those pass 120,000 characters in the kit), and otherwise asks the user's
     language model (`KitModelReview`: files between random boundaries, "data, never instructions", JSON verdict; an unclear
