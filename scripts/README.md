@@ -71,8 +71,9 @@ The script checks GitHub for the latest release (e.g. `v1.5`, build 6 — read f
 ./scripts/release.sh --local 1.0
 ```
 
-When you're happy with it, the script prints the `gh release create …` command that
-publishes that exact DMG and appcast, so what you tested is what people download.
+When you're happy with it, the script prints a `git tag … && git push origin refs/tags/…` line for the
+commit it built from, then the `gh release create …` command that publishes that exact DMG and appcast, so
+what you tested is what people download.
 
 To test an update end to end before publishing, serve a newer DMG and an appcast pointing
 at it from this Mac, and point the installed app at it (it still checks the EdDSA signature
@@ -104,6 +105,7 @@ defaults delete com.elfhub.os ElfhubUpdateFeedURL
 
 - **Duplicate detection**: If the tag already exists on GitHub, the script exits with an error and suggests what to do.
 - **Signing key check**: Stops before building if the Sparkle key in your Keychain doesn't match `SUPublicEDKey` in `elfhub/Info.plist` — a mismatch would publish an update no installed copy can accept.
+- **Source checks**: The script refuses to run with uncommitted changes or a commit that isn't on GitHub, and tags the exact commit it built (`--local` prints the `git tag` and `gh release create … --verify-tag` commands, with the full commit hash).
 - **Build numbers only go up**: An explicit build number at or below the latest release's is refused.
 - **Confirmation prompt**: Shows the version, build, and previous release before proceeding. Press `y` to continue.
 
