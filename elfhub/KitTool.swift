@@ -131,32 +131,46 @@ struct KitTool: ElfTool {
 
         guard let commandReference = KitCommandReference(commandText.lowercased()),
               !turnedOffKitSlugs.contains(commandReference.kitSlug),
-              let (kit, command) = library.command(commandReference) else {
-            return .failure("there's no command \(commandText). " + Self.availableCommandsSentence(kits: library.readKitsInUse()))
+              let (kitAsFirstRead, commandAsFirstRead) = library.command(commandReference) else {
+            return .failure(Self.noSuchCommandReason(commandText, kits: library.readKitsInUse()))
         }
-        let missingInputNames = KitCommandRunner.missingInputNames(of: command, given: arguments.inputs)
+        let missingInputNames = KitCommandRunner.missingInputNames(of: commandAsFirstRead, given: arguments.inputs)
         guard missingInputNames.isEmpty else {
-            return .failure("\(commandReference) needs \(missingInputNames.joined(separator: ", ")) in inputs.")
+            return .failure(Self.missingInputsReason(commandReference, missingInputNames: missingInputNames))
         }
 
         let activityReport = KitActivityReport(
-            SavedKitActivity(purpose: .run, title: commandReference.description, kindName: command.kind.displayName),
+            SavedKitActivity(purpose: .run, title: commandReference.description, kindName: commandAsFirstRead.kind.displayName),
             send: reportKitActivity
         )
         // Asked before the kit's check: a command that can't start now must
         // not cost the user a model review of its kit.
-        if let reasonItMayNotStart = reasonARunMayNotStart(command.kind, reference: commandReference, context: context) {
+        if let reasonItMayNotStart = reasonARunMayNotStart(commandAsFirstRead.kind, reference: commandReference, context: context) {
             activityReport.finish(.failed, result: reasonItMayNotStart)
             return .failure(reasonItMayNotStart)
         }
         var checkNotes: [String] = []
-        let refusal = await refusalUntilChecked(kit, checkNotes: &checkNotes)
+        let refusal = await refusalUntilChecked(kitAsFirstRead, checkNotes: &checkNotes)
         checkNotes.forEach(activityReport.addProgressLine)
         if let refusal {
             activityReport.finish(.failed, result: refusal.resultText)
             // A failed check's reason is a model's words about someone else's code.
             context.influencedBy.insert(.web)
             return refusal
+        }
+        // The kit's trust covers its files as they are now, and they may have changed during the check: the command
+        // runs as read from them, never as read before it.
+        guard !library.turnedOffKitSlugs().contains(commandReference.kitSlug),
+              let (kit, command) = library.command(commandReference) else {
+            let noSuchCommandReason = Self.noSuchCommandReason(commandText, kits: library.readKitsInUse())
+            activityReport.finish(.failed, result: noSuchCommandReason)
+            return .failure(noSuchCommandReason)
+        }
+        let missingInputNamesNow = KitCommandRunner.missingInputNames(of: command, given: arguments.inputs)
+        guard missingInputNamesNow.isEmpty else {
+            let missingInputsReason = Self.missingInputsReason(commandReference, missingInputNames: missingInputNamesNow)
+            activityReport.finish(.failed, result: missingInputsReason)
+            return .failure(missingInputsReason)
         }
         try Task.checkCancellation()
         var commandRun = try await perform(
@@ -201,12 +215,18 @@ struct KitTool: ElfTool {
 
         switch command.kind {
         case .chain:
+            if let reasonItCantRun = reasonTheKitCantRunNow(commandReference) {
+                return Self.failedRun(reasonItCantRun)
+            }
             guard !isInsideChain else {
                 return Self.failedRun("\(commandReference) is a chain, and a chain can't run another chain.")
             }
             return try await performChain(command, reference: commandReference, inputs: inputs, activityReport: activityReport, context: context)
 
         case .agent:
+            if let reasonItCantRun = reasonTheKitCantRunNow(commandReference) {
+                return Self.failedRun(reasonItCantRun)
+            }
             // An agent command is a brief for the screen agent. Set before
             // it runs: a stopped or failed run may have done part of its work.
             context.turnEffectLedger.recordKitCommandStarted(commandReference.description)
@@ -403,6 +423,12 @@ struct KitTool: ElfTool {
             switch await auditor.check(kitSlug: kit.slug) {
             case let .recorded(auditRecord) where auditRecord.verdict == .passed:
                 checkNotes.append("checked the \(kit.name) kit before its first use: it passed")
+                // The verdict is for the files the check read; a file changed since is unchecked.
+                guard library.trust(forKitSlug: kit.slug).allowsRunning else {
+                    var refusal = ElfToolOutcome.failure("the \(kit.name) kit changed while it was being checked, so its commands can't run yet: try again.")
+                    refusal.chatNotes = checkNotes
+                    return refusal
+                }
                 return nil
             case let .recorded(auditRecord):
                 var refusal = ElfToolOutcome.failure(Self.failedCheckReason(kitName: kit.name, auditRecord: auditRecord))
@@ -454,6 +480,13 @@ struct KitTool: ElfTool {
             isActionModeEnabled: isActionModeEnabled(),
             hasAccessibilityPermission: hasAccessibilityPermission()
         )
+    }
+
+    /// The runner's trust gate, for the kinds that never reach the runner (an agent command's brief, a chain), asked
+    /// right before one starts: an earlier step of a chain may have changed the kit. Nothing suspends between this
+    /// and the start.
+    private func reasonTheKitCantRunNow(_ commandReference: KitCommandReference) -> String? {
+        KitCommandRunner.reasonItCantRun(trust: library.trust(forKitSlug: commandReference.kitSlug), kitSlug: commandReference.kitSlug)
     }
 
     static func failedCheckReason(kitName: String, auditRecord: KitAuditRecord) -> String {
@@ -583,6 +616,14 @@ struct KitTool: ElfTool {
         return kitSlugs.isEmpty
             ? "there's no kit called \(kitName), and no kits yet."
             : "there's no kit called \(kitName). your kits: \(kitSlugs.joined(separator: ", "))."
+    }
+
+    static func noSuchCommandReason(_ commandText: String, kits: [Kit]) -> String {
+        "there's no command \(commandText). " + availableCommandsSentence(kits: kits)
+    }
+
+    static func missingInputsReason(_ commandReference: KitCommandReference, missingInputNames: [String]) -> String {
+        "\(commandReference) needs \(missingInputNames.joined(separator: ", ")) in inputs."
     }
 
     static func availableCommandsSentence(kits: [Kit]) -> String {

@@ -1002,7 +1002,8 @@
     verdict); a command that action mode or Accessibility keeps from starting is refused first, a chain's step from another kit too,
     so it never costs a review. Asked twice at once, the second waits and takes the first's verdict only for unchanged files (the
     fingerprint it recorded; else it checks again); callers decide on `KitLibrary.trust` after the check. `KitCommandRunner`
-    refuses any script of a kit that isn't trusted, so nothing gets around it.
+    refuses any script of a kit that isn't trusted, and `KitTool` asks the same of an agent command's brief and of a chain, right
+    before each starts, so nothing gets around it.
   - **Sharing** (`KitPackage.swift`): a `.kit` (UTType `com.elfhub.kit`, opened from Finder like a .elf) is a zip with `manifest.json`
     (`com.elfhub.kit`, version 1, every entry's size and SHA-256) and the kit's visible files under `kit/` — never hidden ones, so never
     its run counts or check. Import uses `ElfImportValidator.validatedFiles` (the .elf checks) with a kit's limits (1,000 files, 20 MB,

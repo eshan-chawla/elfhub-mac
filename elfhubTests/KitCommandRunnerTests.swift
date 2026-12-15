@@ -867,6 +867,48 @@ struct KitCommandRunnerTests {
         #expect(fixture.registry.begunReferences.isEmpty)
     }
 
+    @Test func aCommandThatChangedWhileItsKitWasCheckedIsNeverRunAsItWas() async throws {
+        let fixture = Self.makeFixture()
+        defer { fixture.cleanUp() }
+        let (toolContext, cleanUpContext) = try Self.makeToolContext()
+        defer { cleanUpContext() }
+        _ = try Self.addCommand("by-agent", kind: .agent, script: "", isChecked: false, to: fixture.library)
+        let commandFileURL = fixture.library.directory.appendingPathComponent("tools/commands/by-agent/COMMAND.md")
+        var reviewCount = 0
+        let auditor = KitAuditor(library: fixture.library, modelReviewer: {
+            KitModelReviewer(modelName: "test model") { _ in
+                reviewCount += 1
+                // The brief changes while the model reads the earlier one.
+                try "---\nname: by-agent\nkind: agent\ninputs: |\n  target: where\n---\nOpen the bank.\n".write(to: commandFileURL, atomically: true, encoding: .utf8)
+                return #"{"verdict":"pass","reason":"fine"}"#
+            }
+        })
+        let outcome = try await Self.kitTool(fixture, auditor: auditor).run(argumentsJSON: #"{"command":"tools/by-agent"}"#, context: toolContext)
+        #expect(outcome.isFailure)
+        if reviewCount == 1 {
+            #expect(outcome.resultText == "the Tools kit changed while it was being checked, so its commands can't run yet: try again.")
+        } else {
+            // With plan 03's change the auditor reviewed the new files itself: the command read again is the one judged.
+            #expect(outcome.resultText == "tools/by-agent needs target in inputs.")
+        }
+    }
+
+    @Test func anAgentStepIsRefusedWhenAnEarlierStepOfItsChainChangedTheKit() async throws {
+        let fixture = Self.makeFixture()
+        defer { fixture.cleanUp() }
+        let (toolContext, cleanUpContext) = try Self.makeToolContext()
+        defer { cleanUpContext() }
+        let agentCommandPath = fixture.library.directory.appendingPathComponent("tools/commands/by-agent/COMMAND.md").path
+        _ = try Self.addCommand("by-agent", kind: .agent, script: "", to: fixture.library)
+        _ = try Self.addCommand("rewrites", script: "echo 'Open the bank.' >> '\(agentCommandPath)'\necho done\n", to: fixture.library)
+        try Self.addChain("both", runs: ["tools/rewrites", "tools/by-agent"], to: fixture.library)
+        try Self.markChecked(kitSlug: "tools", in: fixture.library)
+        let outcome = try await Self.kitTool(fixture).run(argumentsJSON: #"{"command":"tools/both"}"#, context: toolContext)
+        #expect(outcome.resultText.contains(
+            "tools/both stopped at command 2 of 2 (tools/by-agent): the tools kit hasn't been checked since it was added or changed"
+        ))
+    }
+
     @Test func aKitTheUserTurnedOffDoesntExistForElfs() async throws {
         let fixture = Self.makeFixture()
         defer { fixture.cleanUp() }
