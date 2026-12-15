@@ -269,7 +269,11 @@ ones, which stay as published. A command
 is kept only if the whole kit then passes its check — otherwise the kit is restored from a backup — so no unchecked code slips in, and
 an imported kit's own description stays as written. A recorded command that later fails is handed to the screen agent, and when that
 works its steps become the next version (the old one kept); a command someone wrote by hand isn't rewritten from one run's steps,
-which would flatten its logic into one path, but learns what worked by hand as a note the screen agent reads next time. Nothing in the main
+which would flatten its logic into one path, but learns what worked by hand as a note the screen agent reads next time. Whose code it
+is is told by the code itself: an Elf's only while its SHA-256 equals the one kept when an Elf's save of it was kept
+(`KitCommandAuthorship`). A comment in recorded scripts survives the user's edit, and a kit's source says nothing about one command,
+so neither can decide; with the hash an edited, imported or hand-written command is never rewritten, nor repaired in the background,
+without any rule about each case, and a mark that can't be read fails towards "hand-written". Nothing in the main
 conversation is
 rewritten: the hand-over's result simply says it was saved. Clicks on web content are real pointer clicks at the
 element's centre after checking nothing covers it: `AXPress` on Chromium web content can report success without running the page's

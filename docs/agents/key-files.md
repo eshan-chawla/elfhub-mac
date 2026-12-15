@@ -737,16 +737,16 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   browser's two load steps and Copy path again until it
   connects (or why the bridge couldn't start, after trying to start it again), the reload, failure and none-found notices. Shown
   in onboarding's Browser step and the Settings row.
-- **`Kit.swift`** (~370 lines) — kits' file format: `Kit` (KIT.md: name, description, `apps`, `sites`, version, author, `KitSource`,
+- **`Kit.swift`** (~435 lines) — kits' file format: `Kit` (KIT.md: name, description, `apps`, `sites`, version, author, `KitSource`,
   format_version, notes, commands), `KitCommand` (COMMAND.md: `KitCommandKind` terminal / page / screen / agent / chain, `KitCommandInput`
   with optional ones and their `ELFHUB_INPUT_` names, outputs, done_when, timeout ≤ 300 s, body, a chain's `runs:` as `KitChainStep`s
-  and any unreadable lines; `signatureForIndex`), `KitCommandReference` ("kit/command", slugs only), `KitCommandRunStats`; read and
-  written with the skill frontmatter.
+  and any unreadable lines; `signatureForIndex`), `KitCommandReference` ("kit/command", slugs only), `KitCommandRunStats` (with
+  `elfWrittenCodeSHA256`, the mark of code an Elf's save wrote); read and written with the skill frontmatter.
 - **`KitLibrary.swift`** (~1,050 lines) — the Kits folder beside Elfs/ and the only code touching it: `readKits`, `readKitsInUse`, `readKit`,
   `command(_:)`, `commandFolderURL`, `resolvedURLInsideLibrary`, `installBuiltInKits` (never over a kit that isn't built-in), run counts in
-  .stats.json, `contents` (`KitContents`: text files, problems, fingerprint), `trust` (`KitTrust`), the check in .audit.json, turning
-  kits off, `moveKitToTrash` (not built-ins), `filesForExport`, `uniqueSlug`, `installImportedKit` (through a staging folder),
-  `writeCommand`, `backUpKit` / `restoreKit`, `backUpCommand` / `restoreCommand` (one command's
+  .stats.json (one writer, `updateRunStats`), `contents` (`KitContents`: text files, problems, fingerprint), `trust` (`KitTrust`), the
+  check in .audit.json, turning kits off, `moveKitToTrash` (not built-ins), `filesForExport`, `uniqueSlug`, `installImportedKit`
+  (through a staging folder), `writeCommand`, `backUpKit` / `restoreKit`, `backUpCommand` / `restoreCommand` (one command's
   folder, KIT.md and .audit.json copied back, the backup kept until the end; replaced items wait hidden beside the kits; the rest of
   the kit untouched), `keepEarlierVersion` (.versions/); official kits' `.official.json`
   (`readOfficialRecord`, `slugOfOfficialKit`, `filesForOfficialMerge`, `installOfficialKit` (which writes the record) with
@@ -766,12 +766,14 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   action and its receipt), `KitSaveInput` / `KitSaveRequest` (hand_to_screen_agent's `save_as`, a repair's request, the schema),
   `KitCommandDraft`, `KitCommandWriter` (steps → screen command and run.sh, typed values as inputs, addresses without queries),
   `KitShell` (quoting), `KitCommandPlacement` (which kit).
-- **`KitCommandSaver.swift`** (~665 lines) — `KitCommandSaver` (save into any kit but a built-in or official one, one save per kit at
+- **`KitCommandSaver.swift`** (~765 lines) — `KitCommandSaver` (save into any kit but a built-in or official one, one save per kit at
   a time (`waitForTurn` / `endTurn`), with the command's backup, check, optional trial run and rollback of only that command, KIT.md
-  and the check's record; `saveScreenSteps` for save_as; `repair`, keeping the earlier version; a page command only noted),
-  `KitSaveOutcome`, and `SaveCommandTool` (`save_command`: terminal scripts and page code, `pageCommandSite`), `KitLearningSettings`
-  ("Learn kit commands as Elfs work", on by default) and `SaveScreenStepsTool` (`save_screen_steps`: the turn's finished sub-tasks
-  saved after the fact as one command).
+  and the check's record; outside the user's turn never over code that isn't an Elf's (`mayReplaceHandWrittenCode`); a kept save's
+  new code marked as the Elf's; `saveScreenSteps` for save_as; `repair`, rewriting only an Elf's code and keeping the earlier
+  version; any other, and a page command, only noted), `KitSaveOutcome`, `KitCommandAuthorship` (whose code a command is: its
+  SHA-256 against the mark in .stats.json; `handWrittenRefusal`), and `SaveCommandTool` (`save_command`: terminal scripts and page
+  code, `pageCommandSite`), `KitLearningSettings` ("Learn kit commands as Elfs work", on by default) and `SaveScreenStepsTool`
+  (`save_screen_steps`: the turn's finished sub-tasks saved after the fact as one command).
 - **`KitPackage.swift`** (~255 lines) — the .kit file: `KitPackageManifest` (`com.elfhub.kit` version 1), `KitPackage` (layout, limits,
   `packageData`, `readAndValidate` / `validate` on `ElfImportValidator.validatedFiles`, the .elf reasons said about a .kit),
   `KitImportProblem`, `KitImportPreview` and `KitImporter` (preview under a free slug, marked third-party; install).
@@ -818,9 +820,9 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   change), `KitActivityWording`, `KitActivityCard` (one line with a status badge, opened to its steps and result).
 - **`KitInspectPageTool.swift`** (~120 lines) — `InspectPageTool` (`inspect_page`: a page's outline for writing page code; action mode;
   an outline marks the turn web-influenced).
-- **`KitRepair.swift`** (~185 lines) — background repairs of kit commands: `KitRepairRequest`, `KitRepairQueue` (held until the request
-  is answered, one per command), `KitRepairInstruction` (the repair task's instruction with the code), `FixCommandTool` (`fix_command`),
-  `KitRepairWording`.
+- **`KitRepair.swift`** (~210 lines) — background repairs of kit commands: `KitRepairRequest`, `KitRepairQueue` (held until the request
+  is answered, one per command, only for code an Elf's save wrote), `KitRepairInstruction` (the repair task's instruction with the
+  code), `FixCommandTool` (`fix_command`; a hand-written, imported or edited command refused), `KitRepairWording`.
 - **`KitPageCodeRunner.swift`** (~1225 lines) — page commands' code in a web page: `KitPageBrowser`, `KitPageTab`, `KitPageConnection`,
   `KitPagePlacement` / `KitPagePlacementLesson` / `KitPageOpening` (background tab, checked once shown apart, or shown apart; shown in
   front only when the user said yes, `show_page`, and the app they were in brought back after),

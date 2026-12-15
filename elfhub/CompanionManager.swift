@@ -165,6 +165,7 @@ final class CompanionManager: ObservableObject {
     /// Kit commands to repair in the background once the request that
     /// found them wanting is answered (KitRepair).
     lazy var kitRepairQueue = KitRepairQueue(
+        library: kitLibrary,
         startRepair: { [weak self] repairRequest in self?.startKitRepair(repairRequest) },
         isRepairUnderway: { [weak self] commandReference in self?.elfTaskScheduler.isKitRepairUnderway(commandReference) ?? false }
     )

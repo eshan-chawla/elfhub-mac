@@ -5,13 +5,13 @@ import Testing
 @MainActor
 @Suite("Kit command saver")
 struct KitCommandSaverTests {
-    private static func makeToolContext() throws -> (toolContext: ElfToolContext, cleanUp: () -> Void) {
+    private static func makeToolContext(origin: ElfChangeLogEntry.Origin = .turn(conversationIdentifier: nil)) throws -> (toolContext: ElfToolContext, cleanUp: () -> Void) {
         let home = ElfHome(directory: FileManager.default.temporaryDirectory.appendingPathComponent("elf-\(UUID().uuidString)", isDirectory: true))
         try home.createIfNeeded()
         let toolContext = ElfToolContext(
             elf: Elf(id: "main", home: home, configuration: home.readConfiguration()),
             changeLog: ElfChangeLog(home: home),
-            origin: .turn(conversationIdentifier: nil),
+            origin: origin,
             userUtterance: "save it",
             turnEffectLedger: ElfTurnEffectLedger()
         )
@@ -299,12 +299,14 @@ struct KitCommandSaverTests {
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: unreadableURL.path) }
         gate.answer(verdict: "fail")
         let saveReason = try #require(Self.reasonNotSaved(await save.value))
-        // The reason starts as a refused save's always does, and then says the kit wasn't put back.
+        // The reason starts as a refused save's always does, and then says, in elfhub's own words, that the kit wasn't put back.
         #expect(saveReason.hasPrefix("it didn't pass elfhub's check: "))
         #expect(payloadIsOnlyInsideOneFence(GatedKitReview.reason, in: saveReason))
-        let putBackNote = try #require(saveReason.range(of: " The kit couldn't be put back as it was before this save: "))
+        let putBackNote = try #require(saveReason.range(of: " The kit couldn't be put back as it was; ask the user to look at it in Settings › Kits."))
         #expect(saveReason.range(of: "</content-").map { $0.upperBound <= putBackNote.lowerBound } == true)
-        #expect(!saveReason[putBackNote.upperBound...].isEmpty)
+        // Nothing follows it: never the error's own words, which can carry a path with the user's name or a kit's file names.
+        #expect(putBackNote.upperBound == saveReason.endIndex)
+        #expect(!saveReason.contains("/Users/"))
     }
 
     // MARK: Kept only when the kit may run with the files on disk
@@ -374,5 +376,87 @@ struct KitCommandSaverTests {
         )
         #expect(outcome == .notSaved(reason: KitCommandSaver.trialChangedFilesReason))
         #expect(library.readKit(slug: "numbers") == nil)
+    }
+
+    // MARK: Only code an Elf's save wrote is the Elf's
+
+    private static let chrome = "com.google.Chrome"
+
+    private static func linkedInTarget(domIdentifier: String) -> KitRecordedTarget {
+        KitRecordedTarget(applicationBundleIdentifier: Self.chrome, domIdentifier: domIdentifier, role: nil, name: nil, webPageHost: "www.linkedin.com")
+    }
+
+    private static let sendMessageRequest = KitSaveRequest(
+        kitName: nil,
+        commandName: "send message",
+        description: "Sends someone a LinkedIn message",
+        inputs: [
+            KitSaveInput(name: "recipient", description: "their profile name in the address", valueThisTime: "ada-lovelace"),
+            KitSaveInput(name: "message", description: "what to say", valueThisTime: "Hello Ada"),
+        ]
+    )
+
+    @Test func aRecordedScriptTheUserEditedIsHandWrittenAndOnlyGetsANote() async throws {
+        let (library, rootURL, cleanUp) = Self.makeLibrary()
+        defer { cleanUp() }
+        let saver = Self.saver(library, rootURL: rootURL, reviewer: Self.passingReviewer)
+        // saveScreenSteps of a two-step recording as "linkedin/send-message" (as KitRecordingTests' rewrite test does).
+        let firstRecording = ScreenWorkForTurn.FinishedSubtaskRecording(
+            subtask: ScreenAgentSubtask(task: "message Ada", contextFromElf: "", doneWhen: ""),
+            recordedKitSteps: [.click(Self.linkedInTarget(domIdentifier: "old-box")), .type(text: "Hello Ada", applicationBundleIdentifier: Self.chrome, fieldName: nil)],
+            stepRecordLines: []
+        )
+        _ = await saver.saveScreenSteps(firstRecording, as: Self.sendMessageRequest)
+        let reference = try #require(KitCommandReference("linkedin/send-message"))
+        let kit = try #require(library.readKit(slug: "linkedin"))
+        let command = try #require(kit.command(withSlug: "send-message"))
+        let workedByHand = ScreenWorkForTurn.FinishedSubtaskRecording(
+            subtask: ScreenAgentSubtask(task: "message Ada", contextFromElf: "", doneWhen: ""),
+            recordedKitSteps: [.click(Self.linkedInTarget(domIdentifier: "new-box")), .type(text: "Hi Grace", applicationBundleIdentifier: Self.chrome, fieldName: nil)],
+            stepRecordLines: []
+        )
+
+        #expect(KitCommandAuthorship.isElfWritten(reference, library: library))
+        let scriptURL = library.directory.appendingPathComponent("linkedin/commands/send-message/run.sh")
+        let editedScript = try String(contentsOf: scriptURL, encoding: .utf8) + "# my own tweak\n"   // the marker comment is still there
+        #expect(editedScript.contains(KitCommandWriter.recordedScriptMarker))
+        try editedScript.write(to: scriptURL, atomically: true, encoding: .utf8)
+        #expect(!KitCommandAuthorship.isElfWritten(reference, library: library))
+        let repair = try #require(await saver.repair(command, of: kit, inputsThisTime: [:], failureReason: "couldn't find the element with id old-box.", recording: workedByHand))
+        #expect(repair.chatNote == "noted in the Linkedin kit how “send message” was done by hand")
+        #expect(try String(contentsOf: scriptURL, encoding: .utf8) == editedScript)
+        #expect(!KitCommandAuthorship.isElfWritten(reference, library: library))           // a note doesn't make it the Elf's
+    }
+
+    @Test func saveCommandInABackgroundTaskNeverReplacesHandWrittenCode() async throws {
+        let (library, rootURL, cleanUp) = Self.makeLibrary()
+        defer { cleanUp() }
+        // An imported kit "trello" (source third-party) with a hand-written terminal command "count", run.sh "wc -l notes.txt\n".
+        let reference = try #require(KitCommandReference("trello/count"))
+        let commandFolderURL = library.directory.appendingPathComponent("trello/commands/count", isDirectory: true)
+        try FileManager.default.createDirectory(at: commandFolderURL, withIntermediateDirectories: true)
+        try "---\nname: Trello\ndescription: boards\nsites: trello.com\nsource: third-party\n---\nBy someone.\n".write(
+            to: library.directory.appendingPathComponent("trello/KIT.md"), atomically: true, encoding: .utf8
+        )
+        try "---\nname: count\ndescription: counts the notes\nkind: terminal\n---\nCounts the lines of notes.txt.\n".write(
+            to: commandFolderURL.appendingPathComponent(KitCommand.fileName), atomically: true, encoding: .utf8
+        )
+        let scriptURL = commandFolderURL.appendingPathComponent(KitCommand.scriptFileName)
+        try "wc -l notes.txt\n".write(to: scriptURL, atomically: true, encoding: .utf8)
+        let (taskContext, cleanUpTaskContext) = try Self.makeToolContext(origin: .task(taskIdentifier: UUID()))
+        defer { cleanUpTaskContext() }
+        let (turnContext, cleanUpTurnContext) = try Self.makeToolContext(origin: .turn(conversationIdentifier: nil))
+        defer { cleanUpTurnContext() }
+        let runner = KitCommandRunner(library: library, sessionRegistry: nil, isActionModeEnabled: { true }, hasAccessibilityPermission: { true }, recordAuditEntry: { _ in })
+        let tool = SaveCommandTool(saver: Self.saver(library, rootURL: rootURL, reviewer: Self.passingReviewer), runner: runner)
+
+        let arguments = #"{"kit":"trello","command":"count","description":"counts","script":"echo 3"}"#
+        let inTask = try await tool.run(argumentsJSON: arguments, context: taskContext)
+        #expect(inTask.resultText == "not saved: " + KitCommandAuthorship.handWrittenRefusal(reference))
+        #expect(try String(contentsOf: scriptURL, encoding: .utf8) == "wc -l notes.txt\n")
+        // In the user's own turn it is replaced, and from then on it is the Elf's.
+        #expect(!(try await tool.run(argumentsJSON: arguments, context: turnContext)).isFailure)
+        #expect(KitCommandAuthorship.isElfWritten(reference, library: library))
+        #expect(!(try await tool.run(argumentsJSON: #"{"kit":"trello","command":"count","description":"counts","script":"echo 4"}"#, context: taskContext)).isFailure)
     }
 }

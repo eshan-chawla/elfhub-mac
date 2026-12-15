@@ -304,8 +304,9 @@ nonisolated enum KitCommandWriterProblem: Error, Equatable, Sendable {
 
 nonisolated enum KitCommandWriter {
     static let elementWaitSeconds = 15
-    /// In every script elfhub writes from a recording: only such a script
-    /// is rewritten by a repair (a hand-written one's logic would be lost).
+    /// In every script elfhub writes from a recording, for people reading
+    /// it. It decides nothing (a user's edit keeps it): whether a repair may
+    /// rewrite a command is `KitCommandAuthorship`'s call, by the code's hash.
     static let recordedScriptMarker = "written by elfhub from the screen agent's steps"
     static let handRunNotesHeading = "## Done by hand"
     static let handRunNoteStart = "When the script stopped"

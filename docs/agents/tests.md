@@ -466,15 +466,21 @@ One entry per test file, with what it covers.
   waiting save writing nothing and the next ones still saved, the kit free after and no backup left;
   `puttingASaveBackTouchesOnlyItsCommandTheKitFileAndTheCheck`: a refused save puts back only its command, KIT.md and the check's
   record (the record from before the save, which doesn't vouch for the user's edit), keeping the user's edit to another command,
-  and its backup is removed; `aRefusedSaveThatCouldntBePutBackTellsTheElfSo`: a put-back that fails adds why after the usual reason;
+  and its backup is removed; `aRefusedSaveThatCouldntBePutBackTellsTheElfSo`: a put-back that fails ends the usual reason with
+  elfhub's own sentence, never the error's words (no path);
   `aSaveThatWaitedForANewKitThatWasPutBackMakesItUnderItsName`: a kit made again after the one it waited for was put back keeps
   the Elf's name for it; `aSaveThatJoinsARunningCheckIsNeverReportedSavedForFilesThatWerentChecked`,
   `aSaveWhoseKitChangedWhileItWasCheckedIsNotReportedSaved`, `aTrialRunThatChangesTheKitsFilesIsNotKept`: a save is kept only when
   the kit's trust allows running with the files on disk after the check and after the trial run;
   `aCommandBackupHoldsOnlyTheCommandTheKitFileAndTheCheck`: a command's backup holds KIT.md, .audit.json and that command's files,
-  not .versions/)
+  not .versions/; `aRecordedScriptTheUserEditedIsHandWrittenAndOnlyGetsANote`: a recorded script the user edited (its marker
+  comment still there) is no longer the Elf's, and a repair only notes what worked by hand, keeping the edit and the mark;
+  `saveCommandInABackgroundTaskNeverReplacesHandWrittenCode`: save_command in a background task is refused over an imported kit's
+  hand-written code, replaces it in the user's turn, and from then on the code is the Elf's and a task may replace it)
 - `KitRepairTests` (`aRepairsInstructionFencesWhatWasWrong`: a repair's problem reaches the Elf only inside a fence;
-  `aRepairsInstructionNamesTheKitAndCommandBySlug`: save_command is told the kit and command slugs, the user still reads names)
+  `aRepairsInstructionNamesTheKitAndCommandBySlug`: save_command is told the kit and command slugs, the user still reads names;
+  `aHandWrittenCommandIsNeverQueuedForABackgroundRepair`: the queue and fix_command refuse a hand-written page command until its
+  code carries the Elf's mark)
 - `KitPageCodeRunnerTests` (`aPageOutlineCountsAsWebContent`: an inspect_page outline marks the turn `.web`, a refused address
   doesn't; a fake channel: kit sites with subdomains but not lookalikes, `page:` inputs URL-encoded and only web
   addresses, which browser, the result's text; code sent with its inputs, host and time to the tab in front on a kit site; nothing

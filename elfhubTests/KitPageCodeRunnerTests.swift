@@ -756,10 +756,13 @@ struct KitPageCodeRunnerTests {
         return (toolContext, { try? FileManager.default.removeItem(at: home.directory) })
     }
 
-    @Test func repairsWaitForTheRequestAndNeverRunTwiceForOneCommand() {
+    @Test func repairsWaitForTheRequestAndNeverRunTwiceForOneCommand() throws {
+        let (library, rootURL) = try Self.makeLibraryWithPageCommand(isChecked: true)
+        defer { try? FileManager.default.removeItem(at: rootURL) }
         var startedRepairs: [KitRepairRequest] = []
         var underwayReferences: Set<KitCommandReference> = []
         let repairQueue = KitRepairQueue(
+            library: library,
             startRepair: { startedRepairs.append($0) },
             isRepairUnderway: { underwayReferences.contains($0) }
         )
@@ -914,12 +917,15 @@ struct KitPageCodeRunnerTests {
     private static func makeLibraryWithPageCommand(isChecked: Bool, pageAddress: String = "") throws -> (library: KitLibrary, rootURL: URL) {
         let rootURL = FileManager.default.temporaryDirectory.appendingPathComponent("kit-pages-\(UUID().uuidString)", isDirectory: true)
         let library = KitLibrary(directory: rootURL.appendingPathComponent("Kits", isDirectory: true))
+        let script = "const { items } = await elfhub.loadAll('li.invitation');\nreturn items.map((item) => elfhub.text(item));\n"
         try library.writeCommand(
             pageCommand(pageAddress: pageAddress, outputs: "the pending invitations"),
-            script: "const { items } = await elfhub.loadAll('li.invitation');\nreturn items.map((item) => elfhub.text(item));\n",
+            script: script,
             kitMarkdown: linkedInKit.markdown,
             inKitSlug: "linkedin"
         )
+        // An Elf-made kit: its command's code is what an Elf's save wrote.
+        library.updateRunStats(of: reference) { $0.elfWrittenCodeSHA256 = KitCommandAuthorship.codeSHA256(script) }
         if isChecked { try KitCommandRunnerTests.markChecked(kitSlug: "linkedin", in: library) }
         return (library, rootURL)
     }

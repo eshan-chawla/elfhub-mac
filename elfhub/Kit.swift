@@ -401,6 +401,8 @@ nonisolated struct KitCommandRunStats: Codable, Equatable, Sendable {
     /// apart after one in the background showed (nil: not found out yet).
     /// Cleared when the command is saved again.
     var pagePlacementLesson: KitPagePlacementLesson?
+    /// The SHA-256 of the command's code as an Elf's kept save wrote it (nil: no Elf wrote it).
+    var elfWrittenCodeSHA256: String?
 
     /// A command is new until it has worked this many times.
     static let successfulRunsToBeProven = 3
@@ -415,16 +417,19 @@ nonisolated struct KitCommandRunStats: Codable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case successfulRuns, failedRuns, lastRunDate, pagePlacementLesson
+        case successfulRuns, failedRuns, lastRunDate, pagePlacementLesson, elfWrittenCodeSHA256
     }
 
     /// A lesson this version doesn't know (an earlier "needsFront") reads
     /// as none, so it's found out again — and never costs the run counts.
+    /// A mark of the Elf's code that can't be read reads as none: the
+    /// command then counts as written by hand.
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         successfulRuns = try container.decodeIfPresent(Int.self, forKey: .successfulRuns) ?? 0
         failedRuns = try container.decodeIfPresent(Int.self, forKey: .failedRuns) ?? 0
         lastRunDate = try container.decodeIfPresent(Date.self, forKey: .lastRunDate)
         pagePlacementLesson = (try? container.decodeIfPresent(String.self, forKey: .pagePlacementLesson)).flatMap { $0.flatMap(KitPagePlacementLesson.init(rawValue:)) }
+        elfWrittenCodeSHA256 = (try? container.decodeIfPresent(String.self, forKey: .elfWrittenCodeSHA256)) ?? nil
     }
 }

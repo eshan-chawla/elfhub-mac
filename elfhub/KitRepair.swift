@@ -17,7 +17,9 @@
 //  loaded) and keeps the
 //  earlier version. Its report lands in the chat the request came from, so the user
 //  hears the kit was updated. One repair per command at a time; never a
-//  built-in kit's.
+//  built-in kit's, and only a command whose code is exactly what an Elf's
+//  save wrote (KitCommandAuthorship): a hand-written, imported or edited
+//  one is never queued, and its save_command in the task would be refused.
 //
 
 import Foundation
@@ -36,20 +38,24 @@ nonisolated struct KitRepairRequest: Equatable, Sendable {
 @MainActor
 final class KitRepairQueue {
     private(set) var waitingRepairs: [KitRepairRequest] = []
+    private let library: KitLibrary
     private let startRepair: (KitRepairRequest) -> Void
     private let isRepairUnderway: (KitCommandReference) -> Bool
 
-    init(startRepair: @escaping (KitRepairRequest) -> Void, isRepairUnderway: @escaping (KitCommandReference) -> Bool) {
+    init(library: KitLibrary, startRepair: @escaping (KitRepairRequest) -> Void, isRepairUnderway: @escaping (KitCommandReference) -> Bool) {
+        self.library = library
         self.startRepair = startRepair
         self.isRepairUnderway = isRepairUnderway
     }
 
     /// Holds a repair until the request is answered; false when that
-    /// command is already waiting or being repaired.
+    /// command is already waiting or being repaired, or its code isn't
+    /// what an Elf's save wrote (a repair never rewrites someone's own).
     @discardableResult
     func request(_ repairRequest: KitRepairRequest) -> Bool {
         guard !waitingRepairs.contains(where: { $0.commandReference == repairRequest.commandReference }),
-              !isRepairUnderway(repairRequest.commandReference) else { return false }
+              !isRepairUnderway(repairRequest.commandReference),
+              KitCommandAuthorship.isElfWritten(repairRequest.commandReference, library: library) else { return false }
         waitingRepairs.append(repairRequest)
         return true
     }
@@ -154,6 +160,10 @@ struct FixCommandTool: ElfTool {
         }
         if let reasonElfsDontChangeIt = kit.reasonElfsDontChangeIt {
             return .failure(reasonElfsDontChangeIt)
+        }
+        // A repair would rewrite its code: only code an Elf's save wrote is rewritten in the background.
+        guard KitCommandAuthorship.isElfWritten(commandReference, library: library) else {
+            return .failure(KitCommandAuthorship.handWrittenRefusal(commandReference))
         }
         // Its list came back short this turn only because its page was out
         // of sight while it loaded: a repair would test its code with the

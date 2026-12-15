@@ -23,13 +23,17 @@
 //  Elfs improve any kit but elfhub's built-in ones (which elfhub keeps as
 //  shipped and refreshes at launch): their own, and imported ones too — an
 //  imported kit keeps its own KIT.md unless the command adds a site or app
-//  to it. A command someone wrote by hand isn't rewritten from one run's
-//  steps (its logic would be lost); what worked by hand is noted with it
-//  instead, for the screen agent next time. Each change is noted for
-//  Settings › Kits.
+//  to it. A command's code is the Elf's only while it is exactly what an
+//  Elf's kept save wrote (KitCommandAuthorship: its SHA-256 against the
+//  one kept in .stats.json). Any other — written by hand, imported or
+//  edited by the user — isn't rewritten from one run's steps (its logic
+//  would be lost) nor replaced by a background task's save_command; what
+//  worked by hand is noted with it instead, for the screen agent next
+//  time. Each change is noted for Settings › Kits.
 //
 
 import Foundation
+import os
 
 enum KitSaveOutcome: Equatable {
     case saved(reference: KitCommandReference, kitName: String, isNewKit: Bool, replacedEarlierVersion: Bool)
@@ -45,9 +49,9 @@ final class KitCommandSaver {
     private let stagingDirectory: URL
     private let applicationName: (String) -> String
     private let currentDate: () -> Date
-    /// Kits a save holds now, and the saves waiting for each: a save takes its kit before it reads it and holds it until
-    /// it is kept or put back, so a second one never reads or writes the kit in the window of the first's check and
-    /// trial run.
+    /// Kits a save holds now, and the saves waiting for each: a save takes its kit before it reads it for writing and
+    /// holds it until it is kept or put back, so a second one neither reads the kit for writing nor writes it in the
+    /// window of the first's check and trial run (its placement, which picks the kit, may read the kits before).
     private var kitSlugsBeingSaved: Set<String> = []
     private var savesWaitingByKitSlug: [String: [CheckedContinuation<Void, Never>]] = [:]
 
@@ -77,12 +81,16 @@ final class KitCommandSaver {
     /// Saves the draft into its kit (`intoKitSlug`, or the one
     /// KitCommandPlacement picks), checks the kit, runs `trialRun` when
     /// given, and keeps it only if both work and the kit may run with its
-    /// files as they are after each.
+    /// files as they are after each. Without `mayReplaceHandWrittenCode`
+    /// (a background task's save, a repair) it never replaces code that
+    /// isn't an Elf's (`KitCommandAuthorship`). A kept save that wrote new
+    /// code marks that code as the Elf's.
     func save(
         _ draft: KitCommandDraft,
         request saveRequest: KitSaveRequest,
         intoKitSlug fixedKitSlug: String? = nil,
         changeSummary: String? = nil,
+        mayReplaceHandWrittenCode: Bool = true,
         trialRun: ((KitCommandReference) async -> KitCommandResult)? = nil
     ) async -> KitSaveOutcome {
         let placement = fixedKitSlug.map { KitCommandPlacement(kitSlug: $0) } ?? KitCommandPlacement.choose(
@@ -110,7 +118,7 @@ final class KitCommandSaver {
             isNewKit = false
         } else {
             // A kit the placement found may be gone by this save's turn (the save before it was put back): it is made
-            // again under the name the Elf gave, not its slug.
+            // again under the name the Elf gave, or under its slug when the save named no kit.
             let newKitName = placement.newKitName ?? saveRequest.kitName ?? placement.kitSlug
             kit = Kit(
                 slug: placement.kitSlug,
@@ -141,6 +149,15 @@ final class KitCommandSaver {
             return .notSaved(reason: "\(draft.command.slug) isn't a name a command can have.")
         }
         let replacesEarlierVersion = kit.command(withSlug: draft.command.slug) != nil
+        // Read while this save holds the kit, so it is the code as the save before this one left it.
+        let codeBeforeThisSave = library.readScript(of: commandReference)
+        // A command is there when its kit lists it or its code is on disk (a COMMAND.md that doesn't parse still
+        // leaves someone's code). Refused before anything is backed up or written.
+        let commandIsThere = replacesEarlierVersion || codeBeforeThisSave != nil
+        if !mayReplaceHandWrittenCode, commandIsThere, codeBeforeThisSave != draft.script,
+           !KitCommandAuthorship.isElfWritten(commandReference, library: library) {
+            return .notSaved(reason: KitCommandAuthorship.handWrittenRefusal(commandReference))
+        }
 
         let backupURL: URL?
         do {
@@ -157,10 +174,17 @@ final class KitCommandSaver {
                     slug: draft.command.slug, inKitSlug: kit.slug, fromBackup: backupURL, restoringKitMarkdown: kitMarkdownToWrite != nil
                 )
             } catch {
-                // The Elf must not take the kit to be as it was: it may still hold this save's command.
-                return .notSaved(reason: "\(reason) The kit couldn't be put back as it was before this save: \(error.localizedDescription)")
+                // The Elf must not take the kit to be as it was: it may still hold this save's command. It reads
+                // elfhub's own sentence, never the error's words, which can name a path with the user's name or a kit's
+                // file names; those go only to this Mac's log.
+                companionLogger.error("A kit save that wasn't kept couldn't be put back (\(kit.slug, privacy: .public)/\(draft.command.slug, privacy: .public)): \(error.localizedDescription, privacy: .private)")
+                return .notSaved(reason: "\(reason) The kit couldn't be put back as it was; ask the user to look at it in Settings › Kits.")
             }
             return .notSaved(reason: reason)
+        }
+        // The reviewing model's words, about code its author can steer: fenced for the Elf.
+        func putBackForFailedCheck(_ failedAuditRecord: KitAuditRecord) -> KitSaveOutcome {
+            putBack("it didn't pass elfhub's check: " + KitCommandRunner.fencedCheckReason(failedAuditRecord.reason))
         }
 
         // The check's verdict is for the files it read, which may be older than the files now (the user edited the kit
@@ -168,14 +192,13 @@ final class KitCommandSaver {
         let checkOutcome = await auditor.check(kitSlug: kit.slug)
         let kitTrustAfterCheck = library.trust(forKitSlug: kit.slug)
         if !kitTrustAfterCheck.allowsRunning {
-            // The reviewing model's words, about code its author can steer: fenced for the Elf.
             if case let .failedCheck(auditRecord) = kitTrustAfterCheck {
-                return putBack("it didn't pass elfhub's check: " + KitCommandRunner.fencedCheckReason(auditRecord.reason))
+                return putBackForFailedCheck(auditRecord)
             }
             switch checkOutcome {
             case let .recorded(auditRecord) where auditRecord.verdict == .failed:
                 // Said even when the files changed since: the check read them after this command was written.
-                return putBack("it didn't pass elfhub's check: " + KitCommandRunner.fencedCheckReason(auditRecord.reason))
+                return putBackForFailedCheck(auditRecord)
             case let .couldNotCheck(reason):
                 return putBack("it couldn't be checked: \(reason)")
             case .recorded:
@@ -196,6 +219,11 @@ final class KitCommandSaver {
             }
         }
 
+        // Kept: new code is the Elf's from now on (.stats.json is outside the check's fingerprint, so this leaves the
+        // kit's trust as it is). A save that keeps the code (a note) leaves the mark as it was.
+        if let savedCode = draft.script, savedCode != codeBeforeThisSave {
+            library.updateRunStats(of: commandReference) { $0.elfWrittenCodeSHA256 = KitCommandAuthorship.codeSHA256(savedCode) }
+        }
         if let backupURL {
             if replacesEarlierVersion {
                 try? library.keepEarlierVersion(ofCommandSlug: draft.command.slug, inKitSlug: kit.slug, fromBackup: backupURL, date: currentDate())
@@ -265,11 +293,12 @@ final class KitCommandSaver {
     }
 
     /// A failed screen or page command the screen agent then did by hand.
-    /// A screen command elfhub recorded is rewritten from the steps that
-    /// worked (the earlier version kept); one someone wrote by hand, and
-    /// any page command, keeps its code and gets what worked noted with it
-    /// (the latest few), which the screen agent reads when the command
-    /// next goes to it. Never a built-in kit's.
+    /// A screen command whose code is exactly what an Elf's save wrote
+    /// (`KitCommandAuthorship`) is rewritten from the steps that worked
+    /// (the earlier version kept); any other — written by hand, imported or
+    /// edited by the user —, and any page command, keeps its code and gets
+    /// what worked noted with it (the latest few), which the screen agent
+    /// reads when the command next goes to it. Never a built-in kit's.
     func repair(
         _ command: KitCommand,
         of kit: Kit,
@@ -280,7 +309,7 @@ final class KitCommandSaver {
         guard !kit.source.isKeptAsPublished, command.kind == .screen || command.kind == .page, let recording,
               let commandReference = KitCommandReference(kitSlug: kit.slug, commandSlug: command.slug) else { return nil }
         let currentScript = library.readScript(of: commandReference) ?? ""
-        guard command.kind == .screen, currentScript.contains(KitCommandWriter.recordedScriptMarker) else {
+        guard command.kind == .screen, KitCommandAuthorship.isElfWritten(commandReference, library: library) else {
             return await noteWhatWorkedByHand(
                 command, of: kit, script: currentScript, inputsThisTime: inputsThisTime, failureReason: failureReason, recording: recording
             )
@@ -293,11 +322,13 @@ final class KitCommandSaver {
         ) else { return nil }
         draft.command.name = command.name
         draft.command.description = command.description
+        // Checked again once the save holds the kit: the user may edit the code while an earlier save holds it.
         switch await save(
             draft,
             request: KitSaveRequest(repairing: command, inputsThisTime: inputsThisTime),
             intoKitSlug: kit.slug,
-            changeSummary: "repaired “\(command.name)” from steps that worked"
+            changeSummary: "repaired “\(command.name)” from steps that worked",
+            mayReplaceHandWrittenCode: false
         ) {
         case let .saved(commandReference, kitName, _, _):
             return ("\(commandReference) was rewritten from these steps (its earlier version is kept).", "repaired “\(command.name)” in the \(kitName) kit")
@@ -324,11 +355,14 @@ final class KitCommandSaver {
             date: currentDate()
         )
         let draft = KitCommandDraft(command: notedCommand, script: script.isEmpty ? nil : script, applicationBundleIdentifiers: [], websiteHosts: [])
+        // A note keeps the code as it was read; if the user changed it since, the note doesn't write the old code back
+        // (nor mark it as the Elf's).
         switch await save(
             draft,
             request: KitSaveRequest(repairing: command, inputsThisTime: [:]),
             intoKitSlug: kit.slug,
-            changeSummary: "noted how “\(command.name)” was done by hand"
+            changeSummary: "noted how “\(command.name)” was done by hand",
+            mayReplaceHandWrittenCode: false
         ) {
         case let .saved(commandReference, kitName, _, _):
             return (
@@ -338,6 +372,34 @@ final class KitCommandSaver {
         case let .notSaved(reason):
             return ("what worked by hand wasn't noted with \(kit.slug)/\(command.slug): \(reason)", nil)
         }
+    }
+}
+
+// MARK: - Whose code a command is
+
+/// A command's code is an Elf's only while it is exactly what an Elf's kept
+/// save wrote: its SHA-256 equals the one kept in the kit's .stats.json
+/// (`KitCommandRunStats.elfWrittenCodeSHA256`). So a command the user
+/// edited, one from a .kit (.stats.json is never exported) and one written
+/// by hand are hand-written without any rule about them, and a mark that
+/// can't be read fails towards "hand-written". Its COMMAND.md (a
+/// description, a note) doesn't count: the rule protects the logic. Only
+/// an Elf's code is rewritten by a repair or replaced by a background
+/// task's save.
+nonisolated enum KitCommandAuthorship {
+    static func codeSHA256(_ code: String) -> String {
+        ElfImportValidator.sha256Hex(Data(code.utf8))
+    }
+
+    static func isElfWritten(_ commandReference: KitCommandReference, library: KitLibrary) -> Bool {
+        guard let elfWrittenCodeSHA256 = library.runStats(forKitSlug: commandReference.kitSlug)[commandReference.commandSlug]?.elfWrittenCodeSHA256,
+              let currentCode = library.readScript(of: commandReference) else { return false }
+        return codeSHA256(currentCode) == elfWrittenCodeSHA256
+    }
+
+    /// elfhub's own words, with slugs only: plain for the Elf.
+    static func handWrittenRefusal(_ commandReference: KitCommandReference) -> String {
+        "\(commandReference) was written by hand, so elfhub doesn't rewrite it in the background. Tell the user what was wrong; you can save a command of your own under another name with save_command."
     }
 }
 
@@ -453,7 +515,13 @@ struct SaveCommandTool: ElfTool {
         }
         let trialRunRecord = TrialRunRecord()
         var wasSecondRunMade = false
-        let saveOutcome = await saver.save(draft, request: saveRequest, trialRun: { commandReference in
+        // Only in the user's own turn may a save replace code that isn't an Elf's: a background task (a repair, say)
+        // never rewrites a hand-written, imported or edited command.
+        var isTheUsersOwnTurn = false
+        if case .turn = context.origin {
+            isTheUsersOwnTurn = true
+        }
+        let saveOutcome = await saver.save(draft, request: saveRequest, mayReplaceHandWrittenCode: isTheUsersOwnTurn, trialRun: { commandReference in
             activityReport.addProgressLine("checked; first run of \(commandReference)")
             // Set before the run so a failed or stopped one counts too.
             context.turnEffectLedger.recordKitCommandStarted(commandReference.description)
