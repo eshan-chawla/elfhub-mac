@@ -858,7 +858,7 @@
     couldn't open
     the extension's connection (`BrowserExtensionSetupStatus.bridgeProblemText`); the row's state and actions are
     `BrowserExtensionSettingsRowState` (tested). A connected extension whose
-    hello version isn't the embedded manifest's (1.5.0: runs kits' page commands, outlines pages, loads whole pages) gets "Reload the
+    hello version isn't the embedded manifest's (1.10.0) gets "Reload the
     extension
     in your browser to update it." The files on disk are refreshed at every launch (and before a reload), so a reload always loads
     the embedded version. Nothing is downloaded; a browser is opened only by Install or Manage.
