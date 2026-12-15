@@ -1,6 +1,7 @@
 // elfhub browser extension: page map. Injected into the page in front (isolated world).
-// Read only. The one write it makes is a data-elfhub-id attribute so ids survive re-reads.
-// It never clicks, types, submits, dispatches events or makes network requests.
+// It reads. It writes a data-elfhub-id attribute so ids survive re-reads, scrolls an element into view when asked, and,
+// only while loading a whole page for elfhub, scrolls the page and presses its own "Show more", "Load more" and "View more"
+// buttons (never a link). It never types, submits or makes network requests.
 (() => {
   const MAXIMUM_ELEMENT_COUNT = 1000;
   const MAXIMUM_HEADING_COUNT = 40;

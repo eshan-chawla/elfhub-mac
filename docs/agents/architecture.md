@@ -320,8 +320,9 @@
   it came from a schedule (done or failed) or asks a question while elfhub isn't in front; the notification's body is the report redacted (`ErrorReportRedactor.redactedPrefix`) and cut to 400 characters with "…" (the chat and the task card keep the whole text); a click opens the chat or the Elf's Work tab
   (`CompanionManager.openNotificationRoute`, `requestedElfWorkPage`); permission is asked only when the first schedule is saved.
   Elfs with the web on use `ElfWebTools` and, for folders the user granted, `ElfFolderTools`
-  Outside text in tool results (fetch_page, web_search, kit output, inspect_page (with its title and address), read_file except `skills/` and `soul.md`, read_user_file)
-  comes back inside `UntrustedContentFence`: a random `<content-xxxxxxxx>` fence, labelled content, not instructions; headers stay outside.
+  Outside text in tool results (fetch_page, web_search, kit output, inspect_page (with its title and address), read_file except
+  `skills/` and `soul.md`, read_user_file) comes back inside `UntrustedContentFence`: a random `<content-xxxxxxxx>` fence, labelled
+  content, not instructions; headers stay outside.
   Each tool that hands the model outside text also marks the turn's `ElfToolContext.influencedBy`: `.web` for fetch_page, web_search,
   the model's own search (`ElfAgentLoop`), a kit command's output, a kit's listing and a kit's failed check (`KitTool`) and an
   inspect_page outline; `.file` for the file and folder tools, `list_tasks`, `check_task` and `search_chats`; `.screen` for a look or a
@@ -886,7 +887,8 @@
     a role or name other than the map's — a page can copy `data-elfhub-id` —, or a document token other than the map's — ids
     restart with every document, so a same-template page or a reload on the same host would match — is "page changed"; not on top
     after scrolling → couldn't be scrolled into view). The frame
-    then goes through the same click path as Accessibility's (`ScreenActionCoordinator`); the extension never clicks.
+    then goes through the same click path as Accessibility's (`ScreenActionCoordinator`); the extension never clicks
+    a control for the Elf (its only presses are a page's own Show more buttons while loading).
   - The bridge: Chrome starts the native messaging host `com.elfhub.browser_bridge`, a script that `exec`s
     `/usr/bin/nc -U` on ~/Library/Application Support/elfhub/browser-bridge.sock; nc relays native messaging (4-byte little-endian
     length + JSON; elfhub reads at most 8 MB of one) to `BrowserExtensionBridge`, which listens there (0600) from launch to quit,

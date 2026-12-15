@@ -15,6 +15,19 @@ import Testing
 
 struct BrowserExtensionFilesTests {
 
+    @Test func theExtensionsOwnWordsMatchWhatItsCodeDoes() throws {
+        let pageMap = try #require(BrowserExtensionFiles.files["page_map.js"])
+        let serviceWorker = try #require(BrowserExtensionFiles.files["service_worker.js"])
+        let readme = try String(contentsOf: Self.extensionFolderURL.appendingPathComponent("README.md"), encoding: .utf8)
+        for text in [pageMap, serviceWorker, readme] {
+            #expect(!text.contains("never clicks, types, submits"))
+            #expect(!text.contains("It never clicks"))
+        }
+        #expect(serviceWorker.contains("never taking focus") == false)
+        #expect(readme.contains("host permission"))
+        #expect(readme.contains("`ping`"))
+    }
+
     /// The repo's browser-extension/ folder, found from this file's own location.
     private static var extensionFolderURL: URL {
         URL(fileURLWithPath: #filePath)

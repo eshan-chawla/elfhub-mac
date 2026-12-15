@@ -460,6 +460,15 @@ struct BrowserExtensionSettingsRowStateTests {
 @MainActor
 struct BrowserExtensionSetupStatusTests {
 
+    @Test func theDescriptionsSayThatKitsRunPageCommandsAndWhatSetUpTurnsOn() {
+        for description in [BrowserExtensionDescriptions.settingsRow, BrowserExtensionDescriptions.onboardingStep] {
+            #expect(!description.contains("only reads"))
+            #expect(description.contains("Kits you add can also run their page commands on their own sites"))
+        }
+        #expect(BrowserExtensionDescriptions.automaticSetupHelp(browserName: "Google Chrome").contains("“Allow User Scripts”"))
+        #expect(BrowserExtensionDescriptions.automaticSetupNote.contains("“Allow User Scripts”"))
+    }
+
     @Test func connectedBrowsersWinOverEverythingElse() {
         #expect(BrowserExtensionSetupStatus(connectedBrowserNames: ["Google Chrome"], isSetUp: false).statusText
                 == "Connected in Google Chrome")

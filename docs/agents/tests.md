@@ -389,6 +389,8 @@ One entry per test file, with what it covers.
   unless it was put in front on elfhub's asking), a list out of sight ended once it stops growing for 5 s, no click, event or network
   calls in the JS but the list's own "Show more" press and the out-of-sight scroll events; page code only through one `userScripts.execute`
   in its own world, while the window is focused, and
+  `theExtensionsOwnWordsMatchWhatItsCodeDoes`: no "never clicks" claim left in the extension's text, README names `ping` and the host
+  permission;
   a result holding a password field's text dropped, and runPageCode answering through `pageCodeAnswer` with the whole-page load's
   answer kept; the expected host passed to
   the wrapper and to the whole-page load, whose guard in page_map.js answers `wrongHost`; password fields read in every frame after
@@ -436,7 +438,8 @@ One entry per test file, with what it covers.
   file number) with the script's mode fixed, remove going on past a failure (a read-only folder) and throwing, refresh only when
   set up; `BrowserExtensionInstallTests`: Install for a browser that never ran still writes its manifest (and no other's), Install
   remembers the browser through Show folder until Remove; `BrowserExtensionSettingsRowStateTests`: a failed refresh says so and a
-  working one clears it, set up and remove; `BrowserExtensionSetupStatusTests`: the three statuses' words, when a connected
+  working one clears it, set up and remove; `BrowserExtensionSetupStatusTests`: the three statuses' words,
+  `theDescriptionsSayThatKitsRunPageCommandsAndWhatSetUpTurnsOn` (row and onboarding words), when a connected
   extension needs reloading, the two steps' words naming the browser and its page, every browser's extensions page, only installed
   browsers listed in order, connected by bundle identifier, onboarding's Browser step between permissions and your data, and the
   bridge problem line for another elfhub, another start error, listening and not started)
@@ -529,8 +532,8 @@ One entry per test file, with what it covers.
 - `KitPageCodeRunnerTests` (`anOutlinesPersonalNumbersAreHiddenWhileTheSettingIsOn`: the outline and title, only while the switch is on;
   `aCutOutlineLosesItsPartialLastLineSoASplitNumberCantShowThrough`: a cut outline's partial last line is dropped;
   `aPageOutlineCountsAsWebContent`: an inspect_page outline marks the turn `.web`, a refused address doesn't;
-  a fake channel: kit sites with subdomains but not lookalikes, `page:` inputs URL-encoded and only web addresses, which browser, the result's text; code sent with its inputs, host and time to the tab in front on a kit site; nothing
-  sent for another site, a private site or app, no sites, no browser, a window the extension can't see, or user scripts off (naming
+  a fake channel: kit sites with subdomains but not lookalikes, `page:` inputs URL-encoded and only web addresses, which browser,
+  the result's text; code sent with its inputs, host and time to the tab in front on a kit site; nothing sent for another site, a private site or app, no sites, no browser, a window the extension can't see, or user scripts off (naming
   chrome/allow-user-scripts); a browser behind brought forward and the page opened first; a page off the kit's sites never opened; a
   redirect off the site timing out; the extension's reasons passed on; Stop; cancelling the task stops a run waiting for its page
   (after one pause), a run whose code is running and an inspection waiting for its page, each as stopped, not failed;

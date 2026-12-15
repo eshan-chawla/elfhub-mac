@@ -10,10 +10,16 @@ checks the address before asking and again on the page that comes back. The exte
 tell who is asking: any program running as you could stand in for elfhub on its socket while elfhub isn't running (such a program
 could already read your files and browser profile). It lists the interactive elements (role, name, link, value, state,
 position), the headings and the visible text. Password and one-time-code fields never carry their value. The only change it makes
-to a page is a `data-elfhub-id` attribute on elements; the page's own scripts can see those attributes.
+to a page is a `data-elfhub-id` attribute on elements; the page's own scripts can see those attributes. `ping` answers the
+active tab's address and whether the window is focused at any time; elfhub uses the address only to decide whether to ask for
+the page.
 
-What it never does on its own: click, type, submit, navigate, or make network requests. It talks only to elfhub's native
-messaging host (`com.elfhub.browser_bridge`). Every click elfhub makes still goes through elfhub's consent checks.
+On its own it reads the page in front and scrolls an element into view; it never types, submits or makes network requests. For a
+kit's page command it also opens a tab of its own and closes it, loads a list or a page (scrolling, and pressing the page's own
+"Show more", "Load more" and "View more" buttons, never a link), and runs the command's code: code elfhub checked and sends with
+`runPageCode`, run once, on the site elfhub names, through `chrome.userScripts` in a world of its own. Neither its result nor
+its error carries what a password field holds. It talks only to elfhub's native messaging host (`com.elfhub.browser_bridge`).
+Every click elfhub makes still goes through elfhub's consent checks.
 
 Page commands: the one way a page is changed through the extension is a kit's page command (`run.js`), which elfhub sends with a
 `runPageCode` request after checking it (the kit passed elfhub's check, the page is on one of the kit's sites and not on
@@ -35,7 +41,7 @@ extension's own sentences. This needs the `userScripts` permission and, from Chr
 extension's "Allow User Scripts" switch on its details page (before 138, Developer mode); the chrome kit's
 `allow-user-scripts` command turns it on.
 
-Page outline: to write that code, elfhub can ask for a page's structure (`pageOutline`, read only, like the page map): one line
+Page outline: to write that code, elfhub can ask for a page's structure (`pageOutline`, read only unless `loadAll` is set): one line
 per element with its tag, id and classes, role, labels, link path and its own text (never a field's value: a text area's or an
 editor's text is left out, and so are an editor's children), siblings alike shown three times with how many more, at most 1,500
 lines or 40,000 characters, after a few facts: how many screens tall the page is, what scrolls, which buttons load more, the
@@ -68,5 +74,6 @@ addition, and open shadow roots are included.
 
 Reconnecting: the extension reconnects to elfhub with quick retries (1, 2 and 5 seconds) and then every 30 seconds through a
 repeating alarm (the "alarms" permission), which also wakes a suspended service worker. It reconnects when the browser window
-focus or the active tab changes too (at most once every 10 seconds for those). This is why the extension asks for the permissions nativeMessaging, scripting, tabs and alarms (and userScripts, storage and
-tabGroups, for page commands).
+focus or the active tab changes too (at most once every 10 seconds for those). This is why the extension asks for the
+permissions `alarms`, `nativeMessaging`, `scripting`, `storage`, `tabGroups`, `tabs` and `userScripts` (`storage`, `tabGroups` and
+`userScripts` are for page commands), and the host permission for http and https pages, which is what lets it read and run on them.

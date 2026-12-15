@@ -339,6 +339,22 @@ nonisolated enum BrowserExtensionSetupStatus: Equatable {
     }
 }
 
+/// The words the Settings row and onboarding's Browser step use to say what
+/// the extension does, kept in one place so the two can't drift apart.
+nonisolated enum BrowserExtensionDescriptions {
+    static let settingsRow = "Lets your Elf read the page in your browser straight from the page itself — faster and more complete than reading the screen. Clicks still ask as usual. Kits you add can also run their page commands on their own sites, in tabs the extension opens and closes."
+
+    static let onboardingStep = "Add elfhub's extension to your browsers so your Elf reads web pages straight from the page — faster and more complete than reading the screen. Clicks still ask you first. Kits you add can also run their page commands on their own sites."
+
+    static let automaticSetupNote = "Set up for me lets elfhub load it for you in a few seconds (Chrome, Brave, Vivaldi): it turns on Developer mode and the extension's “Allow User Scripts” switch, which kits' page commands need. Or install it by hand: elfhub opens the browser on its extensions page and copies the folder's path for you to paste. You can do this later in Settings › Tools & capabilities."
+
+    static let noBrowserFound = "elfhub didn't find a browser it can add the extension to on this Mac. Open your browser once, then press Show folder again."
+
+    static func automaticSetupHelp(browserName: String) -> String {
+        "elfhub opens \(browserName), turns on Developer mode, loads the extension and turns on its “Allow User Scripts” switch. Takes a few seconds; don't type meanwhile."
+    }
+}
+
 /// The Install list's state (onboarding's Browser step and the Settings
 /// row) and what its buttons do, apart from the views so it can be tested
 /// with a throwaway home folder.

@@ -36,8 +36,9 @@ enum BrowserExtensionFiles {
 """#,
         "page_map.js": #"""
 // elfhub browser extension: page map. Injected into the page in front (isolated world).
-// Read only. The one write it makes is a data-elfhub-id attribute so ids survive re-reads.
-// It never clicks, types, submits, dispatches events or makes network requests.
+// It reads. It writes a data-elfhub-id attribute so ids survive re-reads, scrolls an element into view when asked, and,
+// only while loading a whole page for elfhub, scrolls the page and presses its own "Show more", "Load more" and "View more"
+// buttons (never a link). It never types, submits or makes network requests.
 (() => {
   const MAXIMUM_ELEMENT_COUNT = 1000;
   const MAXIMUM_HEADING_COUNT = 40;
@@ -763,11 +764,12 @@ enum BrowserExtensionFiles {
 """#,
         "service_worker.js": #"""
 // elfhub browser extension: service worker.
-// Talks only to elfhub's native messaging host. It reads the page in front and scrolls an element
-// into view; on its own it never clicks, types, submits, navigates or makes network requests.
-// The one thing that changes a page is a kit's page command: code elfhub checked and sends with
-// "runPageCode", run once in the tab in front (on the site elfhub names) through chrome.userScripts,
-// in a world of its own. Neither its result nor its error carries what a password field holds.
+// Talks only to elfhub's native messaging host. On its own it reads the page in front and scrolls an element
+// into view; it never types, submits or makes network requests. For a kit's page command it also opens a tab of its
+// own and closes it, loads a list or a page (scrolling, and pressing the page's own "Show more", "Load more" and
+// "View more" buttons), and runs the command's code: code elfhub checked and sends with "runPageCode", run once, on
+// the site elfhub names, through chrome.userScripts in a world of its own. Neither its result nor its error carries
+// what a password field holds.
 
 const NATIVE_HOST_NAME = "com.elfhub.browser_bridge";
 const REQUEST_TIMEOUT_MILLISECONDS = 5000;
@@ -1647,7 +1649,7 @@ async function answerRequest(request) {
     return { reloading: true };
   }
   // A kit command's page, in a tab of its own (in the background, or shown in a small window of its own when elfhub
-  // asks; never taking focus); and closing that tab when the command is done.
+  // asks; taking focus only when elfhub asks (takesFocus)); and closing that tab when the command is done.
   if (request.type === "openTab") {
     return await openKitTab(request);
   }
@@ -1667,7 +1669,8 @@ async function answerRequest(request) {
   if (request.type === "runPageCode") {
     return await runPageCode(request);
   }
-  // Read only, like pageMap: the structure an Elf needs to write a kit's page code.
+  // Reads the page's structure, which an Elf needs to write a kit's page code; with loadAll it first scrolls the page and
+  // presses its Show more buttons.
   if (request.type === "pageOutline") {
     const chosenTab = await requestedTab(request);
     if (chosenTab && isReadableWebAddress(chosenTab.url) && typeof request.expectedHost === "string"
