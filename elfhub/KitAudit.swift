@@ -991,11 +991,23 @@ nonisolated enum KitStaticChecks {
         return false
     }
 
-    /// A here-document whose delimiter has a \ in it (<<'E\', <<E\\): the
-    /// line that ends it can end in \, which then doesn't run on.
-    private static let hereDocumentWithABackslashInItsDelimiterExpression = try! NSRegularExpression(
-        pattern: #"<<-?\s*[^\s;&|()<>]*\\"#, options: []
-    )
+    /// Whether the line's bytes have << in them, which may start a
+    /// here-document. Its delimiter can end in \ (<<'E\', <<'E F\',
+    /// <<"E)\\"), and then the line that ends it ends in a \ that doesn't
+    /// run on. Any << counts, whatever follows it, since how the shell
+    /// reads the delimiter's quotes is not this check's to work out; and
+    /// it is read as bytes, since a combining mark after the second <
+    /// makes the two one character with it.
+    private static func hasTwoLessThanSignsInARow(_ scriptLine: String) -> Bool {
+        var previousByte: UInt8?
+        for lineByte in scriptLine.utf8 {
+            if lineByte == UInt8(ascii: "<"), previousByte == UInt8(ascii: "<") {
+                return true
+            }
+            previousByte = lineByte
+        }
+        return false
+    }
 
     /// A command of a script, by the indices of its lines.
     private struct CommandSplitOverLines {
@@ -1025,19 +1037,15 @@ nonisolated enum KitStaticChecks {
     /// command, which joining would hide when the \ gave nothing to start
     /// it after (unlike |, && or ||): the \ may not run on
     /// (LineToJoin.mayNotRunOnAfterAll), a blank or # line between them
-    /// ends the command, or, after a here-document whose delimiter has a \
-    /// in it, the \ may end its last line.
+    /// ends the command, or, after any << (hasTwoLessThanSignsInARow), the
+    /// \ may end a here-document's last line.
     private static func commandsSplitOverLines(scriptLines: [String], linesToJoin: [LineToJoin]) -> [CommandSplitOverLines] {
         let isLeftOutOfACommand = scriptLines.map { scriptLine in
             let trimmedLine = scriptLine.trimmingCharacters(in: .whitespaces)
             return trimmedLine.isEmpty || trimmedLine.hasPrefix("#")
         }
-        let firstLineIndexOfAHereDocumentWithABackslash = scriptLines.firstIndex { scriptLine in
-            scriptLine.contains("<<")
-                && hereDocumentWithABackslashInItsDelimiterExpression.firstMatch(
-                    in: scriptLine, range: NSRange(scriptLine.startIndex..., in: scriptLine)
-                ) != nil
-        } ?? scriptLines.count
+        let firstLineIndexThatMayStartAHereDocument = scriptLines.firstIndex(where: hasTwoLessThanSignsInARow)
+            ?? scriptLines.count
         var commands: [CommandSplitOverLines] = []
         // The # lines that run on since the last command, read with the next.
         var commentLineIndicesBeforeTheNextCommand: [Int] = []
@@ -1064,7 +1072,7 @@ nonisolated enum KitStaticChecks {
                     let lastJoinedLine = linesToJoin[lastJoinedLineIndex]
                     let theShellMayStartACommandHere = lastJoinedLine.runsOnByABackslash
                         && (lastJoinedLine.mayNotRunOnAfterAll || aLineWasLeftOutSinceTheLastJoinedLine
-                            || lastJoinedLineIndex >= firstLineIndexOfAHereDocumentWithABackslash)
+                            || lastJoinedLineIndex >= firstLineIndexThatMayStartAHereDocument)
                     if theShellMayStartACommandHere {
                         command.joinedPositionsWhereTheShellMayStartACommand.append(command.joinedLineIndices.count)
                     }

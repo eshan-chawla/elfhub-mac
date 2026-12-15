@@ -286,6 +286,32 @@ struct KitAuditTests {
         }
     }
 
+    @Test func aBackslashEndingAHereDocumentOfAnyDelimiterDoesntHideTheCommandAfterIt() {
+        // Each time the shell runs `source ./x.sh` from the last two lines: the here-document's delimiter ends in \ (a
+        // space or ) in quotes, double quotes, or a combining mark after the << that makes it one character with the
+        // second <), so the line that ends it ends in a \ that doesn't run on.
+        let blockedScripts = [
+            "cat <<'E F\\'\nbody\nE F\\\nsource\\\n ./x.sh\n",
+            "cat <<'E)\\'\nbody\nE)\\\nsource\\\n ./x.sh\n",
+            "cat <<\"E F\\\\\"\nbody\nE F\\\nsource\\\n ./x.sh\n",
+            "cat <<\u{301}'E\\'\nbody\n\u{301}E\\\nsource\\\n ./x.sh\n",
+        ]
+        for blockedScript in blockedScripts {
+            #expect(Self.problems(in: blockedScript).contains { $0.problem == "runs another file as code (source)" && $0.blocksUse },
+                    "\(blockedScript)")
+        }
+    }
+
+    @Test func readingsAfterBackslashesPastTheKitsAllowanceAreTooLongToCheck() {
+        // Each line after a \ in a comment is read again with the rest of its command (about 3,000 characters each here);
+        // past 120,000 characters of such readings in a kit, the rest are too long to check, which blocks the kit.
+        let restOfTheCommand = String(repeating: "a", count: 2_997)
+        let script = String(repeating: "x # \\\n", count: 50) + restOfTheCommand + "\n"
+        let findings = Self.problems(in: script)
+        #expect(findings.map(\.lineNumber) == Array(40...50))
+        #expect(findings.allSatisfy { $0.problem == "has a line too long to check" && $0.blocksUse })
+    }
+
     @Test func aCommandSplitOverLinesThatIsTooLongToCheckBlocksTheKit() {
         let halfOfTheCommand = String(repeating: "a", count: 2_500)
         let findings = Self.problems(in: "echo \(halfOfTheCommand) \\\n\(halfOfTheCommand)\n")

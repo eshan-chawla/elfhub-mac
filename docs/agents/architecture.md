@@ -887,7 +887,8 @@
     endings `\r\n` and `\r` read as `\n`), with a command split over lines (ending in `\` that no other `\` escapes, `|`, `&&` or
     `||`) also read as one, from its first line, past blank and `#` lines. A `#` line that runs on is also read with the rest of its
     command, and so is a line after a `\` the shell may not run on (a space after it, a `#` starting a word before it, a blank or
-    `#` line between, or after a here-document whose delimiter has a `\`), from that line on. Markdown is
+    `#` line between, or anywhere after a `<<` in the script's bytes, as a here-document's delimiter can end in `\`), from that line
+    on. Markdown is
     scanned too unless it is KIT.md, a COMMAND.md or a note beside KIT.md that no script names (by its name or `*.md`, any case;
     the other files are read once for every name together).
     Blocking: running downloaded code, running a file it downloaded (a name curl or wget saves, by `-o`
