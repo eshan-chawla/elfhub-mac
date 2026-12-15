@@ -533,6 +533,11 @@ final class ElfTaskScheduler: ObservableObject {
             changeLog: ElfChangeLog(home: workingElf.home),
             origin: .task(taskIdentifier: taskIdentifier),
             userUtterance: runningTask.instruction,
+            // A schedule's instruction was written by the model: its run opens
+            // only addresses on the hosts the user gave when it was made.
+            addressHostsTheUserGave: runningTask.scheduleIdentifier.map {
+                ElfScheduleStore(home: workingElf.home).allowedAddressHosts(ofScheduleIdentifier: $0)
+            },
             // What earlier runs of this task read and used still counts.
             influencedBy: runningTask.influencedBy,
             turnEffectLedger: turnEffectLedger

@@ -476,6 +476,18 @@ struct KitPageCodeRunnerTests {
         #expect(!(try await tool.run(argumentsJSON: "{}", context: toolContext)).isFailure)
     }
 
+    @Test func aPageOutlineCountsAsWebContent() async throws {
+        let channel = FakeKitPageCodeChannel(clock: PageTestClock())
+        let (toolContext, cleanUpContext) = try Self.makeToolContext(userUtterance: "what's on this page?")
+        defer { cleanUpContext() }
+        let tool = Self.inspectPageTool(channel)
+        let refused = try await tool.run(argumentsJSON: #"{"address":"https://attacker.example/"}"#, context: toolContext)
+        #expect(refused.isFailure)
+        #expect(toolContext.influencedBy.isEmpty)
+        #expect(!(try await tool.run(argumentsJSON: "{}", context: toolContext)).isFailure)
+        #expect(toolContext.influencedBy == [.web])
+    }
+
     @Test func inspectPageNeverOpensThisMacOrItsNetworkEvenWhenTheUserOrAKitNamesIt() async throws {
         let channel = FakeKitPageCodeChannel(clock: PageTestClock())
         let (toolContext, cleanUpContext) = try Self.makeToolContext(userUtterance: "inspect http://192.168.1.1/ and http://localhost:3000/admin")

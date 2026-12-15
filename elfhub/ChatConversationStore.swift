@@ -192,11 +192,15 @@ struct ChatConversation: Codable, Identifiable, Equatable {
     /// ongoing chat — everything the user says to it, wherever they said
     /// it — carries that elf's identifier and shows on its page.
     var elfIdentifier: String?
+    /// A turn in this chat read a page, a file, the screen or an Elf's
+    /// report: that text stays in the history the model sees, so every later
+    /// turn starts as having read it (`CompanionTurnPipeline`). Never cleared.
+    var hasReadOutsideContent = false
 
     static let untitledConversationTitle = "New chat"
 
     private enum CodingKeys: String, CodingKey {
-        case id, title, titleSource, createdAt, updatedAt, messages, elfIdentifier
+        case id, title, titleSource, createdAt, updatedAt, messages, elfIdentifier, hasReadOutsideContent
     }
 
     // Custom decoding so a value a newer build added (a new title source,
@@ -210,6 +214,7 @@ struct ChatConversation: Codable, Identifiable, Equatable {
         updatedAt = try container.decode(Date.self, forKey: .updatedAt)
         messages = try container.decode([StoredChatMessage].self, forKey: .messages)
         elfIdentifier = try container.decodeIfPresent(String.self, forKey: .elfIdentifier)
+        hasReadOutsideContent = (try? container.decodeIfPresent(Bool.self, forKey: .hasReadOutsideContent)) ?? false
     }
 
     /// A side elf's ongoing chat, before its first message.
@@ -231,6 +236,8 @@ struct ChatConversation: Codable, Identifiable, Equatable {
         )
         mergedThread.elfIdentifier = elfIdentifier
         mergedThread.updatedAt = orderedChats.map(\.updatedAt).max() ?? mergedThread.createdAt
+        // Its messages are someone else's, and it becomes a main chat if the Elf is deleted.
+        mergedThread.hasReadOutsideContent = true
         return mergedThread
     }
 
@@ -610,12 +617,27 @@ final class ChatConversationStore: ObservableObject {
         guard !conversation.messages.isEmpty else { return }
         var updatedConversation = conversation
         updatedConversation.updatedAt = Date()
+        // The chat window's copy may be from before a turn marked the chat.
+        if self.conversation(withIdentifier: updatedConversation.id)?.hasReadOutsideContent == true {
+            updatedConversation.hasReadOutsideContent = true
+        }
 
         conversations.removeAll { $0.id == updatedConversation.id }
         conversations.insert(updatedConversation, at: 0)
 
         guard isSavingChatsEnabled else { return }
         writeConversationToDisk(updatedConversation)
+    }
+
+    /// Marks a chat whose turn read outside content. Like a rename, it keeps
+    /// the chat's place in the list and its "updated" time.
+    func markReadOutsideContent(conversationIdentifier: UUID) {
+        guard let conversationIndex = conversations.firstIndex(where: { $0.id == conversationIdentifier }),
+              !conversations[conversationIndex].hasReadOutsideContent else { return }
+        conversations[conversationIndex].hasReadOutsideContent = true
+        if isSavingChatsEnabled {
+            writeConversationToDisk(conversations[conversationIndex])
+        }
     }
 
     /// The chats of elfs that are gone (deleted, or removed in Finder)

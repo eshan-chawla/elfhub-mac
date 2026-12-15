@@ -319,6 +319,12 @@
   Elfs with the web on use `ElfWebTools` and, for folders the user granted, `ElfFolderTools`
   Outside text in tool results (fetch_page, web_search, kit output, inspect_page, read_file except `skills/` and `soul.md`, read_user_file)
   comes back inside `UntrustedContentFence`: a random `<content-xxxxxxxx>` fence, labelled content, not instructions; headers stay outside.
+  Each tool that hands the model outside text also marks the turn's `ElfToolContext.influencedBy`: `.web` for fetch_page, web_search,
+  the model's own search (`ElfAgentLoop`), a kit command's output, a kit's listing and a kit's failed check (`KitTool`) and an
+  inspect_page outline; `.file` for the file and folder tools, `list_tasks`, `check_task` and `search_chats`; `.screen` for a look or a
+  hand-over. It goes into the change log's entries (their "influenced by" line), a task's record, `assign_task`'s and the `schedule`
+  tool's word checks, and, when a turn ends, the chat's `hasReadOutsideContent` (which later turns carry apart, in
+  `ElfToolContext.chatHasReadOutsideContent`, never in `influencedBy`).
   (see the Key Files rows). A `.elf` double-clicked in Finder (`com.elfhub.elf`, declared in Info.plist;
   `CompanionAppDelegate.application(_:open:)`), "Import .elf…" in the Elfs "+" menu, or "Import an .elf file…" in onboarding step 1 opens
   `ElfImportPreviewSheet` (`CompanionManager.requestElfImport` queues files and shows them one at a time once elfhub has started;
@@ -361,10 +367,10 @@
 - **Watches** (`ElfScheduleWatch.swift`, run by `LiveElfScheduleFiring`): a schedule of kind `.watch` checks a text file in a granted
   folder (stored as the grant's folder and the path inside it, re-resolved against the current grants at every check, so removing a grant
   stops it)
-  or a page whose address the user wrote (checked once when made; each check re-checks the host and reads through `ElfWebPageReader`, shared
-  with `fetch_page`). The change token is the SHA-256 of the file's bytes or the page's text; the kept text is redacted, then cut to 20,000
-  characters. Baseline and pending state live in `.elfhub/schedules/<id>.watch.json`, deleted with the schedule. At each check the firing
-  reads the target first; if the token equals the baseline and the last run that queued
+  or a page whose address the user wrote, on a host they wrote (checked once when made; each check re-checks the host and reads through
+  `ElfWebPageReader`, shared with `fetch_page`). The change token is the SHA-256 of the file's bytes or the page's text; the kept text is
+  redacted, then cut to 20,000 characters. Baseline and pending state live in `.elfhub/schedules/<id>.watch.json`, deleted with the
+  schedule. At each check the firing reads the target first; if the token equals the baseline and the last run that queued
   a task didn't end `.failed` or `.cancelled`, nothing is queued, posted or sent to a model (the run log says "checked, nothing changed"; a
   target that can't be read is `.checkFailed`, also with no model call). Otherwise a background task starts whose `scheduledRunNote` holds
   the
@@ -409,10 +415,43 @@
   The `schedule` tool (`ScheduleTool`, `ElfScheduleTool.swift`; group `.schedules`) is for the Elf the user is talking to only: it reaches
   foreground turns (main and side) through `CompanionTurnPipeline`'s `foregroundOnlyToolsProvider`, never `outsideTools(for:)`, which
   workers
-  share, so a background task or a scheduled run never has it. It refuses outside a `.turn` origin and unless the user's own words ask
-  (`ElfScheduleRequest`, like `SkillSaveRequest`: create needs a reminder or schedule phrase or a time, pause/resume/delete/run_now their
-  verbs,
-  list needs nothing). Only the main Elf may name another Elf for a task (stored in that Elf's folder; the schema's `elf`
+  share, so a background task or a scheduled run never has it. It refuses outside a `.turn` origin and unless the user's own words (the
+  current message only, `context.userUtterance`) ask (`ElfScheduleRequest`). A main Elf's turn that read no outside content holds only
+  the user's words, so any words do, in any language. A turn has read outside content when its `influencedBy` isn't empty: a page
+  (`fetch_page`, `web_search`, the model's own search, a kit command's output, a kit's listing or failed check, an `inspect_page`
+  outline: `.web`), an Elf's words or a file (`list_tasks`, `check_task`, `search_chats`, the status block's reports, preloaded notes,
+  the file tools: `.file`), the screen (`.screen`) — or when an earlier turn of the same chat did: `ChatConversation.hasReadOutsideContent`
+  (saved with the chat, `decodeIfPresent`, never cleared; `ChatConversationStore.save` keeps it when the chat window saves an older copy;
+  an imported Elf's merged chat starts with it, `mergedElfThread`) is set when a turn ends (stopped or failed too) with anything in
+  `influencedBy`, through `CompanionTurnPipeline`'s `onConversationReadOutsideContent`, and every later turn of that chat gets
+  `ElfToolContext.chatHasReadOutsideContent` (`CompanionTurnPipeline.turnToolContext`), since what was read stays in the history the
+  model sees. Only the schedule tool reads that field: it never goes into `influencedBy`, so `assign_task` takes a "yes" to an offer and
+  the change log marks a write as steered only when that turn read something. After outside content, and always
+  for a side Elf (an imported Elf's soul and skills are someone else's text in each of its prompts), create needs an outright word
+  (remind, reminder, schedule, daily, weekly, weekdays, everyday, nightly, a plural weekday like "mondays", or every/each followed by day,
+  morning, afternoon, evening, night, week, weekday or a weekday; for a watch, watch wording with the address or file name too) — a time
+  alone ("I need it for Monday") never does — and pause/resume/delete/run_now need the action's verb (pause, stop, hold, mute, skip;
+  resume, restart, unpause, continue; delete, remove, cancel, drop, clear, forget, stop; run, test — never "on", "back", "start", "now",
+  "try" or "off") and the schedule named, by "schedule", "reminder" or "watch" or by a word of its title (3+ letters, not "the", "and",
+  …); the id is resolved first, so an unknown one gets "no schedule with that id". List needs nothing.
+  A schedule may name only web addresses the user wrote in that message (`ElfScheduleAddressCheck`): every address `NSDataDetector` finds
+  in its instruction (a reminder's text) and a watch's url must be http(s), with no name, password or backslash before its host, on a
+  host found the same way in the message, compared as `FetchPageURLPolicy.comparableHost` gives them (lowercased, no final dot, one
+  leading "www." dropped: "example.com" allows www.example.com, never docs.example.com, example.com.evil.net or notexample.com); an
+  address start ("https:/", "ftp:\\") outside every accepted address — one the finder misread or hid, like
+  "https://example.com@evil.net" — is refused too; email addresses are left alone; anything else is refused ("that names a website the
+  user didn't mention. …"). Those hosts are stored as `allowedAddressHosts` (never the user's sentence;
+  an older file's `createdFromUserWords` is ignored and dropped at its next save, and its schedule unlocks nothing), and a scheduled run's
+  `ElfToolContext` (`ElfTaskScheduler`, `addressHostsTheUserGave`, read from the schedule's file when the run starts) lets `fetch_page`
+  open addresses from the instruction only on them; search results and links on pages it opened work as for any task, and no other run
+  changes. The edit sheet keeps the hosts as they were, so an address added there opens nothing. An Elf has at most 50 schedules
+  (`ElfScheduleRunner.maximumSchedulesPerElf`; "this Elf already has 50 schedules. …"). Each create, pause, resume and delete sends a
+  code-written notice to the status pill (`CompanionEventBus` `.hintRequested`, `ElfScheduleChangeNotice`: "Scheduled: <title>, <timing>"
+  (a one-time one's day and time; resume says "Scheduled:" too), "Paused: <title>", "Deleted: <title>", the title on one line, cut with
+  "…" to 80 characters; none for run_now or a fallback restart's repeat), and the schedule made or changed last is marked on the
+  Scheduled card (`scheduleIdentifierLastChangedByAnElf`, in memory, a `DS.Colors.accentSubtle` row background) until that Elf's card
+  closes.
+  Only the main Elf may name another Elf for a task (stored in that Elf's folder; the schema's `elf`
   exists only for it); reminders belong to the Elf talking; a side Elf lists and changes only its own. Times are resolved in code
   (`ElfScheduleTimingArguments`: `day` today, tomorrow, a weekday or `YYYY-MM-DD`, `time` `HH:MM`, or `in_minutes`, in the Mac's current
   zone at
@@ -445,7 +484,8 @@
   Elf isn't choosing), and the new chat says so with a way back (`QuietChatRestartNotice`, "Back to that chat"); side Elfs keep their one
   chat. What's sent to the model is kept small (`ConversationHistoryBudget`, applied in `CompanionTurnPipeline.historyTurns`): each question
   cut to 2,000 characters and each reply (with notepad and footnotes) to 3,000, start and end kept around "…(shortened)…", the whole history
-  to 12,000, oldest first, the newest always kept; the chat itself keeps everything. **Each side elf has one ongoing chat**
+  to 12,000, oldest first, the newest always kept; the chat itself keeps everything. A chat in which a turn read outside content keeps
+  `hasReadOutsideContent` (see the `schedule` tool). **Each side elf has one ongoing chat**
   (`ChatConversation.elfIdentifier`; nil = the main elf's chats): whatever the user says to it — by name or the composer picker, typed or
   spoken, from any page — goes there (`ChatThreadRouting`, in `TextChatViewModel.beginExchange`), and talking to main from an elf's page
   goes to main's last chat. The sidebar's Chats list is main's only (`mainConversations`, plus chats of Elfs since deleted —

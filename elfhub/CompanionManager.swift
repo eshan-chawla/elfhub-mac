@@ -512,7 +512,12 @@ final class CompanionManager: ObservableObject {
         outsideToolsProvider: { [weak self] elf in self?.outsideTools(for: elf) ?? [] },
         foregroundOnlyToolsProvider: { [weak self] elf in
             guard let self else { return [] }
-            return [ScheduleTool(scheduleRunner: self.elfScheduleRunner, elfManager: self.elfManager, isForMainElf: elf.isMainElf)]
+            return [ScheduleTool(
+                scheduleRunner: self.elfScheduleRunner,
+                elfManager: self.elfManager,
+                isForMainElf: elf.isMainElf,
+                companionEventBus: self.companionEventBus
+            )]
         },
         sideElfThreadHistoryProvider: { [weak self] sideElf in
             // Its replies are named as its own, so none is marked as another elf's.
@@ -528,7 +533,13 @@ final class CompanionManager: ObservableObject {
             self?.elfTaskScheduler.markReported(taskIdentifiers: reportedTaskIdentifiers)
         },
         kitsForTurnProvider: { [weak self] in self?.kitsForTurn() },
-        onTurnEnded: { [weak self] in self?.kitRepairQueue.startWaitingRepairs() }
+        onTurnEnded: { [weak self] in self?.kitRepairQueue.startWaitingRepairs() },
+        conversationHasReadOutsideContent: { [weak self] conversationIdentifier in
+            self?.chatConversationStore.conversation(withIdentifier: conversationIdentifier)?.hasReadOutsideContent ?? false
+        },
+        onConversationReadOutsideContent: { [weak self] conversationIdentifier in
+            self?.chatConversationStore.markReadOutsideContent(conversationIdentifier: conversationIdentifier)
+        }
     )
 
     // MARK: Importing .elf files

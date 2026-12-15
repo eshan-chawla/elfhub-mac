@@ -142,5 +142,15 @@ struct ElfChatThreadTests {
         #expect(mergedThread.elfIdentifier == "juniper")
         #expect(mergedThread.messages.map(\.text) == ["first", "one", "second", "two"])
         #expect(ChatConversation.mergedElfThread(from: [], elfIdentifier: "juniper", title: "Juniper") == nil)
+        // Someone else's messages: the thread counts as having read outside content,
+        // still when the Elf is deleted and it becomes a main chat.
+        #expect(mergedThread.hasReadOutsideContent)
+        let (store, cleanUp) = makeIsolatedStore()
+        defer { cleanUp() }
+        store.save(mergedThread)
+        store.detachElfThreads(ofElfsNotIn: [ElfManager.mainElfIdentifier])
+        let detachedChat = try #require(store.conversation(withIdentifier: mergedThread.id))
+        #expect(detachedChat.elfIdentifier == nil)
+        #expect(detachedChat.hasReadOutsideContent)
     }
 }

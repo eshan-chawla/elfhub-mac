@@ -220,7 +220,7 @@ One entry per test file, with what it covers.
 - `ProviderWebSearchTests` (Claude's web search tool in the body, stream blocks and citations kept for replay, when the model's own search
   is offered, a search counts as web use, paused turns continued)
 - `ElfChatThreadTests` (old chats are main's, one chat per side elf kept out of main's list, where an exchange goes, each elf's history,
-  deleted Elfs' chats, imported chats merged)
+  deleted Elfs' chats, imported chats merged and marked as having read outside content)
 - `ElfWebToolTests` (fetch policy, private addresses, page text, fetch_page only where led, non-text and redirects refused, web defaults per
   elf, web-or-folders)
 - `ElfTaskJournalTests` (events read back in order, a damaged line skipped, summaries redacted and cut to 200, journal deleted with its
@@ -228,7 +228,8 @@ One entry per test file, with what it covers.
   marking open runs interrupted)
 - `ElfTaskResumeBriefTests` (no earlier run gives nil, lines listed by run, the cut-off sentence, older lines counted past 60)
 - `ElfTaskToolTests` (assign by name, alias or yourself, unknown elf, no double assignment on restart, check/answer/cancel by short id,
-  search chats, only main has them, task tags, roster)
+  search chats, only main has them, task tags, roster; `inAChatThatReadOutsideContentEarlierTheUsersYesStillAssigns`: the chat's mark
+  leaves the turn's own reading empty, so "yes, send it to Juniper" assigns)
 - `ElfTaskReportingTests` (when to report, budget line, run lines, status block, chat search, classifier shortcuts (including schedule
   requests staying in the foreground) and lenient reading)
 - `ElfImporterTests` (export then import, unique names, switches reset, model matching, chats under new ids, preview writes nothing)
@@ -249,7 +250,8 @@ One entry per test file, with what it covers.
   budgets, cancel, no screen/task tools for workers, non-tool elf on main's model)
 - `ElfScheduleTests` (daily time kept across spring forward and fall back, skipped and repeated times, weekdays, once, weekly on a leap day,
   store round trip beside a run log and a stray file, run log kept to 100 with a damaged line skipped, delete, never exported, older files
-  load)
+  load; `aScheduleSavedBeforeThisChangeStillDecodes`: a file with the old `createdFromUserWords` loads with no allowed hosts and that
+  sentence is gone once saved again)
 - `ElfScheduleWatchTests` (file and page targets accepted only inside a grant or from the user's words, own folder and private addresses
   refused,
   file token and redaction and 20,000 cut, removed grant fails the check, page read through fetch_page's path, watch state and schedule
@@ -258,7 +260,8 @@ One entry per test file, with what it covers.
   run
   call the model; both texts fenced in `scheduledRunNote` while `instruction` stays the schedule's; links in watched text open nothing; the
   baseline moves only when the run ends done; an unreadable file is `.checkFailed`; a deleted schedule leaves no state file; a no-change
-  check posts "Checked: no change." only with notify "After every check")
+  check posts "Checked: no change." only with notify "After every check"; a file watch's run can't use the web even for a host the user
+  gave)
 - `ElfNotificationTests` (a route round trip through `userInfo`; a scheduled result posted, an ordinary or cancelled one not; a question
   only
   while elfhub isn't in front; the test host gets the silent poster)
@@ -272,18 +275,28 @@ One entry per test file, with what it covers.
   and a look on wake, on throwaway folders with a fake clock and double)
 - `ElfScheduleViewTextTests` (the Scheduled card's timing, next, last-run and lateness lines in en_GB with the Toronto zone, and the edit
   draft
-  keeping a schedule's identity, replanning, and refusing a once in the past; a watch's timing line, "Checked … no change" lines and
-  the notify choice keeping the watch)
+  keeping a schedule's identity and allowed hosts, replanning, and refusing a once in the past; a watch's timing line, "Checked … no
+  change" lines and the notify choice keeping the watch)
 - `ElfScheduleToolTests` (a reminder made from the user's words, none from other words or outside a turn, never a worker's tool, times
   resolved
   across the clock change, past times refused, weekly and weekday handling, the main Elf scheduling for another Elf and side Elfs only for
   themselves, pause/resume/delete/run now and their verbs, a fallback restart making it once, keys and card numbers refused, phone numbers
   and
-  emails allowed)
+  emails allowed; after outside content: `pageTextCannotCreateASchedule` (a page's "I need it for Monday" makes nothing, "every day at 3"
+  does), `onAndBackNoLongerResumeAfterOutsideContent` (with the code-written pill notices), the verb-and-name rows in
+  `eachActionHasItsOwnVerbs`; `aCleanTurnInGermanCanCreateAReminder` (any words in a clean turn, its "Scheduled:" notice and row mark);
+  `anAddressTheUserDidNotGiveIsRefused` (host rows: www., a final dot, case and http/https allowed; docs., example.com.evil.net,
+  notexample.com, ftp, a host the user didn't write, a name or password before the host, a backslash, an address the finder can't read
+  whole ("https://example.com@evil.net") and %40 refused, for an instruction and a watch's url); `theFiftyFirstScheduleIsRefused` (the
+  50th made, the 51st refused); `aTaskReportReadInTheTurnCountsAsOutsideContent` (check_task or list_tasks, then plain words neither
+  create nor delete); `aSideElfsCleanTurnStillNeedsOutrightWords`; `aPageReadEarlierInTheChatStillCounts` (a page read in one turn,
+  the chat's mark kept across a save of an older copy and a relaunch, the next turn's own reading empty but its "ok" makes nothing);
+  `theNoticeShowsTheTitleOnOneShortLine` (one line, cut with "…" to 80); the day-word rows (afternoon, everyday, nightly, "mondays"))
 - `ElfScheduleFiringTests` (a reminder spoken and notified with no model call, late suffix, a task queued as its Elf's background task, a
   run
   whose schedule changed or was paused is cancelled and logged, no screen without request_screen, permission asked on the first save only, a
-  run requeued at launch counts as active)
+  run requeued at launch counts as active; `aScheduledRunReachesOnlyTheAddressesTheUserGave`: a run's fetch_page opens its instruction's
+  address on a host the user gave, never another, and an older schedule's none, with a recording page fetcher)
 - `ElfTaskTests` (status moves, store round trip, requeue at launch, never exported, older files load, new budget fields default, a task
   without
   an origin is from a chat)
@@ -339,7 +352,9 @@ One entry per test file, with what it covers.
 - `ChatHistoryTests` (a typed question after a quiet half hour starts a new chat unless reopened on purpose, the notice and the way back,
   who answered, composer elf picker, a task reported by its title never its code, file changes under replies, kit activities under replies
   (updated in place, closed when the reply
-  ends, older and damaged lists), voice turns, quiet-period split, screenshot storage, saved marks, exchange lookup)
+  ends, older and damaged lists), voice turns, quiet-period split, screenshot storage, saved marks, exchange lookup;
+  `aChatThatReadOutsideContentKeepsSayingSoAcrossSavesAndRelaunches`: `hasReadOutsideContent` false for older files, kept when an
+  older copy is saved again and across a relaunch, only on the chat marked)
 - `UserScreenInkTests` (stroke recording, ink into screenshot pixels and image, mark description, modifier safety net)
 - `MainAppNavigationTests` (Settings and Back, the Back row naming where it returns, elf pages and falling back to main when an elf is gone)
 - `ChatTitleTests` (when a chat gets a generated title, never over a renamed one, old chats load, the small request, cleaning answers,
@@ -408,7 +423,9 @@ One entry per test file, with what it covers.
   Stop; toggles read; the extension's connection waited for, and whether it may run page code; progress lines; open-app bringing an app
   forward unless it's private;
   double, right and held-key clicks always the pointer, even on native controls; hover and drag; a window spot for an unnamed control)
-- `KitCommandRunnerTests` (real `/bin/sh` scripts in a temp Kits folder: inputs in the environment and the last line as the result,
+- `KitCommandRunnerTests` (`aKitsListingAndACommandsOutputCountAsWebContent`: a run and a kit's listing mark the turn `.web`, the
+  tool's own refusal doesn't, a failed check's reason does;
+  real `/bin/sh` scripts in a temp Kits folder: inputs in the environment and the last line as the result,
   a plain environment with the run's token and only the command's inputs, a failure's reason from the failing step first, the timeout,
   Stop (nothing it started left running; every process a script started found), missing inputs / unrun kinds / unknown commands start
   nothing, screen commands need the step service, the action-log entry
@@ -421,7 +438,8 @@ One entry per test file, with what it covers.
   with `{input}` values and stopping at the first failure, never a chain in a chain, an unreadable `runs:` line refusing the chain,
   turned-off kits hidden; a run reported for the reply's card while running and when done; a page command's or declared output's
   whole result for the Elf, cut at 20,000 characters)
-- `KitPageCodeRunnerTests` (a fake channel: kit sites with subdomains but not lookalikes, `page:` inputs URL-encoded and only web
+- `KitPageCodeRunnerTests` (`aPageOutlineCountsAsWebContent`: an inspect_page outline marks the turn `.web`, a refused address
+  doesn't; a fake channel: kit sites with subdomains but not lookalikes, `page:` inputs URL-encoded and only web
   addresses, which browser, the result's text; code sent with its inputs, host and time to the tab in front on a kit site; nothing
   sent for another site, a private site or app, no sites, no browser, a window the extension can't see, or user scripts off (naming
   chrome/allow-user-scripts); a browser behind brought forward and the page opened first; a page off the kit's sites never opened; a

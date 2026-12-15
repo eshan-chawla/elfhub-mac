@@ -166,6 +166,11 @@ final class CompanionTurnPipeline {
     /// The turn is over (answered, stopped or failed): kit repairs it asked
     /// for start now, after the user's request.
     private let onTurnEnded: () -> Void
+    /// Whether an earlier turn of the chat read outside content
+    /// (`ChatConversation.hasReadOutsideContent`).
+    private let conversationHasReadOutsideContent: (UUID) -> Bool
+    /// A turn of the chat read outside content, so later ones count it too.
+    private let onConversationReadOutsideContent: (UUID) -> Void
 
     init(
         providerConfigurationStore: ProviderConfigurationStore,
@@ -182,10 +187,14 @@ final class CompanionTurnPipeline {
         showsMarksWhileActing: @escaping () -> Bool = { ComputerUseFeedbackSettings.showsMarksWhileActing() },
         speaksUpdatesWhileActing: @escaping () -> Bool = { ComputerUseFeedbackSettings.speaksUpdatesWhileActing() },
         kitsForTurnProvider: @escaping () -> KitsForTurn? = { nil },
-        onTurnEnded: @escaping () -> Void = {}
+        onTurnEnded: @escaping () -> Void = {},
+        conversationHasReadOutsideContent: @escaping (UUID) -> Bool = { _ in false },
+        onConversationReadOutsideContent: @escaping (UUID) -> Void = { _ in }
     ) {
         self.kitsForTurnProvider = kitsForTurnProvider
         self.onTurnEnded = onTurnEnded
+        self.conversationHasReadOutsideContent = conversationHasReadOutsideContent
+        self.onConversationReadOutsideContent = onConversationReadOutsideContent
         self.providerConfigurationStore = providerConfigurationStore
         self.screenActionCoordinator = screenActionCoordinator
         self.companionEventBus = companionEventBus
@@ -199,6 +208,37 @@ final class CompanionTurnPipeline {
         self.onMainElfStatusDelivered = onMainElfStatusDelivered
         self.showsMarksWhileActing = showsMarksWhileActing
         self.speaksUpdatesWhileActing = speaksUpdatesWhileActing
+    }
+
+    /// The tools' context for a turn. `promptCarriesReadText`: the notes a
+    /// model without tools is shown, or an Elf's report in the status block.
+    /// `chatHasReadOutsideContent`: an earlier turn of the chat read some.
+    static func turnToolContext(
+        elf: Elf,
+        conversationIdentifier: UUID?,
+        userText: String,
+        promptCarriesReadText: Bool,
+        chatHasReadOutsideContent: Bool,
+        turnEffectLedger: ElfTurnEffectLedger
+    ) -> ElfToolContext {
+        ElfToolContext(
+            elf: elf,
+            changeLog: ElfChangeLog(home: elf.home),
+            origin: .turn(conversationIdentifier: conversationIdentifier),
+            userUtterance: userText,
+            // A screenshot attached to the message (the user drew on it,
+            // or the model can't ask) is the user's own view, sent with
+            // them watching, so it isn't counted; a look at the screen,
+            // files and web pages the elf reads are (see the tools) — and
+            // so are the notes a model without tools is shown in its prompt.
+            // An elf's report in the status block counts as read text too.
+            influencedBy: promptCarriesReadText ? [.file] : [],
+            // Kept apart from this turn's own reading: only the schedule
+            // tool counts it, so assign_task and the change log see the turn
+            // as it is, and a "yes" to an offer still works.
+            chatHasReadOutsideContent: chatHasReadOutsideContent,
+            turnEffectLedger: turnEffectLedger
+        )
     }
 
     func clearConversationHistory() {
@@ -673,20 +713,20 @@ final class CompanionTurnPipeline {
         // The model may use its tools (its notes, files and skills) over a
         // few rounds; guidance calls from every round are drawn once below.
         let elfToolContext = elfToolContextForTurn.map { elfToolSetup in
-            ElfToolContext(
+            Self.turnToolContext(
                 elf: elfToolSetup,
-                changeLog: ElfChangeLog(home: elfToolSetup.home),
-                origin: .turn(conversationIdentifier: conversationIdentifier),
-                userUtterance: userText,
-                // A screenshot attached to the message (the user drew on it,
-                // or the model can't ask) is the user's own view, sent with
-                // them watching, so it isn't counted; a look at the screen,
-                // files and web pages the elf reads are (see the tools) — and
-                // so are the notes a model without tools is shown in its prompt.
-                // An elf's report in the status block counts as read text too.
-                influencedBy: elfPromptContext.preloadedNotes.isEmpty && mainElfStatusUpdate?.carriesElfWrittenText != true ? [] : [.file],
+                conversationIdentifier: conversationIdentifier,
+                userText: userText,
+                promptCarriesReadText: !elfPromptContext.preloadedNotes.isEmpty || mainElfStatusUpdate?.carriesElfWrittenText == true,
+                chatHasReadOutsideContent: conversationIdentifier.map(conversationHasReadOutsideContent) ?? false,
                 turnEffectLedger: turnEffectLedger
             )
+        }
+        defer {
+            // Runs on a throw or a stop too: what was read stays in the chat.
+            if let conversationIdentifier, let elfToolContext, !elfToolContext.influencedBy.isEmpty {
+                onConversationReadOutsideContent(conversationIdentifier)
+            }
         }
         // Each hand-over uses up a round of the Elf's (the next one reads its
         // report), so the Elf gets one more round per hand-over it may make —

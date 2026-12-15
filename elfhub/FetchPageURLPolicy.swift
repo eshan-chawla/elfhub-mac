@@ -26,13 +26,42 @@ nonisolated struct FetchPageURLPolicy: Sendable {
         openedPageLinkURLKeys.formUnion(linkURLs.compactMap(Self.comparisonKey))
     }
 
-    /// Addresses in what the user said or typed may be opened.
-    mutating func recordUserUtterance(_ userUtterance: String) {
-        guard let linkDetector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else { return }
-        let detectedURLs = linkDetector
-            .matches(in: userUtterance, range: NSRange(userUtterance.startIndex..., in: userUtterance))
-            .compactMap(\.url)
-        userUtteranceURLKeys.formUnion(detectedURLs.compactMap(Self.comparisonKey))
+    /// Addresses in what the user said or typed may be opened. With
+    /// `onlyOnHosts` (as `comparableHost` gives them), only those on one of
+    /// the hosts: a scheduled run's words are an instruction the model wrote,
+    /// so only the hosts the user gave count there.
+    mutating func recordUserUtterance(_ userUtterance: String, onlyOnHosts allowedHosts: Set<String>? = nil) {
+        let userUtteranceURLs = Self.addresses(writtenIn: userUtterance).filter { detectedURL in
+            guard let allowedHosts else { return true }
+            guard let detectedHost = detectedURL.host else { return false }
+            return allowedHosts.contains(Self.comparableHost(detectedHost))
+        }
+        userUtteranceURLKeys.formUnion(userUtteranceURLs.compactMap(Self.comparisonKey))
+    }
+
+    /// The addresses written in a text: links ("https://example.com/a"),
+    /// bare names ("example.com", read as http) and email addresses (as
+    /// mailto), with the punctuation around them left out.
+    static func addresses(writtenIn text: String) -> [URL] {
+        addressMatches(writtenIn: text).map(\.address)
+    }
+
+    /// The same addresses, each with the part of the text it was read from.
+    static func addressMatches(writtenIn text: String) -> [(address: URL, range: Range<String.Index>)] {
+        guard let linkDetector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else { return [] }
+        return linkDetector.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap { linkMatch in
+            guard let address = linkMatch.url, let range = Range(linkMatch.range, in: text) else { return nil }
+            return (address, range)
+        }
+    }
+
+    /// A host as two mentions of the same site compare: lowercased, without
+    /// a final dot or one leading "www.". "docs.example.com" stays itself.
+    static func comparableHost(_ host: String) -> String {
+        var comparedHost = host.lowercased()
+        if comparedHost.hasSuffix(".") { comparedHost.removeLast() }
+        if comparedHost.hasPrefix("www.") { comparedHost.removeFirst("www.".count) }
+        return comparedHost
     }
 
     func allows(_ url: URL) -> Bool {

@@ -104,9 +104,10 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   that build `ProviderConfiguration`s.
 - **`OnDeviceModelAssistant.swift`** (~495 lines) — Ollama status / list / pull (with progress) / delete / use, `OnDeviceModelCatalog` of
   recommended models, Ollama wire-format parsing, and Apple speech-model pre-download.
-- **`ChatConversationStore.swift`** (~820 lines) — `ChatConversation` / `StoredChatMessage` (typed or spoken, optional screenshot;
-  `ChatTitleSource`) and the on-device JSON store (save, rename in place, delete, delete all, saving and screenshot toggles, screenshot
-  files and size, reveal in Finder, history turns for the model).
+- **`ChatConversationStore.swift`** (~870 lines) — `ChatConversation` / `StoredChatMessage` (typed or spoken, optional screenshot;
+  `ChatTitleSource`; `hasReadOutsideContent`, kept by `save` once set, set on an imported Elf's merged chat) and the on-device JSON
+  store (save, rename in place, mark read outside content, delete, delete all, saving and screenshot toggles, screenshot files and size,
+  reveal in Finder, history turns for the model).
 - **`ChatTitleGenerator.swift`** (~175 lines) — Chat titles and the chat list's organizing, pure: `ChatTitleSettings` ("Name chats
   automatically", on by default), `ChatTitleGenerator` (when a main chat gets a title, the small request, cleaning the model's answer),
   `ChatListDateGroup` (Today / Yesterday / Previous 7 days / Earlier) and `ChatListSearch`.
@@ -115,7 +116,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`OverlayWindow.swift`** (~410 lines) — `OverlayWindow` (click-through, per screen), `OverlayWindowManager` (mount/unmount, rebuild on
   display changes), `ScreenGuidanceOverlayView`, and `PointerAtTargetView` (pointer appears at its target with a pulse, element ring and
   label).
-- **`CompanionTurnPipeline.swift`** (~1530 lines) — One turn shared by voice and chat (capture → model w/ tools or tags → decode → normalize
+- **`CompanionTurnPipeline.swift`** (~1620 lines) — One turn shared by voice and chat (capture → model w/ tools or tags → decode → normalize
   → placement → history) + `CompanionPromptBuilder`; the Elf only points and annotates — with action mode on it hands screen work to the
   screen agent (`handsScreenWorkToScreenAgent`; the screen agent's model resolved once per turn with
   `screenAgentConfiguration(elfTurnConfiguration:)`; one `ScreenWorkForTurn` and one `ComputerUseRunApproval` per turn,
@@ -125,7 +126,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `ScreenLookForTurn` per turn whose model sees images; `LookAtScreenTool` in the registry when `offersLookAtScreen` (plus one model
   round); `screenCapturesAttachedToFirstMessage` (the inked screenshot, or every message for a model without tool calling);
   `guidanceCaptures(latestCaptureShownToElf:)`; `savedTurnScreenshots` (the question's and the reply's own screenshot for chat);
-  `turnMayGoWithoutAHeldCapture` / `heldScreenCaptures` (a failed held capture doesn't fail a turn whose Elf looks on request).
+  `turnMayGoWithoutAHeldCapture` / `heldScreenCaptures` (a failed held capture doesn't fail a turn whose Elf looks on request);
+  `turnToolContext` (the turn's `ElfToolContext`, with `chatHasReadOutsideContent` from its chat; a turn that reads any marks its chat).
 - **`StreamingSpeechPlayer.swift`** (~540 lines) — Sentence-queue speech player with next-sentence prefetch, on-device fallback, follow-up
   utterances and per-sentence start actions; `StreamingReplyPresenter` (live captions + speech + notepad lines while streaming; holds
   speech around hand-overs with spoken updates off) and `NotepadItemRevealer`.
@@ -369,7 +371,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   backups in `.elfhub/change-backups/<sha256>`; `undo` (refused when the file changed since unless forced; an undo can be undone); `prune`
   (500 entries, 30 days, 20 MB, but never a change from the last day).
 - **`ElfToolRegistry.swift`** (~245 lines) — `ElfTool` (definition, group, whether its result feeds back, availability per role, `run` →
-  `ElfToolOutcome`), `ElfToolContext` (elf, change log, origin, the user's words, what the elf has read this turn), `ElfTurnEffectLedger`
+  `ElfToolOutcome`), `ElfToolContext` (elf, change log, origin, the user's words, what the elf has read this turn, whether an earlier turn
+  of the chat read outside content), `ElfTurnEffectLedger`
   (every file change of the turn, reported as it happens so an Esc-stopped reply still shows it; a restarted turn doesn't repeat writes or
   task assignments), `ElfToolRegistry` and `SkillSaveRequest` (did the user's own words ask to save a skill).
 - **`ElfFileTools.swift`** (~400 lines) — The elf's tools on its own folder: `list_files`, `read_file` (pages of 20,000 characters; marks
@@ -504,12 +507,14 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `secondsUntilNextLook` (1…60 s), `lookNow` (guarded against running twice; next time saved before `fire`), add / update / pause / delete /
   `runNow`, and `start()`/`stop()` (a launch wait, then look and sleep; looks on wake through an injected `NotificationCenter`). Also
   `ElfScheduleFiring` (what a due schedule does), `ElfScheduleFiringResult` and `ElfScheduleDecision`.
-- **`ElfScheduleTool.swift`** (~559 lines) — `ScheduleTool` (the `schedule` tool: create (reminder, task or watch on a `file` or `url`),
+- **`ElfScheduleTool.swift`** (~715 lines) — `ScheduleTool` (the `schedule` tool: create (reminder, task or watch on a `file` or `url`),
   list, pause, resume, delete, run_now; foreground turns
-  only, from the user's own words), `ElfScheduleToolAction`, `ElfScheduleRequest` (do the user's words ask), `ElfScheduleTimingArguments`
+  only, from the user's own words; at most 50 per Elf; a pill notice for each change), `ElfScheduleToolAction`, `ElfScheduleRequest` (do
+  the user's words ask; stricter after outside content), `ElfScheduleTimingArguments`
   and
-  `ElfScheduleTimingProblem` (day, time, in_minutes resolved in code), `ElfScheduleDescription` (fixed en_US_POSIX wording) and
-  `ElfScheduleTextCheck` (refuses secrets and card, health, insurance numbers).
+  `ElfScheduleTimingProblem` (day, time, in_minutes resolved in code), `ElfScheduleDescription` (fixed en_US_POSIX wording),
+  `ElfScheduleTextCheck` (refuses secrets and card, health, insurance numbers), `ElfScheduleAddressCheck` (only addresses on hosts the
+  user wrote) and `ElfScheduleChangeNotice` (the pill's "Scheduled: …", "Paused: …", "Deleted: …").
 - **`ElfScheduleViews.swift`** (~581 lines) — The Scheduled card on an Elf's page: `ElfSchedulesSection` (only that Elf's own schedules;
   footer
   with "Open at login…"), `ElfScheduleRow` (kind badge, On switch, next and last-run lines, Run now, Edit, Delete with confirmation, the
@@ -549,8 +554,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   tasks first (`cancelAndForgetTasks`); App Nap held off but the Mac may sleep; Esc never cancels tasks.
 - **`ElfTaskTools.swift`** (~280 lines) — The main elf's manager tools (main foreground only): `assign_task` (by name or alias, or
   "yourself" for a background copy; idempotent across a fallback restart; after reading a file, page or an elf's report it needs the user's
-  own words, `TaskRequest`; reports go to the chat it came from), `list_tasks`, `check_task`, `cancel_task`, `answer_task` (short task ids;
-  the answer must be in the user's words), and `search_chats` (`ChatConversationSearch`).
+  own words, `TaskRequest`; reports go to the chat it came from), `list_tasks`, `check_task` (both mark the turn file-influenced),
+  `cancel_task`, `answer_task` (short task ids; the answer must be in the user's words), and `search_chats` (`ChatConversationSearch`).
 - **`ElfTaskReporting.swift`** (~242 lines) — `ElfTaskBudgetLine` (a task's rounds, tokens and cost in one line), `ElfTaskRunSummary`
   (run lines from the journal), `ElfTaskReportPlanner` (speak now when the user is idle, else mention next turn),
   `ElfStatusBlock` / `ElfMainStatusUpdate` (the `[elfhub status]` block put in front of the user's message on main's turns; what Elfs wrote
@@ -559,8 +564,9 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   results, 300-character snippets, error bubbles skipped.
 - **`ElfTaskClassifier.swift`** (~95 lines) — When a side elf is called by name: quick / long / screen — phrase shortcuts first, else one
   small model call (`{"kind":…}`) with about a second to answer; unclear means quick.
-- **`FetchPageURLPolicy.swift`** (~120 lines) — Which pages `fetch_page` may open: search results, links on pages already opened in that
-  turn or task, or addresses the user said; never `localhost`, `.local`, private or link-local addresses; http(s) only.
+- **`FetchPageURLPolicy.swift`** (~145 lines) — Which pages `fetch_page` may open: search results, links on pages already opened in that
+  turn or task, or addresses the user said (for a scheduled run, only on the hosts the user gave); never `localhost`, `.local`, private or
+  link-local addresses; http(s) only. Also `addresses(writtenIn:)` and `comparableHost`, shared with `ElfScheduleAddressCheck`.
 - **`WebPageTextExtractor.swift`** (~200 lines) — A web page as plain text in one linear pass (no regex over the page, so hostile HTML can't
   stall it; run off the main thread): scripts, styles and other invisible parts dropped, entities decoded, cells kept apart, title and
   resolved links.
@@ -786,7 +792,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   details page, its `allow-user-scripts` row by DOM id, then `check browser-extension-user-scripts`) and `reload-extension` (Chrome's
   Reload button, `dev-reload-button`).
 - **`KitTool.swift`** (~565 lines) — `KitsForTurn` (the kits and the tool maker per turn), `KitTool` (`kit`: run "kit/command" with
-  inputs, or list a kit; `show_page` for one page-command run with its page in front, once the user said yes; turned-off kits hidden; a
+  inputs, or list a kit, either marking the turn web-influenced; `show_page` for one page-command run with its page in front, once the
+  user said yes; turned-off kits hidden; a
   check before an unchecked kit's first use; action mode for screen-acting kinds and
   Accessibility for screen and agent; scripts and page code through the runner, agent briefs through the screen agent, chains in
   order; failed screen and page commands handed to the screen agent, and an Elf-made command it then did by hand repaired;
@@ -801,7 +808,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`KitActivity.swift`** (~270 lines) — what Elfs did with kits during a reply: `SavedKitActivity` (run / save / inspect, status,
   progress lines, result preview, handed to the screen agent; decoded field by field), `KitActivityReport` (keeps one and sends each
   change), `KitActivityWording`, `KitActivityCard` (one line with a status badge, opened to its steps and result).
-- **`KitInspectPageTool.swift`** (~120 lines) — `InspectPageTool` (`inspect_page`: a page's outline for writing page code; action mode).
+- **`KitInspectPageTool.swift`** (~120 lines) — `InspectPageTool` (`inspect_page`: a page's outline for writing page code; action mode;
+  an outline marks the turn web-influenced).
 - **`KitRepair.swift`** (~185 lines) — background repairs of kit commands: `KitRepairRequest`, `KitRepairQueue` (held until the request
   is answered, one per command), `KitRepairInstruction` (the repair task's instruction with the code), `FixCommandTool` (`fix_command`),
   `KitRepairWording`.

@@ -146,8 +146,8 @@ nonisolated enum ElfScheduleRepeatChoice: String, CaseIterable, Identifiable, Eq
     var id: String { rawValue }
 }
 
-/// What the edit sheet changes. The id, the user's own words and the revision
-/// stay as they were; `ElfScheduleRunner.update` raises the revision.
+/// What the edit sheet changes. The id, the hosts the user gave and the
+/// revision stay as they were; `ElfScheduleRunner.update` raises the revision.
 nonisolated struct ElfScheduleEditDraft: Equatable {
     var title: String
     var text: String
@@ -308,6 +308,7 @@ struct ElfSchedulesSection: View {
             }
             .padding(.top, 4)
         }
+        .onDisappear { elfScheduleRunner.clearChangeMark(ofElfIdentifier: elfIdentifier) }
     }
 }
 
@@ -331,6 +332,11 @@ struct ElfScheduleRow: View {
 
     private var lastRunTask: ElfTask? {
         lastRunRecord?.taskIdentifier.flatMap { elfTaskScheduler.task(withIdentifier: $0) }
+    }
+
+    /// An Elf made or changed this one last, so it stands out until the card closes.
+    private var isMarkedAsChangedByAnElf: Bool {
+        elfScheduleRunner.scheduleIdentifierLastChangedByAnElf == schedule.id
     }
 
     /// A once-schedule with no next time that isn't paused is finished only if its run log shows it ran.
@@ -408,6 +414,12 @@ struct ElfScheduleRow: View {
             }
         }
         .padding(.vertical, 6)
+        // Drawn past the row's edges so the row's own content doesn't move.
+        .background(
+            RoundedRectangle(cornerRadius: DS.CornerRadius.medium, style: .continuous)
+                .fill(isMarkedAsChangedByAnElf ? DS.Colors.accentSubtle : Color.clear)
+                .padding(.horizontal, -DS.Spacing.sm)
+        )
         .sheet(isPresented: $isShowingEditSheet) {
             ElfScheduleEditSheet(schedule: schedule, elfScheduleRunner: elfScheduleRunner)
         }

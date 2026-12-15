@@ -35,7 +35,7 @@ import Testing
             timeZoneIdentifier: toronto.identifier,
             isPaused: isPaused,
             revision: 3,
-            createdFromUserWords: "every weekday at 8",
+            allowedAddressHosts: ["example.com"],
             createdAt: torontoDate(2026, 12, 1),
             nextDueAt: nextDueAt
         )
@@ -121,7 +121,7 @@ import Testing
         let edited = try draft.applied(to: original, now: Self.torontoDate(2026, 12, 14, 12, 0)).get()
         #expect(edited.timing == .weekdays(hour: 9, minute: 0))
         #expect(edited.id == original.id)
-        #expect(edited.createdFromUserWords == original.createdFromUserWords)
+        #expect(edited.allowedAddressHosts == original.allowedAddressHosts)
         #expect(edited.revision == original.revision)
     }
 

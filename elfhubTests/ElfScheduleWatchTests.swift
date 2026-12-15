@@ -212,7 +212,7 @@ struct ElfScheduleWatchTests {
         func makeSchedule(kind: ElfScheduleKind) -> ElfSchedule {
             ElfSchedule(
                 elfIdentifier: "juniper", title: "t", instruction: "i", kind: kind,
-                timing: .daily(hour: 8, minute: 0), timeZoneIdentifier: "UTC", createdFromUserWords: "words"
+                timing: .daily(hour: 8, minute: 0), timeZoneIdentifier: "UTC"
             )
         }
         let watchSchedule = makeSchedule(kind: .watch(ElfScheduleWatch(
