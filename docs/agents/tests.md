@@ -444,7 +444,8 @@ One entry per test file, with what it covers.
   and official kits; the section's labels and report sentences)
 - `KitAuditAndPackageTests` (suites `KitAuditTests`: what blocks a kit and what only goes to the review, comment-looking lines
   scanned, descriptions left to the review, Markdown a script could run scanned, split commands joined, `sh -c` / `source` / screen
-  steps outside a screen command blocked, the verdict read from the review's JSON and never from an unclear answer, the review's
+  steps outside a screen command blocked, a downloaded file run by a later line or another command blocked (data run through the
+  kit's own script only worth a look), the verdict read from the review's JSON and never from an unclear answer, the review's
   file boundaries, a blocking finding failing without the model, nothing saved without a verdict, links and non-text files failing,
   a built-in kit trusted only as shipped, built-ins turned off but never deleted; `KitPackageTests`: a .kit without run counts or
   check, an import renamed, marked third-party and needing a check, built-in names never taken, a forged check / files outside kit/

@@ -731,9 +731,10 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   (`readOfficialRecord` / `writeOfficialRecord`, `slugOfOfficialKit`, `installOfficialKit`, `visibleFiles`, `fingerprint(ofFileSHA256s:)`)
   and the deleted ones in .removed-official.json
   (`officialKitsRemovedByUser`, `setOfficialKit(_:removedByUser:)`); `BuiltInKit`.
-- **`KitAudit.swift`** (~550 lines) — a kit's check: `KitAuditVerdict`, `KitAuditFinding`, `KitAuditRecord` (.audit.json), `KitTrust`,
+- **`KitAudit.swift`** (~675 lines) — a kit's check: `KitAuditVerdict`, `KitAuditFinding`, `KitAuditRecord` (.audit.json), `KitTrust`,
   `KitStaticChecks` (blocking and worth-a-look patterns over every line, split commands joined, and Markdown a script could run; the
-  screen-steps rule outside screen commands' folders; page code (.js) its own, over its whole text), `KitModelReview` (the review's
+  screen-steps rule outside screen commands' folders; a file the kit downloads that any of its scripts runs, by name; page code (.js)
+  its own, over its whole text), `KitModelReview` (the review's
   instruction, request
   with unforgeable file boundaries, verdict from its JSON), `KitModelReviewer`, `KitAuditor` (static checks, then the model; one check per
   kit at a time; `KitAuditOutcome`).

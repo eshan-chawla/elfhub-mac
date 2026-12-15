@@ -886,7 +886,9 @@
     `KitStaticChecks` on every line of every file, comment-looking ones too (a shell runs a "# …" line inside a quoted string; line
     endings `\r\n` and `\r` read as `\n`), with a command split over lines (ending in `\`, `|`, `&&` or `||`) also read as one, past
     blank and `#` lines; Markdown is scanned too unless it is KIT.md, a COMMAND.md or a note beside KIT.md that no script names (by
-    its name or `*.md`, any case). Blocking: running downloaded code, sudo / administrator rights, base64 / xxd / eval, `sh -c`,
+    its name or `*.md`, any case). Blocking: running downloaded code, running a file it downloaded (a name curl or wget saves, by `-o`
+    / `-O` / `--output` / `>` or the address's last part, that a line of any of the kit's scripts runs through an interpreter or
+    `source` or passes to `chmod`; matched by file name only), sudo / administrator rights, base64 / xxd / eval, `sh -c`,
     `source` / `.`, elfhub's screen steps (`ELFHUB_ACT`, `ELFHUB_RUN_TOKEN`, `elfhub act`) in a script outside a screen command's
     folder (its COMMAND.md's front matter says `kind: screen`, read without `KitCommand`), raw sockets, keychain, ssh / cloud keys,
     browser cookies and logins, LaunchAgents / crontab, tccutil / csrutil / spctl, removing quarantine, `rm -rf` of / or home; worth a

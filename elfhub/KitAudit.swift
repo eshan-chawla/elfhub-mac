@@ -11,11 +11,12 @@
 //       inside a quoted string), with a command split over lines also read
 //       as one; Markdown is left to the review only when it is KIT.md, a
 //       COMMAND.md or a note beside KIT.md that no script names. Things a
-//       kit must never do (run downloaded code, sudo, run text or another
-//       file as code, decode hidden code, read keychains or browser data,
-//       start at login, turn off macOS protections, use elfhub's screen
-//       steps outside a screen command; page code that reaches the
-//       network, runs text as code or reads cookies) block it outright;
+//       kit must never do (run downloaded code or a file it downloaded,
+//       sudo, run text or another file as code, decode hidden code, read
+//       keychains or browser data, start at login, turn off macOS
+//       protections, use elfhub's screen steps outside a screen command;
+//       page code that reaches the network, runs text as code or reads
+//       cookies) block it outright;
 //       things worth a look (network tools, writing outside the kit, page
 //       code touching password fields or leaving the site) go to the
 //       review. These checks are a first filter that a determined author
@@ -102,6 +103,15 @@ nonisolated enum KitStaticChecks {
         }
     }
 
+    /// The folders written in front of a command's name, if any (/bin/, ./,
+    /// "$HOME"/bin/), after the space, ;, &, |, ( or line start in front of
+    /// it. They hold none of ;, &, | and ( (the shell starts a new command
+    /// after one, which the pattern finds from there), and don't start with
+    /// - or + (that is an option), so no stretch of a line is read again
+    /// from every place a command could start in it, which makes a long line
+    /// slow to check.
+    private static let foldersInFrontOfACommandPattern = #"((?:[^\s;&|(+-][^\s;&|(]*)?/)?"#
+
     private static let rules: [Rule] = [
         // Never.
         Rule(#"\b(curl|wget)\b[^|]*\|\s*(sudo\s+)?(\S*/)?(sh|bash|zsh|ksh|dash|python3?|perl|ruby|osascript)\b"#, "runs code it downloads", blocksUse: true),
@@ -157,6 +167,25 @@ nonisolated enum KitStaticChecks {
         #"ELFHUB_ACT|ELFHUB_RUN_TOKEN|\belfhub\s+act\b"#, "uses elfhub's screen steps, which only a screen command may", blocksUse: true
     )
 
+    /// A line that runs a file the kit downloads (on that line or another,
+    /// in that script or another) is reported with this problem; it is
+    /// found by file name across the kit's scripts, not by one line's rule.
+    private static let runsADownloadedFileProblem = "runs a file it downloads"
+
+    // The patterns are fixed strings in this file.
+    private static let downloadCommandPattern = try! NSRegularExpression(pattern: #"\b(curl|wget)\b"#, options: [])
+    /// Where a curl or wget line saves: what follows -o / -O (alone or
+    /// ending a group of short options), --output, --output-document, > or
+    /// >>, in group 1.
+    private static let savedFilePattern = try! NSRegularExpression(
+        pattern: #"(?:\s-[a-zA-Z]*[oO]\s*|\s--output(?:-document)?[=\s]\s*|>>?\s*)["']?([^\s"';|&)>]+)"#, options: []
+    )
+    private static let downloadAddressPattern = try! NSRegularExpression(pattern: #"https?://[^\s"';|&)>]+"#, options: [])
+    /// The runs of characters that can stand on their own as a file name in
+    /// the patterns of runsDownloadedFile: a downloaded name can only be run
+    /// on a line where it is one of these.
+    private static let wordOnALinePattern = try! NSRegularExpression(pattern: #"[^\s"'/;&|)]+"#, options: [])
+
     /// A rule that matched, at the line it is reported on; its index is in
     /// the rule list the file was checked with.
     private struct RuleMatch: Hashable, Comparable {
@@ -179,20 +208,37 @@ nonisolated enum KitStaticChecks {
     /// lines is still seen. Every other file is read line by line, with a
     /// command split over lines also read as one (scannedLines), and a
     /// script outside a screen command's folder also gets screenStepsRule.
+    /// A script line that runs a file some script of the kit downloads
+    /// (downloadedFileNames, runsDownloadedFile) is reported after the
+    /// rules' findings on that line.
     /// These checks are a first filter, not a guarantee: a determined
     /// author can get around them (a renamed tool, a here-document), which
     /// is why the model's review follows and why only kits from people the
     /// user trusts should be added.
     static func findings(inFiles kitFiles: [KitContents.TextFile]) -> [KitAuditFinding] {
         let screenCommandFolders = screenCommandFolders(amongFiles: kitFiles)
-        var findings: [KitAuditFinding] = []
-        for kitFile in kitFiles {
+        // Every script is read before any is checked, since one command can
+        // download a file that another runs. Page code and Markdown left to
+        // the review aren't scripts and have none.
+        let scannedLinesOfEachFile: [[(lineNumber: Int, text: String)]?] = kitFiles.map { kitFile in
             let lowercasedPath = kitFile.path.lowercased()
-            if lowercasedPath.hasSuffix(".md") && isMarkdownLeftToTheReview(kitFile, amongFiles: kitFiles) { continue }
+            let isPageCode = lowercasedPath.hasSuffix(".js")
+            let isLeftToTheReview = lowercasedPath.hasSuffix(".md") && isMarkdownLeftToTheReview(kitFile, amongFiles: kitFiles)
+            return isPageCode || isLeftToTheReview ? nil : scannedLines(ofScript: kitFile.text)
+        }
+        var downloadedFileNames: Set<String> = []
+        for scannedLinesOfScript in scannedLinesOfEachFile.compactMap({ $0 }) {
+            for scannedLine in scannedLinesOfScript {
+                downloadedFileNames.formUnion(Self.downloadedFileNames(inLine: scannedLine.text))
+            }
+        }
 
+        var findings: [KitAuditFinding] = []
+        for (kitFile, scannedLinesOfScript) in zip(kitFiles, scannedLinesOfEachFile) {
             let rulesForFile: [Rule]
             var ruleMatches: Set<RuleMatch> = []
-            if lowercasedPath.hasSuffix(".js") {
+            var linesThatRunADownloadedFile: Set<Int> = []
+            if kitFile.path.lowercased().hasSuffix(".js") {
                 rulesForFile = pageCodeRules
                 let pageCodeText = textWithLineFeedEndings(kitFile.text)
                 let lineFeedCodeUnit = UTF16.CodeUnit(UInt8(ascii: "\n"))
@@ -208,32 +254,110 @@ nonisolated enum KitStaticChecks {
                     }
                 }
             } else {
+                // Markdown left to the review is not scanned.
+                guard let scannedLinesOfScript else { continue }
                 let pathComponents = kitFile.path.components(separatedBy: "/")
                 let isInAScreenCommandFolder = pathComponents.count >= 3 && pathComponents[0] == "commands"
                     && screenCommandFolders.contains("commands/" + pathComponents[1])
                 rulesForFile = isInAScreenCommandFolder ? rules : rules + [screenStepsRule]
-                for scannedLine in scannedLines(ofScript: kitFile.text) {
+                for scannedLine in scannedLinesOfScript {
                     let scannedLineRange = NSRange(scannedLine.text.startIndex..., in: scannedLine.text)
                     for (ruleIndex, rule) in rulesForFile.enumerated()
                     where rule.pattern.firstMatch(in: scannedLine.text, range: scannedLineRange) != nil {
                         ruleMatches.insert(RuleMatch(lineNumber: scannedLine.lineNumber, ruleIndex: ruleIndex))
+                    }
+                    if runsDownloadedFile(scannedLine.text, downloadedFileNames: downloadedFileNames) {
+                        linesThatRunADownloadedFile.insert(scannedLine.lineNumber)
                     }
                 }
             }
 
             // Every rule in a list has its own problem, so one match per
             // line and rule is one finding per line and problem.
-            for ruleMatch in ruleMatches.sorted() {
+            let ruleFindings = ruleMatches.sorted().map { ruleMatch in
                 let matchedRule = rulesForFile[ruleMatch.ruleIndex]
-                findings.append(KitAuditFinding(
+                return KitAuditFinding(
                     path: kitFile.path,
                     lineNumber: ruleMatch.lineNumber,
                     problem: matchedRule.problem,
                     blocksUse: matchedRule.blocksUse
-                ))
+                )
             }
+            let downloadedFileFindings = linesThatRunADownloadedFile.sorted().map { lineNumber in
+                KitAuditFinding(path: kitFile.path, lineNumber: lineNumber, problem: runsADownloadedFileProblem, blocksUse: true)
+            }
+            // By line; on one line, the rules' findings keep their order and
+            // running a downloaded file comes after them.
+            let fileFindingsInOrder = (ruleFindings + downloadedFileFindings).enumerated().sorted { leftFinding, rightFinding in
+                (leftFinding.element.lineNumber, leftFinding.offset) < (rightFinding.element.lineNumber, rightFinding.offset)
+            }
+            findings.append(contentsOf: fileFindingsInOrder.map(\.element))
         }
         return findings
+    }
+
+    /// The names of the files a curl or wget line saves: what follows -o / -O / --output / --output-document / ">",
+    /// and the last part of each address on the line (the name -O and plain wget use).
+    private static func downloadedFileNames(inLine scriptLine: String) -> Set<String> {
+        let wholeLineRange = NSRange(scriptLine.startIndex..., in: scriptLine)
+        guard downloadCommandPattern.firstMatch(in: scriptLine, range: wholeLineRange) != nil else { return [] }
+        var savedPaths: [String] = []
+        for savedFileMatch in savedFilePattern.matches(in: scriptLine, range: wholeLineRange) {
+            if let savedPathRange = Range(savedFileMatch.range(at: 1), in: scriptLine) {
+                savedPaths.append(String(scriptLine[savedPathRange]))
+            }
+        }
+        for addressMatch in downloadAddressPattern.matches(in: scriptLine, range: wholeLineRange) {
+            if let addressRange = Range(addressMatch.range, in: scriptLine) {
+                // A query after ? is not part of the name the file is saved under.
+                savedPaths.append(String(scriptLine[addressRange].prefix { $0 != "?" }))
+            }
+        }
+        var fileNames: Set<String> = []
+        for savedPath in savedPaths {
+            let fileName = savedPath.components(separatedBy: "/").last ?? savedPath
+            // An address or folder ending in /, > /dev/null, and -O- (standard output) save no file of their own.
+            guard !fileName.isEmpty, fileName != "null", !fileName.hasPrefix("-") else { continue }
+            fileNames.insert(fileName)
+        }
+        return fileNames
+    }
+
+    /// Whether the line runs one of those files: through an interpreter or `source`, or by making it executable.
+    private static func runsDownloadedFile(_ scriptLine: String, downloadedFileNames: Set<String>) -> Bool {
+        guard !downloadedFileNames.isEmpty else { return false }
+        // In the patterns below a file name has a space, a quote, /, ;, &,
+        // | or ) (or the line's end) on each side, and a downloaded name
+        // holds none of these, so only names that are whole words of the
+        // line (wordOnALinePattern) can match. Those are tried together, as
+        // alternatives in one pattern, so a kit that downloads many files
+        // costs one match per pattern on a line that names them, and none
+        // on any other line.
+        let wholeLineRange = NSRange(scriptLine.startIndex..., in: scriptLine)
+        var wordsOnTheLine: Set<String> = []
+        for wordMatch in wordOnALinePattern.matches(in: scriptLine, range: wholeLineRange) {
+            if let wordRange = Range(wordMatch.range, in: scriptLine) {
+                wordsOnTheLine.insert(String(scriptLine[wordRange]))
+            }
+        }
+        let downloadedFileNamesOnTheLine = downloadedFileNames.intersection(wordsOnTheLine)
+        guard !downloadedFileNamesOnTheLine.isEmpty else { return false }
+
+        let fileNameAlternatives = "(?:" + downloadedFileNamesOnTheLine.sorted().map(NSRegularExpression.escapedPattern(for:)).joined(separator: "|") + ")"
+        // An option in front of the file ends at ;, &, | or ( as well as at
+        // a space, as in foldersInFrontOfACommandPattern, so an option is
+        // never also a command to read the rest of the line from.
+        let runningPatterns = [
+            #"(^|[;&|(\s])"# + foldersInFrontOfACommandPattern
+                + #"(sh|bash|zsh|ksh|dash|python3?|perl|ruby|osascript|source|\.)\s+(-[^\s;&|(]+\s+)*["']?(\S*/)?"#
+                + fileNameAlternatives + #"["']?(\s|$|[;&|)])"#,
+            #"\bchmod\s+\S+\s+["']?(\S*/)?"# + fileNameAlternatives + #"["']?(\s|$|[;&|)])"#,
+        ]
+        return runningPatterns.contains { runningPattern in
+            // The file names are escaped, so the pattern is always valid.
+            let runningExpression = try! NSRegularExpression(pattern: runningPattern, options: [])
+            return runningExpression.firstMatch(in: scriptLine, range: wholeLineRange) != nil
+        }
     }
 
     /// The text with every line ending turned into a line feed. A lone
