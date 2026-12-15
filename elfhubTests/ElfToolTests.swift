@@ -85,8 +85,8 @@ struct ElfToolTests {
         #expect(home.readSkills().isEmpty)
     }
 
-    @Test func profileWritesNeedTakesNotes() async throws {
-        let (toolContext, home, cleanUp) = try makeToolContext(behaviour: ElfConfiguration.Behaviour(takesNotes: false))
+    @Test func userNotesAreReadOnlyForTheFileTools() async throws {
+        let (toolContext, home, cleanUp) = try makeToolContext()
         defer { cleanUp() }
         let writeOutcome = try await runTool("write_file", ["path": "user.md", "content": "# user\n\n- metric"], in: toolContext)
         #expect(writeOutcome.isFailure)

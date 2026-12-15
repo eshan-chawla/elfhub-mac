@@ -94,8 +94,9 @@ nonisolated struct ElfHome: Equatable, Sendable {
     static let pathsReservedForTheApp: Set<String> = [appDataFolderName, "elf.json", "access.json"]
     /// Top-level items elf tools may read but never write: the soul is the
     /// user's, so text the elf read somewhere can't rewrite its standing
-    /// instructions.
-    static let pathsElfToolsMayOnlyRead: Set<String> = ["soul.md"]
+    /// instructions; the notes about the user change only through remember,
+    /// forget and the memory keeper, which check every line.
+    static let pathsElfToolsMayOnlyRead: Set<String> = ["soul.md", "user.md"]
 
     /// ~/Library/Application Support/elfhub
     static var defaultElfhubDataDirectory: URL {

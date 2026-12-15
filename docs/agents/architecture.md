@@ -244,7 +244,7 @@
   `preferredModels` without keys; every field decodes with a default; an elf.json that doesn't parse is never written over —
   `ElfHomeError.configurationUnreadable`), `soul.md` (the user's forever instructions; starter = elfhub's original conversation rules; the
   elf may only suggest changes), `user.md` (the user's personal preferences, noted by the elf — only the main Elf has one; side Elfs read
-  the main Elf's (`ElfHome.mainElfHomeBesideThis`, `ElfPromptContext.reading(…, isMainElf: false)`), can't write it
+  the main Elf's (`ElfHome.mainElfHomeBesideThis`, `ElfPromptContext.reading(…, isMainElf: false)`), no Elf's file tools write it
   (`ElfFileTools.writablePath`; `read_file user.md` reads main's), get none when created or imported (`createIfNeeded(createsUserNotes:
   false)`), and their page shows `SharedUserNotesNotice` instead of an editor; an older side Elf's own user.md is left on disk unused),
   `skills/<slug>/SKILL.md` (`ElfSkill`, the agentskills.io / Hermes layout: YAML frontmatter `name`, `description`, other keys kept
@@ -264,7 +264,7 @@
   `ElfImporter` previews and installs one after `ElfImportValidator` has checked it. Each elf's page in the Elfs hub (`ElfHubPage`) edits
   all of it — identity with other names (aliases), how it answers, soul, profile, skills, home folder, export — and deletes side Elfs (to
   the Trash). The main elf has tools on its own folder (`ElfFileTools`, run by `ElfAgentLoop`; tags for models without tool calling,
-  `ElfToolTags`): it writes user.md and files/ freely, saves a skill only when the user asks, and every change goes through `ElfChangeLog` —
+  `ElfToolTags`): it writes files/ freely (user.md only through `remember`, `forget` and the memory keeper), saves a skill only when the user asks, and every change goes through `ElfChangeLog` —
   shown under the reply in chat (`SavedElfFileChange`, Undo) and in the elf's Changes card. Side Elfs answer when called by name
   (`ElfAddressRouter` in `CompanionManager.addressedElf`): `CompanionTurnPipeline.runTurn(…, speakingElf:)` uses that elf's folder, prompt
   (`.sideElfForeground`), tools, four model rounds, its own model (`configurationForNextTurn(preferredConfigurationIdentifier:)`, with a new

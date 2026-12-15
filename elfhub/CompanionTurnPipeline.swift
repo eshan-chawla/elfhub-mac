@@ -1468,7 +1468,7 @@ enum CompanionPromptBuilder {
         // Tags for every model: tool calls arrive only after the reply has
         // streamed, and notepad lines must appear while elfhub is talking.
         if includesElfFileTags && guidanceEncoding == .textTags {
-            promptSections.append(ElfToolTags.promptInstructions(mayWriteUserNotes: !elfPromptContext.userNotesAreSharedByTheMainElf))
+            promptSections.append(ElfToolTags.promptInstructions(userNotesAreSharedByTheMainElf: elfPromptContext.userNotesAreSharedByTheMainElf))
             if includesTaskTags {
                 promptSections.append(ElfToolTags.taskTagInstructions)
             }

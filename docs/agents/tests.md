@@ -116,8 +116,8 @@ One entry per test file, with what it covers.
   don't bring back a removed row, legacy items collected per service and custom host, replacing updates and removing deletes the old copies,
   the same key reused, which account a use picks, a model using its service's key, usages, kinds, what each service powers, fallbacks to
   Apple's, older saved models, saving a model saves the account and removing it keeps the key)
-- `SharedUserNotesTests` (only the main Elf has user.md, side Elfs read it in their prompt and with read_file but can't write it, tag models
-  told the same, only the main Elf's export carries it, imports leave it out)
+- `SharedUserNotesTests` (only the main Elf has user.md, side Elfs read it in their prompt and with read_file, no Elf's file tools or tag write it in any spelling or role,
+  tag models told the same, only the main Elf's export carries it, imports leave it out)
 - `ElevenLabsScribeTests` (the realtime address and keyterms within the budget, the chosen language sent or left to detection, the
   language setting and Apple's locale for it, audio in chunks of at least 100 ms, the committing chunk ending in silence, advisory
   warnings, reading answers, the missing-key message; v3 Live by default and v2 as a choice, a long take committed at a pause after 20 s

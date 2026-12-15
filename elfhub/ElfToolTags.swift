@@ -132,12 +132,13 @@ nonisolated enum ElfToolTags {
     - stop a task: [CANCEL_TASK:task id]
     """
 
-    /// What models without tool calling are told about the tags. Only the
-    /// main Elf writes user.md; side Elfs read the main Elf's.
-    static func promptInstructions(mayWriteUserNotes: Bool) -> String {
-        let userNotesLine = mayWriteUserNotes
-            ? " your notes about the user live in [FILE:user.md]…[/FILE] (only if you take notes)."
-            : " the notes about the user are the main Elf's, so you can't change user.md."
+    /// What models without tool calling are told about the tags. No Elf
+    /// changes user.md with a tag; the main Elf's own notes about the user
+    /// change through remember, forget and the memory keeper.
+    static func promptInstructions(userNotesAreSharedByTheMainElf: Bool) -> String {
+        let userNotesLine = userNotesAreSharedByTheMainElf
+            ? " the notes about the user are the main Elf's, so you can't change user.md."
+            : " what you know about the user is shown above and you can't change it with a tag; the user edits it on your page."
         return """
         your notes and files — you have no tools, so use these silent tags (never spoken, the user sees each change in chat and can undo it):
         - save a file: [FILE:files/name.md]the whole new text of the file[/FILE].\(userNotesLine)

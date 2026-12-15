@@ -252,13 +252,13 @@ struct ElfAgentLoopTests {
         defer { try? FileManager.default.removeItem(at: home.directory) }
         let provider = ScriptedLanguageModelProvider(scriptedResponses: [
             ScriptedLanguageModelProvider.toolCalls(
-                [ScriptedLanguageModelProvider.toolCall("write_file", ["path": "user.md", "content": "# user\n\n- metric"])],
+                [ScriptedLanguageModelProvider.toolCall("write_file", ["path": "files/units.md", "content": "# units\n\n- metric"])],
                 text: "noted, metric from now on."
             ),
         ])
         let loopResult = try await runLoop(provider: provider, toolContext: toolContext)
         #expect(loopResult.roundsUsed == 1)
-        #expect(loopResult.toolOutcomes.flatMap(\.fileChanges).map(\.path) == ["user.md"])
+        #expect(loopResult.toolOutcomes.flatMap(\.fileChanges).map(\.path) == ["files/units.md"])
     }
 
     @Test func roundCapForcesAnAnswer() async throws {
