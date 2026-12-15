@@ -115,12 +115,24 @@ struct BrowserExtensionFilesTests {
         // front on elfhub's asking, for the run).
         #expect(serviceWorker.components(separatedBy: "chrome.tabs.remove(").count == 2)
         #expect(serviceWorker.contains("async function closeOpenedTab(tabIdentifier) {\n  const openedTabsByIdentifier = await openedTabs();\n  if (!Object.prototype.hasOwnProperty.call(openedTabsByIdentifier, String(tabIdentifier))) return { closed: false };"))
-        #expect(serviceWorker.contains("const userWentToIt = !tookFocus && openedTab.active && (!isInWindowOfItsOwn || (tabWindow.focused === true && tabWindow.state !== \"minimized\"));"))
+#expect(serviceWorker.contains("const userWentIntoItsWindow = isInWindowOfItsOwn && windowIsNotMinimized && (tabWindow.type === \"normal\" || tabWindow.focused === true);"))
+        #expect(serviceWorker.contains("const userWentToIt = isInWindowOfItsOwn ? !tookFocus && userWentIntoItsWindow : openedTab.active === true;"))
         #expect(serviceWorker.contains("openedTabsByIdentifier[String(openedTab.id)] = { openedAt: Date.now(), tookFocus: takesFocus, ownWindowId };"))
         #expect(serviceWorker.contains("if (alarm.name === RECONNECT_ALARM_NAME) {\n    connectToElfhub();\n    closeStaleOpenedTabs();"))
         #expect(serviceWorker.contains("if (request.type === \"openTab\") closeTabOnceOpened(answerPromise);"))
         // A list loaded out of sight is reported, so elfhub can check it shown.
         #expect(serviceWorker.contains("if (document.visibilityState === \"hidden\") loadedWhileHidden = true;"))
+    }
+
+    @Test func theExtensionsOwnOpenTabTimeoutEndsBeforeElfhubsSoTheLateTabIsClosedByTheExtension() throws {
+        let serviceWorker = try #require(BrowserExtensionFiles.files["service_worker.js"])
+        func millisecondsConstant(_ name: String) throws -> Double {
+            let line = try #require(serviceWorker.components(separatedBy: "\n").first { $0.hasPrefix("const \(name) = ") })
+            return try #require(Double(line.dropFirst("const \(name) = ".count).dropLast()))
+        }
+        let extensionOpenTabTimeoutSeconds = try millisecondsConstant("REQUEST_TIMEOUT_MILLISECONDS")
+            / 1000 + millisecondsConstant("BACKGROUND_TAB_LOAD_MILLISECONDS") / 1000
+        #expect(extensionOpenTabTimeoutSeconds < KitPageCodeRunner.kitTabOpeningTimeoutInSeconds)
     }
 
     @Test func outOfSightAListThatStoppedGrowingEndsInsteadOfWaitingOutTheTime() throws {

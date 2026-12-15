@@ -222,6 +222,120 @@ struct BrowserExtensionJavaScriptTests {
         #expect(try harness.readJSON("removedTabIdentifiers") == "[]")
         #expect(try harness.readJSON("Object.keys(sessionStore.elfhubOpenedTabs || {})") == "[\"41\"]")
     }
+
+    /// What closing tab 41 does, for a record, the tab and its window (nil: the window can't be read).
+    private func closingTab41(
+        recordJSON: String, tabWindowIdentifier: Int, tabIsActive: Bool, windowJSON: String?
+    ) throws -> (answer: [String: Any], removedTabIdentifiers: String, storedRecordIdentifiers: String) {
+        let harness = try ExtensionJavaScriptHarness()
+        try harness.installFakeChromeForOpenedTabs(
+            storedRecordsJSON: "{ \"41\": \(recordJSON) }",
+            tabsJSON: "{ \"41\": { \"id\": 41, \"windowId\": \(tabWindowIdentifier), \"active\": \(tabIsActive) } }",
+            windowsJSON: windowJSON.map { "{ \"\(tabWindowIdentifier)\": \($0) }" } ?? "{}"
+        )
+        let answer = try closeOpenedTab(harness: harness, tabIdentifier: 41)
+        return (
+            answer,
+            try harness.readJSON("removedTabIdentifiers"),
+            try harness.readJSON("Object.keys(sessionStore.elfhubOpenedTabs || {})")
+        )
+    }
+
+    private static let ownWindowRecordJSON = "{ \"openedAt\": 1, \"tookFocus\": false, \"ownWindowId\": 7 }"
+    private static let focusTakingRecordJSON = "{ \"openedAt\": 1, \"tookFocus\": true, \"ownWindowId\": 7 }"
+
+    @Test func aRestoredUnfocusedNormalWindowMadeForTheTabIsKeptForTheUser() throws {
+        let outcome = try closingTab41(
+            recordJSON: Self.ownWindowRecordJSON, tabWindowIdentifier: 7, tabIsActive: true,
+            windowJSON: "{ \"id\": 7, \"type\": \"normal\", \"state\": \"normal\", \"focused\": false }")
+        #expect(outcome.answer["closed"] as? Bool == false)
+        #expect(outcome.answer["keptForUser"] as? Bool == true)
+        #expect(outcome.removedTabIdentifiers == "[]")
+        #expect(outcome.storedRecordIdentifiers == "[]")
+    }
+
+    @Test func aStillMinimizedWindowMadeForTheTabIsClosedEvenWhenFocused() throws {
+        for isFocused in [false, true] {
+            let outcome = try closingTab41(
+                recordJSON: Self.ownWindowRecordJSON, tabWindowIdentifier: 7, tabIsActive: true,
+                windowJSON: "{ \"id\": 7, \"type\": \"normal\", \"state\": \"minimized\", \"focused\": \(isFocused) }")
+            #expect(outcome.answer["closed"] as? Bool == true)
+            #expect(outcome.removedTabIdentifiers == "[41]")
+            #expect(outcome.storedRecordIdentifiers == "[]")
+        }
+    }
+
+    @Test func aTabDraggedOutOfItsWindowIsKeptWhenActiveAndClosedWhenNot() throws {
+        let userWindowJSON = "{ \"id\": 3, \"type\": \"normal\", \"state\": \"normal\", \"focused\": false }"
+        let activeOutcome = try closingTab41(
+            recordJSON: Self.ownWindowRecordJSON, tabWindowIdentifier: 3, tabIsActive: true, windowJSON: userWindowJSON)
+        #expect(activeOutcome.answer["keptForUser"] as? Bool == true)
+        #expect(activeOutcome.removedTabIdentifiers == "[]")
+        #expect(activeOutcome.storedRecordIdentifiers == "[]")
+        let inactiveOutcome = try closingTab41(
+            recordJSON: Self.ownWindowRecordJSON, tabWindowIdentifier: 3, tabIsActive: false, windowJSON: userWindowJSON)
+        #expect(inactiveOutcome.answer["closed"] as? Bool == true)
+        #expect(inactiveOutcome.removedTabIdentifiers == "[41]")
+    }
+
+    @Test func aTabThatTookFocusIsClosedInItsOwnWindowAndKeptWhenDraggedIntoTheUsersWindow() throws {
+        let inOwnWindow = try closingTab41(
+            recordJSON: Self.focusTakingRecordJSON, tabWindowIdentifier: 7, tabIsActive: true,
+            windowJSON: "{ \"id\": 7, \"type\": \"popup\", \"state\": \"normal\", \"focused\": true }")
+        #expect(inOwnWindow.answer["closed"] as? Bool == true)
+        #expect(inOwnWindow.removedTabIdentifiers == "[41]")
+        #expect(inOwnWindow.storedRecordIdentifiers == "[]")
+        let dragged = try closingTab41(
+            recordJSON: Self.focusTakingRecordJSON, tabWindowIdentifier: 3, tabIsActive: true,
+            windowJSON: "{ \"id\": 3, \"type\": \"normal\", \"state\": \"normal\", \"focused\": true }")
+        #expect(dragged.answer["keptForUser"] as? Bool == true)
+        #expect(dragged.removedTabIdentifiers == "[]")
+        #expect(dragged.storedRecordIdentifiers == "[]")
+    }
+
+    @Test func aTabThatIsGoneIsForgottenAndAWindowThatCantBeReadKeepsTheRecord() throws {
+        let harness = try ExtensionJavaScriptHarness()
+        try harness.installFakeChromeForOpenedTabs(
+            storedRecordsJSON: "{ \"41\": \(Self.ownWindowRecordJSON) }", tabsJSON: "{}", windowsJSON: "{}")
+        let goneAnswer = try closeOpenedTab(harness: harness, tabIdentifier: 41)
+        #expect(goneAnswer["closed"] as? Bool == false)
+        #expect(try harness.readJSON("removedTabIdentifiers") == "[]")
+        #expect(try harness.readJSON("Object.keys(sessionStore.elfhubOpenedTabs || {})") == "[]")
+
+        // The tab is still in its own window but that window can't be read: nothing is removed, and the sweep retries.
+        let unreadableWindow = try closingTab41(
+            recordJSON: Self.ownWindowRecordJSON, tabWindowIdentifier: 7, tabIsActive: true, windowJSON: nil)
+        #expect(unreadableWindow.answer["closed"] as? Bool == false)
+        #expect(unreadableWindow.answer["keptForUser"] == nil)
+        #expect(unreadableWindow.removedTabIdentifiers == "[]")
+        #expect(unreadableWindow.storedRecordIdentifiers == "[\"41\"]")
+    }
+
+    @Test func aTabOpenedAfterTheRequestTimedOutIsClosedOnceItsAnswerArrives() throws {
+        let harness = try ExtensionJavaScriptHarness()
+        try harness.installFakeChromeForOpenedTabs(
+            storedRecordsJSON: "{ \"41\": \(Self.ownWindowRecordJSON) }",
+            tabsJSON: "{ \"41\": { \"id\": 41, \"windowId\": 7, \"active\": true } }",
+            windowsJSON: "{ \"7\": { \"id\": 7, \"type\": \"normal\", \"state\": \"minimized\", \"focused\": false } }")
+        try harness.loadServiceWorkerFunctions(["closeTabOnceOpened"])
+        try harness.runScript("""
+        globalThis.closeSettled = "pending";
+        closeTabOnceOpened(Promise.resolve({ tabId: 41 })).then(() => { globalThis.closeSettled = "resolved"; }, () => { globalThis.closeSettled = "rejected"; });
+        """)
+        try harness.runScript("")
+        #expect(try harness.readJSON("closeSettled") == "\"resolved\"")
+        #expect(try harness.readJSON("removedTabIdentifiers") == "[41]")
+        #expect(try harness.readJSON("Object.keys(sessionStore.elfhubOpenedTabs || {})") == "[]")
+
+        // An open that failed has no tab to close: nothing is removed and the returned promise still resolves.
+        try harness.runScript("""
+        globalThis.closeSettled = "pending";
+        closeTabOnceOpened(Promise.reject(new Error("the page didn't open"))).then(() => { globalThis.closeSettled = "resolved"; }, () => { globalThis.closeSettled = "rejected"; });
+        """)
+        try harness.runScript("")
+        #expect(try harness.readJSON("closeSettled") == "\"resolved\"")
+        #expect(try harness.readJSON("removedTabIdentifiers") == "[41]")
+    }
 }
 
 struct ExtensionJavaScriptThrow: Error, Equatable {
@@ -367,6 +481,11 @@ final class ExtensionJavaScriptHarness {
           },
         };
         """)
+    }
+
+    /// Runs a script as it is (for a test that builds a promise in JavaScript) and raises what it throws.
+    func runScript(_ script: String) throws {
+        try evaluate(script)
     }
 
     /// The JSON text of a JavaScript expression, to check the fake chrome's state.

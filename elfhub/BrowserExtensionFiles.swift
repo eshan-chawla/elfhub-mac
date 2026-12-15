@@ -939,11 +939,13 @@ async function forgetOpenedTab(tabIdentifier) {
 }
 
 // Closes a tab this extension opened (the window made for it goes with it), unless the user has gone to it: then it is
-// theirs, taken out of the group. A tab in the user's window is theirs once it's the active one; the tab of a window of
-// its own is always active there, so it is theirs only once they went into that window (in front, not minimized) —
-// except a window put in front because elfhub asked (the user said yes to seeing the page for the run), which closes
-// when the run is done. The record is forgotten only when the tab is gone, was kept for the user, or was removed: a tab
-// that could not be removed stays remembered, so the sweep tries again.
+// theirs, taken out of the group. A tab in the user's window (or one dragged there) is theirs once it's the active one.
+// The tab of a window of its own is always active there, so it is theirs only once they went into that window: for the
+// minimized normal window made when no browser window was open, once it is no longer minimized (Chrome's Dock icon
+// restores it); for a small popup window, once it is in front and not minimized. A window put in front because elfhub
+// asked (the user said yes to seeing the page for the run) closes when the run is done, while the tab is still in it.
+// The record is forgotten only when the tab is gone, was kept for the user, or was removed: a tab that could not be
+// removed, or whose window can't be read, stays remembered, so the sweep tries again.
 async function closeOpenedTab(tabIdentifier) {
   const openedTabsByIdentifier = await openedTabs();
   if (!Object.prototype.hasOwnProperty.call(openedTabsByIdentifier, String(tabIdentifier))) return { closed: false };
@@ -954,8 +956,11 @@ async function closeOpenedTab(tabIdentifier) {
     return { closed: false };
   }
   const tabWindow = await chrome.windows.get(openedTab.windowId).catch(() => null);
-  const isInWindowOfItsOwn = tabWindow !== null && ownWindowId !== null && openedTab.windowId === ownWindowId;
-  const userWentToIt = !tookFocus && openedTab.active && (!isInWindowOfItsOwn || (tabWindow.focused === true && tabWindow.state !== "minimized"));
+  const isInWindowOfItsOwn = ownWindowId !== null && openedTab.windowId === ownWindowId;
+  if (isInWindowOfItsOwn && tabWindow === null) return { closed: false };
+  const windowIsNotMinimized = isInWindowOfItsOwn && tabWindow.state !== "minimized";
+  const userWentIntoItsWindow = isInWindowOfItsOwn && windowIsNotMinimized && (tabWindow.type === "normal" || tabWindow.focused === true);
+  const userWentToIt = isInWindowOfItsOwn ? !tookFocus && userWentIntoItsWindow : openedTab.active === true;
   if (userWentToIt) {
     await forgetOpenedTab(tabIdentifier);
     await chrome.tabs.ungroup(tabIdentifier).catch(() => {});
@@ -970,8 +975,9 @@ async function closeOpenedTab(tabIdentifier) {
   return { closed: true };
 }
 
-// Closes the tab an openTab request opened once its answer is in, for an answer that came after elfhub's bridge gave
-// up: elfhub never heard of that tab, so it can't ask for it to be closed.
+// Closes the tab an openTab request opened once its answer is in. This runs when the extension's own openTab time (20 s)
+// is up, before elfhub's bridge gives up (23 s) — so elfhub never gets the id of a tab that opens after that, and can't
+// ask for it to be closed.
 function closeTabOnceOpened(openingPromise) {
   return openingPromise
     .then((answer) => (answer && answer.tabId !== undefined ? closeOpenedTab(answer.tabId) : null))

@@ -397,7 +397,9 @@ One entry per test file, with what it covers.
   loadAll doesn't repeat its selector when nothing matched; the harness also loads multi-line list constants and the top-level
   functions a loaded function calls, and runs async ones to their resolved promise over a fake `chrome` with session storage;
   `closeOpenedTab` closes a window made for a tab unless the user went into it in front and not minimized, closes a tab they never
-  went to, and keeps a record when `tabs.remove` fails so the alarm sweep retries)
+  went to, and keeps a record when `tabs.remove` fails or its window can't be read so the alarm sweep retries; a restored normal window
+  made for a tab is the user's, a still-minimized one is closed, a dragged-out tab is judged like any user-window tab; `closeTabOnceOpened`
+  closes the tab of a late answer and ignores a failed open)
 - `BrowserExtensionBridgeTests` (suites `NativeMessageFramingTests`: round trip, split chunks, two in one chunk, over 8 MB refused;
   `BrowserExtensionBridgePeerRulesTests`: nc + Chromium parent + same uid accepted, another executable, a non-browser or Safari parent,
   another uid refused; `ChromiumBrowserListTests`; `BrowserExtensionBridgeSocketTests` over a real socket in a short /tmp path with a fake
