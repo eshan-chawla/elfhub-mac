@@ -222,4 +222,15 @@ struct KitTests {
         #expect(kitsSection.contains("more kits — call kit with a kit's name"))
         #expect(kitsSection.count < ElfPromptContext.kitsIndexCharacterBudget + 600)
     }
+
+    @Test func anInputLineWithoutANameIsSkippedAndNeverCrashes() {
+        #expect(KitCommand.inputs(fromFrontmatterValue: ":").isEmpty)
+        #expect(KitCommand.inputs(fromFrontmatterValue: "::").isEmpty)
+        #expect(KitCommand.inputs(fromFrontmatterValue: ": text").isEmpty)
+        #expect(KitCommand.inputs(fromFrontmatterValue: "folder: where\n:\nbrowser").map(\.name) == ["folder", "browser"])
+        #expect(KitCommand.inputs(fromFrontmatterValue: "url: https://example.com/a:b")
+            == [KitCommandInput(name: "url", description: "https://example.com/a:b")])
+        let command = KitCommand.parse(slug: "x", commandMarkdown: "---\nkind: terminal\ninputs: |\n  :\n  name: who\n---\n")
+        #expect(command?.inputs.map(\.name) == ["name"])
+    }
 }
