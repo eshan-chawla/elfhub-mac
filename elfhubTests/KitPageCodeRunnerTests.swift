@@ -662,6 +662,72 @@ struct KitPageCodeRunnerTests {
         #expect(SaveCommandTool.completenessChecked(asLoaded: asLoaded, wholePageLoaded: wholePageFailed).summary.contains("second run"))
     }
 
+    @Test func savingRunsPageCodeASecondTimeOnlyWhenItCannotChangeThePage() async throws {
+        let rootURL = FileManager.default.temporaryDirectory.appendingPathComponent("kit-pages-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: rootURL) }
+        let library = KitLibrary(directory: rootURL.appendingPathComponent("Kits", isDirectory: true))
+        let (toolContext, cleanUpContext) = try Self.makeToolContext()
+        defer { cleanUpContext() }
+        let clock = PageTestClock()
+        let channel = FakeKitPageCodeChannel(clock: clock)
+        channel.answer = .success(["resultJSON": "\"sent\""])
+        let runner = KitCommandRunner(library: library, sessionRegistry: nil, isActionModeEnabled: { true }, hasAccessibilityPermission: { true }, pageCodeRunner: KitPageCodeRunner(channel: channel, currentDate: { clock.now }), recordAuditEntry: { _ in })
+        let auditor = KitAuditor(library: library, modelReviewer: {
+            KitModelReviewer(modelName: "test model") { _ in #"{"verdict":"pass","reason":"fine"}"# }
+        })
+        let saver = KitCommandSaver(library: library, auditor: auditor, stagingDirectory: rootURL.appendingPathComponent("Imports", isDirectory: true), applicationName: { _ in "Chrome" })
+        let tool = SaveCommandTool(saver: saver, runner: runner)
+
+        let pressing = try await tool.run(argumentsJSON: #"""
+        {"kit":"LinkedIn","command":"connect","description":"sends a connection request","kind":"page","site":"www.linkedin.com",
+         "script":"document.querySelector('button.connect').click(); return 'sent';"}
+        """#, context: toolContext)
+        #expect(!pressing.isFailure)
+        // One entry per runPageCode request, as the tests above use it.
+        #expect(channel.sentFields.count == 1)
+        #expect(channel.sentFields[0]["loadWholePageFirst"] == nil)
+        #expect(pressing.resultText.contains(SaveCommandTool.secondRunSkippedNote))
+        #expect(toolContext.turnEffectLedger.didRunKitCommand)
+        #expect(toolContext.turnEffectLedger.didActOnScreen)
+
+        let reading = try await tool.run(argumentsJSON: #"""
+        {"kit":"LinkedIn","command":"list names","description":"lists names","kind":"page","site":"www.linkedin.com",
+         "outputs":"the names","script":"return [...document.querySelectorAll('li')].map(item => item.textContent);"}
+        """#, context: toolContext)
+        #expect(!reading.isFailure)
+        #expect(channel.sentFields.count == 3)
+        #expect(channel.sentFields[2]["loadWholePageFirst"] as? Bool == true)
+        #expect(!reading.resultText.contains(SaveCommandTool.secondRunSkippedNote))
+
+        #expect(!SaveCommandTool.runsSecondTimeWithWholePageLoaded(kind: .page, pageCode: "form.submit();"))
+        #expect(SaveCommandTool.runsSecondTimeWithWholePageLoaded(kind: .page, pageCode: "const { items } = await elfhub.loadAll('li'); return items.length;"))
+        #expect(!SaveCommandTool.runsSecondTimeWithWholePageLoaded(kind: .terminal, pageCode: "echo hi"))
+    }
+
+    @Test func aRefusedTrialRunIsSaidInTheResultAndTheEarlierCommandComesBack() async throws {
+        let rootURL = FileManager.default.temporaryDirectory.appendingPathComponent("kit-pages-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: rootURL) }
+        let library = KitLibrary(directory: rootURL.appendingPathComponent("Kits", isDirectory: true))
+        let (toolContext, cleanUpContext) = try Self.makeToolContext()
+        defer { cleanUpContext() }
+        let runner = KitCommandRunner(library: library, sessionRegistry: nil, isActionModeEnabled: { true }, hasAccessibilityPermission: { true }, recordAuditEntry: { _ in })
+        let auditor = KitAuditor(library: library, modelReviewer: {
+            KitModelReviewer(modelName: "test model") { _ in #"{"verdict":"pass","reason":"fine"}"# }
+        })
+        let saver = KitCommandSaver(library: library, auditor: auditor, stagingDirectory: rootURL.appendingPathComponent("Imports", isDirectory: true), applicationName: { _ in "Chrome" })
+        let tool = SaveCommandTool(saver: saver, runner: runner)
+
+        let first = try await tool.run(argumentsJSON: #"{"kit":"Files","command":"greet","description":"says hi","script":"echo one"}"#, context: toolContext)
+        #expect(!first.isFailure)
+        let refused = try await tool.run(argumentsJSON: #"{"kit":"Files","command":"greet","description":"says hi","kind":"page","site":"www.example.com","script":"return 1;"}"#, context: toolContext)
+        let commandFolderURL = library.directory.appendingPathComponent("files/commands/greet", isDirectory: true)
+        #expect(refused.resultText == "not saved: its first run didn't work: page commands can't run here.")
+        #expect(try String(contentsOf: commandFolderURL.appendingPathComponent("run.sh"), encoding: .utf8) == "echo one\n")
+        #expect(!FileManager.default.fileExists(atPath: commandFolderURL.appendingPathComponent("run.js").path))
+        #expect(library.readKit(slug: "files")?.command(withSlug: "greet")?.kind == .terminal)
+        #expect(library.trust(forKitSlug: "files").allowsRunning)
+    }
+
     // MARK: Repairs
 
     private static func makeToolContext(userUtterance: String = "check my invitations") throws -> (toolContext: ElfToolContext, cleanUp: () -> Void) {

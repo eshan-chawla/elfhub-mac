@@ -12,9 +12,10 @@
 //  without asking for the screen — they reach pages through the extension,
 //  not the screen agent — and an instruction with the command's current
 //  code (KitRepairInstruction). It inspects the page, rewrites the code and
-//  saves it with save_command, which checks it (twice, for a page command:
-//  as the page loads and with the whole page loaded) and keeps the earlier
-//  version. Its report lands in the chat the request came from, so the user
+//  saves it with save_command, which checks it (for a page command, as the
+//  page loads and, for code that only reads, once more with the whole page
+//  loaded) and keeps the
+//  earlier version. Its report lands in the chat the request came from, so the user
 //  hears the kit was updated. One repair per command at a time; never a
 //  built-in kit's.
 //
@@ -96,7 +97,7 @@ nonisolated enum KitRepairInstruction {
                 "Do this:",
                 "1. inspect_page with address \(inspectTarget) (no load_all at first) to find the element that holds what the command reads: its lists (with the label and count the page shows above each), what scrolls, what loads more. Use within with that element's selector to see one item whole.",
                 "2. Rewrite the code to read only that element, and to load it only as far as it goes: await elfhub.waitFor(\"<one item's selector>\"), then const { items, complete, shownCount } = await elfhub.loadAll(\"<one item's selector>\", { total }) — it brings the list's last item into view and presses the list's own Show more until nothing more comes; pass total when the page shows the list's count. Never scroll the page to its end or loop scrolling yourself: pages like this keep loading other things below the list for ever. Pick an item selector that matches that list's items and nothing else. Return the data (with the count) and say when it isn't complete.",
-                "3. Save it with save_command: kit \"\(kit.name)\", command \"\(command.name)\", kind page, \(whereItRuns), \(inputsText), the same description, and outputs. elfhub keeps it only if it passes the check and its two runs (as the page loads, and with the page loaded first) work, agree and finish their lists; if not, fix what the result says and save again.",
+                "3. Save it with save_command: kit \"\(kit.name)\", command \"\(command.name)\", kind page, \(whereItRuns), \(inputsText), the same description, and outputs. elfhub keeps it only if it passes the check and its runs (as the page loads and, for code that only reads, once more with the page loaded first) work, agree and finish their lists; if not, fix what the result says and save again.",
             ]
         } else {
             instructionLines += [

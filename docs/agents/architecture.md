@@ -939,7 +939,7 @@
     of a failed screen command the screen agent then did by hand — one elfhub recorded (its script carries
     `KitCommandWriter.recordedScriptMarker`) is rewritten from those steps, its earlier version kept under
     `.versions/<command>/<date>/` (left out of the fingerprint, the check and exports); one written by hand keeps its script (its
-    logic would be lost) and gets a "## Done by hand" note in its hints with what worked (the latest 3), which the screen agent reads
+    logic would be lost) and gets a "## Done by hand" note in its hints with what worked (the latest 3; built from the recorded steps like the hints, the failure reason losing input values and address queries: `withoutThisRunsValues`), which the screen agent reads
     next time; and `save_command` (`SaveCommandTool`: a terminal script the Elf wrote, kept only when its first run with
     `test_inputs` works).
     `KitCommandWriter` turns steps into a screen command with no model: `set -e`, `open-url` / `open-app` (opens or brings an app
@@ -947,8 +947,8 @@
     `--by dx,dy`) by DOM id, else role and title, else `--window-point x,y` with the role, `keys`, `type "$ELFHUB_INPUT_…"`; a step in
     another app brings it forward first, a page step on a site the command didn't open checks
     `page-address` first; a typed value equal to an input's becomes that input, any other becomes a new input (`text-1`, "what to type
-    into “Subject”"), so typed text is never written; an address keeps an input's value as the input, else loses its query and
-    fragment; the action log's step lines become its hints. `KitCommandPlacement` picks the kit: the one the Elf named (else a new one
+    into “Subject”"), so typed text is never written; an address keeps its host and path; a path segment or query value that is an input's value becomes
+    that input, every other query item and the fragment are left out (`addressTemplate`); its hints are built from the recorded steps (`hintLines`: an input's value as `{name}`, an address as its template, typed text never written). `KitCommandPlacement` picks the kit: the one the Elf named (else a new one
     by that name), a kit with the same site, then the same app (a browser's pages count as sites) — imported kits as much as the Elfs'
     own —, else a new kit named after the site ("Linkedin") or app; never one of elfhub's built-in kits (kept as shipped, refreshed at
     launch). `KitCommandSaver` backs the kit up (Imports/), writes the command (an existing kit's KIT.md only when the command adds a
@@ -1052,8 +1052,9 @@
     page shows (out of time…)") makes the run incomplete and the code at fault, and a save is refused with it. A list result (an array, an
     object's count or longest array, text's leading number or 3+ parts) from such a page is
     `KitCommandResult.mayBeIncomplete`, and the `kit` tool adds a warning. Saving a page command (`SaveCommandTool`) runs it a second
-    time with `loadWholePageFirst` (the extension loads the whole page before the code) and refuses it when that returns more
-    (`completenessChecked`: "9 as the page first loads, 32 after scrolling to its end … use elfhub.loadAll").
+    time with `loadWholePageFirst` (the extension loads the whole page before the code), only when its code cannot change the page
+    (`runsSecondTimeWithWholePageLoaded`; code that presses or types is never run twice and the result says so), and refuses it when
+    that returns more (`completenessChecked`: "9 as the page first loads, 32 after scrolling to its end … use elfhub.loadAll").
   - **Repairs in the background** (`KitRepair.swift`): with learning on, a page command whose own code failed
     (`KitCommandResult.isTheCodesFault`: it threw, returned nothing or too much, timed out, or a list load didn't finish — never the
     browser not coming forward, the extension or the site in front) or that may be incomplete, and any
