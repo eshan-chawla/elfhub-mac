@@ -504,7 +504,8 @@ One entry per test file, with what it covers.
   addresses, which browser, the result's text; code sent with its inputs, host and time to the tab in front on a kit site; nothing
   sent for another site, a private site or app, no sites, no browser, a window the extension can't see, or user scripts off (naming
   chrome/allow-user-scripts); a browser behind brought forward and the page opened first; a page off the kit's sites never opened; a
-  redirect off the site timing out; the extension's reasons passed on; Stop; a result dropped when the page it reports moved off the
+  redirect off the site timing out; the extension's reasons passed on; Stop; cancelling the task stops a run waiting for its page;
+  a stopped or cancelled run's late tab closed only when it had an id; stop handlers taken back; a result dropped when the page it reports moved off the
   kit's sites, onto a private one, or isn't said (never the code's fault); no code for an extension older than 1.10.0 (the fake's
   default is that version); through `KitCommandRunner` with the kit's check (an
   unchecked kit's code never sent) and run counts; run.js on disk; page rules of the check; `save_command`'s page or site; the chrome

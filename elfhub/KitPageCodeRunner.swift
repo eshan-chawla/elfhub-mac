@@ -533,7 +533,38 @@ final class KitPageCodeRunner {
         self.currentDate = currentDate
     }
 
+    /// Whether the run should end: Stop was pressed, or the task running it
+    /// was cancelled (the Elf's turn was).
+    private func isStopped(_ stopSignal: KitRunStopSignal) -> Bool {
+        stopSignal.isStopRequested || Task.isCancelled
+    }
+
+    /// Cancelling the task that runs it stops its `stopSignal`, whoever
+    /// calls: Esc cancels the Elf's turn, and the run ends as stopped.
     func run(
+        code: String,
+        of command: KitCommand,
+        in kit: Kit,
+        reference commandReference: KitCommandReference,
+        inputs: [String: String],
+        loadsWholePageFirst: Bool = false,
+        placement: KitPagePlacement = .background,
+        showsPageInFront: Bool = false,
+        stopSignal: KitRunStopSignal,
+        onProgress: @escaping (String) -> Void = { _ in }
+    ) async -> KitCommandResult {
+        await withTaskCancellationHandler {
+            await runUntilStopped(
+                code: code, of: command, in: kit, reference: commandReference, inputs: inputs,
+                loadsWholePageFirst: loadsWholePageFirst, placement: placement, showsPageInFront: showsPageInFront,
+                stopSignal: stopSignal, onProgress: onProgress
+            )
+        } onCancel: {
+            Task { @MainActor in stopSignal.stop() }
+        }
+    }
+
+    private func runUntilStopped(
         code: String,
         of command: KitCommand,
         in kit: Kit,
@@ -607,7 +638,7 @@ final class KitPageCodeRunner {
         // itself: its effect could happen twice. The first result keeps its
         // own "may be incomplete" signalling.
         let mayRunAgain = KitPageCodeRules.mayRunPageCodeAgainAutomatically(code)
-        guard !stopSignal.isStopRequested, mayRunAgain, KitPageCodeRules.mayHaveMissedWhileHidden(firstResult, placement: placement) else {
+        guard !isStopped(stopSignal), mayRunAgain, KitPageCodeRules.mayHaveMissedWhileHidden(firstResult, placement: placement) else {
             return firstResult
         }
         onProgress("once more in a small window of its own, without taking focus, to see whether the tab being out of sight cost part of the page")
@@ -616,7 +647,7 @@ final class KitPageCodeRunner {
             opening: pageToOpen, as: .shownApart, loadsWholePageFirst: false,
             stopSignal: stopSignal, onProgress: onProgress
         )
-        if stopSignal.isStopRequested { return shownResult }
+        if isStopped(stopSignal) { return shownResult }
         // The Elf gets whichever found more: a shown run that didn't work, or
         // whose window was out of sight too, may have got less.
         var betterResult = KitPageCodeRules.betterResult(backgroundResult: firstResult, shownResult: shownResult)
@@ -698,7 +729,7 @@ final class KitPageCodeRunner {
            !KitPageCodeRules.isExtensionVersion(tab.extensionVersion, atLeast: KitPageCodeRules.minimumExtensionVersionForWholePages) {
             return Self.failed(KitPageCodeRules.outdatedExtensionReason(browserName: browser.name, version: tab.extensionVersion))
         }
-        if stopSignal.isStopRequested { return Self.stopped }
+        if isStopped(stopSignal) { return Self.stopped }
 
         let secondsLeft = deadline.timeIntervalSince(currentDate())
         guard secondsLeft > 0 else {
@@ -722,12 +753,12 @@ final class KitPageCodeRunner {
                 stopSignal: stopSignal
             )
         } catch {
-            if stopSignal.isStopRequested || error is CancellationError { return Self.stopped }
+            if isStopped(stopSignal) || error is CancellationError { return Self.stopped }
             var failedResult = Self.failed(Self.failureReason(for: error, commandReference: commandReference, command: command, browserName: browser.name, extensionVersion: tab.extensionVersion))
             failedResult.isTheCodesFault = Self.isTheCodesFault(error)
             return failedResult
         }
-        if stopSignal.isStopRequested { return Self.stopped }
+        if isStopped(stopSignal) { return Self.stopped }
 
         // The extension checked the host inside the page; the address the
         // page reports at the end of the run is checked here again, so no
@@ -770,6 +801,14 @@ final class KitPageCodeRunner {
     /// to one part. Never a private website or app, and never a page it
     /// opens on this Mac or its network.
     func inspectPage(opening pageToOpen: URL?, within withinSelector: String?, loadsWholePageFirst: Bool = false, stopSignal: KitRunStopSignal) async -> KitPageInspection {
+        await withTaskCancellationHandler {
+            await inspectPageUntilStopped(opening: pageToOpen, within: withinSelector, loadsWholePageFirst: loadsWholePageFirst, stopSignal: stopSignal)
+        } onCancel: {
+            Task { @MainActor in stopSignal.stop() }
+        }
+    }
+
+    private func inspectPageUntilStopped(opening pageToOpen: URL?, within withinSelector: String?, loadsWholePageFirst: Bool, stopSignal: KitRunStopSignal) async -> KitPageInspection {
         if let pageToOpen {
             // An address without a host that can be read is refused, not opened.
             guard let pageHost = pageToOpen.host?.lowercased(), !pageHost.isEmpty else {
@@ -843,7 +882,7 @@ final class KitPageCodeRunner {
                 stopSignal: stopSignal
             )
         } catch {
-            if stopSignal.isStopRequested || error is CancellationError { return .stopped }
+            if isStopped(stopSignal) || error is CancellationError { return .stopped }
             if case .extensionReported("unknown request type")? = error as? BrowserExtensionBridgeError {
                 return .failed(KitPageCodeRules.outdatedExtensionReason(browserName: browser.name, version: tab.extensionVersion))
             }
@@ -902,7 +941,7 @@ final class KitPageCodeRunner {
         if channel.isPrivacyBlockedApplication(browser.bundleIdentifier) {
             return .failed("\(browser.name) is on the private apps list: that's the user's step.")
         }
-        if stopSignal.isStopRequested { return .stopped }
+        if isStopped(stopSignal) { return .stopped }
         if let pageToOpen {
             let connections = await introducedConnections(of: browser, stopSignal: stopSignal)
             if let kitTabConnection = Self.kitTabConnection(among: connections) {
@@ -928,7 +967,7 @@ final class KitPageCodeRunner {
         let wantedHost = KitCommandPlacement.withoutWWW(pageToOpen.host ?? "")
         let openingDeadline = min(deadline, currentDate().addingTimeInterval(Self.pageOpeningWaitInSeconds))
         while true {
-            if stopSignal.isStopRequested { return .stopped }
+            if isStopped(stopSignal) { return .stopped }
             if let focusedTab = await channel.focusedTab(of: browser),
                BrowserPageMapBuilder.pageHost(fromWebAreaAddress: focusedTab.address).map(KitCommandPlacement.withoutWWW) == wantedHost {
                 return .ready(browser, focusedTab)
@@ -951,7 +990,7 @@ final class KitPageCodeRunner {
     private func introducedConnections(of browser: KitPageBrowser, stopSignal: KitRunStopSignal) async -> [KitPageConnection] {
         let waitDeadline = currentDate().addingTimeInterval(Self.extensionHelloWaitInSeconds)
         var connections = channel.extensionConnections(of: browser)
-        while connections.contains(where: { $0.extensionVersion == nil }), currentDate() < waitDeadline, !stopSignal.isStopRequested {
+        while connections.contains(where: { $0.extensionVersion == nil }), currentDate() < waitDeadline, !isStopped(stopSignal) {
             await channel.pause(seconds: Self.pollIntervalInSeconds)
             connections = channel.extensionConnections(of: browser)
         }
@@ -980,7 +1019,7 @@ final class KitPageCodeRunner {
         as pageOpening: KitPageOpening,
         stopSignal: KitRunStopSignal
     ) async -> TabPreparation {
-        if stopSignal.isStopRequested || Task.isCancelled { return .stopped }
+        if isStopped(stopSignal) { return .stopped }
         if pageOpening == .shownInFront,
            !KitPageCodeRules.isExtensionVersion(connection.extensionVersion, atLeast: KitPageCodeRules.minimumExtensionVersionForPagesShownInFront) {
             return .failed(KitPageCodeRules.outdatedExtensionReason(browserName: browser.name, version: connection.extensionVersion))
@@ -1000,7 +1039,7 @@ final class KitPageCodeRunner {
             }
             answer = openingAnswer
         } catch {
-            if stopSignal.isStopRequested || error is CancellationError { return .stopped }
+            if isStopped(stopSignal) || error is CancellationError { return .stopped }
             if case let .extensionReported(extensionWords)? = error as? BrowserExtensionBridgeError, !extensionWords.isEmpty {
                 return .failed("couldn't open \(pageToOpen.absoluteString) in \(browser.name): \(extensionWords).")
             }
@@ -1017,7 +1056,7 @@ final class KitPageCodeRunner {
             tabIdentifier: tabIdentifier,
             isInBackground: pageOpening == .inBackground
         )
-        if stopSignal.isStopRequested {
+        if isStopped(stopSignal) {
             await closeKitTab(openedTab)
             return .stopped
         }
@@ -1137,7 +1176,8 @@ final class KitPageCodeRunner {
         let requestTask = Task { @MainActor in
             try await channel.send(requestType, fields: fields, on: connectionIdentifier, timeoutSeconds: timeoutSeconds)
         }
-        stopSignal.onStop { requestTask.cancel() }
+        let stopHandlerIdentifier = stopSignal.onStop { requestTask.cancel() }
+        defer { stopSignal.removeStopHandler(stopHandlerIdentifier) }
         return try await withTaskCancellationHandler {
             try await requestTask.value
         } onCancel: {

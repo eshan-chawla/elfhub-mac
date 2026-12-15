@@ -44,6 +44,10 @@ private final class FakeKitPageCodeChannel: KitPageCodeChannel {
     /// ends it with CancellationError, as the bridge does.
     var holdsOpenTabUntilReleased = false
     private var heldOpenTabContinuation: CheckedContinuation<Void, Error>?
+    /// True: "openTab" answers without a "tabId", as an extension that didn't say which tab it opened.
+    var openTabAnswersWithoutTabIdentifier = false
+    /// Called at the start of every `pause`, so a test can act while the runner waits.
+    var onPause: (() -> Void)?
 
     private(set) var openedAddresses: [URL] = []
     private(set) var broughtToFront: [String] = []
@@ -110,6 +114,9 @@ private final class FakeKitPageCodeChannel: KitPageCodeChannel {
             if holdsOpenTabUntilReleased {
                 try await waitForTheHeldOpenTabToBeReleased()
             }
+            if openTabAnswersWithoutTabIdentifier {
+                return ["url": fields["address"] as? String ?? "", "userScriptsAllowed": userScriptsAllowed]
+            }
             nextTabIdentifier += 1
             let reachedAddress = addressReachedByOpenedTab ?? (fields["address"] as? String ?? "")
             openedTabAddresses[nextTabIdentifier] = reachedAddress
@@ -145,6 +152,11 @@ private final class FakeKitPageCodeChannel: KitPageCodeChannel {
         finishHeldOpenTab(with: .success(()))
     }
 
+    /// The held "openTab" fails, as when the extension reports an error.
+    func failHeldOpenTab() {
+        finishHeldOpenTab(with: .failure(BrowserExtensionBridgeError.extensionReported("tab failed")))
+    }
+
     private func waitForTheHeldOpenTabToBeReleased() async throws {
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
@@ -178,6 +190,7 @@ private final class FakeKitPageCodeChannel: KitPageCodeChannel {
     var extensionVersionSaidAfterAPause: String?
 
     func pause(seconds: Double) async {
+        onPause?()
         clock.now = clock.now.addingTimeInterval(seconds)
         if let extensionVersionSaidAfterAPause {
             extensionVersion = extensionVersionSaidAfterAPause
@@ -1181,7 +1194,7 @@ struct KitPageCodeRunnerTests {
         #expect(channel.openTabRequests.count == 1)
     }
 
-    @Test func aRunStoppedWhileItsTabIsOpeningStillClosesThatTab() async {
+    @Test(.timeLimit(.minutes(1))) func aRunStoppedWhileItsTabIsOpeningStillClosesThatTab() async {
         let channel = FakeKitPageCodeChannel(clock: PageTestClock())
         channel.holdsOpenTabUntilReleased = true
         let stopSignal = KitRunStopSignal()
@@ -1193,9 +1206,10 @@ struct KitPageCodeRunnerTests {
         channel.releaseHeldOpenTab()
         for _ in 0..<1000 where channel.closedTabIdentifiers.isEmpty { await Task.yield() }
         #expect(channel.sentRequestTypes == ["openTab", "closeTab"])
+        #expect(channel.closedTabIdentifiers == [42])
     }
 
-    @Test func aRunCancelledWhileItsTabIsOpeningStillClosesThatTab() async {
+    @Test(.timeLimit(.minutes(1))) func aRunCancelledWhileItsTabIsOpeningStillClosesThatTab() async {
         let channel = FakeKitPageCodeChannel(clock: PageTestClock())
         channel.holdsOpenTabUntilReleased = true
         let runTask = Task { await Self.run(channel, command: Self.pageCommand(pageAddress: Self.invitationsAddress)) }
@@ -1206,6 +1220,60 @@ struct KitPageCodeRunnerTests {
         channel.releaseHeldOpenTab()
         for _ in 0..<1000 where channel.closedTabIdentifiers.isEmpty { await Task.yield() }
         #expect(channel.sentRequestTypes == ["openTab", "closeTab"])
+        #expect(channel.closedTabIdentifiers == [42])
+    }
+
+    @Test(.timeLimit(.minutes(1))) func aRunStoppedWhileItsTabFailsToOpenClosesNothing() async {
+        let channel = FakeKitPageCodeChannel(clock: PageTestClock())
+        channel.holdsOpenTabUntilReleased = true
+        let stopSignal = KitRunStopSignal()
+        let runTask = Task { await Self.run(channel, command: Self.pageCommand(pageAddress: Self.invitationsAddress), stopSignal: stopSignal) }
+        for _ in 0..<1000 where channel.openTabRequests.isEmpty { await Task.yield() }
+        stopSignal.stop()
+        #expect(await runTask.value.outcome == .stopped)
+        channel.failHeldOpenTab()
+        for _ in 0..<200 { await Task.yield() }
+        #expect(channel.closedTabIdentifiers.isEmpty)
+        #expect(channel.sentRequestTypes == ["openTab"])
+    }
+
+    @Test(.timeLimit(.minutes(1))) func aRunStoppedWhileItsTabOpensWithoutATabIdentifierClosesNothing() async {
+        let channel = FakeKitPageCodeChannel(clock: PageTestClock())
+        channel.holdsOpenTabUntilReleased = true
+        channel.openTabAnswersWithoutTabIdentifier = true
+        let stopSignal = KitRunStopSignal()
+        let runTask = Task { await Self.run(channel, command: Self.pageCommand(pageAddress: Self.invitationsAddress), stopSignal: stopSignal) }
+        for _ in 0..<1000 where channel.openTabRequests.isEmpty { await Task.yield() }
+        stopSignal.stop()
+        #expect(await runTask.value.outcome == .stopped)
+        channel.releaseHeldOpenTab()
+        for _ in 0..<200 { await Task.yield() }
+        #expect(channel.closedTabIdentifiers.isEmpty)
+        #expect(channel.sentRequestTypes == ["openTab"])
+    }
+
+    @Test(.timeLimit(.minutes(1))) func cancellingTheTaskStopsAPageCommandThatIsWaitingForItsPage() async {
+        let channel = FakeKitPageCodeChannel(clock: PageTestClock())
+        channel.connectionCount = 2                                             // several profiles: the page opens in front…
+        channel.addressShownAfterOpening = "https://login.example.com/sign-in"  // …and never arrives
+        var runTask: Task<KitCommandResult, Never>?
+        var pauseCount = 0
+        channel.onPause = { pauseCount += 1; runTask?.cancel() }
+        runTask = Task { await Self.run(channel, command: Self.pageCommand(pageAddress: Self.invitationsAddress)) }
+        #expect(await runTask?.value.outcome == .stopped)
+        #expect(pauseCount <= 2)
+    }
+
+    @Test func aStopHandlerTakenBackIsNotCalledAndOneAddedAfterStopRunsAtOnce() {
+        let stopSignal = KitRunStopSignal()
+        var calledHandlers: [String] = []
+        let takenBackHandlerIdentifier = stopSignal.onStop { calledHandlers.append("taken back") }
+        stopSignal.onStop { calledHandlers.append("kept") }
+        stopSignal.removeStopHandler(takenBackHandlerIdentifier)
+        stopSignal.stop()
+        #expect(calledHandlers == ["kept"])
+        stopSignal.onStop { calledHandlers.append("added after stop") }
+        #expect(calledHandlers == ["kept", "added after stop"])
     }
 
     @Test func whetherABackgroundRunMayHaveMissedPartOfThePageAndWhatTheFrontShows() {

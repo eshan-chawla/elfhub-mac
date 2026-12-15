@@ -103,16 +103,12 @@ struct InspectPageTool: ElfTool {
             send: reportKitActivity
         )
         let stopSignal = KitRunStopSignal()
-        let inspection = await withTaskCancellationHandler {
-            await pageCodeRunner.inspectPage(
-                opening: pageToOpen,
-                within: withinSelector.isEmpty ? nil : withinSelector,
-                loadsWholePageFirst: loadsWholePageFirst,
-                stopSignal: stopSignal
-            )
-        } onCancel: {
-            Task { @MainActor in stopSignal.stop() }
-        }
+        let inspection = await pageCodeRunner.inspectPage(
+            opening: pageToOpen,
+            within: withinSelector.isEmpty ? nil : withinSelector,
+            loadsWholePageFirst: loadsWholePageFirst,
+            stopSignal: stopSignal
+        )
         try Task.checkCancellation()
         // The browser came forward (and may show another page) either way.
         context.turnEffectLedger.didActOnScreen = true
