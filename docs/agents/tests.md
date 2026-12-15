@@ -17,6 +17,8 @@ One entry per test file, with what it covers.
   then fn first, whichever shortcut is pressed first winning, the fn-key warning)
 - `DictationKeyGestureTests` (hold to talk, slips, tap to start and stop, a long hold in tap mode, another key while held, Esc, the
   10-minute cap, a take ended elsewhere)
+- `DictateKeyStartsOnlyWhenHeldAloneTests` (a Dictate key pressed with another key starts nothing and leaves the Elf's speech alone, a key
+  held alone begins the take after the delay, a quick tap in tap mode; the delay is released by hand)
 - `FocusedFieldTextInserterTests` (the hard lines — password fields, secure input, private apps, a locked screen, another app in front —
   elfhub's own window, the insert → paste → type order, web areas, non-text targets only pasted into, private websites typed into but
   never read, `DictationPrivacyGate`'s table (the field's owner or the app in front blocked, a private or unreadable page, and with

@@ -543,7 +543,9 @@
   picker disables the other's) that types the user's own words into the field they're in, in any app — no Elf, no screenshot, no chat.
   `DictationKeyGesture` (pure): hold to talk (a press under 0.3 s is a slip), or tap to start and tap to stop (a quick tap goes
   hands-free, a long hold still works as hold); another key while it's held (fn + arrow) throws the take away, as does Esc; 10 minutes
-  at most. `FocusedFieldDictationController` (owned by `CompanionManager`): refuses while an Elf acts on the screen; stops the Elf's voice;
+  at most. `FocusedFieldDictationController` (owned by `CompanionManager`): key-down only waits, and nothing below starts until the key has been
+  held alone for 150 ms (`pillDelaySeconds`; another key, a release or Esc before then starts nothing, and a quick tap in tap mode begins
+  the take on release); then it refuses while an Elf acts on the screen; stops the Elf's voice;
   notes the app in front and its focused field (`DictationTarget`, `AccessibilityElementLocator.focusedTextFieldContext`: role, whether
   the caret can be set, ≤ 50 characters before it, never from a secure field) and asks Chromium/Electron apps to build their
   Accessibility tree. `DictationPrivacyGate` decides what's read: nothing from a privacy-blocked app, judged by the app that owns the
@@ -552,7 +554,7 @@
   website cases only while "Keep private websites private" is on, `PrivateWebsiteList.isGuardEnabled`); the text before the caret then
   neither goes to the speech service nor sets the spacing, and Learn from my corrections doesn't watch the field.
   Private websites are still typed into. It records through `BuddyDictationManager.startFocusedFieldDictation` (same speech-to-text as
-  push-to-talk; `currentTakePurpose` keeps it out of the Elf's voice state); shows the pill after 150 ms (`dictating`, in the user's
+  push-to-talk; `currentTakePurpose` keeps it out of the Elf's voice state); shows the pill as the take begins (`dictating`, in the user's
   blue, "tap fn to stop" when hands-free, then "transcribing", "cleaning up", "typing", and the result). `FocusedFieldTextInserter` with
   the pure `DictationInsertionPlanner`: refuses (keeping the words for Copy) under Secure Event Input, in a password field or
   privacy-blocked app (the field's owner or the app in front, as for Type as I speak), with the screen locked, or when another app is in

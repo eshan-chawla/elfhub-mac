@@ -231,8 +231,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   macOS's "Press 🌐 key to", only to warn).
 - **`DictationKeyGesture.swift`** (~140 lines) — Pure: the Dictate key's presses → start, finish or throw away a take (slips under 0.3 s,
   hands-free after a tap, another key while held, Esc, the 10-minute cap).
-- **`FocusedFieldDictationController.swift`** (~640 lines) — Runs a Dictate take: refusals, quieting the Elf, noting the target app and
-  field (its text before the caret goes to speech recognition as context, as `DictationPrivacyGate` allows), the pill (after 150 ms),
+- **`FocusedFieldDictationController.swift`** (~690 lines) — Runs a Dictate take: the held-alone wait before anything starts, refusals, quieting the Elf, noting the target app and
+  field (its text before the caret goes to speech recognition as context, as `DictationPrivacyGate` allows), the pill,
   the recited-words filter, warming a cleanup model on this Mac, cleanup, spoken snippets, inserting or finishing what was typed as it
   was said (`FocusedFieldLiveTyper`), the corrections watch, the action-log entry (length only), the last take for Copy, and the take's
   own latency timeline.
