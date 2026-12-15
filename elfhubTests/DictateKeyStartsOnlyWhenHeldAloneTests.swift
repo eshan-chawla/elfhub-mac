@@ -7,6 +7,7 @@
 //  alone for the delay. The delay is released by hand, so there are no sleeps.
 //
 
+import Combine
 import Foundation
 import Testing
 @testable import elfhub
@@ -44,11 +45,12 @@ struct DictateKeyStartsOnlyWhenHeldAloneTests {
     private func makeController(
         delay: HandReleasedDelay,
         counts: StartedWorkCounts,
-        keyBehavior: DictationKeyBehavior = .holdToTalk
+        keyBehavior: DictationKeyBehavior = .holdToTalk,
+        companionEventBus: CompanionEventBus? = nil
     ) -> FocusedFieldDictationController {
         let controller = FocusedFieldDictationController(
             buddyDictationManager: BuddyDictationManager(),
-            companionEventBus: CompanionEventBus(),
+            companionEventBus: companionEventBus ?? CompanionEventBus(),
             initialKeyBehavior: keyBehavior,
             initialIsCleanupEnabled: true
         )
@@ -66,9 +68,10 @@ struct DictateKeyStartsOnlyWhenHeldAloneTests {
 
         controller.handle(.pressed)
         #expect(!counts.didStartAnything, "key-down alone starts nothing")
+        let gateTask = controller.takeStartGateTask
         controller.handle(.otherKeyPressedWhileHeld)
         delay.release()
-        await controller.takeStartGateTask?.value
+        await gateTask?.value
 
         #expect(counts.prepareForTakeCount == 0, "the Elf's speech is not stopped")
         #expect(counts.warmUpCleanupModelCount == 0)
@@ -109,6 +112,85 @@ struct DictateKeyStartsOnlyWhenHeldAloneTests {
         #expect(counts.prepareForTakeCount == 1, "held alone until let go: the take begins")
         #expect(counts.recordingAndTargetCaptureCount == 1)
         #expect(controller.isTakeActive)
+        controller.cancelTake()
+    }
+
+    @Test func escapeDuringTheWaitStartsNothingAfterwards() async {
+        let delay = HandReleasedDelay()
+        let counts = StartedWorkCounts()
+        let controller = makeController(delay: delay, counts: counts)
+
+        controller.handle(.pressed)
+        let gateTask = controller.takeStartGateTask
+        controller.cancelTakeOnEscape()
+        delay.release()
+        await gateTask?.value
+
+        #expect(!counts.didStartAnything)
+        #expect(!controller.isTakeActive)
+    }
+
+    @Test func aPressWhileThePreviousTakeIsFinishingShowsNoListeningPillInHoldMode() async {
+        let delay = HandReleasedDelay()
+        let counts = StartedWorkCounts()
+        let companionEventBus = CompanionEventBus()
+        let controller = makeController(delay: delay, counts: counts, companionEventBus: companionEventBus)
+        var listeningPillCount = 0
+        let subscription = companionEventBus.events.sink { event in
+            if case .dictationListening = event { listeningPillCount += 1 }
+        }
+        defer { subscription.cancel() }
+
+        // A first take begins, then its key is let go too soon: it is thrown
+        // away but stays active (as a take that is still finishing does).
+        delay.release()
+        controller.handle(.pressed)
+        await controller.takeStartGateTask?.value
+        controller.handle(.released)
+        #expect(controller.isTakeActive)
+        let listeningPillCountAfterFirstTake = listeningPillCount
+
+        controller.handle(.pressed)
+        await controller.takeStartGateTask?.value
+
+        #expect(listeningPillCount == listeningPillCountAfterFirstTake, "a refused press shows no pill")
+        #expect(counts.prepareForTakeCount == 1, "and starts nothing")
+        controller.cancelTake()
+    }
+
+    @Test func aTapWhileThePreviousTakeIsFinishingShowsNoPillAndLeavesNoHandsFreeGesture() async {
+        let delay = HandReleasedDelay()
+        let counts = StartedWorkCounts()
+        let companionEventBus = CompanionEventBus()
+        let controller = makeController(
+            delay: delay,
+            counts: counts,
+            keyBehavior: .tapToStartAndStop,
+            companionEventBus: companionEventBus
+        )
+        var listeningPillCount = 0
+        let subscription = companionEventBus.events.sink { event in
+            if case .dictationListening = event { listeningPillCount += 1 }
+        }
+        defer { subscription.cancel() }
+
+        // A hands-free take that a second press finishes; it stays active.
+        controller.handle(.pressed)
+        controller.handle(.released)
+        controller.handle(.pressed)
+        controller.handle(.released)
+        #expect(controller.isTakeActive)
+        let listeningPillCountAfterFirstTake = listeningPillCount
+
+        delay.release()
+        controller.handle(.pressed)
+        let gateTask = controller.takeStartGateTask
+        controller.handle(.released)
+        await gateTask?.value
+
+        #expect(listeningPillCount == listeningPillCountAfterFirstTake)
+        #expect(!controller.keyGesture.isHandsFree, "a refused tap leaves no hands-free gesture")
+        #expect(counts.prepareForTakeCount == 1)
         controller.cancelTake()
     }
 }

@@ -72,7 +72,7 @@ final class FocusedFieldDictationController: ObservableObject {
 
     // MARK: Take state
 
-    private var keyGesture = DictationKeyGesture()
+    private(set) var keyGesture = DictationKeyGesture()
     /// Identifies the take now running, so a late callback from an earlier
     /// take never ends this one.
     private var currentTakeIdentifier = UUID()
@@ -111,8 +111,9 @@ final class FocusedFieldDictationController: ObservableObject {
         try await Task.sleep(nanoseconds: UInt64(FocusedFieldDictationController.pillDelaySeconds * 1_000_000_000))
     }
 
-    /// Replaces the note-the-target and start-recording step of a take that
-    /// has begun. Tests set it so no microphone or other app is touched.
+    /// Replaces the rest of a take's start once it has begun: noting the
+    /// target, the live typer, the 10-minute cap timer and the speech session.
+    /// Tests set it so no microphone or other app is touched.
     var beginRecordingAndTargetCapture: ((_ takeIdentifier: UUID) -> Void)?
 
     /// `initialKeyBehavior` and `initialIsCleanupEnabled` default to the saved
@@ -213,13 +214,16 @@ final class FocusedFieldDictationController: ObservableObject {
         // says how to stop it.
         if keyEvent == .released, takeAction == .none, keyGesture.isHandsFree {
             // The key was tapped and let go before the delay with no other
-            // key pressed: it was held alone, so the take begins now.
-            if !isTakeActive {
-                beginTakeIfKeyWasHeldAlone()
-            }
-            if isTakeActive {
+            // key pressed: it was held alone, so the take begins now. A press
+            // refused (the last take is still finishing) shows nothing.
+            takeStartGateTask?.cancel()
+            if beginTakeIfKeyWasHeldAlone() {
                 showListeningPill()
             }
+        }
+        if keyEvent == .released {
+            takeStartGateTask?.cancel()
+            takeStartGateTask = nil
         }
     }
 
@@ -279,32 +283,33 @@ final class FocusedFieldDictationController: ObservableObject {
                 return
             }
             guard let self, !Task.isCancelled else { return }
-            self.beginTakeIfKeyWasHeldAlone()
-            if self.isTakeActive {
+            if self.beginTakeIfKeyWasHeldAlone() {
                 self.showListeningPill()
             }
         }
     }
 
-    private func beginTakeIfKeyWasHeldAlone() {
-        takeStartGateTask?.cancel()
+    /// True only when a take really began. The caller cancels the wait first
+    /// when it isn't the wait itself (a task must not cancel itself).
+    private func beginTakeIfKeyWasHeldAlone() -> Bool {
         takeStartGateTask = nil
-        guard keyGesture.isTakeActive else { return }
-        beginTake()
+        guard keyGesture.isTakeActive else { return false }
+        return beginTake()
     }
 
-    private func beginTake() {
+    /// False when the press was refused and nothing started.
+    private func beginTake() -> Bool {
         // The last take is still being typed: this press does nothing.
         guard !isTakeActive else {
             keyGesture.takeEndedElsewhere()
-            return
+            return false
         }
         if let refusalReason = buddyDictationManager.isDictationInProgress
             ? "still finishing what you said. try again in a moment"
             : reasonDictationCannotStart() {
             keyGesture.takeEndedElsewhere()
             companionEventBus.emit(.hintRequested(refusalReason))
-            return
+            return false
         }
         // The last take's field is no longer watched once a new one starts.
         correctionWatcher.stopWatching()
@@ -323,7 +328,7 @@ final class FocusedFieldDictationController: ObservableObject {
 
         if let beginRecordingAndTargetCapture {
             beginRecordingAndTargetCapture(takeIdentifier)
-            return
+            return true
         }
 
         // Note the app and field now: that's where the words go.
@@ -401,6 +406,7 @@ final class FocusedFieldDictationController: ObservableObject {
                 }
             )
         }
+        return true
     }
 
     private func showListeningPill() {

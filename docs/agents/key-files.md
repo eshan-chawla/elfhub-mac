@@ -231,11 +231,11 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   macOS's "Press 🌐 key to", only to warn).
 - **`DictationKeyGesture.swift`** (~140 lines) — Pure: the Dictate key's presses → start, finish or throw away a take (slips under 0.3 s,
   hands-free after a tap, another key while held, Esc, the 10-minute cap).
-- **`FocusedFieldDictationController.swift`** (~690 lines) — Runs a Dictate take: the held-alone wait before anything starts, refusals, quieting the Elf, noting the target app and
-  field (its text before the caret goes to speech recognition as context, as `DictationPrivacyGate` allows), the pill,
-  the recited-words filter, warming a cleanup model on this Mac, cleanup, spoken snippets, inserting or finishing what was typed as it
-  was said (`FocusedFieldLiveTyper`), the corrections watch, the action-log entry (length only), the last take for Copy, and the take's
-  own latency timeline.
+- **`FocusedFieldDictationController.swift`** (~700 lines) — Runs a Dictate take: the held-alone wait before anything starts, refusals,
+  quieting the Elf, noting the target app and field (its text before the caret goes to speech recognition as context, as
+  `DictationPrivacyGate` allows), the pill, the recited-words filter, warming a cleanup model on this Mac, cleanup, spoken snippets,
+  inserting or finishing what was typed as it was said (`FocusedFieldLiveTyper`), the corrections watch, the action-log entry (length
+  only), the last take for Copy, and the take's own latency timeline.
 - **`DictationTypingLedger.swift`** (~305 lines) — Pure: Type as I speak's bookkeeping — what's typed, what a new committed text adds,
   whether the field still matches (`LiveTypingFieldReading`), when to stop, and the swap to the cleaned text at key-up.
 - **`FocusedFieldLiveTyper.swift`** (~245 lines) — Types committed text into the field while the user speaks: checks the field before
