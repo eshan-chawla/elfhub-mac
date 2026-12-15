@@ -697,9 +697,10 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   opened for a kit command; openTab (background in a collapsed "elfhub" group, or shown apart in a small unfocused popup window) and
   closeTab (only tabs it opened, with their own window, ids in
   `chrome.storage.session`, a tab the user went to kept, leftovers closed after 10 minutes); `userScriptsAllowed` in hello and ping;
-  runPageCode: `chrome.userScripts.execute` in the world `elfhub-kit-commands` on the tab still on the host elfhub named, the code
-  wrapped with `elfhub` inputs and waits, a result holding a password field's text dropped; setTimeout reconnect 1/2/5 s then a 30 s alarm,
-  focus/tab reconnects at most once per 10 s),
+  runPageCode: `chrome.userScripts.execute` in the world `elfhub-kit-commands` on the page still on the host elfhub named, checked
+  inside the injected code (`wrongHost`), and its address (`url`, the page's own) checked again by elfhub before the result is used,
+  the code wrapped with `elfhub` inputs and waits, a result holding a password field's text dropped; setTimeout reconnect 1/2/5 s
+  then a 30 s alarm, focus/tab reconnects at most once per 10 s),
   `page_map.js` (read-only DOM walk in document order, each open shadow root where its host sits; writes only `data-elfhub-id`;
   never a password value; each element's
   `tagName`; a random `documentToken` per document in both answers; scrollIntoView finds only a unique id, scrolls only an element
@@ -796,7 +797,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`KitRepair.swift`** (~185 lines) — background repairs of kit commands: `KitRepairRequest`, `KitRepairQueue` (held until the request
   is answered, one per command), `KitRepairInstruction` (the repair task's instruction with the code), `FixCommandTool` (`fix_command`),
   `KitRepairWording`.
-- **`KitPageCodeRunner.swift`** (~1160 lines) — page commands' code in a web page: `KitPageBrowser`, `KitPageTab`, `KitPageConnection`,
+- **`KitPageCodeRunner.swift`** (~1225 lines) — page commands' code in a web page: `KitPageBrowser`, `KitPageTab`, `KitPageConnection`,
   `KitPagePlacement` / `KitPagePlacementLesson` / `KitPageOpening` (background tab, checked once shown apart, or shown apart; shown in
   front only when the user said yes, `show_page`, and the app they were in brought back after),
   `KitPageCodeChannel`

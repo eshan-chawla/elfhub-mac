@@ -18,10 +18,11 @@ messaging host (`com.elfhub.browser_bridge`). Every click elfhub makes still goe
 Page commands: the one way a page is changed through the extension is a kit's page command (`run.js`), which elfhub sends with a
 `runPageCode` request after checking it (the kit passed elfhub's check, the page is on one of the kit's sites and not on
 elfhub's private list, action mode is on). The extension runs it once — in a tab it opened for the command (below), or else in the
-active tab of the focused window — only if that tab
-is still on the site elfhub named, through `chrome.userScripts.execute` in a world of its own (`elfhub-kit-commands`: the page's
-scripts can't see it; no eval). The code gets `elfhub.inputs`, `elfhub.find`, `elfhub.findAll`, `elfhub.text`,
-`elfhub.waitFor`, `elfhub.sleep`, `elfhub.timeLeft`, `elfhub.loadAll(itemSelector, { total, moreButton })` (loads one list, not the
+active tab of the focused window — only if the page
+is still on the site elfhub named (checked inside the page, in the code it injects; the answer says which page the code ran on, and
+elfhub checks that address again before using the result), through `chrome.userScripts.execute` in a world of its own
+(`elfhub-kit-commands`: the page's scripts can't see it; no eval). The code gets `elfhub.inputs`, `elfhub.find`, `elfhub.findAll`,
+`elfhub.text`, `elfhub.waitFor`, `elfhub.sleep`, `elfhub.timeLeft`, `elfhub.loadAll(itemSelector, { total, moreButton })` (loads one list, not the
 page: brings its last item into view and presses the list's own "Show more" until nothing more comes after a few tries, the total
 given is reached, or time runs out; it reports the count the page shows for the list) and `elfhub.scrollToEnd()` (the page, a screen
 at a time, at most 12), and returns its result, which goes back to elfhub as JSON (at most 64,000 characters). A result that holds

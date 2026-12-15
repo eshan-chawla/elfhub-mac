@@ -20,6 +20,39 @@ struct BrowserExtensionJavaScriptTests {
         #expect(outcome["ok"] as? Bool == false)
         #expect(outcome["error"] as? String == "Connect button not found")
     }
+
+    @Test func theWrapperRefusesAPageOnAnotherHostBeforeAnyOfTheCodeRuns() throws {
+        let harness = try ExtensionJavaScriptHarness(pageAddress: "https://bank.example.com/accounts")
+        let outcome = try harness.runWrappedPageCode("globalThis.pageCodeRan = true; return 1;", expectedHost: "www.linkedin.com")
+        #expect(outcome["ok"] as? Bool == false)
+        #expect(outcome["wrongHost"] as? Bool == true)
+        #expect(outcome["url"] as? String == "https://bank.example.com/accounts")
+        #expect(harness.context.objectForKeyedSubscript("pageCodeRan").isUndefined)
+    }
+
+    @Test func theWrapperSaysWhichPageTheCodeRanOn() throws {
+        let harness = try ExtensionJavaScriptHarness(pageAddress: "https://www.linkedin.com/feed/")
+        let outcome = try harness.runWrappedPageCode("return 1;", expectedHost: "WWW.LinkedIn.com")
+        #expect(outcome["ok"] as? Bool == true)
+        #expect(outcome["url"] as? String == "https://www.linkedin.com/feed/")
+        let failed = try harness.runWrappedPageCode("throw new Error(\"no\");", expectedHost: "www.linkedin.com")
+        #expect(failed["url"] as? String == "https://www.linkedin.com/feed/")
+    }
+
+    @Test func aPageWhoseHostCantBeReadOrNoSiteNamedCountsAsAnotherHost() throws {
+        let unreadableHarness = try ExtensionJavaScriptHarness(pageAddress: "https://www.linkedin.com/feed/")
+        unreadableHarness.context.evaluateScript("Object.defineProperty(globalThis.location, \"hostname\", { get() { throw new Error(\"unreadable\"); } });")
+        let unreadableOutcome = try unreadableHarness.runWrappedPageCode("globalThis.pageCodeRan = true; return 1;", expectedHost: "www.linkedin.com")
+        #expect(unreadableOutcome["wrongHost"] as? Bool == true)
+        #expect(unreadableOutcome["url"] as? String == "https://www.linkedin.com/feed/")
+        #expect(unreadableHarness.context.objectForKeyedSubscript("pageCodeRan").isUndefined)
+
+        // A page without a host (about:blank) doesn't match a site that is missing either.
+        let blankHarness = try ExtensionJavaScriptHarness(pageAddress: "about:blank")
+        let blankOutcome = try blankHarness.runWrappedPageCode("globalThis.pageCodeRan = true; return 1;", expectedHost: "")
+        #expect(blankOutcome["wrongHost"] as? Bool == true)
+        #expect(blankHarness.context.objectForKeyedSubscript("pageCodeRan").isUndefined)
+    }
 }
 
 struct ExtensionJavaScriptThrow: Error, Equatable {

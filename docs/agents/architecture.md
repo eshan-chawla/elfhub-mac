@@ -1126,15 +1126,22 @@
     `.localhost`, `.local`, `.lan`, `.home.arpa`, `.internal` or `.intranet`. A public name that resolves to a private address still
     loads (nothing resolves it first). `userScriptsAllowed` must be true (else the reason names chrome/allow-user-scripts). The kit
     card says "in a background tab", "in a small window of its own…", or why it ran in front. Then
-    "runPageCode" (`BrowserExtensionBridge.request(_:fields:on:timeoutSeconds:)`) with the code, inputs, that host and the time left;
-    the extension (1.3.0 and later, `userScripts` permission) checks the window is focused (or the tab is one it opened) and the tab still
-    on that host, runs the code with
+    "runPageCode" (`BrowserExtensionBridge.request(_:fields:on:timeoutSeconds:)`) with the code, inputs, that host and the time left,
+    only to an extension at 1.10.0 or later (`KitPageCodeRules.minimumExtensionVersionForCheckedPageCode`; an older one gets the reload
+    notice and no code); the extension (`userScripts` permission) checks the window is focused (or the tab is one it opened) and the
+    tab still on that host (refusing early), runs the code with
     `userScripts.execute` in the world `elfhub-kit-commands` (policy `script-src 'self'; object-src 'none'; connect-src 'none'`),
     wrapped in an async function given `elfhub` (`inputs`, `find`, `waitFor(selector, ms)`, `sleep`, `timeLeft`, all within the
-    command's time), and returns `{resultJSON}` (at most 64,000 characters; dropped when it holds a password or one-time-code field's
-    text, read before and after from its isolated world). The result reads as its text, "Done." for nothing, or JSON; Stop and
-    cancellation end the wait (the code itself runs to its own time limit in the page). `save_command` saves page code too (`kind:
-    page`, with `page` or `site`). `elfhub act check browser-extension-user-scripts` waits until a ping says the extension may run it.
+    command's time), and returns `{resultJSON, url}` (at most 64,000 characters; dropped when it holds a password or one-time-code
+    field's text, read before and after from its isolated world). The page is still on the host elfhub named, checked inside the
+    injected code (the wrapper's first statements compare `location.hostname`, a host it can't read counting as another one, and answer
+    `wrongHost` before any of the code runs; the whole-page load of the completeness check, `elfhubLoadWholePage(ms, expectedHost)`,
+    doesn't scroll a page on another host), and its address checked again by elfhub before the result is used: `url` is the page's
+    own `location.href` at the end of the run, and a missing one, a private website, this Mac or its network, or a host off the kit's
+    sites drops the result ("the page moved to <host> while <command> ran"), never as the code's fault. The result reads as its text,
+    "Done." for nothing, or JSON; Stop and cancellation end the wait (the code itself runs to its own time limit in the page).
+    `save_command` saves page code too (`kind: page`, with `page` or `site`). `elfhub act check browser-extension-user-scripts` waits
+    until a ping says the extension may run it.
   - **Screen steps** (`elfhub act`): `ElfhubEntryPoint` runs the binary as `KitActCommandLine` when started as `elfhub act …` (before
     AppKit), which sends one framed JSON request (`KitActProtocol`: open-url, open-app, wait [--gone], state, click [--count, --right,
     --keys], hover, drag, keys, type, check

@@ -151,5 +151,9 @@ struct BrowserExtensionFilesTests {
         #expect(BrowserExtensionFiles.files["page_map.js"]?.contains("globalThis.elfhubReadPageOutline = readPageOutline;") == true)
         // A result holding a password field's text never leaves the page.
         #expect(serviceWorker.contains("its result held what's in a password field"))
+        // The page's host is checked inside the page, by the code that runs there and before loading the whole page.
+        #expect(serviceWorker.contains("js: [{ code: wrappedPageCode(request.code, inputs, pageCodeMilliseconds(request), request.expectedHost) }]"))
+        #expect(serviceWorker.contains("await runInTab(chosenTab, loadWholePageInPage, [WHOLE_PAGE_LOAD_MILLISECONDS, request.expectedHost]);"))
+        #expect(BrowserExtensionFiles.files["page_map.js"]?.contains("if (expectedHost && location.hostname.toLowerCase() !== String(expectedHost).toLowerCase()) return { wrongHost: true };") == true)
     }
 }

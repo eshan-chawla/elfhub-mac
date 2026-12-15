@@ -351,10 +351,12 @@ One entry per test file, with what it covers.
   unless it was put in front on elfhub's asking), a list out of sight ended once it stops growing for 5 s, no click, event or network
   calls in the JS but the list's own "Show more" press and the out-of-sight scroll events; page code only through one `userScripts.execute`
   in its own world, while the window is focused, and
-  a result holding a password field's text dropped)
+  a result holding a password field's text dropped; the expected host passed to the wrapper and to the whole-page load, whose guard
+  in page_map.js answers `wrongHost`)
 - `BrowserExtensionJavaScriptTests` (the extension's own JavaScript run in JavaScriptCore against a fake page by
   `ExtensionJavaScriptHarness`: `wrappedPageCode` runs page code with its inputs and returns its result as JSON, a page code error
-  comes back as its message)
+  comes back as its message; a page on another host, one whose host can't be read, or no site named answers `wrongHost` before any of
+  the code runs; every answer carries the page's `url`)
 - `BrowserExtensionBridgeTests` (suites `NativeMessageFramingTests`: round trip, split chunks, two in one chunk, over 8 MB refused;
   `BrowserExtensionBridgePeerRulesTests`: nc + Chromium parent + same uid accepted, another executable, a non-browser or Safari parent,
   another uid refused; `ChromiumBrowserListTests`; `BrowserExtensionBridgeSocketTests` over a real socket in a short /tmp path with a fake
@@ -407,7 +409,9 @@ One entry per test file, with what it covers.
   addresses, which browser, the result's text; code sent with its inputs, host and time to the tab in front on a kit site; nothing
   sent for another site, a private site or app, no sites, no browser, a window the extension can't see, or user scripts off (naming
   chrome/allow-user-scripts); a browser behind brought forward and the page opened first; a page off the kit's sites never opened; a
-  redirect off the site timing out; the extension's reasons passed on; Stop; through `KitCommandRunner` with the kit's check (an
+  redirect off the site timing out; the extension's reasons passed on; Stop; a result dropped when the page it reports moved off the
+  kit's sites, onto a private one, or isn't said (never the code's fault); no code for an extension older than 1.10.0 (the fake's
+  default is that version); through `KitCommandRunner` with the kit's check (an
   unchecked kit's code never sent) and run counts; run.js on disk; page rules of the check; `save_command`'s page or site; the chrome
   kit's allow-user-scripts by DOM id; inspecting: the page opened and its outline returned without running code, never a private
   website before or after, the extension's reason passed on, inspect_page opening only a page the Elf was led to or on a kit's site;

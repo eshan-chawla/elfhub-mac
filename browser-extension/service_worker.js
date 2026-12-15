@@ -375,8 +375,8 @@ function readPageOutlineInPage(withinSelector, loadsWholePageFirst) {
   return globalThis.elfhubReadPageOutline(withinSelector, loadsWholePageFirst);
 }
 
-function loadWholePageInPage(maximumMilliseconds) {
-  return globalThis.elfhubLoadWholePage(maximumMilliseconds);
+function loadWholePageInPage(maximumMilliseconds, expectedHost) {
+  return globalThis.elfhubLoadWholePage(maximumMilliseconds, expectedHost);
 }
 
 // Runs inside the page (the extension's isolated world, not the command's): what password and
@@ -425,9 +425,22 @@ function pageCodeMilliseconds(request) {
 // The command's code inside a function that hands it `elfhub` (its inputs, waits that keep to its time,
 // and loadAll / scrollToEnd for lists that load as they scroll) and returns its result as JSON text, or
 // why it failed — and whether the page went on below what the code loaded, so elfhub can say a list may
-// be incomplete.
-function wrappedPageCode(code, inputs, timeoutMilliseconds) {
+// be incomplete. It first checks, inside the page, that the page is on the host elfhub named, and every
+// answer says which page it came from (`url`), which elfhub checks before it uses the result.
+function wrappedPageCode(code, inputs, timeoutMilliseconds, expectedHost) {
   return `(async () => {
+  // Read so that a host or address that can't be read is "", which is never the site elfhub named.
+  const pageHostNow = () => {
+    try { return typeof location.hostname === "string" ? location.hostname.toLowerCase() : ""; } catch (error) { return ""; }
+  };
+  const pageAddressNow = () => {
+    try { return typeof location.href === "string" ? location.href : ""; } catch (error) { return ""; }
+  };
+  // elfhub named the site; the page this code is in must be on it now, whatever the tab showed when it was checked.
+  const expectedPageHost = ${JSON.stringify(String(expectedHost).toLowerCase())};
+  if (expectedPageHost === "" || pageHostNow() !== expectedPageHost) {
+    return { ok: false, wrongHost: true, url: pageAddressNow() };
+  }
   const stringify = JSON.stringify;
   const deadline = Date.now() + ${timeoutMilliseconds};
   const outOfTime = () => new Error("out of time");
@@ -628,9 +641,10 @@ ${code}
       loadedWhileHidden,
       continuesBelow: pageContinuesBelow(),
       lists: listOutcomes,
+      url: pageAddressNow(),
     };
   } catch (error) {
-    return { ok: false, error: String((error && error.message) || error).slice(0, 300) };
+    return { ok: false, error: String((error && error.message) || error).slice(0, 300), url: pageAddressNow() };
   }
 })()`;
 }
@@ -653,7 +667,8 @@ async function runPageCode(request) {
   if (!chosenTab || chosenTab.id === undefined || !isReadableWebAddress(chosenTab.url)) {
     throw new Error("the tab in front isn't a web page");
   }
-  // elfhub chose the site from the tab it saw; the tab must still be on it.
+  // elfhub chose the site from the tab it saw; the tab must still be on it. This refuses early; the page
+  // itself is checked again inside it, by the whole-page load and by the code's own wrapper.
   if (new URL(chosenTab.url).hostname.toLowerCase() !== request.expectedHost.toLowerCase()) {
     throw new Error("the tab in front is on another site now");
   }
@@ -661,7 +676,10 @@ async function runPageCode(request) {
   // elfhub's completeness check runs the code a second time with everything the page loads as it
   // scrolls already loaded.
   if (request.loadWholePageFirst === true) {
-    await runInTab(chosenTab, loadWholePageInPage, [WHOLE_PAGE_LOAD_MILLISECONDS]);
+    const wholePageLoad = await runInTab(chosenTab, loadWholePageInPage, [WHOLE_PAGE_LOAD_MILLISECONDS, request.expectedHost]);
+    if (wholePageLoad.wrongHost === true) {
+      throw new Error("the tab in front is on another site now");
+    }
   }
   const passwordValuesBefore = await passwordFieldValues(target);
   await chrome.userScripts.configureWorld({
@@ -672,7 +690,7 @@ async function runPageCode(request) {
   const injectionResults = await chrome.userScripts.execute({
     target,
     worldId: PAGE_CODE_WORLD_ID,
-    js: [{ code: wrappedPageCode(request.code, inputs, pageCodeMilliseconds(request)) }],
+    js: [{ code: wrappedPageCode(request.code, inputs, pageCodeMilliseconds(request), request.expectedHost) }],
   });
   const injectionResult = injectionResults && injectionResults[0];
   if (!injectionResult) {
@@ -684,6 +702,10 @@ async function runPageCode(request) {
   const codeOutcome = injectionResult.result;
   if (!codeOutcome || typeof codeOutcome !== "object") {
     throw new Error("the page code returned nothing (it may have a syntax error)");
+  }
+  // The page had moved to another site by the time the code was in it: none of the code ran.
+  if (codeOutcome.wrongHost === true) {
+    throw new Error("the tab in front is on another site now");
   }
   if (codeOutcome.ok !== true) {
     throw new Error("the page code failed: " + String(codeOutcome.error || "no reason given"));
@@ -699,10 +721,10 @@ async function runPageCode(request) {
       throw new Error("its result held what's in a password field, so it was dropped");
     }
   }
-  const tabAfterRun = await chrome.tabs.get(chosenTab.id).catch(() => null);
   return {
     resultJSON,
-    url: tabAfterRun && tabAfterRun.url ? tabAfterRun.url : chosenTab.url,
+    // The page's own address at the end of the run, read inside it; elfhub checks it before using the result.
+    url: typeof codeOutcome.url === "string" ? codeOutcome.url : "",
     loadedMore: codeOutcome.loadedMore === true,
     loadedWhileHidden: codeOutcome.loadedWhileHidden === true,
     continuesBelow: codeOutcome.continuesBelow === true,

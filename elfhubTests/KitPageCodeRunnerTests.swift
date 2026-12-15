@@ -31,7 +31,7 @@ private final class FakeKitPageCodeChannel: KitPageCodeChannel {
     var defaultBrowser: String?
     var tabAddress = "https://www.linkedin.com/feed/"
     var userScriptsAllowed = true
-    var extensionVersion: String? = "1.6.0"
+    var extensionVersion: String? = KitPageCodeRules.minimumExtensionVersionForCheckedPageCode
     var answersForFocusedWindow = true
     var privateHosts: Set<String> = []
     var blockedBundleIdentifiers: Set<String> = []
@@ -59,9 +59,15 @@ private final class FakeKitPageCodeChannel: KitPageCodeChannel {
     var queuedAnswers: [Result<[String: Any], Error>] = []
     /// Where a tab the extension opens ends up (nil: the address asked for).
     var addressReachedByOpenedTab: String?
+    /// A runPageCode answer without "url" gets the address of the tab it
+    /// was sent to, as the extension says which page the code ran on; true
+    /// leaves it out, as an extension that doesn't say.
+    var omitsAddressAfterRunning = false
     private(set) var openTabRequests: [[String: Any]] = []
     private(set) var closedTabIdentifiers: [Int] = []
     private var nextTabIdentifier = 41
+    /// The address each tab the extension opened reached, by its id.
+    private var openedTabAddresses: [Int: String] = [:]
 
     init(clock: PageTestClock) {
         self.clock = clock
@@ -97,9 +103,11 @@ private final class FakeKitPageCodeChannel: KitPageCodeChannel {
         if requestType == "openTab" {
             openTabRequests.append(fields)
             nextTabIdentifier += 1
+            let reachedAddress = addressReachedByOpenedTab ?? (fields["address"] as? String ?? "")
+            openedTabAddresses[nextTabIdentifier] = reachedAddress
             return [
                 "tabId": nextTabIdentifier,
-                "url": addressReachedByOpenedTab ?? (fields["address"] as? String ?? ""),
+                "url": reachedAddress,
                 "userScriptsAllowed": userScriptsAllowed,
             ]
         }
@@ -117,10 +125,12 @@ private final class FakeKitPageCodeChannel: KitPageCodeChannel {
             while !Task.isCancelled { try? await Task.sleep(nanoseconds: 5_000_000) }
             throw CancellationError()
         }
-        if !queuedAnswers.isEmpty {
-            return try queuedAnswers.removeFirst().get()
+        var runAnswer = queuedAnswers.isEmpty ? try answer.get() : try queuedAnswers.removeFirst().get()
+        if runAnswer["url"] == nil && !omitsAddressAfterRunning {
+            let sentTabIdentifier = fields["tabId"] as? Int
+            runAnswer["url"] = sentTabIdentifier.flatMap { openedTabAddresses[$0] } ?? tabAddress
         }
-        return try answer.get()
+        return runAnswer
     }
 
     func isPrivacyBlockedApplication(_ bundleIdentifier: String) -> Bool { blockedBundleIdentifiers.contains(bundleIdentifier) }
@@ -298,6 +308,8 @@ struct KitPageCodeRunnerTests {
 
     @Test func aBrowserBehindIsBroughtToTheFrontAndThePageAddressOpenedFirst() async throws {
         let channel = FakeKitPageCodeChannel(clock: PageTestClock())
+        // Several profiles: only the window in front tells which, so the page opens through macOS.
+        channel.connectionCount = 2
         channel.frontmostProcessIdentifier = 1
         channel.tabAddress = "https://news.example.com/"
         let result = await Self.run(
@@ -322,6 +334,8 @@ struct KitPageCodeRunnerTests {
 
     @Test func aPageThatRedirectsOffTheSiteTimesOutWithoutRunningCode() async {
         let channel = FakeKitPageCodeChannel(clock: PageTestClock())
+        // Several profiles: the page opens through macOS, in the window in front.
+        channel.connectionCount = 2
         channel.addressShownAfterOpening = "https://login.example.com/sign-in"
         let result = await Self.run(channel, command: Self.pageCommand(pageAddress: "https://www.linkedin.com/feed/"))
         #expect(result.outcome == .failed)
@@ -349,11 +363,43 @@ struct KitPageCodeRunnerTests {
         #expect(await runTask.value.outcome == .stopped)
     }
 
+    @Test func aResultFromAPageThatMovedOffTheKitsSitesOrOntoAPrivateOneIsDropped() async {
+        let movedChannel = FakeKitPageCodeChannel(clock: PageTestClock())
+        movedChannel.answer = .success(["resultJSON": "\"account 12345\"", "url": "https://news.example.com/"])
+        let movedResult = await Self.run(movedChannel)
+        #expect(movedResult.outcome == .failed)
+        #expect(movedResult.summary == "the page moved to news.example.com while linkedin/accept-invitations ran, so its result was dropped.")
+        #expect(movedResult.standardOutput.isEmpty)
+        #expect(!movedResult.isTheCodesFault)
+
+        let privateChannel = FakeKitPageCodeChannel(clock: PageTestClock())
+        privateChannel.privateHosts = ["bank.example.com"]
+        privateChannel.answer = .success(["resultJSON": "\"account 12345\"", "url": "https://bank.example.com/accounts"])
+        #expect(await Self.run(privateChannel).summary == KitScreenActionExecutor.privateWebsiteRefusal)
+
+        let silentChannel = FakeKitPageCodeChannel(clock: PageTestClock())
+        silentChannel.omitsAddressAfterRunning = true
+        let silentResult = await Self.run(silentChannel)
+        #expect(silentResult.outcome == .failed)
+        #expect(silentResult.summary.contains("didn't say which page the code ran on"))
+    }
+
+    @Test func pageCodeIsSentOnlyToAnExtensionThatChecksThePageItself() async {
+        let channel = FakeKitPageCodeChannel(clock: PageTestClock())
+        channel.extensionVersion = "1.9.0"
+        let result = await Self.run(channel)
+        #expect(result.outcome == .failed)
+        #expect(result.summary.contains("older version (1.9.0): reload it"))
+        #expect(channel.sentFields.isEmpty)
+    }
+
     // MARK: Inspecting a page
 
     @Test func inspectingOpensThePageAndReturnsItsOutline() async throws {
         let clock = PageTestClock()
         let channel = FakeKitPageCodeChannel(clock: clock)
+        // Several profiles: the page opens through macOS, in the window in front.
+        channel.connectionCount = 2
         channel.tabAddress = "https://news.example.com/"
         let runner = KitPageCodeRunner(channel: channel, currentDate: { clock.now })
         let inspection = await runner.inspectPage(
@@ -593,8 +639,10 @@ struct KitPageCodeRunnerTests {
         let wholePageRun = await runner.run(code: "return 1;", of: Self.pageCommand(), in: Self.linkedInKit, reference: Self.reference, inputs: [:], loadsWholePageFirst: true, stopSignal: KitRunStopSignal())
         #expect(wholePageRun.summary.contains("reload it"))
         #expect(channel.sentFields.isEmpty)
-        // An ordinary run still works on 1.3.0; an unknown request reads as "reload".
-        #expect(await runner.run(code: "return 1;", of: Self.pageCommand(), in: Self.linkedInKit, reference: Self.reference, inputs: [:], stopSignal: KitRunStopSignal()).outcome == .done)
+        // An ordinary run is refused on 1.3.0 too (only an extension that checks the page itself gets code);
+        // an unknown request reads as "reload".
+        #expect(await runner.run(code: "return 1;", of: Self.pageCommand(), in: Self.linkedInKit, reference: Self.reference, inputs: [:], stopSignal: KitRunStopSignal()).summary.contains("older version (1.3.0): reload it"))
+        channel.extensionVersion = KitPageCodeRules.minimumExtensionVersionForCheckedPageCode
         channel.answer = .failure(BrowserExtensionBridgeError.extensionReported("unknown request type"))
         #expect(await Self.run(channel).summary.contains("reload it"))
         #expect(KitPageCodeRules.isExtensionVersion("1.10.0", atLeast: "1.5.0"))
@@ -906,7 +954,6 @@ struct KitPageCodeRunnerTests {
     @Test func aCommandWithAPageRunsInABackgroundTabThatIsClosedAfter() async throws {
         let clock = PageTestClock()
         let channel = FakeKitPageCodeChannel(clock: clock)
-        channel.extensionVersion = "1.8.0"
         channel.frontmostProcessIdentifier = 999
         let runner = KitPageCodeRunner(channel: channel, currentDate: { clock.now })
         var progressLines: [String] = []
@@ -928,7 +975,6 @@ struct KitPageCodeRunnerTests {
 
     @Test func withoutAPageWithAnOlderExtensionOrWithSeveralProfilesItRunsInFrontAndSaysWhy() async {
         let noPageChannel = FakeKitPageCodeChannel(clock: PageTestClock())
-        noPageChannel.extensionVersion = "1.8.0"
         let noPageResult = await Self.run(noPageChannel)
         #expect(noPageChannel.sentRequestTypes == ["runPageCode"])
         #expect(!noPageResult.ranInBackgroundTab)
@@ -945,7 +991,6 @@ struct KitPageCodeRunnerTests {
         }
 
         let profilesChannel = FakeKitPageCodeChannel(clock: PageTestClock())
-        profilesChannel.extensionVersion = "1.8.0"
         profilesChannel.connectionCount = 2
         let profilesLines = await Self.progressLines(profilesChannel, command: Self.pageCommand(pageAddress: Self.invitationsAddress))
         #expect(profilesChannel.openTabRequests.isEmpty)
@@ -957,7 +1002,7 @@ struct KitPageCodeRunnerTests {
         // As right after elfhub starts: connected, its hello not in yet.
         let channel = FakeKitPageCodeChannel(clock: PageTestClock())
         channel.extensionVersion = nil
-        channel.extensionVersionSaidAfterAPause = "1.8.0"
+        channel.extensionVersionSaidAfterAPause = KitPageCodeRules.minimumExtensionVersionForCheckedPageCode
         let lines = await Self.progressLines(channel, command: Self.pageCommand(pageAddress: Self.invitationsAddress))
         #expect(channel.openTabRequests.count == 1)
         #expect(channel.broughtToFront.isEmpty)
@@ -973,7 +1018,6 @@ struct KitPageCodeRunnerTests {
 
     @Test func aTabThatLandsOnAnotherSiteIsClosedAndNothingRunsThere() async {
         let channel = FakeKitPageCodeChannel(clock: PageTestClock())
-        channel.extensionVersion = "1.8.0"
         channel.addressReachedByOpenedTab = "https://accounts.example.com/login"
         let result = await Self.run(channel, command: Self.pageCommand(pageAddress: Self.invitationsAddress))
         #expect(result.outcome == .failed)
@@ -981,7 +1025,6 @@ struct KitPageCodeRunnerTests {
         #expect(channel.sentRequestTypes == ["openTab", "closeTab"])
 
         let privateChannel = FakeKitPageCodeChannel(clock: PageTestClock())
-        privateChannel.extensionVersion = "1.8.0"
         privateChannel.addressReachedByOpenedTab = "https://bank.example.com/"
         privateChannel.privateHosts = ["bank.example.com"]
         let privateResult = await Self.run(privateChannel, command: Self.pageCommand(pageAddress: Self.invitationsAddress))
@@ -991,7 +1034,6 @@ struct KitPageCodeRunnerTests {
 
     @Test func aStoppedRunStillClosesItsTab() async {
         let channel = FakeKitPageCodeChannel(clock: PageTestClock())
-        channel.extensionVersion = "1.8.0"
         channel.waitsUntilCancelled = true
         let stopSignal = KitRunStopSignal()
         let runTask = Task { await Self.run(channel, command: Self.pageCommand(pageAddress: Self.invitationsAddress), stopSignal: stopSignal) }
@@ -1046,7 +1088,6 @@ struct KitPageCodeRunnerTests {
         defer { try? FileManager.default.removeItem(at: rootURL) }
         let clock = PageTestClock()
         let channel = FakeKitPageCodeChannel(clock: clock)
-        channel.extensionVersion = "1.8.0"
         channel.queuedAnswers = [Self.hiddenListAnswer(count: 9, loadedWhileHidden: true), Self.hiddenListAnswer(count: 32, loadedWhileHidden: false)]
         let runner = KitCommandRunner(library: library, sessionRegistry: nil, isActionModeEnabled: { true }, hasAccessibilityPermission: { true }, pageCodeRunner: KitPageCodeRunner(channel: channel, currentDate: { clock.now }), recordAuditEntry: { _ in })
         var progressLines: [String] = []
@@ -1076,7 +1117,6 @@ struct KitPageCodeRunnerTests {
         defer { try? FileManager.default.removeItem(at: rootURL) }
         let clock = PageTestClock()
         let channel = FakeKitPageCodeChannel(clock: clock)
-        channel.extensionVersion = "1.8.0"
         channel.queuedAnswers = [Self.hiddenListAnswer(count: 9, loadedWhileHidden: true), Self.hiddenListAnswer(count: 9, loadedWhileHidden: false)]
         let runner = KitCommandRunner(library: library, sessionRegistry: nil, isActionModeEnabled: { true }, hasAccessibilityPermission: { true }, pageCodeRunner: KitPageCodeRunner(channel: channel, currentDate: { clock.now }), recordAuditEntry: { _ in })
         _ = await runner.run(Self.reference, inputs: [:], startedBy: .elf(name: "Pip"))
@@ -1091,7 +1131,6 @@ struct KitPageCodeRunnerTests {
     @Test func theCompletenessCheckLoadsTheWholePageShownApartWithoutBringingTheBrowserForward() async {
         let clock = PageTestClock()
         let channel = FakeKitPageCodeChannel(clock: clock)
-        channel.extensionVersion = "1.8.0"
         channel.frontmostProcessIdentifier = 999
         let runner = KitPageCodeRunner(channel: channel, currentDate: { clock.now })
         let result = await runner.run(
@@ -1108,7 +1147,6 @@ struct KitPageCodeRunnerTests {
     @Test func anInspectedAddressOpensInTheBackgroundAndIsClosedAfter() async {
         let clock = PageTestClock()
         let channel = FakeKitPageCodeChannel(clock: clock)
-        channel.extensionVersion = "1.8.0"
         let runner = KitPageCodeRunner(channel: channel, currentDate: { clock.now })
         let inspection = await runner.inspectPage(opening: URL(string: Self.invitationsAddress), within: nil, stopSignal: KitRunStopSignal())
         guard case .outline = inspection else {
@@ -1130,7 +1168,6 @@ struct KitPageCodeRunnerTests {
         defer { try? FileManager.default.removeItem(at: rootURL) }
         let clock = PageTestClock()
         let channel = FakeKitPageCodeChannel(clock: clock)
-        channel.extensionVersion = "1.8.0"
         channel.queuedAnswers = [Self.hiddenListAnswer(count: 20, loadedWhileHidden: true), Self.hiddenListAnswer(count: 20, loadedWhileHidden: true)]
         let runner = KitCommandRunner(library: library, sessionRegistry: nil, isActionModeEnabled: { true }, hasAccessibilityPermission: { true }, pageCodeRunner: KitPageCodeRunner(channel: channel, currentDate: { clock.now }), recordAuditEntry: { _ in })
         let result = await runner.run(Self.reference, inputs: [:], startedBy: .elf(name: "Pip"))
@@ -1142,7 +1179,6 @@ struct KitPageCodeRunnerTests {
     @Test func aShownRunThatFailsLeavesTheBackgroundsResult() async {
         let clock = PageTestClock()
         let channel = FakeKitPageCodeChannel(clock: clock)
-        channel.extensionVersion = "1.8.0"
         channel.queuedAnswers = [
             Self.hiddenListAnswer(count: 20, loadedWhileHidden: true),
             .failure(BrowserExtensionBridgeError.extensionReported("the page code failed: list is null")),
@@ -1245,7 +1281,6 @@ struct KitPageCodeRunnerTests {
     @Test func aCommandThatWithdrawsInvitationsRunsOnceEvenWhenItLoadedItsListOutOfSight() async {
         let clock = PageTestClock()
         let channel = FakeKitPageCodeChannel(clock: clock)
-        channel.extensionVersion = "1.8.0"
         channel.queuedAnswers = [Self.hiddenListAnswer(count: 5, loadedWhileHidden: true), Self.hiddenListAnswer(count: 5, loadedWhileHidden: false)]
         let runner = KitPageCodeRunner(channel: channel, currentDate: { clock.now })
         let withdrawingCode = "const { items } = await elfhub.loadAll('li.invitation'); items.forEach((item) => item.querySelector('button.withdraw').click()); return { count: items.length };"
@@ -1261,7 +1296,6 @@ struct KitPageCodeRunnerTests {
     @Test func aFailedBackgroundRunOfClickingCodeIsNotRunAgainAndKeepsItsResult() async {
         let clock = PageTestClock()
         let channel = FakeKitPageCodeChannel(clock: clock)
-        channel.extensionVersion = "1.8.0"
         channel.queuedAnswers = [.failure(BrowserExtensionBridgeError.extensionReported("the page code failed: list is null"))]
         let runner = KitPageCodeRunner(channel: channel, currentDate: { clock.now })
         let result = await runner.run(
@@ -1280,7 +1314,6 @@ struct KitPageCodeRunnerTests {
         defer { cleanUpContext() }
         let clock = PageTestClock()
         let channel = FakeKitPageCodeChannel(clock: clock)
-        channel.extensionVersion = "1.8.0"
         let unfinishedHiddenLoad: Result<[String: Any], Error> = .success([
             "resultJSON": "{\"count\":20}", "loadedMore": true, "loadedWhileHidden": true,
             "lists": [["count": 20, "complete": false, "reason": "out of time while the list still grew", "shownCount": 31]],
@@ -1335,7 +1368,6 @@ struct KitPageCodeRunnerTests {
     @Test func aShownRunThatGotLessLeavesTheBackgroundsResult() async {
         let clock = PageTestClock()
         let channel = FakeKitPageCodeChannel(clock: clock)
-        channel.extensionVersion = "1.9.0"
         // Its window ended up behind the user's: it got less than the background.
         channel.queuedAnswers = [Self.unfinishedHiddenListAnswer(count: 20), Self.unfinishedHiddenListAnswer(count: 10)]
         let runner = KitPageCodeRunner(channel: channel, currentDate: { clock.now })
@@ -1369,7 +1401,6 @@ struct KitPageCodeRunnerTests {
         defer { cleanUpContext() }
         let clock = PageTestClock()
         let channel = FakeKitPageCodeChannel(clock: clock)
-        channel.extensionVersion = "1.9.0"
         // The user is in elfhub's chat.
         channel.frontmostProcessIdentifier = 999
         channel.queuedAnswers = [Self.hiddenListAnswer(count: 31, loadedWhileHidden: false)]

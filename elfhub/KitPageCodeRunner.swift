@@ -29,11 +29,14 @@
 //      with the browser brought to the front, as does every command with an
 //      older extension or several profiles connected (its card says why);
 //    • the browser lets the extension run user scripts ("Allow User
-//      Scripts", which chrome/allow-user-scripts turns on).
-//  The extension checks again that the tab is still on that host, runs the
-//  code once with `elfhub.inputs`, and returns its result as JSON, which
-//  it drops when it holds what a password field holds. The command's
-//  timeout bounds the whole run; Stop and cancellation end the wait.
+//      Scripts", which chrome/allow-user-scripts turns on);
+//    • the extension is 1.10.0 or later, so it checks the page itself.
+//  The extension checks the host inside the page, in the code it injects,
+//  and elfhub checks the address it reports before using the result. The
+//  code runs once with `elfhub.inputs`, and its result comes back as JSON,
+//  which the extension drops when it holds what a password field holds.
+//  The command's timeout bounds the whole run; Stop and cancellation end
+//  the wait.
 //
 //  KitCommandRunner calls this for page commands, after the kit's check,
 //  so the trust rules are the same as for scripts. inspect_page uses the
@@ -296,6 +299,11 @@ nonisolated enum KitPageCodeRules {
     /// The extension that can put the small window in front when the user
     /// said yes to seeing the page (and close it after).
     static let minimumExtensionVersionForPagesShownInFront = "1.9.0"
+
+    /// The extension that checks the page's host inside the page, in the
+    /// code it injects, and says which page the code ran on. No older one
+    /// gets page code: its check could pass for a tab that then moved on.
+    static let minimumExtensionVersionForCheckedPageCode = "1.10.0"
 
     /// Why a command's page opens in front, through macOS, rather than in a
     /// tab of the extension's own: said on the command's card.
@@ -666,6 +674,11 @@ final class KitPageCodeRunner {
         guard KitPageCodeRules.isOnKitSite(host: tabHost, siteHosts: kit.websiteHosts) else {
             return Self.failed("the tab in front is on \(tabHost), not one of the \(kit.name) kit's sites (\(KitPageCodeRules.sitesText(kit.websiteHosts))): open one of them first.")
         }
+        // An older extension checks only the tab before injecting, so a page
+        // that moved on in between would still get the code.
+        guard KitPageCodeRules.isExtensionVersion(tab.extensionVersion, atLeast: KitPageCodeRules.minimumExtensionVersionForCheckedPageCode) else {
+            return Self.failed(KitPageCodeRules.outdatedExtensionReason(browserName: browser.name, version: tab.extensionVersion))
+        }
         guard tab.userScriptsAllowed else {
             return Self.failed("\(browser.name) doesn't let elfhub's extension run page code yet: \"Allow User Scripts\" is off on its details page (\(KitPageCodeRules.extensionDetailsAddress)). The chrome/allow-user-scripts command turns it on.")
         }
@@ -703,6 +716,23 @@ final class KitPageCodeRunner {
             return failedResult
         }
         if stopSignal.isStopRequested { return Self.stopped }
+
+        // The extension checked the host inside the page; the address the
+        // page reports at the end of the run is checked here again, so no
+        // result from another site, a private one or this Mac's network is
+        // used. None of these is the code's fault.
+        guard let returnedAddress = answer["url"] as? String,
+              let returnedHost = BrowserPageMapBuilder.pageHost(fromWebAreaAddress: returnedAddress),
+              !returnedHost.isEmpty else {
+            return Self.failed("elfhub's extension in \(browser.name) didn't say which page the code ran on, so its result was dropped.")
+        }
+        if channel.isPrivateWebsite(host: returnedHost) {
+            return Self.failed(KitScreenActionExecutor.privateWebsiteRefusal)
+        }
+        if KitPageCodeRules.isOnThisMacOrItsNetwork(host: returnedHost)
+            || !KitPageCodeRules.isOnKitSite(host: returnedHost, siteHosts: kit.websiteHosts) {
+            return Self.failed("the page moved to \(returnedHost) while \(commandReference) ran, so its result was dropped.")
+        }
 
         let resultJSON = answer["resultJSON"] as? String ?? "null"
         let resultText = KitPageCodeRules.resultText(fromResultJSON: resultJSON)

@@ -555,7 +555,9 @@
     return scrollAreasWithMoreBelow().every((scrollArea) => scrollArea.scrollTop + scrollArea.clientHeight >= scrollArea.scrollHeight - 4);
   }
 
-  async function loadWholePage(maximumMilliseconds) {
+  // `expectedHost`: the site elfhub named for a page command; a page on another one now isn't scrolled at all.
+  async function loadWholePage(maximumMilliseconds, expectedHost) {
+    if (expectedHost && location.hostname.toLowerCase() !== String(expectedHost).toLowerCase()) return { wrongHost: true };
     const deadline = Date.now() + Math.min(Math.max(Number(maximumMilliseconds) || 15000, 1000), 30000);
     let lastSignature = "";
     let quietSince = Date.now();
