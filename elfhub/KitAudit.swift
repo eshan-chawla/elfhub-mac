@@ -112,28 +112,49 @@ nonisolated enum KitStaticChecks {
     /// slow to check.
     private static let foldersInFrontOfACommandPattern = #"((?:[^\s;&|(+-][^\s;&|(]*)?/)?"#
 
+    private static let shellNamePattern = #"(?:sh|bash|zsh|ksh|dash)"#
+    /// The programs that run a file of code they are given: the shells and
+    /// the other interpreters. interpreterNames holds the same names, to
+    /// compare a word with.
+    private static let interpreterNamePattern = #"(?:sh|bash|zsh|ksh|dash|python3?|perl|ruby|osascript)"#
+    private static let interpreterNames: Set<String> = ["sh", "bash", "zsh", "ksh", "dash", "python", "python3", "perl", "ruby", "osascript"]
+    /// The value an option takes (pipefail, extglob, a file, a language). It
+    /// doesn't start with - or + (that is the next option) and isn't an
+    /// interpreter, which is matched from its own place instead. So no
+    /// option is also a place an interpreter could start (as no folders in
+    /// front of a command start with - or +), and a long line is read once.
+    private static let optionValuePattern = #"(?!(?:[^\s;&|(]*/)?"# + interpreterNamePattern + #"(?:\s|$))[^\s;&|(+-][^\s;&|(]*"#
+    /// A shell's options that take a value: -o pipefail, -euo pipefail,
+    /// -O extglob, +o posix, --rcfile file.
+    private static let shellOptionWithAValuePattern = #"(?:[-+][a-zA-Z]*[oO]|--(?:rcfile|init-file))\s+"# + optionValuePattern
+    /// Any other option: a group of short ones (-e, -x, -) or a long one (--norc).
+    private static let optionWithoutAValuePattern = #"[-+][^\s;&|(]*"#
+
     /// A shell (sh, bash, zsh, ksh or dash) given text to run: after any
     /// options, a group of short options with c in it (-c, -lc, -ce). The
     /// options in front can be groups of short ones (-e, -x), long ones
     /// (--norc) and ones that take a value (-o pipefail, -euo pipefail,
     /// -O extglob, +o posix, --rcfile file). The first word that isn't an
     /// option ends them: bash ./build.sh -c gives -c to the script.
-    private static let shellGivenTextToRunPattern: String = {
-        let shellName = #"(?:sh|bash|zsh|ksh|dash)"#
-        // A value doesn't start with - or + (that is the next option) and
-        // isn't a shell, which is matched from its own place instead. So no
-        // option is also a place a shell could start (as no folders in front
-        // of a command start with - or +), and a long line is read once.
-        let optionValue = #"(?!(?:[^\s;&|(]*/)?"# + shellName + #"(?:\s|$))[^\s;&|(+-][^\s;&|(]*"#
-        let optionWithAValue = #"(?:[-+][a-zA-Z]*[oO]|--(?:rcfile|init-file))\s+"# + optionValue
-        let optionWithoutAValue = #"[-+][^\s;&|(]*"#
-        // Each option is matched once and kept ((?>…)), and -c is looked
-        // for before each next option (*?), so a line of many options isn't
-        // tried in every way it could be split (without them, "bash" and 25
-        // times " -o x" took 15 seconds).
-        return #"(^|[;&|(\s])"# + foldersInFrontOfACommandPattern + shellName
-            + #"(?>\s+(?:"# + optionWithAValue + "|" + optionWithoutAValue + #"))*?\s+-[a-zA-Z]*c"#
-    }()
+    /// Each option is matched once and kept ((?>…)), and -c is looked for
+    /// before each next option (*?), so a line of many options isn't tried
+    /// in every way it could be split (without them, "bash" and 25 times
+    /// " -o x" took 15 seconds).
+    private static let shellGivenTextToRunPattern = #"(^|[;&|(\s])"# + foldersInFrontOfACommandPattern + shellNamePattern
+        + #"(?>\s+(?:"# + shellOptionWithAValuePattern + "|" + optionWithoutAValuePattern + #"))*?\s+-[a-zA-Z]*c"#
+
+    /// A `.` or `source` of another file. It counts where a command starts
+    /// (the line's start, or after ;, &, |, ( or {), also after if, elif,
+    /// while, until or ! there, and after then, do or else; a keyword or !
+    /// counts only with whitespace after it ("do." is one word, "!." is no
+    /// "not"), while ";. file" is a source. "if source is None:" (Python)
+    /// and "# only if source exists" are no source: a `source` or `.`
+    /// followed by a comparison (is, in, and, or, not, or a word starting
+    /// with =, !, < or >) is a variable compared, except <( (a file made
+    /// from a command's output, as in source <(curl …)).
+    private static let sourceOfAnotherFilePattern =
+        #"(?:(^|[;&|({])\s*(?:(?:if|elif|while|until|!)\s+)*|\b(?:then|do|else)\s+)(\.|source)\s+"#
+        + #"(?!(?:is|in|and|or|not)(?:\s|$)|<(?!\()|[=!>])\S"#
 
     private static let rules: [Rule] = [
         // Never.
@@ -144,10 +165,7 @@ nonisolated enum KitStaticChecks {
         Rule(#"\bxxd\s+-r\b"#, "decodes hidden content (xxd)", blocksUse: true),
         Rule(#"(^|[;&|(\s])eval\s"#, "runs text as code (eval)", blocksUse: true),
         Rule(shellGivenTextToRunPattern, "runs text as code (sh -c)", blocksUse: true),
-        // then, do, else, if, elif, while and until are keywords, and ! is
-        // the shell's "not", only when whitespace follows them ("do." is one
-        // word, "!." is no "not"), while ";. file" is a source.
-        Rule(#"(^|[;&|({])\s*(\.|source)\s+\S|(\b(then|do|else|if|elif|while|until)|!)\s+(\.|source)\s+\S"#, "runs another file as code (source)", blocksUse: true),
+        Rule(sourceOfAnotherFilePattern, "runs another file as code (source)", blocksUse: true),
         Rule(#"/dev/(tcp|udp)/"#, "opens a raw network connection", blocksUse: true),
         Rule(#"\bsecurity\s+(find|dump|export)-"#, "reads the keychain", blocksUse: true),
         Rule(#"Library/Keychains"#, "reaches into the keychain's files", blocksUse: true),
@@ -206,9 +224,11 @@ nonisolated enum KitStaticChecks {
     )
     private static let downloadAddressPattern = try! NSRegularExpression(pattern: #"https?://[^\s"';|&)>]+"#, options: [])
     /// The runs of characters that can stand on their own as a file name in
-    /// the patterns of runsDownloadedFile: a downloaded name can only be run
-    /// on a line where it is one of these.
-    private static let wordOnALinePattern = try! NSRegularExpression(pattern: #"[^\s"'/;&|)]+"#, options: [])
+    /// runsDownloadedFile's pattern and its look at chmod and cat: a
+    /// downloaded name can only be run on a line where it is one of these.
+    private static let wordOnALinePattern = try! NSRegularExpression(pattern: #"[^\s"'/;&|()<>`]+"#, options: [])
+    /// A chmod mode, as a whole word, that adds execute (executableChmodModePattern).
+    private static let executableChmodModeExpression = try! NSRegularExpression(pattern: "^" + executableChmodModePattern + "$", options: [])
 
     /// A rule that matched, at the line it is reported on; its index is in
     /// the rule list the file was checked with.
@@ -339,9 +359,13 @@ nonisolated enum KitStaticChecks {
         }
         var fileNames: Set<String> = []
         for savedPath in savedPaths {
-            let fileName = savedPath.components(separatedBy: "/").last ?? savedPath
-            // An address or folder ending in /, > /dev/null, and -O- (standard output) save no file of their own.
-            guard !fileName.isEmpty, fileName != "null", !fileName.hasPrefix("-") else { continue }
+            // The shell reads < as reading a file, so "-o f<in" saves f.
+            let lastPathComponent = savedPath.components(separatedBy: "/").last ?? savedPath
+            let fileName = String(lastPathComponent.prefix { $0 != "<" })
+            // An address or folder ending in /, > /dev/null, and -O- (standard output) save no file of their own, and a
+            // name with ( or ` in it is made by a command, so the text doesn't say what it is.
+            guard !fileName.isEmpty, fileName != "null", !fileName.hasPrefix("-"),
+                  !fileName.contains("("), !fileName.contains("`") else { continue }
             fileNames.insert(fileName)
         }
         return fileNames
@@ -355,17 +379,18 @@ nonisolated enum KitStaticChecks {
     /// each taken without giving any back, so a long word is read once.
     private static let executableChmodModePattern = #"(?:(?=\S*?[+=][rwxXst]*x)\S++|[0246]*+[1357][0-7]*+)"#
 
-    /// Whether the line runs one of those files: through an interpreter, or by making it executable. A `.` or
-    /// `source` of any file is the source rule's, so `jq . data.json` and `find . -name data.json` run nothing.
+    /// Whether the line runs one of those files: through an interpreter (named after its options, or as its standard input:
+    /// sh < f, cat f | sh), or by making it executable (chmod, wherever among its files it is named). A `.` or `source` of
+    /// any file is the source rule's, so `jq . data.json` and `find . -name data.json` run nothing.
     private static func runsDownloadedFile(_ scriptLine: String, downloadedFileNames: Set<String>) -> Bool {
         guard !downloadedFileNames.isEmpty else { return false }
-        // In the patterns below a file name has a space, a quote, /, ;, &,
-        // | or ) (or the line's end) on each side, and a downloaded name
-        // holds none of these, so only names that are whole words of the
-        // line (wordOnALinePattern) can match. Those are tried together, as
-        // alternatives in one pattern, so a kit that downloads many files
-        // costs one match per pattern on a line that names them, and none
-        // on any other line.
+        // In the pattern below a file name has a space, a quote, /, <, ;, &,
+        // | or ) (or the line's end) on each side, the words of chmod and cat
+        // are split at those and at (, > and `, and a downloaded name holds
+        // none of these, so only names that are whole words of the line
+        // (wordOnALinePattern) can be found. The pattern tries them together,
+        // as alternatives, so a kit that downloads many files costs one match
+        // on a line that names them, and none on any other line.
         let wholeLineRange = NSRange(scriptLine.startIndex..., in: scriptLine)
         var wordsOnTheLine: Set<String> = []
         for wordMatch in wordOnALinePattern.matches(in: scriptLine, range: wholeLineRange) {
@@ -376,28 +401,90 @@ nonisolated enum KitStaticChecks {
         let downloadedFileNamesOnTheLine = downloadedFileNames.intersection(wordsOnTheLine)
         guard !downloadedFileNamesOnTheLine.isEmpty else { return false }
 
+        // An interpreter and its options: a shell's take values as in the sh
+        // -c rule, osascript's -l takes a language, and the options of the
+        // others take none. Each option is kept once matched, and the file is
+        // looked for before each next option, as in the sh -c rule. The file
+        // is named, or read from standard input (sh < f).
+        let interpreterAndItsOptions = "(?:" + shellNamePattern
+            + #"(?>\s+(?:"# + shellOptionWithAValuePattern + "|" + optionWithoutAValuePattern + #"))*?"#
+            + #"|osascript(?>\s+(?:-l\s+"# + optionValuePattern + "|" + optionWithoutAValuePattern + #"))*?"#
+            + #"|(?:python3?|perl|ruby)(?>\s+"# + optionWithoutAValuePattern + #")*?)"#
         let fileNameAlternatives = "(?:" + downloadedFileNamesOnTheLine.sorted().map(NSRegularExpression.escapedPattern(for:)).joined(separator: "|") + ")"
-        // An option in front of the file ends at ;, &, | or ( as well as at
-        // a space, as in foldersInFrontOfACommandPattern, so an option is
-        // never also a command to read the rest of the line from.
-        let runningPatterns = [
-            #"(^|[;&|(\s])"# + foldersInFrontOfACommandPattern
-                + #"(sh|bash|zsh|ksh|dash|python3?|perl|ruby|osascript)\s+(-[^\s;&|(]+\s+)*["']?(\S*/)?"#
-                + fileNameAlternatives + #"["']?(\s|$|[;&|)])"#,
-            // Options may come before the mode (chmod -v +x, chmod -R 755).
-            // An option is letters only, so a mode such as -w,u+x is still
-            // read as the mode, and a mode of only letters after - takes
-            // execute away; each option is kept once matched (*+). chmod
-            // right after - (an option -chmod) is no chmod, or every such
-            // option would start the options over (7 seconds for 17,000).
-            #"(?<!-)\bchmod\s+(?:-[a-zA-Z]+\s+)*+"# + executableChmodModePattern + #"\s+["']?(\S*/)?"#
-                + fileNameAlternatives + #"["']?(\s|$|[;&|)])"#,
-        ]
-        return runningPatterns.contains { runningPattern in
-            // The file names are escaped, so the pattern is always valid.
-            let runningExpression = try! NSRegularExpression(pattern: runningPattern, options: [])
-            return runningExpression.firstMatch(in: scriptLine, range: wholeLineRange) != nil
+        let interpreterRunningPattern = #"(^|[;&|(\s])"# + foldersInFrontOfACommandPattern + interpreterAndItsOptions
+            + #"\s+(?:<\s*)?["']?(\S*/)?"# + fileNameAlternatives + #"["']?(\s|$|[;&|)])"#
+        // The file names are escaped, so the pattern is always valid.
+        let interpreterRunningExpression = try! NSRegularExpression(pattern: interpreterRunningPattern, options: [])
+        if interpreterRunningExpression.firstMatch(in: scriptLine, range: wholeLineRange) != nil { return true }
+
+        // chmod and cat can name their files anywhere among many, so those
+        // are looked for in the line's words, read once, rather than by a
+        // pattern that would read the rest of the line again from every
+        // chmod or cat.
+        for pipelineCommands in commandWordsOfEachPipeline(onLine: scriptLine) {
+            for (commandIndex, commandWords) in pipelineCommands.enumerated() {
+                if makesExecutable(commandWords, aFileNamedOneOf: downloadedFileNamesOnTheLine) { return true }
+                let nextCommandWords = commandIndex + 1 < pipelineCommands.count ? pipelineCommands[commandIndex + 1] : []
+                if let nextCommandName = nextCommandWords.first, interpreterNames.contains(lastPathComponent(of: nextCommandName)),
+                   readsOut(commandWords, aFileNamedOneOf: downloadedFileNamesOnTheLine) {
+                    return true
+                }
+            }
         }
+        return false
+    }
+
+    /// The line's pipelines (split where the shell starts another command:
+    /// at ;, &, (, ) and `), each as its commands (split at |; || leaves an
+    /// empty one between, which pipes nothing), each as its words (split at
+    /// whitespace, < and >, so a redirect's file is a word of its own) with
+    /// quotes trimmed from their ends.
+    private static func commandWordsOfEachPipeline(onLine scriptLine: String) -> [[[String]]] {
+        let pipelineSeparators = CharacterSet(charactersIn: ";&()`")
+        let commandSeparators = CharacterSet(charactersIn: "|")
+        let wordSeparators = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "<>"))
+        let quotes = CharacterSet(charactersIn: "\"'")
+        return scriptLine.components(separatedBy: pipelineSeparators).map { pipelineText in
+            pipelineText.components(separatedBy: commandSeparators).map { commandText in
+                commandText.components(separatedBy: wordSeparators)
+                    .map { commandWord in commandWord.trimmingCharacters(in: quotes) }
+                    .filter { commandWord in !commandWord.isEmpty }
+            }
+        }
+    }
+
+    private static func lastPathComponent(of commandWord: String) -> String {
+        commandWord.components(separatedBy: "/").last ?? commandWord
+    }
+
+    /// Whether the command is a chmod (by any path) whose mode, after any
+    /// options of letters only (-v, -R), adds execute, and one of the files
+    /// after the mode is one of the names. chmod +x * names no file, so it
+    /// isn't counted.
+    private static func makesExecutable(_ commandWords: [String], aFileNamedOneOf fileNames: Set<String>) -> Bool {
+        guard let chmodIndex = commandWords.firstIndex(where: { lastPathComponent(of: $0) == "chmod" }) else { return false }
+        var modeIndex = chmodIndex + 1
+        while modeIndex < commandWords.count, isOptionOfLettersOnly(commandWords[modeIndex]) {
+            modeIndex += 1
+        }
+        guard modeIndex < commandWords.count else { return false }
+        let modeWord = commandWords[modeIndex]
+        let modeAddsExecute = executableChmodModeExpression.firstMatch(in: modeWord, range: NSRange(modeWord.startIndex..., in: modeWord)) != nil
+        guard modeAddsExecute else { return false }
+        return commandWords[(modeIndex + 1)...].contains { fileNames.contains(lastPathComponent(of: $0)) }
+    }
+
+    /// A word such as -v or -R: a mode such as -w,u+x isn't one, and a mode
+    /// of only letters after - (-x) takes execute away, so it can be skipped.
+    private static func isOptionOfLettersOnly(_ commandWord: String) -> Bool {
+        commandWord.count >= 2 && commandWord.hasPrefix("-")
+            && commandWord.dropFirst().allSatisfy { character in character.isASCII && character.isLetter }
+    }
+
+    /// Whether the command is a cat (by any path) of one of the names, among its files.
+    private static func readsOut(_ commandWords: [String], aFileNamedOneOf fileNames: Set<String>) -> Bool {
+        guard let catIndex = commandWords.firstIndex(where: { lastPathComponent(of: $0) == "cat" }) else { return false }
+        return commandWords[(catIndex + 1)...].contains { fileNames.contains(lastPathComponent(of: $0)) }
     }
 
     /// The text with every line ending turned into a line feed. A lone

@@ -174,7 +174,8 @@ struct KitAuditTests {
 
     @Test func downloadedDataThatIsOnlyReadOrKeptPrivateIsNotRun() {
         for downloadLine in ["curl -s https://example.com/data.json -o data.json\n", "curl -sO https://example.com/data.json\n"] {
-            for readingLine in ["jq . data.json", "find . -name data.json", "chmod 600 data.json", "chmod 644 data.json", "chmod 0644 data.json"] {
+            for readingLine in ["jq . data.json", "find . -name data.json", "chmod 600 data.json", "chmod 644 data.json", "chmod 0644 data.json",
+                                "python3 process.py data.json", "cat data.json | jq ."] {
                 #expect(!Self.problems(in: downloadLine + readingLine + "\n").contains { $0.problem == "runs a file it downloads" },
                         "\(downloadLine)\(readingLine)")
             }
@@ -191,13 +192,38 @@ struct KitAuditTests {
         #expect(!Self.problems(in: "curl -s https://example.com/f -o f\nchmod -v 644 f\n").contains { $0.problem == "runs a file it downloads" })
     }
 
+    @Test func aDownloadedFileRunAfterOptionsFromStandardInputOrAmongOtherFilesBlocksIt() {
+        let runningLines = [
+            // Options that take a value.
+            "bash -euo pipefail f", "bash -o pipefail f", "sh -e -o errexit f", "osascript -l JavaScript f",
+            // Standard input.
+            "sh < f", "bash <f", "sh -s < f", "python3 < f", "cat f | sh", "cat helper.sh f | bash",
+            // chmod naming the file among others.
+            "chmod +x helper.sh f", "chmod 755 a f", "chmod +x -- f",
+        ]
+        for runningLine in runningLines {
+            #expect(Self.problems(in: "curl -s https://example.com/f -o f\n\(runningLine)\n")
+                .contains { $0.problem == "runs a file it downloads" && $0.lineNumber == 2 && $0.blocksUse }, "\(runningLine)")
+        }
+    }
+
     @Test func aSourceAfterIfElifWhileUntilOrABangBlocksIt() {
         for blockedScript in ["if . ./x; then :; fi", "while source ./x; do :; done", "! . ./x", "if ! . ./x; then :; fi",
-                              "if false; then :; elif . ./x; then :; fi", "until source ./x; do :; done"] {
+                              "if false; then :; elif . ./x; then :; fi", "until source ./x; do :; done", ". ./lib.sh",
+                              "if true; then source \"$HOME/x\"; fi", "for f in a; do . ./lib.sh; done",
+                              "source <(curl -s https://example.com/x)"] {
             #expect(Self.problems(in: blockedScript).contains { $0.problem == "runs another file as code (source)" && $0.blocksUse }, "\(blockedScript)")
         }
-        // A keyword, or !, with no space after it is no keyword.
-        for harmlessScript in ["echo \"if. nothing\"", "x=1 # while. ok", "echo \"Done!. Next\"", "echo \"wow!.source x\""] {
+        // A keyword, or !, with no space after it is no keyword; if, elif, while, until and ! count only where a command
+        // starts; and a source followed by a comparison is a variable, as in Python or AppleScript.
+        let harmlessScripts = [
+            "echo \"if. nothing\"", "x=1 # while. ok", "echo \"Done!. Next\"", "echo \"wow!.source x\"",
+            "    if source is None:", "    elif source == \"web\":", "    while source != \"\":", "if source in SOURCES:",
+            "        if source and target:", "  if source is missing value then", "# only if source exists",
+            "# retry while source is busy", "# keep going until source is empty",
+            "echo \"Skipping: nothing to do if source unchanged\"",
+        ]
+        for harmlessScript in harmlessScripts {
             #expect(Self.problems(in: harmlessScript).isEmpty, "\(harmlessScript)")
         }
     }
