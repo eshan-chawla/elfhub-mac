@@ -5,9 +5,11 @@
 //  Runs one kit command: a page command's run.js inside a web page
 //  (KitPageCodeRunner), or its run.sh, as `/bin/sh run.sh` in the command's
 //  folder (an exported kit loses the file's execute bit), with
+//  these three set for a screen command only:
 //    ELFHUB_ACT          the `elfhub act` wrapper, for screen steps
 //    ELFHUB_RUN_TOKEN    the run's token, so those steps are accepted
 //    ELFHUB_ACT_SOCKET   where to send them
+//  and, for every command,
 //    ELFHUB_INPUT_<NAME> each input ("folder" → ELFHUB_INPUT_FOLDER)
 //  and a plain PATH. The command's timeout (COMMAND.md, at most 5 minutes)
 //  ends it, and so do Stop and the task being cancelled. Output is kept up
@@ -405,12 +407,16 @@ final class KitCommandRunner {
         }
 
         let deadline = currentDate().addingTimeInterval(TimeInterval(command.timeoutInSeconds))
-        let sessionTicket = sessionRegistry?.beginSession(
-            for: commandReference,
-            deadline: deadline,
-            stopSignal: stopSignal,
-            onProgress: onProgress
-        )
+        // Only a screen command gets `elfhub act` and a run token: a terminal script
+        // holding them could act on the screen with action mode off.
+        let sessionTicket = command.kind == .screen
+            ? sessionRegistry?.beginSession(
+                for: commandReference,
+                deadline: deadline,
+                stopSignal: stopSignal,
+                onProgress: onProgress
+            )
+            : nil
         if command.kind == .screen, sessionTicket == nil {
             return Self.failed("elfhub's screen steps aren't available right now.")
         }

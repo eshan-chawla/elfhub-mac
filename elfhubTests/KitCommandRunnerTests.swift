@@ -46,6 +46,8 @@ private final class FakeKitSessionRegistry: KitActSessionRegistering {
 @MainActor
 struct KitCommandRunnerTests {
 
+    private static let juniper = KitRunStarter.elf(name: "Juniper")
+
     private struct Fixture {
         let library: KitLibrary
         let registry: FakeKitSessionRegistry
@@ -131,7 +133,7 @@ struct KitCommandRunnerTests {
         let result = await fixture.runner.run(reference, inputs: ["name": "Ada Lovelace"], startedBy: .elf(name: "Juniper"))
         #expect(result.outcome == .done)
         #expect(result.summary == "hello Ada Lovelace from greet with no mood")
-        #expect(fixture.registry.endedTokens == ["token-1"])
+        #expect(fixture.registry.begunReferences.isEmpty)
 
         let auditEntry = try #require(fixture.auditEntries().first)
         #expect(auditEntry.actionKind == "kitCommand")
@@ -157,10 +159,24 @@ struct KitCommandRunnerTests {
         #expect(environment["ELFHUB_INPUT_STRAY"] == nil)
     }
 
+    @Test func onlyAScreenCommandGetsElfhubActAndARunToken() async throws {
+        let fixture = Self.makeFixture()
+        defer { fixture.cleanUp() }
+        let printsItsActEnvironment = "echo \"act=${ELFHUB_ACT:-none} token=${ELFHUB_RUN_TOKEN:-none} socket=${ELFHUB_ACT_SOCKET:-none}\"\n"
+        let terminalCommand = try Self.addCommand("in-terminal", script: printsItsActEnvironment, to: fixture.library)
+        #expect(await fixture.runner.run(terminalCommand, inputs: [:], startedBy: Self.juniper).summary == "act=none token=none socket=none")
+        #expect(fixture.registry.begunReferences.isEmpty)
+        #expect(fixture.registry.endedTokens.isEmpty)
+        let screenCommand = try Self.addCommand("on-screen", kind: .screen, script: printsItsActEnvironment, to: fixture.library)
+        #expect(await fixture.runner.run(screenCommand, inputs: [:], startedBy: Self.juniper).summary
+            == "act=/usr/bin/false token=token-1 socket=/tmp/not-a-socket")
+        #expect(fixture.registry.endedTokens == ["token-1"])
+    }
+
     @Test func aFailedCommandSaysWhyWithTheStepThatFailedFirst() async throws {
         let fixture = Self.makeFixture()
         defer { fixture.cleanUp() }
-        let reference = try Self.addCommand("fail", script: "echo working\necho \"elfhub act: the folder picker didn't appear within 10 s.\" >&2\nexit 1\n", to: fixture.library)
+        let reference = try Self.addCommand("fail", kind: .screen, script: "echo working\necho \"elfhub act: the folder picker didn't appear within 10 s.\" >&2\nexit 1\n", to: fixture.library)
         let result = await fixture.runner.run(reference, inputs: [:], startedBy: .userPress(buttonTitle: "Set up for me"))
         #expect(result.outcome == .failed)
         #expect(result.summary == "the folder picker didn't appear within 10 s.")
