@@ -417,7 +417,8 @@ One entry per test file, with what it covers.
 - `KitTests` (KIT.md and COMMAND.md read and written back, unknown kinds never read, optional inputs, the 300 s timeout cap, an unsaid
   source is third-party, references are slugs and never paths; the library in a temp folder: kits with commands, what's skipped, paths
   never leaving it through "..", "/", "~" or a symlink, built-in kits written and put back but never over a kit that isn't built-in,
-  run counts and proven after 3; one command backed up and restored without touching the rest of its kit;
+  run counts and proven after 3; one command backed up and restored without touching the rest of its kit, a failed restore
+  rolled back and re-runnable, a new kit with the user's own file kept;
   the Chrome kit's command by DOM ids and Return; the kits' index right after the skills, empty kits
   left out, its budget)
 - `KitActTests` (suites `KitActArgumentTests`: every step's arguments, the 30 s wait cap, wrong arguments refused, JSON round trip, no

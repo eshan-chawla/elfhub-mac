@@ -23,6 +23,7 @@ nonisolated enum KitLibraryError: LocalizedError, Equatable {
     case noSuchKit(String)
     case kitAlreadyExists(String)
     case cannotDeleteBuiltInKit(String)
+    case couldNotPutBack(String)
 
     var errorDescription: String? {
         switch self {
@@ -31,6 +32,7 @@ nonisolated enum KitLibraryError: LocalizedError, Equatable {
         case let .noSuchKit(kitSlug): return "There's no kit \(kitSlug)."
         case let .kitAlreadyExists(kitSlug): return "A kit called \(kitSlug) is already here."
         case let .cannotDeleteBuiltInKit(kitSlug): return "\(kitSlug) comes with elfhub: it can be turned off, not deleted."
+        case let .couldNotPutBack(setAsidePath): return "Couldn't put a file back; the copy is kept at \(setAsidePath)."
         }
     }
 }
@@ -743,11 +745,14 @@ nonisolated struct KitLibrary: Equatable, Sendable {
         return backupURL
     }
 
-    /// Puts one command back as it was in the backup: its folder replaced by the backup's, or removed when the backup
-    /// has none. KIT.md is put back only when `restoringKitMarkdown` (the save wrote it); .audit.json when the backup
-    /// has one (it counts only if the files match it again). Nothing else in the kit is touched. With no backup (the
-    /// kit was new) the command's folder is removed, and the kit's folder too when no command's folder is left.
-    /// The backup is removed afterwards.
+    /// Puts one command back as it was in the backup: its folder replaced by a copy of the backup's, or removed when
+    /// the backup has none. KIT.md is put back only when `restoringKitMarkdown` (the save wrote it); .audit.json when
+    /// the backup has one (it counts only if the files match it again). Nothing else in the kit is touched. With no
+    /// backup (the kit was new) the command's folder is removed, and the kit's folder too when nothing but its KIT.md,
+    /// elfhub's own files and an empty commands/ folder is left. The backup is copied from, not consumed, so a restore
+    /// that stops part way can be run again with the same backup; it's removed only at the very end. What a restore
+    /// replaces is first set aside, hidden, beside the kits (`.<kit>-<command>-set-aside-…`) and kept there if it
+    /// can't be put back: nothing cleans it up.
     func restoreCommand(slug commandSlug: String, inKitSlug kitSlug: String, fromBackup backupURL: URL?, restoringKitMarkdown: Bool) throws {
         guard KitCommandReference.isSlug(kitSlug), KitCommandReference.isSlug(commandSlug) else {
             throw KitLibraryError.pathOutsideLibrary("\(kitSlug)/\(commandSlug)")
@@ -759,46 +764,76 @@ nonisolated struct KitLibrary: Equatable, Sendable {
 
         guard let backupURL else {
             if itemExists(at: commandFolderURL) { try fileManager.removeItem(at: commandFolderURL) }
-            let commandsFolderURL = kitFolderURL.appendingPathComponent(Kit.commandsFolderName, isDirectory: true)
-            let commandFolderIsLeft = ((try? fileManager.contentsOfDirectory(
-                at: commandsFolderURL, includingPropertiesForKeys: [.isDirectoryKey])) ?? [])
-                .contains { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
-            if !commandFolderIsLeft, itemExists(at: kitFolderURL) { try fileManager.removeItem(at: kitFolderURL) }
+            if itemExists(at: kitFolderURL), kitFolderHoldsNothingButAnEmptyKit(at: kitFolderURL) {
+                try fileManager.removeItem(at: kitFolderURL)
+            }
             return
         }
 
         let backedUpCommandURL = backupURL
             .appendingPathComponent(Kit.commandsFolderName, isDirectory: true)
             .appendingPathComponent(commandSlug, isDirectory: true)
-        try replaceItem(at: commandFolderURL, withItemAt: itemExists(at: backedUpCommandURL) ? backedUpCommandURL : nil,
-                        settingAsideInto: backupURL.deletingLastPathComponent())
+        try replaceByCopy(
+            itemAt: commandFolderURL, withCopyOf: itemExists(at: backedUpCommandURL) ? backedUpCommandURL : nil,
+            setAsideAs: ".\(kitSlug)-\(commandSlug)-set-aside-\(UUID().uuidString)"
+        )
         var fileNamesToPutBack = [KitAuditRecord.fileName]
         if restoringKitMarkdown { fileNamesToPutBack.append(Kit.fileName) }
         for fileName in fileNamesToPutBack {
             let backedUpFileURL = backupURL.appendingPathComponent(fileName)
             guard itemExists(at: backedUpFileURL) else { continue }
-            try replaceItem(at: kitFolderURL.appendingPathComponent(fileName), withItemAt: backedUpFileURL,
-                            settingAsideInto: backupURL.deletingLastPathComponent())
+            try replaceByCopy(
+                itemAt: kitFolderURL.appendingPathComponent(fileName), withCopyOf: backedUpFileURL,
+                setAsideAs: ".\(kitSlug)-\(commandSlug)-set-aside-\(UUID().uuidString)"
+            )
         }
-        try fileManager.removeItem(at: backupURL)
+        // The restore worked: a backup that can't be removed is a leftover for launch cleanup, never an error.
+        try? fileManager.removeItem(at: backupURL)
     }
 
-    /// Swaps `destinationURL` for `replacementURL` (nil: just removes it) so that there is never a moment when neither
-    /// is on disk: the current item is moved aside under a unique name first and put back if the move into place fails.
-    private func replaceItem(at destinationURL: URL, withItemAt replacementURL: URL?, settingAsideInto setAsideDirectory: URL) throws {
+    /// True when the kit's folder holds nothing the user could have added: KIT.md, elfhub's own files and a commands/
+    /// folder with no command folder in it.
+    private func kitFolderHoldsNothingButAnEmptyKit(at kitFolderURL: URL) -> Bool {
+        let fileManager = FileManager.default
+        let entryNames = (try? fileManager.contentsOfDirectory(atPath: kitFolderURL.path)) ?? []
+        for entryName in entryNames {
+            if entryName == Kit.fileName || Self.isElfhubsOwnFile(atRelativePath: entryName) { continue }
+            guard entryName == Kit.commandsFolderName else { return false }
+            let commandsFolderURL = kitFolderURL.appendingPathComponent(entryName, isDirectory: true)
+            let commandsEntryURLs = (try? fileManager.contentsOfDirectory(
+                at: commandsFolderURL, includingPropertiesForKeys: [.isDirectoryKey])) ?? []
+            let aCommandFolderIsLeft = commandsEntryURLs.contains { entryURL in
+                (try? entryURL.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
+            }
+            if aCommandFolderIsLeft { return false }
+        }
+        return true
+    }
+
+    /// Swaps `destinationURL` for a copy of `sourceURL` (nil: just removes it) so that there is never a moment when
+    /// neither is on disk: the current item is moved aside first, hidden beside the kits as `setAsideName` (never
+    /// cleaned up, so a crash or a failed put-back can't lose it), and moved back if the copy fails.
+    private func replaceByCopy(itemAt destinationURL: URL, withCopyOf sourceURL: URL?, setAsideAs setAsideName: String) throws {
         let fileManager = FileManager.default
         var setAsideURL: URL?
         if (try? fileManager.attributesOfItem(atPath: destinationURL.path)) != nil {
-            let uniqueSetAsideURL = setAsideDirectory.appendingPathComponent(UUID().uuidString)
+            let uniqueSetAsideURL = directory.appendingPathComponent(setAsideName)
             try fileManager.moveItem(at: destinationURL, to: uniqueSetAsideURL)
             setAsideURL = uniqueSetAsideURL
         }
-        if let replacementURL {
+        if let sourceURL {
             do {
                 try fileManager.createDirectory(at: destinationURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-                try fileManager.moveItem(at: replacementURL, to: destinationURL)
+                try fileManager.copyItem(at: sourceURL, to: destinationURL)
             } catch {
-                if let setAsideURL { try? fileManager.moveItem(at: setAsideURL, to: destinationURL) }
+                try? fileManager.removeItem(at: destinationURL)
+                if let setAsideURL {
+                    do {
+                        try fileManager.moveItem(at: setAsideURL, to: destinationURL)
+                    } catch {
+                        throw KitLibraryError.couldNotPutBack(setAsideURL.path)
+                    }
+                }
                 throw error
             }
         }
