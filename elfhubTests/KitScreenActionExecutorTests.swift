@@ -252,6 +252,21 @@ struct KitScreenActionExecutorTests {
         #expect(!KitScreenActionExecutor.keyComboHoldsCommandOrControl("hyper+z"))
     }
 
+    @Test func pasteIsRefusedUnderSecureEventInput() async throws {
+        let secureInput = FakeKitScreen()
+        secureInput.secureEventInputActive = true
+        for combo in ["cmd+v", "shift+cmd+v", "opt+shift+cmd+v", "command+v"] {
+            #expect(try await !Self.perform(["keys", "--app", Self.chrome, combo], on: secureInput).ok, "\(combo)")
+        }
+        #expect(secureInput.actions.isEmpty)
+        #expect(try await Self.perform(["keys", "--app", Self.chrome, "cmd+a"], on: secureInput).ok)
+        #expect(try await Self.perform(["keys", "--app", Self.chrome, "ctrl+v"], on: secureInput).ok)
+        #expect(secureInput.actions == ["keys cmd+a", "keys ctrl+v"])
+        #expect(KitScreenActionExecutor.keyComboPastes("cmd+v"))
+        #expect(!KitScreenActionExecutor.keyComboPastes("cmd+a"))
+        #expect(!KitScreenActionExecutor.keyComboPastes("v"))
+    }
+
     @Test func aPrivateWebsiteIsNeverOpened() async throws {
         let fakeScreen = FakeKitScreen()
         fakeScreen.privateHosts = ["bank.example.com"]

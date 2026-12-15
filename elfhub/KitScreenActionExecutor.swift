@@ -13,7 +13,7 @@
 //    - a click, key or text goes only to the app in front;
 //    - text is never typed, and keys never pressed, into a password field;
 //      under Secure Event Input text is never typed and only a ⌘ or ⌃
-//      shortcut is pressed.
+//      shortcut is pressed, never paste (⌘V).
 //  Clicks on web content are real pointer clicks at the element's centre,
 //  after scrolling it into view and checking that nothing covers it there
 //  (AXPress on web content can report success without running the page's
@@ -335,10 +335,13 @@ final class KitScreenActionExecutor {
         }
         if let refusal = await refusalBeforeActing(in: applicationBundleIdentifier) { return .failure(refusal) }
         // Keys are text as much as `type` is: in a password field every combo is refused; under Secure Event Input
-        // only a ⌘ or ⌃ shortcut goes through, since a letter, digit or Return would be text into the secure input.
+        // only a ⌘ or ⌃ shortcut goes through, since a letter, digit or Return would be text into the secure input,
+        // and ⌘V is refused too because it pastes the clipboard there (Accessibility may not report the field).
         let isFocusedFieldSecure = await controller.isFocusedElementSecureTextField()
+        let isSecureEventInputActive = controller.isSecureEventInputActive()
         if isFocusedFieldSecure
-            || (controller.isSecureEventInputActive() && !Self.keyComboHoldsCommandOrControl(comboString)) {
+            || (isSecureEventInputActive
+                && (!Self.keyComboHoldsCommandOrControl(comboString) || Self.keyComboPastes(comboString))) {
             return .failure("that's a password field: pressing keys there is the user's step.")
         }
         guard await controller.postKeyCombo(comboString) else {
@@ -352,6 +355,14 @@ final class KitScreenActionExecutor {
     static func keyComboHoldsCommandOrControl(_ comboString: String) -> Bool {
         guard let resolvedKeyCombo = ScreenActionSynthesizer.resolveKeyCombo(from: comboString) else { return false }
         return !resolvedKeyCombo.modifiers.isDisjoint(with: [.maskCommand, .maskControl])
+    }
+
+    /// Whether a combo is paste (V with ⌘, whatever else is held). Decided with the same resolver as every combo,
+    /// so modifier aliases ("command", "opt") and the keyboard layout are handled the same way.
+    static func keyComboPastes(_ comboString: String) -> Bool {
+        guard let resolvedKeyCombo = ScreenActionSynthesizer.resolveKeyCombo(from: comboString),
+              let resolvedVKey = ScreenActionSynthesizer.resolveKeyCombo(from: "v") else { return false }
+        return resolvedKeyCombo.keyCode == resolvedVKey.keyCode && resolvedKeyCombo.modifiers.contains(.maskCommand)
     }
 
     private func type(_ request: KitActRequest, in session: KitActSession) async -> KitActResponse {

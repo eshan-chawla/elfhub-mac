@@ -1111,8 +1111,9 @@
     `AccessibilityKitScreenController`; elements found by DOM id, else role and title, page first then window —
     `AccessibilityElementMatching`): before each, not stopped and within time, Accessibility, screen unlocked, app not private, and for
     clicks / keys / text the app in front and its page not a private website; text is never typed, and keys never pressed, into a
-    password field; under Secure Event Input only a ⌘ or ⌃ shortcut goes through. Web content gets a real pointer click at the element's centre (scrolled into view and checked on top first,
-    `AccessibilityBrowserPageSource.isOnTop`), native controls AXPress; waits poll every 0.1 s (5 s by default, at most 30 s); the
+    password field; under Secure Event Input only a ⌘ or ⌃ shortcut goes
+    through, never paste (⌘V). Web content gets a real pointer click at the element's centre (scrolled into view and checked on top
+    first, `AccessibilityBrowserPageSource.isOnTop`), native controls AXPress; waits poll every 0.1 s (5 s by default, at most 30 s); the
     pointer goes back when the run ends.
 - **Screenshot Geometry**: `ScreenshotGeometry` sizes every capture to the active model's image limits (`ModelVisionProfile`, derived from
   `ProviderConfiguration`) — never larger, since oversized images are silently resized by providers and coordinates drift.
