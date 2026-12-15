@@ -431,23 +431,36 @@ struct KitAuditTests {
         #expect(library.trust(forKitSlug: "notes") == .failedCheck(auditRecord))
     }
 
-    @Test func withoutAClearVerdictNothingIsSaved() async throws {
+    @Test(.timeLimit(.minutes(1))) func withoutAClearVerdictNothingIsSaved() async throws {
         let (library, cleanUp) = Self.makeLibrary()
         defer { cleanUp() }
         try Self.addKit(script: "echo saved\n", to: library)
 
         let auditorWithoutModel = KitAuditor(library: library, modelReviewer: { nil })
         #expect(await auditorWithoutModel.check(kitSlug: "notes") == .couldNotCheck(reason: "no language model is set up to check it."))
-        // Two calls at once: the one that joins gets "could not check" too, never a verdict.
-        let firstCallWithoutModel = Task { @MainActor in await auditorWithoutModel.check(kitSlug: "notes") }
-        let secondCallWithoutModel = Task { @MainActor in await auditorWithoutModel.check(kitSlug: "notes") }
-        #expect(await firstCallWithoutModel.value == .couldNotCheck(reason: "no language model is set up to check it."))
-        #expect(await secondCallWithoutModel.value == .couldNotCheck(reason: "no language model is set up to check it."))
 
         let auditorWithUnclearModel = KitAuditor(library: library, modelReviewer: {
             KitModelReviewer(modelName: "test model") { _ in "I think it's fine." }
         })
         #expect(await auditorWithUnclearModel.check(kitSlug: "notes") == .couldNotCheck(reason: "test model didn't give a clear answer."))
+        #expect(library.readAuditRecord(forKitSlug: "notes") == nil)
+
+        // Two calls at once: the one that joins a check that got no verdict gets "could not check" too, never a verdict
+        // from a review of its own (the second answer would pass).
+        let reviewAnswers = GatedReviewAnswers(answers: ["I think it's fine.", #"{"verdict":"pass","reason":"fine"}"#])
+        let auditorWithGatedUnclearModel = KitAuditor(library: library, modelReviewer: {
+            KitModelReviewer(modelName: "test model") { _ in await reviewAnswers.nextAnswer() }
+        })
+        let firstCallWithUnclearModel = Task { @MainActor in await auditorWithGatedUnclearModel.check(kitSlug: "notes") }
+        while reviewAnswers.reviewCount == 0 { await Task.yield() }
+        let secondCallWithUnclearModel = Task { @MainActor in await auditorWithGatedUnclearModel.check(kitSlug: "notes") }
+        // Main-actor jobs run in the order they were queued, so the second call's first job, which finds the check in
+        // progress and waits on it, runs before this test goes on and lets the review answer.
+        await Task.yield()
+        reviewAnswers.release()
+        #expect(await firstCallWithUnclearModel.value == .couldNotCheck(reason: "test model didn't give a clear answer."))
+        #expect(await secondCallWithUnclearModel.value == .couldNotCheck(reason: "test model didn't give a clear answer."))
+        #expect(reviewAnswers.reviewCount == 1)
         #expect(library.readAuditRecord(forKitSlug: "notes") == nil)
         #expect(library.trust(forKitSlug: "notes") == .needsCheck)
     }
@@ -480,7 +493,7 @@ struct KitAuditTests {
         #expect(findings == [KitAuditFinding(path: "notes", lineNumber: 0, problem: "is too large to check", blocksUse: true)])
     }
 
-    @Test func aCheckJoinedWhileItRunsIsNotTheAnswerForFilesChangedSince() async throws {
+    @Test(.timeLimit(.minutes(1))) func aCheckJoinedWhileItRunsIsNotTheAnswerForFilesChangedSince() async throws {
         let (library, cleanUp) = Self.makeLibrary()
         defer { cleanUp() }
         try Self.addKit(script: "echo one\n", to: library)
@@ -494,8 +507,9 @@ struct KitAuditTests {
         try Self.addKit(script: "echo two\n", to: library)
         let secondFingerprint = try library.contents(ofKitSlug: "notes").fingerprint
         let secondCheck = Task { @MainActor in await auditor.check(kitSlug: "notes") }
-        // Lets the second call reach the check in progress before that one ends.
-        for _ in 0..<50 { await Task.yield() }
+        // Main-actor jobs run in the order they were queued, so the second call's first job, which finds the check in
+        // progress and waits on it, runs before this test goes on and lets the review answer.
+        await Task.yield()
         reviewAnswers.release()
 
         guard case let .recorded(firstRecord) = await firstCheck.value, case let .recorded(secondRecord) = await secondCheck.value else {
@@ -510,7 +524,7 @@ struct KitAuditTests {
         #expect(library.trust(forKitSlug: "notes") == .failedCheck(secondRecord))
     }
 
-    @Test func aCheckJoinedWhileItRunsAnswersForUnchangedFilesWithoutASecondReview() async throws {
+    @Test(.timeLimit(.minutes(1))) func aCheckJoinedWhileItRunsAnswersForUnchangedFilesWithoutASecondReview() async throws {
         let (library, cleanUp) = Self.makeLibrary()
         defer { cleanUp() }
         try Self.addKit(script: "echo one\n", to: library)
@@ -523,7 +537,9 @@ struct KitAuditTests {
         while reviewAnswers.reviewCount == 0 { await Task.yield() }
         let secondCheck = Task { @MainActor in await auditor.check(kitSlug: "notes") }
         let thirdCheck = Task { @MainActor in await auditor.check(kitSlug: "notes") }
-        for _ in 0..<50 { await Task.yield() }
+        // Main-actor jobs run in the order they were queued, so both calls' first jobs, which find the check in progress
+        // and wait on it, run before this test goes on and lets the review answer.
+        await Task.yield()
         reviewAnswers.release()
         let firstOutcome = await firstCheck.value
         #expect(await secondCheck.value == firstOutcome)
@@ -531,7 +547,7 @@ struct KitAuditTests {
         #expect(reviewAnswers.reviewCount == 1)
     }
 
-    @Test func aCallerArrivingAfterTheFilesChangedTwiceGetsTheVerdictForWhatItCouldHaveRead() async throws {
+    @Test(.timeLimit(.minutes(1))) func aCallerArrivingAfterTheFilesChangedTwiceGetsTheVerdictForWhatItCouldHaveRead() async throws {
         let (library, cleanUp) = Self.makeLibrary()
         defer { cleanUp() }
         try Self.addKit(script: "echo one\n", to: library)
@@ -544,11 +560,13 @@ struct KitAuditTests {
         while reviewAnswers.reviewCount == 0 { await Task.yield() }
         try Self.addKit(script: "echo two\n", to: library)
         let secondCheck = Task { @MainActor in await auditor.check(kitSlug: "notes") }
-        for _ in 0..<50 { await Task.yield() }
+        // Main-actor jobs run in the order they were queued, so each call's first job, which finds the check in progress
+        // and waits on it, runs before this test goes on.
+        await Task.yield()
         try Self.addKit(script: "echo three\n", to: library)
         let thirdFingerprint = try library.contents(ofKitSlug: "notes").fingerprint
         let thirdCheck = Task { @MainActor in await auditor.check(kitSlug: "notes") }
-        for _ in 0..<50 { await Task.yield() }
+        await Task.yield()
         reviewAnswers.release()
 
         guard case let .recorded(firstRecord) = await firstCheck.value,
