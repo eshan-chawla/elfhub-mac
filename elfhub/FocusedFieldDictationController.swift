@@ -115,9 +115,18 @@ final class FocusedFieldDictationController: ObservableObject {
     /// has begun. Tests set it so no microphone or other app is touched.
     var beginRecordingAndTargetCapture: ((_ takeIdentifier: UUID) -> Void)?
 
-    init(buddyDictationManager: BuddyDictationManager, companionEventBus: CompanionEventBus) {
+    /// `initialKeyBehavior` and `initialIsCleanupEnabled` default to the saved
+    /// settings; tests pass their own so they never write shared stored state.
+    init(
+        buddyDictationManager: BuddyDictationManager,
+        companionEventBus: CompanionEventBus,
+        initialKeyBehavior: DictationKeyBehavior = DictationSettings.keyBehavior,
+        initialIsCleanupEnabled: Bool = DictationSettings.isCleanupEnabled
+    ) {
         self.buddyDictationManager = buddyDictationManager
         self.companionEventBus = companionEventBus
+        self.keyBehavior = initialKeyBehavior
+        self.isCleanupEnabled = initialIsCleanupEnabled
         correctionWatcher.onWordsLearned = { [weak self] addedWords in
             // Said in the pill only while nothing else is using it.
             guard let self, !self.isTakeActive, !self.buddyDictationManager.isDictationInProgress,

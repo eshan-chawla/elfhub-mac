@@ -43,11 +43,14 @@ struct DictateKeyStartsOnlyWhenHeldAloneTests {
 
     private func makeController(
         delay: HandReleasedDelay,
-        counts: StartedWorkCounts
+        counts: StartedWorkCounts,
+        keyBehavior: DictationKeyBehavior = .holdToTalk
     ) -> FocusedFieldDictationController {
         let controller = FocusedFieldDictationController(
             buddyDictationManager: BuddyDictationManager(),
-            companionEventBus: CompanionEventBus()
+            companionEventBus: CompanionEventBus(),
+            initialKeyBehavior: keyBehavior,
+            initialIsCleanupEnabled: true
         )
         controller.waitUntilKeyHasBeenHeldAlone = { await delay.wait() }
         controller.prepareForTake = { counts.prepareForTakeCount += 1 }
@@ -60,9 +63,6 @@ struct DictateKeyStartsOnlyWhenHeldAloneTests {
         let delay = HandReleasedDelay()
         let counts = StartedWorkCounts()
         let controller = makeController(delay: delay, counts: counts)
-        let previousCleanupSetting = DictationSettings.isCleanupEnabled
-        controller.setCleanupEnabled(true)
-        defer { controller.setCleanupEnabled(previousCleanupSetting) }
 
         controller.handle(.pressed)
         #expect(!counts.didStartAnything, "key-down alone starts nothing")
@@ -82,9 +82,6 @@ struct DictateKeyStartsOnlyWhenHeldAloneTests {
         let delay = HandReleasedDelay()
         let counts = StartedWorkCounts()
         let controller = makeController(delay: delay, counts: counts)
-        let previousCleanupSetting = DictationSettings.isCleanupEnabled
-        controller.setCleanupEnabled(true)
-        defer { controller.setCleanupEnabled(previousCleanupSetting) }
 
         controller.handle(.pressed)
         #expect(!counts.didStartAnything)
@@ -103,10 +100,7 @@ struct DictateKeyStartsOnlyWhenHeldAloneTests {
     @Test func aQuickTapInTapModeStillStartsAHandsFreeTakeWithoutWaitingForTheDelay() async {
         let delay = HandReleasedDelay()
         let counts = StartedWorkCounts()
-        let controller = makeController(delay: delay, counts: counts)
-        let previousKeyBehavior = DictationSettings.keyBehavior
-        controller.setKeyBehavior(.tapToStartAndStop)
-        defer { controller.setKeyBehavior(previousKeyBehavior) }
+        let controller = makeController(delay: delay, counts: counts, keyBehavior: .tapToStartAndStop)
 
         controller.handle(.pressed)
         #expect(!counts.didStartAnything)
