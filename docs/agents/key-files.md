@@ -805,13 +805,13 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   and `BrowserExtensionBridge`).
 - **`KitActProtocol.swift`** (~310 lines) — `elfhub act`'s steps (`KitActStep`, `KitElementLocator`, `KitNamedElement`, `KitActCheck`),
   `KitActRequest` / `KitActResponse` (JSON), and `KitActArguments` (pure argument parsing with usage errors).
-- **`KitActCommandLine.swift`** (~115 lines) — the binary's `elfhub act` mode: token and socket from the environment, one framed
-  request and answer over the socket, exit codes 0–3.
-- **`KitActServer.swift`** (~320 lines) — the app's end: `KitRunStopSignal`, `KitActSession` (a run's token, deadline, Stop, progress,
-  failure, pointer to put back), `KitActSessionRegistering`, `KitActPeerRules` (only elfhub's own binary as this user; the wrapper
-  script's text), `KitActServer` (the socket via `BrowserExtensionSocketServer`, the KitRuntime/elfhub-act wrapper, sessions, steps to
-  the executor).
-- **`KitScreenActionExecutor.swift`** (~865 lines) — performs each step with the hard lines checked first: `KitScreenControlling` (the
+- **`KitActCommandLine.swift`** (~130 lines) — the binary's `elfhub act` mode: token and socket from the environment, one framed
+  request and answer over the socket (waited for as long as the step may take, a `type` step's by its text's length), exit codes 0–3.
+- **`KitActServer.swift`** (~330 lines) — the app's end: `KitRunStopSignal`, `KitActSession` (a run's token, deadline, Stop, whether
+  it has ended, progress, failure, pointer to put back), `KitActSessionRegistering`, `KitActPeerRules` (only elfhub's own binary as
+  this user; the wrapper script's text), `KitActServer` (the socket via `BrowserExtensionSocketServer`, the KitRuntime/elfhub-act
+  wrapper, sessions, steps to the executor).
+- **`KitScreenActionExecutor.swift`** (~950 lines) — performs each step with the hard lines checked first: `KitScreenControlling` (the
   seam), `KitFoundElement`, `KitScreenActionExecutor` (open, wait, state, click — real pointer clicks on web content after scrolling
   and an on-top check, AXPress on native controls —, keys, type, checks, progress), `AccessibilityKitScreenController` (the real one:
   elements by DOM id or role/title, the open panel and Go to Folder field, the extension's connection).

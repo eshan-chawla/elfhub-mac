@@ -1109,10 +1109,14 @@
     It accepts only this user's process running elfhub's own binary (`KitActPeerRules`) with a live run's token; started at launch,
     never in the unit-test host. `KitScreenActionExecutor` performs each step behind `KitScreenControlling` (real one:
     `AccessibilityKitScreenController`; elements found by DOM id, else role and title, page first then window —
-    `AccessibilityElementMatching`): before each, not stopped and within time, Accessibility, screen unlocked, app not private, and for
-    clicks / keys / text the app in front and its page not a private website; text is never typed, and keys never pressed, into a
-    password field; under Secure Event Input only a ⌘ or ⌃ shortcut goes
-    through, never paste (⌘V). Web content gets a real pointer click at the element's centre (scrolled into view and checked on top
+    `AccessibilityElementMatching`): before each, the run hasn't been stopped, hasn't ended and is within its time — asked again
+    right before the action and before every typed character —, Accessibility, screen unlocked, app not private, and for clicks /
+    keys / text the app in front and its page not a private website; text is never typed, and keys never pressed, into a password
+    field; under Secure Event Input only a ⌘ or ⌃ shortcut goes through, never paste (⌘V). Typing stops at the next character when
+    the run is stopped, ends (`KitActServer.endSession` marks its session ended before the pointer goes back) or runs out of time,
+    the screen locks, the app leaves the front or Secure Event Input comes on, and the step answers why; `elfhub act` waits for a
+    `type` step's answer as long as its text takes (`KitActCommandLine.answerTimeoutInSeconds`: 20 ms a character, 30–300 s, plus
+    10 s). Web content gets a real pointer click at the element's centre (scrolled into view and checked on top
     first, `AccessibilityBrowserPageSource.isOnTop`), native controls AXPress; waits poll every 0.1 s (5 s by default, at most 30 s); the
     pointer goes back when the run ends.
 - **Screenshot Geometry**: `ScreenshotGeometry` sizes every capture to the active model's image limits (`ModelVisionProfile`, derived from

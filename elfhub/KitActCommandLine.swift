@@ -28,6 +28,8 @@ nonisolated enum KitActCommandLine {
 
     /// How long it waits beyond the step's own limit for elfhub to answer.
     static let answerGraceInSeconds = 10.0
+    /// How long a `type` step may take per character, for the client's wait (the synthesizer paces at about 6 ms each).
+    static let typingAllowanceInSecondsPerCharacter = 0.02
 
     static func run(arguments: [String], environment: [String: String]) -> Int32 {
         guard let token = environment[tokenEnvironmentVariable], !token.isEmpty else {
@@ -46,7 +48,7 @@ nonisolated enum KitActCommandLine {
         }
 
         let socketPath = environment[socketEnvironmentVariable] ?? KitActServer.productionSocketPath
-        let answerTimeoutInSeconds = (request.timeoutInSeconds ?? KitActRequest.maximumWaitInSeconds) + answerGraceInSeconds
+        let answerTimeoutInSeconds = Self.answerTimeoutInSeconds(for: request)
         guard let requestData = try? JSONEncoder().encode(request),
               let responseData = exchange(NativeMessageFraming.frame(requestData), atSocketPath: socketPath, timeoutInSeconds: answerTimeoutInSeconds),
               let response = try? JSONDecoder().decode(KitActResponse.self, from: responseData) else {
@@ -61,6 +63,18 @@ nonisolated enum KitActCommandLine {
             FileHandle.standardOutput.write(Data((value + "\n").utf8))
         }
         return exitCodeDone
+    }
+
+    /// How long the client waits for elfhub's answer: the step's own limit (else the longest wait) plus the grace. A
+    /// `type` step gets as long as its text takes, never past the longest run, so a long text isn't reported failed
+    /// while elfhub is still typing it; the run's own deadline ends typing that goes on longer.
+    static func answerTimeoutInSeconds(for request: KitActRequest) -> Double {
+        if request.step == .type {
+            let typingAllowanceInSeconds = Double((request.text ?? "").count) * typingAllowanceInSecondsPerCharacter
+            let typingLimitInSeconds = min(Double(KitCommand.maximumTimeoutInSeconds), typingAllowanceInSeconds)
+            return max(KitActRequest.maximumWaitInSeconds, typingLimitInSeconds) + answerGraceInSeconds
+        }
+        return (request.timeoutInSeconds ?? KitActRequest.maximumWaitInSeconds) + answerGraceInSeconds
     }
 
     private static func writeToStandardError(_ message: String) {

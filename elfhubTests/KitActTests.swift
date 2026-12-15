@@ -80,6 +80,17 @@ struct KitActArgumentTests {
     @Test func withoutARunsTokenNothingIsSent() {
         #expect(KitActCommandLine.run(arguments: ["progress", "hi"], environment: [:]) == KitActCommandLine.exitCodeUnreachable)
     }
+
+    @Test func theClientWaitsLongerForLongTextButNeverPastTheLongestRun() throws {
+        func answerTimeout(_ arguments: [String]) throws -> Double {
+            KitActCommandLine.answerTimeoutInSeconds(for: try KitActArguments.request(from: arguments, token: "t"))
+        }
+        #expect(try answerTimeout(["type", "--app", "a", "hello"]) == 40)
+        #expect(try answerTimeout(["type", "--app", "a", String(repeating: "x", count: 5_000)]) == 110)
+        #expect(try answerTimeout(["type", "--app", "a", String(repeating: "x", count: 100_000)]) == 310)
+        #expect(try answerTimeout(["wait", "--app", "a", "--dom-id", "x", "--timeout", "5"]) == 15)
+        #expect(try answerTimeout(["click", "--app", "a", "--dom-id", "x"]) == 40)
+    }
 }
 
 struct KitActPeerRuleTests {
