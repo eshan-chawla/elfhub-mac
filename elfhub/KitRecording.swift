@@ -458,7 +458,10 @@ nonisolated enum KitCommandWriter {
     static func addressTemplate(for url: URL, inputs: [KitSaveInput]) -> String {
         guard let addressComponents = URLComponents(url: url, resolvingAgainstBaseURL: false),
               let scheme = addressComponents.scheme,
-              let host = addressComponents.host, !host.isEmpty else {
+              let host = addressComponents.host, !host.isEmpty,
+              // The host is percent-decoded: a host that was encoded, or holds a brace, could pose as a {placeholder}.
+              addressComponents.percentEncodedHost == host,
+              !host.contains("{"), !host.contains("}") else {
             return ""
         }
         let inputsWithValues = inputs.filter { !$0.valueThisTime.isEmpty }
@@ -466,7 +469,8 @@ nonisolated enum KitCommandWriter {
             inputsWithValues.first { $0.valueThisTime == wholeValue }?.name
         }
 
-        let hostText = host.contains(":") ? "[\(host)]" : host
+        // Some systems return an IPv6 host with its brackets already, some without.
+        let hostText = host.contains(":") && !host.hasPrefix("[") ? "[\(host)]" : host
         var addressText = scheme + "://" + hostText
         if let port = addressComponents.port {
             addressText += ":\(port)"

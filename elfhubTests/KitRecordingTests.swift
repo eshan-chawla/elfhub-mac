@@ -335,6 +335,64 @@ struct KitRecordingTests {
         #expect(KitCommandWriter.addressTemplate(for: lookalikeAddress, inputs: inputs) == "https://a.example.com/data/banana")
     }
 
+    @Test func aHostCannotInjectAPlaceholderAndAnIPv6HostKeepsOneSetOfBrackets() throws {
+        let inputs = [KitSaveInput(name: "recipient", description: "", valueThisTime: "ada")]
+        let encodedBraceHost = try #require(URL(string: "https://%7Brecipient%7D.example.com/"))
+        #expect(!KitCommandWriter.addressTemplate(for: encodedBraceHost, inputs: inputs).contains("{recipient}"))
+        #expect(!KitCommandWriter.addressExpression(for: encodedBraceHost, inputs: inputs).contains("ELFHUB_INPUT_"))
+        let ipv6Address = try #require(URL(string: "https://[::1]:80/a"))
+        #expect(KitCommandWriter.addressTemplate(for: ipv6Address, inputs: inputs) == "https://[::1]:80/a")
+    }
+
+    @Test func aRecordedAddressDropsUserinfoAndEmptyOrRepeatedQueryItemsKeepsThePortAndNeedsAHost() throws {
+        let inputs = [KitSaveInput(name: "query", description: "", valueThisTime: "swift")]
+        let busyAddress = try #require(URL(string: "https://user:password@example.com:8443/find?q=other&q=swift&empty=&flag"))
+        #expect(KitCommandWriter.addressTemplate(for: busyAddress, inputs: inputs) == "https://example.com:8443/find?q={query}")
+        let addressWithoutHost = try #require(URL(string: "mailto:ada@example.com"))
+        #expect(KitCommandWriter.addressTemplate(for: addressWithoutHost, inputs: inputs) == "")
+    }
+
+    @Test func aRecordedAddressExpressionIsPlainTextToTheShell() throws {
+        let trickyValue = "a$b`c\"d\\e\nf"
+        let inputs = [KitSaveInput(name: "recipient", description: "", valueThisTime: trickyValue)]
+        var inputAddressComponents = try #require(URLComponents(string: "https://example.com/"))
+        inputAddressComponents.percentEncodedPath = "/" + (trickyValue.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "") + "/"
+        let inputAddress = try #require(inputAddressComponents.url)
+        let inputOutput = try Self.shellOutput(
+            of: KitCommandWriter.addressExpression(for: inputAddress, inputs: inputs),
+            environment: ["ELFHUB_INPUT_RECIPIENT": trickyValue]
+        )
+        #expect(inputOutput == "https://example.com/" + trickyValue + "/")
+
+        let literalAddress = try #require(URL(string: "https://example.com/$(touch%20x)/%60touch%20y%60"))
+        let literalOutput = try Self.shellOutput(
+            of: KitCommandWriter.addressExpression(for: literalAddress, inputs: inputs),
+            environment: [:]
+        )
+        #expect(literalOutput == "https://example.com/$(touch%20x)/%60touch%20y%60")
+    }
+
+    /// Runs `printf '%s' <expression>` in /bin/sh in an empty throwaway folder, with only the given environment, and
+    /// fails if the shell left a file behind (something ran).
+    private static func shellOutput(of shellWordExpression: String, environment: [String: String]) throws -> String {
+        let workingFolder = FileManager.default.temporaryDirectory.appendingPathComponent("address-shell-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: workingFolder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: workingFolder) }
+        let shellProcess = Process()
+        shellProcess.executableURL = URL(fileURLWithPath: "/bin/sh")
+        shellProcess.arguments = ["-c", "printf '%s' " + shellWordExpression]
+        shellProcess.environment = environment
+        shellProcess.currentDirectoryURL = workingFolder
+        let outputPipe = Pipe()
+        shellProcess.standardOutput = outputPipe
+        shellProcess.standardError = FileHandle.nullDevice
+        try shellProcess.run()
+        let outputData = outputPipe.fileHandleForReading.readDataToEndOfFile()
+        shellProcess.waitUntilExit()
+        #expect(try FileManager.default.contentsOfDirectory(atPath: workingFolder.path).isEmpty)
+        return String(decoding: outputData, as: UTF8.self)
+    }
+
     @Test func anAddressWithoutAnInputLosesItsQueryAndFragment() throws {
         let searchAddress = try #require(URL(string: "https://example.com/search?q=my+private+search#top"))
         #expect(KitCommandWriter.addressExpression(for: searchAddress, inputs: []) == #""https://example.com/search""#)
