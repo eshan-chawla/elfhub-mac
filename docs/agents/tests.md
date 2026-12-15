@@ -453,8 +453,11 @@ One entry per test file, with what it covers.
   that action mode keeps from starting, a changed file needing a new check, a failed check never run or re-reviewed, chains in order
   with `{input}` values and stopping at the first failure, never a chain in a chain, an unreadable `runs:` line refusing the chain,
   turned-off kits hidden; a run reported for the reply's card while running and when done; a page command's or declared output's
-  whole result for the Elf, cut at 20,000 characters)
-- `KitPageCodeRunnerTests` (`aPageOutlineCountsAsWebContent`: an inspect_page outline marks the turn `.web`, a refused address
+  whole result for the Elf, cut at 20,000 characters; `aFailedChecksReasonIsFencedWhereverItReachesTheElf`,
+  `theActivityCardShowsAFailedRunWithoutTheFence`, `aScreenCommandHandedOverPassesItsFailureFenced`: the check's reason and a failed
+  run's words fenced for the Elf, plain on the card, and fenced in a hand-over's context)
+- `KitPageCodeRunnerTests` (`aRepairsInstructionFencesWhatWasWrong`, `aSavedCommandsFailedTrialReachesTheElfFenced`: a repair's problem
+  and a save's failed first run reach the Elf only inside a fence; `aPageOutlineCountsAsWebContent`: an inspect_page outline marks the turn `.web`, a refused address
   doesn't; a fake channel: kit sites with subdomains but not lookalikes, `page:` inputs URL-encoded and only web
   addresses, which browser, the result's text; code sent with its inputs, host and time to the tab in front on a kit site; nothing
   sent for another site, a private site or app, no sites, no browser, a window the extension can't see, or user scripts off (naming

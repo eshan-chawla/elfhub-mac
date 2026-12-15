@@ -78,7 +78,7 @@ nonisolated enum KitRepairInstruction {
     static func text(for repairRequest: KitRepairRequest, command: KitCommand, kit: Kit, currentCode: String?) -> String {
         let codeFileName = command.kind.codeFileName ?? KitCommand.scriptFileName
         var instructionLines = [
-            "Repair the kit command \(repairRequest.commandReference) (“\(command.name)”, a \(command.kind.displayName.lowercased()) command in the \(kit.name) kit). What was wrong: \(repairRequest.problem)",
+            "Repair the kit command \(repairRequest.commandReference) (“\(command.name)”, a \(command.kind.displayName.lowercased()) command in the \(kit.name) kit). What was wrong: \(UntrustedContentFence.fenced(repairRequest.problem, describedAs: "what was wrong"))",
         ]
         if let currentCode, !currentCode.isEmpty {
             let shownCode = currentCode.count > maximumCodeCharacters

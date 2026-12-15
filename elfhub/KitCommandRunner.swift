@@ -63,8 +63,8 @@ nonisolated struct KitCommandResult: Equatable, Sendable {
     /// What a run with the page shown apart after one in the background showed about
     /// where the command's page should open from now on.
     var pagePlacementLesson: KitPagePlacementLesson? = nil
-    /// The run never started (action mode or Accessibility was missing): its
-    /// summary is elfhub's own words, and nothing was counted or logged.
+    /// The run was refused before it began (action mode, Accessibility, the kit's check, a missing kit or
+    /// command, …): its summary is elfhub's own words, and nothing was counted or logged.
     var wasRefusedBeforeStarting = false
 
     static let maximumSummaryCharacters = 600
@@ -613,7 +613,8 @@ final class KitCommandRunner {
         case .needsCheck:
             return "the \(kitSlug) kit hasn't been checked since it was added or changed, so its commands can't run yet."
         case let .failedCheck(auditRecord):
-            return "the \(kitSlug) kit didn't pass its check (\(auditRecord.reason)), so its commands can't run."
+            return "the \(kitSlug) kit didn't pass its check, so its commands can't run. What the check said: "
+                + UntrustedContentFence.fenced(auditRecord.reason, describedAs: "what the check said")
         }
     }
 

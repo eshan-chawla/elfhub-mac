@@ -108,6 +108,10 @@ struct KitTool: ElfTool {
         var outcome: KitCommandOutcome
         var toolOutcome: ElfToolOutcome
         var wasHandedToScreenAgent = false
+        /// What the user's activity card shows, when it differs from what the Elf reads: a failed run's
+        /// card gets the script's words plain, without the fence the Elf's copy has. Nil: the card shows
+        /// `toolOutcome.resultText`.
+        var textForTheCard: String? = nil
     }
 
     func run(argumentsJSON: String, context: ElfToolContext) async throws -> ElfToolOutcome {
@@ -189,7 +193,7 @@ struct KitTool: ElfTool {
         case .failed: endingStatus = .failed
         case .stopped: endingStatus = .stopped
         }
-        activityReport.finish(endingStatus, result: commandRun.toolOutcome.resultText)
+        activityReport.finish(endingStatus, result: commandRun.textForTheCard ?? commandRun.toolOutcome.resultText)
         return commandRun.toolOutcome
     }
 
@@ -318,7 +322,11 @@ struct KitTool: ElfTool {
                     return handedOverRun
                 }
                 var failedRun = Self.failedRun("\(commandReference) didn't work: " + failureReason)
-                if let repairNote { failedRun.toolOutcome.resultText += "\n\n" + repairNote }
+                failedRun.textForTheCard = "\(commandReference) didn't work: \(result.summary)"
+                if let repairNote {
+                    failedRun.toolOutcome.resultText += "\n\n" + repairNote
+                    failedRun.textForTheCard? += "\n\n" + repairNote
+                }
                 return failedRun
             }
         }
@@ -501,7 +509,9 @@ struct KitTool: ElfTool {
     }
 
     static func failedCheckReason(kitName: String, auditRecord: KitAuditRecord) -> String {
-        "the \(kitName) kit didn't pass its check (\(auditRecord.reason)), so its commands can't run. The user can see why in Settings › Kits."
+        "the \(kitName) kit didn't pass its check, so its commands can't run. What the check said: "
+            + UntrustedContentFence.fenced(auditRecord.reason, describedAs: "what the check said")
+            + "\nThe user can see why in Settings › Kits."
     }
 
     private static func failedRun(_ reason: String) -> CommandRun {

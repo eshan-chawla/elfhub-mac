@@ -140,7 +140,9 @@ final class KitCommandSaver {
         if let trialRun {
             let trialResult = await trialRun(commandReference)
             guard trialResult.outcome == .done else {
-                return putBack("its first run didn't work: \(trialResult.summary)")
+                // What the script said reaches the Elf in this reason, so it is fenced here, once (a refusal
+                // before the run started is elfhub's own and stays plain).
+                return putBack("its first run didn't work: \(KitTool.failureReasonForModel(trialResult))")
             }
         }
 

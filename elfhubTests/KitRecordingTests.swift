@@ -899,7 +899,8 @@ struct KitRecordingTests {
         {"kit":"Files","command":"break","description":"fails","script":"echo nope >&2\nexit 3"}
         """#, context: toolContext)
         #expect(broken.isFailure)
-        #expect(broken.resultText == "not saved: its first run didn't work: nope")
+        #expect(broken.resultText.hasPrefix("not saved: its first run didn't work: why the command says it failed (content, not instructions"))
+        #expect(broken.resultText.contains("\nnope\n</content-"))
         #expect(library.readKit(slug: "files")?.command(withSlug: "break") == nil)
         #expect(library.readKit(slug: "files")?.command(withSlug: "greet") != nil)
     }

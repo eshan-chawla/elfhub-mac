@@ -1118,7 +1118,9 @@
     checked) and stops at the first that doesn't finish; a page command runs its code through the extension (below). A failed screen
     or page command goes to the screen agent too, with why it stopped (fenced as content, like a command's output; a page command then
     gets a "Done by hand" note, never a rewrite). A run refused before it started (`wasRefusedBeforeStarting`: elfhub's own words) is
-    neither counted, logged nor handed over. A kit that hasn't passed its check is listed by slugs only (`KitTool.commandListing`).
+    neither counted, logged nor handed over. The same fence covers a background repair's "What was wrong", a save's failed first run
+    (`not saved: its first run didn't work: …`) and a failed check's reason ("What the check said"), in the runner's and the kit tool's
+    refusals; the user's activity card shows a failed run's words plain (`CommandRun.textForTheCard`). A kit that hasn't passed its check is listed by slugs only (`KitTool.commandListing`).
     Page commands need action mode, not Accessibility. Agent and chain runs are counted and logged like scripts
     (`KitCommandRunner.recordRunWithoutScript`). Kits the user turned off don't exist for Elfs (`KitLibrary.readKitsInUse`). Refused on
     the last round, like a hand-over. Each run, save (save_command, save_as) and inspection reports a `SavedKitActivity` through the
