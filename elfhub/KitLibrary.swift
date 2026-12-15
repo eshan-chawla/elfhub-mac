@@ -263,15 +263,19 @@ nonisolated struct KitLibrary: Equatable, Sendable {
             }
             if resourceValues?.isDirectory == true { continue }
             // The logical size, so a huge file is never read just to be fingerprinted.
-            if resourceValues?.isRegularFile == true,
-               let fileSize = resourceValues?.fileSize, fileSize > Self.maximumCheckedFileBytes {
-                fingerprintLines.append("large\t\(relativePath)\t\(fileSize)")
-                problems.append(KitAuditFinding(path: relativePath, lineNumber: 0, problem: "is too large to check", blocksUse: true))
+            let fileReadDecision = Self.readDecision(isRegularFile: resourceValues?.isRegularFile == true, fileSize: resourceValues?.fileSize)
+            if case let .tooLarge(fileSize) = fileReadDecision {
+                Self.appendTooLargeToCheck(relativePath: relativePath, fileSize: fileSize, fingerprintLines: &fingerprintLines, problems: &problems)
                 continue
             }
-            guard resourceValues?.isRegularFile == true, let fileData = try? Data(contentsOf: itemURL) else {
+            guard fileReadDecision == .read, let fileData = try? Data(contentsOf: itemURL) else {
                 fingerprintLines.append("other\t\(relativePath)")
                 problems.append(KitAuditFinding(path: relativePath, lineNumber: 0, problem: "can't be read", blocksUse: true))
+                continue
+            }
+            // The file may have grown between the size check and the read.
+            if fileData.count > Self.maximumCheckedFileBytes {
+                Self.appendTooLargeToCheck(relativePath: relativePath, fileSize: fileData.count, fingerprintLines: &fingerprintLines, problems: &problems)
                 continue
             }
             fingerprintLines.append("file\t\(relativePath)\t\(ElfImportValidator.sha256Hex(fileData))")
@@ -286,6 +290,26 @@ nonisolated struct KitLibrary: Equatable, Sendable {
             problems: problems,
             fingerprint: Self.fingerprint(ofLines: fingerprintLines)
         )
+    }
+
+    enum FileReadDecision: Equatable {
+        case read
+        case tooLarge(Int)
+        case doNotRead
+    }
+
+    /// Whether a file may be read to be checked. A file whose size can't be
+    /// told is never read: fail closed, as for any file that can't be read.
+    static func readDecision(isRegularFile: Bool, fileSize: Int?) -> FileReadDecision {
+        guard isRegularFile, let fileSize else { return .doNotRead }
+        return fileSize > maximumCheckedFileBytes ? .tooLarge(fileSize) : .read
+    }
+
+    private static func appendTooLargeToCheck(
+        relativePath: String, fileSize: Int, fingerprintLines: inout [String], problems: inout [KitAuditFinding]
+    ) {
+        fingerprintLines.append("large\t\(relativePath)\t\(fileSize)")
+        problems.append(KitAuditFinding(path: relativePath, lineNumber: 0, problem: "is too large to check", blocksUse: true))
     }
 
     /// The fingerprint a built-in kit has when its files are as shipped.

