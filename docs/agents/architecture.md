@@ -987,7 +987,12 @@
     comment-looking line or a string, since backticks run inside double quotes), elfhub's screen steps (`ELFHUB_ACT`,
     `ELFHUB_RUN_TOKEN`, `elfhub act`) in a script outside a screen command's folder (its COMMAND.md's front matter says
     `kind: screen`, read without `KitCommand`), raw sockets, keychain, ssh / cloud keys,
-    browser cookies and logins, LaunchAgents / crontab, tccutil / csrutil / spctl, removing quarantine, `rm -rf` of / or home; worth a
+    browser cookies and logins, LaunchAgents / crontab, tccutil / csrutil / spctl, removing quarantine, `rm -rf` of / or home, and
+    elfhub's own data ("reaches into elfhub's own data"): a line naming its data folder (`Application Support/elf…`, the space
+    plain, escaped or inside the folder's quotes), an id starting `com.elfhub.` (its settings, the browser bridge's host) or a kit's
+    records (`.audit.json`, `.official.json`, `.stats.json`, `.elf-changes.json`), in any case, or climbing three or more `/..` up
+    from `$ELFHUB_COMMAND_FOLDER` or `$(dirname "$0")`, out of its kit (one or two, to a sibling command or its KIT.md, stay
+    allowed; a Markdown description naming the folder is left to the review); worth a
     look: network tools, `rm -r`, writes outside the kit, `do shell script`. Page code (.js) gets its own rules instead, matched over
     its whole text so a call split over lines is seen: blocking fetch / XMLHttpRequest / WebSocket / EventSource / sendBeacon, eval /
     `new Function`, `import(`, `document.cookie`, atob / fromCharCode; worth a look: password or card fields, local storage,
@@ -1092,7 +1097,8 @@
     when it last checked and what it did (`OfficialKitsText.reportSentences`). Elfs never change official kits
     (`KitSource.isKeptAsPublished`, `Kit.reasonElfsDontChangeIt`: no saves, repairs or placement into them). The maintainer's
     `scripts/kits/kit-registry.sh` (it compiles `KitStaticChecks` into `kit-registry.swift`) writes (`index`) and checks (`check`)
-    `index.json`, refusing a kit changed without a new version or one that trips a blocking rule; `scripts/kits/registry-template/` holds the repo's first files.
+    `index.json`, refusing a kit changed without a new version or one that trips a blocking rule; `scripts/kits/registry-template/`
+    holds the repo's first files.
   - **The `kit` tool** (`KitTool`, group `.kits`): offered to Elfs whose model calls tools (and to background runs the user let use the
     screen), with the kits listed in the prompt after the skills (`ElfPromptContext.kitsSection`, 4,000-character index:
     `kit (description): command(input, optional?)`; a kit whose check hasn't passed is listed by its slug and command signatures only,

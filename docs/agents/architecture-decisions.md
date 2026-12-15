@@ -227,8 +227,9 @@ sign kits (2026-12-11), trading a second lock for a simpler publishing step. The
 the maintainer's keychain so that someone with write access to the repo (a stolen token, a pull request merged by mistake) couldn't get
 a kit onto users' Macs; without it, the security of that GitHub account and the maintainer's review are the whole trust chain, and the
 registry template's README says so. The registry tool refuses a kit that trips the app's blocking rules (`KitStaticChecks`,
-compiled into it); signing stays undone (design in 03.C7). elfhub still checks each downloaded .kit against the size and SHA-256 its entry lists (a file cut
-short or changed after the index was written) and like any .kit before anything is written. Official kits are kept current without
+compiled into it); signing stays undone (design in 03.C7). elfhub still checks each downloaded .kit against the size and SHA-256 its
+entry lists (a file cut short or changed after the index was written) and like any .kit before anything is written.
+Official kits are kept current without
 the user pressing anything: once a day, while "Keep official kits up to date" is on (on by default, so everyone gets the standard
 kits; a switch in Settings › Kits), elfhub reads the index, adds the kits the user doesn't have and updates the ones whose version went
 up ("Update now" does the same at once). It doesn't add back a kit the user deleted (remembered in the Kits folder) or add one beside a

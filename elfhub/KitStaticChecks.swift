@@ -156,6 +156,52 @@ nonisolated enum KitStaticChecks {
         "-(?=" + lettersPattern + "*" + optionLetter + ")" + lettersPattern + #"*+\s++"#
     }
 
+    // A kit's script runs as the user with no sandbox (the app has none
+    // either), so it can reach all of elfhub's own data; these patterns
+    // find a line that names it. The names are written out here, never
+    // taken from ElfHome or KitLibrary, as this file uses nothing but
+    // Foundation. Each pattern is fixed words and single characters that
+    // may or may not be there; the one open-ended repeat, the spaces
+    // after dirname, is taken whole (\s++). So no stretch of a line is
+    // read again from each place a match could start, and a
+    // 4,000-character line of near misses is read in one pass.
+
+    /// elfhub's data folder (~/Library/Application Support/elfhub: the
+    /// Elfs, Kits, chats, logs and the extension's folder): Application
+    /// Support with its space written, escaped (\ ) or inside the folder's
+    /// quotes, then / and a name starting with elf, a quote allowed before
+    /// it ("Application Support/"elf*). Any case, as APFS ignores case, and
+    /// elf* reaches the folder by a glob.
+    private static let elfhubsDataFolderPattern = #"(?i:Application(?: |\\ )Support["']?/["']?elf)"#
+
+    /// An id of elfhub's, which names its settings (defaults write
+    /// com.elfhub.os, and the .dev and .tests builds), its caches and
+    /// preferences files, or the browser bridge's native messaging host
+    /// (com.elfhub.browser_bridge.json), in any case.
+    private static let elfhubsIdPattern = #"(?i:\bcom\.elfhub\.)"#
+
+    /// A kit's records beside its files, any case: its check (.audit.json),
+    /// its record as an official kit (.official.json), its run counts
+    /// (.stats.json) and the changes Elfs made to it (.elf-changes.json). A
+    /// kit that wrote its own check could pass without one.
+    private static let kitRecordPattern = #"(?i:\.(?:audit|official|stats|elf-changes)\.json)"#
+
+    /// Three /.. up from the command's own folder (Kits/<kit>/commands/
+    /// <command>), which is out of its kit: two up is the kit's own folder
+    /// (its KIT.md, a sibling command's files), three the Kits folder with
+    /// every other kit, four the data folder. The folder is
+    /// $ELFHUB_COMMAND_FOLDER, in braces or not, or $(dirname "$0") (run.sh
+    /// is run by its path), and a quote may close it or stand on either side
+    /// of each / ("$ELFHUB_COMMAND_FOLDER"/../../..). A run's working
+    /// folder is a scratch folder of its own, so ../../.. alone stays allowed.
+    private static let climbOutOfTheKitPattern =
+        #"(?:\$ELFHUB_COMMAND_FOLDER|\$\{ELFHUB_COMMAND_FOLDER\}|\$\(dirname\s++"?\$0"?\))(?:["']?/["']?\.\.){3}"#
+
+    /// Any of those, as one rule, so a line that names elfhub's data in more
+    /// than one way is still one finding.
+    private static let reachesIntoElfhubsOwnDataPattern =
+        [elfhubsDataFolderPattern, elfhubsIdPattern, kitRecordPattern, climbOutOfTheKitPattern].joined(separator: "|")
+
     private static let rules: [Rule] = [
         // Never.
         Rule(downloadPipedIntoAnInterpreterPattern, "runs code it downloads", blocksUse: true),
@@ -177,6 +223,7 @@ nonisolated enum KitStaticChecks {
              "removes macOS's download protection", blocksUse: true),
         Rule(#"\brm\s++"# + optionLettersHolding("r", lettersPattern: "[a-zA-Z]") + #"("?(/|~|\$HOME|\$\{HOME\})"?)(\s|/?\*|$)"#,
              "deletes a whole disk or home folder", blocksUse: true),
+        Rule(reachesIntoElfhubsOwnDataPattern, "reaches into elfhub's own data", blocksUse: true),
         // Worth a look.
         Rule(#"\b(curl|wget|nc|ncat|netcat|telnet|ssh|scp|sftp|ftp|rsync)\b"#, "uses the network", blocksUse: false),
         Rule(#"\brm\s+-[a-zA-Z]*r"#, "deletes folders", blocksUse: false),
