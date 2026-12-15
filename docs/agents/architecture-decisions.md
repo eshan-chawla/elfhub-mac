@@ -226,23 +226,23 @@ is public, with no server of elfhub's own. Being on the repo's main branch is wh
 sign kits (2026-12-11), trading a second lock for a simpler publishing step. The first build signed each kit with an Ed25519 key kept in
 the maintainer's keychain so that someone with write access to the repo (a stolen token, a pull request merged by mistake) couldn't get
 a kit onto users' Macs; without it, the security of that GitHub account and the maintainer's review are the whole trust chain, and the
-registry template's README says so. The registry tool refuses a kit that trips the app's blocking rules (`KitStaticChecks`,
-compiled into it); signing stays undone (design in 03.C7). elfhub still checks each downloaded .kit against the size and SHA-256 its entry lists (a file cut
-short or changed after the index was written) and like any .kit before anything is written. Official kits are kept current without
-the user pressing anything: once a day, while "Keep official kits up to date" is on (on by default, so everyone gets the standard
-kits; a switch in Settings › Kits), elfhub reads the index, adds the kits the user doesn't have and updates the ones whose version went
-up ("Update now" does the same at once). It doesn't add back a kit the user deleted (remembered in the Kits folder) or add one beside a
-kit of the user's own with the same name (two kits for one site would leave Elfs guessing; Add still adds it as "linkedin-2"). An update
-never undoes what the user did, which the user asked for (2026-12-11): it goes command by command, so a command or file the user changed,
-added or deleted stays as they have it, every part they left alone takes the new version, and a new command is added only when it isn't
-like one of theirs (same slug or name), so a kit never ends up with two commands for one job. A kit holding the user's changes is no
-longer exactly what the maintainer reviewed, so it gets the usual check before it runs. A check counts whether or not GitHub answered, so
-the registry is asked at most once a day, like
-Sparkle's check. An official kit skips the review other kits get because a person already reviewed it, and it keeps that trust only
-while its files are exactly as added (`.official.json` holds their fingerprint, like `.audit.json`). Elfs don't change official kits,
-like built-in ones: an Elf's repair would end that trust, and the next update would replace it anyway. Updates go by version (the
-maintainer's tool refuses a changed .kit with an unchanged version). Requests use an ephemeral session (no cookies, no cache).
-Publishing opens GitHub's upload page in the user's browser after saving the .kit; elfhub sends nothing itself.
+registry template's README says so. The registry tool refuses a kit that trips the app's blocking rules (`KitStaticChecks`, compiled
+into it); signing stays undone (design in 03.C7). elfhub still checks each downloaded .kit against the size and SHA-256 its entry lists
+(a file cut short or changed after the index was written) and like any .kit before anything is written. Official kits are kept current
+without the user pressing anything: once a day, while "Keep official kits up to date" is on (on by default, so everyone gets the
+standard kits; a switch in Settings › Kits), elfhub reads the index, adds the kits the user doesn't have and updates the ones whose
+version went up ("Update now" does the same at once). It doesn't add back a kit the user deleted (remembered in the Kits folder) or add
+one beside a kit of the user's own with the same name (two kits for one site would leave Elfs guessing; Add still adds it as
+"linkedin-2"). An update never undoes what the user did, which the user asked for (2026-12-11): it goes command by command, so a command
+or file the user changed, added or deleted stays as they have it, every part they left alone takes the new version, and a new command is
+added only when it isn't like one of theirs (same slug or name), so a kit never ends up with two commands for one job. A kit holding the
+user's changes is no longer exactly what the maintainer reviewed, so it gets the usual check before it runs. A check counts whether or
+not GitHub answered, so the registry is asked at most once a day, like Sparkle's check. An official kit skips the review other kits get
+because a person already reviewed it, and it keeps that trust only while its files are exactly as added (`.official.json` holds their
+fingerprint, like `.audit.json`). Elfs don't change official kits, like built-in ones: an Elf's repair would end that trust, and the
+next update would replace it anyway. Updates go by version (the maintainer's tool refuses a changed .kit with an unchanged version).
+Requests use an ephemeral session (no cookies, no cache). Publishing opens GitHub's upload page in the user's browser after saving the
+.kit; elfhub sends nothing itself.
 
 **Kits (packaged commands, outside the consent gate)**: a kit is a folder of commands for one domain (`Kit.swift`), shared by every
 Elf; an Elf finds them in its prompt and calls one with the `kit` tool, and the command runs outside the conversation and reports in a

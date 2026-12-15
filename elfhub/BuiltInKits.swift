@@ -83,7 +83,7 @@ nonisolated enum BuiltInKits {
     static let chromeLoadExtensionScript = #"""
     #!/bin/sh
     # Loads elfhub's extension into a Chromium browser through elfhub's own
-    # screen steps ($ELFHUB_ACT): real clicks, checked before each one.
+    # screen steps (the act wrapper): real clicks, checked before each one.
     set -u
     BROWSER="${ELFHUB_INPUT_BROWSER:-com.google.Chrome}"
     case "$BROWSER" in
@@ -186,7 +186,7 @@ nonisolated enum BuiltInKits {
     static let chromeReloadExtensionScript = #"""
     #!/bin/sh
     # Presses Chrome's Reload button on elfhub's extension through elfhub's
-    # own screen steps ($ELFHUB_ACT). Chrome shows it only on extensions
+    # own screen steps (the act wrapper). Chrome shows it only on extensions
     # loaded unpacked, with Developer mode on.
     set -u
     BROWSER="${ELFHUB_INPUT_BROWSER:-com.google.Chrome}"
@@ -209,7 +209,7 @@ nonisolated enum BuiltInKits {
     static let chromeAllowUserScriptsScript = #"""
     #!/bin/sh
     # Turns on "Allow User Scripts" for elfhub's extension through elfhub's
-    # own screen steps ($ELFHUB_ACT). Its row is found by its DOM id.
+    # own screen steps (the act wrapper). Its row is found by its DOM id.
     set -u
     BROWSER="${ELFHUB_INPUT_BROWSER:-com.google.Chrome}"
     case "$BROWSER" in

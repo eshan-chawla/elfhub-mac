@@ -507,7 +507,13 @@ One entry per test file, with what it covers.
   (changed, added, deleted, dropped, new, like the user's own by slug or name, caught up with the new version, a first add); at
   most once a day, only with the switch on, a failed check still counted, a clock set back; versions by number; Elfs leaving built-in
   and official kits; the section's labels and report sentences)
-- `KitAuditAndPackageTests` (suites `KitAuditTests`: what blocks a kit and what only goes to the review, comment-looking lines
+- `KitAuditAndPackageTests` (suites `KitAuditTests`: what blocks a kit and what only goes to the review, a script naming
+  elfhub's own data (its data folder, also in Python or AppleScript, a `com.elfhub.` id, a kit's records) or climbing three
+  `/..` out of its kit (from `$ELFHUB_COMMAND_FOLDER` or the script's folder by any common `dirname`) blocked (once a line, beside
+  "writes outside the kit") while its own kit's files, a file named like `npm.audit.json` and a description naming the folder
+  aren't, a screen command using the act wrapper's paths blocked while running `"$ELFHUB_ACT"` where a command starts isn't,
+  elfhub's built-in kits passing the automatic checks, a 4,000-character line of near misses of each checked in under a second,
+  comment-looking lines
   scanned, descriptions left to the review, Markdown a script could run scanned, split commands joined, `sh -c` / `source` / screen
   steps outside a screen command blocked, a `source`, `sh -c`, eval or run of a downloaded file in backticks blocked as in `$( )`
   (also in a note or a string; a harmless command or a note's word in backticks not), a downloaded file run by a later line or

@@ -10,7 +10,7 @@
 //    kits/<slug>.kit    one .kit per kit (KitPackage), as elfhub exports it
 //
 //  elfhub's maintainer reviews every kit before it goes in the repo and
-//  writes the index with scripts/kits/kit-registry.swift. Being in that
+//  writes the index with scripts/kits/kit-registry.sh. Being in that
 //  repo, read over HTTPS from GitHub, is what makes a kit official: there's
 //  no signature, so whoever can change the repo decides what every elfhub
 //  adds (the maintainer chose this; architecture-decisions.md). A .kit is
