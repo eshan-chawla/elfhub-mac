@@ -1069,10 +1069,12 @@
     the same slug and version. `KitOfficialInstaller.install` adds it with KIT.md's source set to official, under the registry slug
     or, when another kit has it, a free one, or in place of the earlier version on an update (`KitLibrary.installOfficialKit`: staged
     with its `.official.json`, swapped in one step (`swapInStagedKitFolder`: `replaceItemAt`, or the two moves it stands for if that
-    fails with both folders as they were), hidden files merged like any other (`filesForOfficialMerge`), everything not read carried
-    over (run counts, Elf-change notes, `.versions/`, links, files too large to read), the earlier folder to the Trash; a failure
-    before the swap leaves the kit as it was). The record (registry slug, version, SHA-256, the SHA-256 of each of the registry's
-    files as added, their fingerprint, date) goes in with the files, and the kit is taken off `Kits/.removed-official.json`. An
+    fails with both folders as they were; if it stops part way, the earlier folder is moved from where it was left to its hidden name
+    beside the kit, never left in Imports, whose leftovers are deleted at launch), hidden files merged like any other
+    (`filesForOfficialMerge`), everything not read carried over (run counts, Elf-change notes, `.versions/`, links, files too large
+    to read), the earlier folder to the Trash; a failure before the swap leaves the kit as it was). The record (registry slug,
+    version, SHA-256, the SHA-256 of each of the registry's files as added, their fingerprint, date) goes in with the files, and the
+    kit is taken off `Kits/.removed-official.json`. An
     update never undoes the user's work (`KitOfficialMerge.plan`, part by part: a part is one command's folder or one other file):
     a part left as added takes the new version (or goes, if the new version dropped it); a part the user changed, added a file to
     or deleted stays as they have it, and the new version's hashes become what the next update compares it

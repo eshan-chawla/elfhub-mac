@@ -493,7 +493,8 @@ nonisolated struct KitLibrary: Equatable, Sendable {
     /// one step (`replaceItem`, FileManager's replaceItemAt) or, if that
     /// fails while both folders are still as they were, in the two moves it
     /// stands for (the earlier folder put back if the second fails). If the
-    /// one step went part way, nothing more is moved.
+    /// one step went part way, only the earlier folder is moved, to its
+    /// hidden name beside the kit, from wherever the swap left it.
     @discardableResult
     static func swapInStagedKitFolder(
         _ stagedKitURL: URL,
@@ -512,7 +513,13 @@ nonisolated struct KitLibrary: Equatable, Sendable {
         } catch {
             guard kitFolderIdentity != nil, stagedFolderIdentity != nil,
                   fileIdentity(atPath: kitFolderURL.path) == kitFolderIdentity,
-                  fileIdentity(atPath: stagedKitURL.path) == stagedFolderIdentity else { throw error }
+                  fileIdentity(atPath: stagedKitURL.path) == stagedFolderIdentity else {
+                parkEarlierFolderLeftElsewhere(
+                    identifiedBy: kitFolderIdentity, kitFolderURL: kitFolderURL, stagedKitURL: stagedKitURL,
+                    swapError: error, earlierKitURL: earlierKitURL
+                )
+                throw error
+            }
             try fileManager.moveItem(at: kitFolderURL, to: earlierKitURL)
             do {
                 try fileManager.moveItem(at: stagedKitURL, to: kitFolderURL)
@@ -522,6 +529,33 @@ nonisolated struct KitLibrary: Equatable, Sendable {
             }
         }
         return earlierKitURL
+    }
+
+    /// The key replaceItemAt's error uses for where it left the original
+    /// item (Foundation has no Swift name for it).
+    private static let originalItemLocationErrorKey = "NSFileOriginalItemLocationKey"
+
+    /// After a one-step swap that went part way: when the earlier folder is
+    /// no longer in the kit's place, it's moved from where the swap left it
+    /// (the staged folder's place, or where the error says) to its hidden
+    /// name beside the kit. Left in staging, it would be deleted with the
+    /// leftovers at the next launch (ElfImporter.removeLeftoverStagingFolders).
+    private static func parkEarlierFolderLeftElsewhere(
+        identifiedBy kitFolderIdentity: [Int]?,
+        kitFolderURL: URL,
+        stagedKitURL: URL,
+        swapError: Error,
+        earlierKitURL: URL
+    ) {
+        // Still in the kit's place (the swap never started): it stays there.
+        guard let kitFolderIdentity, fileIdentity(atPath: kitFolderURL.path) != kitFolderIdentity else { return }
+        var possibleLocationURLs = [stagedKitURL]
+        if let reportedLocationURL = (swapError as NSError).userInfo[originalItemLocationErrorKey] as? URL {
+            possibleLocationURLs.append(reportedLocationURL)
+        }
+        guard let earlierFolderLocationURL = possibleLocationURLs.first(where: { fileIdentity(atPath: $0.path) == kitFolderIdentity }),
+              earlierFolderLocationURL.standardizedFileURL.path != earlierKitURL.standardizedFileURL.path else { return }
+        try? FileManager.default.moveItem(at: earlierFolderLocationURL, to: earlierKitURL)
     }
 
     /// Moves into an updated kit's folder what the update didn't read from

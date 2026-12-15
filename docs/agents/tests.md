@@ -495,9 +495,10 @@ One entry per test file, with what it covers.
 - `KitRegistryTests` (the index keeping only kits elfhub could add; an entry pointing only at its own .kit; a registry kit added as
   official, trusted without a check, only its two files asked for; changed bytes, a wrong size, another version or a non-.kit refused
   with nothing written; a changed file ending the trust; an update replacing files, keeping run counts and staying official; an
-  update keeping hidden files, links and Elf-change notes (a .DS_Store not making a command the user's), its earlier folder trashed
-  once; the record written with the files, a failed update changing nothing; a failed one-step swap falling back to two moves and
-  never losing the kit; never taking the user's own kit's name; a .kit file never official; the daily update adding new kits and
+  update keeping hidden files, links, Elf-change notes and a file too large to read (a .DS_Store not making a command the user's),
+  its earlier folder trashed once; the record written with the files, a failed update changing nothing; a failed one-step swap
+  falling back to two moves and never losing the kit, and one that stops part way parking the earlier folder beside the kit, never
+  in staging; never taking the user's own kit's name; a .kit file never official; the daily update adding new kits and
   updating added ones, leaving a deleted kit and one named like the user's own alone, Add taking a kit off the deleted list, a
   command the user changed kept through two updates while the rest and a new command go in (and the kit then checked like any
   other); the merge's rules part by part

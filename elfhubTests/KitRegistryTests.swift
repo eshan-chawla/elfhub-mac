@@ -403,6 +403,12 @@ struct KitRegistryTests {
         workspace.library.recordElfChange("a note", forKitSlug: "linkedin")
         // Finder's file in a command's folder is elfhub's own: it doesn't make the command the user's.
         try Data("finder".utf8).write(to: kitFolderURL.appendingPathComponent("commands/count-invitations/.DS_Store"))
+        // A file too large to read (sparse: its size is set, no bytes are written).
+        let largeFileURL = kitFolderURL.appendingPathComponent("recording.mov")
+        #expect(FileManager.default.createFile(atPath: largeFileURL.path, contents: nil))
+        let largeFileHandle = try FileHandle(forWritingTo: largeFileURL)
+        try largeFileHandle.truncate(atOffset: UInt64(KitLibrary.maximumCheckedFileBytes) + 1)
+        try largeFileHandle.close()
 
         var trashedFolderNames: [String] = []
         let secondEntry = try Self.publishLinkedIn(version: "1.10", readmeText: "newer notes\n", workspace: workspace, downloader: downloader)
@@ -422,6 +428,8 @@ struct KitRegistryTests {
         #expect(workspace.library.readOfficialRecord(forKitSlug: "linkedin")?.version == "1.10")
         #expect(installResult.keptUserChanges.isEmpty)
         #expect(FileManager.default.fileExists(atPath: kitFolderURL.appendingPathComponent("commands/count-invitations/.DS_Store").path))
+        let largeFileSize = (try FileManager.default.attributesOfItem(atPath: largeFileURL.path)[.size] as? NSNumber)?.intValue
+        #expect(largeFileSize == KitLibrary.maximumCheckedFileBytes + 1)
         // The earlier folder went to the Trash, once, and nothing is left beside the kit or in staging.
         #expect(trashedFolderNames.count == 1)
         #expect(try FileManager.default.contentsOfDirectory(atPath: workspace.library.directory.path).sorted() == ["linkedin"])
@@ -485,6 +493,65 @@ struct KitRegistryTests {
         }
         #expect(try String(contentsOf: kitFolderURL.appendingPathComponent("README.md"), encoding: .utf8) == "new\n")
         #expect(!FileManager.default.fileExists(atPath: workspace.library.directory.appendingPathComponent(".linkedin-unused").path))
+    }
+
+    @Test func aOneStepSwapThatStopsPartWayParksTheEarlierFolderBesideTheKitNeverInStaging() throws {
+        let workspace = Self.makeWorkspace()
+        defer { try? FileManager.default.removeItem(at: workspace.rootURL) }
+        struct OneStepSwapStoppedPartWay: Error {}
+        let kitFolderURL = workspace.library.directory.appendingPathComponent("linkedin", isDirectory: true)
+        let stagedKitURL = workspace.stagingDirectory.appendingPathComponent("staged", isDirectory: true)
+        func makeBothFolders() throws {
+            for (folderURL, readmeText) in [(kitFolderURL, "earlier\n"), (stagedKitURL, "new\n")] {
+                try FileManager.default.createDirectory(at: folderURL, withIntermediateDirectories: true)
+                try readmeText.write(to: folderURL.appendingPathComponent("README.md"), atomically: true, encoding: .utf8)
+            }
+        }
+        func readmeText(inFolder folderURL: URL) throws -> String {
+            try String(contentsOf: folderURL.appendingPathComponent("README.md"), encoding: .utf8)
+        }
+        // Leftovers here are deleted at the next launch (ElfImporter.removeLeftoverStagingFolders).
+        func stagingFolderNames() -> [String] {
+            (try? FileManager.default.contentsOfDirectory(atPath: workspace.stagingDirectory.path)) ?? []
+        }
+
+        // The folders exchanged, then a throw: the earlier folder was left where the staged one was.
+        try makeBothFolders()
+        #expect(throws: OneStepSwapStoppedPartWay.self) {
+            try KitLibrary.swapInStagedKitFolder(
+                stagedKitURL, forKitFolder: kitFolderURL, earlierFolderName: ".linkedin-earlier-exchanged",
+                replaceItem: { kitFolderURL, stagedKitURL, _ in
+                    let exchangeURL = stagedKitURL.deletingLastPathComponent().appendingPathComponent("exchange", isDirectory: true)
+                    try FileManager.default.moveItem(at: kitFolderURL, to: exchangeURL)
+                    try FileManager.default.moveItem(at: stagedKitURL, to: kitFolderURL)
+                    try FileManager.default.moveItem(at: exchangeURL, to: stagedKitURL)
+                    throw OneStepSwapStoppedPartWay()
+                }
+            )
+        }
+        #expect(try readmeText(inFolder: workspace.library.directory.appendingPathComponent(".linkedin-earlier-exchanged")) == "earlier\n")
+        #expect(try readmeText(inFolder: kitFolderURL) == "new\n")
+        #expect(stagingFolderNames().isEmpty)
+
+        // The earlier folder left somewhere else, and the error says where.
+        try FileManager.default.removeItem(at: workspace.rootURL)
+        try makeBothFolders()
+        let elsewhereURL = workspace.stagingDirectory.appendingPathComponent("elsewhere", isDirectory: true)
+        #expect(throws: (any Error).self) {
+            try KitLibrary.swapInStagedKitFolder(
+                stagedKitURL, forKitFolder: kitFolderURL, earlierFolderName: ".linkedin-earlier-reported",
+                replaceItem: { kitFolderURL, stagedKitURL, _ in
+                    try FileManager.default.moveItem(at: kitFolderURL, to: elsewhereURL)
+                    try FileManager.default.moveItem(at: stagedKitURL, to: kitFolderURL)
+                    throw NSError(
+                        domain: NSCocoaErrorDomain, code: CocoaError.Code.fileWriteUnknown.rawValue,
+                        userInfo: ["NSFileOriginalItemLocationKey": elsewhereURL]
+                    )
+                }
+            )
+        }
+        #expect(try readmeText(inFolder: workspace.library.directory.appendingPathComponent(".linkedin-earlier-reported")) == "earlier\n")
+        #expect(stagingFolderNames().isEmpty)
     }
 
     @Test func anOfficialKitNeverTakesTheNameOfTheUsersOwnKit() async throws {
