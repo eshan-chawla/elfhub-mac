@@ -698,7 +698,7 @@ struct SaveCommandTool: ElfTool {
             if didSecondRunAgreeWithoutTheWholePage {
                 resultText += " " + Self.wholePageNotLoadedNote
             }
-            activityReport.finish(.done, result: trialRunRecord.result?.summary ?? "saved as \(commandReference)")
+            activityReport.finish(.done, result: trialRunRecord.result.map { KitTool.textHidingPersonalNumbersWhileSwitchedOn($0.summary) } ?? "saved as \(commandReference)")
             return ElfToolOutcome(
                 resultText: resultText,
                 chatNotes: ["added “\(command.name)” to the \(savedKitName) kit"]

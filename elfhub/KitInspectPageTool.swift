@@ -122,11 +122,15 @@ struct InspectPageTool: ElfTool {
             activityReport.finish(.done, result: "\(lineCount) lines of \(host)\(wasCut ? " (cut short)" : "")")
             // Masked before the fence goes round it, so "[hidden]" never lands in the fence's own lines.
             let hidesNumbers = hidesPersonalNumbers()
+            // A cut can split a number in two halves that no longer match a pattern, so the partial last line goes first.
+            let outlineTextWithoutPartialLine = wasCut && hidesNumbers
+                ? outlineText.components(separatedBy: "\n").dropLast().joined(separator: "\n")
+                : outlineText
             let resultText = Self.outlineResultText(
                 address: address,
                 title: hidesNumbers ? SensitiveIdentifierDetector.textHidingPersonalNumbers(title) : title,
                 withinSelector: withinSelector,
-                outlineText: hidesNumbers ? SensitiveIdentifierDetector.textHidingPersonalNumbers(outlineText) : outlineText,
+                outlineText: hidesNumbers ? SensitiveIdentifierDetector.textHidingPersonalNumbers(outlineTextWithoutPartialLine) : outlineText,
                 wasCut: wasCut
             )
             // What the elf reads on the page may steer what it does next.

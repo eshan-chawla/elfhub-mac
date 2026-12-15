@@ -1169,9 +1169,6 @@
     too, so a page command written for a question answers it at once (`kitMakingHint` says to do this for information on a website the
     user may ask for again).
   - **inspect_page** (`KitInspectPageTool.swift`, group `.kits`, needs action mode): a page's structure for writing page code — the
-    `InspectPageTool.hidesPersonalNumbers` (default: the screenshot setting) hides personal numbers in the outline and its title
-    (`SensitiveIdentifierDetector.textHidingPersonalNumbers`, before the fence goes on): the same numbers are hidden in page outlines
-    and page command results the model reads (`KitTool.resultForModel`; `standardOutput` itself stays whole for chains and counts).
     `address` opened first (else the tab in front): a page the Elf was led to or one of its checked kits' sites; never a private
     website, this Mac or its network (`ElfToolContext.fetchPageURLPolicy`, the sites of kits whose commands may run,
     `KitPageCodeRules.isOnThisMacOrItsNetwork`; refused before its card, `InspectPageTool.addressNotAllowedRefusal` /
@@ -1200,6 +1197,12 @@
     1.5 s, `endless` at its 12th screen when the page grew during it (→ an "endless" fact), else neither). Code that calls the loaders,
     a whole-page run and an outline need 1.6.0; an older extension (or "unknown request type") gets "reload it: run
     chrome/reload-extension or press Reload in Settings" (`KitPageCodeRules.isExtensionVersion`).
+  - **Personal numbers in what the model reads**: the same numbers are hidden in page outlines and page command results the model
+    reads. `InspectPageTool.hidesPersonalNumbers` (default: the screenshot setting) hides them in the outline and its title
+    (`SensitiveIdentifierDetector.textHidingPersonalNumbers`, before the fence goes on; a cut outline loses its partial last line first,
+    so a number split by the cut can't stay); `KitTool.resultForModel` and `failureReasonForModel` do the same for a run's output,
+    summary and failure (`standardOutput` itself stays whole for chains and counts). The activity record keeps the masked text, because
+    a record can later reach the model through chat history.
   - **Whole lists** (`KitCompletenessRules`): a run reports whether the page went on below what the code loaded, whether it
     loaded more, and how each `loadAll` ended; one that didn't finish (`KitPageCodeRules.listLoadingProblem`: "31 loaded of the 32 the
     page shows (out of time…)") makes the run incomplete and the code at fault, and a save is refused with it. A JSON list result (an

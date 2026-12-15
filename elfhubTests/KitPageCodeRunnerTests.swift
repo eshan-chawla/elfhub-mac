@@ -524,6 +524,20 @@ struct KitPageCodeRunnerTests {
         #expect(showingOutcome.resultText.contains("4111 1111 1111 1111"))
     }
 
+    @Test func aCutOutlineLosesItsPartialLastLineSoASplitNumberCantShowThrough() async throws {
+        let channel = FakeKitPageCodeChannel(clock: PageTestClock())
+        channel.outlineAnswer = .success([
+            "url": "https://shop.example.com/pay",
+            "outline": "li \"Visa 4111 1111 1111 1111\"\nli \"Visa 4111 1111 111",
+            "truncated": true,
+        ])
+        let (toolContext, cleanUpContext) = try Self.makeToolContext(userUtterance: "what's on this page?")
+        defer { cleanUpContext() }
+        let outcome = try await Self.inspectPageTool(channel, hidesPersonalNumbers: { true }).run(argumentsJSON: "{}", context: toolContext)
+        #expect(outcome.resultText.contains("[hidden]"))
+        #expect(!outcome.resultText.contains("4111"))
+    }
+
     @Test func inspectPageOpensOnlyAnAddressTheElfWasLedToOrOneOnItsKitsSites() async throws {
         let channel = FakeKitPageCodeChannel(clock: PageTestClock())
         let (toolContext, cleanUpContext) = try Self.makeToolContext(userUtterance: "look at https://shop.example.com/orders for me")

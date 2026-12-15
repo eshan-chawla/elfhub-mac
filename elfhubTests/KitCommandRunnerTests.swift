@@ -625,6 +625,15 @@ struct KitCommandRunnerTests {
         #expect(result.standardOutput.contains("4111 1111 1111 1111"))
     }
 
+    @Test func aFailedPageCommandsPersonalNumbersAreHiddenWhileTheSettingIsOn() {
+        let failedResult = KitCommandResult(outcome: .failed, summary: "no row for Visa 4111 1111 1111 1111", standardOutput: "")
+        let hidingReason = KitTool.failureReasonForModel(failedResult, hidesPersonalNumbers: true)
+        #expect(hidingReason.contains("no row for Visa [hidden]"))
+        #expect(!hidingReason.contains("4111 1111 1111 1111"))
+        #expect(hidingReason.contains("<content-") && hidingReason.contains("</content-"))
+        #expect(KitTool.failureReasonForModel(failedResult, hidesPersonalNumbers: false).contains("Visa 4111 1111 1111 1111"))
+    }
+
     @Test func theKitToolListsAKitAndExplainsWhatsMissing() async throws {
         let fixture = Self.makeFixture()
         defer { fixture.cleanUp() }

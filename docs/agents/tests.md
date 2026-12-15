@@ -148,8 +148,8 @@ One entry per test file, with what it covers.
 - `ScreenRecipeTests` (only runs that worked, one note per app, newest first without repeats, eight at most)
 - `SpokenStopCommandTests` (stop words heard, negations and nouns not, only the newest words)
 - `SensitiveIdentifierTests` (every pattern compiles (`patternsThatDidNotCompile`),
-  personal numbers hidden through a long text, cards with checksum, SSN/SIN/health card, labelled values, everyday numbers left alone, box conversion, a card
-  number blacked out through real text recognition)
+  personal numbers hidden through a long text, cards with checksum, SSN/SIN/health card, labelled values, everyday numbers left alone,
+  box conversion, a card number blacked out through real text recognition)
 - `PrivateWebsiteTests` (sites and subdomains, look-alikes, patient portals by name, acting there is the user's step)
 - `UntrustedContentFenceTests` (matching markers, an 8-hex random marker, text that can't close the fence, `textForPeople` showing each
   fenced text once and keeping a look-alike closing tag as content, staying quick on a 40,000-character line with no fence)
@@ -465,7 +465,8 @@ One entry per test file, with what it covers.
   with the folder picker open; a page that can't be told around an element or the focus refused in a browser only; a drag by an
   offset judged by its drop point; `check page-address` reading the tab's own page; on a made-up tree, every web area among a node's
   parents up to the application and the 256-node cap; which AXURL values tell a page)
-- `KitCommandRunnerTests` (`aPageCommandsPersonalNumbersAreHiddenInWhatTheElfReadsButNotInTheResultItself`,
+- `KitCommandRunnerTests` (`aPageCommandsPersonalNumbersAreHiddenInWhatTheElfReadsButNotInTheResultItself`: output and summary hidden, the
+  fence and `standardOutput` intact; `aFailedPageCommandsPersonalNumbersAreHiddenWhileTheSettingIsOn`: the failure reason, fenced;
   `aKitsListingAndACommandsOutputCountAsWebContent`: a run and a kit's listing mark the turn `.web`, the
   tool's own refusal doesn't, a failed check's reason does;
   real `/bin/sh` scripts in a temp Kits folder: inputs in the environment and the last line as the result,
@@ -524,8 +525,8 @@ One entry per test file, with what it covers.
   `aHandWrittenCommandIsNeverQueuedForABackgroundRepair`: the queue and fix_command refuse a hand-written page command until its
   code carries the Elf's mark; `aHandWrittenCommandTheUserSaidWasWrongStillCountsAsAFailedRun`: fix_command on a hand-written page
   command is refused but counts a failed run, and a hand-written screen command still gets the kind's answer)
-- `KitPageCodeRunnerTests` (`anOutlinesPersonalNumbersAreHiddenWhileTheSettingIsOn`: the outline and title,
-  only while the switch is on, `aPageOutlineCountsAsWebContent`: an inspect_page outline marks the turn `.web`, a refused address
+- `KitPageCodeRunnerTests` (`anOutlinesPersonalNumbersAreHiddenWhileTheSettingIsOn`: the outline and title, only while the switch is on;
+  `aCutOutlineLosesItsPartialLastLineSoASplitNumberCantShowThrough`; `aPageOutlineCountsAsWebContent`: an inspect_page outline marks the turn `.web`, a refused address
   doesn't; a fake channel: kit sites with subdomains but not lookalikes, `page:` inputs URL-encoded and only web
   addresses, which browser, the result's text; code sent with its inputs, host and time to the tab in front on a kit site; nothing
   sent for another site, a private site or app, no sites, no browser, a window the extension can't see, or user scripts off (naming
