@@ -144,10 +144,10 @@ nonisolated enum KitStaticChecks {
         Rule(#"\bxxd\s+-r\b"#, "decodes hidden content (xxd)", blocksUse: true),
         Rule(#"(^|[;&|(\s])eval\s"#, "runs text as code (eval)", blocksUse: true),
         Rule(shellGivenTextToRunPattern, "runs text as code (sh -c)", blocksUse: true),
-        // then, do, else, if, elif, while and until are keywords only when
-        // whitespace follows them ("do." is one word), while ";. file" is a
-        // source.
-        Rule(#"(^|[;&|({!])\s*(\.|source)\s+\S|\b(then|do|else|if|elif|while|until)\s+(\.|source)\s+\S"#, "runs another file as code (source)", blocksUse: true),
+        // then, do, else, if, elif, while and until are keywords, and ! is
+        // the shell's "not", only when whitespace follows them ("do." is one
+        // word, "!." is no "not"), while ";. file" is a source.
+        Rule(#"(^|[;&|({])\s*(\.|source)\s+\S|(\b(then|do|else|if|elif|while|until)|!)\s+(\.|source)\s+\S"#, "runs another file as code (source)", blocksUse: true),
         Rule(#"/dev/(tcp|udp)/"#, "opens a raw network connection", blocksUse: true),
         Rule(#"\bsecurity\s+(find|dump|export)-"#, "reads the keychain", blocksUse: true),
         Rule(#"Library/Keychains"#, "reaches into the keychain's files", blocksUse: true),
@@ -384,7 +384,14 @@ nonisolated enum KitStaticChecks {
             #"(^|[;&|(\s])"# + foldersInFrontOfACommandPattern
                 + #"(sh|bash|zsh|ksh|dash|python3?|perl|ruby|osascript)\s+(-[^\s;&|(]+\s+)*["']?(\S*/)?"#
                 + fileNameAlternatives + #"["']?(\s|$|[;&|)])"#,
-            #"\bchmod\s+"# + executableChmodModePattern + #"\s+["']?(\S*/)?"# + fileNameAlternatives + #"["']?(\s|$|[;&|)])"#,
+            // Options may come before the mode (chmod -v +x, chmod -R 755).
+            // An option is letters only, so a mode such as -w,u+x is still
+            // read as the mode, and a mode of only letters after - takes
+            // execute away; each option is kept once matched (*+). chmod
+            // right after - (an option -chmod) is no chmod, or every such
+            // option would start the options over (7 seconds for 17,000).
+            #"(?<!-)\bchmod\s+(?:-[a-zA-Z]+\s+)*+"# + executableChmodModePattern + #"\s+["']?(\S*/)?"#
+                + fileNameAlternatives + #"["']?(\s|$|[;&|)])"#,
         ]
         return runningPatterns.contains { runningPattern in
             // The file names are escaped, so the pattern is always valid.

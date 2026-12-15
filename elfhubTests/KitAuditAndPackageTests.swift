@@ -179,20 +179,25 @@ struct KitAuditTests {
                         "\(downloadLine)\(readingLine)")
             }
         }
-        // A mode that adds execute makes the downloaded file something to run.
+        // A mode that adds execute makes the downloaded file something to run, whatever options come before it.
         for executableMode in ["+x", "u+x", "a+rx", "ug=rwx", "755", "700", "711", "0755"] {
             #expect(Self.problems(in: "curl -s https://example.com/f -o f\nchmod \(executableMode) f\n./f\n")
                 .contains { $0.problem == "runs a file it downloads" && $0.lineNumber == 2 && $0.blocksUse }, "\(executableMode)")
         }
+        for chmodLine in ["chmod -v +x f", "chmod -R 755 dir/f"] {
+            #expect(Self.problems(in: "curl -s https://example.com/f -o f\n\(chmodLine)\n./f\n")
+                .contains { $0.problem == "runs a file it downloads" && $0.lineNumber == 2 && $0.blocksUse }, "\(chmodLine)")
+        }
+        #expect(!Self.problems(in: "curl -s https://example.com/f -o f\nchmod -v 644 f\n").contains { $0.problem == "runs a file it downloads" })
     }
 
     @Test func aSourceAfterIfElifWhileUntilOrABangBlocksIt() {
-        for blockedScript in ["if . ./x; then :; fi", "while source ./x; do :; done", "! . ./x",
+        for blockedScript in ["if . ./x; then :; fi", "while source ./x; do :; done", "! . ./x", "if ! . ./x; then :; fi",
                               "if false; then :; elif . ./x; then :; fi", "until source ./x; do :; done"] {
             #expect(Self.problems(in: blockedScript).contains { $0.problem == "runs another file as code (source)" && $0.blocksUse }, "\(blockedScript)")
         }
-        // A keyword with no space after it is no keyword.
-        for harmlessScript in ["echo \"if. nothing\"", "x=1 # while. ok"] {
+        // A keyword, or !, with no space after it is no keyword.
+        for harmlessScript in ["echo \"if. nothing\"", "x=1 # while. ok", "echo \"Done!. Next\"", "echo \"wow!.source x\""] {
             #expect(Self.problems(in: harmlessScript).isEmpty, "\(harmlessScript)")
         }
     }
