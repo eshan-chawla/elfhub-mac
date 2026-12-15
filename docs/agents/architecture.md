@@ -858,9 +858,10 @@
     couldn't open
     the extension's connection (`BrowserExtensionSetupStatus.bridgeProblemText`); the row's state and actions are
     `BrowserExtensionSettingsRowState` (tested). A connected extension whose
-    hello version isn't the embedded manifest's (1.5.0: runs kits' page commands, outlines pages, loads whole pages) gets "Reload the
+    hello version isn't the embedded manifest's (1.10.0) gets "Reload the
     extension
-    in your browser to update it." Nothing is downloaded; a browser is opened only by Install or Manage.
+    in your browser to update it." The files on disk are refreshed at every launch (and before a reload), so a reload always loads
+    the embedded version. Nothing is downloaded; a browser is opened only by Install or Manage.
 - **Kits** (`Kit.swift`, `KitLibrary.swift`, `KitTool.swift`, `KitCommandRunner.swift`, `KitAudit.swift`, `KitPackage.swift`,
   `KitRegistry.swift`, `KitsSettingsView.swift`, `OfficialKitsSettingsView.swift`, `KitActServer.swift`, `KitActCommandLine.swift`,
   `KitScreenActionExecutor.swift`, `BuiltInKits.swift`):
@@ -1022,15 +1023,21 @@
     too, so a page command written for a question answers it at once (`kitMakingHint` says to do this for information on a website the
     user may ask for again).
   - **inspect_page** (`KitInspectPageTool.swift`, group `.kits`, needs action mode): a page's structure for writing page code — the
-    `address` opened first (else the tab in front), through `KitPageCodeRunner.inspectPage` (the same browser and tab steps as page
-    code; never a private website or app, checked before and on the address the outline comes back from), then the extension's
+    `address` opened first (else the tab in front): a page the Elf was led to or one of its checked kits' sites; never a private
+    website, this Mac or its network (`ElfToolContext.fetchPageURLPolicy`, the sites of kits whose commands may run,
+    `KitPageCodeRules.isOnThisMacOrItsNetwork`; refused before its card, `InspectPageTool.addressNotAllowedRefusal` /
+    `privateNetworkRefusal`) — through `KitPageCodeRunner.inspectPage` (the same browser and tab steps as page code; never a private
+    website or app, checked before and on the address the outline comes back from; a page it opened that ends up on this Mac or its
+    network isn't outlined, while the user's own tab in front is read wherever it is, as read_page reads it), then the extension's
     read-only "pageOutline" (`page_map.js` `readPageOutline`: one line per element, `tag#id.class` (3 classes of at most 40
     characters), role / aria-label / data-testid / name / type / placeholder / title / alt, a link's path, its own text up to 80
     characters, "password field" but never a value; plain one-child wrappers folded; a run of siblings alike shown 3 times and "(N more
     …)"; hidden elements and scripts left out; at most 1,500 lines or 40,000 characters; `within` a CSS selector for one part).
     Page code also gets `elfhub.findAll(selector)`, `elfhub.text(element)`, and (1.6.0) `elfhub.loadAll(itemSelector, {total,
     moreButton, container, maxItems})`: it loads one list, not the page — its last item into view (what loads more on a page that loads
-    as it scrolls) and the list's own "Show more" (within the list's container, the deepest element holding every item, or its parent)
+    as it scrolls) and the list's own "Show more" (within the list's container, the deepest element holding every item, or its parent; a kit's
+    `moreButton` selector too is pressed only when the element is a "Show more", "Load more" or "View more" button, enabled and
+    visible and not a link, as in the default search)
     — until nothing more comes after 3 nudges and 1.5 s, the `total` given is reached, or time runs out; it never scrolls the page to its
     end (an endless page, like LinkedIn's suggestions under the invitations, would load for ever). It returns `{items, complete, reason,
     shownCount}` (the count the page shows in a selected tab or heading just before the list; reported, never used to stop), and every
@@ -1094,8 +1101,8 @@
     minutes). Out of sight, Chrome doesn't send a page its scroll events, so `elfhub.loadAll` (and `scrollToEnd`) send "scroll" to the
     scrolling boxes around the list's last item and to the page while the tab is hidden, which lets many lists load in the background.
     Placement (`KitPagePlacement`, from `KitLibrary.pagePlacement`): a run in the background that loaded a list there
-    (`loadedWhileHidden`), failed by its own code, or left a list unfinished runs once more shown apart (only when its code just reads,
-    or presses buttons and declares `outputs`: `mayRunPageCodeAgainAutomatically`; code that submits or types never repeats), and
+    (`loadedWhileHidden`), failed by its own code, or left a list unfinished runs once more shown apart (only code that presses,
+    submits and types nothing, whatever it declares: `mayRunPageCodeAgainAutomatically`; `elfhub.loadAll`'s own presses don't count), and
     `KitPageCodeRules.placementLesson` keeps what that showed in .stats.json (`pagePlacementLesson`: needsShowing when the shown run got
     more or worked where the background didn't, worksInBackground when it got the same, nothing when the shown run failed or its
     window was out of sight too; cleared by `writeCommand`; an earlier "needsFront" reads as nothing); the Elf gets whichever of the
@@ -1114,18 +1121,32 @@
     which): the
     browser brought to the front, the `page:` address opened through macOS and the focused window's tab must reach its host within
     15 s, and the card says why (`KitPageCodeRules.reasonForOpeningInFront`). The tab (from a ping; exactly one connection must answer for
-    a focused window) must be on one of the kit's sites (host or a subdomain, "www." aside), not private, and `userScriptsAllowed`
-    true (else the reason names chrome/allow-user-scripts). The kit card says "in a background tab", "in a small window of its own…", or why
-    it ran in front. Then
-    "runPageCode" (`BrowserExtensionBridge.request(_:fields:on:timeoutSeconds:)`) with the code, inputs, that host and the time left;
-    the extension (1.3.0 and later, `userScripts` permission) checks the window is focused (or the tab is one it opened) and the tab still
-    on that host, runs the code with
+    a focused window) must be on one of the kit's sites (host or a subdomain, "www." aside), not private, not on this Mac or its
+    network whatever the kit lists (`KitPageCodeRules.isOnThisMacOrItsNetwork`, checked on the `page:` address before it's opened too;
+    `KitPageCodeRules.privateNetworkRefusal(host:)`). That rule takes in `FetchPageURLPolicy.isPrivateNetworkHost` and goes further,
+    since the browser looks names up and reads numbers its own way: every IP literal, public or not (IPv6, and any host whose last
+    label is a number in decimal, octal or hex, as `0x7f.1`, `127.1`, `2130706433`), one-word names, localhost and names under
+    `.localhost`, `.local`, `.lan`, `.home.arpa`, `.internal` or `.intranet`. A public name that resolves to a private address still
+    loads (nothing resolves it first). `userScriptsAllowed` must be true (else the reason names chrome/allow-user-scripts). The kit
+    card says "in a background tab", "in a small window of its own…", or why it ran in front. Then
+    "runPageCode" (`BrowserExtensionBridge.request(_:fields:on:timeoutSeconds:)`) with the code, inputs, that host and the time left,
+    only to an extension at 1.10.0 or later (`KitPageCodeRules.minimumExtensionVersionForCheckedPageCode`; an older one gets the reload
+    notice and no code); the extension (`userScripts` permission) checks the window is focused (or the tab is one it opened) and the
+    tab still on that host (refusing early), runs the code with
     `userScripts.execute` in the world `elfhub-kit-commands` (policy `script-src 'self'; object-src 'none'; connect-src 'none'`),
     wrapped in an async function given `elfhub` (`inputs`, `find`, `waitFor(selector, ms)`, `sleep`, `timeLeft`, all within the
-    command's time), and returns `{resultJSON}` (at most 64,000 characters; dropped when it holds a password or one-time-code field's
-    text, read before and after from its isolated world). The result reads as its text, "Done." for nothing, or JSON; Stop and
-    cancellation end the wait (the code itself runs to its own time limit in the page). `save_command` saves page code too (`kind:
-    page`, with `page` or `site`). `elfhub act check browser-extension-user-scripts` waits until a ping says the extension may run it.
+    command's time), and returns `{resultJSON, url}` (at most 64,000 characters; dropped when it holds a password or one-time-code
+    field's text, read before and after from its isolated world; an error holding it is dropped too, any other reported to 300
+    characters, and a list's reason leaves only as one of loadAll's own sentences, `LIST_LOAD_REASONS`, else "it stopped" — all in
+    `pageCodeAnswer`). The page is still on the host elfhub named, checked inside the
+    injected code (the wrapper's first statements compare `location.hostname`, a host it can't read counting as another one, and answer
+    `wrongHost` before any of the code runs; the whole-page load of the completeness check, `elfhubLoadWholePage(ms, expectedHost)`,
+    doesn't scroll a page on another host), and its address checked again by elfhub before the result is used: `url` is the page's
+    own `location.href` at the end of the run, and a missing one, a private website, this Mac or its network, or a host off the kit's
+    sites drops the result ("the page moved to <host> while <command> ran"), never as the code's fault. The result reads as its text,
+    "Done." for nothing, or JSON; Stop and cancellation end the wait (the code itself runs to its own time limit in the page).
+    `save_command` saves page code too (`kind: page`, with `page` or `site`). `elfhub act check browser-extension-user-scripts` waits
+    until a ping says the extension may run it.
   - **Screen steps** (`elfhub act`): `ElfhubEntryPoint` runs the binary as `KitActCommandLine` when started as `elfhub act …` (before
     AppKit), which sends one framed JSON request (`KitActProtocol`: open-url, open-app, wait [--gone], state, click [--count, --right,
     --keys], hover, drag, keys, type, check

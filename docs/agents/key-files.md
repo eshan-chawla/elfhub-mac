@@ -688,21 +688,25 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `AXScrollToVisible`, off the main thread).
 - **`BrowserExtensionFiles.swift`** (~1560 lines) — `BrowserExtensionFiles`: `extensionIdentifier` (derived from the manifest's "key") and
   the exact text of each file of the browser extension (`manifest.json`, `page_map.js`, `service_worker.js`) for Setup to write to disk.
-- **`browser-extension/`** (outside the app target; ~1,500 lines of plain JS) — the Manifest V3 Chromium extension (1.9.0):
+  Written by `swift scripts/extension/embed-browser-extension.swift` (`--check` writes nothing and exits 1 when it would change);
+  never edited by hand; `BrowserExtensionFilesTests` fails when the two differ.
+- **`browser-extension/`** (outside the app target; ~1,500 lines of plain JS) — the Manifest V3 Chromium extension (1.10.0):
   `service_worker.js`
   (native messaging to `com.elfhub.browser_bridge`, ping / pageMap / scrollIntoView / runPageCode, 5 s per request but page code's
   own time, pageMap, scrollIntoView and runPageCode only while its window is focused, except runPageCode / pageOutline in a tab it
   opened for a kit command; openTab (background in a collapsed "elfhub" group, or shown apart in a small unfocused popup window) and
   closeTab (only tabs it opened, with their own window, ids in
   `chrome.storage.session`, a tab the user went to kept, leftovers closed after 10 minutes); `userScriptsAllowed` in hello and ping;
-  runPageCode: `chrome.userScripts.execute` in the world `elfhub-kit-commands` on the tab still on the host elfhub named, the code
-  wrapped with `elfhub` inputs and waits, a result holding a password field's text dropped; setTimeout reconnect 1/2/5 s then a 30 s alarm,
-  focus/tab reconnects at most once per 10 s),
+  runPageCode: `chrome.userScripts.execute` in the world `elfhub-kit-commands` on the page still on the host elfhub named, checked
+  inside the injected code (`wrongHost`), and its address (`url`, the page's own) checked again by elfhub before the result is used,
+  the code wrapped with `elfhub` inputs and waits, a result or an error holding a password field's text dropped and a list's reason
+  only loadAll's own sentences (`pageCodeAnswer`); setTimeout reconnect 1/2/5 s
+  then a 30 s alarm, focus/tab reconnects at most once per 10 s),
   `page_map.js` (read-only DOM walk in document order, each open shadow root where its host sits; writes only `data-elfhub-id`;
   never a password value; each element's
   `tagName`; a random `documentToken` per document in both answers; scrollIntoView finds only a unique id, scrolls only an element
   not already in view and on top and answers rect, isOnTop, wasScrolled, role, name and viewport), `README.md`.
-- **`BrowserExtensionReloader.swift`** (~75 lines) — `BrowserExtensionReloader`: Settings' Reload button (ask the extension to reload
+- **`BrowserExtensionReloader.swift`** (~75 lines) — `BrowserExtensionReloader`: Settings' Reload button (writes the files first; ask the extension to reload
   itself from 1.6.0, else the Chrome kit's reload-extension, then wait for the shipped version to connect).
 - **`BrowserExtensionSetup.swift`** (~400 lines) — `BrowserExtensionSetup` (injectable home folder and socket path): `extensionFolder`,
   `nativeHostScriptPath`, `writeExtensionFiles`, `writeNativeHostScript` (`nativeHostScriptText`, quoted socket path, 0755),
@@ -794,7 +798,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`KitRepair.swift`** (~185 lines) — background repairs of kit commands: `KitRepairRequest`, `KitRepairQueue` (held until the request
   is answered, one per command), `KitRepairInstruction` (the repair task's instruction with the code), `FixCommandTool` (`fix_command`),
   `KitRepairWording`.
-- **`KitPageCodeRunner.swift`** (~1045 lines) — page commands' code in a web page: `KitPageBrowser`, `KitPageTab`, `KitPageConnection`,
+- **`KitPageCodeRunner.swift`** (~1225 lines) — page commands' code in a web page: `KitPageBrowser`, `KitPageTab`, `KitPageConnection`,
   `KitPagePlacement` / `KitPagePlacementLesson` / `KitPageOpening` (background tab, checked once shown apart, or shown apart; shown in
   front only when the user said yes, `show_page`, and the app they were in brought back after),
   `KitPageCodeChannel`

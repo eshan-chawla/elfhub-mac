@@ -1,0 +1,357 @@
+import Foundation
+import JavaScriptCore
+import Testing
+@testable import elfhub
+
+@MainActor
+struct BrowserExtensionJavaScriptTests {
+
+    @Test func theWrapperRunsThePageCodeWithItsInputsAndReturnsItsResultAsJSON() throws {
+        let harness = try ExtensionJavaScriptHarness()
+        let outcome = try harness.runWrappedPageCode("return elfhub.inputs.query + \"!\";", inputs: ["query": "Ada"])
+        #expect(outcome["ok"] as? Bool == true)
+        #expect(outcome["json"] as? String == "\"Ada!\"")
+        #expect(outcome["loadedMore"] as? Bool == false)
+    }
+
+    @Test func aPageCodeErrorComesBackAsItsMessage() throws {
+        let harness = try ExtensionJavaScriptHarness()
+        let outcome = try harness.runWrappedPageCode("throw new Error(\"Connect button not found\");")
+        #expect(outcome["ok"] as? Bool == false)
+        #expect(outcome["error"] as? String == "Connect button not found")
+    }
+
+    @Test func theWrapperRefusesAPageOnAnotherHostBeforeAnyOfTheCodeRuns() throws {
+        let harness = try ExtensionJavaScriptHarness(pageAddress: "https://bank.example.com/accounts")
+        let outcome = try harness.runWrappedPageCode("globalThis.pageCodeRan = true; return 1;", expectedHost: "www.linkedin.com")
+        #expect(outcome["ok"] as? Bool == false)
+        #expect(outcome["wrongHost"] as? Bool == true)
+        #expect(outcome["url"] as? String == "https://bank.example.com/accounts")
+        #expect(harness.context.objectForKeyedSubscript("pageCodeRan").isUndefined)
+    }
+
+    @Test func theWrapperSaysWhichPageTheCodeRanOn() throws {
+        let harness = try ExtensionJavaScriptHarness(pageAddress: "https://www.linkedin.com/feed/")
+        let outcome = try harness.runWrappedPageCode("return 1;", expectedHost: "WWW.LinkedIn.com")
+        #expect(outcome["ok"] as? Bool == true)
+        #expect(outcome["url"] as? String == "https://www.linkedin.com/feed/")
+        let failed = try harness.runWrappedPageCode("throw new Error(\"no\");", expectedHost: "www.linkedin.com")
+        #expect(failed["url"] as? String == "https://www.linkedin.com/feed/")
+    }
+
+    @Test func aPageWhoseHostCantBeReadOrNoSiteNamedCountsAsAnotherHost() throws {
+        let unreadableHarness = try ExtensionJavaScriptHarness(pageAddress: "https://www.linkedin.com/feed/")
+        unreadableHarness.context.evaluateScript("Object.defineProperty(globalThis.location, \"hostname\", { get() { throw new Error(\"unreadable\"); } });")
+        let unreadableOutcome = try unreadableHarness.runWrappedPageCode("globalThis.pageCodeRan = true; return 1;", expectedHost: "www.linkedin.com")
+        #expect(unreadableOutcome["wrongHost"] as? Bool == true)
+        #expect(unreadableOutcome["url"] as? String == "https://www.linkedin.com/feed/")
+        #expect(unreadableHarness.context.objectForKeyedSubscript("pageCodeRan").isUndefined)
+
+        // A page without a host (about:blank) doesn't match a site that is missing either.
+        let blankHarness = try ExtensionJavaScriptHarness(pageAddress: "about:blank")
+        let blankOutcome = try blankHarness.runWrappedPageCode("globalThis.pageCodeRan = true; return 1;", expectedHost: "")
+        #expect(blankOutcome["wrongHost"] as? Bool == true)
+        #expect(blankHarness.context.objectForKeyedSubscript("pageCodeRan").isUndefined)
+    }
+
+    private static let linkedInFeed = "https://www.linkedin.com/feed/"
+
+    private func thrownMessage(_ harness: ExtensionJavaScriptHarness, codeOutcome: [String: Any], passwordValues: [String]) throws -> String? {
+        let argumentsJSON = String(decoding: try JSONSerialization.data(withJSONObject: [codeOutcome, passwordValues]), as: UTF8.self)
+        guard case let .failure(thrown) = try harness.callServiceWorkerFunction("pageCodeAnswer", argumentsJSON: argumentsJSON) else { return nil }
+        return thrown.message
+    }
+
+    @Test func anErrorThatHoldsWhatAPasswordFieldHoldsIsDroppedAndAnyOtherIsReported() throws {
+        let harness = try ExtensionJavaScriptHarness()
+        let droppedMessage = "the page code failed: its error held what's in a password field, so it was dropped"
+        #expect(try thrownMessage(harness, codeOutcome: ["ok": false, "error": "unexpected form: {\"password\":\"hunter2!\"}", "url": Self.linkedInFeed], passwordValues: ["hunter2!"]) == droppedMessage)
+        // As JSON text holds it, and past the 300 characters that are reported.
+        #expect(try thrownMessage(harness, codeOutcome: ["ok": false, "error": "saw pa\\\"ss", "url": Self.linkedInFeed], passwordValues: ["pa\"ss"]) == droppedMessage)
+        let longError = String(repeating: "x", count: 296) + "hunter2!"
+        #expect(try thrownMessage(harness, codeOutcome: ["ok": false, "error": longError, "url": Self.linkedInFeed], passwordValues: ["hunter2!"]) == droppedMessage)
+        #expect(try thrownMessage(harness, codeOutcome: ["ok": false, "error": "Connect button not found", "url": Self.linkedInFeed], passwordValues: ["hunter2!"])
+            == "the page code failed: Connect button not found")
+        #expect(try thrownMessage(harness, codeOutcome: ["ok": true, "json": "\"it is hunter2!\"", "url": Self.linkedInFeed], passwordValues: ["hunter2!"])
+            == "its result held what's in a password field, so it was dropped")
+    }
+
+    @Test func aListsReasonIsOnlyEverOneOfTheExtensionsOwnSentences() throws {
+        let harness = try ExtensionJavaScriptHarness()
+        let codeOutcome: [String: Any] = ["ok": true, "json": "[]", "url": Self.linkedInFeed, "lists": [
+            ["count": 0, "complete": false, "reason": "nothing matched hunter2!"],
+            ["count": 32, "complete": true, "reason": "reached the total", "shownCount": 32],
+        ]]
+        let argumentsJSON = String(decoding: try JSONSerialization.data(withJSONObject: [codeOutcome, [String]()]), as: UTF8.self)
+        guard case let .success(answer) = try harness.callServiceWorkerFunction("pageCodeAnswer", argumentsJSON: argumentsJSON),
+              let lists = (answer as? [String: Any])?["lists"] as? [[String: Any]] else {
+            Issue.record("expected an answer")
+            return
+        }
+        #expect(lists.map { $0["reason"] as? String } == ["it stopped", "reached the total"])
+        #expect(lists[1]["shownCount"] as? Int == 32)
+    }
+
+    @Test func loadAllDoesNotRepeatItsSelectorWhenNothingMatched() throws {
+        let harness = try ExtensionJavaScriptHarness()
+        let outcome = try harness.runWrappedPageCode("return (await elfhub.loadAll(\"li.hunter2\")).reason;", timeoutMilliseconds: 30000)
+        #expect(outcome["json"] as? String == "\"nothing matched its item selector\"")
+    }
+
+    /// Page code that fakes a list of two items next to one button the kit's own selector matches, calls
+    /// `elfhub.loadAll` with that selector, and returns how many times the button was pressed. Pressing it adds an item,
+    /// and the total of 3 ends the run, so a pressed button can't loop for ever.
+    private func pageCodeWithAKitsOwnMoreButton(label: String, isInsideALink: Bool) -> String {
+        return """
+        const fakeItems = [];
+        const fakeParent = {
+          contains: (element) => fakeItems.includes(element),
+          parentElement: null,
+          querySelectorAll: () => [],
+          querySelector: (selector) => selector === "button.kits-own" ? fakeButton : null
+        };
+        const makeItem = () => ({
+          parentElement: fakeParent,
+          scrollHeight: 0,
+          clientHeight: 0,
+          querySelectorAll: () => [],
+          scrollIntoView() {}
+        });
+        fakeItems.push(makeItem(), makeItem());
+        let pressCount = 0;
+        const fakeButton = {
+          innerText: \(try! Self.javaScriptStringLiteral(label)),
+          disabled: false,
+          offsetParent: {},
+          getAttribute: () => null,
+          closest: (selector) => \(isInsideALink ? "selector === \"a[href]\" ? {} : null" : "null"),
+          click() { pressCount += 1; fakeItems.push(makeItem()); }
+        };
+        document.querySelectorAll = (selector) => selector === "li.kits-item" ? fakeItems : [];
+        await elfhub.loadAll("li.kits-item", { total: 3, moreButton: "button.kits-own" });
+        return pressCount;
+        """
+    }
+
+    private static func javaScriptStringLiteral(_ text: String) throws -> String {
+        return String(decoding: try JSONSerialization.data(withJSONObject: [text]), as: UTF8.self)
+            .dropFirst().dropLast().description
+    }
+
+    @Test func aKitsOwnMoreButtonThatIsntAShowMoreButtonIsNeverPressed() throws {
+        let harness = try ExtensionJavaScriptHarness()
+        let outcome = try harness.runWrappedPageCode(
+            pageCodeWithAKitsOwnMoreButton(label: "Withdraw", isInsideALink: false), timeoutMilliseconds: 30000)
+        #expect(outcome["json"] as? String == "0")
+    }
+
+    @Test func aKitsOwnMoreButtonInsideALinkIsNeverPressed() throws {
+        let harness = try ExtensionJavaScriptHarness()
+        let outcome = try harness.runWrappedPageCode(
+            pageCodeWithAKitsOwnMoreButton(label: "Show more", isInsideALink: true), timeoutMilliseconds: 30000)
+        #expect(outcome["json"] as? String == "0")
+    }
+
+    @Test func aKitsOwnShowMoreButtonIsStillPressed() throws {
+        let harness = try ExtensionJavaScriptHarness()
+        let outcome = try harness.runWrappedPageCode(
+            pageCodeWithAKitsOwnMoreButton(label: "Show more results", isInsideALink: false), timeoutMilliseconds: 30000)
+        let pressCount = Int(outcome["json"] as? String ?? "") ?? 0
+        #expect(pressCount >= 1)
+    }
+}
+
+struct ExtensionJavaScriptThrow: Error, Equatable {
+    let message: String
+}
+
+/// Runs the extension's own JavaScript (the text embedded in `BrowserExtensionFiles`) in JavaScriptCore against a fake
+/// page, so a test can check what the extension does without Chrome. Every wait is a fake clock that finishes at once.
+@MainActor
+final class ExtensionJavaScriptHarness {
+
+    let context: JSContext
+    private var loadedServiceWorkerFunctionNames: Set<String> = []
+
+    init(pageAddress: String = "https://www.linkedin.com/feed/") throws {
+        guard let context = JSContext() else {
+            throw ExtensionJavaScriptThrow(message: "JavaScriptCore could not make a context")
+        }
+        self.context = context
+        try evaluate(try Self.preludeJavaScript(pageAddress: pageAddress))
+        try evaluate(Self.topLevelConstantDeclarations(of: Self.serviceWorkerSource()).joined(separator: "\n"))
+    }
+
+    /// Runs `code` as the extension would on the page and returns the outcome object it resolves to.
+    func runWrappedPageCode(
+        _ code: String,
+        inputs: [String: String] = [:],
+        timeoutMilliseconds: Int = 1000,
+        expectedHost: String = "www.linkedin.com"
+    ) throws -> [String: Any] {
+        try loadServiceWorkerFunction(named: "wrappedPageCode")
+        let codeLiteral = try Self.javaScriptLiteral(for: code)
+        let inputsLiteral = try Self.javaScriptLiteral(for: inputs)
+        let expectedHostLiteral = try Self.javaScriptLiteral(for: expectedHost)
+        context.evaluateScript("globalThis.elfhubTestOutcome = undefined;")
+        let wrappedText = try evaluateToString(
+            "wrappedPageCode(\(codeLiteral), \(inputsLiteral), \(timeoutMilliseconds), \(expectedHostLiteral))"
+        )
+        try evaluate("(\(wrappedText)).then((outcome) => { globalThis.elfhubTestOutcome = JSON.stringify(outcome); })")
+        var outcomeValue = context.objectForKeyedSubscript("elfhubTestOutcome")
+        if outcomeValue?.isUndefined ?? true {
+            // A JSContext drains its promise jobs when a script returns; one more empty script covers a late job.
+            context.evaluateScript("")
+            outcomeValue = context.objectForKeyedSubscript("elfhubTestOutcome")
+        }
+        try throwIfJavaScriptRaised()
+        guard let outcomeText = outcomeValue?.toString(), outcomeValue?.isString == true,
+              let outcomeData = outcomeText.data(using: .utf8),
+              let outcome = try JSONSerialization.jsonObject(with: outcomeData) as? [String: Any] else {
+            throw ExtensionJavaScriptThrow(message: "missing outcome")
+        }
+        return outcome
+    }
+
+    /// Calls a plain function of service_worker.js with the JSON array `argumentsJSON` spread as its arguments.
+    func callServiceWorkerFunction(_ functionName: String, argumentsJSON: String) throws -> Result<Any, ExtensionJavaScriptThrow> {
+        try loadServiceWorkerFunction(named: functionName)
+        let callResultText = try evaluateToString("""
+        (() => {
+          try {
+            const returnedValue = \(functionName)(...\(argumentsJSON));
+            return JSON.stringify({ ok: true, value: returnedValue === undefined ? null : returnedValue });
+          } catch (error) {
+            return JSON.stringify({ ok: false, message: String(error && error.message !== undefined ? error.message : error) });
+          }
+        })()
+        """)
+        guard let callResultData = callResultText.data(using: .utf8),
+              let callResult = try JSONSerialization.jsonObject(with: callResultData) as? [String: Any] else {
+            throw ExtensionJavaScriptThrow(message: "the call result was not JSON")
+        }
+        if callResult["ok"] as? Bool == true {
+            return .success(callResult["value"] ?? NSNull())
+        }
+        return .failure(ExtensionJavaScriptThrow(message: callResult["message"] as? String ?? ""))
+    }
+
+    /// Evaluates `fakePageJavaScript` (which sets up the fake page), then page_map.js.
+    func loadPageMap(fakePageJavaScript: String) throws {
+        try evaluate(fakePageJavaScript)
+        guard let pageMapSource = BrowserExtensionFiles.files["page_map.js"] else {
+            throw ExtensionJavaScriptThrow(message: "page_map.js is not embedded")
+        }
+        try evaluate(pageMapSource)
+    }
+
+    // MARK: - Loading the extension's source
+
+    private static func serviceWorkerSource() throws -> String {
+        guard let serviceWorkerSource = BrowserExtensionFiles.files["service_worker.js"] else {
+            throw ExtensionJavaScriptThrow(message: "service_worker.js is not embedded")
+        }
+        return serviceWorkerSource
+    }
+
+    /// Every top-level `const NAME = literal;` line, and every `const NAME = [` … `];` list written over several lines;
+    /// they are all literals, so they can run without the rest.
+    private static func topLevelConstantDeclarations(of serviceWorkerSource: String) -> [String] {
+        var declarations: [String] = []
+        var openListLines: [String] = []
+        for line in serviceWorkerSource.components(separatedBy: "\n") {
+            if !openListLines.isEmpty {
+                openListLines.append(line)
+                if line == "];" {
+                    declarations.append(openListLines.joined(separator: "\n"))
+                    openListLines = []
+                }
+            } else if line.range(of: "^const [A-Z_]+ = .*;$", options: .regularExpression) != nil {
+                declarations.append(line)
+            } else if line.range(of: "^const [A-Z_]+ = \\[$", options: .regularExpression) != nil {
+                openListLines = [line]
+            }
+        }
+        return declarations
+    }
+
+    /// The names of the source's top-level functions (`function name(` or `async function name(` at the line's start).
+    private static func topLevelFunctionNames(of serviceWorkerSource: String) -> [String] {
+        serviceWorkerSource.components(separatedBy: "\n").compactMap { line in
+            guard line.range(of: "^(async )?function [A-Za-z]+\\(", options: .regularExpression) != nil else { return nil }
+            return line.components(separatedBy: "function ")[1].components(separatedBy: "(")[0]
+        }
+    }
+
+    /// Loads the function and, so a function that calls a helper (pageCodeAnswer's holdsPasswordFieldText) can run, every
+    /// other top-level function it calls.
+    private func loadServiceWorkerFunction(named functionName: String) throws {
+        if loadedServiceWorkerFunctionNames.contains(functionName) { return }
+        let serviceWorkerSource = try Self.serviceWorkerSource()
+        let lines = serviceWorkerSource.components(separatedBy: "\n")
+        guard let startIndex = lines.firstIndex(where: {
+            $0.hasPrefix("function \(functionName)(") || $0.hasPrefix("async function \(functionName)(")
+        }), let endIndex = lines[startIndex...].firstIndex(of: "}") else {
+            throw ExtensionJavaScriptThrow(message: "service_worker.js has no function \(functionName)")
+        }
+        let functionSource = lines[startIndex...endIndex].joined(separator: "\n")
+        try evaluate(functionSource)
+        loadedServiceWorkerFunctionNames.insert(functionName)
+        for calledFunctionName in Self.topLevelFunctionNames(of: serviceWorkerSource)
+        where functionSource.range(of: "\\b\(calledFunctionName)\\(", options: .regularExpression) != nil {
+            try loadServiceWorkerFunction(named: calledFunctionName)
+        }
+    }
+
+    // MARK: - Evaluating
+
+    private func evaluate(_ script: String) throws {
+        context.evaluateScript(script)
+        try throwIfJavaScriptRaised()
+    }
+
+    private func evaluateToString(_ script: String) throws -> String {
+        let value = context.evaluateScript(script)
+        try throwIfJavaScriptRaised()
+        guard let value, value.isString, let text = value.toString() else {
+            throw ExtensionJavaScriptThrow(message: "the script did not return text")
+        }
+        return text
+    }
+
+    private func throwIfJavaScriptRaised() throws {
+        if let exception = context.exception {
+            context.exception = nil
+            throw ExtensionJavaScriptThrow(message: exception.toString() ?? "a JavaScript exception")
+        }
+    }
+
+    private static func javaScriptLiteral(for value: Any) throws -> String {
+        let data = try JSONSerialization.data(withJSONObject: value, options: [.fragmentsAllowed])
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    private static func preludeJavaScript(pageAddress: String) throws -> String {
+        let components = URLComponents(string: pageAddress)
+        let hostname = components?.host ?? ""
+        let origin = "\(components?.scheme ?? "https")://\(hostname)"
+        return """
+        globalThis.location = { hostname: \(try javaScriptLiteral(for: hostname)), href: \(try javaScriptLiteral(for: pageAddress)), origin: \(try javaScriptLiteral(for: origin)) };
+        const fakeScrollingElement = { scrollHeight: 600 };
+        globalThis.document = {
+          visibilityState: "visible",
+          title: "",
+          scrollingElement: fakeScrollingElement,
+          documentElement: fakeScrollingElement,
+          querySelectorAll: () => [],
+          querySelector: () => null,
+          dispatchEvent() {}
+        };
+        globalThis.window = { scrollY: 0, innerHeight: 600, scrollBy() {} };
+        globalThis.getComputedStyle = () => ({ overflowY: "visible" });
+        let fakeNow = 1000000;
+        Date.now = () => fakeNow;
+        globalThis.setTimeout = (callback, milliseconds) => { fakeNow += (milliseconds || 0); callback(); return 0; };
+        """
+    }
+}

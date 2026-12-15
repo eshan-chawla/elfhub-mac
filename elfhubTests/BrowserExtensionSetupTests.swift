@@ -111,14 +111,16 @@ struct BrowserExtensionSetupTests {
         }
     }
 
-    @Test func theEmbeddedExtensionIsVersionOnePointNineSoLoadedOnePointEightCopiesAreToldToReload() {
+    @Test func aLoadedCopyOfAnotherVersionThanTheEmbeddedOneIsToldToReload() {
         // 1.3.0 runs kits' page commands; 1.4.0 outlines pages; 1.5.0 loads whole pages; 1.6.0 loads lists, not
         // endless pages, and reloads itself when asked; 1.7.0 opens a command's page in a background tab and closes it;
         // 1.8.0 shows a page that loads only on screen in a small window of its own instead of in front; 1.9.0 stops a
-        // list out of sight once it stops growing, and puts that window in front when the user said yes to seeing it.
-        #expect(BrowserExtensionSetup.embeddedExtensionVersion == "1.9.0")
+        // list out of sight once it stops growing, and puts that window in front when the user said yes to seeing it;
+        // 1.10.0 checks the host inside the injected code, checks errors for password text, and presses a kit's own
+        // more button only when it is a Show more button.
+        #expect(BrowserExtensionSetup.embeddedExtensionVersion == "1.10.0")
         #expect(BrowserExtensionSetup.connectedExtensionNeedsReload(
-            connectedExtensionVersions: ["1.8.0"],
+            connectedExtensionVersions: ["1.9.0"],
             embeddedExtensionVersion: BrowserExtensionSetup.embeddedExtensionVersion
         ))
     }
@@ -554,5 +556,29 @@ struct BrowserExtensionSetupStatusTests {
         // Listening, or not started yet: nothing to say.
         #expect(BrowserExtensionSetupStatus.bridgeProblemText(isBridgeListening: true, lastBridgeStartError: nil) == nil)
         #expect(BrowserExtensionSetupStatus.bridgeProblemText(isBridgeListening: false, lastBridgeStartError: nil) == nil)
+    }
+}
+
+@MainActor
+struct BrowserExtensionReloaderTests {
+    private struct FilesCouldNotBeWritten: LocalizedError { var errorDescription: String? { "the folder is read-only" } }
+
+    private static func reloader(writeExtensionFiles: @escaping () throws -> Void) -> BrowserExtensionReloader {
+        BrowserExtensionReloader(
+            bridge: BrowserExtensionBridge(socketPath: "/private/tmp/elfhub-reloader-\(UUID().uuidString).sock"),
+            writeExtensionFiles: writeExtensionFiles,
+            runKitCommand: { _, _ in KitCommandResult(outcome: .done, summary: "") },
+            embeddedExtensionVersion: "1.10.0"
+        )
+    }
+
+    @Test func reloadWritesTheFilesFirstAndSaysWhenItCouldnt() async {
+        var writeCount = 0
+        let sentence = await Self.reloader(writeExtensionFiles: { writeCount += 1 }).reloadEverywhere()
+        #expect(writeCount == 1)
+        #expect(sentence.hasPrefix("elfhub's extension isn't connected in any browser"))
+
+        let failedSentence = await Self.reloader(writeExtensionFiles: { throw FilesCouldNotBeWritten() }).reloadEverywhere()
+        #expect(failedSentence == "Couldn't update the extension's files, so it wasn't reloaded: the folder is read-only")
     }
 }

@@ -351,7 +351,15 @@ One entry per test file, with what it covers.
   unless it was put in front on elfhub's asking), a list out of sight ended once it stops growing for 5 s, no click, event or network
   calls in the JS but the list's own "Show more" press and the out-of-sight scroll events; page code only through one `userScripts.execute`
   in its own world, while the window is focused, and
-  a result holding a password field's text dropped)
+  a result holding a password field's text dropped, and runPageCode answering through `pageCodeAnswer`; the expected host passed to
+  the wrapper and to the whole-page load, whose guard in page_map.js answers `wrongHost`)
+- `BrowserExtensionJavaScriptTests` (the extension's own JavaScript run in JavaScriptCore against a fake page by
+  `ExtensionJavaScriptHarness`: `wrappedPageCode` runs page code with its inputs and returns its result as JSON, a page code error
+  comes back as its message; a page on another host, one whose host can't be read, or no site named answers `wrongHost` before any of
+  the code runs; every answer carries the page's `url`; `pageCodeAnswer` drops an error or a result holding a password field's text,
+  plain or JSON-escaped and past the 300 characters reported, and keeps a list's reason only when it is one of `LIST_LOAD_REASONS`;
+  loadAll doesn't repeat its selector when nothing matched; the harness also loads multi-line list constants and the top-level
+  functions a loaded function calls)
 - `BrowserExtensionBridgeTests` (suites `NativeMessageFramingTests`: round trip, split chunks, two in one chunk, over 8 MB refused;
   `BrowserExtensionBridgePeerRulesTests`: nc + Chromium parent + same uid accepted, another executable, a non-browser or Safari parent,
   another uid refused; `ChromiumBrowserListTests`; `BrowserExtensionBridgeSocketTests` over a real socket in a short /tmp path with a fake
@@ -361,7 +369,7 @@ One entry per test file, with what it covers.
   published listening state and last start error, a quitting browser's connection dropped and its request failed (a notification
   posted on an injected center) while another app quitting changes nothing; the exact Chromium prefix set, Edge's channels)
 - `BrowserExtensionSetupTests` (suites `BrowserExtensionSetupTests` in a temp home: the folders, each browser's NativeMessagingHosts
-  folder, the extension files equal the embedded ones and replace older ones, version 1.2.0, the script text with the quoted socket
+  folder, the extension files equal the embedded ones and replace older ones, the embedded version, the script text with the quoted socket
   path and 0755, escaping, manifests only for installed browsers (Chrome + Brave, not Edge) with the exact fields, isSetUp through
   set up and remove, a manifest pointing elsewhere or not JSON, remove leaving siblings, files with the same bytes left alone (same
   file number) with the script's mode fixed, remove going on past a failure (a read-only folder) and throwing, refresh only when
@@ -404,15 +412,21 @@ One entry per test file, with what it covers.
   addresses, which browser, the result's text; code sent with its inputs, host and time to the tab in front on a kit site; nothing
   sent for another site, a private site or app, no sites, no browser, a window the extension can't see, or user scripts off (naming
   chrome/allow-user-scripts); a browser behind brought forward and the page opened first; a page off the kit's sites never opened; a
-  redirect off the site timing out; the extension's reasons passed on; Stop; through `KitCommandRunner` with the kit's check (an
+  redirect off the site timing out; the extension's reasons passed on; Stop; a result dropped when the page it reports moved off the
+  kit's sites, onto a private one, or isn't said (never the code's fault); no code for an extension older than 1.10.0 (the fake's
+  default is that version); through `KitCommandRunner` with the kit's check (an
   unchecked kit's code never sent) and run counts; run.js on disk; page rules of the check; `save_command`'s page or site; the chrome
   kit's allow-user-scripts by DOM id; inspecting: the page opened and its outline returned without running code, never a private
-  website before or after, the extension's reason passed on; whole lists: item counts, the incomplete warning, the whole-page run's
-  field and time, an older extension told to reload, a save refused when the whole page returns more; repairs: held until the request
-  is answered and never twice, the instruction with the code, fix_command queuing and counting the wrong answer, an incomplete list
-  repaired only while learning is on; only the code's own failures repaired; an unfinished list load making the run incomplete and
-  the save refused; loaders needing 1.6.0; the chrome kit's reload-extension; background tabs: a command's page opened in the
-  background and closed after, in front with the reason on the card without a page / with an older extension (1.6.0, 1.7.0) / with
+  website before or after, the extension's reason passed on, inspect_page opening only a page the Elf was led to or on a kit's site;
+  this Mac and its network: never opened by inspect_page (even when the user or a kit names it), a page command or `inspectPage`, nor
+  an opened page that moved there outlined, while the user's own tab there is; every form of such a host refused (IP literals in any
+  base or shortened, percent-escaped or full-width, IPv6, public raw addresses, one-word and local names) while public names run;
+  whole lists: item counts, the incomplete warning, the whole-page run's field and time, an older extension told to reload, a save
+  refused when the whole page returns more; repairs: held until the request is answered and never twice, the instruction with the
+  code, fix_command queuing and counting the wrong answer, an incomplete list repaired only while learning is on; only the code's own
+  failures repaired; an unfinished list load making the run incomplete and the save refused; loaders needing 1.6.0; the chrome kit's
+  reload-extension; background tabs: a command's page opened in the background and closed after, in front with the reason on the
+  card without a page / with an older extension (1.6.0, 1.7.0) / with
   several profiles, a connection given a moment to say its version, a tab that lands elsewhere closed with nothing run, a stopped
   run's tab still closed, a list loaded out of sight checked once shown apart and the lesson kept (shown apart from then on, never
   with the browser brought forward, or background confirmed; a re-save forgets it), a shown run out of sight too teaching nothing, a

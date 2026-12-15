@@ -6,7 +6,8 @@
 //  browser extension ("runPageCode", chrome.userScripts in a world of its
 //  own). Before the code is sent:
 //    • the kit lists sites, and the page is on one of them (host or a
-//      subdomain of it, "www." aside) and not on elfhub's private list;
+//      subdomain of it, "www." aside), not on elfhub's private list, and
+//      not on this Mac or its network (whatever the kit lists);
 //    • the browser is one the extension is connected from (the one in
 //      front, else the default browser, else the first), not a private
 //      app;
@@ -28,16 +29,21 @@
 //      with the browser brought to the front, as does every command with an
 //      older extension or several profiles connected (its card says why);
 //    • the browser lets the extension run user scripts ("Allow User
-//      Scripts", which chrome/allow-user-scripts turns on).
-//  The extension checks again that the tab is still on that host, runs the
-//  code once with `elfhub.inputs`, and returns its result as JSON, which
-//  it drops when it holds what a password field holds. The command's
-//  timeout bounds the whole run; Stop and cancellation end the wait.
+//      Scripts", which chrome/allow-user-scripts turns on);
+//    • the extension is 1.10.0 or later, so it checks the page itself.
+//  The extension checks the host inside the page, in the code it injects,
+//  and elfhub checks the address it reports before using the result. The
+//  code runs once with `elfhub.inputs`, and its result comes back as JSON,
+//  which the extension drops when it holds what a password field holds.
+//  The command's timeout bounds the whole run; Stop and cancellation end
+//  the wait.
 //
 //  KitCommandRunner calls this for page commands, after the kit's check,
 //  so the trust rules are the same as for scripts. inspect_page uses the
 //  same browser and tab steps to read a page's outline ("pageOutline",
-//  read only, any site but a private one) for an Elf writing page code.
+//  read only; a page the Elf was led to or one of its checked kits' sites;
+//  never a private website, this Mac or its network) for an Elf writing
+//  page code.
 //
 
 import AppKit
@@ -150,6 +156,51 @@ nonisolated enum KitPageCodeRules {
         }
     }
 
+    /// Why page code never runs, and no page is opened, on `host`
+    /// (`isOnThisMacOrItsNetwork`), whatever a kit lists, so no page or kit
+    /// can reach the user's router or printer.
+    static func privateNetworkRefusal(host: String) -> String {
+        "\(host) is on this Mac or its own network, which elfhub never opens or runs page code on."
+    }
+
+    /// Whether `host` may be on this Mac or its network, so no page there is
+    /// opened and no page code runs there. It goes further than fetch_page's
+    /// `FetchPageURLPolicy.isPrivateNetworkHost` (which it includes): here the
+    /// browser looks the name up and reads numbers its own way, so:
+    /// - every IP literal, public or not, is refused: IPv6, and any host the
+    ///   browser reads as IPv4, which is one whose last label is a number in
+    ///   decimal, octal or hex (the URL standard's rule), so 0x7f.1, 127.1
+    ///   and 2130706433 too. Kits and Elfs name sites, so little is lost;
+    /// - so are one-word names, localhost, and names under .localhost,
+    ///   .local, .lan, .home.arpa, .internal or .intranet.
+    /// A host that can't be read is refused.
+    static func isOnThisMacOrItsNetwork(host: String) -> Bool {
+        if FetchPageURLPolicy.isPrivateNetworkHost(host) { return true }
+        var normalizedHost = host.lowercased()
+        while normalizedHost.hasSuffix(".") { normalizedHost.removeLast() }
+        guard !normalizedHost.isEmpty else { return true }
+        if normalizedHost.contains(":") || normalizedHost.hasPrefix("[") { return true }
+        let hostLabels = normalizedHost.split(separator: ".", omittingEmptySubsequences: false)
+        guard hostLabels.count > 1, let lastLabel = hostLabels.last else { return true }
+        if isIPv4Number(lastLabel) { return true }
+        return localNetworkNames.contains { localNetworkName in
+            normalizedHost == localNetworkName || normalizedHost.hasSuffix("." + localNetworkName)
+        }
+    }
+
+    /// Names that only ever reach this Mac or the network it's on.
+    private static let localNetworkNames = ["localhost", "local", "lan", "home.arpa", "internal", "intranet"]
+
+    /// Whether a host's label is a number the browser reads as part of an
+    /// IPv4 address: digits (decimal, or octal after a leading 0), or 0x
+    /// and hex digits (0x alone is 0).
+    private static func isIPv4Number(_ hostLabel: Substring) -> Bool {
+        let decimalDigits = "0123456789"
+        if !hostLabel.isEmpty, hostLabel.allSatisfy({ decimalDigits.contains($0) }) { return true }
+        guard hostLabel.hasPrefix("0x") else { return false }
+        return hostLabel.dropFirst(2).allSatisfy { (decimalDigits + "abcdef").contains($0) }
+    }
+
     /// The `page:` address with each `{name}` replaced by that input,
     /// URL-encoded; nil unless the result is an http or https address.
     static func resolvedPageAddress(_ addressTemplate: String, inputs: [String: String]) -> URL? {
@@ -249,6 +300,11 @@ nonisolated enum KitPageCodeRules {
     /// said yes to seeing the page (and close it after).
     static let minimumExtensionVersionForPagesShownInFront = "1.9.0"
 
+    /// The extension that checks the page's host inside the page, in the
+    /// code it injects, and says which page the code ran on. No older one
+    /// gets page code: its check could pass for a tab that then moved on.
+    static let minimumExtensionVersionForCheckedPageCode = "1.10.0"
+
     /// Why a command's page opens in front, through macOS, rather than in a
     /// tab of the extension's own: said on the command's card.
     static func reasonForOpeningInFront(browserName: String, connections: [KitPageConnection]) -> String {
@@ -270,12 +326,38 @@ nonisolated enum KitPageCodeRules {
         return placement == .background && backgroundResult.loadedWhileHidden
     }
 
-    /// Calls and assignments (whitespace allowed before "(" and "="; `=` not
-    /// followed by another `=`, so comparisons don't count) that change a
-    /// page, or send something from it, other than a plain click.
-    private static let changesMoreThanClicksPattern =
-        #"\.submit\s*\(|requestSubmit\s*\(|dispatchEvent\s*\(|\.value\s*=(?!=)|\.checked\s*=(?!=)|execCommand\s*\(|\.reset\s*\("#
-    private static let clickPattern = #"\.click\s*\("#
+    /// Any assignment operator (`=`, `+=`, `||=`, `??=`, `**=`, `>>>=` …),
+    /// whitespace allowed before it; never a comparison (`==`, `===`, `!=`,
+    /// `<=`, `>=`), since `=` mustn't be followed by another `=`.
+    private static let assignmentOperatorPattern = #"\s*(?:\*\*|<<|>>>?|\|\||&&|\?\?|[-+*/%&|^])?=(?!=)"#
+
+    /// What changes a page, or sends something from it, other than a click,
+    /// judged from the text. A false match only means one run instead of two,
+    /// so these are wide; each stays linear (no nested repeats), as page code
+    /// can be long:
+    /// - names that submit, send events, type or set an attribute, as whole
+    ///   words anywhere, so `form["submit"]()` and `.submit.call(form)` count;
+    /// - any assignment to a field's value, checked or selected state, after
+    ///   "." or as `["value"]` (a bare `selectedIndex` too). Text can't tell
+    ///   a field's textContent from any element's, so that isn't counted;
+    /// - setting properties another way: `Object.assign(`, `Reflect.`,
+    ///   `defineProperty`;
+    /// - a form's `.reset(`.
+    private static let changesMoreThanClicksPattern = [
+        #"\b(?:submit|requestSubmit|dispatchEvent|execCommand|setAttribute)\b"#,
+        #"(?:\.|\[\s*["'`])(?:value|checked|selected)(?:["'`]\s*\])?"# + assignmentOperatorPattern,
+        #"\bselectedIndex(?:["'`]\s*\])?"# + assignmentOperatorPattern,
+        #"\bObject\.assign\s*\("#,
+        #"\bReflect\."#,
+        #"\bdefineProperty"#,
+        #"\.reset\s*\("#,
+    ].joined(separator: "|")
+
+    /// The words "click" and "onclick" anywhere, as a name or as text, so a
+    /// method call, `["click"]`, `.click.call` and `element.onclick()` all
+    /// count. Only an attribute selector such as `[onclick]`, which reads,
+    /// doesn't. A false match only means one run instead of two.
+    private static let clickPattern = #"\bclick\b|(?<!\[)\bonclick\b"#
 
     private static func pageCode(_ pageCode: String, matches pattern: String) -> Bool {
         pageCode.range(of: pattern, options: .regularExpression) != nil
@@ -287,18 +369,25 @@ nonisolated enum KitPageCodeRules {
         Self.pageCode(pageCode, matches: changesMoreThanClicksPattern) || Self.pageCode(pageCode, matches: clickPattern)
     }
 
-    /// Like `pageCodeMayChangeThePage`, but not counting `.click(`: a list
-    /// command presses its list's own "Load more" button.
+    /// Like `pageCodeMayChangeThePage`, but not counting clicks.
     static func pageCodeChangesMoreThanClicks(_ pageCode: String) -> Bool {
         Self.pageCode(pageCode, matches: changesMoreThanClicksPattern)
     }
 
     /// Whether a run that may have missed part of the page may be repeated
-    /// by itself, shown apart: only code that just reads, or one that
-    /// declares outputs (a list) and only presses buttons to load more of it.
-    /// Running something that submits or types twice could repeat its effect.
+    /// by itself, shown apart: only code that presses, submits and types
+    /// nothing, since running anything else twice could repeat its effect.
+    /// The list loaders' own "Show more" presses are the extension's, not in
+    /// the code's text, so a list command that uses `elfhub.loadAll` still
+    /// runs again; code that presses anything itself never does, whatever it
+    /// declares.
+    static func mayRunPageCodeAgainAutomatically(_ pageCode: String) -> Bool {
+        !pageCodeMayChangeThePage(pageCode)
+    }
+
+    /// The earlier form: what a command declares no longer matters.
     static func mayRunPageCodeAgainAutomatically(_ pageCode: String, declaresOutputs: Bool) -> Bool {
-        !pageCodeMayChangeThePage(pageCode) || (declaresOutputs && !pageCodeChangesMoreThanClicks(pageCode))
+        mayRunPageCodeAgainAutomatically(pageCode)
     }
 
     /// Where the page should open from now on, from the run in the
@@ -457,6 +546,9 @@ final class KitPageCodeRunner {
             guard KitPageCodeRules.isOnKitSite(host: pageHost, siteHosts: kit.websiteHosts) else {
                 return Self.failed("\(commandReference)'s page (\(pageHost)) isn't one of the \(kit.name) kit's sites (\(KitPageCodeRules.sitesText(kit.websiteHosts))).")
             }
+            if KitPageCodeRules.isOnThisMacOrItsNetwork(host: pageHost) {
+                return Self.failed(KitPageCodeRules.privateNetworkRefusal(host: pageHost))
+            }
             if channel.isPrivateWebsite(host: pageHost) {
                 return Self.failed(KitScreenActionExecutor.privateWebsiteRefusal)
             }
@@ -499,10 +591,10 @@ final class KitPageCodeRunner {
         if firstResult.ranInBackgroundTab {
             onProgress("in a background tab")
         }
-        // Page code that submits or types isn't run a second time by itself:
-        // its effect could happen twice. The first result keeps its own
-        // "may be incomplete" signalling.
-        let mayRunAgain = KitPageCodeRules.mayRunPageCodeAgainAutomatically(code, declaresOutputs: !command.outputs.isEmpty)
+        // Page code that presses, submits or types isn't run a second time by
+        // itself: its effect could happen twice. The first result keeps its
+        // own "may be incomplete" signalling.
+        let mayRunAgain = KitPageCodeRules.mayRunPageCodeAgainAutomatically(code)
         guard !stopSignal.isStopRequested, mayRunAgain, KitPageCodeRules.mayHaveMissedWhileHidden(firstResult, placement: placement) else {
             return firstResult
         }
@@ -571,11 +663,21 @@ final class KitPageCodeRunner {
         guard let tabHost = BrowserPageMapBuilder.pageHost(fromWebAreaAddress: tab.address) else {
             return Self.failed("the tab in front in \(browser.name) isn't a web page: open one of the \(kit.name) kit's sites (\(KitPageCodeRules.sitesText(kit.websiteHosts))) first.")
         }
+        // Before the kit-site check, so a tab on this Mac or its network
+        // gets this reason whether the kit lists its host or not.
+        if KitPageCodeRules.isOnThisMacOrItsNetwork(host: tabHost) {
+            return Self.failed(KitPageCodeRules.privateNetworkRefusal(host: tabHost))
+        }
         if channel.isPrivateWebsite(host: tabHost) {
             return Self.failed(KitScreenActionExecutor.privateWebsiteRefusal)
         }
         guard KitPageCodeRules.isOnKitSite(host: tabHost, siteHosts: kit.websiteHosts) else {
             return Self.failed("the tab in front is on \(tabHost), not one of the \(kit.name) kit's sites (\(KitPageCodeRules.sitesText(kit.websiteHosts))): open one of them first.")
+        }
+        // An older extension checks only the tab before injecting, so a page
+        // that moved on in between would still get the code.
+        guard KitPageCodeRules.isExtensionVersion(tab.extensionVersion, atLeast: KitPageCodeRules.minimumExtensionVersionForCheckedPageCode) else {
+            return Self.failed(KitPageCodeRules.outdatedExtensionReason(browserName: browser.name, version: tab.extensionVersion))
         }
         guard tab.userScriptsAllowed else {
             return Self.failed("\(browser.name) doesn't let elfhub's extension run page code yet: \"Allow User Scripts\" is off on its details page (\(KitPageCodeRules.extensionDetailsAddress)). The chrome/allow-user-scripts command turns it on.")
@@ -615,6 +717,23 @@ final class KitPageCodeRunner {
         }
         if stopSignal.isStopRequested { return Self.stopped }
 
+        // The extension checked the host inside the page; the address the
+        // page reports at the end of the run is checked here again, so no
+        // result from another site, a private one or this Mac's network is
+        // used. None of these is the code's fault.
+        guard let returnedAddress = answer["url"] as? String,
+              let returnedHost = BrowserPageMapBuilder.pageHost(fromWebAreaAddress: returnedAddress),
+              !returnedHost.isEmpty else {
+            return Self.failed("elfhub's extension in \(browser.name) didn't say which page the code ran on, so its result was dropped.")
+        }
+        if channel.isPrivateWebsite(host: returnedHost) {
+            return Self.failed(KitScreenActionExecutor.privateWebsiteRefusal)
+        }
+        if KitPageCodeRules.isOnThisMacOrItsNetwork(host: returnedHost)
+            || !KitPageCodeRules.isOnKitSite(host: returnedHost, siteHosts: kit.websiteHosts) {
+            return Self.failed("the page moved to \(returnedHost) while \(commandReference) ran, so its result was dropped.")
+        }
+
         let resultJSON = answer["resultJSON"] as? String ?? "null"
         let resultText = KitPageCodeRules.resultText(fromResultJSON: resultJSON)
         let listLoadingProblem = KitPageCodeRules.listLoadingProblem(fromListOutcomes: answer["lists"] as? [[String: Any]] ?? [])
@@ -636,10 +755,20 @@ final class KitPageCodeRunner {
     /// A page's structure as an outline (the extension's "pageOutline",
     /// read only), for an Elf writing page code: the page at `pageToOpen`
     /// (opened first), else the tab in front; `withinSelector` narrows it
-    /// to one part. Never a private website or app.
+    /// to one part. Never a private website or app, and never a page it
+    /// opens on this Mac or its network.
     func inspectPage(opening pageToOpen: URL?, within withinSelector: String?, loadsWholePageFirst: Bool = false, stopSignal: KitRunStopSignal) async -> KitPageInspection {
-        if let pageHost = pageToOpen?.host?.lowercased(), channel.isPrivateWebsite(host: pageHost) {
-            return .failed(KitScreenActionExecutor.privateWebsiteRefusal)
+        if let pageToOpen {
+            // An address without a host that can be read is refused, not opened.
+            guard let pageHost = pageToOpen.host?.lowercased(), !pageHost.isEmpty else {
+                return .failed("\(pageToOpen.absoluteString) isn't a web address.")
+            }
+            if KitPageCodeRules.isOnThisMacOrItsNetwork(host: pageHost) {
+                return .failed(KitPageCodeRules.privateNetworkRefusal(host: pageHost))
+            }
+            if channel.isPrivateWebsite(host: pageHost) {
+                return .failed(KitScreenActionExecutor.privateWebsiteRefusal)
+            }
         }
         let deadline = currentDate().addingTimeInterval(Self.inspectionTimeoutInSeconds)
         let browser: KitPageBrowser
@@ -661,12 +790,26 @@ final class KitPageCodeRunner {
         case .stopped:
             return .stopped
         }
-        let inspection = await outline(of: tab, in: browser, within: withinSelector, loadsWholePageFirst: loadsWholePageFirst, stopSignal: stopSignal)
+        let inspection = await outline(
+            of: tab, in: browser, within: withinSelector, loadsWholePageFirst: loadsWholePageFirst,
+            pageWasOpenedForIt: pageToOpen != nil, stopSignal: stopSignal
+        )
         await closeKitTab(tab)
         return inspection
     }
 
-    private func outline(of tab: KitPageTab, in browser: KitPageBrowser, within withinSelector: String?, loadsWholePageFirst: Bool, stopSignal: KitRunStopSignal) async -> KitPageInspection {
+    /// `pageWasOpenedForIt`: elfhub opened the page (in a tab of the
+    /// extension's own, or through macOS for an older extension), so it
+    /// mustn't have ended up on this Mac or its network; the user's own tab
+    /// in front may be there, and is read as read_page reads it.
+    private func outline(
+        of tab: KitPageTab,
+        in browser: KitPageBrowser,
+        within withinSelector: String?,
+        loadsWholePageFirst: Bool,
+        pageWasOpenedForIt: Bool,
+        stopSignal: KitRunStopSignal
+    ) async -> KitPageInspection {
         guard let tabHost = BrowserPageMapBuilder.pageHost(fromWebAreaAddress: tab.address) else {
             return .failed("the tab in front in \(browser.name) isn't a web page.")
         }
@@ -702,6 +845,9 @@ final class KitPageCodeRunner {
         guard let returnedHost = BrowserPageMapBuilder.pageHost(fromWebAreaAddress: returnedAddress),
               !channel.isPrivateWebsite(host: returnedHost) else {
             return .failed(KitScreenActionExecutor.privateWebsiteRefusal)
+        }
+        if pageWasOpenedForIt, KitPageCodeRules.isOnThisMacOrItsNetwork(host: returnedHost) {
+            return .failed(KitPageCodeRules.privateNetworkRefusal(host: returnedHost))
         }
         return .outline(
             host: returnedHost,

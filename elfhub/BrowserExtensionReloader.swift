@@ -21,12 +21,19 @@ struct BrowserExtensionReloader {
     static let reconnectWaitInSeconds = 15.0
 
     let bridge: BrowserExtensionBridge
+    /// Writes the extension's files to disk again, so a reload loads the version this app embeds.
+    let writeExtensionFiles: () throws -> Void
     /// Runs a built-in kit command for the user's press.
     let runKitCommand: (KitCommandReference, [String: String]) async -> KitCommandResult
     let embeddedExtensionVersion: String
 
     /// How it went, in a sentence for Settings.
     func reloadEverywhere() async -> String {
+        do {
+            try writeExtensionFiles()
+        } catch {
+            return "Couldn't update the extension's files, so it wasn't reloaded: \(error.localizedDescription)"
+        }
         let connectionsByBrowser = Dictionary(grouping: bridge.connections, by: \.browserBundleIdentifier)
         guard !connectionsByBrowser.isEmpty else {
             return "elfhub's extension isn't connected in any browser, so there's nothing to reload. Use Set up for me or Install by hand."

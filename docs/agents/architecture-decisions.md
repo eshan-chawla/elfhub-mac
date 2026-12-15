@@ -170,13 +170,13 @@ change it and it can't see page_map.js; the world's policy forbids eval (and ask
 on). What keeps it in bounds is elfhub's, as for screen commands: the kit's check (page rules block fetch / XMLHttpRequest / WebSocket /
 sendBeacon, eval and `new Function`, dynamic import, `document.cookie` and decoding; password fields, stored data, navigation, `src` /
 `action` writes and form submits are worth a look; the review fails page code that takes the page's data anywhere but its result or
-does what its description doesn't say), the site rule (only the kit's `sites`, never a private website; the extension re-checks that
-the tab is still on the host elfhub chose), and action mode. The extension
-compares the result with what password and one-time-code fields hold (before and after, from its own isolated world) and drops a
-result that contains one. Chrome 138 and later need the extension's "Allow User Scripts" switch (before 138, Developer mode, which
-loading unpacked turns on); the chrome kit's `allow-user-scripts` command turns it on, and `load-extension` tries it at the end. A page
-command is never rewritten from the screen agent's steps (those are screen steps, not page code); when it fails, the screen agent does
-the job and what worked is noted with it.
+does what its description doesn't say), the site rule (only the kit's `sites`, never a private website; the page still on the host
+elfhub chose, checked inside the injected code, and its address checked again by elfhub before the result is used), and action mode.
+The extension compares the result with what password and one-time-code fields hold (before and after, from its own isolated world)
+and drops a result that contains one. Chrome 138 and later need the extension's "Allow User Scripts" switch (before 138, Developer
+mode, which loading unpacked turns on); the chrome kit's `allow-user-scripts` command turns it on, and `load-extension` tries it at the
+end. A page command is never rewritten from the screen agent's steps (those are screen steps, not page code); when it fails, the
+screen agent does the job and what worked is noted with it.
 
 **Page commands in background tabs, not headless Chrome**: a command with a `page:` used to open it through macOS, which brought the
 browser forward (or opened a new window) and left the tab behind. It now asks the extension (1.7.0) to open the page in a tab of its
