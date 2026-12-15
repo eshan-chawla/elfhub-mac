@@ -275,10 +275,9 @@ final class FocusedFieldDictationController: ObservableObject {
                 maximumCharactersBeforeCaret: FocusedFieldTextInserter.maximumCharactersBeforeCaret
             )
             // The text before the caret helps speech recognition with names
-            // and capitals (ElevenLabs' previous_text), if it's still in time.
-            let textBeforeCaret = capturedTarget?.isElfhubItself == true
-                ? DictationTarget.textBeforeCaretInElfhubTextView(maximumCharacterCount: FocusedFieldTextInserter.maximumCharactersBeforeCaret)
-                : capturedTarget?.focusedTextFieldContext?.textBeforeCaret
+            // and capitals (ElevenLabs' previous_text), if it's still in time;
+            // never from a privacy-blocked app or a private website.
+            let textBeforeCaret = DictationPrivacyGate.textBeforeSpeech(for: capturedTarget)
             if let textBeforeCaret, !textBeforeCaret.isEmpty, self.isTakeActive, self.currentTakeIdentifier == takeIdentifier {
                 self.buddyDictationManager.provideTextBeforeSpeechForCurrentTake(textBeforeCaret)
             }

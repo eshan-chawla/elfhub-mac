@@ -5,8 +5,10 @@
 //  Where a Dictate take's words may go and how: the hard lines (password
 //  fields, secure input, private apps, a locked screen, another app in
 //  front), elfhub's own window, the insert → paste → type order, line breaks
-//  never becoming Return, spacing against the text before the caret, the
-//  paste fallback's clipboard timing, and the pill's dictation states.
+//  never becoming Return, what's read from the field (never from a private
+//  app or website, judged by the field's owner too), spacing against the
+//  text before the caret, the paste fallback's clipboard timing, and the
+//  pill's dictation states.
 //
 
 import AppKit
@@ -111,9 +113,131 @@ struct FocusedFieldTextInserterTests {
     }
 
     @Test func privateWebsitesAreAllowed() {
-        // Nothing on the screen is seen; only private apps are refused.
-        let plan = DictationInsertionPlanner.plan(text: "hello", circumstances: circumstances(isFocusedElementInsideWebContent: true))
-        #expect(plan != .refuse(.privacyBlockedApplication))
+        // Typed into (the words are the user's own and nothing on the screen
+        // is seen), but nothing is read from them.
+        let bankPageTarget = dictationTarget(frontmostBundleIdentifier: "com.google.Chrome", webPageHost: "secure.chase.com")
+        let bankPageFieldFacts = bankPageTarget.focusedTextFieldContext?.elementFacts
+        let isPrivacyBlocked = DictationPrivacyGate.isPrivacyBlockedApplication(
+            focusedElementFacts: bankPageFieldFacts,
+            frontmostBundleIdentifier: "com.google.Chrome"
+        )
+        #expect(!isPrivacyBlocked)
+        let plan = DictationInsertionPlanner.plan(
+            text: "hello",
+            circumstances: circumstances(isTargetApplicationPrivacyBlocked: isPrivacyBlocked, isFocusedElementInsideWebContent: true)
+        )
+        #expect(plan == .tryInOrder([.typeCharacters]))
+
+        #expect(DictationPrivacyGate.textBeforeSpeech(for: bankPageTarget) == nil)
+        #expect(!DictationPrivacyGate.mayReadField(focusedElementFacts: bankPageFieldFacts, frontmostBundleIdentifier: "com.google.Chrome"),
+                "not even for spacing")
+        let correctionWatcher = DictationCorrectionWatcher()
+        correctionWatcher.startWatching(insertedText: "hello", target: bankPageTarget)
+        #expect(!correctionWatcher.isWatching, "Learn from my corrections doesn't read it either")
+    }
+
+    // MARK: What's read, judged by the field's owner
+
+    /// A take's target: `frontmostBundleIdentifier` was in front, and its
+    /// focused field — "Dear Sam," before the caret — belongs to
+    /// `focusedFieldOwnerBundleIdentifier` (the app in front when nil), on
+    /// the page at `webPageHost` when it has one.
+    private func dictationTarget(
+        frontmostBundleIdentifier: String = "com.apple.Notes",
+        focusedFieldOwnerBundleIdentifier: String? = nil,
+        webPageHost: String? = nil,
+        isInsideWebContent: Bool = false
+    ) -> DictationTarget {
+        let focusedElementFacts = AccessibilityElementFacts(
+            frameInCoreGraphicsGlobalCoordinates: nil,
+            role: "AXTextArea",
+            subrole: nil,
+            title: nil,
+            isSecureTextField: false,
+            isDefaultButton: false,
+            owningApplicationBundleIdentifier: focusedFieldOwnerBundleIdentifier ?? frontmostBundleIdentifier,
+            webPageHost: webPageHost,
+            isInsideWebContent: isInsideWebContent || webPageHost != nil
+        )
+        return DictationTarget(
+            processIdentifier: 42,
+            bundleIdentifier: frontmostBundleIdentifier,
+            applicationName: nil,
+            isElfhubItself: false,
+            focusedTextFieldContext: FocusedTextFieldContext(
+                elementFacts: focusedElementFacts,
+                isSelectedTextRangeSettable: true,
+                textBeforeCaret: "Dear Sam,"
+            )
+        )
+    }
+
+    @Test func thePrivacyGateJudgesTheFieldsOwnerTheAppInFrontAndThePage() {
+        let gateCases: [(
+            name: String,
+            focusedElementOwnerBundleIdentifier: String?,
+            frontmostBundleIdentifier: String?,
+            browserPageHost: String?,
+            isBrowserFrontmost: Bool,
+            mayReadOrType: Bool
+        )] = [
+            ("an ordinary app", "com.apple.Notes", "com.apple.Notes", nil, false, true),
+            ("the field's owner blocked, the app in front allowed", "com.1password.1password", "com.apple.Notes", nil, false, false),
+            ("the app in front blocked, the field's owner allowed", "com.apple.Notes", "com.1password.1password", nil, false, false),
+            ("a private website", "com.google.Chrome", "com.google.Chrome", "secure.chase.com", true, false),
+            ("an ordinary website", "com.google.Chrome", "com.google.Chrome", "mail.google.com", true, true),
+            ("a browser in front whose page host can't be read", "com.google.Chrome", "com.google.Chrome", nil, true, false),
+            ("an app that isn't a browser, with no page host", "com.tinyspeck.slackmacgap", "com.tinyspeck.slackmacgap", nil, false, true),
+        ]
+        for gateCase in gateCases {
+            let mayReadOrType = DictationPrivacyGate.mayReadOrType(
+                focusedElementOwnerBundleIdentifier: gateCase.focusedElementOwnerBundleIdentifier,
+                frontmostBundleIdentifier: gateCase.frontmostBundleIdentifier,
+                browserPageHost: gateCase.browserPageHost,
+                isBrowserFrontmost: gateCase.isBrowserFrontmost
+            )
+            #expect(mayReadOrType == gateCase.mayReadOrType, "\(gateCase.name)")
+        }
+    }
+
+    @Test func noTextBeforeTheCaretIsSentFromABlockedApp() {
+        #expect(DictationPrivacyGate.textBeforeSpeech(for: dictationTarget()) == "Dear Sam,",
+                "an ordinary app's text goes with the take's audio")
+        #expect(DictationPrivacyGate.textBeforeSpeech(for: dictationTarget(frontmostBundleIdentifier: "com.1password.1password")) == nil)
+    }
+
+    @Test func noTextBeforeTheCaretIsSentFromAPrivateWebsite() {
+        let webmailTarget = dictationTarget(frontmostBundleIdentifier: "com.google.Chrome", webPageHost: "mail.google.com")
+        #expect(DictationPrivacyGate.textBeforeSpeech(for: webmailTarget) == "Dear Sam,", "an ordinary website's text goes with the audio")
+        let bankPageTarget = dictationTarget(frontmostBundleIdentifier: "com.google.Chrome", webPageHost: "secure.chase.com")
+        #expect(DictationPrivacyGate.textBeforeSpeech(for: bankPageTarget) == nil)
+        let unknownPageTarget = dictationTarget(frontmostBundleIdentifier: "com.google.Chrome", webPageHost: nil, isInsideWebContent: true)
+        #expect(DictationPrivacyGate.textBeforeSpeech(for: unknownPageTarget) == nil, "a page whose host can't be read may be private")
+    }
+
+    @Test func aPanelOverAnotherAppIsJudgedByTheFieldsOwner() {
+        // 1Password's Quick Access over Notes: Notes stays in front while
+        // the panel's field has the focus.
+        let panelTarget = dictationTarget(
+            frontmostBundleIdentifier: "com.apple.Notes",
+            focusedFieldOwnerBundleIdentifier: "com.1password.1password"
+        )
+        #expect(DictationPrivacyGate.textBeforeSpeech(for: panelTarget) == nil)
+
+        let isPrivacyBlocked = DictationPrivacyGate.isPrivacyBlockedApplication(
+            focusedElementFacts: panelTarget.focusedTextFieldContext?.elementFacts,
+            frontmostBundleIdentifier: "com.apple.Notes"
+        )
+        #expect(isPrivacyBlocked)
+        #expect(DictationInsertionPlanner.plan(text: "hunter2", circumstances: circumstances(isTargetApplicationPrivacyBlocked: isPrivacyBlocked))
+                == .refuse(.privacyBlockedApplication))
+
+        let correctionWatcher = DictationCorrectionWatcher()
+        correctionWatcher.startWatching(insertedText: "hunter2", target: panelTarget)
+        #expect(!correctionWatcher.isWatching)
+        correctionWatcher.startWatching(insertedText: "hello", target: dictationTarget())
+        #expect(correctionWatcher.isWatching, "Notes' own field is watched")
+        correctionWatcher.stopWatching()
     }
 
     @Test func typingNeverPressesReturnOrTab() {

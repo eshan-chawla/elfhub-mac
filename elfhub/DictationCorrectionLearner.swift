@@ -256,14 +256,19 @@ final class DictationCorrectionWatcher {
 
     private var watchTask: Task<Void, Never>?
 
+    /// A watch was started and hasn't been stopped.
+    var isWatching: Bool { watchTask != nil }
+
     func startWatching(insertedText: String, target: DictationTarget) {
         stopWatching()
         let originalText = insertedText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !originalText.isEmpty, !target.isElfhubItself else { return }
-        if let bundleIdentifier = target.bundleIdentifier,
-           ScreenCapturePrivacyBlocklist.shared.isBlocked(bundleIdentifier: bundleIdentifier) {
-            return
-        }
+        // Never a privacy-blocked app (owning the field or in front) or a
+        // private website.
+        guard DictationPrivacyGate.mayReadField(
+            focusedElementFacts: target.focusedTextFieldContext?.elementFacts,
+            frontmostBundleIdentifier: target.bundleIdentifier
+        ) else { return }
         watchTask = Task { @MainActor [weak self] in
             await self?.watch(originalText: originalText, target: target)
         }
@@ -283,7 +288,11 @@ final class DictationCorrectionWatcher {
                   maximumCharactersBeforeCaret: 0
               ),
               !reading.elementFacts.isSecureTextField,
-              await !Self.isOnAPrivateWebsite(reading.elementFacts) else { return }
+              // The field found now, judged again (the target app is in front).
+              DictationPrivacyGate.mayReadField(
+                  focusedElementFacts: reading.elementFacts,
+                  frontmostBundleIdentifier: target.bundleIdentifier
+              ) else { return }
 
         var correctionWatch = DictationCorrectionWatch(startDate: Date())
         while !Task.isCancelled {
@@ -321,11 +330,5 @@ final class DictationCorrectionWatcher {
         guard !addedWords.isEmpty else { return }
         print("🎙️ Learn from my corrections: added \(addedWords.count) word(s) to Words to recognize")
         onWordsLearned(addedWords)
-    }
-
-    private static func isOnAPrivateWebsite(_ elementFacts: AccessibilityElementFacts) async -> Bool {
-        if PrivateWebsiteList.shared.isPrivate(host: elementFacts.webPageHost) { return true }
-        guard elementFacts.isInsideWebContent, elementFacts.webPageHost == nil else { return false }
-        return await PrivateWebsiteList.isFrontmostBrowserShowingPrivateWebsite()
     }
 }

@@ -121,12 +121,17 @@ two ways elfhub types into another app outside the consent gate, and it can be, 
 already is, on the user's own key: no Elf chooses what or where. So the gate's question ("did the user ask elfhub to do this?") is
 answered by the key press itself. What stays: only the app in front when the take began (a different app in front at the end means nothing
 is typed and the words wait in the menu bar panel for Copy); never a password field, Secure Event Input, a privacy-blocked app (password
-managers are where secrets are typed) or a locked screen; never Return or Tab, so a dictated line break can never send a chat message (the
+managers are where secrets are typed; judged by the app that owns the focused field as well as the app in front, since a non-activating
+panel such as 1Password's Quick Access has the focus while another app stays in front) or a locked screen; never Return or Tab, so a
+dictated line break can never send a chat message (the
 Accessibility insert and paste keep line breaks as text; the typing path turns them into spaces); the only other key is ⌘V when the user
 turned on Paste, with the clipboard written as a current-host, transient, concealed promise and put back afterwards unless something else
 was copied meanwhile; something that isn't a text field is only ever pasted into, never typed into, since typed letters can be an app's
-single-key shortcuts. Private websites are allowed: no screenshot is taken and nothing on the screen is read but the field's role and at
-most 50 characters before the caret (for spacing; never from a secure field). Each take is one action-log entry (`actionKind` "dictate")
+single-key shortcuts. No screenshot is taken, and nothing on the screen is read but the field's role, its owner, its page's host and at
+most 50 characters before the caret, which set the spacing and go only with the take's audio to the speech service as context; those
+characters are never read from a secure field, a privacy-blocked app or a private website, nor from a browser in front whose page host
+can't be read, which may be a private one (`DictationPrivacyGate`). Private websites are still typed into: the words are the user's own,
+typed where the user is. Each take is one action-log entry (`actionKind` "dictate")
 with the length and how it went in, never the words; the words are kept only in memory (the last take, for Copy). An Elf's turn and a
 Dictate take never run together (`BuddyDictationManager.isDictationInProgress` covers both), and a take never touches the Elf's voice
 state, held screenshot or chat (`currentTakePurpose`). The pure `DictationInsertionPlanner` holds every one of these decisions so they're
