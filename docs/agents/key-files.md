@@ -706,7 +706,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   never a password value; each element's
   `tagName`; a random `documentToken` per document in both answers; scrollIntoView finds only a unique id, scrolls only an element
   not already in view and on top and answers rect, isOnTop, wasScrolled, role, name and viewport), `README.md`.
-- **`BrowserExtensionReloader.swift`** (~75 lines) — `BrowserExtensionReloader`: Settings' Reload button (ask the extension to reload
+- **`BrowserExtensionReloader.swift`** (~75 lines) — `BrowserExtensionReloader`: Settings' Reload button (writes the files first; ask the extension to reload
   itself from 1.6.0, else the Chrome kit's reload-extension, then wait for the shipped version to connect).
 - **`BrowserExtensionSetup.swift`** (~400 lines) — `BrowserExtensionSetup` (injectable home folder and socket path): `extensionFolder`,
   `nativeHostScriptPath`, `writeExtensionFiles`, `writeNativeHostScript` (`nativeHostScriptText`, quoted socket path, 0755),

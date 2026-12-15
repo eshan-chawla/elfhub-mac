@@ -556,3 +556,27 @@ struct BrowserExtensionSetupStatusTests {
         #expect(BrowserExtensionSetupStatus.bridgeProblemText(isBridgeListening: false, lastBridgeStartError: nil) == nil)
     }
 }
+
+@MainActor
+struct BrowserExtensionReloaderTests {
+    private struct FilesCouldNotBeWritten: LocalizedError { var errorDescription: String? { "the folder is read-only" } }
+
+    private static func reloader(writeExtensionFiles: @escaping () throws -> Void) -> BrowserExtensionReloader {
+        BrowserExtensionReloader(
+            bridge: BrowserExtensionBridge(socketPath: "/private/tmp/elfhub-reloader-\(UUID().uuidString).sock"),
+            writeExtensionFiles: writeExtensionFiles,
+            runKitCommand: { _, _ in KitCommandResult(outcome: .done, summary: "") },
+            embeddedExtensionVersion: "1.10.0"
+        )
+    }
+
+    @Test func reloadWritesTheFilesFirstAndSaysWhenItCouldnt() async {
+        var writeCount = 0
+        let sentence = await Self.reloader(writeExtensionFiles: { writeCount += 1 }).reloadEverywhere()
+        #expect(writeCount == 1)
+        #expect(sentence.hasPrefix("elfhub's extension isn't connected in any browser"))
+
+        let failedSentence = await Self.reloader(writeExtensionFiles: { throw FilesCouldNotBeWritten() }).reloadEverywhere()
+        #expect(failedSentence == "Couldn't update the extension's files, so it wasn't reloaded: the folder is read-only")
+    }
+}

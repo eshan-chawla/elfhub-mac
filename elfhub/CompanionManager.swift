@@ -1557,6 +1557,16 @@ final class CompanionManager: ObservableObject {
             } catch {
                 print("⚠️ elfhub: the browser extension bridge couldn't start: \(error)")
             }
+            // A newer elfhub brings a newer extension: its files replace the ones on disk now, so that
+            // "reload the extension" (the user's button, or an Elf's chrome/reload-extension) loads the
+            // version this app expects. Nothing is written when it was never set up. Off the main thread.
+            Task.detached(priority: .utility) {
+                do {
+                    try BrowserExtensionSetup().refreshIfAlreadySetUp()
+                } catch {
+                    print("⚠️ elfhub: the browser extension's files couldn't be refreshed: \(error)")
+                }
+            }
             // The built-in kits, written (or refreshed) into the Kits folder,
             // and the socket their screen steps reach elfhub through.
             do {

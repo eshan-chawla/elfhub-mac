@@ -860,7 +860,8 @@
     `BrowserExtensionSettingsRowState` (tested). A connected extension whose
     hello version isn't the embedded manifest's (1.5.0: runs kits' page commands, outlines pages, loads whole pages) gets "Reload the
     extension
-    in your browser to update it." Nothing is downloaded; a browser is opened only by Install or Manage.
+    in your browser to update it." The files on disk are refreshed at every launch (and before a reload), so a reload always loads
+    the embedded version. Nothing is downloaded; a browser is opened only by Install or Manage.
 - **Kits** (`Kit.swift`, `KitLibrary.swift`, `KitTool.swift`, `KitCommandRunner.swift`, `KitAudit.swift`, `KitPackage.swift`,
   `KitRegistry.swift`, `KitsSettingsView.swift`, `OfficialKitsSettingsView.swift`, `KitActServer.swift`, `KitActCommandLine.swift`,
   `KitScreenActionExecutor.swift`, `BuiltInKits.swift`):

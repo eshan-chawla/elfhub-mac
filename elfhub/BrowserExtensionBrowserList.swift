@@ -335,10 +335,10 @@ struct BrowserExtensionBrowserList: View {
         isReloadingExtension = true
         reloadStatusText = nil
         let companionManager = CompanionManager.shared
-        try? browserExtensionSetup.writeExtensionFiles()
         try? companionManager.kitLibrary.installBuiltInKits(BuiltInKits.all)
         let reloader = BrowserExtensionReloader(
             bridge: browserExtensionBridge,
+            writeExtensionFiles: { [browserExtensionSetup] in try browserExtensionSetup.writeExtensionFiles() },
             runKitCommand: { commandReference, commandInputs in
                 await companionManager.kitCommandRunner.run(
                     commandReference,
