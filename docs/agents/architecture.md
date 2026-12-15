@@ -1295,8 +1295,10 @@
     `userScripts.execute` in the world `elfhub-kit-commands` (policy `script-src 'self'; object-src 'none'; connect-src 'none'`),
     wrapped in an async function given `elfhub` (`inputs`, `find`, `waitFor(selector, ms)`, `sleep`, `timeLeft`, all within the
     command's time), and returns `{resultJSON, url}` (at most 64,000 characters; dropped when it holds the text of a field page_map.js
-    counts as a password (`elfhubIsPasswordLike`: password, one-time-code or card fields, or one the page masks with CSS), read before
-    and after from its isolated world in every frame, though the code runs in the main frame only; a main frame whose fields can't be
+    counts as a password (`elfhubIsPasswordLike`: password, one-time-code or card fields, or one the page masks with CSS; every one,
+    with no cap; a masked contenteditable by its `textContent`, its `innerText` too when that differs, since the mask renders as
+    bullets), read before and after from its isolated world in every frame (`injectImmediately`, not waiting for subframes to
+    load), though the code runs in the main frame only; a main frame whose fields can't be
     read runs nothing before, or drops the answer after, never as the code's fault; an error holding it is dropped too, any other
     reported to 300 characters, and a list's reason leaves only as one of loadAll's own sentences, `LIST_LOAD_REASONS`, else
     "it stopped" — all in `pageCodeAnswer`). The page is still on the host elfhub named, checked inside the

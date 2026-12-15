@@ -97,11 +97,13 @@ struct BrowserExtensionJavaScriptTests {
         #expect(try passwordValues(fromInjectionResults: """
             [{ frameId: 0, result: ["hunter2!"] }, { frameId: 3, result: ["4711-code"] }, { frameId: 4, error: "blocked" }]
             """) == ["hunter2!", "4711-code"])
+        // Only text is a value; anything else in a list is skipped.
+        #expect(try passwordValues(fromInjectionResults: "[{ frameId: 0, result: [1, \"abcd\"] }]") == ["abcd"])
     }
 
     /// A fake page for page_map.js whose elements are `fieldsJavaScript`, a list of
-    /// `fakeField(tagName, attributes, { value, innerText, textSecurity, shadowRoot })`; a field's computed style masks it
-    /// when it has a `textSecurity`.
+    /// `fakeField(tagName, attributes, { value, textContent, innerText, textSecurity, shadowRoot })`; a field's computed
+    /// style masks it when it has a `textSecurity`.
     private static func fakePageJavaScript(fieldsJavaScript: String) -> String {
         """
         const fakeField = (tagName, attributes, properties) => ({
@@ -133,18 +135,35 @@ struct BrowserExtensionJavaScriptTests {
         let returnedValue = try harness.callServiceWorkerFunction("readPasswordFieldValuesInPage", argumentsJSON: "[4]").get()
         #expect(returnedValue as? [String] == ["hunter2!", "9988-pin", "445566"])
 
-        // A masked box the page edits as text counts by what it shows, a field inside a shadow root counts, and a plain
-        // text box never does.
+        // A masked box the page edits as text counts by the text it holds (textContent; Chrome renders its innerText as the
+        // mask's bullets), and by its rendered text too only when that differs; a field inside a shadow root counts, and a
+        // plain text box never does.
         let editableHarness = try ExtensionJavaScriptHarness()
         try editableHarness.loadPageMap(fakePageJavaScript: Self.fakePageJavaScript(fieldsJavaScript: """
             [
-              fakeField("DIV", { contenteditable: "true" }, { innerText: "5150-secret", textSecurity: "disc" }),
+              fakeField("DIV", { contenteditable: "true" }, { textContent: "5150-secret", innerText: "•••••••••••", textSecurity: "disc" }),
+              fakeField("DIV", { contenteditable: "" }, { textContent: "7788-code", innerText: "7788-code", textSecurity: "circle" }),
               fakeField("TEXTAREA", {}, { value: "Grace Hopper" }),
               fakeField("DIV", {}, { shadowRoot: { querySelectorAll: () => [fakeField("INPUT", { type: "password" }, { value: "deep-secret" })] } }),
             ]
             """))
         let editableReturnedValue = try editableHarness.callServiceWorkerFunction("readPasswordFieldValuesInPage", argumentsJSON: "[4]").get()
-        #expect(editableReturnedValue as? [String] == ["5150-secret", "deep-secret"])
+        let editableValues = try #require(editableReturnedValue as? [String])
+        #expect(editableValues.contains("5150-secret"))
+        #expect(editableValues == ["5150-secret", "•••••••••••", "7788-code", "deep-secret"])
+    }
+
+    @Test func everyPasswordFieldIsReadHoweverManyAFrameHas() throws {
+        // Fifty filled decoys don't hide the field after them.
+        let harness = try ExtensionJavaScriptHarness()
+        try harness.loadPageMap(fakePageJavaScript: Self.fakePageJavaScript(fieldsJavaScript: """
+            Array.from({ length: 60 }, (unusedElement, fieldIndex) =>
+              fakeField("INPUT", { type: "password" }, { value: fieldIndex === 59 ? "the-real-one" : "decoy-" + fieldIndex }))
+            """))
+        let returnedValue = try harness.callServiceWorkerFunction("readPasswordFieldValuesInPage", argumentsJSON: "[4]").get()
+        let values = try #require(returnedValue as? [String])
+        #expect(values.count == 60)
+        #expect(values.contains("the-real-one"))
     }
 
     @Test func aListsReasonIsOnlyEverOneOfTheExtensionsOwnSentences() throws {

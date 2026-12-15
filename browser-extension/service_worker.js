@@ -426,17 +426,28 @@ function loadWholePageInPage(maximumMilliseconds, expectedHost) {
 
 // Runs inside each frame of the page (the extension's isolated world, not the command's): what the fields page_map.js
 // counts as a password hold now (a password, one-time-code or card field, or one the page masks with CSS), in the
-// document and every open shadow root, so a command's result can be checked for it. Needs page_map.js in the frame:
-// without it this throws, and a main frame that throws is never taken for one without password fields.
+// document and every open shadow root, so a command's result can be checked for it. Every such field is read, however
+// many there are: a page full of filled decoys mustn't hide the one after them. Needs page_map.js in the frame: without
+// it this throws, and a main frame that throws is never taken for one without password fields.
 function readPasswordFieldValuesInPage(minimumLength) {
   const values = [];
+  const keepFieldTextIfLongEnough = (fieldText) => {
+    if (typeof fieldText === "string" && fieldText.length >= minimumLength) {
+      values.push(fieldText);
+    }
+  };
   const visit = (rootNode) => {
     for (const element of rootNode.querySelectorAll("input, textarea, [contenteditable]")) {
-      if (values.length >= 50) return;
       if (!globalThis.elfhubIsPasswordLike(element)) continue;
-      const fieldText = typeof element.value === "string" ? element.value : element.innerText;
-      if (typeof fieldText === "string" && fieldText.length >= minimumLength) {
-        values.push(fieldText);
+      if (typeof element.value === "string") {
+        keepFieldTextIfLongEnough(element.value);
+        continue;
+      }
+      // A box the page edits as text has no value. The text it holds is its textContent, what page code reads; its
+      // rendered text (innerText) is the mask's bullets when CSS masks it, so that is kept as well only when it differs.
+      keepFieldTextIfLongEnough(element.textContent);
+      if (element.innerText !== element.textContent) {
+        keepFieldTextIfLongEnough(element.innerText);
       }
     }
     for (const element of rootNode.querySelectorAll("*")) {
@@ -465,14 +476,21 @@ function passwordValuesFromInjectionResults(injectionResults) {
 }
 
 // What the password fields of every frame of the target's tab hold now, read by page_map.js's own rule, or null when
-// they couldn't be read: runPageCode then runs nothing, or drops what the code answered.
+// they couldn't be read: runPageCode then runs nothing, or drops what the code answered. Both injections go in at once
+// (injectImmediately) instead of waiting for every frame to finish loading, so a slow subframe can't hold the read after
+// the run past its margin; a subframe still loading is read as far as it has come.
 async function passwordFieldValues(target) {
   try {
-    await chrome.scripting.executeScript({ target: { tabId: target.tabId, allFrames: true }, files: ["page_map.js"] });
+    await chrome.scripting.executeScript({
+      target: { tabId: target.tabId, allFrames: true },
+      files: ["page_map.js"],
+      injectImmediately: true,
+    });
     const injectionResults = await chrome.scripting.executeScript({
       target: { tabId: target.tabId, allFrames: true },
       func: readPasswordFieldValuesInPage,
       args: [PASSWORD_VALUE_MINIMUM_LENGTH],
+      injectImmediately: true,
     });
     return passwordValuesFromInjectionResults(injectionResults);
   } catch (error) {

@@ -178,8 +178,13 @@ struct BrowserExtensionFilesTests {
         let serviceWorker = try #require(BrowserExtensionFiles.files["service_worker.js"])
         // page_map.js, whose isPasswordLike is the one rule for a password field, goes into every frame before the read.
         #expect(serviceWorker.contains("target: { tabId: target.tabId, allFrames: true }"))
-        #expect(serviceWorker.contains("await chrome.scripting.executeScript({ target: { tabId: target.tabId, allFrames: true }, files: [\"page_map.js\"] });"))
+        // Both go in at once, without waiting for every frame to finish loading (a slow subframe would hold the read
+        // after the run past its margin).
+        #expect(serviceWorker.contains("await chrome.scripting.executeScript({\n      target: { tabId: target.tabId, allFrames: true },\n      files: [\"page_map.js\"],\n      injectImmediately: true,\n    });"))
+        #expect(serviceWorker.contains("const injectionResults = await chrome.scripting.executeScript({\n      target: { tabId: target.tabId, allFrames: true },\n      func: readPasswordFieldValuesInPage,\n      args: [PASSWORD_VALUE_MINIMUM_LENGTH],\n      injectImmediately: true,\n    });"))
         #expect(BrowserExtensionFiles.files["page_map.js"]?.contains("globalThis.elfhubIsPasswordLike = isPasswordLike;") == true)
+        // The fields it looks at (the JavaScript tests' fake page answers every selector alike).
+        #expect(serviceWorker.contains("rootNode.querySelectorAll(\"input, textarea, [contenteditable]\")"))
         // The page code itself, and every other read, still runs in the main frame only.
         #expect(serviceWorker.components(separatedBy: "allFrames: false").count == 3)
         // Fails closed: unread before the run, nothing is run; unread after it, nothing it answered leaves.

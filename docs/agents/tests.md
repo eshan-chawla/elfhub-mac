@@ -389,17 +389,19 @@ One entry per test file, with what it covers.
   in its own world, while the window is focused, and
   a result holding a password field's text dropped, and runPageCode answering through `pageCodeAnswer`; the expected host passed to
   the wrapper and to the whole-page load, whose guard in page_map.js answers `wrongHost`; password fields read in every frame after
-  page_map.js (its `elfhubIsPasswordLike`) goes into each, the page code still in the main frame only, and a read that failed before
-  the run running nothing and after it dropping the answer; the openTab request's timeout pinned to its two constants)
+  page_map.js (its `elfhubIsPasswordLike`) goes into each, both with `injectImmediately`, over `input, textarea, [contenteditable]`,
+  the page code still in the main frame only, and a read that failed before the run running nothing and after it dropping the
+  answer; the openTab request's timeout pinned to its two constants)
 - `BrowserExtensionJavaScriptTests` (the extension's own JavaScript run in JavaScriptCore against a fake page by
   `ExtensionJavaScriptHarness`: `wrappedPageCode` runs page code with its inputs and returns its result as JSON, a page code error
   comes back as its message; a page on another host, one whose host can't be read, or no site named answers `wrongHost` before any of
   the code runs; every answer carries the page's `url`; `pageCodeAnswer` drops an error or a result holding a password field's text,
   plain or JSON-escaped and past the 300 characters reported, and keeps a list's reason only when it is one of `LIST_LOAD_REASONS`;
   `passwordValuesFromInjectionResults` answers null, never an empty list, when the main frame gave no list (no answer, no frame, its
-  error, a subframe's list only) and joins every frame's lists, a blocked subframe adding nothing; `readPasswordFieldValuesInPage` over
-  page_map.js keeps password, one-time-code and CSS-masked fields (a masked contenteditable by its text, a field in a shadow root) and
-  never a plain one;
+  error, a subframe's list only) and joins every frame's lists of text only, a blocked subframe adding nothing;
+  `readPasswordFieldValuesInPage` over page_map.js keeps password, one-time-code and CSS-masked fields (a masked contenteditable by
+  its `textContent` though its `innerText` is the mask's bullets, and its `innerText` too only when that differs; a field in a shadow
+  root), never a plain one, and all 60 of a frame with 60 filled fields;
   loadAll doesn't repeat its selector when nothing matched; the harness also loads multi-line list constants and the top-level
   functions a loaded function calls, and runs async ones to their resolved promise over a fake `chrome` with session storage;
   `closeOpenedTab` closes a popup made for a tab unless the user went into it in front and not minimized, closes a tab they never
