@@ -548,8 +548,9 @@
   the caret can be set, ≤ 50 characters before it, never from a secure field) and asks Chromium/Electron apps to build their
   Accessibility tree. `DictationPrivacyGate` decides what's read: nothing from a privacy-blocked app, judged by the app that owns the
   focused field as well as the app in front (a non-activating panel, like 1Password's Quick Access over Notes, has the focus while
-  another app stays in front), from a private website, or from a browser in front whose page host can't be read (fail closed); the text
-  before the caret then neither goes to the speech service nor sets the spacing, and Learn from my corrections doesn't watch the field.
+  another app stays in front), from a private website, or from a browser in front whose page host can't be read (fail closed; the two
+  website cases only while "Keep private websites private" is on, `PrivateWebsiteList.isGuardEnabled`); the text before the caret then
+  neither goes to the speech service nor sets the spacing, and Learn from my corrections doesn't watch the field.
   Private websites are still typed into. It records through `BuddyDictationManager.startFocusedFieldDictation` (same speech-to-text as
   push-to-talk; `currentTakePurpose` keeps it out of the Elf's voice state); shows the pill after 150 ms (`dictating`, in the user's
   blue, "tap fn to stop" when hands-free, then "transcribing", "cleaning up", "typing", and the result). `FocusedFieldTextInserter` with

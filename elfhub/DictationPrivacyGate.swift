@@ -14,6 +14,9 @@
 //     are the user's own and nothing on the screen is seen.
 //   - A browser in front whose page host can't be read: nothing is read,
 //     as the page may be a private website.
+//  The two website lines hold only while "Keep private websites private"
+//  is on (Settings › Privacy & permissions); a privacy-blocked app always
+//  blocks.
 //
 
 import Foundation
@@ -24,11 +27,30 @@ enum DictationPrivacyGate {
     /// front), a private website, or a browser in front whose page host
     /// can't be read: nothing is read from that field. Typing there is
     /// refused only for the privacy-blocked app (`isPrivacyBlockedApplication`).
+    /// Websites count only while "Keep private websites private" is on.
     static func mayReadOrType(
         focusedElementOwnerBundleIdentifier: String?,
         frontmostBundleIdentifier: String?,
         browserPageHost: String?,
         isBrowserFrontmost: Bool
+    ) -> Bool {
+        mayReadOrType(
+            focusedElementOwnerBundleIdentifier: focusedElementOwnerBundleIdentifier,
+            frontmostBundleIdentifier: frontmostBundleIdentifier,
+            browserPageHost: browserPageHost,
+            isBrowserFrontmost: isBrowserFrontmost,
+            isPrivateWebsiteGuardEnabled: PrivateWebsiteList.shared.isGuardEnabled
+        )
+    }
+
+    /// The same, with the state of "Keep private websites private" given
+    /// (`PrivateWebsiteList.isGuardEnabled`).
+    static func mayReadOrType(
+        focusedElementOwnerBundleIdentifier: String?,
+        frontmostBundleIdentifier: String?,
+        browserPageHost: String?,
+        isBrowserFrontmost: Bool,
+        isPrivateWebsiteGuardEnabled: Bool
     ) -> Bool {
         if isEitherApplicationPrivacyBlocked(
             focusedElementOwnerBundleIdentifier: focusedElementOwnerBundleIdentifier,
@@ -36,7 +58,10 @@ enum DictationPrivacyGate {
         ) {
             return false
         }
-        if PrivateWebsiteList.shared.isPrivate(host: browserPageHost) {
+        // With "Keep private websites private" off no website is private, so
+        // a page whose host can't be read is like any other field.
+        guard isPrivateWebsiteGuardEnabled else { return true }
+        if PrivateWebsiteList.isPrivate(host: browserPageHost, domains: PrivateWebsiteList.shared.privateWebsiteDomains) {
             return false
         }
         let isBrowserPageHostUnreadable = browserPageHost?.isEmpty ?? true

@@ -130,7 +130,8 @@ was copied meanwhile; something that isn't a text field is only ever pasted into
 single-key shortcuts. No screenshot is taken, and nothing on the screen is read but the field's role, its owner, its page's host and at
 most 50 characters before the caret, which set the spacing and go only with the take's audio to the speech service as context; those
 characters are never read from a secure field, a privacy-blocked app or a private website, nor from a browser in front whose page host
-can't be read, which may be a private one (`DictationPrivacyGate`). Private websites are still typed into: the words are the user's own,
+can't be read, which may be a private one (`DictationPrivacyGate`; with "Keep private websites private" off no website is private, so
+such a page is read like any other field). Private websites are still typed into: the words are the user's own,
 typed where the user is. Each take is one action-log entry (`actionKind` "dictate")
 with the length and how it went in, never the words; the words are kept only in memory (the last take, for Copy). An Elf's turn and a
 Dictate take never run together (`BuddyDictationManager.isDictationInProgress` covers both), and a take never touches the Elf's voice

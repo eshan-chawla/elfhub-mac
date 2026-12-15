@@ -179,22 +179,27 @@ struct FocusedFieldTextInserterTests {
             frontmostBundleIdentifier: String?,
             browserPageHost: String?,
             isBrowserFrontmost: Bool,
+            isPrivateWebsiteGuardEnabled: Bool,
             mayReadOrType: Bool
         )] = [
-            ("an ordinary app", "com.apple.Notes", "com.apple.Notes", nil, false, true),
-            ("the field's owner blocked, the app in front allowed", "com.1password.1password", "com.apple.Notes", nil, false, false),
-            ("the app in front blocked, the field's owner allowed", "com.apple.Notes", "com.1password.1password", nil, false, false),
-            ("a private website", "com.google.Chrome", "com.google.Chrome", "secure.chase.com", true, false),
-            ("an ordinary website", "com.google.Chrome", "com.google.Chrome", "mail.google.com", true, true),
-            ("a browser in front whose page host can't be read", "com.google.Chrome", "com.google.Chrome", nil, true, false),
-            ("an app that isn't a browser, with no page host", "com.tinyspeck.slackmacgap", "com.tinyspeck.slackmacgap", nil, false, true),
+            ("an ordinary app", "com.apple.Notes", "com.apple.Notes", nil, false, true, true),
+            ("the field's owner blocked, the app in front allowed", "com.1password.1password", "com.apple.Notes", nil, false, true, false),
+            ("the app in front blocked, the field's owner allowed", "com.apple.Notes", "com.1password.1password", nil, false, true, false),
+            ("a private website", "com.google.Chrome", "com.google.Chrome", "secure.chase.com", true, true, false),
+            ("an ordinary website", "com.google.Chrome", "com.google.Chrome", "mail.google.com", true, true, true),
+            ("a browser in front whose page host can't be read", "com.google.Chrome", "com.google.Chrome", nil, true, true, false),
+            ("an app that isn't a browser, with no page host", "com.tinyspeck.slackmacgap", "com.tinyspeck.slackmacgap", nil, false, true, true),
+            ("an unreadable page host with Keep private websites private off", "com.google.Chrome", "com.google.Chrome", nil, true, false, true),
+            ("a private website with Keep private websites private off", "com.google.Chrome", "com.google.Chrome", "secure.chase.com", true, false, true),
+            ("a blocked app with Keep private websites private off", "com.1password.1password", "com.apple.Notes", nil, false, false, false),
         ]
         for gateCase in gateCases {
             let mayReadOrType = DictationPrivacyGate.mayReadOrType(
                 focusedElementOwnerBundleIdentifier: gateCase.focusedElementOwnerBundleIdentifier,
                 frontmostBundleIdentifier: gateCase.frontmostBundleIdentifier,
                 browserPageHost: gateCase.browserPageHost,
-                isBrowserFrontmost: gateCase.isBrowserFrontmost
+                isBrowserFrontmost: gateCase.isBrowserFrontmost,
+                isPrivateWebsiteGuardEnabled: gateCase.isPrivateWebsiteGuardEnabled
             )
             #expect(mayReadOrType == gateCase.mayReadOrType, "\(gateCase.name)")
         }

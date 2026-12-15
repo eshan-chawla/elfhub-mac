@@ -19,7 +19,8 @@ One entry per test file, with what it covers.
   10-minute cap, a take ended elsewhere)
 - `FocusedFieldTextInserterTests` (the hard lines — password fields, secure input, private apps, a locked screen, another app in front —
   elfhub's own window, the insert → paste → type order, web areas, non-text targets only pasted into, private websites typed into but
-  never read, `DictationPrivacyGate`'s table (the field's owner or the app in front blocked, a private or unreadable page), no text
+  never read, `DictationPrivacyGate`'s table (the field's owner or the app in front blocked, a private or unreadable page, and with
+  "Keep private websites private" off only the blocked app still counting), no text
   before the caret sent from a blocked app or a private website, a panel over another app judged by the field's owner (no read, no
   typing, no corrections watch), no Return or Tab typed, spacing, the paste fallback's restore timing and change count, heard text
   split, the pill's dictation states, a take typed as it was said still one action-log entry)
