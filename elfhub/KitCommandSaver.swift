@@ -275,7 +275,7 @@ struct SaveCommandTool: ElfTool {
 
     static let toolDefinition = LanguageModelToolDefinition(
         name: toolName,
-        description: "Save code as a command in a kit, so you and every other Elf can run it later with kit. elfhub checks it and runs it once with test_inputs; it's kept only if both work, and the result says why not. kind terminal (the default): a shell script (sh; osascript works inside it) for a job done with commands; inputs reach it as $ELFHUB_INPUT_<NAME> (\"file-name\" → $ELFHUB_INPUT_FILE_NAME) and its last line of output is its result. kind page: the body of an async JavaScript function run inside a web page on one site (the browser's tab, through elfhub's extension), for a job on a website — reading data off it or pressing its buttons; it reads elfhub.inputs[\"name\"], can use elfhub.find(selector), elfhub.findAll(selector), elfhub.text(element), await elfhub.waitFor(selector, ms), await elfhub.sleep(ms), and returns its result: text, or a list or object (sent back as JSON) — that's how it reads data; it can't make network requests or eval. A list must be loaded whole first, and only the list: await elfhub.waitFor(\"<one item's selector>\"), then const { items, complete, shownCount } = await elfhub.loadAll(\"<one item's selector>\", { total }) brings the list's last item into view and presses its own Show more until nothing more comes (pass total when the page shows the list's count) — never scroll the page to its end yourself: many pages load other things below for ever. Pick an item selector that matches only that list's items (inspect_page lists the page's lists with the label above each). elfhub runs a page command a second time with the page loaded first and doesn't keep it if that returns more or a list load didn't finish. Look at the page with inspect_page first to pick selectors. Give page (the address opened first; {input-name} stands for an input) or site (the host it runs on, for the page already open), and outputs when it returns data. The first run's result comes back to you. For steps on the screen, use hand_to_screen_agent's save_as instead.",
+        description: "Save code as a command in a kit, so you and every other Elf can run it later with kit. elfhub checks it and runs it once with test_inputs; it's kept only if both work, and the result says why not. kind terminal (the default): a shell script (sh; osascript works inside it) for a job done with commands; inputs reach it as $ELFHUB_INPUT_<NAME> (\"file-name\" → $ELFHUB_INPUT_FILE_NAME) and its last line of output is its result. kind page: the body of an async JavaScript function run inside a web page on one site (the browser's tab, through elfhub's extension), for a job on a website — reading data off it or pressing its buttons; it reads elfhub.inputs[\"name\"], can use elfhub.find(selector), elfhub.findAll(selector), elfhub.text(element), await elfhub.waitFor(selector, ms), await elfhub.sleep(ms), and returns its result: text, or a list or object (sent back as JSON) — that's how it reads data; it can't make network requests or eval. A list must be loaded whole first, and only the list: await elfhub.waitFor(\"<one item's selector>\"), then const { items, complete, shownCount } = await elfhub.loadAll(\"<one item's selector>\", { total }) brings the list's last item into view and presses its own Show more until nothing more comes (pass total when the page shows the list's count) — never scroll the page to its end yourself: many pages load other things below for ever. Pick an item selector that matches only that list's items (inspect_page lists the page's lists with the label above each). elfhub runs a page command that only reads a second time with the page loaded first, and doesn't keep it if that returns more; one whose list load didn't finish isn't kept either. Look at the page with inspect_page first to pick selectors. Give page (the address opened first; {input-name} stands for an input) or site (the host it runs on, for the page already open), and outputs when it returns data. The first run's result comes back to you. For steps on the screen, use hand_to_screen_agent's save_as instead.",
         inputSchema: [
             "type": "object",
             "properties": [
@@ -374,18 +374,26 @@ struct SaveCommandTool: ElfTool {
             var result: KitCommandResult?
         }
         let trialRunRecord = TrialRunRecord()
+        var wasSecondRunMade = false
         let saveOutcome = await saver.save(draft, request: saveRequest, trialRun: { commandReference in
             activityReport.addProgressLine("checked; first run of \(commandReference)")
+            // Set before the run so a failed or stopped one counts too.
+            context.turnEffectLedger.recordKitCommandStarted(commandReference.description)
             var trialResult = await runner.run(
                 commandReference,
                 inputs: testInputs,
                 startedBy: .elf(name: elfName),
                 onProgress: { progressLine in activityReport.addProgressLine(progressLine) }
             )
-            // Page code must get all of a list, not what the page shows at
-            // first: a second run with the whole page loaded must not
-            // return more.
-            if commandKind == .page, trialResult.outcome == .done {
+            if commandKind.actsOnScreen {
+                context.turnEffectLedger.didActOnScreen = true
+            }
+            // Page code that only reads must get all of a list, not what the
+            // page shows at first: a second run with the whole page loaded
+            // must not return more. Code that presses or types is never run
+            // again, since that would repeat the action.
+            if trialResult.outcome == .done, Self.runsSecondTimeWithWholePageLoaded(kind: commandKind, pageCode: script) {
+                wasSecondRunMade = true
                 activityReport.addProgressLine("second run with the whole page loaded first, to check it gets everything")
                 let wholePageResult = await runner.run(
                     commandReference,
@@ -406,6 +414,9 @@ struct SaveCommandTool: ElfTool {
             if let trialResult = trialRunRecord.result {
                 resultText += " Its first run returned:\n" + KitTool.resultForModel(of: draft.command, result: trialResult)
             }
+            if commandKind == .page, !wasSecondRunMade {
+                resultText += " " + Self.secondRunSkippedNote
+            }
             activityReport.finish(.done, result: trialRunRecord.result?.summary ?? "saved as \(commandReference)")
             return ElfToolOutcome(
                 resultText: resultText,
@@ -416,6 +427,15 @@ struct SaveCommandTool: ElfTool {
             return .failure("not saved: \(reason)")
         }
     }
+
+    /// Whether a page command's trial is followed by a run with the whole
+    /// page loaded first: only for code that just reads. Code that presses,
+    /// types or submits would do it a second time.
+    static func runsSecondTimeWithWholePageLoaded(kind: KitCommandKind, pageCode: String) -> Bool {
+        kind == .page && !KitPageCodeRules.pageCodeMayChangeThePage(pageCode)
+    }
+
+    static let secondRunSkippedNote = "It presses or changes things on its page, so elfhub didn't run it a second time to check that it gets everything."
 
     /// The first run's result when the run with the whole page loaded
     /// first agrees; else why the command isn't kept.

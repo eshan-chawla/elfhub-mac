@@ -1052,8 +1052,9 @@
     page shows (out of time…)") makes the run incomplete and the code at fault, and a save is refused with it. A list result (an array, an
     object's count or longest array, text's leading number or 3+ parts) from such a page is
     `KitCommandResult.mayBeIncomplete`, and the `kit` tool adds a warning. Saving a page command (`SaveCommandTool`) runs it a second
-    time with `loadWholePageFirst` (the extension loads the whole page before the code) and refuses it when that returns more
-    (`completenessChecked`: "9 as the page first loads, 32 after scrolling to its end … use elfhub.loadAll").
+    time with `loadWholePageFirst` (the extension loads the whole page before the code), only when its code cannot change the page
+    (`runsSecondTimeWithWholePageLoaded`; code that presses or types is never run twice and the result says so), and refuses it when
+    that returns more (`completenessChecked`: "9 as the page first loads, 32 after scrolling to its end … use elfhub.loadAll").
   - **Repairs in the background** (`KitRepair.swift`): with learning on, a page command whose own code failed
     (`KitCommandResult.isTheCodesFault`: it threw, returned nothing or too much, timed out, or a list load didn't finish — never the
     browser not coming forward, the extension or the site in front) or that may be incomplete, and any
