@@ -495,18 +495,20 @@ struct KitTool: ElfTool {
     /// command or of one that declares outputs (cut at 20,000 characters),
     /// else its last line.
     static func resultForModel(of command: KitCommand, result: KitCommandResult) -> String {
+        let outputWasCutNote = result.outputWasCut ? "\n… (it printed more than 64 KB: the middle was left out)" : ""
         let fullOutput = result.standardOutput.trimmingCharacters(in: .whitespacesAndNewlines)
         let returnsData = command.kind == .page || !command.outputs.isEmpty
         guard returnsData, !fullOutput.isEmpty, fullOutput != result.summary else {
             // When the script printed nothing, the summary is elfhub's own "Done."; otherwise it is the script's last line.
-            return fullOutput.isEmpty ? result.summary : UntrustedContentFence.fenced(result.summary, describedAs: "the command's output")
+            let summaryText = fullOutput.isEmpty ? result.summary : UntrustedContentFence.fenced(result.summary, describedAs: "the command's output")
+            return summaryText + outputWasCutNote
         }
         guard fullOutput.count > maximumResultCharactersForModel else {
-            return UntrustedContentFence.fenced(fullOutput, describedAs: "the command's output")
+            return UntrustedContentFence.fenced(fullOutput, describedAs: "the command's output") + outputWasCutNote
         }
-        // The cut note is elfhub's own words, so it stays outside the fence.
+        // The cut notes are elfhub's own words, so they stay outside the fence.
         let fencedOutput = UntrustedContentFence.fenced(String(fullOutput.prefix(maximumResultCharactersForModel)), describedAs: "the command's output")
-        return fencedOutput + "\n… (cut at \(maximumResultCharactersForModel) characters)"
+        return fencedOutput + "\n… (cut at \(maximumResultCharactersForModel) characters)" + outputWasCutNote
     }
 
     static func parsedArguments(_ argumentsJSON: String) -> (command: String, inputs: [String: String], showsPage: Bool) {

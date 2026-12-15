@@ -12,8 +12,9 @@
 //  and, for every command,
 //    ELFHUB_INPUT_<NAME> each input ("folder" → ELFHUB_INPUT_FOLDER)
 //  and a plain PATH. The command's timeout (COMMAND.md, at most 5 minutes)
-//  ends it, and so do Stop and the task being cancelled. Output is kept up
-//  to 64 KB. A run that worked reports its last line of output (or
+//  ends it, and so do Stop and the task being cancelled. The first and
+//  last 32 KB of output are kept, and the Elf is told when the middle was
+//  left out. A run that worked reports its last line of output (or
 //  "Done."); one that didn't reports why: the step that failed
 //  (KitActSession.lastStepFailure), else its last line of errors.
 //
@@ -41,6 +42,8 @@ nonisolated struct KitCommandResult: Equatable, Sendable {
     /// output, or why it didn't work. At most 600 characters.
     var summary: String
     var standardOutput: String = ""
+    /// Its output was over the cap, so the middle of standardOutput was left out.
+    var outputWasCut = false
     /// A page command's list came from a page that went on below what its
     /// code loaded (KitCompletenessRules.mayBeIncomplete).
     var mayBeIncomplete = false
@@ -88,6 +91,8 @@ nonisolated struct KitScriptExit: Equatable, Sendable {
     var standardError: String
     var didTimeOut = false
     var wasStopped = false
+    /// Its output was over the cap, so the middle of standardOutput was left out.
+    var standardOutputWasCut = false
 }
 
 @MainActor
@@ -190,7 +195,8 @@ final class ProcessKitScriptLauncher: KitScriptLaunching {
             standardOutput: standardOutputCollector.text,
             standardError: standardErrorCollector.text,
             didTimeOut: runFlags.didTimeOut,
-            wasStopped: runFlags.wasStopped
+            wasStopped: runFlags.wasStopped,
+            standardOutputWasCut: standardOutputCollector.wasCut
         )
     }
 
@@ -262,15 +268,21 @@ final class ProcessKitScriptLauncher: KitScriptLaunching {
 }
 
 /// Bytes from a pipe, kept up to a cap; appended to from the pipe's queue.
+/// Over the cap it keeps the first and the last half of the cap, so a
+/// command's last line (usually its answer) survives a long progress log.
 nonisolated final class CappedOutputCollector: @unchecked Sendable {
     private let maximumBytes: Int
-    private var collectedData = Data()
+    private var headData = Data()
+    private var tailData = Data()
+    private var totalByteCount = 0
     private var hasReachedEndOfFile = false
     private let lock = NSLock()
 
     init(maximumBytes: Int) {
         self.maximumBytes = maximumBytes
     }
+
+    private var halfOfMaximumBytes: Int { maximumBytes / 2 }
 
     func markEndOfFile() {
         lock.lock()
@@ -287,15 +299,55 @@ nonisolated final class CappedOutputCollector: @unchecked Sendable {
     func append(_ data: Data) {
         lock.lock()
         defer { lock.unlock() }
-        let bytesLeft = maximumBytes - collectedData.count
-        guard bytesLeft > 0, !data.isEmpty else { return }
-        collectedData.append(data.prefix(bytesLeft))
+        guard !data.isEmpty else { return }
+        totalByteCount += data.count
+        var bytesForTail = data
+        let roomLeftInHead = halfOfMaximumBytes - headData.count
+        if roomLeftInHead > 0 {
+            headData.append(data.prefix(roomLeftInHead))
+            bytesForTail = data.dropFirst(roomLeftInHead)
+        }
+        tailData.append(bytesForTail)
+        if tailData.count > halfOfMaximumBytes {
+            tailData = Data(tailData.suffix(halfOfMaximumBytes))
+        }
+    }
+
+    /// More came than the cap, so the middle was left out of `text`.
+    var wasCut: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return totalByteCount > maximumBytes
     }
 
     var text: String {
         lock.lock()
         defer { lock.unlock() }
-        return String(decoding: collectedData, as: UTF8.self)
+        guard totalByteCount > maximumBytes else {
+            return String(decoding: headData + tailData, as: UTF8.self)
+        }
+        // Neither cut may land inside a character, or it would decode as U+FFFD.
+        let completeHead = Self.withoutIncompleteLastCharacter(headData)
+        let completeTail = Data(tailData.drop(while: { ($0 & 0b1100_0000) == 0b1000_0000 }))
+        let leftOutByteCount = totalByteCount - completeHead.count - completeTail.count
+        return String(decoding: completeHead, as: UTF8.self)
+            + "\n… (\(leftOutByteCount) bytes left out) …\n"
+            + String(decoding: completeTail, as: UTF8.self)
+    }
+
+    private static func withoutIncompleteLastCharacter(_ bytes: Data) -> Data {
+        // Look back at most 3 bytes for the lead byte of the last character.
+        for distanceFromEnd in 1...min(3, bytes.count) {
+            let byte = bytes[bytes.endIndex - distanceFromEnd]
+            if (byte & 0b1100_0000) == 0b1000_0000 { continue }   // a continuation byte
+            let expectedLength: Int
+            if byte >= 0b1111_0000 { expectedLength = 4 }
+            else if byte >= 0b1110_0000 { expectedLength = 3 }
+            else if byte >= 0b1100_0000 { expectedLength = 2 }
+            else { expectedLength = 1 }
+            return expectedLength > distanceFromEnd ? Data(bytes.dropLast(distanceFromEnd)) : bytes
+        }
+        return bytes
     }
 }
 
@@ -470,22 +522,23 @@ final class KitCommandRunner {
         let endedSession = sessionTicket.flatMap { sessionRegistry?.endSession(token: $0.token) }
 
         if scriptExit.wasStopped || stopSignal.isStopRequested {
-            return KitCommandResult(outcome: .stopped, summary: "stopped.", standardOutput: scriptExit.standardOutput)
+            return KitCommandResult(outcome: .stopped, summary: "stopped.", standardOutput: scriptExit.standardOutput, outputWasCut: scriptExit.standardOutputWasCut)
         }
         if scriptExit.didTimeOut {
-            return Self.failed("\(commandReference) took longer than \(command.timeoutInSeconds) s.", standardOutput: scriptExit.standardOutput)
+            return Self.failed("\(commandReference) took longer than \(command.timeoutInSeconds) s.", standardOutput: scriptExit.standardOutput, outputWasCut: scriptExit.standardOutputWasCut)
         }
         guard scriptExit.exitStatus == 0 else {
             let failureReason = endedSession?.lastStepFailure
                 ?? Self.lastLine(of: scriptExit.standardError).map(Self.withoutActPrefix)
                 ?? "it ended with status \(scriptExit.exitStatus)."
-            return Self.failed(failureReason, standardOutput: scriptExit.standardOutput)
+            return Self.failed(failureReason, standardOutput: scriptExit.standardOutput, outputWasCut: scriptExit.standardOutputWasCut)
         }
         let doneSummary = Self.lastLine(of: scriptExit.standardOutput) ?? "Done."
         return KitCommandResult(
             outcome: .done,
             summary: String(doneSummary.prefix(KitCommandResult.maximumSummaryCharacters)),
-            standardOutput: scriptExit.standardOutput
+            standardOutput: scriptExit.standardOutput,
+            outputWasCut: scriptExit.standardOutputWasCut
         )
     }
 
@@ -586,11 +639,12 @@ final class KitCommandRunner {
         line.hasPrefix("elfhub act: ") ? String(line.dropFirst("elfhub act: ".count)) : line
     }
 
-    private static func failed(_ reason: String, standardOutput: String = "") -> KitCommandResult {
+    private static func failed(_ reason: String, standardOutput: String = "", outputWasCut: Bool = false) -> KitCommandResult {
         KitCommandResult(
             outcome: .failed,
             summary: String(reason.prefix(KitCommandResult.maximumSummaryCharacters)),
-            standardOutput: standardOutput
+            standardOutput: standardOutput,
+            outputWasCut: outputWasCut
         )
     }
 

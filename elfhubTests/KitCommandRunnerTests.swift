@@ -137,6 +137,38 @@ struct KitCommandRunnerTests {
 
     // MARK: Running
 
+    @Test func outputOverTheCapKeepsItsStartAndItsEndAndSaysItWasCut() async throws {
+        let fixture = Self.makeFixture()
+        defer { fixture.cleanUp() }
+        let collector = CappedOutputCollector(maximumBytes: 1_000)
+        for lineNumber in 0..<200 { collector.append(Data("progress line \(lineNumber) é\n".utf8)) }
+        collector.append(Data("Saved 3 files\n".utf8))
+        #expect(collector.wasCut)
+        #expect(collector.text.hasPrefix("progress line 0 é\n"))
+        #expect(collector.text.contains("\n… (") && collector.text.contains(" bytes left out) …\n"))
+        #expect(KitCommandRunner.lastLine(of: collector.text) == "Saved 3 files")
+        #expect(!collector.text.contains("\u{FFFD}"))            // neither cut lands inside a character
+        #expect(collector.text.utf8.count <= 1_060)
+        let oneLongLine = CappedOutputCollector(maximumBytes: 1_000)
+        oneLongLine.append(Data(String(repeating: "é", count: 2_000).utf8))
+        #expect(oneLongLine.wasCut && !oneLongLine.text.contains("\u{FFFD}"))
+        let shortOutput = CappedOutputCollector(maximumBytes: 1_000)
+        shortOutput.append(Data("one\n".utf8))
+        #expect(!shortOutput.wasCut && shortOutput.text == "one\n")
+
+        let chattyCommand = try Self.addCommand(
+            "chatty",
+            script: "i=0\nwhile [ $i -lt 4000 ]; do echo \"progress line $i ..............................\"; i=$((i+1)); done\necho 'Saved 3 files'\n",
+            to: fixture.library
+        )
+        let result = await fixture.runner.run(chattyCommand, inputs: [:], startedBy: Self.juniper)
+        #expect(result.summary == "Saved 3 files")
+        #expect(result.outputWasCut)
+        var listingCommand = try #require(fixture.library.command(chattyCommand)).command
+        listingCommand.outputs = "the lines"
+        #expect(KitTool.resultForModel(of: listingCommand, result: result).hasSuffix("\n… (it printed more than 64 KB: the middle was left out)"))
+    }
+
     @Test func aCommandGetsItsInputsAndReportsItsLastLine() async throws {
         let fixture = Self.makeFixture()
         defer { fixture.cleanUp() }
