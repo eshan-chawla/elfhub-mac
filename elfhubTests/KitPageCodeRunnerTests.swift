@@ -1070,6 +1070,25 @@ struct KitPageCodeRunnerTests {
             "select.selectedIndex = 2; return 1;",
             "option.selected = true; return 1;",
             "form.requestSubmit(); return 1;",
+            // Named as words, not only as a call.
+            "element.onclick(); return 1;",
+            "element.onclick.call(element); return 1;",
+            "form[\"submit\"](); return 1;",
+            "form.submit.call(form); return 1;",
+            "form[\"requestSubmit\"](); return 1;",
+            "element[\"dispatchEvent\"](event); return 1;",
+            "element.dispatchEvent.call(element, event); return 1;",
+            "input.setAttribute(\"value\", \"x\"); return 1;",
+            // Any assignment to a field's value, checked or selected state.
+            "input.value += \"x\"; return 1;",
+            "input.value ??= \"x\"; return 1;",
+            "box.checked ||= true; return 1;",
+            "select.selectedIndex -= 1; return 1;",
+            "input[\"value\"] = \"x\"; return 1;",
+            // Setting a property another way.
+            "Object.assign(input, {value: \"x\"}); return 1;",
+            "Reflect.set(input, \"value\", \"x\"); return 1;",
+            "Object.defineProperty(input, \"value\", { value: \"x\" }); return 1;",
         ]
         for pageCode in neverRunAgain {
             #expect(!KitPageCodeRules.mayRunPageCodeAgainAutomatically(pageCode), "\(pageCode)")
@@ -1078,6 +1097,9 @@ struct KitPageCodeRunnerTests {
         #expect(KitPageCodeRules.mayRunPageCodeAgainAutomatically("const { items } = await elfhub.loadAll('li.invitation'); return items.length;"))
         #expect(KitPageCodeRules.mayRunPageCodeAgainAutomatically("if (select.selectedIndex === 2) { return 1; }"))
         #expect(KitPageCodeRules.mayRunPageCodeAgainAutomatically("return document.querySelectorAll('[onclick]').length;"))
+        // Comparisons and reads of the same names don't count.
+        #expect(KitPageCodeRules.mayRunPageCodeAgainAutomatically("if (input.value !== \"x\" && box.checked != true && option.selected == false) { return 1; }"))
+        #expect(KitPageCodeRules.mayRunPageCodeAgainAutomatically("return input.value.length <= 3 ? row.textContent.trim() : row.innerText;"))
     }
 
     @Test func aCommandThatWithdrawsInvitationsRunsOnceEvenWhenItLoadedItsListOutOfSight() async {

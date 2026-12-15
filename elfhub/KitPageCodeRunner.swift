@@ -270,15 +270,38 @@ nonisolated enum KitPageCodeRules {
         return placement == .background && backgroundResult.loadedWhileHidden
     }
 
-    /// Calls and assignments (whitespace allowed before "(" and "="; `=` not
-    /// followed by another `=`, so comparisons don't count) that change a
-    /// page, or send something from it, other than a click.
-    private static let changesMoreThanClicksPattern =
-        #"\.submit\s*\(|requestSubmit\s*\(|dispatchEvent\s*\(|\.value\s*=(?!=)|\.checked\s*=(?!=)|execCommand\s*\(|\.reset\s*\(|selectedIndex\s*=(?!=)|\.selected\s*=(?!=)"#
-    /// The word "click" anywhere, as a name or as text, so a method call,
-    /// `["click"]` and `.click.call` all count. A false match only means one
-    /// run instead of two.
-    private static let clickPattern = #"\bclick\b"#
+    /// Any assignment operator (`=`, `+=`, `||=`, `??=`, `**=`, `>>>=` …),
+    /// whitespace allowed before it; never a comparison (`==`, `===`, `!=`,
+    /// `<=`, `>=`), since `=` mustn't be followed by another `=`.
+    private static let assignmentOperatorPattern = #"\s*(?:\*\*|<<|>>>?|\|\||&&|\?\?|[-+*/%&|^])?=(?!=)"#
+
+    /// What changes a page, or sends something from it, other than a click,
+    /// judged from the text. A false match only means one run instead of two,
+    /// so these are wide; each stays linear (no nested repeats), as page code
+    /// can be long:
+    /// - names that submit, send events, type or set an attribute, as whole
+    ///   words anywhere, so `form["submit"]()` and `.submit.call(form)` count;
+    /// - any assignment to a field's value, checked or selected state, after
+    ///   "." or as `["value"]` (a bare `selectedIndex` too). Text can't tell
+    ///   a field's textContent from any element's, so that isn't counted;
+    /// - setting properties another way: `Object.assign(`, `Reflect.`,
+    ///   `defineProperty`;
+    /// - a form's `.reset(`.
+    private static let changesMoreThanClicksPattern = [
+        #"\b(?:submit|requestSubmit|dispatchEvent|execCommand|setAttribute)\b"#,
+        #"(?:\.|\[\s*["'`])(?:value|checked|selected)(?:["'`]\s*\])?"# + assignmentOperatorPattern,
+        #"\bselectedIndex(?:["'`]\s*\])?"# + assignmentOperatorPattern,
+        #"\bObject\.assign\s*\("#,
+        #"\bReflect\."#,
+        #"\bdefineProperty"#,
+        #"\.reset\s*\("#,
+    ].joined(separator: "|")
+
+    /// The words "click" and "onclick" anywhere, as a name or as text, so a
+    /// method call, `["click"]`, `.click.call` and `element.onclick()` all
+    /// count. Only an attribute selector such as `[onclick]`, which reads,
+    /// doesn't. A false match only means one run instead of two.
+    private static let clickPattern = #"\bclick\b|(?<!\[)\bonclick\b"#
 
     private static func pageCode(_ pageCode: String, matches pattern: String) -> Bool {
         pageCode.range(of: pattern, options: .regularExpression) != nil
