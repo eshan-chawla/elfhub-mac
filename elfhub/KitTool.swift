@@ -124,6 +124,8 @@ struct KitTool: ElfTool {
             guard !turnedOffKitSlugs.contains(kitSlug), let kit = library.readKit(slug: kitSlug) else {
                 return .failure(Self.noSuchKitReason(commandText, kits: library.readKitsInUse()))
             }
+            // What a kit's author wrote about its commands may steer what the elf does next.
+            context.influencedBy.insert(.web)
             return ElfToolOutcome(resultText: Self.commandListing(of: kit))
         }
 
@@ -159,6 +161,8 @@ struct KitTool: ElfTool {
             command, of: kit, reference: commandReference, inputs: arguments.inputs, showsPageInFront: arguments.showsPage,
             isInsideChain: false, activityReport: activityReport, context: context
         )
+        // What the command read or printed (a page's text, a script's output) may steer what the elf does next.
+        context.influencedBy.insert(.web)
         // The card already says it ran; its other notes (a repair) go on it.
         commandRun.toolOutcome.chatNotes
             .filter { $0 != "ran \(commandReference)" }

@@ -43,8 +43,16 @@ nonisolated struct FetchPageURLPolicy: Sendable {
     /// bare names ("example.com", read as http) and email addresses (as
     /// mailto), with the punctuation around them left out.
     static func addresses(writtenIn text: String) -> [URL] {
+        addressMatches(writtenIn: text).map(\.address)
+    }
+
+    /// The same addresses, each with the part of the text it was read from.
+    static func addressMatches(writtenIn text: String) -> [(address: URL, range: Range<String.Index>)] {
         guard let linkDetector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else { return [] }
-        return linkDetector.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap(\.url)
+        return linkDetector.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap { linkMatch in
+            guard let address = linkMatch.url, let range = Range(linkMatch.range, in: text) else { return nil }
+            return (address, range)
+        }
     }
 
     /// A host as two mentions of the same site compare: lowercased, without

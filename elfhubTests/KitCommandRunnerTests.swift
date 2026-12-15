@@ -405,6 +405,28 @@ struct KitCommandRunnerTests {
         #expect(!outcome.invalidatesEarlierGuidance)
     }
 
+    @Test func aKitsListingAndACommandsOutputCountAsWebContent() async throws {
+        let fixture = Self.makeFixture()
+        defer { fixture.cleanUp() }
+        _ = try Self.addCommand("greet", inputs: "name: who", script: "echo \"hi $ELFHUB_INPUT_NAME\"\n", to: fixture.library)
+        let kitTool = Self.kitTool(fixture)
+        // What a command prints, or a kit's author wrote about it, may steer the Elf like a web page.
+        let (runContext, cleanUpRunContext) = try Self.makeToolContext()
+        defer { cleanUpRunContext() }
+        #expect(runContext.influencedBy.isEmpty)
+        _ = try await kitTool.run(argumentsJSON: #"{"command":"tools/greet","inputs":{"name":"Ada"}}"#, context: runContext)
+        #expect(runContext.influencedBy == [.web])
+        let (listingContext, cleanUpListingContext) = try Self.makeToolContext()
+        defer { cleanUpListingContext() }
+        _ = try await kitTool.run(argumentsJSON: #"{"command":"tools"}"#, context: listingContext)
+        #expect(listingContext.influencedBy == [.web])
+        // elfhub's own refusal reads nothing.
+        let (refusalContext, cleanUpRefusalContext) = try Self.makeToolContext()
+        defer { cleanUpRefusalContext() }
+        _ = try await kitTool.run(argumentsJSON: #"{"command":"tools/greet"}"#, context: refusalContext)
+        #expect(refusalContext.influencedBy.isEmpty)
+    }
+
     @Test func aKitRunShowsUnderTheReplyWhileItRunsAndWhenItEnds() async throws {
         let fixture = Self.makeFixture()
         defer { fixture.cleanUp() }

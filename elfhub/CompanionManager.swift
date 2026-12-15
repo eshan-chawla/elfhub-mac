@@ -533,7 +533,13 @@ final class CompanionManager: ObservableObject {
             self?.elfTaskScheduler.markReported(taskIdentifiers: reportedTaskIdentifiers)
         },
         kitsForTurnProvider: { [weak self] in self?.kitsForTurn() },
-        onTurnEnded: { [weak self] in self?.kitRepairQueue.startWaitingRepairs() }
+        onTurnEnded: { [weak self] in self?.kitRepairQueue.startWaitingRepairs() },
+        conversationHasReadOutsideContent: { [weak self] conversationIdentifier in
+            self?.chatConversationStore.conversation(withIdentifier: conversationIdentifier)?.hasReadOutsideContent ?? false
+        },
+        onConversationReadOutsideContent: { [weak self] conversationIdentifier in
+            self?.chatConversationStore.markReadOutsideContent(conversationIdentifier: conversationIdentifier)
+        }
     )
 
     // MARK: Importing .elf files

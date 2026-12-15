@@ -166,6 +166,11 @@ final class CompanionTurnPipeline {
     /// The turn is over (answered, stopped or failed): kit repairs it asked
     /// for start now, after the user's request.
     private let onTurnEnded: () -> Void
+    /// Whether an earlier turn of the chat read outside content
+    /// (`ChatConversation.hasReadOutsideContent`).
+    private let conversationHasReadOutsideContent: (UUID) -> Bool
+    /// A turn of the chat read outside content, so later ones count it too.
+    private let onConversationReadOutsideContent: (UUID) -> Void
 
     init(
         providerConfigurationStore: ProviderConfigurationStore,
@@ -182,10 +187,14 @@ final class CompanionTurnPipeline {
         showsMarksWhileActing: @escaping () -> Bool = { ComputerUseFeedbackSettings.showsMarksWhileActing() },
         speaksUpdatesWhileActing: @escaping () -> Bool = { ComputerUseFeedbackSettings.speaksUpdatesWhileActing() },
         kitsForTurnProvider: @escaping () -> KitsForTurn? = { nil },
-        onTurnEnded: @escaping () -> Void = {}
+        onTurnEnded: @escaping () -> Void = {},
+        conversationHasReadOutsideContent: @escaping (UUID) -> Bool = { _ in false },
+        onConversationReadOutsideContent: @escaping (UUID) -> Void = { _ in }
     ) {
         self.kitsForTurnProvider = kitsForTurnProvider
         self.onTurnEnded = onTurnEnded
+        self.conversationHasReadOutsideContent = conversationHasReadOutsideContent
+        self.onConversationReadOutsideContent = onConversationReadOutsideContent
         self.providerConfigurationStore = providerConfigurationStore
         self.screenActionCoordinator = screenActionCoordinator
         self.companionEventBus = companionEventBus
@@ -199,6 +208,16 @@ final class CompanionTurnPipeline {
         self.onMainElfStatusDelivered = onMainElfStatusDelivered
         self.showsMarksWhileActing = showsMarksWhileActing
         self.speaksUpdatesWhileActing = speaksUpdatesWhileActing
+    }
+
+    /// What a turn counts as already read before its first tool call: the
+    /// notes or an Elf's report its prompt carries, and anything an earlier
+    /// turn of the chat read, which is still in the history the model sees.
+    nonisolated static func influenceAtTurnStart(
+        promptCarriesReadText: Bool,
+        conversationHasReadOutsideContent: Bool
+    ) -> Set<ElfChangeLogEntry.Influence> {
+        promptCarriesReadText || conversationHasReadOutsideContent ? [.file] : []
     }
 
     func clearConversationHistory() {
@@ -683,10 +702,20 @@ final class CompanionTurnPipeline {
                 // them watching, so it isn't counted; a look at the screen,
                 // files and web pages the elf reads are (see the tools) — and
                 // so are the notes a model without tools is shown in its prompt.
-                // An elf's report in the status block counts as read text too.
-                influencedBy: elfPromptContext.preloadedNotes.isEmpty && mainElfStatusUpdate?.carriesElfWrittenText != true ? [] : [.file],
+                // An elf's report in the status block counts as read text too,
+                // and so does what an earlier turn of the chat read.
+                influencedBy: Self.influenceAtTurnStart(
+                    promptCarriesReadText: !elfPromptContext.preloadedNotes.isEmpty || mainElfStatusUpdate?.carriesElfWrittenText == true,
+                    conversationHasReadOutsideContent: conversationIdentifier.map(conversationHasReadOutsideContent) ?? false
+                ),
                 turnEffectLedger: turnEffectLedger
             )
+        }
+        defer {
+            // Runs on a throw or a stop too: what was read stays in the chat.
+            if let conversationIdentifier, let elfToolContext, !elfToolContext.influencedBy.isEmpty {
+                onConversationReadOutsideContent(conversationIdentifier)
+            }
         }
         // Each hand-over uses up a round of the Elf's (the next one reads its
         // report), so the Elf gets one more round per hand-over it may make —

@@ -54,6 +54,33 @@ struct ChatHistoryTests {
         #expect(decodedMessage.screenshotFileName == nil)
     }
 
+    @Test func aChatThatReadOutsideContentKeepsSayingSoAcrossSavesAndRelaunches() throws {
+        let isolatedChatStorage = IsolatedChatStorage()
+        defer { isolatedChatStorage.removeEverything() }
+        // Chats saved before the mark existed read as clean.
+        let savedChatJSON = #"{"id":"6B1C5A3E-0000-4000-8000-000000000002","title":"Hi","createdAt":0,"updatedAt":0,"messages":[]}"#
+        #expect(!(try JSONDecoder().decode(ChatConversation.self, from: Data(savedChatJSON.utf8))).hasReadOutsideContent)
+
+        let chatStore = isolatedChatStorage.makeStore()
+        var (conversationThatReadAPage, _) = makeConversationWithOneExchange()
+        let (otherConversation, _) = makeConversationWithOneExchange()
+        chatStore.save(conversationThatReadAPage)
+        chatStore.save(otherConversation)
+        chatStore.markReadOutsideContent(conversationIdentifier: conversationThatReadAPage.id)
+        chatStore.markReadOutsideContent(conversationIdentifier: UUID())
+        #expect(chatStore.conversation(withIdentifier: conversationThatReadAPage.id)?.hasReadOutsideContent == true)
+
+        // The chat window's copy from before the mark, saved again, keeps it.
+        conversationThatReadAPage.appendExchange(userText: "and this?", inputSource: .typed)
+        chatStore.save(conversationThatReadAPage)
+        #expect(chatStore.conversation(withIdentifier: conversationThatReadAPage.id)?.hasReadOutsideContent == true)
+
+        let reloadedChatStore = isolatedChatStorage.makeStore()
+        #expect(reloadedChatStore.conversation(withIdentifier: conversationThatReadAPage.id)?.hasReadOutsideContent == true)
+        #expect(reloadedChatStore.conversation(withIdentifier: conversationThatReadAPage.id)?.messages.count == 4)
+        #expect(reloadedChatStore.conversation(withIdentifier: otherConversation.id)?.hasReadOutsideContent == false)
+    }
+
     @Test func oldChatsDecodeWithoutFileChanges() throws {
         let savedMessageJSON = #"{"id":"6B1C5A3E-0000-4000-8000-000000000001","role":"assistant","text":"hi","createdAt":0}"#
         let decodedMessage = try JSONDecoder().decode(StoredChatMessage.self, from: Data(savedMessageJSON.utf8))

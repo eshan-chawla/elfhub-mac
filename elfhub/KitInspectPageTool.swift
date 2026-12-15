@@ -124,6 +124,8 @@ struct InspectPageTool: ElfTool {
             let resultText = Self.outlineResultText(
                 address: address, title: title, withinSelector: withinSelector, outlineText: outlineText, wasCut: wasCut
             )
+            // What the elf reads on the page may steer what it does next.
+            context.influencedBy.insert(.web)
             return ElfToolOutcome(resultText: resultText, invalidatesEarlierGuidance: true)
         case let .failed(reason):
             activityReport.finish(.failed, result: reason)

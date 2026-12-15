@@ -17,20 +17,26 @@ nonisolated enum ElfScheduleToolAction: String, Sendable {
 }
 
 /// Did the user's own words ask for a reminder or schedule, or to change one?
-/// A turn that read no outside content holds only the user's words, so any
-/// words do, in any language. Once the turn has read a file, a page or an
-/// Elf's report (`ElfToolContext.influencedBy`), that text could be steering
-/// the Elf, so only words that ask outright count: never because the Elf
-/// decided to, and never from text it read.
+/// A main Elf's turn that read no outside content holds only the user's
+/// words, so any words do, in any language. Once the turn (or an earlier one
+/// of the chat) has read a file, a page or an Elf's report
+/// (`ElfToolContext.influencedBy`), that text could be steering the Elf, so
+/// only words that ask outright count: never because the Elf decided to, and
+/// never from text it read. A side Elf always needs those words: an imported
+/// one's soul and skills are someone else's text in every prompt.
 nonisolated enum ElfScheduleRequest {
 
     private static let weekdayNames: Set<String> = [
         "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
     ]
+    /// Each asks for a reminder or for a repeat the tool has: daily
+    /// ("everyday", "nightly"), weekdays, or weekly ("mondays").
     private static let outrightWords: Set<String> = [
         "remind", "reminder", "reminders", "schedule", "scheduled", "schedules", "daily", "weekly", "weekdays",
+        "everyday", "nightly",
+        "mondays", "tuesdays", "wednesdays", "thursdays", "fridays", "saturdays", "sundays",
     ]
-    private static let wordsAfterEveryOrEach: Set<String> = ["day", "morning", "evening", "night", "week", "weekday"]
+    private static let wordsAfterEveryOrEach: Set<String> = ["day", "morning", "afternoon", "evening", "night", "week", "weekday"]
 
     // Only words that name the change: "on", "back", "start", "now", "try"
     // and "off" turn up in too many other sentences.
@@ -325,24 +331,43 @@ nonisolated enum ElfScheduleTextCheck {
 nonisolated enum ElfScheduleAddressCheck {
     static let refusal = "that names a website the user didn't mention. ask the user to name it themselves."
 
+    /// "https:/", "ftp:\\": where an address starts, whether or not the
+    /// address finder can read the rest of it.
+    private static let schemeSeparator = try? NSRegularExpression(pattern: #"(?i)\b[a-z][a-z0-9+.-]*:[/\\]"#)
+
     /// The hosts the texts name, or nil when one names an address on a host
-    /// the user didn't write, or an address that isn't http(s). Addresses
-    /// are found as `fetch_page` finds the user's; an email address is no
-    /// website, so it is left alone.
+    /// the user didn't write, an address that isn't http(s), one with a name
+    /// or a backslash before its host ("https://example.com@evil.net"), or
+    /// one the address finder can't read whole. Addresses are found as
+    /// `fetch_page` finds the user's; an email address is no website, so it
+    /// is left alone.
     static func hostsTheUserGave(namedIn texts: [String], userUtterance: String) -> Set<String>? {
-        let hostsTheUserWrote = Set(FetchPageURLPolicy.addresses(writtenIn: userUtterance).compactMap(webHost(of:)))
+        guard let schemeSeparator else { return nil }
+        let hostsTheUserWrote = Set(FetchPageURLPolicy.addressMatches(writtenIn: userUtterance).compactMap { webHost(of: $0.address) })
         var namedHosts: Set<String> = []
-        for namedAddress in texts.flatMap(FetchPageURLPolicy.addresses(writtenIn:)) {
-            if namedAddress.scheme?.lowercased() == "mailto" { continue }
-            guard let namedHost = webHost(of: namedAddress), hostsTheUserWrote.contains(namedHost) else { return nil }
-            namedHosts.insert(namedHost)
+        for text in texts {
+            var acceptedAddressRanges: [Range<String.Index>] = []
+            for addressMatch in FetchPageURLPolicy.addressMatches(writtenIn: text) {
+                if addressMatch.address.scheme?.lowercased() == "mailto" { continue }
+                guard !text[addressMatch.range].contains("\\"),
+                      let namedHost = webHost(of: addressMatch.address), hostsTheUserWrote.contains(namedHost) else { return nil }
+                namedHosts.insert(namedHost)
+                acceptedAddressRanges.append(addressMatch.range)
+            }
+            // A scheme outside every accepted address starts one that was misread or hidden.
+            for separatorMatch in schemeSeparator.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
+                guard let separatorRange = Range(separatorMatch.range, in: text),
+                      acceptedAddressRanges.contains(where: { $0.contains(separatorRange.lowerBound) }) else { return nil }
+            }
         }
         return namedHosts
     }
 
-    /// The comparable host of an http(s) address; nil for any other kind.
+    /// The comparable host of an http(s) address without a name or password
+    /// before its host; nil for any other.
     private static func webHost(of address: URL) -> String? {
         guard let scheme = address.scheme?.lowercased(), scheme == "http" || scheme == "https",
+              address.user == nil, address.password == nil,
               let host = address.host, !host.isEmpty else { return nil }
         return FetchPageURLPolicy.comparableHost(host)
     }
@@ -352,6 +377,9 @@ nonisolated enum ElfScheduleAddressCheck {
 /// deletes a schedule. Written by code, so the user learns of a change
 /// whatever the Elf says about it.
 nonisolated enum ElfScheduleChangeNotice {
+    /// The model wrote the title: the pill shows it on one line, at most this long.
+    static let longestTitleShown = 80
+
     /// "Scheduled: Morning summary, every day at 08:00"; a one-time
     /// schedule gives its day: "Scheduled: Call Sam, Sunday 14 March 2027 at 15:00".
     static func scheduled(_ schedule: ElfSchedule) -> String {
@@ -361,15 +389,26 @@ nonisolated enum ElfScheduleChangeNotice {
         } else {
             timingText = ElfScheduleDescription.timingWords(schedule.timing)
         }
-        return "Scheduled: \(schedule.title), \(timingText)"
+        return "Scheduled: \(shownTitle(of: schedule)), \(timingText)"
     }
 
     static func paused(_ schedule: ElfSchedule) -> String {
-        "Paused: \(schedule.title)"
+        "Paused: \(shownTitle(of: schedule))"
     }
 
     static func deleted(_ schedule: ElfSchedule) -> String {
-        "Deleted: \(schedule.title)"
+        "Deleted: \(shownTitle(of: schedule))"
+    }
+
+    /// The title's lines joined with spaces, cut with "…" to `longestTitleShown`.
+    private static func shownTitle(of schedule: ElfSchedule) -> String {
+        let singleLineTitle = schedule.title
+            .components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+        guard singleLineTitle.count > longestTitleShown else { return singleLineTitle }
+        return String(singleLineTitle.prefix(longestTitleShown - 1)) + "…"
     }
 }
 
@@ -439,14 +478,15 @@ struct ScheduleTool: ElfTool {
         guard let action = arguments.string("action").flatMap({ ElfScheduleToolAction(rawValue: $0.lowercased()) }) else {
             return .failure("action is create, list, pause, resume, delete or run_now.")
         }
-        // A file, a page or an Elf's report read in this turn could be steering the Elf.
-        let turnReadOutsideContent = !context.influencedBy.isEmpty
+        // A file, a page or an Elf's report read in this chat could be steering the Elf,
+        // and a side Elf's prompt always holds someone else's text (an imported soul and skills).
+        let onlyOutrightWordsCount = !isForMainElf || !context.influencedBy.isEmpty
         switch action {
         case .create:
             guard ElfScheduleRequest.userWordsAllowCreating(
                 isWatch: arguments.string("kind")?.lowercased() == "watch",
                 userUtterance: context.userUtterance,
-                turnReadOutsideContent: turnReadOutsideContent
+                turnReadOutsideContent: onlyOutrightWordsCount
             ) else { return .failure(Self.notAskedRefusal) }
             return create(arguments: arguments, context: context, conversationIdentifier: conversationIdentifier)
         case .list:
@@ -460,7 +500,7 @@ struct ScheduleTool: ElfTool {
                 action,
                 scheduleTitle: changedSchedule.title,
                 userUtterance: context.userUtterance,
-                turnReadOutsideContent: turnReadOutsideContent
+                turnReadOutsideContent: onlyOutrightWordsCount
             ) else { return .failure(Self.notAskedRefusal) }
             return await change(changedSchedule, action: action)
         }
