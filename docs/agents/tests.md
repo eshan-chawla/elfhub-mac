@@ -500,14 +500,16 @@ One entry per test file, with what it covers.
   (also in a note or a string; a harmless command or a note's word in backticks not), a downloaded file run by a later line or
   another command blocked
   (data run through the kit's own script only worth a look), the verdict read from the review's JSON and never from an unclear
-  answer, the review's file boundaries, a blocking finding failing without the model, nothing saved without a verdict, links and
-  non-text files failing, a line too long to check blocking without being matched, a kit too large to check failing before its
-  files are scanned,
+  answer, the review's file boundaries, a blocking finding failing without the model, nothing saved without a verdict (a caller
+  that joins gets "could not check" too, without a review of its own), links and non-text files failing, a line too long to
+  check blocking without being matched, a kit too large to check failing before its files are scanned, a check joined while it
+  runs passed on only for unchanged files (one review; files changed once or twice since are checked again, with `GatedReviewAnswers`),
   a command the shell starts after a `\` that doesn't run on read from its start (also after a here-document of any delimiter),
   a split command or extra readings (after `#|` or `\`) past the kit's allowance too long to check,
   a built-in kit trusted only as shipped, built-ins turned off but never deleted; `KitPackageTests`: a .kit without run counts or
   check, an import renamed, marked third-party and needing a check, built-in names never taken, a forged check / files outside kit/
   / climbing paths refused, a .elf isn't a .kit)
+- `GatedReviewAnswers` (test double, not a suite: a kit check's model whose first review waits for `release()`; counts reviews)
 - `ExtensionBrowserPageSourceTests` (suites `ExtensionPageGeometryTests`: 100 % and 150 % zoom, non-zero origin;
   `ExtensionPageAddressMatchingTests`: fragment and host case ignored, another path / query / scheme or none differs, a long
   address compared as far as the extension sends it;
