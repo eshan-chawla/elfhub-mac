@@ -246,14 +246,16 @@
   elf may only suggest changes), `user.md` (the user's personal preferences, noted by the elf — only the main Elf has one, and no Elf's file
   tools write it (`ElfFileTools.writablePath`). Side Elfs read the main Elf's (`ElfHome.mainElfHomeBesideThis`,
   `ElfPromptContext.reading(…, isMainElf: false)`; `read_file user.md` reads main's), get none when created or imported
-  (`createIfNeeded(createsUserNotes: false)`), and their page shows `SharedUserNotesNotice` instead of an editor; an older side Elf's own user.md is left on disk unused),
+  (`createIfNeeded(createsUserNotes: false)`), and their page shows `SharedUserNotesNotice` instead of an editor; an older side Elf's own
+  user.md is left on disk unused),
   `skills/<slug>/SKILL.md` (`ElfSkill`, the agentskills.io / Hermes layout: YAML frontmatter `name`, `description`, other keys kept
   verbatim, then a markdown body — working knowledge; Hermes skill folders can be dropped in; the phase-1 single-file `skills/*.md` are
   moved into folders once per elf by `migrateLegacySkillFilesIfNeeded`, marked done in `.elfhub/legacy-skills-migrated`), `files/` (its own
   files), `access.json` (this Mac's folder grants, never exported) and `.elfhub/` (the app's own data about the elf — `local-settings.json`
   = `ElfLocalSettings`, which of this Mac's models and voices the elf uses; `avatar.png`, the picture the user chose for it; never
   exported). Elf tools resolve paths with `ElfHome.resolvedURLForElfTool(_:access:)`: `.elfhub/`, `elf.json` and `access.json` are
-  unreachable and `soul.md` and `user.md` are read-only (`ElfHomeError.reservedPath`). Paths are checked with `resolvedURLInsideHome` (no `..`, absolute
+  unreachable and `soul.md` and `user.md` are read-only (`ElfHomeError.reservedPath`). Paths are checked with
+  `resolvedURLInsideHome` (no `..`, absolute
   paths or symlinks out; it returns the resolved path, so a link swapped in after the check can't redirect a write); text is size-capped.
   `ElfManager` (owned by `CompanionManager`) builds `ElfPromptContext` from disk every turn, off the main actor — name, soul, the user's
   settings for it, profile, a skills index (capped at `skillsIndexCharacterBudget`) plus skill bodies within a budget — which opens the
@@ -265,8 +267,8 @@
   all of it — identity with other names (aliases), how it answers, soul, profile, skills, home folder, export — and deletes side Elfs (to
   the Trash). The main elf has tools on its own folder (`ElfFileTools`, run by `ElfAgentLoop`; tags for models without tool calling,
   `ElfToolTags`): it writes files/ freely (user.md only through `remember`, `forget` and the memory keeper), saves a skill only when
-  the user asks, and every change goes through `ElfChangeLog` —
-  shown under the reply in chat (`SavedElfFileChange`, Undo) and in the elf's Changes card. Side Elfs answer when called by name
+  the user asks, and every change goes through `ElfChangeLog` — shown under the reply in chat (`SavedElfFileChange`, Undo) and in the
+  elf's Changes card. Side Elfs answer when called by name
   (`ElfAddressRouter` in `CompanionManager.addressedElf`): `CompanionTurnPipeline.runTurn(…, speakingElf:)` uses that elf's folder, prompt
   (`.sideElfForeground`), tools, four model rounds, its own model (`configurationForNextTurn(preferredConfigurationIdentifier:)`, with a new
   screenshot when the key-up one is too big for it) and voice (`CompanionManager.speechProvider(for:)`), and the last six exchanges with

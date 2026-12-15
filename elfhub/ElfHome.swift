@@ -438,7 +438,7 @@ nonisolated struct ElfHome: Equatable, Sendable {
         let firstPathComponent = pathRelativeToHome
             .split(separator: "/")
             .first
-            .map { Self.foldedForComparison(String($0)) } ?? ""
+            .map { Self.foldedAsTheDiskCompares(String($0)) } ?? ""
         let isReservedForTheApp = Self.pathsReservedForTheApp.contains(firstPathComponent)
         let isReadOnlyForElfTools = access == .write && Self.pathsElfToolsMayOnlyRead.contains(firstPathComponent)
         guard !isReservedForTheApp, !isReadOnlyForElfTools else {
@@ -449,7 +449,7 @@ nonisolated struct ElfHome: Equatable, Sendable {
 
     /// A file name folded the way the Mac's disk compares names, so look-alikes
     /// ("ACCESS.json", "acceſs.json") count as the same name.
-    static func foldedForComparison(_ name: String) -> String {
+    static func foldedAsTheDiskCompares(_ name: String) -> String {
         name.precomposedStringWithCanonicalMapping.folding(options: [.caseInsensitive], locale: nil)
     }
 

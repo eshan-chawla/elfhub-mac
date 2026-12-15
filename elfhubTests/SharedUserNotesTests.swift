@@ -99,10 +99,13 @@ struct SharedUserNotesTests {
         let readOutcome = try await runTool("read_file", ["path": "user.md"], in: sideElfToolContext)
         #expect(!readOutcome.isFailure)
         #expect(readOutcome.resultText.contains("drinks tea, never coffee"))
-        try sideElf.home.writeUserNotes("# user\n\n- old side notes\n")
+        // A side Elf has no user.md of its own, so "USER.md" must still reach the main Elf's.
         let upperCaseReadOutcome = try await runTool("read_file", ["path": "USER.md"], in: sideElfToolContext)
         #expect(upperCaseReadOutcome.resultText.contains("drinks tea, never coffee"))
-        #expect(!upperCaseReadOutcome.resultText.contains("old side notes"))
+        try sideElf.home.writeUserNotes("# user\n\n- old side notes\n")
+        let upperCaseReadWithOldSideNotesOutcome = try await runTool("read_file", ["path": "USER.md"], in: sideElfToolContext)
+        #expect(upperCaseReadWithOldSideNotesOutcome.resultText.contains("drinks tea, never coffee"))
+        #expect(!upperCaseReadWithOldSideNotesOutcome.resultText.contains("old side notes"))
     }
 
     @Test func theMainElfCantWriteUserNotesWithTheFileToolsInAnySpelling() async throws {

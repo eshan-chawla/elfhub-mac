@@ -34,7 +34,7 @@ enum ElfFileTools {
         // Judged by where the path really lands (a link under files/ or
         // "./USER.md" included), so every spelling gets the user.md answer.
         if let landedPath = try? context.elf.home.homeRelativePathForElfTool(proposedPath, access: .read),
-           ElfHome.foldedForComparison(landedPath) == ElfHome.userNotesFileName {
+           ElfHome.foldedAsTheDiskCompares(landedPath) == ElfHome.userNotesFileName {
             return .failure(ElfToolPathRefusal(reason: userNotesWriteRefusal(isMainElf: context.elf.isMainElf)))
         }
         let homeRelativePath: String
@@ -179,7 +179,7 @@ private struct ReadFileTool: OwnFolderTool {
         // A side Elf's user.md is the main Elf's, shared with every Elf.
         if !context.elf.isMainElf,
            let landedPath = try? context.elf.home.homeRelativePathForElfTool(requestedPath, access: .read),
-           ElfHome.foldedForComparison(landedPath) == ElfHome.userNotesFileName {
+           ElfHome.foldedAsTheDiskCompares(landedPath) == ElfHome.userNotesFileName {
             fileURL = context.elf.home.mainElfHomeBesideThis.userNotesURL
         }
         guard let fileText = try? String(contentsOf: fileURL, encoding: .utf8) else {
