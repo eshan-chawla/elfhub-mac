@@ -1048,7 +1048,8 @@
     against the executor's own sentences: the app wasn't in front any more, the screen was locked or asleep, or a hard line — a
     private app or website, a page that can't be told, a password field) changes nothing: no rewrite and no note. A mark that
     can't be read counts as hand-written; COMMAND.md doesn't count (the rule protects the logic), and
-    `KitCommandWriter.recordedScriptMarker`, the comment in recorded scripts, is for readers and decides nothing. A kept save that wrote new code marks it. A note (`save`'s `onlyAddsANote`) changes only
+    `KitCommandWriter.recordedScriptMarker`, the comment in recorded scripts, is for readers and decides nothing. A kept save that
+    wrote new code marks it. A note (`save`'s `onlyAddsANote`) changes only
     COMMAND.md and never the code or the mark: it carries the code as it read it, before its save held the kit, and once it holds
     the kit it's refused when the code on disk isn't that any more (the user's edit or another Elf's save came between;
     `codeChangedWhileNotingReason`), so it never writes old code back over newer code or marks it as the Elf's.
@@ -1198,8 +1199,9 @@
     array, or an object's longest array: `listedItemCount`; never text, a date or a "count") from such a page is
     `KitCommandResult.mayBeIncomplete`, and the `kit` tool adds a warning; not for code that passed the check below
     (`KitCommandRunStats.completeListCodeSHA256`, the hash of the saved script, kept only when the second run was made and agreed
-    and the save was kept; other code has another hash), unless a list load didn't finish. Saving a page command (`SaveCommandTool`) runs it a second
-    time with `loadWholePageFirst` (the extension loads the whole page before the code), only when its code cannot change the page
+    and the save was kept; other code has another hash), unless a list load didn't finish. Saving a page command (`SaveCommandTool`)
+    runs it a second time with `loadWholePageFirst` (the extension loads the whole page before the code), only when its code cannot
+    change the page
     (`runsSecondTimeWithWholePageLoaded`; code that presses or types is never run twice and the result says so), and refuses it when
     that returns more (`completenessChecked`: "9 as the page first loads, 32 after scrolling to its end … use elfhub.loadAll").
   - **Repairs in the background** (`KitRepair.swift`): with learning on, a page command whose own code failed
@@ -1210,13 +1212,13 @@
     `ElfTurnEffectLedger.pageWasOutOfSight`, since a repair tests with the page shown, passes and changes nothing; the run is
     counted as failed), asks `CompanionManager.kitRepairQueue` for a repair; the reply comes first — the queue starts its repairs when
     the turn ends (`CompanionTurnPipeline` `onTurnEnded`) or a background task finishes. Only a command whose code is exactly what an
-    Elf's kept save wrote is repaired, and an automatic one is started once per version of that code
-    (`automaticRepairStartedForCodeSHA256`, recorded when the queue starts it; `fix_command` sets `wasAskedByUser` and is not limited)
-    (`KitCommandAuthorship.isElfWritten`, `KitCommandRunStats.elfWrittenCodeSHA256`): the queue
+    Elf's kept save wrote is repaired (`KitCommandAuthorship.isElfWritten`, `KitCommandRunStats.elfWrittenCodeSHA256`): the queue
     (`KitRepairQueue`, given the library) never holds a hand-written, imported or user-edited one, `fix_command` answers
     `KitCommandAuthorship.handWrittenRefusal` (after the built-in and official kits' refusal and the kind's answer, once the wrong
     answer is counted as a failed run), and save_command, save_as and save_screen_steps in a background task never replace such code
-    (`mayReplaceHandWrittenCode` only in the user's turn). Each is an `ElfTask` with `kitRepairCommand`
+    (`mayReplaceHandWrittenCode` only in the user's turn). An automatic repair is started once per version of the code
+    (`automaticRepairStartedForCodeSHA256`, recorded when the queue starts it); `fix_command` sets `wasAskedByUser` and is not
+    limited. Each is an `ElfTask` with `kitRepairCommand`
     for the Elf that ran it (one per command at a time, `ElfTaskScheduler.isKitRepairUnderway`), which gets the kit tools without the
     screen grant and an instruction with the command's code and steps (`KitRepairInstruction`: inspect with load_all, rewrite with
     loadAll, save_command under the same kit and command slugs, one sentence for the user, never "updated" unless saved). Its report lands
