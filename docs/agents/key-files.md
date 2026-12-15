@@ -34,7 +34,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`MainElfMemory.swift`** (~380 lines) — The main Elf's memory: `MainElfMemorySettings` (on by default), `MainElfMemoryState` (per Mac),
   `MainElfMemoryPlanner` (pure: which quiet chats to fold, the transcript, the request that asks for quoted additions) and
   `MainElfMemoryKeeper` (the timer, the checks and the change-log write).
-- **`MainElfMemoryChanges.swift`** (~320 lines) — What the memory keeper may change in user.md, checked in code:
+- **`MainElfMemoryChanges.swift`** (~520 lines) — What the memory keeper may change in user.md, checked in code:
   `MainElfMemorySection`, `MainElfMemoryProposal` (the model's quoted additions and removals, read leniently from its JSON) and
   `MainElfMemoryChangeValidator` (a quote must be in the user's own messages, never the Elf's replies; a fact is one line under 300
   characters, not already in user.md, and holds no key, token, password/PIN with its value, card/health or other long number, email or

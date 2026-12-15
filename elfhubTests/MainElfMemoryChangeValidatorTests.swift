@@ -329,11 +329,24 @@ struct MainElfMemoryChangeValidatorTests {
         "standup at 10:30 every day", "runs 5 km three times a week", "has 3 kids aged 4, 7 and 11", "sizes 10 11 12",
         "pays 1,250.50 a month for rent", "is on macOS 15.3.1", "zip 90210", "postal code M5V 3L9", "lives at flat 12, 221B Baker Street",
         "uses a password manager", "forgot the password again last week", "wants to pin the tab bar", "pinned 3 tabs",
-        "the report is files/2026-12-14-quarterly-competitor-pricing-analysis.md", "uses state-of-the-art-2026 tooling",
+        "uses state-of-the-art-2026 tooling",
+        "flight AC 856 on 12/03", "version 17.2.1", "3/4 cup of sugar",
         "favourite cookie: oatmeal",
     ])
     func memoryMayKeep(_ harmlessText: String) {
         #expect(!MainElfMemoryChangeValidator.holdsSomethingMemoryNeverKeeps(harmlessText))
+    }
+
+    @Test(arguments: [
+        "anna.14.12.1990@gmail.com", "team-2026-12-14@corp.example.com",
+        "DOB: 1985-03-12", "date of birth 12/03/1985", "patient ID 12-34-56", "member id 12.34.5678",
+        "sk-proj-AbCdEf1-2-26GhIjKlMnOpQrStUv", "Bearer abcdefgh1-2-26ijklmnop",
+        "call 416/555/1234", "call 416\u{2013}555\u{2013}1234", "card 4111\u{2013}1111\u{2013}1111\u{2013}1111",
+        // Accepted false refusal: the redactor's 40-character run rule refused a dated file name before this task too.
+        "the report is files/2026-12-14-quarterly-competitor-pricing-analysis.md",
+    ])
+    func memoryStillRefusesSecretsNextToDatesAndOtherDigitJoiners(_ sensitiveText: String) {
+        #expect(MainElfMemoryChangeValidator.holdsSomethingMemoryNeverKeeps(sensitiveText))
     }
 
     @Test func theErrorReportRedactorIsUnchangedForTheNewFormats() {

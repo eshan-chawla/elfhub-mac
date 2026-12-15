@@ -199,7 +199,7 @@ import Testing
         let fixture = try makeFixture()
         defer { try? FileManager.default.removeItem(at: fixture.elfsDirectory) }
         let notesBefore = fixture.mainHome.readUserNotes()
-        let arguments: [String: Any] = ["fact": "number is 416-555-1234", "quote": "my number is 416-555-1234"]
+        let arguments: [String: Any] = ["fact": "number is 416-555-1234.", "quote": "my number is 416-555-1234."]
         let context = fixture.context(userUtterance: "remember my number is 416-555-1234.")
         let outcome = try await fixture.run("remember", arguments, context)
         #expect(outcome.isFailure)

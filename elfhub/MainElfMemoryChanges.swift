@@ -205,11 +205,8 @@ nonisolated enum MainElfMemoryChangeValidator {
     static func holdsSomethingMemoryNeverKeeps(_ text: String) -> Bool {
         // "favourite cookie: oatmeal" is not a cookie header; "set-cookie: …" still is.
         let textWithCookieColonsSoftened = replacing(cookieColonOrEqualsPattern, in: text, with: "$1,")
-        // A file name that starts with a date ("files/2026-12-14-quarterly-pricing-analysis.md") is one 40+
-        // character run to the redactor's opaque-token rule, so allowed dates are set aside before it looks.
-        let textForRedactorChecks = replacing(allowedDatePattern, in: textWithCookieColonsSoftened, with: " date ")
-        if ElfScheduleTextCheck.holdsASecretOrPersonalNumber(textForRedactorChecks) { return true }
-        let redactedText = ErrorReportRedactor.redacted(textForRedactorChecks)
+        if ElfScheduleTextCheck.holdsASecretOrPersonalNumber(textWithCookieColonsSoftened) { return true }
+        let redactedText = ErrorReportRedactor.redacted(textWithCookieColonsSoftened)
         if redactedText.contains(ErrorReportRedactor.Replacement.email)
             || redactedText.contains(ErrorReportRedactor.Replacement.phoneNumber) {
             return true
@@ -227,7 +224,7 @@ nonisolated enum MainElfMemoryChangeValidator {
     private static let allowedDatePattern = try! NSRegularExpression(
         pattern: #"(?<!\d)(?<!\d[.\-/])(?:(?:19|20)\d{2}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])|\d{1,2}[./-]\d{1,2}[./-](?:\d{4}|\d{2})|(?:19|20)\d{2}\s?-\s?(?:19|20)\d{2})(?!\d)(?![.\-/]\d)"#
     )
-    private static let digitRunPattern = try! NSRegularExpression(pattern: #"\d(?:[\s.\-()]*\d)*"#)
+    private static let digitRunPattern = try! NSRegularExpression(pattern: #"\d(?:[\s.\-()/–]*\d)*"#)
     private static let opaqueTokenPattern = try! NSRegularExpression(
         pattern: #"(?<![A-Za-z0-9_])(?=[A-Za-z0-9_]*[0-9])(?=[A-Za-z0-9_]*[A-Za-z])[A-Za-z0-9_]{20,}(?![A-Za-z0-9_])"#
     )
@@ -256,7 +253,7 @@ nonisolated enum MainElfMemoryChangeValidator {
 
     /// Phone numbers with a full stop, plain long numbers and ids: dates and
     /// year ranges are set aside first, then digits joined by spaces, dots,
-    /// dashes and brackets count together.
+    /// dashes (also the en dash), slashes and brackets count together.
     private static func holdsARunOfSevenOrMoreDigits(_ text: String) -> Bool {
         let textWithDatesSetAside = replacing(allowedDatePattern, in: text, with: " date ")
         let textRange = NSRange(textWithDatesSetAside.startIndex..., in: textWithDatesSetAside)
