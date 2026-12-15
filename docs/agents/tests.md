@@ -497,11 +497,11 @@ One entry per test file, with what it covers.
   with nothing written; a changed file ending the trust; an update replacing files, keeping run counts and staying official; an
   update keeping hidden files, links, Elf-change notes and a file too large to read (a .DS_Store not making a command the user's),
   its earlier folder trashed once; the record written with the files, a failed update changing nothing; a failed one-step swap
-  falling back to two moves and never losing the kit, and one that stops part way parking the earlier folder beside the kit, never
-  in staging; never taking the user's own kit's name; a .kit file never official; the daily update adding new kits and
-  updating added ones, leaving a deleted kit and one named like the user's own alone, Add taking a kit off the deleted list, a
-  command the user changed kept through two updates while the rest and a new command go in (and the kit then checked like any
-  other); the merge's rules part by part
+  falling back to two moves and never losing the kit, and one that stops part way putting the earlier folder back in the kit's
+  empty place or beside the kit, never in staging; never taking the user's own kit's name; a .kit file never official; the daily
+  update adding new kits and updating added ones, leaving a deleted kit and one named like the user's own alone, Add taking a kit
+  off the deleted list, a command the user changed kept through two updates while the rest and a new command go in (and the kit
+  then checked like any other); the merge's rules part by part
   (changed, added, deleted, dropped, new, like the user's own by slug or name, caught up with the new version, a first add); at
   most once a day, only with the switch on, a failed check still counted, a clock set back; versions by number; Elfs leaving built-in
   and official kits; the section's labels and report sentences)

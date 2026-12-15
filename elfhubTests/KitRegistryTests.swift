@@ -495,7 +495,7 @@ struct KitRegistryTests {
         #expect(!FileManager.default.fileExists(atPath: workspace.library.directory.appendingPathComponent(".linkedin-unused").path))
     }
 
-    @Test func aOneStepSwapThatStopsPartWayParksTheEarlierFolderBesideTheKitNeverInStaging() throws {
+    @Test func aOneStepSwapThatStopsPartWayNeverLeavesTheEarlierFolderInStaging() throws {
         let workspace = Self.makeWorkspace()
         defer { try? FileManager.default.removeItem(at: workspace.rootURL) }
         struct OneStepSwapStoppedPartWay: Error {}
@@ -552,6 +552,26 @@ struct KitRegistryTests {
         }
         #expect(try readmeText(inFolder: workspace.library.directory.appendingPathComponent(".linkedin-earlier-reported")) == "earlier\n")
         #expect(stagingFolderNames().isEmpty)
+
+        // The earlier folder taken out and nothing put in its place: it goes back where the user sees it.
+        try FileManager.default.removeItem(at: workspace.rootURL)
+        try makeBothFolders()
+        #expect(throws: (any Error).self) {
+            try KitLibrary.swapInStagedKitFolder(
+                stagedKitURL, forKitFolder: kitFolderURL, earlierFolderName: ".linkedin-earlier-emptied",
+                replaceItem: { kitFolderURL, _, _ in
+                    try FileManager.default.moveItem(at: kitFolderURL, to: elsewhereURL)
+                    throw NSError(
+                        domain: NSCocoaErrorDomain, code: CocoaError.Code.fileWriteUnknown.rawValue,
+                        userInfo: ["NSFileOriginalItemLocationKey": elsewhereURL]
+                    )
+                }
+            )
+        }
+        #expect(try readmeText(inFolder: kitFolderURL) == "earlier\n")
+        #expect(!FileManager.default.fileExists(atPath: workspace.library.directory.appendingPathComponent(".linkedin-earlier-emptied").path))
+        // Only the staged folder is left, for the caller to remove.
+        #expect(stagingFolderNames() == ["staged"])
     }
 
     @Test func anOfficialKitNeverTakesTheNameOfTheUsersOwnKit() async throws {

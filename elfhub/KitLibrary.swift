@@ -493,8 +493,9 @@ nonisolated struct KitLibrary: Equatable, Sendable {
     /// one step (`replaceItem`, FileManager's replaceItemAt) or, if that
     /// fails while both folders are still as they were, in the two moves it
     /// stands for (the earlier folder put back if the second fails). If the
-    /// one step went part way, only the earlier folder is moved, to its
-    /// hidden name beside the kit, from wherever the swap left it.
+    /// one step went part way, only the earlier folder is moved, from
+    /// wherever the swap left it: back to the kit's place if that's empty,
+    /// else to its hidden name beside the kit.
     @discardableResult
     static func swapInStagedKitFolder(
         _ stagedKitURL: URL,
@@ -514,7 +515,7 @@ nonisolated struct KitLibrary: Equatable, Sendable {
             guard kitFolderIdentity != nil, stagedFolderIdentity != nil,
                   fileIdentity(atPath: kitFolderURL.path) == kitFolderIdentity,
                   fileIdentity(atPath: stagedKitURL.path) == stagedFolderIdentity else {
-                parkEarlierFolderLeftElsewhere(
+                rescueEarlierFolderLeftElsewhere(
                     identifiedBy: kitFolderIdentity, kitFolderURL: kitFolderURL, stagedKitURL: stagedKitURL,
                     swapError: error, earlierKitURL: earlierKitURL
                 )
@@ -537,10 +538,12 @@ nonisolated struct KitLibrary: Equatable, Sendable {
 
     /// After a one-step swap that went part way: when the earlier folder is
     /// no longer in the kit's place, it's moved from where the swap left it
-    /// (the staged folder's place, or where the error says) to its hidden
-    /// name beside the kit. Left in staging, it would be deleted with the
-    /// leftovers at the next launch (ElfImporter.removeLeftoverStagingFolders).
-    private static func parkEarlierFolderLeftElsewhere(
+    /// (the staged folder's place, or where the error says) back to the
+    /// kit's place if nothing is there, so the kit stays where the user sees
+    /// it, else (the new folder is there) to its hidden name beside the kit.
+    /// Left in staging, it would be deleted with the leftovers at the next
+    /// launch (ElfImporter.removeLeftoverStagingFolders).
+    private static func rescueEarlierFolderLeftElsewhere(
         identifiedBy kitFolderIdentity: [Int]?,
         kitFolderURL: URL,
         stagedKitURL: URL,
@@ -553,9 +556,11 @@ nonisolated struct KitLibrary: Equatable, Sendable {
         if let reportedLocationURL = (swapError as NSError).userInfo[originalItemLocationErrorKey] as? URL {
             possibleLocationURLs.append(reportedLocationURL)
         }
+        let isKitsPlaceEmpty = fileIdentity(atPath: kitFolderURL.path) == nil
+        let destinationURL = isKitsPlaceEmpty ? kitFolderURL : earlierKitURL
         guard let earlierFolderLocationURL = possibleLocationURLs.first(where: { fileIdentity(atPath: $0.path) == kitFolderIdentity }),
-              earlierFolderLocationURL.standardizedFileURL.path != earlierKitURL.standardizedFileURL.path else { return }
-        try? FileManager.default.moveItem(at: earlierFolderLocationURL, to: earlierKitURL)
+              earlierFolderLocationURL.standardizedFileURL.path != destinationURL.standardizedFileURL.path else { return }
+        try? FileManager.default.moveItem(at: earlierFolderLocationURL, to: destinationURL)
     }
 
     /// Moves into an updated kit's folder what the update didn't read from
