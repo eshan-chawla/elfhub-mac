@@ -1027,7 +1027,8 @@
     `test_inputs` works).
     `KitCommandWriter` turns steps into a screen command with no model: `set -e`, `open-url` / `open-app` (opens or brings an app
     forward and waits until it's in front), `wait` + `click` (with `--count`, `--right`, `--keys`) / `hover` / `drag` (`--to-…` or
-    `--by dx,dy`) by DOM id, else role and title, else `--window-point x,y` with the role, `keys`, `type "$ELFHUB_INPUT_…"`; a step in
+    `--by dx,dy`) by DOM id, else role and title (`--near x,y`: of several controls with one role and name, the one within 24 points of
+    it, else none; without it the first), else `--window-point x,y` with the role, `keys`, `type "$ELFHUB_INPUT_…"`; a step in
     another app brings it forward first, a page step on a site the command didn't open checks
     `page-address` first; a typed value equal to an input's becomes that input, any other becomes a new input (`text-1`, "what to type
     into “Subject”"), so typed text is never written; an address keeps its host and path; a path segment or query value that is an input's value becomes

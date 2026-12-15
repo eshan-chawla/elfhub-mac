@@ -11,6 +11,7 @@
 //  node and pure, so tests use plain values.
 //
 
+import CoreGraphics
 import Foundation
 
 /// A toggle as the page shows it.
@@ -122,5 +123,54 @@ nonisolated enum AccessibilityElementMatching {
             }
         }
         return nil
+    }
+
+    /// Every node, in `firstNode`'s order and within its budgets, that
+    /// `matches`, up to `limit` of them.
+    static func allNodes<Node>(
+        under rootNode: Node,
+        children: (Node) -> [Node],
+        matches: (Node) -> Bool,
+        limit: Int = 32
+    ) -> [Node] {
+        var matchingNodes: [Node] = []
+        var nodesToVisit: [(node: Node, depth: Int)] = [(rootNode, 0)]
+        var visitIndex = 0
+        while visitIndex < nodesToVisit.count && visitIndex < maximumNodeCount && matchingNodes.count < limit {
+            let (node, depth) = nodesToVisit[visitIndex]
+            visitIndex += 1
+            if matches(node) { matchingNodes.append(node) }
+            guard depth < maximumDepth else { continue }
+            for childNode in children(node) {
+                nodesToVisit.append((childNode, depth + 1))
+            }
+        }
+        return matchingNodes
+    }
+
+    /// How far from the recorded spot a control may be and still be the
+    /// recorded one (a list that moved a little); further is "not found".
+    static let nearPointToleranceInPoints: CGFloat = 24
+
+    /// Which frame is nearest `point`: a frame's distance is 0 inside it,
+    /// else the distance to its nearest edge. The smallest wins, the first
+    /// on a tie; nil when none is within `tolerance`.
+    static func indexOfFrame(
+        nearest point: CGPoint,
+        among frames: [CGRect],
+        tolerance: CGFloat = nearPointToleranceInPoints
+    ) -> Int? {
+        var nearestIndex: Int?
+        var nearestDistance = CGFloat.greatestFiniteMagnitude
+        for (frameIndex, candidateFrame) in frames.enumerated() {
+            let horizontalGap = max(candidateFrame.minX - point.x, 0, point.x - candidateFrame.maxX)
+            let verticalGap = max(candidateFrame.minY - point.y, 0, point.y - candidateFrame.maxY)
+            let distance = (horizontalGap * horizontalGap + verticalGap * verticalGap).squareRoot()
+            if distance <= tolerance, distance < nearestDistance {
+                nearestIndex = frameIndex
+                nearestDistance = distance
+            }
+        }
+        return nearestIndex
     }
 }

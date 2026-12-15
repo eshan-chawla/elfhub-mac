@@ -629,6 +629,9 @@ final class AccessibilityKitScreenController: KitScreenControlling {
         if let windowPoint = locator.windowPoint {
             return elementAtWindowPoint(windowPoint, expectedRole: locator.role, applicationElement: applicationElement)
         }
+        if locator.domIdentifier == nil, let nearWindowPoint = locator.nearWindowPoint {
+            return elementNearestWindowPoint(nearWindowPoint, locator: locator, applicationElement: applicationElement)
+        }
         if let webArea = pageWebArea(of: applicationElement),
            let pageElement = AccessibilityElementMatching.find(locator, under: webArea, children: children(of:), facts: nodeFacts(of:)) {
             return foundElement(pageElement, isInsideWebContent: true, applicationElement: applicationElement)
@@ -638,6 +641,25 @@ final class AccessibilityKitScreenController: KitScreenControlling {
             return nil
         }
         return foundElement(windowControl, isInsideWebContent: false, applicationElement: applicationElement)
+    }
+
+    /// Of the controls with the locator's role and name, the one nearest the
+    /// recorded spot (points from the window's top-left), else none: the
+    /// page first, then the window, as `findElement` does.
+    private func elementNearestWindowPoint(_ nearWindowPoint: CGPoint, locator: KitElementLocator, applicationElement: AXUIElement) -> KitFoundElement? {
+        guard let windowElement = pageWindow(of: applicationElement), let windowFrame = frame(of: windowElement) else { return nil }
+        let screenPoint = CGPoint(x: windowFrame.minX + nearWindowPoint.x, y: windowFrame.minY + nearWindowPoint.y)
+        let webArea = pageWebArea(of: applicationElement)
+        let searchRoot = webArea ?? windowElement
+        let visibleMatches = AccessibilityElementMatching.allNodes(under: searchRoot, children: children(of:)) {
+            AccessibilityElementMatching.matchesRoleAndTitle(nodeFacts(of: $0), locator: locator)
+        }.filter { control in
+            guard let controlFrame = frame(of: control) else { return false }
+            return controlFrame.width > 1 && controlFrame.height > 1
+        }
+        let matchFrames = visibleMatches.map { frame(of: $0) ?? .zero }
+        guard let nearestIndex = AccessibilityElementMatching.indexOfFrame(nearest: screenPoint, among: matchFrames) else { return nil }
+        return foundElement(visibleMatches[nearestIndex], isInsideWebContent: webArea != nil, applicationElement: applicationElement)
     }
 
     /// What's at a spot in the app's window (points from its top-left):

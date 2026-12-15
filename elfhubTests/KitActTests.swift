@@ -8,6 +8,7 @@
 //  Accessibility is touched.
 //
 
+import CoreGraphics
 import Foundation
 import Testing
 @testable import elfhub
@@ -159,6 +160,25 @@ struct AccessibilityElementMatchingTests {
         #expect(Self.find(KitElementLocator(role: "AXCheckBox", title: "Select"), under: tree) == nil)
         // A locator with nothing in it matches nothing.
         #expect(Self.find(KitElementLocator(), under: tree) == nil)
+    }
+
+    @Test func ofSeveralIdenticalControlsTheOneNearestTheRecordedSpotIsChosenOrNone() {
+        let rowFrames = [CGRect(x: 300, y: 100, width: 60, height: 20), CGRect(x: 300, y: 140, width: 60, height: 20),
+                         CGRect(x: 300, y: 180, width: 60, height: 20)]
+        #expect(AccessibilityElementMatching.indexOfFrame(nearest: CGPoint(x: 330, y: 150), among: rowFrames) == 1)
+        #expect(AccessibilityElementMatching.indexOfFrame(nearest: CGPoint(x: 330, y: 205), among: rowFrames) == 2)
+        // 60 points below the last row: the list is not where it was recorded.
+        #expect(AccessibilityElementMatching.indexOfFrame(nearest: CGPoint(x: 330, y: 260), among: rowFrames) == nil)
+        #expect(AccessibilityElementMatching.indexOfFrame(nearest: CGPoint(x: 330, y: 150), among: []) == nil)
+        let tree = TreeNode("root", children: [
+            TreeNode("delete-1", role: "AXButton", title: "Delete"), TreeNode("keep", role: "AXButton", title: "Keep"),
+            TreeNode("row", children: [TreeNode("delete-2", role: "AXButton", title: "Delete")]),
+        ])
+        let deleteLocator = KitElementLocator(role: "AXButton", title: "Delete")
+        let allMatches = AccessibilityElementMatching.allNodes(under: tree, children: \.children) {
+            AccessibilityElementMatching.matchesRoleAndTitle($0.facts, locator: deleteLocator)
+        }
+        #expect(allMatches.map(\.name) == ["delete-1", "delete-2"])
     }
 
     @Test func aToggleValueIsReadAsANumberABooleanOrText() {
