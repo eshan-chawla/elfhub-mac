@@ -143,8 +143,8 @@ private struct RememberTool: ElfTool {
         guard MainElfMemoryChangeValidator.factSharesAWord(fact, withAnyOf: [context.userUtterance]) else {
             return .failure("that fact uses none of the user's words from this message. say it in their words.")
         }
-        // A page, file or screen read in this turn could have steered the fact, so only the user's own words stay.
-        if !context.influencedBy.isEmpty,
+        // A page, file or screen read in this turn or earlier in the chat could have steered the fact, so only the user's own words stay.
+        if !context.influencedBy.isEmpty || context.chatHasReadOutsideContent,
            !MainElfMemoryChangeValidator.factUsesOnlyTheWords(of: context.userUtterance, fact: fact) {
             return .failure("you read a page, a file or the screen in this turn, so the fact may only use words from the user's own message. say it again in their words.")
         }

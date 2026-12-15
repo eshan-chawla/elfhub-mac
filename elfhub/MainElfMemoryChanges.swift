@@ -103,9 +103,11 @@ nonisolated enum MainElfMemoryChangeValidator {
     /// to each other, as whole words. The quote must have at least three
     /// words or twelve characters, so "thanks" or "help me" backs nothing.
     static func messagesBackingQuote(_ quote: String, usersOwnMessages: [String]) -> [String] {
-        let normalizedQuote = normalized(quote)
-        guard words(in: normalizedQuote).count >= minimumQuoteWordCount
-            || normalizedQuote.count >= minimumQuoteCharacters else { return [] }
+        // Only the quote's words count toward its length, so punctuation
+        // padding ("help me!!!!!") can't make a short quote long enough.
+        let quoteWords = words(in: normalized(quote))
+        guard quoteWords.count >= minimumQuoteWordCount
+            || quoteWords.joined(separator: " ").count >= minimumQuoteCharacters else { return [] }
         return usersOwnMessages.filter { message in
             message.count <= maximumQuotableMessageCharacters && containsAsWholeWords(quote, in: message)
         }
@@ -133,18 +135,28 @@ nonisolated enum MainElfMemoryChangeValidator {
     /// message: after the turn read outside text, the fact may carry only what
     /// the user said, never words that text could have slipped in.
     static func factUsesOnlyTheWords(of message: String, fact: String) -> Bool {
+        let factWords = significantWords(of: fact)
+        guard !factWords.isEmpty else { return false }
         let messageWords = words(in: normalized(message))
-        return significantWords(of: fact).allSatisfy { factWord in
+        return factWords.allSatisfy { factWord in
             messageWords.contains { messageWord in wordsMatch(factWord, messageWord) }
         }
     }
 
-    /// The fact's words of four or more characters; a fact with none (such as
-    /// "has a dog") uses its words of two or more.
+    /// Everyday English words that tie a fact to nothing ("is", "this",
+    /// "please"): they are never significant and never need matching.
+    private static let wordsThatTieNothing: Set<String> = [
+        "a", "an", "the", "and", "or", "but", "of", "to", "in", "on", "at", "by", "for", "with", "from", "about", "as",
+        "is", "are", "was", "were", "be", "been", "has", "have", "had", "do", "does", "did", "it", "its", "this", "that",
+        "these", "those", "there", "their", "they", "them", "i", "me", "my", "you", "your", "we", "our", "he", "she",
+        "his", "her", "not", "no", "so", "just", "also", "very", "will", "would", "could", "should", "can", "please",
+        "what", "when", "which", "who", "how",
+    ]
+
+    /// The fact's words of two or more characters that are not everyday
+    /// words. A fact with none has nothing to tie it, so it is refused.
     private static func significantWords(of fact: String) -> [String] {
-        let factWords = words(in: normalized(fact))
-        let longWords = factWords.filter { $0.count >= minimumSharedWordCharacters }
-        return longWords.isEmpty ? factWords.filter { $0.count >= 2 } : longWords
+        words(in: normalized(fact)).filter { $0.count >= 2 && !wordsThatTieNothing.contains($0) }
     }
 
     /// Equal, or both long enough and one starting the other ("likes" and "like").

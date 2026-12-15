@@ -336,11 +336,12 @@
   that has been quiet for 30 minutes and changed since it was last folded in (`MainElfMemoryPlanner.conversationsToFold`, oldest first),
   sends the current `user.md` and that chat's text (no screenshots, notepads as text, newest 16,000 characters; the Elf's own lines marked
   as context only) to the main model, once for each change to the chat. A chat is dated by its last message that is not a task report (`MainElfMemoryPlanner.lastExchangeDate`), so a scheduled run's report never makes it due again. The model replies with JSON of lines to add and remove, each with a quote
-  (`MainElfMemoryProposal`); code keeps a change only if the quote is found as whole words, in order, in one of the user's own messages of that chat, never the Elf's
-  (the quote has at least three words or twelve characters; a message over 2,000 characters backs no quote; an addition's fact must share a
-  word with that message, words of four or more characters matching when one starts the other, and `remember` after a turn that read outside
-  content keeps only a fact whose words are all the user's), and
-  neither the fact nor the quote holds a key, card, health or insurance number, email or phone number (`MainElfMemoryChangeValidator`). An
+  (`MainElfMemoryProposal`); code keeps a change only under these rules (`MainElfMemoryChangeValidator`): the quote has at least
+  three words or twelve characters (punctuation doesn't count); it appears in order, as whole words, in one of the user's own messages of
+  that chat, never the Elf's; a message over 2,000 characters backs no quote (it is pasted material); an addition's fact shares a
+  word with that message, ignoring everyday words such as "is" and "this" (words of four or more characters match when one starts
+  the other; removals are exempt); and
+  neither the fact nor the quote holds a key, card, health or insurance number, email or phone number (the same validator). An
   unreadable reply changes nothing and the chat counts as folded. `MainElfMemoryEditor` only adds lines — `- fact <!-- from “Chat title”,
   yyyy-MM-dd -->`, about you at the end of its section, talked about first — and removes only a line the keeper wrote that nobody has
   changed since: it records each line it writes by SHA-256 in `MainElfMemoryState.keeperWrittenLines` (title, date, quote), and lines
@@ -361,8 +362,10 @@
   In the user's own turn the main Elf also has `remember` and `forget` (`MainElfMemoryTools.swift`, group memory, `.mainForeground` only,
   never
   a task or side Elf): `remember` needs a remember word (`MainElfMemoryRequest`: whole words, "remember", "note", "keep in mind"…) in the
-  user's current message and a quote found in that message alone, runs the same never-keep and 300-character checks, writes one sourced
-  line (never recorded as the keeper's) and does nothing for a fact already in user.md; `forget` needs a forget word and `about` words
+  user's current message, refuses a message over 2,000 characters, takes a quote of whole words (at least three words or twelve
+  characters) found in that message alone, runs the same never-keep and 300-character checks, refuses a fact that shares no word with the
+  message, and, when this turn read a page, a file or the screen or an earlier turn of the chat did, keeps only a fact whose every
+  word (bar everyday words) is in the user's message; it writes one sourced line (never recorded as the keeper's) and does nothing for a fact already in user.md; `forget` needs a forget word and `about` words
   copied from the message, removes up to 5 matching list lines (even ones the user wrote, `MainElfMemoryForgetting`) or asks which; both
   write through `ElfChangeLog` with `Origin.turn` (Undo) and the turn's effect ledger, and refuse when "takes notes" is off.
   This and chat titles (`ChatTitleGenerator`, below) are the only background requests elfhub makes without being asked in the moment, and

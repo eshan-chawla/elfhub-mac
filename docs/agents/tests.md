@@ -75,10 +75,12 @@ One entry per test file, with what it covers.
 - `MainElfMemoryToolTests` (remember writes a quoted, sourced line through the change log and ledger; the same fact twice writes once; quote
   not in this message, no remember word, notes off and a card number refused; forget removes matching lines, including the user's, says
   which and undoes; words the user didn't say, no match and more than 5 matches; tools only for the main Elf answering the user, never a
-  task; whole-word matching)
+  task; whole-word matching; fact sharing no word refused; only the user's words after a turn or an earlier turn read outside
+  content; a message over 2,000 characters refused)
 - `MainElfMemoryChangeValidatorTests` (a quote only in the Elf's reply refused; matching ignores case, spacing and curly apostrophes; card,
-  email, phone and keys refused while web addresses and "basic stretching" pass; fact under 300 characters and one line; quote of whole words, three words or twelve characters, in one message, not
-  in a message over 2,000 characters; fact shares a word with the quote's message (removals exempt); only-the-user's-words check;
+  email, phone and keys refused while web addresses and "basic stretching" pass; fact under 300 characters and one line; quote of whole
+  words, three words or twelve characters (punctuation padding doesn't count), in one message of at most 2,000 characters; fact shares
+  a word with that message, everyday words tie nothing (removals exempt); after outside content every word of the fact must be the user's;
   duplicate of user.md; removals need a user quote; JSON read in a code fence or with text around; transcript marks the Elf's lines)
 - `UserNotesRenameTests` (profile.md becomes user.md once; empty sections count as no notes; old files import)
 - `ElfPagesTests` (the files list skips the app's data and links out, folders grouped with the Elf's own files first, user.md split into
