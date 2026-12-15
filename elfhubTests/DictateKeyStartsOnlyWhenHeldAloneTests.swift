@@ -220,7 +220,9 @@ struct DictateKeyStartsOnlyWhenHeldAloneTests {
         controller.handle(.released)
         #expect(controller.isTakeActive)
         #expect(controller.keyGesture.isHandsFree, "the take is still this tap's, so it can be stopped")
-        #expect(listeningPillStopHints.last != nil, "the pill now says how to stop")
+        #expect(listeningPillStopHints.count == 2, "the delay's pill, then the pill after the release")
+        #expect((listeningPillStopHints.first ?? "x") == nil, "the delay's own pill has no hint")
+        #expect((listeningPillStopHints.dropFirst().first ?? nil) != nil, "the pill now says how to stop")
         #expect(counts.prepareForTakeCount == 1, "no second take was started")
 
         controller.handle(.pressed)

@@ -111,8 +111,8 @@ final class FocusedFieldDictationController: ObservableObject {
         try await Task.sleep(nanoseconds: UInt64(FocusedFieldDictationController.pillDelaySeconds * 1_000_000_000))
     }
 
-    /// The time the key gesture is given for each event. Tests set a clock
-    /// they move by hand, so a slow test machine never turns a tap into a hold.
+    /// The time the key gesture is given for each event. Tests set a fixed
+    /// clock, so a slow test machine never turns a tap into a hold.
     var currentUptimeSeconds: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
 
     /// Replaces the rest of a take's start once it has begun: noting the
