@@ -113,7 +113,7 @@ One entry per test file, with what it covers.
   warnings, reading answers, the missing-key message; v3 Live by default and v2 as a choice, a long take committed at a pause after 20 s
   or at 30 s, `previous_text` cut to the end of what came before and sent only when given)
 - `SpeechCaptureTests` (audio heard while connecting goes in first, in order, as copies, at most 30 s; sessions that ignore the text
-  before speech; the resampler's tail at the end of a take; a silent take never uploaded; M4A for OpenAI and WAV for other servers)
+  before speech; the resampler's tail at the end of a take; a silent take never uploaded; M4A for OpenAI and WAV for other servers, both built without a file; the WAV header)
 - `ProviderAccountBalanceTests` (which models have a balance to read, one account per key, each service's request, reading OpenRouter /
   DeepSeek / ElevenLabs answers, errors, never from the test host)
 - `LanguageModelUsageTests` (each provider's counts with cached input apart, OpenRouter's cost, only known servers asked, the bundled price

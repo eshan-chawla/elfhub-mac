@@ -210,8 +210,9 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   grows with the take (`OpenAITranscriptionTiming`). A silent take isn't uploaded. OpenAI's own transcribe models answer with
   `stream=true` (`OpenAITranscriptionStreaming`, `OpenAITranscriptionStreamedText`: partials to the pill); `transcribeRecording` sends
   a whole recording (OpenAI live's fallback).
-- **`TranscriptionAudioUpload.swift`** (~125 lines) — `AudioSilenceGate` (pure: loudest 100 ms window below 0.002 RMS is silence) and
-  `TranscriptionAudioUpload` (AAC in M4A at 32 kbps through `AVAudioFile` for `api.openai.com`, WAV for any other server).
+- **`TranscriptionAudioUpload.swift`** (~220 lines) — `AudioSilenceGate` (pure: loudest 100 ms window below 0.002 RMS is silence) and
+  `TranscriptionAudioUpload` (AAC in M4A at 32 kbps encoded in memory (AudioToolbox callbacks) for `api.openai.com` and Scribe
+  batch, WAV for any other server or if encoding fails; never a file).
 - **`TranscriptionVocabulary.swift`** (~370 lines) — `TranscriptionKeytermBudget` (pure): each service's keyterm limits (ElevenLabs
   realtime 100 terms / 1,000 characters / 50 each, AssemblyAI 100, OpenAI `keywords` 900 with `<>` and line breaks removed, Apple 100),
   first terms kept, blanks and repeats dropped; the Whisper prompt (≤ 890 characters, most important last). `TranscriptionVocabularyStore`:

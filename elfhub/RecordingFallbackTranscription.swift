@@ -71,8 +71,11 @@ nonisolated struct TakeRecording {
 /// When the recording is worth transcribing. Pure.
 nonisolated enum RecordingFallbackDecision {
     enum StreamOutcome {
-        /// The stream failed or never started.
+        /// A stream was opened (or tried) and failed or couldn't start.
         case streamFailed
+        /// No stream was ever meant to open: the recording is the only
+        /// way the take is heard.
+        case noStream
         /// The stream answered with no words.
         case answeredNothing
     }
@@ -86,6 +89,11 @@ nonisolated enum RecordingFallbackDecision {
     static func shouldTranscribeRecording(after streamOutcome: StreamOutcome, recording: TakeRecording) -> Bool {
         guard !recording.isTooLongToKeep else { return false }
         switch streamOutcome {
+        case .noStream:
+            // Whether there is speech is the batch transcriber's own
+            // silence gate to say (`AudioSilenceGate.isSilent`); a short or
+            // quiet take is still sent once.
+            return true
         case .streamFailed:
             return recording.audibleSeconds >= minimumAudibleSecondsAfterFailure - 0.001
         case .answeredNothing:
@@ -110,6 +118,7 @@ final class RecordingFallbackTranscriptionSession: BuddyStreamingTranscriptionSe
     ) async -> RecordingFallbackTranscriptionSession {
         let session = RecordingFallbackTranscriptionSession(
             serviceName: serviceName,
+            startsStream: startsStream,
             transcribeRecording: transcribeRecording,
             recordingWaitSeconds: recordingWaitSeconds,
             callbacks: callbacks
@@ -131,6 +140,7 @@ final class RecordingFallbackTranscriptionSession: BuddyStreamingTranscriptionSe
     }
 
     private let serviceName: String
+    private let startsStream: Bool
     private let transcribeRecording: RecordingTranscriber
     private let recordingWaitSeconds: (TimeInterval) -> TimeInterval
     private let callbacks: TranscriptionStreamCallbacks
@@ -148,11 +158,13 @@ final class RecordingFallbackTranscriptionSession: BuddyStreamingTranscriptionSe
 
     private init(
         serviceName: String,
+        startsStream: Bool,
         transcribeRecording: @escaping RecordingTranscriber,
         recordingWaitSeconds: @escaping (TimeInterval) -> TimeInterval,
         callbacks: TranscriptionStreamCallbacks
     ) {
         self.serviceName = serviceName
+        self.startsStream = startsStream
         self.transcribeRecording = transcribeRecording
         self.recordingWaitSeconds = recordingWaitSeconds
         self.callbacks = callbacks
@@ -275,7 +287,8 @@ final class RecordingFallbackTranscriptionSession: BuddyStreamingTranscriptionSe
 
     /// Call only on `stateQueue`, once the take has ended.
     private func finishWithoutTheStream() {
-        if RecordingFallbackDecision.shouldTranscribeRecording(after: .streamFailed, recording: recording) {
+        let streamOutcome: RecordingFallbackDecision.StreamOutcome = startsStream ? .streamFailed : .noStream
+        if RecordingFallbackDecision.shouldTranscribeRecording(after: streamOutcome, recording: recording) {
             startTranscribingRecording()
             return
         }

@@ -8,6 +8,7 @@
 //  (WAV for any other server).
 //
 
+import AudioToolbox
 import AVFoundation
 import Foundation
 import Testing
@@ -155,5 +156,81 @@ struct SpeechCaptureTests {
         )
         #expect(groqFile.filename == "voice-input.wav")
         #expect(groqFile.fileData.count == speech.count + 44)
+    }
+
+    private func voiceTemporaryFileNames() -> Set<String> {
+        let temporaryFileNames = (try? FileManager.default.contentsOfDirectory(atPath: NSTemporaryDirectory())) ?? []
+        return Set(temporaryFileNames.filter { $0.hasPrefix("elfhub-voice-") })
+    }
+
+    @Test func aRecordingIsEncodedWithoutWritingAFile() {
+        let voiceFilesBefore = voiceTemporaryFileNames()
+        let tone = makeSinePCM16(seconds: 1, sampleRate: 16_000, amplitude: 0.2)
+        let m4aData = TranscriptionAudioUpload.makeM4AData(fromPCM16MonoAudio: tone, sampleRate: 16_000)
+        let wavData = TranscriptionAudioUpload.makeWAVData(fromPCM16MonoAudio: tone, sampleRate: 16_000)
+        #expect(m4aData != nil)
+        #expect(!wavData.isEmpty)
+        #expect(voiceTemporaryFileNames().subtracting(voiceFilesBefore).isEmpty)
+    }
+
+    // 10 s, not 1 s: the M4A container has about 25 KB of fixed overhead.
+    @Test func theInMemoryM4AIsAValidAACFileMuchSmallerThanTheWAV() throws {
+        let tone = makeSinePCM16(seconds: 10, sampleRate: 16_000, amplitude: 0.2)
+        let m4aData = try #require(TranscriptionAudioUpload.makeM4AData(fromPCM16MonoAudio: tone, sampleRate: 16_000))
+        let wavData = TranscriptionAudioUpload.makeWAVData(fromPCM16MonoAudio: tone, sampleRate: 16_000)
+        #expect(String(data: m4aData.subdata(in: 4..<8), encoding: .ascii) == "ftyp")
+        #expect(m4aData.count < wavData.count / 4)
+
+        // A file the container never finished (no header boxes) still starts
+        // with "ftyp"; only opening it as audio shows it's broken.
+        let openedAudioFile = try Self.openAudioFileFromMemory(m4aData)
+        defer { AudioFileClose(openedAudioFile) }
+        var fileFormat = AudioStreamBasicDescription()
+        var fileFormatSize = UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
+        #expect(AudioFileGetProperty(openedAudioFile, kAudioFilePropertyDataFormat, &fileFormatSize, &fileFormat) == noErr)
+        #expect(fileFormat.mFormatID == kAudioFormatMPEG4AAC)
+        var durationSeconds: Double = 0
+        var durationSize = UInt32(MemoryLayout<Double>.size)
+        #expect(AudioFileGetProperty(openedAudioFile, kAudioFilePropertyEstimatedDuration, &durationSize, &durationSeconds) == noErr)
+        #expect(abs(durationSeconds - 10) < 0.5)
+    }
+
+    /// Opens bytes as an audio file, read-only, without a file on disk.
+    private static func openAudioFileFromMemory(_ fileBytes: Data) throws -> AudioFileID {
+        final class Box { let bytes: Data; init(_ bytes: Data) { self.bytes = bytes } }
+        let box = Box(fileBytes)
+        // Leaked on purpose for the test's short life: the callbacks need it until the file closes.
+        let clientData = Unmanaged.passRetained(box).toOpaque()
+        var audioFileID: AudioFileID?
+        let status = AudioFileOpenWithCallbacks(
+            clientData,
+            { clientData, position, requestCount, buffer, actualCount in
+                let bytes = Unmanaged<Box>.fromOpaque(clientData).takeUnretainedValue().bytes
+                let startIndex = Int(position)
+                let readCount = max(0, min(Int(requestCount), bytes.count - startIndex))
+                bytes.withUnsafeBytes { rawBuffer in
+                    if readCount > 0 { buffer.copyMemory(from: rawBuffer.baseAddress! + startIndex, byteCount: readCount) }
+                }
+                actualCount.pointee = UInt32(readCount)
+                return readCount < Int(requestCount) ? kAudioFileEndOfFileError : noErr
+            },
+            nil,
+            { clientData in Int64(Unmanaged<Box>.fromOpaque(clientData).takeUnretainedValue().bytes.count) },
+            nil,
+            kAudioFileM4AType,
+            &audioFileID
+        )
+        return try #require(status == noErr ? audioFileID : nil)
+    }
+
+    @Test func theWAVHeaderDescribesTheAudio() {
+        let tone = makeSinePCM16(seconds: 1, sampleRate: 16_000, amplitude: 0.2)
+        let wavData = TranscriptionAudioUpload.makeWAVData(fromPCM16MonoAudio: tone, sampleRate: 16_000)
+        #expect(String(data: wavData.subdata(in: 0..<4), encoding: .ascii) == "RIFF")
+        #expect(String(data: wavData.subdata(in: 8..<12), encoding: .ascii) == "WAVE")
+        #expect(wavData.count == 44 + tone.count)
+        let sampleRateBytes = wavData.subdata(in: 24..<28)
+        let sampleRateInHeader = sampleRateBytes.withUnsafeBytes { UInt32(littleEndian: $0.loadUnaligned(as: UInt32.self)) }
+        #expect(sampleRateInHeader == 16_000)
     }
 }

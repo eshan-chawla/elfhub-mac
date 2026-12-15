@@ -110,6 +110,33 @@ struct RecordingFallbackTranscriptionTests {
         #expect(harness.streamStartCount == 0)
     }
 
+    @Test func aShortRecordingOnlyTakeIsTranscribed() async throws {
+        let harness = FallbackHarness(recordingTranscript: "short words", startsStream: false)
+        let session = await harness.start()
+        harness.feedAudibleSpeech(into: session, seconds: 0.3)
+        session.requestFinalTranscript()
+        #expect(await harness.waitForFinalTranscript() == "short words")
+        #expect(harness.recordingTranscriptionCount == 1)
+        #expect(harness.streamStartCount == 0)
+    }
+
+    @Test func aQuietRecordingOnlyTakeIsTranscribed() async throws {
+        let harness = FallbackHarness(recordingTranscript: "quiet words", startsStream: false)
+        let session = await harness.start()
+        // A sine of this amplitude has a root mean square of about 0.005:
+        // under the stream's "audible" bar, over the batch silence gate.
+        harness.feedAudibleSpeech(into: session, seconds: 2, amplitude: 0.005 * 2.0.squareRoot())
+        session.requestFinalTranscript()
+        #expect(await harness.waitForFinalTranscript() == "quiet words")
+        #expect(harness.recordingTranscriptionCount == 1)
+    }
+
+    @Test func aRecordingOnlyTakeThatIsTooLongToKeepIsNotSent() {
+        var longRecording = TakeRecording(maximumSeconds: 1)
+        longRecording.append(pcm16Audio(seconds: 2, amplitude: 0.3))
+        #expect(!RecordingFallbackDecision.shouldTranscribeRecording(after: .noStream, recording: longRecording))
+    }
+
     // MARK: ElevenLabs batch
 
     @Test func theBatchRequestAsksForScribeV3WithTheWordsAndLanguage() {
@@ -226,14 +253,14 @@ private final class FallbackHarness: @unchecked Sendable {
         )
     }
 
-    func feedAudibleSpeech(into session: RecordingFallbackTranscriptionSession, seconds: Double) {
+    func feedAudibleSpeech(into session: RecordingFallbackTranscriptionSession, seconds: Double, amplitude: Double = 0.3) {
         let audioFormat = AVAudioFormat(standardFormatWithSampleRate: 16_000, channels: 1)!
         let frameCount = AVAudioFrameCount(seconds * 16_000)
         let audioBuffer = AVAudioPCMBuffer(pcmFormat: audioFormat, frameCapacity: frameCount)!
         audioBuffer.frameLength = frameCount
         let samples = audioBuffer.floatChannelData![0]
         for sampleIndex in 0..<Int(frameCount) {
-            samples[sampleIndex] = Float(0.3 * sin(Double(sampleIndex) * 2 * .pi * 220 / 16_000))
+            samples[sampleIndex] = Float(amplitude * sin(Double(sampleIndex) * 2 * .pi * 220 / 16_000))
         }
         session.appendAudioBuffer(audioBuffer)
     }
