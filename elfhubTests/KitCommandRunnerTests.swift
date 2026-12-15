@@ -192,7 +192,9 @@ struct KitCommandRunnerTests {
     @Test func aCommandThatRunsTooLongIsEnded() async throws {
         let fixture = Self.makeFixture()
         defer { fixture.cleanUp() }
-        let reference = try Self.addCommand("slow", timeout: 1, script: "sleep 61\necho never\n", to: fixture.library)
+        // A sleep argument no other run or orphan on this Mac can share, so the process check sees only this test's own.
+        let uniqueSleepArgument = "61.\(UInt32.random(in: 1...UInt32.max))"
+        let reference = try Self.addCommand("slow", timeout: 1, script: "sleep \(uniqueSleepArgument)\necho never\n", to: fixture.library)
         let startDate = Date()
         let result = await fixture.runner.run(reference, inputs: [:], startedBy: .elf(name: "Juniper"))
         #expect(result.outcome == .failed)
@@ -200,7 +202,7 @@ struct KitCommandRunnerTests {
         // Well before the sleep would have ended (the limit leaves room for
         // a busy test run), and nothing the script started is left running.
         #expect(Date().timeIntervalSince(startDate) < 30)
-        #expect(await !Self.isProcessRunning(matching: "sleep 61"))
+        #expect(await !Self.isProcessRunning(matching: "sleep \(uniqueSleepArgument)"))
     }
 
     @Test func everyProcessAScriptStartedIsFound() async throws {
@@ -222,7 +224,9 @@ struct KitCommandRunnerTests {
     @Test func stopEndsARunningCommand() async throws {
         let fixture = Self.makeFixture()
         defer { fixture.cleanUp() }
-        let reference = try Self.addCommand("waits", timeout: 90, script: "sleep 62\necho never\n", to: fixture.library)
+        // A sleep argument no other run or orphan on this Mac can share, so the process check sees only this test's own.
+        let uniqueSleepArgument = "62.\(UInt32.random(in: 1...UInt32.max))"
+        let reference = try Self.addCommand("waits", timeout: 90, script: "sleep \(uniqueSleepArgument)\necho never\n", to: fixture.library)
         let stopSignal = KitRunStopSignal()
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 300_000_000)
@@ -232,7 +236,7 @@ struct KitCommandRunnerTests {
         let result = await fixture.runner.run(reference, inputs: [:], startedBy: .elf(name: "Juniper"), stopSignal: stopSignal)
         #expect(result.outcome == .stopped)
         #expect(Date().timeIntervalSince(startDate) < 30)
-        #expect(await !Self.isProcessRunning(matching: "sleep 62"))
+        #expect(await !Self.isProcessRunning(matching: "sleep \(uniqueSleepArgument)"))
         #expect(fixture.auditEntries().first?.outcome == .stoppedByUser)
     }
 
