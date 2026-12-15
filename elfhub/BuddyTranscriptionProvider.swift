@@ -234,6 +234,12 @@ enum WhisperTranscriptionSettings {
         guard let baseURLHost = URL(string: baseURL.trimmingCharacters(in: .whitespacesAndNewlines))?.host?.lowercased(),
               baseURLHost == "api.openai.com" else { return nil }
         let normalizedModelName = modelName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        // gpt-4o-transcribe-diarize shares the retired prefix but is a different, still-supported model,
+        // so a "diarize" name component (also in its dated snapshots) is never migrated.
+        let nameComponents = normalizedModelName.split(separator: "-")
+        if nameComponents.contains("diarize") {
+            return nil
+        }
         let isRetired = retiredOpenAIModelNamePrefixes.contains { retiredPrefix in
             normalizedModelName == retiredPrefix || normalizedModelName.hasPrefix(retiredPrefix + "-")
         }
