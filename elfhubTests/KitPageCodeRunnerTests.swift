@@ -727,7 +727,8 @@ struct KitPageCodeRunnerTests {
         #expect(findings("eval(elfhub.inputs.code);").contains { $0 == ("runs text as code", true) })
         #expect(findings("return document.cookie;").contains { $0 == ("reads the site's cookies", true) })
         #expect(findings("const field = elfhub.find('input[type=password]');").contains { $0 == ("touches password or card fields", false) })
-        #expect(findings("// fetch( is never used here").isEmpty)
+        // A comment-looking line is scanned too: inside a template string it is code.
+        #expect(findings("// fetch( is never used here").contains { $0 == ("reaches the network from the page", true) })
         #expect(findings("const button = await elfhub.waitFor('button.accept');\nbutton.click();\nreturn 'ok';").isEmpty)
         // A shell script isn't read with the page rules.
         let shellFindings = KitStaticChecks.findings(inFiles: [KitContents.TextFile(path: "commands/a/run.sh", text: "echo fetch(\n")])

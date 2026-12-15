@@ -6,13 +6,22 @@
 //  without a sandbox and without asking each time, so a kit that isn't
 //  elfhub's own (imported, or later made by an Elf) is checked once for
 //  its current files:
-//    1. automatic checks on every file that isn't Markdown (KitStaticChecks):
-//       things a kit must never do (run downloaded code, sudo, decode
-//       hidden code, read keychains or browser data, start at login, turn
-//       off macOS protections; page code that reaches the network, runs
-//       text as code or reads cookies) block it outright; things worth a
-//       look (network tools, writing outside the kit, page code touching
-//       password fields or leaving the site) go to the review;
+//    1. automatic checks (KitStaticChecks) on every line of every file,
+//       comment-looking lines too (a shell runs a "# …" line that sits
+//       inside a quoted string), with a command split over lines also read
+//       as one; Markdown is left to the review only when it is KIT.md, a
+//       COMMAND.md or a note beside KIT.md that no script names. Things a
+//       kit must never do (run downloaded code, sudo, run text or another
+//       file as code, decode hidden code, read keychains or browser data,
+//       start at login, turn off macOS protections, use elfhub's screen
+//       steps outside a screen command; page code that reaches the
+//       network, runs text as code or reads cookies) block it outright;
+//       things worth a look (network tools, writing outside the kit, page
+//       code touching password fields or leaving the site) go to the
+//       review. These checks are a first filter that a determined author
+//       can get around (a renamed tool, a here-document), which is why the
+//       review below exists, and why only kits from people the user trusts
+//       should be added;
 //    2. a review by the user's own language model (KitModelReview): does
 //       the code and every brief do what the descriptions say, and nothing
 //       else?
@@ -95,12 +104,14 @@ nonisolated enum KitStaticChecks {
 
     private static let rules: [Rule] = [
         // Never.
-        Rule(#"\b(curl|wget)\b[^|]*\|\s*(sudo\s+)?(sh|bash|zsh|ksh|dash|python3?|perl|ruby|osascript)\b"#, "runs code it downloads", blocksUse: true),
+        Rule(#"\b(curl|wget)\b[^|]*\|\s*(sudo\s+)?(\S*/)?(sh|bash|zsh|ksh|dash|python3?|perl|ruby|osascript)\b"#, "runs code it downloads", blocksUse: true),
         Rule(#"\bsudo\b"#, "asks for administrator rights (sudo)", blocksUse: true),
         Rule(#"with\s+administrator\s+privileges"#, "asks for administrator rights", blocksUse: true),
         Rule(#"\bbase64\s+(-d|-D|--decode)\b"#, "decodes hidden content (base64)", blocksUse: true),
         Rule(#"\bxxd\s+-r\b"#, "decodes hidden content (xxd)", blocksUse: true),
         Rule(#"(^|[;&|(\s])eval\s"#, "runs text as code (eval)", blocksUse: true),
+        Rule(#"(^|[;&|(\s])(\S*/)?(sh|bash|zsh|ksh|dash)\s+(-[a-zA-Z]+\s+)*-[a-zA-Z]*c\b"#, "runs text as code (sh -c)", blocksUse: true),
+        Rule(#"(^|[;&|({]|\b(then|do|else))\s*(\.|source)\s+\S"#, "runs another file as code (source)", blocksUse: true),
         Rule(#"/dev/(tcp|udp)/"#, "opens a raw network connection", blocksUse: true),
         Rule(#"\bsecurity\s+(find|dump|export)-"#, "reads the keychain", blocksUse: true),
         Rule(#"Library/Keychains"#, "reaches into the keychain's files", blocksUse: true),
@@ -135,31 +146,227 @@ nonisolated enum KitStaticChecks {
         Rule(#"\.\s*(submit|requestSubmit)\s*\("#, "submits a form", blocksUse: false),
     ]
 
-    /// Every finding in the kit's files. Markdown (descriptions and briefs)
-    /// is left to the review; a line that is only a comment (# in a
-    /// script, // in page code) is skipped. Page code (.js) gets its own
-    /// rules, since the shell's don't read JavaScript.
+    /// elfhub gives its screen steps (ELFHUB_ACT, the run's token and its
+    /// socket) only to a screen command's run, so any other script that
+    /// names them is reaching for something it was never meant to have.
+    /// Kept apart from `rules` because it depends on the command the script
+    /// belongs to.
+    private static let screenStepsRule = Rule(
+        #"ELFHUB_ACT|ELFHUB_RUN_TOKEN|\belfhub\s+act\b"#, "uses elfhub's screen steps, which only a screen command may", blocksUse: true
+    )
+
+    /// A rule that matched, at the line it is reported on; its index is in
+    /// the rule list the file was checked with.
+    private struct RuleMatch: Hashable, Comparable {
+        let lineNumber: Int
+        let ruleIndex: Int
+
+        static func < (leftMatch: RuleMatch, rightMatch: RuleMatch) -> Bool {
+            (leftMatch.lineNumber, leftMatch.ruleIndex) < (rightMatch.lineNumber, rightMatch.ruleIndex)
+        }
+    }
+
+    /// Every finding in the kit's files, in the files' order and, inside a
+    /// file, by line and then by rule, once per path, line and problem.
+    /// No line is skipped, comment-looking ones included: a "# …" line
+    /// inside a quoted string is code to the shell. Markdown is left to the
+    /// review only when it is a description, a brief or a note that no
+    /// script names (isMarkdownLeftToTheReview); any other Markdown could
+    /// be run as a script and gets the script rules. Page code (.js) gets
+    /// its own rules, matched over its whole text so a call split over
+    /// lines is still seen. Every other file is read line by line, with a
+    /// command split over lines also read as one (scannedLines), and a
+    /// script outside a screen command's folder also gets screenStepsRule.
+    /// These checks are a first filter, not a guarantee: a determined
+    /// author can get around them (a renamed tool, a here-document), which
+    /// is why the model's review follows and why only kits from people the
+    /// user trusts should be added.
     static func findings(inFiles kitFiles: [KitContents.TextFile]) -> [KitAuditFinding] {
+        let screenCommandFolders = screenCommandFolders(amongFiles: kitFiles)
         var findings: [KitAuditFinding] = []
-        for kitFile in kitFiles where !kitFile.path.lowercased().hasSuffix(".md") {
-            let isPageCode = kitFile.path.lowercased().hasSuffix(".js")
-            let rulesForFile = isPageCode ? pageCodeRules : rules
-            let fileLines = kitFile.text.components(separatedBy: "\n")
-            for (lineIndex, fileLine) in fileLines.enumerated() {
-                let trimmedLine = fileLine.trimmingCharacters(in: .whitespaces)
-                if trimmedLine.isEmpty || trimmedLine.hasPrefix(isPageCode ? "//" : "#") { continue }
-                let lineRange = NSRange(fileLine.startIndex..., in: fileLine)
-                for rule in rulesForFile where rule.pattern.firstMatch(in: fileLine, range: lineRange) != nil {
-                    findings.append(KitAuditFinding(
-                        path: kitFile.path,
-                        lineNumber: lineIndex + 1,
-                        problem: rule.problem,
-                        blocksUse: rule.blocksUse
-                    ))
+        for kitFile in kitFiles {
+            let lowercasedPath = kitFile.path.lowercased()
+            if lowercasedPath.hasSuffix(".md") && isMarkdownLeftToTheReview(kitFile, amongFiles: kitFiles) { continue }
+
+            let rulesForFile: [Rule]
+            var ruleMatches: Set<RuleMatch> = []
+            if lowercasedPath.hasSuffix(".js") {
+                rulesForFile = pageCodeRules
+                let pageCodeText = textWithLineFeedEndings(kitFile.text)
+                let lineFeedCodeUnit = UTF16.CodeUnit(UInt8(ascii: "\n"))
+                var lineStartUTF16Offsets = [0]
+                for (utf16Offset, codeUnit) in pageCodeText.utf16.enumerated() where codeUnit == lineFeedCodeUnit {
+                    lineStartUTF16Offsets.append(utf16Offset + 1)
                 }
+                let wholeTextRange = NSRange(pageCodeText.startIndex..., in: pageCodeText)
+                for (ruleIndex, rule) in rulesForFile.enumerated() {
+                    for match in rule.pattern.matches(in: pageCodeText, range: wholeTextRange) {
+                        let matchLineNumber = lineNumber(atUTF16Offset: match.range.location, lineStartUTF16Offsets: lineStartUTF16Offsets)
+                        ruleMatches.insert(RuleMatch(lineNumber: matchLineNumber, ruleIndex: ruleIndex))
+                    }
+                }
+            } else {
+                let pathComponents = kitFile.path.components(separatedBy: "/")
+                let isInAScreenCommandFolder = pathComponents.count >= 3 && pathComponents[0] == "commands"
+                    && screenCommandFolders.contains("commands/" + pathComponents[1])
+                rulesForFile = isInAScreenCommandFolder ? rules : rules + [screenStepsRule]
+                for scannedLine in scannedLines(ofScript: kitFile.text) {
+                    let scannedLineRange = NSRange(scannedLine.text.startIndex..., in: scannedLine.text)
+                    for (ruleIndex, rule) in rulesForFile.enumerated()
+                    where rule.pattern.firstMatch(in: scannedLine.text, range: scannedLineRange) != nil {
+                        ruleMatches.insert(RuleMatch(lineNumber: scannedLine.lineNumber, ruleIndex: ruleIndex))
+                    }
+                }
+            }
+
+            // Every rule in a list has its own problem, so one match per
+            // line and rule is one finding per line and problem.
+            for ruleMatch in ruleMatches.sorted() {
+                let matchedRule = rulesForFile[ruleMatch.ruleIndex]
+                findings.append(KitAuditFinding(
+                    path: kitFile.path,
+                    lineNumber: ruleMatch.lineNumber,
+                    problem: matchedRule.problem,
+                    blocksUse: matchedRule.blocksUse
+                ))
             }
         }
         return findings
+    }
+
+    /// The text with every line ending turned into a line feed. A lone
+    /// carriage return ends a line for some of what runs a kit's files
+    /// (Python, a browser's JavaScript), so nothing may hide behind one,
+    /// and line numbers agree with what those read.
+    private static func textWithLineFeedEndings(_ fileText: String) -> String {
+        fileText
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+    }
+
+    /// The line (from 1) a UTF-16 offset into a text falls on, given the
+    /// offset each of its lines starts at, in order from 0.
+    private static func lineNumber(atUTF16Offset utf16Offset: Int, lineStartUTF16Offsets: [Int]) -> Int {
+        // The answer is how many lines start at or before the offset, found
+        // by halving the range it can be in, since page code may have many
+        // matches over many lines.
+        var lowestPossibleAnswer = 0
+        var highestPossibleAnswer = lineStartUTF16Offsets.count
+        while lowestPossibleAnswer < highestPossibleAnswer {
+            let middleIndex = (lowestPossibleAnswer + highestPossibleAnswer) / 2
+            if lineStartUTF16Offsets[middleIndex] <= utf16Offset {
+                lowestPossibleAnswer = middleIndex + 1
+            } else {
+                highestPossibleAnswer = middleIndex
+            }
+        }
+        return lowestPossibleAnswer
+    }
+
+    /// Whether a Markdown file is only read, so the review judges it rather
+    /// than the script rules: it is KIT.md, a commands/<slug>/COMMAND.md or
+    /// another note directly in the kit's folder, and no other file in the
+    /// kit names it (or every .md file), which could mean a script runs it.
+    private static func isMarkdownLeftToTheReview(_ markdownFile: KitContents.TextFile, amongFiles kitFiles: [KitContents.TextFile]) -> Bool {
+        let pathComponents = markdownFile.path.components(separatedBy: "/")
+        // KIT.md is directly in the kit's folder too.
+        let isDirectlyInTheKitsFolder = pathComponents.count == 1
+        let isACommandBrief = pathComponents.count == 3 && pathComponents[0] == "commands" && pathComponents[2] == "COMMAND.md"
+        guard isDirectlyInTheKitsFolder || isACommandBrief, let markdownFileName = pathComponents.last else { return false }
+        let isNamedByAnotherFile = kitFiles.contains { kitFile in
+            guard !kitFile.path.lowercased().hasSuffix(".md") else { return false }
+            return kitFile.text.range(of: markdownFileName, options: .caseInsensitive) != nil
+                || kitFile.text.range(of: "*.md", options: .caseInsensitive) != nil
+        }
+        return !isNamedByAnotherFile
+    }
+
+    /// What the script rules are matched against: every line of the script,
+    /// and in addition, for a line that runs on into the next (it ends in
+    /// \, |, && or ||, after any spaces and tabs), that line joined by one
+    /// space with the lines it runs on into, up to and including the first
+    /// that doesn't run on, since the shell reads them as one command. The
+    /// final \ is dropped. Blank lines and lines starting with # (after any
+    /// indent) are left out of a join, as the shell reads past them after
+    /// |, && and ||; they are still scanned on their own. A joined line is
+    /// reported at its first line.
+    private static func scannedLines(ofScript scriptText: String) -> [(lineNumber: Int, text: String)] {
+        let scriptLines = textWithLineFeedEndings(scriptText).components(separatedBy: "\n")
+
+        func textToJoin(_ scriptLine: String) -> (text: String, runsOnIntoTheNextLine: Bool) {
+            var lineWithoutTrailingSpaces = Substring(scriptLine)
+            while lineWithoutTrailingSpaces.last == " " || lineWithoutTrailingSpaces.last == "\t" {
+                lineWithoutTrailingSpaces = lineWithoutTrailingSpaces.dropLast()
+            }
+            if lineWithoutTrailingSpaces.hasSuffix("\\") {
+                return (String(lineWithoutTrailingSpaces.dropLast()), true)
+            }
+            // A line ending in || ends in | too.
+            let runsOnIntoTheNextLine = lineWithoutTrailingSpaces.hasSuffix("|") || lineWithoutTrailingSpaces.hasSuffix("&&")
+            return (String(lineWithoutTrailingSpaces), runsOnIntoTheNextLine)
+        }
+
+        var scannedLines: [(lineNumber: Int, text: String)] = []
+        for (lineIndex, scriptLine) in scriptLines.enumerated() {
+            scannedLines.append((lineNumber: lineIndex + 1, text: scriptLine))
+            let firstLineToJoin = textToJoin(scriptLine)
+            guard firstLineToJoin.runsOnIntoTheNextLine else { continue }
+            var joinedLineParts = [firstLineToJoin.text]
+            for followingLine in scriptLines[(lineIndex + 1)...] {
+                let trimmedFollowingLine = followingLine.trimmingCharacters(in: .whitespaces)
+                if trimmedFollowingLine.isEmpty || trimmedFollowingLine.hasPrefix("#") { continue }
+                let followingLineToJoin = textToJoin(followingLine)
+                joinedLineParts.append(followingLineToJoin.text)
+                if !followingLineToJoin.runsOnIntoTheNextLine { break }
+            }
+            if joinedLineParts.count > 1 {
+                scannedLines.append((lineNumber: lineIndex + 1, text: joinedLineParts.joined(separator: " ")))
+            }
+        }
+        return scannedLines
+    }
+
+    /// Whether a COMMAND.md's front matter says `kind: screen`, read from
+    /// the text alone (this check uses nothing but Foundation, so the
+    /// registry tool can compile it). Between an opening `---` line and
+    /// the next `---` line, the `kind:` line that decides is read as the
+    /// command's own front matter reader reads it: an indented line belongs
+    /// to the key above it, and a later `kind:` line replaces an earlier
+    /// one. Case, spaces and surrounding quotes don't matter.
+    private static func isScreenCommandMarkdown(_ commandMarkdown: String) -> Bool {
+        let markdownLines = textWithLineFeedEndings(commandMarkdown).components(separatedBy: "\n")
+        guard markdownLines.first?.trimmingCharacters(in: .whitespaces) == "---" else { return false }
+        var declaredKind: String?
+        for markdownLine in markdownLines.dropFirst() {
+            if markdownLine.hasPrefix("---") && markdownLine.trimmingCharacters(in: .whitespaces) == "---" {
+                return declaredKind == "screen"
+            }
+            guard !markdownLine.hasPrefix(" "), !markdownLine.hasPrefix("\t"),
+                  let colonIndex = markdownLine.firstIndex(of: ":"),
+                  markdownLine[..<colonIndex].trimmingCharacters(in: .whitespaces).lowercased() == "kind" else { continue }
+            var kindValue = markdownLine[markdownLine.index(after: colonIndex)...].trimmingCharacters(in: .whitespaces)
+            let isQuoted = kindValue.count >= 2
+                && ((kindValue.hasPrefix("\"") && kindValue.hasSuffix("\"")) || (kindValue.hasPrefix("'") && kindValue.hasSuffix("'")))
+            if isQuoted {
+                kindValue = String(kindValue.dropFirst().dropLast()).trimmingCharacters(in: .whitespaces)
+            }
+            declaredKind = kindValue.lowercased()
+        }
+        // Front matter that is never closed isn't front matter.
+        return false
+    }
+
+    /// The folders (commands/<slug>) of the commands whose COMMAND.md says
+    /// `kind: screen`: the only scripts that may use elfhub's screen steps.
+    private static func screenCommandFolders(amongFiles kitFiles: [KitContents.TextFile]) -> Set<String> {
+        var screenCommandFolders: Set<String> = []
+        for kitFile in kitFiles {
+            let pathComponents = kitFile.path.components(separatedBy: "/")
+            guard pathComponents.count == 3, pathComponents[0] == "commands", pathComponents[2] == "COMMAND.md",
+                  isScreenCommandMarkdown(kitFile.text) else { continue }
+            screenCommandFolders.insert("commands/" + pathComponents[1])
+        }
+        return screenCommandFolders
     }
 }
 

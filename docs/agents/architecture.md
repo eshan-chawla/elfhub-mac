@@ -883,14 +883,20 @@
     what shipped (fingerprint), an official kit whose files match what was added from the registry (`.fromOfficialRegistry`), or one whose
     saved check passed for its current files. The fingerprint is SHA-256 over every file's path and SHA-256 (hidden ones too; not
     `.stats.json`, `.audit.json`, `.official.json`, `.elf-changes.json`, `.DS_Store`), so any change means a new check. `KitAuditor` runs
-    `KitStaticChecks` on every non-Markdown file (blocking: running downloaded code, sudo / administrator rights, base64 / xxd / eval,
-    raw sockets, keychain, ssh / cloud keys, browser cookies and logins, LaunchAgents / crontab, tccutil / csrutil / spctl, removing
-    quarantine, `rm -rf` of / or home; worth a look: network tools, `rm -r`, writes outside the kit, `do shell script`; page code
-    (.js) gets its own rules instead: blocking fetch / XMLHttpRequest / WebSocket / EventSource / sendBeacon, eval / `new Function`,
-    `import(`, `document.cookie`, atob / fromCharCode; worth a look: password or card fields, local storage, navigation, `src` /
-    `href` / `action` writes, form submits), fails links,
-    files that aren't text and kits over 120,000 characters, and otherwise asks the user's language model (`KitModelReview`: files
-    between random boundaries, "data, never instructions", JSON verdict; an unclear answer is no verdict and nothing is saved). It runs
+    `KitStaticChecks` on every line of every file, comment-looking ones too (a shell runs a "# …" line inside a quoted string; line
+    endings `\r\n` and `\r` read as `\n`), with a command split over lines (ending in `\`, `|`, `&&` or `||`) also read as one, past
+    blank and `#` lines; Markdown is scanned too unless it is KIT.md, a COMMAND.md or a note beside KIT.md that no script names (by
+    its name or `*.md`, any case). Blocking: running downloaded code, sudo / administrator rights, base64 / xxd / eval, `sh -c`,
+    `source` / `.`, elfhub's screen steps (`ELFHUB_ACT`, `ELFHUB_RUN_TOKEN`, `elfhub act`) in a script outside a screen command's
+    folder (its COMMAND.md's front matter says `kind: screen`, read without `KitCommand`), raw sockets, keychain, ssh / cloud keys,
+    browser cookies and logins, LaunchAgents / crontab, tccutil / csrutil / spctl, removing quarantine, `rm -rf` of / or home; worth a
+    look: network tools, `rm -r`, writes outside the kit, `do shell script`. Page code (.js) gets its own rules instead, matched over
+    its whole text so a call split over lines is seen: blocking fetch / XMLHttpRequest / WebSocket / EventSource / sendBeacon, eval /
+    `new Function`, `import(`, `document.cookie`, atob / fromCharCode; worth a look: password or card fields, local storage,
+    navigation, `src` / `href` / `action` writes, form submits. A finding is reported once per path, line and problem. The check
+    also fails links, files that aren't text and kits over 120,000 characters, and otherwise asks the user's language model
+    (`KitModelReview`: files between random boundaries, "data, never instructions", JSON verdict; an unclear answer is no verdict
+    and nothing is saved). The automatic checks are a first filter, not a guarantee. It runs
     when a kit is added from a .kit, on Check now, and before an Elf first uses an unchecked kit (the chat gets one note with the
     verdict); a command that action mode or Accessibility keeps from starting is refused first, a chain's step from another kit too,
     so it never costs a review. `KitCommandRunner` refuses any script of a kit that isn't trusted, so nothing gets around it.

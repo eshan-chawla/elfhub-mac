@@ -443,7 +443,7 @@ struct KitImportPreviewSheet: View {
                     previewLine("Added as \(importPreview.installSlug), since a kit with its name is already here")
                 }
             }
-            Text("elfhub checks it right after adding it — automatic checks, then a review by your language model — and none of its commands runs unless it passes. Only add kits from people you trust: once it passes, your Elfs run its commands without asking.")
+            Text("elfhub checks it right after adding it: automatic checks, then a review by your language model. None of its commands runs unless it passes. The check is a first filter, not a guarantee, so only add kits from people you trust: once it passes, your Elfs run its commands without asking.")
                 .font(DS.Typography.interface(size: 11))
                 .foregroundColor(DS.Colors.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
