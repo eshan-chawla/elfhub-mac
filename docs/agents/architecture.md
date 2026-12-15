@@ -1035,7 +1035,9 @@
     …)"; hidden elements and scripts left out; at most 1,500 lines or 40,000 characters; `within` a CSS selector for one part).
     Page code also gets `elfhub.findAll(selector)`, `elfhub.text(element)`, and (1.6.0) `elfhub.loadAll(itemSelector, {total,
     moreButton, container, maxItems})`: it loads one list, not the page — its last item into view (what loads more on a page that loads
-    as it scrolls) and the list's own "Show more" (within the list's container, the deepest element holding every item, or its parent)
+    as it scrolls) and the list's own "Show more" (within the list's container, the deepest element holding every item, or its parent; a kit's
+    `moreButton` selector too is pressed only when the element is a "Show more", "Load more" or "View more" button, enabled and
+    visible and not a link, as in the default search)
     — until nothing more comes after 3 nudges and 1.5 s, the `total` given is reached, or time runs out; it never scrolls the page to its
     end (an endless page, like LinkedIn's suggestions under the invitations, would load for ever). It returns `{items, complete, reason,
     shownCount}` (the count the page shows in a selected tab or heading just before the list; reported, never used to stop), and every

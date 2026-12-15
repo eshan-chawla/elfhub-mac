@@ -97,6 +97,68 @@ struct BrowserExtensionJavaScriptTests {
         let outcome = try harness.runWrappedPageCode("return (await elfhub.loadAll(\"li.hunter2\")).reason;", timeoutMilliseconds: 30000)
         #expect(outcome["json"] as? String == "\"nothing matched its item selector\"")
     }
+
+    /// Page code that fakes a list of two items next to one button the kit's own selector matches, calls
+    /// `elfhub.loadAll` with that selector, and returns how many times the button was pressed. Pressing it adds an item,
+    /// and the total of 3 ends the run, so a pressed button can't loop for ever.
+    private func pageCodeWithAKitsOwnMoreButton(label: String, isInsideALink: Bool) -> String {
+        return """
+        const fakeItems = [];
+        const fakeParent = {
+          contains: (element) => fakeItems.includes(element),
+          parentElement: null,
+          querySelectorAll: () => [],
+          querySelector: (selector) => selector === "button.kits-own" ? fakeButton : null
+        };
+        const makeItem = () => ({
+          parentElement: fakeParent,
+          scrollHeight: 0,
+          clientHeight: 0,
+          querySelectorAll: () => [],
+          scrollIntoView() {}
+        });
+        fakeItems.push(makeItem(), makeItem());
+        let pressCount = 0;
+        const fakeButton = {
+          innerText: \(try! Self.javaScriptStringLiteral(label)),
+          disabled: false,
+          offsetParent: {},
+          getAttribute: () => null,
+          closest: (selector) => \(isInsideALink ? "selector === \"a[href]\" ? {} : null" : "null"),
+          click() { pressCount += 1; fakeItems.push(makeItem()); }
+        };
+        document.querySelectorAll = (selector) => selector === "li.kits-item" ? fakeItems : [];
+        await elfhub.loadAll("li.kits-item", { total: 3, moreButton: "button.kits-own" });
+        return pressCount;
+        """
+    }
+
+    private static func javaScriptStringLiteral(_ text: String) throws -> String {
+        return String(decoding: try JSONSerialization.data(withJSONObject: [text]), as: UTF8.self)
+            .dropFirst().dropLast().description
+    }
+
+    @Test func aKitsOwnMoreButtonThatIsntAShowMoreButtonIsNeverPressed() throws {
+        let harness = try ExtensionJavaScriptHarness()
+        let outcome = try harness.runWrappedPageCode(
+            pageCodeWithAKitsOwnMoreButton(label: "Withdraw", isInsideALink: false), timeoutMilliseconds: 30000)
+        #expect(outcome["json"] as? String == "0")
+    }
+
+    @Test func aKitsOwnMoreButtonInsideALinkIsNeverPressed() throws {
+        let harness = try ExtensionJavaScriptHarness()
+        let outcome = try harness.runWrappedPageCode(
+            pageCodeWithAKitsOwnMoreButton(label: "Show more", isInsideALink: true), timeoutMilliseconds: 30000)
+        #expect(outcome["json"] as? String == "0")
+    }
+
+    @Test func aKitsOwnShowMoreButtonIsStillPressed() throws {
+        let harness = try ExtensionJavaScriptHarness()
+        let outcome = try harness.runWrappedPageCode(
+            pageCodeWithAKitsOwnMoreButton(label: "Show more results", isInsideALink: false), timeoutMilliseconds: 30000)
+        let pressCount = Int(outcome["json"] as? String ?? "") ?? 0
+        #expect(pressCount >= 1)
+    }
 }
 
 struct ExtensionJavaScriptThrow: Error, Equatable {

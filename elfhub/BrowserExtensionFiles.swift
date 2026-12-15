@@ -1201,18 +1201,21 @@ function wrappedPageCode(code, inputs, timeoutMilliseconds, expectedHost) {
     }
     return matches;
   };
+  // The one test for whether the extension may press a button itself: a "Show more", "Load more" or "View more"
+  // button that is enabled, visible and not a link. A kit's own selector can't name any other button to press.
+  const isAShowMoreButton = (candidate) => {
+    const label = (candidate.innerText || candidate.getAttribute("aria-label") || "").replace(/\\s+/g, " ").trim();
+    return /^(show|load|view) more\\b/i.test(label) && !candidate.disabled && !candidate.closest("a[href]") && candidate.offsetParent !== null;
+  };
   const moreButtonNear = (container, moreButtonSelector) => {
     // The list's own "Show more": inside it or right around it, never elsewhere on the page.
     const searchRoot = container.parentElement || container;
     if (moreButtonSelector) {
       const chosenButton = searchRoot.querySelector(moreButtonSelector);
-      return chosenButton && !chosenButton.disabled ? chosenButton : null;
+      return chosenButton && isAShowMoreButton(chosenButton) ? chosenButton : null;
     }
     for (const candidate of searchRoot.querySelectorAll("button, [role=button]")) {
-      const label = (candidate.innerText || candidate.getAttribute("aria-label") || "").replace(/\\s+/g, " ").trim();
-      if (/^(show|load|view) more\\b/i.test(label) && !candidate.disabled && !candidate.closest("a[href]") && candidate.offsetParent !== null) {
-        return candidate;
-      }
+      if (isAShowMoreButton(candidate)) return candidate;
     }
     return null;
   };

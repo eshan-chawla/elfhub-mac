@@ -23,7 +23,8 @@ is still on the site elfhub named (checked inside the page, in the code it injec
 elfhub checks that address again before using the result), through `chrome.userScripts.execute` in a world of its own
 (`elfhub-kit-commands`: the page's scripts can't see it; no eval). The code gets `elfhub.inputs`, `elfhub.find`, `elfhub.findAll`,
 `elfhub.text`, `elfhub.waitFor`, `elfhub.sleep`, `elfhub.timeLeft`, `elfhub.loadAll(itemSelector, { total, moreButton })` (loads one list, not the
-page: brings its last item into view and presses the list's own "Show more" until nothing more comes after a few tries, the total
+page: brings its last item into view and presses the list's own "Show more" (a `moreButton` selector too only when the element is a "Show more", "Load more" or "View more"
+button, not a link) until nothing more comes after a few tries, the total
 given is reached, or time runs out; it reports the count the page shows for the list) and `elfhub.scrollToEnd()` (the page, a screen
 at a time, at most 12), and returns its result, which goes back to elfhub as JSON (at most 64,000 characters). A result or an error
 that holds what a password or one-time-code field holds is dropped, and a list's reason is only ever one of the extension's own
