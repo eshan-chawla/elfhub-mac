@@ -941,7 +941,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ComputerUseFeedbackSettings.swift`** (~25 lines) — `ComputerUseFeedbackSettings`: the two "quiet screen work" switches
   (`speaksUpdatesWhileActing`, `showsMarksWhileActing`), both read as on unless set off; Settings › Tools & capabilities › Acting on
   your screen has a row for each (`SpeakUpdatesWhileActingSettingsRow`, `ShowMarksWhileActingSettingsRow`).
-- **`ComputerUseRunTrace.swift`** (~940 lines) — Run traces, for replaying a screen agent sub-task: `ComputerUseRunTraceSettings`
+- **`ComputerUseRunTrace.swift`** (~1010 lines) — Run traces, for replaying a screen agent sub-task: `ComputerUseRunTraceSettings`
   (`recordsComputerUseRunTraces`, off by default), `ComputerUseRunTrace` / `ComputerUseRunTraceStep` (Codable, decoded field by field
   with defaults; kind — `.readPage` kept as "read the page (N elements)" or "page not read", never page text; click_element is a
   `.click` —, outcome and reason, record line, target and drag end in screenshot pixels, typed length, seconds waited,

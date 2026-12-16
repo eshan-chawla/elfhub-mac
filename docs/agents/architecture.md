@@ -861,9 +861,9 @@
   drag's end, seconds waited, the round's visible model text (from `ElfAgentLoop`'s `onReplyTextDelta` / `onModelRoundEnded`; what the
   run's type steps typed, 4+ characters and whatever its case, replaced with "[typed text]" in every round's words and in the sub-task's
   wording once the run ends, then personal numbers (`SensitiveIdentifierDetector`) with "[hidden number]", then cut to 1,000
-  characters; the typed strings are only ever in memory), typed text only as a length (a line or reason quoting it — `"…"` or `“…”`,
-  never a bare substring, so "the screen locked." stays — falls back to "type N characters …"; the coordinator's "didn't go through."
-  reason is length-only too), and
+  characters. The typed strings are only ever in memory. The recorder redacts each step line, step reason and ending reason before
+  writing the trace. It masks personal numbers plus typed values of at least four characters, shorter whole quoted values, and typed
+  numbers of two or three digits as whole numbers. A type step keeps its length. The trace also keeps
   before / after frames: the before is the screenshot the model saw (or, for a round's later step, the one capture taken after the step
   before it — only while recording, never while `ComputerUseScreen.currentScreenUnavailability()` reports sleep or a lock, and never
   replacing `latestCapture`); the

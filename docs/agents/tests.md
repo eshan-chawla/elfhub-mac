@@ -199,7 +199,8 @@ One entry per test file, with what it covers.
   unsaid, keeping its notepad line, and saying only the closing summary, also when that round points or saves a file (presenter
   and through `ElfAgentLoop`); a turn without a hand-over said at round end; Esc dropping held
   sentences; the prompt's announcement line swapped and nothing else; the same chat text either way. Updates on: sentence by sentence)
-- `ComputerUseRunTraceTests` (nothing recorded or captured with recording off; a before and after per action, a shared frame stored once,
+- `ComputerUseRunTraceTests` (nothing recorded or captured with recording off, a before and after per action, a shared frame stored once,
+  typed text and personal number redaction in step lines and reasons, including overlapping redactions,
   the marker where the click landed; a round's later actions getting their own after while `latestCapture` stays the model's; the report
   round's plain capture; no trace frame of a locked screen, nor its settled look (the run ends as the user's step); typed text only as a
   length, also in a failed step's reason and the round's
