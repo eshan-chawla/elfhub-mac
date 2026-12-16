@@ -180,14 +180,18 @@
   `/audio/transcriptions` endpoint (`WhisperTranscriptionEndpointPreset`: OpenAI, Groq, local faster-whisper; OpenAI's own transcribe
   models answer with `stream=true`, so the pill shows words while the upload is transcribed, `OpenAITranscriptionStreaming`).
   ElevenLabs Scribe and OpenAI live keep the take's 16 kHz audio in memory (`TakeRecording`, ≤ 10 minutes, never on disk; the chat
-  upload-model buffer has the same cap): when the stream fails, can't start, answers nothing to over 2 s of audible speech, or answers
-  incompletely (the inner session's `onFinalTranscriptReady(_:isComplete:)`: its grace deadline passed with a stretch still pending, or
-  its socket broke after key-up), `RecordingFallbackTranscriptionSession` sends the recording once at key-up to the same service's file
-  endpoint with the same key (Scribe's batch `scribe_v3`, `ElevenLabsScribeBatchTranscriber`; OpenAI's gpt-transcribe); if that gives
-  no words, an incomplete answer's own words are kept. Whenever the recording is needed but the take ran past the cap, it says "That
-  take was too long to keep (over 10 minutes)." instead, unless the stream's answer has words (complete or not), which are used.
-  "Dictate with Scribe v3" in the Scribe row's editor (off by default)
-  sends Dictate takes typed when let go only that way: one upload, no live words, billed once. "Language you speak" under the layer's list
+  upload-model buffer has the same cap). `RecordingFallbackTranscriptionSession.start` returns at once and records from the first
+  buffer; the stream (`LiveTranscriptionStream`) opens beside it in a task of its own, and the audio heard meanwhile waits for it
+  (`CaptureFirstAudioBuffer`, ≤ 30 s; more gives the stream up) and goes to it in order once it's open; a key-up meanwhile waits for it.
+  Every live session (OpenAI live, Scribe, AssemblyAI) gives up on a service that isn't ready in 8 s
+  (`TranscriptionDeadline.streamOpenTimeoutSeconds`), and a session that fails closes its socket. When the stream fails, never opens,
+  answers nothing to over 2 s of audible speech, or answers incompletely (the inner session's `onFinalTranscriptReady(_:isComplete:)`:
+  its grace deadline passed with a stretch still pending, or its socket broke after key-up), the wrapper sends the recording once at
+  key-up to the same service's file endpoint with the same key (Scribe's batch `scribe_v3`, `ElevenLabsScribeBatchTranscriber`; OpenAI's
+  gpt-transcribe); if that gives no words or the upload fails, an incomplete answer's own words are kept. Whenever the recording is
+  needed but the take ran past the cap, it says "That take was too long to keep (over 10 minutes)." instead, unless the stream's answer
+  has words (complete or not), which are used. "Dictate with Scribe v3" in the Scribe row's editor (off by default) sends Dictate takes
+  typed when let go only that way: one upload, no live words, billed once. "Language you speak" under the layer's list
   (`SpeechRecognitionLanguagePicker`, `SpeechRecognitionLanguageSettings`: Automatic by default, or one ISO 639-1 language, read at each
   recording's start) fixes the language for Scribe (`language_code`), Whisper endpoints (`language`; Automatic sends none, so they detect
   it) and Apple's recognition (the chosen language's locale in the user's region, else its main region, else the Mac's language); AssemblyAI
@@ -609,18 +613,19 @@
   CGEvent tap; the shortcut (`BuddyPushToTalkShortcut.ShortcutOption`) is user-selectable and persisted. What's heard so far shows under
   the pill's waveform (`CompanionEvent.heardTextUpdated`, the newest six words dimmer, `HeardTextDisplay`), whatever the captions setting.
   **Microphone first**: `BuddyDictationManager.startRecognitionSession` starts the microphone before the speech service connects; what's
-  heard meanwhile waits in `CaptureFirstAudioBuffer` (copies, ≤ 30 s) and goes in first, in order, once the session attaches, so the
-  first word isn't lost. A take let go while connecting is still transcribed once connected (15 s at most); Esc or a slip before the
-  microphone is on throws it away. At key-up each streaming service also gets the resampler's tail (`flushRemainingAudio`). Apple's
-  on-device model is downloaded ahead of time when it's the chosen layer (at launch and on onboarding's Dictate step). Uploads: a take
-  whose loudest 100 ms is near silence isn't sent (`AudioSilenceGate`); `api.openai.com` and Scribe batch get AAC in M4A at 32 kbps
-  (encoded in memory through AudioToolbox callbacks, never a file; WAV if encoding fails), other servers WAV
+  heard meanwhile waits in `CaptureFirstAudioBuffer` (copies, ≤ 30 s; audio past that is logged and dropped) and goes in first, in order,
+  once the session attaches, so the first word isn't lost (OpenAI live and Scribe attach at once: their wrapper records while the stream
+  opens). A take let go while connecting is still transcribed once connected (15 s at most, then "The speech service didn't answer in
+  time."); Esc or a slip before the microphone is on throws it away. At key-up each streaming service also gets the resampler's tail
+  (`flushRemainingAudio`). Apple's on-device model is downloaded ahead of time when it's the chosen layer (at launch and on onboarding's
+  Dictate step). Uploads: a take whose loudest 100 ms is near silence isn't sent (`AudioSilenceGate`); `api.openai.com` and Scribe batch
+  get AAC in M4A at 32 kbps (encoded in memory through AudioToolbox callbacks, never a file; WAV if encoding fails), other servers WAV
   (`TranscriptionAudioUpload`). ElevenLabs Scribe: v3 Live by default (v2 Realtime in the Scribe row's editor); long takes are committed
   at the first 0.2 s pause after 20 s, or at 30 s (`ScribeCommitScheduler`), and the answer at key-up waits for every commit; the first
   chunk carries `previous_text` (≤ 50 characters): the text before the caret when dictating (never from a privacy-blocked app or a
   private website, `DictationPrivacyGate`), the last spoken message to the Elf for push-to-talk (only text the speech service already
-  heard). Each session may take that context (`provideTextBeforeSpeech`); only
-  Scribe uses it. A Dictate take is timed on its own `CompanionTurnLatencyTimeline`.
+  heard). Each session may take that context (`provideTextBeforeSpeech`); only Scribe uses it. A Dictate take is timed on its own
+  `CompanionTurnLatencyTimeline`.
 - **Dictation (the Dictate key)**: a second shortcut on the same tap (`DictationSettings`: right Option by default, only the right-hand
   key, read from the event's side bit, `requiredSideSpecificFlagMask`; fn, any held-keys preset, or Off;
   `GlobalPushToTalkShortcutMonitor` reports `dictationShortcutEventPublisher`; `ShortcutPressArbiter`: whichever shortcut is pressed first
@@ -630,12 +635,11 @@
   `DictationKeyGesture` (pure): hold to talk (a press under 0.3 s is a slip), or tap to start and tap to stop (a quick tap goes
   hands-free, a long hold still works as hold); another key while it's held (fn + arrow) throws the take away, as does Esc; 595 s
   at most (under the 600 s recording cap). `FocusedFieldDictationController` (owned by `CompanionManager`): key-down only waits, and
-  nothing below starts until the key has been
-  held alone for 150 ms (`pillDelaySeconds`; another key, a release or Esc before then starts nothing, and a quick tap in tap mode begins
-  the take on release); then it refuses while an Elf acts on the screen; stops the Elf's voice;
-  notes the app in front and its focused field (`DictationTarget`, `AccessibilityElementLocator.focusedTextFieldContext`: role, whether
-  the caret can be set, ≤ 50 characters before it, never from a secure field) and asks Chromium/Electron apps to build their
-  Accessibility tree. `DictationPrivacyGate` decides what's read: nothing from a privacy-blocked app, judged by the app that owns the
+  nothing below starts until the key has been held alone for 150 ms (`pillDelaySeconds`; another key, a release or Esc before then
+  starts nothing, and a quick tap in tap mode begins the take on release); then it refuses while an Elf acts on the screen; stops the
+  Elf's voice; notes the app in front and its focused field (`DictationTarget`, `AccessibilityElementLocator.focusedTextFieldContext`:
+  role, whether the caret can be set, ≤ 50 characters before it, never from a secure field) and asks Chromium/Electron apps to build
+  their Accessibility tree. `DictationPrivacyGate` decides what's read: nothing from a privacy-blocked app, judged by the app that owns the
   focused field as well as the app in front (a non-activating panel, like 1Password's Quick Access over Notes, has the focus while
   another app stays in front), from a private website, or from a browser in front whose page host can't be read (fail closed; the two
   website cases only while "Keep private websites private" is on, `PrivateWebsiteList.isGuardEnabled`); the text before the caret then

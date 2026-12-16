@@ -81,10 +81,12 @@ struct SpeechCaptureTests {
     @Test func atMostThirtySecondsWait() {
         let captureFirstAudioBuffer = CaptureFirstAudioBuffer()
         // 31 one-second buffers.
+        var couldEachBufferWait: [Bool] = []
         for _ in 0..<31 {
-            captureFirstAudioBuffer.append(makeAudioBuffer(firstSample: 0.1, frameCount: 48_000))
+            couldEachBufferWait.append(captureFirstAudioBuffer.append(makeAudioBuffer(firstSample: 0.1, frameCount: 48_000)))
         }
         #expect(captureFirstAudioBuffer.bufferedSeconds <= CaptureFirstAudioBuffer.maximumBufferedSeconds)
+        #expect(couldEachBufferWait.last == false, "the buffer that couldn't wait is reported")
         captureFirstAudioBuffer.reset()
         #expect(captureFirstAudioBuffer.bufferedSeconds == 0)
     }

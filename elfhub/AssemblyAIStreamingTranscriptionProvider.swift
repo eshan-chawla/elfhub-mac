@@ -77,9 +77,10 @@ final class AssemblyAIStreamingTranscriptionProvider: BuddyTranscriptionProvider
             )
         }
 
+        let urlSession = sharedWebSocketURLSession
         let session = AssemblyAIStreamingTranscriptionSession(
             apiKey: apiKey,
-            urlSession: sharedWebSocketURLSession,
+            makeWebSocket: { websocketRequest in urlSession.webSocketTask(with: websocketRequest) },
             keyterms: keyterms,
             onTranscriptUpdate: onTranscriptUpdate,
             onCommittedTextUpdate: onCommittedTextUpdate,
@@ -142,7 +143,7 @@ struct AssemblyAITurnTranscripts: Equatable {
     }
 }
 
-private final class AssemblyAIStreamingTranscriptionSession: NSObject, BuddyStreamingTranscriptionSession {
+final class AssemblyAIStreamingTranscriptionSession: NSObject, BuddyStreamingTranscriptionSession {
     private struct MessageEnvelope: Decodable {
         let type: String
     }
@@ -178,12 +179,14 @@ private final class AssemblyAIStreamingTranscriptionSession: NSObject, BuddyStre
     private let stateQueue = DispatchQueue(label: "com.learningbuddy.assemblyai.state")
     private let sendQueue = DispatchQueue(label: "com.learningbuddy.assemblyai.send")
     private let audioPCM16Converter = BuddyPCM16AudioConverter(targetSampleRate: targetSampleRate)
-    private let urlSession: URLSession
+    private let makeWebSocket: (URLRequest) -> any TranscriptionWebSocket
+    private let scheduleStreamOpenDeadline: TranscriptionDeadlineScheduler
 
-    private var webSocketTask: URLSessionWebSocketTask?
+    private var webSocketTask: (any TranscriptionWebSocket)?
     private var readyContinuation: CheckedContinuation<Void, Error>?
     private var hasResolvedReadyContinuation = false
     private var hasDeliveredFinalTranscript = false
+    private var hasFailed = false
     private var isAwaitingExplicitFinalTranscript = false
     private var latestTranscriptText = ""
     private var activeTurnOrder: Int?
@@ -194,15 +197,17 @@ private final class AssemblyAIStreamingTranscriptionSession: NSObject, BuddyStre
 
     init(
         apiKey: String,
-        urlSession: URLSession,
+        makeWebSocket: @escaping (URLRequest) -> any TranscriptionWebSocket,
         keyterms: [String],
+        scheduleStreamOpenDeadline: @escaping TranscriptionDeadlineScheduler = TranscriptionDeadline.onTheMainQueue,
         onTranscriptUpdate: @escaping (String) -> Void,
         onCommittedTextUpdate: @escaping (String) -> Void,
         onFinalTranscriptReady: @escaping (String) -> Void,
         onError: @escaping (Error) -> Void
     ) {
         self.apiKey = apiKey
-        self.urlSession = urlSession
+        self.makeWebSocket = makeWebSocket
+        self.scheduleStreamOpenDeadline = scheduleStreamOpenDeadline
         self.keyterms = keyterms
         self.onTranscriptUpdate = onTranscriptUpdate
         self.onCommittedTextUpdate = onCommittedTextUpdate
@@ -216,17 +221,32 @@ private final class AssemblyAIStreamingTranscriptionSession: NSObject, BuddyStre
         var websocketRequest = URLRequest(url: websocketURL)
         websocketRequest.setValue(apiKey, forHTTPHeaderField: "Authorization")
 
-        let webSocketTask = urlSession.webSocketTask(with: websocketRequest)
+        let webSocketTask = makeWebSocket(websocketRequest)
         self.webSocketTask = webSocketTask
         webSocketTask.resume()
-
-        receiveNextMessage()
 
         try await withCheckedThrowingContinuation { continuation in
             stateQueue.async {
                 self.readyContinuation = continuation
+                self.scheduleGivingUpIfNotReadyInTime()
+                // Listening only once the wait is set up, so a quick Begin
+                // can't come before anyone waits for it.
+                self.receiveNextMessage()
             }
         }
+    }
+
+    /// Call only on `stateQueue`. A service that hasn't said it's ready in
+    /// time is given up on, so a stuck connection can't stall the take.
+    private func scheduleGivingUpIfNotReadyInTime() {
+        let deadlineWorkItem = DispatchWorkItem { [weak self] in
+            self?.stateQueue.async {
+                guard let self, !self.hasResolvedReadyContinuation else { return }
+                print("[AssemblyAI] ❌ Not ready after \(Int(TranscriptionDeadline.streamOpenTimeoutSeconds)) s; giving up")
+                self.failSessionOnStateQueue(with: TranscriptionStreamOpenTimeoutError(serviceName: "AssemblyAI"))
+            }
+        }
+        scheduleStreamOpenDeadline(TranscriptionDeadline.streamOpenTimeoutSeconds, deadlineWorkItem)
     }
 
     func appendAudioBuffer(_ audioBuffer: AVAudioPCMBuffer) {
@@ -426,21 +446,30 @@ private final class AssemblyAIStreamingTranscriptionSession: NSObject, BuddyStre
     }
 
     private func failSession(with error: Error) {
-        resolveReadyContinuationIfNeeded(with: .failure(error))
         stateQueue.async {
-            let latestTranscriptText = self.bestAvailableTranscriptText()
-
-            if self.isAwaitingExplicitFinalTranscript
-                && !self.hasDeliveredFinalTranscript
-                && !latestTranscriptText.isEmpty {
-                print("[AssemblyAI] ⚠️ WebSocket error during active session, delivering partial transcript as fallback: \(error.localizedDescription)")
-                self.deliverFinalTranscriptIfNeeded(latestTranscriptText)
-                return
-            }
-            print("[AssemblyAI] ❌ Session failed with error: \(error.localizedDescription)")
-
-            self.onError(error)
+            self.failSessionOnStateQueue(with: error)
         }
+    }
+
+    /// Call only on `stateQueue`. A session fails once, and closes its
+    /// socket: one refused or given up on before it was ready doesn't stay
+    /// open.
+    private func failSessionOnStateQueue(with error: Error) {
+        resolveReadyContinuationOnStateQueue(with: .failure(error))
+        // Closing the socket after the transcript was delivered, or after
+        // the session failed, isn't another failure.
+        guard !hasDeliveredFinalTranscript, !hasFailed else { return }
+        let latestTranscriptText = bestAvailableTranscriptText()
+
+        if isAwaitingExplicitFinalTranscript && !latestTranscriptText.isEmpty {
+            print("[AssemblyAI] ⚠️ WebSocket error during active session, delivering partial transcript as fallback: \(error.localizedDescription)")
+            deliverFinalTranscriptIfNeeded(latestTranscriptText)
+            return
+        }
+        hasFailed = true
+        print("[AssemblyAI] ❌ Session failed with error: \(error.localizedDescription)")
+        webSocketTask?.cancel(with: .goingAway, reason: nil)
+        onError(error)
     }
 
     private func bestAvailableTranscriptText() -> String {
@@ -456,18 +485,23 @@ private final class AssemblyAIStreamingTranscriptionSession: NSObject, BuddyStre
 
     private func resolveReadyContinuationIfNeeded(with result: Result<Void, Error>) {
         stateQueue.async {
-            guard !self.hasResolvedReadyContinuation else { return }
-            self.hasResolvedReadyContinuation = true
-
-            switch result {
-            case .success:
-                self.readyContinuation?.resume()
-            case .failure(let error):
-                self.readyContinuation?.resume(throwing: error)
-            }
-
-            self.readyContinuation = nil
+            self.resolveReadyContinuationOnStateQueue(with: result)
         }
+    }
+
+    /// Call only on `stateQueue`.
+    private func resolveReadyContinuationOnStateQueue(with result: Result<Void, Error>) {
+        guard !hasResolvedReadyContinuation else { return }
+        hasResolvedReadyContinuation = true
+
+        switch result {
+        case .success:
+            readyContinuation?.resume()
+        case .failure(let error):
+            readyContinuation?.resume(throwing: error)
+        }
+
+        readyContinuation = nil
     }
 
     private static func makeWebsocketURL(keyterms: [String]) throws -> URL {

@@ -397,6 +397,8 @@ final class BuddyDictationManager: NSObject, ObservableObject {
     private var textBeforeSpeechForCurrentTake: String?
     /// How long a take let go while connecting waits for the connection.
     private static let sessionStartWaitAfterReleaseSeconds: TimeInterval = 15
+    /// Shown when that wait runs out, so the take doesn't end without a word.
+    private static let sessionStartWaitRanOutMessage = "The speech service didn't answer in time."
     private var activeStartSource: BuddyDictationStartSource?
     private var draftCallbacks: BuddyDictationDraftCallbacks?
     /// Everything heard so far, as it's heard (for the overlay).
@@ -686,9 +688,12 @@ final class BuddyDictationManager: NSObject, ObservableObject {
         guard activeTranscriptionSession != nil else {
             // Still connecting: the audio waits in captureFirstAudioBuffer,
             // and the transcript is asked for once the session is ready —
-            // or the take ends empty if it never is.
+            // or the take ends, saying so, if it never is.
             isFinalTranscriptRequestedBeforeSessionStarted = true
-            scheduleFinalizeFallback(afterSeconds: Self.sessionStartWaitAfterReleaseSeconds)
+            scheduleFinalizeFallback(
+                afterSeconds: Self.sessionStartWaitAfterReleaseSeconds,
+                errorMessageWhenItFires: Self.sessionStartWaitRanOutMessage
+            )
             return
         }
         requestFinalTranscriptAndScheduleFallback(fallbackDelaySeconds: nil)
@@ -705,13 +710,19 @@ final class BuddyDictationManager: NSObject, ObservableObject {
         scheduleFinalizeFallback(afterSeconds: finalTranscriptFallbackDelaySeconds)
     }
 
-    private func scheduleFinalizeFallback(afterSeconds finalTranscriptFallbackDelaySeconds: TimeInterval) {
+    private func scheduleFinalizeFallback(
+        afterSeconds finalTranscriptFallbackDelaySeconds: TimeInterval,
+        errorMessageWhenItFires: String? = nil
+    ) {
         finalizeFallbackWorkItem?.cancel()
         let shouldSubmitFinalDraftWhenFallbackTriggers = shouldAutomaticallySubmitFinalDraft
         let sessionGenerationWhenScheduled = dictationSessionGeneration
         let fallbackWorkItem = DispatchWorkItem { [weak self] in
             Task { @MainActor in
                 guard let self, self.dictationSessionGeneration == sessionGenerationWhenScheduled else { return }
+                if let errorMessageWhenItFires {
+                    self.lastErrorMessage = errorMessageWhenItFires
+                }
                 self.finishCurrentDictationSessionIfNeeded(
                     shouldSubmitFinalDraft: shouldSubmitFinalDraftWhenFallbackTriggers
                 )

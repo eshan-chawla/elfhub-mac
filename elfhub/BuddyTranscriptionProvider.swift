@@ -41,13 +41,29 @@ protocol TranscriptionWebSocket: AnyObject {
 extension URLSessionWebSocketTask: TranscriptionWebSocket {}
 
 /// Runs `deadlineWorkItem` once `delaySeconds` have passed: how a live
-/// session stops waiting for the last words after key-up. Tests pass their
-/// own, to make the deadline pass when they choose.
-typealias FinalTranscriptDeadlineScheduler = (_ delaySeconds: TimeInterval, _ deadlineWorkItem: DispatchWorkItem) -> Void
+/// session stops waiting for its service to be ready, and for the last
+/// words after key-up. Tests pass their own, to make a deadline pass when
+/// they choose.
+typealias TranscriptionDeadlineScheduler = (_ delaySeconds: TimeInterval, _ deadlineWorkItem: DispatchWorkItem) -> Void
 
-nonisolated enum FinalTranscriptDeadline {
-    static let onTheMainQueue: FinalTranscriptDeadlineScheduler = { delaySeconds, deadlineWorkItem in
+nonisolated enum TranscriptionDeadline {
+    /// A live session whose service hasn't said it's ready by then gives
+    /// up: it fails and closes its socket, so a slow or stuck service
+    /// can't stall the take.
+    static let streamOpenTimeoutSeconds: TimeInterval = 8
+
+    static let onTheMainQueue: TranscriptionDeadlineScheduler = { delaySeconds, deadlineWorkItem in
         DispatchQueue.main.asyncAfter(deadline: .now() + delaySeconds, execute: deadlineWorkItem)
+    }
+}
+
+/// A live session's service didn't say it was ready within
+/// `TranscriptionDeadline.streamOpenTimeoutSeconds`.
+struct TranscriptionStreamOpenTimeoutError: LocalizedError {
+    let serviceName: String
+
+    var errorDescription: String? {
+        "\(serviceName) didn't connect in time."
     }
 }
 

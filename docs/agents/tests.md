@@ -54,9 +54,10 @@ One entry per test file, with what it covers.
 - `RecordingFallbackTranscriptionTests` (audible seconds counted, a take over the limit not kept; a failed, unstarted or empty stream
   transcribed from the recording, a stream's answer used as it is, a recording-only take; OpenAI live and Scribe sessions over a fake
   socket: an answer cut off by the grace deadline or by a socket that breaks after key-up transcribed from the recording once, the
-  stream's words kept when the recording can't be; a take over the cap says it was too long, also after an empty answer, while an
-  incomplete answer to it keeps its words;
-  Scribe's batch request, answers and refused keyterms, and which takes use it)
+  stream's words kept when the recording can't be; a stream that never opens, or falls more than 30 s of audio behind, leaves the
+  take to the recording, which records before the stream opens; a take over the cap says it was too long, also after an empty answer,
+  while an incomplete answer to it keeps its words; each live session (also AssemblyAI) closes its socket when refused and gives up
+  on a service not ready in 8 s, failing once; Scribe's batch request, answers and refused keyterms, and which takes use it)
 - `OnDeviceTranscriptionGuardTests` (`[BLANK_AUDIO]` is no words, a short take whole, long takes cut inside their pauses or at the limit,
   a silent take never decoded, an empty answer tried once more and a second believed)
 - `AppUpdateTests` (which builds update, feed override, shipped Sparkle settings)
@@ -131,8 +132,9 @@ One entry per test file, with what it covers.
   language setting and Apple's locale for it, audio in chunks of at least 100 ms, the committing chunk ending in silence, advisory
   warnings, reading answers, the missing-key message; v3 Live by default and v2 as a choice, a long take committed at a pause after 20 s
   or at 30 s, `previous_text` cut to the end of what came before and sent only when given)
-- `SpeechCaptureTests` (audio heard while connecting goes in first, in order, as copies, at most 30 s; sessions that ignore the text
-  before speech; the resampler's tail at the end of a take; a silent take never uploaded; M4A for OpenAI and WAV for other servers, both built without a file; the WAV header)
+- `SpeechCaptureTests` (audio heard while connecting goes in first, in order, as copies, at most 30 s, a buffer that can't wait
+  reported; sessions that ignore the text before speech; the resampler's tail at the end of a take; a silent take never uploaded; M4A
+  for OpenAI and WAV for other servers, both built without a file; the WAV header)
 - `ProviderAccountBalanceTests` (which models have a balance to read, one account per key, each service's request, reading OpenRouter /
   DeepSeek / ElevenLabs answers, errors, never from the test host)
 - `LanguageModelUsageTests` (each provider's counts with cached input apart, OpenRouter's cost, only known servers asked, the bundled price
