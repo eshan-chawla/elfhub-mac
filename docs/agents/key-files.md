@@ -655,8 +655,9 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   different voice per side Elf) and `ElevenLabsVoicePicker`.
 - **`ElevenLabsVoicePresets.json`** (~45 lines) — The Recommended ElevenLabs voices, the main Elf's default and the side-Elf rotation — edit
   to change the defaults (source and date in its `_about`).
-- **`ScreenActionCoordinator.swift`** (~1680 lines) — Owns screen-action preferences and the newest-turn token (`beginTurn`); resolves
-  actions against real UI (`ResolvedScreenAction`), applies `ConsentPolicy`, re-resolves each action right before it fires (approval bound
+- **`ScreenActionCoordinator.swift`** (~1820 lines) — Owns screen-action preferences and the newest-turn token (`beginTurn`); resolves
+  actions against real UI (`ResolvedScreenAction`), hands back a step on elfhub's own window or keys while elfhub has the keyboard
+  (`usersStepReasonForOwnWindow`), applies `ConsentPolicy`, re-resolves each action right before it fires (approval bound
   to the shown target, fresh approval when riskier), previews then fires (AX first, then events) with stop support, restores the pointer,
   logs to `ComputerUseAuditLog`, and emits acting events. Multi-step runs: `performActionInComputerUseRun` (resolve → user's step ends the
   run → an awaited card when needed — the first step when every action asks, a step into another app, anything ConsentPolicy flags — →

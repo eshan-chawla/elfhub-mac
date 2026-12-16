@@ -10,6 +10,7 @@
 
 import Carbon.HIToolbox
 import CoreGraphics
+import Foundation
 import Testing
 @testable import elfhub
 
@@ -166,4 +167,152 @@ struct ScreenActionExecutionTests {
         #expect(!AccessibilityElementActions.shouldInsertTextWithAccessibility(longText, into: facts(role: "AXTextArea", isInsideWebContent: true)))
         #expect(!AccessibilityElementActions.shouldInsertTextWithAccessibility(longText, into: facts(role: "AXTextField", isSecureTextField: true)))
     }
+
+    // MARK: - elfhub's own window
+
+    @Test func aPointerStepOnElfhubsOwnWindowIsTheUsersStep() {
+        let targetPixel = CGPoint(x: 100, y: 200)
+        let pointerSteps: [CompanionScreenAction] = [
+            .click(screenshotPixel: targetPixel, label: nil, screenNumber: nil),
+            .doubleClick(screenshotPixel: targetPixel, label: nil, screenNumber: nil),
+            .tripleClick(screenshotPixel: targetPixel, label: nil, screenNumber: nil),
+            .rightClick(screenshotPixel: targetPixel, label: nil, screenNumber: nil),
+            .drag(fromScreenshotPixel: targetPixel, toScreenshotPixel: CGPoint(x: 300, y: 200), screenNumber: nil),
+            .scroll(screenshotPixel: targetPixel, direction: .down, screenNumber: nil),
+        ]
+        for pointerStep in pointerSteps {
+            #expect(ScreenActionCoordinator.usersStepReasonForOwnWindow(action: pointerStep, ownWindowIsAtTargetPoint: true, ownWindowIsAtDragEndPoint: false, ownWindowHasKeyboardFocus: true)
+                == ScreenActionCoordinator.ownWindowCoversTargetReason)
+            #expect(ScreenActionCoordinator.usersStepReasonForOwnWindow(action: pointerStep, ownWindowIsAtTargetPoint: false, ownWindowIsAtDragEndPoint: false, ownWindowHasKeyboardFocus: true) == nil)
+        }
+        // A drag that would let go on elfhub's window is held back too.
+        #expect(ScreenActionCoordinator.usersStepReasonForOwnWindow(action: pointerSteps[4], ownWindowIsAtTargetPoint: false, ownWindowIsAtDragEndPoint: true, ownWindowHasKeyboardFocus: true)
+            == ScreenActionCoordinator.ownWindowCoversTargetReason)
+        // Moving the pointer touches nothing; typing and keys depend only on who has the keyboard.
+        #expect(ScreenActionCoordinator.usersStepReasonForOwnWindow(action: .moveMouse(screenshotPixel: targetPixel, screenNumber: nil), ownWindowIsAtTargetPoint: true, ownWindowIsAtDragEndPoint: true, ownWindowHasKeyboardFocus: true) == nil)
+        for keyboardStep in [CompanionScreenAction.type(text: "hello"), .key(comboString: "cmd+s")] {
+            #expect(ScreenActionCoordinator.usersStepReasonForOwnWindow(action: keyboardStep, ownWindowIsAtTargetPoint: true, ownWindowIsAtDragEndPoint: true, ownWindowHasKeyboardFocus: false) == nil)
+            #expect(ScreenActionCoordinator.usersStepReasonForOwnWindow(action: keyboardStep, ownWindowIsAtTargetPoint: false, ownWindowIsAtDragEndPoint: false, ownWindowHasKeyboardFocus: true)
+                == ScreenActionCoordinator.ownWindowHasKeyboardReason)
+        }
+    }
+
+    /// A coordinator whose window checks answer from these, never from the
+    /// test host's real windows.
+    private func coordinator(
+        ownWindowAtAppKitPoints ownWindowAppKitPoints: [CGPoint],
+        ownWindowHasKeyboardFocus: Bool
+    ) -> ScreenActionCoordinator {
+        let screenActionCoordinator = ScreenActionCoordinator(wakeGuard: FakeComputerUseWakeGuard())
+        screenActionCoordinator.ownWindowWouldReceivePointerEvent = { appKitGlobalPoint in
+            ownWindowAppKitPoints.contains(appKitGlobalPoint)
+        }
+        screenActionCoordinator.ownWindowHasKeyboardFocus = { ownWindowHasKeyboardFocus }
+        return screenActionCoordinator
+    }
+
+    /// A step as resolveSingleAction hands it to the consent check when it
+    /// lands in elfhub's own UI: Accessibility gives no facts for it.
+    private func consentContextWithoutFacts(
+        for action: CompanionScreenAction,
+        frontmostApplicationBundleIdentifier: String
+    ) -> ScreenActionConsentContext {
+        ScreenActionConsentContext(
+            action: action,
+            targetElementFacts: nil,
+            frontmostApplicationBundleIdentifier: frontmostApplicationBundleIdentifier,
+            isTargetApplicationPrivacyBlocked: false,
+            userUtterance: "make the title bold"
+        )
+    }
+
+    @Test func elfhubsOwnWindowHandsAStepBackBeforeConsentPolicyJudgesIt() {
+        let appKitTargetPoint = CGPoint(x: 400, y: 300)
+        // The model's label says Send, so ConsentPolicy alone would ask for a yes.
+        let sendClick = CompanionScreenAction.click(screenshotPixel: CGPoint(x: 800, y: 600), label: "Send", screenNumber: nil)
+        let sendClickContext = consentContextWithoutFacts(for: sendClick, frontmostApplicationBundleIdentifier: "com.apple.Safari")
+        // A typed newline in Mail would send.
+        let typedSend = CompanionScreenAction.type(text: "see you then\n")
+        let typedSendContext = consentContextWithoutFacts(for: typedSend, frontmostApplicationBundleIdentifier: "com.apple.mail")
+
+        // elfhub's window is the top window where the click lands; with keys held it's still a click.
+        let ownWindowAtTarget = coordinator(ownWindowAtAppKitPoints: [appKitTargetPoint], ownWindowHasKeyboardFocus: false)
+        let coveredClick = ownWindowAtTarget.consentDecisionAndConsequentialEffect(
+            for: sendClickContext, appKitTargetPoint: appKitTargetPoint, coreGraphicsDragEndPoint: nil
+        )
+        #expect(coveredClick.consentDecision == .usersStep(reason: ScreenActionCoordinator.ownWindowCoversTargetReason))
+        #expect(coveredClick.consequentialEffect == nil)
+        let coveredCommandClick = ownWindowAtTarget.consentDecisionAndConsequentialEffect(
+            for: consentContextWithoutFacts(for: .withModifierKeys(["cmd"], sendClick), frontmostApplicationBundleIdentifier: "com.apple.Safari"),
+            appKitTargetPoint: appKitTargetPoint,
+            coreGraphicsDragEndPoint: nil
+        )
+        #expect(coveredCommandClick.consentDecision == .usersStep(reason: ScreenActionCoordinator.ownWindowCoversTargetReason))
+
+        // A drag judged where it lets go: the end point is asked in AppKit coordinates.
+        let coreGraphicsDragEndPoint = CGPoint(x: 500, y: 100)
+        let appKitDragEndPoint = GlobalCoordinateSpaceConversion.appKitPoint(fromCoreGraphicsGlobalPoint: coreGraphicsDragEndPoint)
+        let dragOntoOwnWindow = coordinator(ownWindowAtAppKitPoints: [appKitDragEndPoint], ownWindowHasKeyboardFocus: false)
+            .consentDecisionAndConsequentialEffect(
+                for: consentContextWithoutFacts(
+                    for: .drag(fromScreenshotPixel: CGPoint(x: 800, y: 600), toScreenshotPixel: CGPoint(x: 1000, y: 1000), screenNumber: nil),
+                    frontmostApplicationBundleIdentifier: "com.apple.finder"
+                ),
+                appKitTargetPoint: appKitTargetPoint,
+                coreGraphicsDragEndPoint: coreGraphicsDragEndPoint
+            )
+        #expect(dragOntoOwnWindow.consentDecision == .usersStep(reason: ScreenActionCoordinator.ownWindowCoversTargetReason))
+
+        // Keys while elfhub has the keyboard would go into elfhub.
+        let typedIntoOwnWindow = coordinator(ownWindowAtAppKitPoints: [], ownWindowHasKeyboardFocus: true)
+            .consentDecisionAndConsequentialEffect(for: typedSendContext, appKitTargetPoint: nil, coreGraphicsDragEndPoint: nil)
+        #expect(typedIntoOwnWindow.consentDecision == .usersStep(reason: ScreenActionCoordinator.ownWindowHasKeyboardReason))
+        #expect(typedIntoOwnWindow.consequentialEffect == nil)
+
+        // Neither: ConsentPolicy judges the step as before.
+        let neitherOwnWindow = coordinator(ownWindowAtAppKitPoints: [], ownWindowHasKeyboardFocus: false)
+        for consentContext in [sendClickContext, typedSendContext] {
+            let judgement = neitherOwnWindow.consentDecisionAndConsequentialEffect(
+                for: consentContext, appKitTargetPoint: appKitTargetPoint, coreGraphicsDragEndPoint: nil
+            )
+            #expect(judgement.consentDecision == ConsentPolicy.evaluate(consentContext))
+            #expect(judgement.consentDecision == .requiresExplicitConfirmation(reason: "this would send something"))
+            #expect(judgement.consequentialEffect == .send)
+        }
+    }
+
+    @Test func resolvesOwnWindowAndKeyboardBeforeApplyingConsentPolicy() async {
+        let capture = FakeComputerUseScreen.capture(imageData: Data())
+        let targetPixel = CGPoint(x: 200, y: 150)
+        let targetPoint = GlobalCoordinateSpaceConversion.appKitPoint(
+            fromCoreGraphicsGlobalPoint: capture.coreGraphicsGlobalPoint(fromScreenshotPixel: targetPixel)
+        )
+        let sendClick = CompanionScreenAction.click(screenshotPixel: targetPixel, label: "Send", screenNumber: nil)
+        let screenActionCoordinator = coordinator(
+            ownWindowAtAppKitPoints: [targetPoint],
+            ownWindowHasKeyboardFocus: true
+        )
+        let coveredClick = await screenActionCoordinator.resolveSingleAction(
+            sendClick, screenCaptures: [capture], userUtterance: "make the title bold",
+            readElementFacts: { _ in nil }, frontmostApplicationBundleIdentifier: nil
+        )
+        #expect(coveredClick.consentDecision == .usersStep(reason: ScreenActionCoordinator.ownWindowCoversTargetReason))
+        #expect(coveredClick.consequentialEffect == nil)
+
+        let coveredTyping = await screenActionCoordinator.resolveSingleAction(
+            .type(text: "hello"), screenCaptures: [capture], userUtterance: "type hello",
+            readElementFacts: { _ in nil }, frontmostApplicationBundleIdentifier: nil
+        )
+        #expect(coveredTyping.consentDecision == .usersStep(reason: ScreenActionCoordinator.ownWindowHasKeyboardReason))
+
+        screenActionCoordinator.ownWindowWouldReceivePointerEvent = { _ in false }
+        screenActionCoordinator.ownWindowHasKeyboardFocus = { false }
+        let uncoveredClick = await screenActionCoordinator.resolveSingleAction(
+            sendClick, screenCaptures: [capture], userUtterance: "make the title bold",
+            readElementFacts: { _ in nil }, frontmostApplicationBundleIdentifier: nil
+        )
+        #expect(uncoveredClick.consentDecision == .requiresExplicitConfirmation(reason: "this would send something"))
+        #expect(uncoveredClick.consequentialEffect == .send)
+    }
+
 }

@@ -92,6 +92,9 @@ is inserted with Accessibility (`AccessibilityElementActions`, never in web cont
 (unknown keys refused), follow the current keyboard layout (`UCKeyTranslate`) and press real modifier keys; the pointer returns where the
 user left it if they didn't move it. Every decision and outcome goes to the local action log (`ComputerUseAuditLog`, `ActionLog.jsonl`,
 never typed text; Settings › Privacy & permissions). Typing clears modifier flags and yields between characters.
+Accessibility omits elfhub's own windows, so a pointer step that would land on one is the user's step.
+Typing and key presses are also the user's step while elfhub has the keyboard.
+The overlay passes clicks through and cannot become the key window.
 
 **Dual-Hosted UI, Shared Components**: The main window hosts `MainAppView` (chat first: the sidebar is the chat list, with a Tutorial row
 while it runs, and the detail pane the active chat; a banner in the chat links to Settings › Models while no model is ready; Support and

@@ -1487,12 +1487,18 @@ final class ScreenActionCoordinator: ObservableObject {
     /// Resolves one action against the screen as it is right now: where it
     /// lands, which real element is there (or has keyboard focus, for
     /// keystrokes), which app is in front, and how much consent it needs.
-    private func resolveSingleAction(
+    func resolveSingleAction(
         _ action: CompanionScreenAction,
         screenCaptures: [CompanionScreenCapture],
-        userUtterance: String
+        userUtterance: String,
+        readElementFacts: @MainActor (CGPoint?) async -> AccessibilityElementFacts? = { coreGraphicsPoint in
+            if let coreGraphicsPoint {
+                return await AccessibilityElementLocator.elementFacts(atCoreGraphicsGlobalPoint: coreGraphicsPoint)
+            }
+            return await AccessibilityElementLocator.focusedElementFacts()
+        },
+        frontmostApplicationBundleIdentifier: String? = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
     ) async -> ResolvedScreenAction {
-        let frontmostApplicationBundleIdentifier = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
         var coreGraphicsTargetPoint: CGPoint?
         var appKitTargetPoint: CGPoint?
         var displayFrame: CGRect?
@@ -1503,13 +1509,13 @@ final class ScreenActionCoordinator: ObservableObject {
            let dragEndCapture = CompanionScreenCapture.targetCapture(screenNumber: screenNumber, in: screenCaptures) {
             let dragEndPoint = dragEndCapture.coreGraphicsGlobalPoint(fromScreenshotPixel: toScreenshotPixel)
             coreGraphicsDragEndPoint = dragEndPoint
-            dragDropTargetElementFacts = await AccessibilityElementLocator.elementFacts(atCoreGraphicsGlobalPoint: dragEndPoint)
+            dragDropTargetElementFacts = await readElementFacts(dragEndPoint)
         }
 
         if let actionTarget = Self.targetScreenshotPixel(of: action),
            let targetCapture = CompanionScreenCapture.targetCapture(screenNumber: actionTarget.screenNumber, in: screenCaptures) {
             let modelCoreGraphicsPoint = targetCapture.coreGraphicsGlobalPoint(fromScreenshotPixel: actionTarget.screenshotPixel)
-            targetElementFacts = await AccessibilityElementLocator.elementFacts(atCoreGraphicsGlobalPoint: modelCoreGraphicsPoint)
+            targetElementFacts = await readElementFacts(modelCoreGraphicsPoint)
             let resolvedCoreGraphicsPoint = Self.snappedClickPoint(
                 for: action,
                 modelCoreGraphicsPoint: modelCoreGraphicsPoint,
@@ -1522,7 +1528,7 @@ final class ScreenActionCoordinator: ObservableObject {
         } else if Self.isKeystrokeAction(action) {
             // Typed text and key presses land in the focused element, so
             // that's the element consent judges (password field, web page, app).
-            targetElementFacts = await AccessibilityElementLocator.focusedElementFacts()
+            targetElementFacts = await readElementFacts(nil)
         }
 
         // Opening an app or a website works in that app (or the browser).
@@ -1561,6 +1567,11 @@ final class ScreenActionCoordinator: ObservableObject {
                 || PrivateWebsiteList.shared.isPrivate(host: dragDropTargetElementFacts?.webPageHost)
                 || PrivateWebsiteList.shared.isPrivate(host: openedWebsiteHost)
         )
+        let consentJudgement = consentDecisionAndConsequentialEffect(
+            for: consentContext,
+            appKitTargetPoint: appKitTargetPoint,
+            coreGraphicsDragEndPoint: coreGraphicsDragEndPoint
+        )
 
         return ResolvedScreenAction(
             action: action,
@@ -1569,12 +1580,99 @@ final class ScreenActionCoordinator: ObservableObject {
             displayFrame: displayFrame,
             targetElementFacts: targetElementFacts,
             frontmostApplicationBundleIdentifier: frontmostApplicationBundleIdentifier,
-            consentDecision: ConsentPolicy.evaluate(consentContext),
-            consequentialEffect: ConsentPolicy.consequentialEffect(of: consentContext),
+            consentDecision: consentJudgement.consentDecision,
+            consequentialEffect: consentJudgement.consequentialEffect,
             coreGraphicsDragEndPoint: coreGraphicsDragEndPoint,
             dragDropTargetElementFacts: dragDropTargetElementFacts,
             openedApplicationBundleIdentifier: openedApplicationBundleIdentifier
         )
+    }
+
+    // MARK: - elfhub's own window
+
+    nonisolated static let ownWindowCoversTargetReason = "my own window is covering that spot, so i can't click there. move it aside and say continue."
+    nonisolated static let ownWindowHasKeyboardReason = "my own window has the keyboard, so what i type would go into elfhub. click where it should go and say continue."
+
+    /// Whether keys would go to elfhub: it is the frontmost app, or one of its non-activating panels is key. Replaced in tests.
+    var ownWindowHasKeyboardFocus: () -> Bool = {
+        NSApp.keyWindow != nil
+            || NSWorkspace.shared.frontmostApplication?.processIdentifier == ProcessInfo.processInfo.processIdentifier
+    }
+
+    /// Whether a window of elfhub's that takes mouse events is the top window at the point. Replaced in tests.
+    var ownWindowWouldReceivePointerEvent: (_ appKitGlobalPoint: CGPoint) -> Bool = { appKitGlobalPoint in
+        ScreenActionCoordinator.defaultOwnWindowWouldReceivePointerEvent(atAppKitGlobalPoint: appKitGlobalPoint)
+    }
+
+    static func defaultOwnWindowWouldReceivePointerEvent(atAppKitGlobalPoint appKitGlobalPoint: CGPoint) -> Bool {
+        let topWindowNumber = NSWindow.windowNumber(at: appKitGlobalPoint, belowWindowWithWindowNumber: 0)
+        // Only elfhub's own windows are found by number: another app's is nil.
+        guard let topWindow = NSApp.window(withWindowNumber: topWindowNumber) else { return false }
+        // The overlay (pointer, marks, status pill) is click-through, so a
+        // click there reaches whatever is below it.
+        return !topWindow.ignoresMouseEvents
+    }
+
+    /// The reason a pointer step is the user's, or nil. A pointer move touches nothing and is never held back.
+    /// Typing and keys are the user's while elfhub has the keyboard, wherever the pointer is.
+    nonisolated static func usersStepReasonForOwnWindow(
+        action: CompanionScreenAction,
+        ownWindowIsAtTargetPoint: Bool,
+        ownWindowIsAtDragEndPoint: Bool,
+        ownWindowHasKeyboardFocus: Bool
+    ) -> String? {
+        switch action {
+        case .click, .doubleClick, .tripleClick, .rightClick, .scroll:
+            return ownWindowIsAtTargetPoint ? ownWindowCoversTargetReason : nil
+        // A drag picks up where it starts and drops where it lets go.
+        case .drag:
+            return ownWindowIsAtTargetPoint || ownWindowIsAtDragEndPoint ? ownWindowCoversTargetReason : nil
+        case .type, .key:
+            return ownWindowHasKeyboardFocus ? ownWindowHasKeyboardReason : nil
+        // Opening an app or a website has no point to land on.
+        case .moveMouse, .openApplication, .openWebsite:
+            return nil
+        // Keys held don't change where a step lands: judged like the step
+        // itself. Unwrapped here rather than with withoutModifierKeys, which
+        // is main-actor isolated and this function is not.
+        case let .withModifierKeys(_, innerAction):
+            return usersStepReasonForOwnWindow(
+                action: innerAction,
+                ownWindowIsAtTargetPoint: ownWindowIsAtTargetPoint,
+                ownWindowIsAtDragEndPoint: ownWindowIsAtDragEndPoint,
+                ownWindowHasKeyboardFocus: ownWindowHasKeyboardFocus
+            )
+        }
+    }
+
+    /// The consent a resolved step needs, and its consequential effect. A
+    /// step that would land on elfhub's own window, or type while elfhub has
+    /// the keyboard, is the user's step: Accessibility gives no facts for
+    /// elfhub's own UI (AccessibilityElementLocator leaves it out), so
+    /// ConsentPolicy would judge it blind. Anything else is ConsentPolicy's.
+    /// Asked once the step's Accessibility lookups are done, the latest
+    /// point before it fires: typing and keys have no pointer preview, so no
+    /// pause comes between here and the first key, and after an approval
+    /// card the step is resolved and asked again. Internal, not private,
+    /// only so tests can drive it with the window checks replaced.
+    func consentDecisionAndConsequentialEffect(
+        for consentContext: ScreenActionConsentContext,
+        appKitTargetPoint: CGPoint?,
+        coreGraphicsDragEndPoint: CGPoint?
+    ) -> (consentDecision: ScreenActionConsentDecision, consequentialEffect: ConsentSensitiveEffect?) {
+        let ownWindowIsAtTargetPoint = appKitTargetPoint.map { ownWindowWouldReceivePointerEvent($0) } ?? false
+        let ownWindowIsAtDragEndPoint = coreGraphicsDragEndPoint.map { dragEndPoint in
+            ownWindowWouldReceivePointerEvent(GlobalCoordinateSpaceConversion.appKitPoint(fromCoreGraphicsGlobalPoint: dragEndPoint))
+        } ?? false
+        if let ownWindowReason = Self.usersStepReasonForOwnWindow(
+            action: consentContext.action,
+            ownWindowIsAtTargetPoint: ownWindowIsAtTargetPoint,
+            ownWindowIsAtDragEndPoint: ownWindowIsAtDragEndPoint,
+            ownWindowHasKeyboardFocus: ownWindowHasKeyboardFocus()
+        ) {
+            return (.usersStep(reason: ownWindowReason), nil)
+        }
+        return (ConsentPolicy.evaluate(consentContext), ConsentPolicy.consequentialEffect(of: consentContext))
     }
 
     private static func isKeystrokeAction(_ action: CompanionScreenAction) -> Bool {
