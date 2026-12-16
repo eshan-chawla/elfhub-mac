@@ -664,8 +664,12 @@
   1 s, the pill says it may still paste and the words wait for Copy; the log entry says so, length only); the clipboard answers every
   read with the words for 3 s after ⌘V (a read, maybe a clipboard manager's, counts as pasted but ends nothing early), so a late ⌘V
   never pastes the old clipboard, and comes back only then, unless something was copied meanwhile; while those 3 s are open another
-  paste never borrows the clipboard (no ⌘V, its words are typed); each paste has a generation, so an earlier paste's late deadline
-  never ends a later paste's wait. `DictationSpacing` puts a space before the words after a letter
+  paste never borrows the clipboard (no ⌘V; it goes on down the ladder: typed where typing is in the plan, else "copy it from the
+  menu bar", as a target that isn't a text field is paste-only); each paste has a generation, so an earlier paste's late deadline
+  never ends a later paste's wait. The hard lines hold while typing: Secure Event Input is checked between typed pieces (all three
+  `shouldContinue` closures of `FocusedFieldDictationController`), and the lines are re-checked on a fresh read right before the typing
+  method (`FocusedFieldTextInserter.refusalRightBeforeTyping`, the live typer's key-up addition), stopping with nothing typed.
+  `DictationSpacing` puts a space before the words after a letter
   or punctuation. One action-log entry per take ("dictate", length only; a take discarded after "As you speak" typed words is logged too,
   as stopped by the user; one that typed nothing logs nothing). The menu bar panel's `LastDictationRow` shows the last take
   (memory only) with Copy; Settings › Controls › "Dictate into any app" (`DictationSettingsRows`) has the key, hold or tap, the fn-key

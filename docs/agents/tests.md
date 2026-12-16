@@ -41,6 +41,9 @@ One entry per test file, with what it covers.
   it, a moved caret or field and the hard lines stop it, keys wait while a modifier is held, line breaks as spaces, the rest at key-up,
   the swap to the cleaned text only while untouched, after a failed swap the rest only while the words are exactly as typed, when you
   let go by default)
+- `HardLinesHoldWhileTypingTests` (Secure Event Input turning on mid-typing stops the controller's `shouldContinue` closures; the
+  hard lines re-checked right before the typing method refuse with nothing typed, in the inserter's ladder and at the live typer's
+  key-up; Secure Event Input and the field are injected)
 - `LiveTypingKeyUpReplacementTests` (a failed key-up swap on a fake field: refused or ignored, the selection collapses to the words'
   end with nothing deleted; a swap that went in unseen keeps its caret and the rest isn't added again; new text the app left selected
   collapses to its end and gets nothing added after it; a selection that can't be read is reported unknown, so an unseen swap that

@@ -276,21 +276,10 @@ enum FocusedFieldTextInserter {
             textBeforeCaret: textBeforeCaret,
             lastTextInsertedIntoSameField: lastTextInsertedIntoSameField
         ) + text
-        let circumstances = DictationInsertionCircumstances(
-            isTargetElfhubItself: target.isElfhubItself,
-            isTargetApplicationStillFrontmost: frontmostApplication?.processIdentifier == target.processIdentifier,
-            isSecureEventInputEnabled: IsSecureEventInputEnabled(),
-            isScreenLockedOrAway: ComputerUseWakeGuards.forThisProcess().currentSessionUnavailability() != nil,
-            // The field's owner counts too: a panel over another app has
-            // the focus while that app stays in front.
-            isTargetApplicationPrivacyBlocked: DictationPrivacyGate.isPrivacyBlockedApplication(
-                focusedElementFacts: focusedElementFacts,
-                frontmostBundleIdentifier: frontmostApplication?.bundleIdentifier
-            ),
-            focusedElementRole: focusedElementFacts?.role,
-            isFocusedElementSecure: focusedElementFacts?.isSecureTextField ?? false,
-            isFocusedElementInsideWebContent: focusedElementFacts?.isInsideWebContent ?? false,
-            isSelectedTextRangeSettable: currentFocusedTextFieldContext?.isSelectedTextRangeSettable ?? false,
+        let circumstances = insertionCircumstances(
+            target: target,
+            focusedTextFieldContext: currentFocusedTextFieldContext,
+            frontmostApplication: frontmostApplication,
             isPasteFallbackEnabled: isPasteFallbackEnabled
         )
 
@@ -304,9 +293,62 @@ enum FocusedFieldTextInserter {
                 attempt: { method in
                     await perform(method, text: textWithSpacing, target: target, shouldContinue: shouldContinue)
                 },
-                shouldContinue: shouldContinue
+                shouldContinue: shouldContinue,
+                refusalRightBeforeTyping: {
+                    // The first read may be seconds old (a paste waits, the
+                    // Dictate key's modifiers are waited out): read again.
+                    let focusedTextFieldContextNow = await AccessibilityElementLocator.focusedTextFieldContext(
+                        maximumCharactersBeforeCaret: maximumCharactersBeforeCaret
+                    )
+                    return refusalRightBeforeTyping(
+                        text: text,
+                        circumstances: insertionCircumstances(
+                            target: target,
+                            focusedTextFieldContext: focusedTextFieldContextNow,
+                            frontmostApplication: NSWorkspace.shared.frontmostApplication,
+                            isPasteFallbackEnabled: isPasteFallbackEnabled
+                        )
+                    )
+                }
             )
         }
+    }
+
+    /// What the insert ladder decides on, read now. Also used right before
+    /// typing, so both reads judge the same things.
+    private static func insertionCircumstances(
+        target: DictationTarget,
+        focusedTextFieldContext: FocusedTextFieldContext?,
+        frontmostApplication: NSRunningApplication?,
+        isPasteFallbackEnabled: Bool
+    ) -> DictationInsertionCircumstances {
+        let focusedElementFacts = focusedTextFieldContext?.elementFacts
+        return DictationInsertionCircumstances(
+            isTargetElfhubItself: target.isElfhubItself,
+            isTargetApplicationStillFrontmost: frontmostApplication?.processIdentifier == target.processIdentifier,
+            isSecureEventInputEnabled: IsSecureEventInputEnabled(),
+            isScreenLockedOrAway: ComputerUseWakeGuards.forThisProcess().currentSessionUnavailability() != nil,
+            // The field's owner counts too: a panel over another app has
+            // the focus while that app stays in front.
+            isTargetApplicationPrivacyBlocked: DictationPrivacyGate.isPrivacyBlockedApplication(
+                focusedElementFacts: focusedElementFacts,
+                frontmostBundleIdentifier: frontmostApplication?.bundleIdentifier
+            ),
+            focusedElementRole: focusedElementFacts?.role,
+            isFocusedElementSecure: focusedElementFacts?.isSecureTextField ?? false,
+            isFocusedElementInsideWebContent: focusedElementFacts?.isInsideWebContent ?? false,
+            isSelectedTextRangeSettable: focusedTextFieldContext?.isSelectedTextRangeSettable ?? false,
+            isPasteFallbackEnabled: isPasteFallbackEnabled
+        )
+    }
+
+    /// The hard lines judged again on a fresh read, right before keys are
+    /// typed: the plan's own refusals, so the pill says the same things.
+    static func refusalRightBeforeTyping(text: String, circumstances: DictationInsertionCircumstances) -> DictationInsertionRefusal? {
+        if case let .refuse(refusal) = DictationInsertionPlanner.plan(text: text, circumstances: circumstances) {
+            return refusal
+        }
+        return nil
     }
 
     /// Tries the plan's methods in order until one puts the words in. A
@@ -316,9 +358,13 @@ enum FocusedFieldTextInserter {
         _ methods: [DictationInsertionMethod],
         insertedText: String,
         attempt: (DictationInsertionMethod) async -> DictationInsertionAttempt,
-        shouldContinue: () -> Bool
+        shouldContinue: () -> Bool,
+        refusalRightBeforeTyping: () async -> DictationInsertionRefusal? = { nil }
     ) async -> DictationInsertionOutcome {
         for method in methods {
+            if method == .typeCharacters, let refusal = await refusalRightBeforeTyping() {
+                return .refused(refusal)
+            }
             switch await attempt(method) {
             case .inserted:
                 return .inserted(method: method, insertedText: insertedText)

@@ -188,7 +188,12 @@ final class FocusedFieldLiveTyper {
                 textInTypedSpan: textInTypedSpanAfterFailedReplacement
             ) {
             case let .appendRemainder(remainderText, method):
-                return await appendRemainderAtKeyUp(remainderText, method: method, target: target)
+                return await appendRemainderAtKeyUp(
+                    remainderText,
+                    method: method,
+                    target: target,
+                    typedElementReference: typedElementReference
+                )
             case .nothingLeft, .replaceTypedSpan:
                 return .finished(textInField: ledger.typedText)
             case let .cannotFinish(reason):
@@ -196,7 +201,12 @@ final class FocusedFieldLiveTyper {
             }
 
         case let .appendRemainder(remainderText, method):
-            return await appendRemainderAtKeyUp(remainderText, method: method, target: target)
+            return await appendRemainderAtKeyUp(
+                    remainderText,
+                    method: method,
+                    target: target,
+                    typedElementReference: typedElementReference
+                )
 
         case let .cannotFinish(reason):
             return .stoppedPartway(typedText: ledger.typedText, reason: reason)
@@ -261,9 +271,23 @@ final class FocusedFieldLiveTyper {
 
     // MARK: At key-up
 
-    private func appendRemainderAtKeyUp(_ remainderText: String, method: LiveTypingMethod, target: DictationTarget) async -> LiveTypingOutcome {
+    private func appendRemainderAtKeyUp(
+        _ remainderText: String,
+        method: LiveTypingMethod,
+        target: DictationTarget,
+        typedElementReference: AccessibilityElementReference
+    ) async -> LiveTypingOutcome {
         if method == .typeCharacters {
             await Self.waitForModifierKeysToBeReleased()
+        }
+        // The plan was made on a read from before the wait (and before any
+        // failed swap): the hard lines are judged again right before the
+        // keys go, on a fresh read, and a field that can't be read gets nothing.
+        guard let circumstancesRightBeforeTyping = await fieldAccess.readCircumstances(typedElementReference, target) else {
+            return .stoppedPartway(typedText: ledger.typedText, reason: .fieldChanged)
+        }
+        if let hardLineReason = DictationTypingLedger.hardLineReason(in: circumstancesRightBeforeTyping) {
+            return .stoppedPartway(typedText: ledger.typedText, reason: hardLineReason)
         }
         guard await put(remainderText, method: method, target: target) else {
             return .stoppedPartway(typedText: ledger.typedText, reason: .insertFailed)

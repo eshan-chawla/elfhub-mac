@@ -277,7 +277,7 @@ struct DictationTypingLedger: Equatable {
     // MARK: Checks
 
     /// The lines dictation never crosses, whatever was typed.
-    private static func hardLineReason(in circumstances: LiveTypingCircumstances) -> LiveTypingStopReason? {
+    static func hardLineReason(in circumstances: LiveTypingCircumstances) -> LiveTypingStopReason? {
         if circumstances.isScreenLockedOrAway { return .screenLocked }
         if !circumstances.isTargetApplicationStillFrontmost { return .movedAway }
         if circumstances.isSecureEventInputEnabled { return .secureInput }

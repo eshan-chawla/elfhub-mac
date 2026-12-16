@@ -24,8 +24,9 @@
 //      does the clipboard come back, and only if nothing else was copied
 //      meanwhile.
 //  While those 3 s are open, another paste never borrows the clipboard: it
-//  presses no ⌘V and its words are typed instead, after the earlier ⌘V. Each
-//  paste carries a generation, so an earlier paste's late deadline never
+//  presses no ⌘V and goes on down the ladder: typed where typing is in the
+//  plan, else "copy it from the menu bar" (a target that isn't a text field
+//  is paste-only). Each paste carries a generation, so an earlier paste's late deadline never
 //  ends a later paste's wait.
 //  The idea and the read deadline come from OpenWhispr (MIT; see NOTICE).
 //

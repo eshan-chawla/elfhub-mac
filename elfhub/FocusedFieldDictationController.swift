@@ -20,6 +20,7 @@
 //
 
 import AppKit
+import Carbon
 import Combine
 import Foundation
 
@@ -75,7 +76,7 @@ final class FocusedFieldDictationController: ObservableObject {
     private(set) var keyGesture = DictationKeyGesture()
     /// Identifies the take now running, so a late callback from an earlier
     /// take never ends this one.
-    private var currentTakeIdentifier = UUID()
+    private(set) var currentTakeIdentifier = UUID()
     private var pendingStartTask: Task<Void, Never>?
     private var deliveryTask: Task<Void, Never>?
     private var targetCaptureTask: Task<DictationTarget?, Never>?
@@ -126,6 +127,22 @@ final class FocusedFieldDictationController: ObservableObject {
     /// target, the live typer, the 10-minute cap timer and the speech session.
     /// Tests set it so no microphone or other app is touched.
     var beginRecordingAndTargetCapture: ((_ takeIdentifier: UUID) -> Void)?
+
+    /// Whether Secure Event Input is on (a password field has focus
+    /// somewhere). Tests replace it, so no test depends on the Mac's state.
+    var isSecureEventInputEnabled: () -> Bool = { IsSecureEventInputEnabled() }
+
+    /// Checked between typed characters while words are typed as they are
+    /// said: the take must still be this one, not thrown away, and Secure
+    /// Event Input still off (a password field may have taken focus).
+    func shouldKeepTypingAsYouSpeak(takeIdentifier: UUID) -> Bool {
+        !wasCurrentTakeDiscarded && currentTakeIdentifier == takeIdentifier && !isSecureEventInputEnabled()
+    }
+
+    /// The same, for the words put in once the take is finished.
+    func shouldKeepInsertingFinishedTake() -> Bool {
+        !wasCurrentTakeDiscarded && !isSecureEventInputEnabled()
+    }
 
     /// `initialKeyBehavior` and `initialIsCleanupEnabled` default to the saved
     /// settings; tests pass their own so they never write shared stored state.
@@ -386,8 +403,7 @@ final class FocusedFieldDictationController: ObservableObject {
                     self?.lastTextInsertedIntoSameField(as: target)
                 },
                 shouldContinue: { [weak self] in
-                    guard let self else { return false }
-                    return !self.wasCurrentTakeDiscarded && self.currentTakeIdentifier == takeIdentifier
+                    self?.shouldKeepTypingAsYouSpeak(takeIdentifier: takeIdentifier) ?? false
                 }
             )
             : nil
@@ -562,8 +578,7 @@ final class FocusedFieldDictationController: ObservableObject {
                 lastTextInsertedIntoSameField: lastTextInsertedIntoSameField(as: target),
                 isPasteFallbackEnabled: isPasteFallbackEnabled,
                 shouldContinue: { [weak self] in
-                    guard let self else { return false }
-                    return !self.wasCurrentTakeDiscarded
+                    self?.shouldKeepInsertingFinishedTake() ?? false
                 }
             )
         }
@@ -617,8 +632,7 @@ final class FocusedFieldDictationController: ObservableObject {
                 lastTextInsertedIntoSameField: lastTextInsertedIntoSameField(as: target),
                 isPasteFallbackEnabled: isPasteFallbackEnabled,
                 shouldContinue: { [weak self] in
-                    guard let self else { return false }
-                    return !self.wasCurrentTakeDiscarded
+                    self?.shouldKeepInsertingFinishedTake() ?? false
                 }
             )
         }
