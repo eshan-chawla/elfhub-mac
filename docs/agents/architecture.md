@@ -179,7 +179,8 @@
   pause after 1 s of speech or at 30 s; refused vocabulary or language is retried once without it), or any OpenAI-compatible
   `/audio/transcriptions` endpoint (`WhisperTranscriptionEndpointPreset`: OpenAI, Groq, local faster-whisper; OpenAI's own transcribe
   models answer with `stream=true`, so the pill shows words while the upload is transcribed, `OpenAITranscriptionStreaming`).
-  ElevenLabs Scribe and OpenAI live keep the take's 16 kHz audio in memory (`TakeRecording`, ≤ 10 minutes, never on disk): when the
+  ElevenLabs Scribe and OpenAI live keep the take's 16 kHz audio in memory (`TakeRecording`, ≤ 10 minutes, never on disk; a take over that says "That take was too long to keep (over 10 minutes).", stream failed or not, and the
+  chat upload-model buffer has the same cap): when the
   stream fails, can't start, or answers nothing to over 2 s of audible speech, `RecordingFallbackTranscriptionSession` sends the
   recording once at key-up to the same service's file endpoint with the same key (Scribe's batch `scribe_v3`,
   `ElevenLabsScribeBatchTranscriber`; OpenAI's gpt-transcribe). "Dictate with Scribe v3" in the Scribe row's editor (off by default)
@@ -624,8 +625,8 @@
   that right Option doesn't clash with a shortcut pressed with the left Option, like push-to-talk's ctrl + option; and each
   picker disables the other's) that types the user's own words into the field they're in, in any app — no Elf, no screenshot, no chat.
   `DictationKeyGesture` (pure): hold to talk (a press under 0.3 s is a slip), or tap to start and tap to stop (a quick tap goes
-  hands-free, a long hold still works as hold); another key while it's held (fn + arrow) throws the take away, as does Esc; 10 minutes
-  at most. `FocusedFieldDictationController` (owned by `CompanionManager`): key-down only waits, and nothing below starts until the key has been
+  hands-free, a long hold still works as hold); another key while it's held (fn + arrow) throws the take away, as does Esc; 595 s
+  at most (under the 600 s recording cap). `FocusedFieldDictationController` (owned by `CompanionManager`): key-down only waits, and nothing below starts until the key has been
   held alone for 150 ms (`pillDelaySeconds`; another key, a release or Esc before then starts nothing, and a quick tap in tap mode begins
   the take on release); then it refuses while an Elf acts on the screen; stops the Elf's voice;
   notes the app in front and its focused field (`DictationTarget`, `AccessibilityElementLocator.focusedTextFieldContext`: role, whether

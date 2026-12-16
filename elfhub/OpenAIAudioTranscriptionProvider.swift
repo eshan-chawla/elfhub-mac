@@ -305,7 +305,7 @@ enum OpenAITranscriptionTiming {
     }
 }
 
-private final class OpenAIAudioTranscriptionSession: BuddyStreamingTranscriptionSession {
+final class OpenAIAudioTranscriptionSession: BuddyStreamingTranscriptionSession {
     /// Read when the key is let go, after the last audio arrived.
     var finalTranscriptFallbackDelaySeconds: TimeInterval {
         let bufferedAudioByteCount = stateQueue.sync { bufferedPCM16AudioData.count }
@@ -337,7 +337,10 @@ private final class OpenAIAudioTranscriptionSession: BuddyStreamingTranscription
     )
     private let urlSession: URLSession
 
-    private var bufferedPCM16AudioData = Data()
+    /// The take's audio, capped like every take's recording so a stuck or
+    /// hands-free key can't grow memory without end.
+    private var bufferedRecording: TakeRecording
+    private var bufferedPCM16AudioData: Data { bufferedRecording.pcm16AudioData }
     private var hasRequestedFinalTranscript = false
     private var hasDeliveredFinalTranscript = false
     private var isCancelled = false
@@ -349,10 +352,12 @@ private final class OpenAIAudioTranscriptionSession: BuddyStreamingTranscription
         modelName: String,
         keyterms: [String],
         languageCode: String?,
+        maximumRecordingSeconds: Double = TakeRecording.defaultMaximumSeconds,
         onTranscriptUpdate: @escaping (String) -> Void,
         onFinalTranscriptReady: @escaping (String) -> Void,
         onError: @escaping (Error) -> Void
     ) {
+        self.bufferedRecording = TakeRecording(maximumSeconds: maximumRecordingSeconds)
         self.transcriptionsEndpointURL = transcriptionsEndpointURL
         self.apiKey = apiKey
         self.modelName = modelName
@@ -382,7 +387,7 @@ private final class OpenAIAudioTranscriptionSession: BuddyStreamingTranscription
 
         stateQueue.async {
             guard !self.hasRequestedFinalTranscript, !self.isCancelled else { return }
-            self.bufferedPCM16AudioData.append(audioPCM16Data)
+            self.bufferedRecording.append(audioPCM16Data)
         }
     }
 
@@ -391,7 +396,12 @@ private final class OpenAIAudioTranscriptionSession: BuddyStreamingTranscription
         stateQueue.async {
             guard !self.hasRequestedFinalTranscript, !self.isCancelled else { return }
             self.hasRequestedFinalTranscript = true
-            self.bufferedPCM16AudioData.append(resamplerTailAudioData)
+            self.bufferedRecording.append(resamplerTailAudioData)
+            guard !self.bufferedRecording.isTooLongToKeep else {
+                self.hasDeliveredFinalTranscript = true
+                self.onError(TakeTooLongToKeepError())
+                return
+            }
 
             let bufferedPCM16AudioData = self.bufferedPCM16AudioData
             self.transcriptionUploadTask = Task { [weak self] in
@@ -414,7 +424,7 @@ private final class OpenAIAudioTranscriptionSession: BuddyStreamingTranscription
     func cancel() {
         stateQueue.async {
             self.isCancelled = true
-            self.bufferedPCM16AudioData.removeAll(keepingCapacity: false)
+            self.bufferedRecording = TakeRecording(maximumSeconds: self.bufferedRecording.maximumSeconds)
         }
 
         transcriptionUploadTask?.cancel()

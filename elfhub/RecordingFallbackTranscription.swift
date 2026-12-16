@@ -24,6 +24,14 @@ struct TranscriptionStreamCallbacks {
     let onError: (Error) -> Void
 }
 
+/// A take that ran past the recording cap: its audio was let go, so it
+/// can't be transcribed from the recording.
+struct TakeTooLongToKeepError: LocalizedError {
+    var errorDescription: String? {
+        "That take was too long to keep (over 10 minutes)."
+    }
+}
+
 /// The take's audio, and how much of it was audible. Pure.
 nonisolated struct TakeRecording {
     static let sampleRate = 16_000
@@ -114,6 +122,7 @@ final class RecordingFallbackTranscriptionSession: BuddyStreamingTranscriptionSe
         startStream: (_ callbacks: TranscriptionStreamCallbacks) async throws -> any BuddyStreamingTranscriptionSession,
         transcribeRecording: @escaping RecordingTranscriber,
         recordingWaitSeconds: @escaping (_ audioDurationSeconds: TimeInterval) -> TimeInterval,
+        maximumRecordingSeconds: Double = TakeRecording.defaultMaximumSeconds,
         callbacks: TranscriptionStreamCallbacks
     ) async -> RecordingFallbackTranscriptionSession {
         let session = RecordingFallbackTranscriptionSession(
@@ -121,6 +130,7 @@ final class RecordingFallbackTranscriptionSession: BuddyStreamingTranscriptionSe
             startsStream: startsStream,
             transcribeRecording: transcribeRecording,
             recordingWaitSeconds: recordingWaitSeconds,
+            maximumRecordingSeconds: maximumRecordingSeconds,
             callbacks: callbacks
         )
         guard startsStream else { return session }
@@ -148,7 +158,7 @@ final class RecordingFallbackTranscriptionSession: BuddyStreamingTranscriptionSe
     private let stateQueue = DispatchQueue(label: "com.elfhub.recording-fallback.state")
 
     /// `stateQueue` only.
-    private var recording = TakeRecording()
+    private var recording: TakeRecording
     private var streamSession: (any BuddyStreamingTranscriptionSession)?
     private var hasStreamFailed = false
     private var streamError: Error?
@@ -161,8 +171,10 @@ final class RecordingFallbackTranscriptionSession: BuddyStreamingTranscriptionSe
         startsStream: Bool,
         transcribeRecording: @escaping RecordingTranscriber,
         recordingWaitSeconds: @escaping (TimeInterval) -> TimeInterval,
+        maximumRecordingSeconds: Double,
         callbacks: TranscriptionStreamCallbacks
     ) {
+        self.recording = TakeRecording(maximumSeconds: maximumRecordingSeconds)
         self.serviceName = serviceName
         self.startsStream = startsStream
         self.transcribeRecording = transcribeRecording
@@ -268,7 +280,7 @@ final class RecordingFallbackTranscriptionSession: BuddyStreamingTranscriptionSe
             guard !self.hasFinished, !self.hasStreamFailed else { return }
             guard !self.recording.isTooLongToKeep else {
                 self.hasFinished = true
-                self.callbacks.onError(error)
+                self.callbacks.onError(TakeTooLongToKeepError())
                 return
             }
             // Keep recording: the take is transcribed from the recording
@@ -293,8 +305,11 @@ final class RecordingFallbackTranscriptionSession: BuddyStreamingTranscriptionSe
             return
         }
         hasFinished = true
-        if let streamError, recording.isTooLongToKeep {
-            callbacks.onError(streamError)
+        if recording.isTooLongToKeep {
+            // Said whether or not the stream failed too: in recording-only
+            // mode there is no stream error, and "nothing was said" would
+            // be false.
+            callbacks.onError(TakeTooLongToKeepError())
         } else {
             // Nothing audible was said: there's nothing to lose.
             callbacks.onFinalTranscriptReady("")
