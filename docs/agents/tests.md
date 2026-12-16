@@ -31,6 +31,10 @@ One entry per test file, with what it covers.
   before the caret sent from a blocked app or a private website, a panel over another app judged by the field's owner (no read, no
   typing, no corrections watch), no Return or Tab typed, spacing, the paste fallback's restore timing and change count, heard text
   split, the pill's dictation states, a take typed as it was said still one action-log entry)
+- `DictationPasteFallbackTests` (Paste never pastes the old clipboard: nothing typed after an unread ⌘V and the take fails for Copy, a
+  clipboard that can't be borrowed presses no ⌘V and still falls back to typing, a read paste goes in and the clipboard comes back,
+  an unread paste's promise answers with the words for 3 s and then the clipboard comes back, something copied meanwhile stays, an
+  older paste's late restore, answer or deadline never lands on a newer one; a stand-in clipboard, a ⌘V counter and hand-released waits)
 - `DictationTypingLedgerTests` (Type as I speak: only newly committed words typed, spacing around commits, a revised earlier commit stops
   it, a moved caret or field and the hard lines stop it, keys wait while a modifier is held, line breaks as spaces, the rest at key-up,
   the swap to the cleaned text only while untouched, after a failed swap the rest only while the words are exactly as typed, when you

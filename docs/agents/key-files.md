@@ -263,16 +263,18 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   restated), the request (low effort, `usageCategory .dictation`, ≥ 1,024 output tokens, 5 s + 1 s per 100 words, on this Mac 15 s +
   1 s per 20 words, no retry), and
   `checkedCleanText` (pure: cut off, blank, said twice, speech dropped or much longer → typed as heard, with a note).
-- **`FocusedFieldTextInserter.swift`** (~340 lines) — `DictationInsertionPlanner` (pure: the hard lines and the insert → paste → type
+- **`FocusedFieldTextInserter.swift`** (~380 lines) — `DictationInsertionPlanner` (pure: the hard lines and the insert → paste → type
   order), `DictationSpacing`, `DictationTarget`, and the inserter (elfhub's own text view, Accessibility insert, paste, typing with line
-  breaks as spaces).
+  breaks as spaces; `insertByTheFirstMethodThatWorks` stops at an unread ⌘V, `DictationInsertionAttempt`).
 - **`DictationPrivacyGate.swift`** (~115 lines) — What the Dictate key may read from a field and whether it may type there, judged by
   the field's owner as well as the app in front (`mayReadOrType`): nothing read from a privacy-blocked app, a private website or a
   browser in front whose page host can't be read (the last two only while "Keep private websites private" is on, which tests pass in
   as `isPrivateWebsiteGuardEnabled`); typing refused only for a privacy-blocked app. Gives the take's text before speech
   (`textBeforeSpeech`), and is asked by the inserter, the live typer and the corrections watch.
-- **`ClipboardPasteInserter.swift`** (~200 lines) — Dictation's paste fallback: a current-host, transient, concealed clipboard promise, ⌘V
-  for the layout's "v", the clipboard put back once the app read it (`ClipboardRestoreTiming`, pure), typing if it's never read.
+- **`ClipboardPasteInserter.swift`** (~340 lines) — Dictation's paste fallback: a current-host, transient, concealed clipboard promise, ⌘V
+  for the layout's "v", the clipboard put back once the app read it (`ClipboardRestoreTiming`, pure); unread by 1 s it fails
+  (`ClipboardPasteResult`), never typed after, and the promise answers until 3 s after ⌘V; a generation per paste; the clipboard behind
+  `PasteFallbackClipboard` (`SystemPasteFallbackClipboard`), ⌘V and the waits injected for tests.
 - **`DictationSettingsViews.swift`** (~540 lines) — Settings › Controls › "Dictate into any app" rows (with "When to type", "Clean up
   with" `DictationCleanupModelPicker`, and `DictationSnippetsRow`), onboarding's Dictate controls, the fn-key warning row, and the menu
   bar panel's `LastDictationRow`.

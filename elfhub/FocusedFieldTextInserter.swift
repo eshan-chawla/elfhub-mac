@@ -21,7 +21,8 @@
 //      focused text view, directly — never Accessibility on our own process.
 //   2. Accessibility insert into a native text field, checked to have
 //      changed the value.
-//   3. Paste (if on), checked by the app reading the clipboard.
+//   3. Paste (if on), checked by the app reading the clipboard. Once ⌘V
+//      was pressed and not read, nothing else is tried.
 //   4. Typing the characters, line breaks as spaces.
 //
 
@@ -223,6 +224,17 @@ enum DictationInsertionOutcome: Equatable {
     case partlyTypedAsYouSpoke(typedText: String, stopReason: LiveTypingStopReason)
 }
 
+/// How one method of the ladder went.
+enum DictationInsertionAttempt: Equatable {
+    case inserted
+    /// Nothing went in and nothing is left waiting: the next method may try.
+    case notInserted
+    /// ⌘V was pressed and the app hadn't read the paste by the deadline. It
+    /// may still handle the ⌘V late, so nothing else is tried: typing now
+    /// could put the words in twice.
+    case pastePressedButUnread
+}
+
 @MainActor
 enum FocusedFieldTextInserter {
     static let maximumCharactersBeforeCaret = 50
@@ -278,14 +290,37 @@ enum FocusedFieldTextInserter {
         case let .refuse(refusal):
             return .refused(refusal)
         case let .tryInOrder(methods):
-            for method in methods {
-                if await perform(method, text: textWithSpacing, target: target, shouldContinue: shouldContinue) {
-                    return .inserted(method: method, insertedText: textWithSpacing)
-                }
+            return await insertByTheFirstMethodThatWorks(
+                methods,
+                insertedText: textWithSpacing,
+                attempt: { method in
+                    await perform(method, text: textWithSpacing, target: target, shouldContinue: shouldContinue)
+                },
+                shouldContinue: shouldContinue
+            )
+        }
+    }
+
+    /// Tries the plan's methods in order until one puts the words in. A
+    /// pressed ⌘V the app hasn't read ends the ladder as failed (the words
+    /// wait in the menu bar for Copy): the app may still paste them late.
+    static func insertByTheFirstMethodThatWorks(
+        _ methods: [DictationInsertionMethod],
+        insertedText: String,
+        attempt: (DictationInsertionMethod) async -> DictationInsertionAttempt,
+        shouldContinue: () -> Bool
+    ) async -> DictationInsertionOutcome {
+        for method in methods {
+            switch await attempt(method) {
+            case .inserted:
+                return .inserted(method: method, insertedText: insertedText)
+            case .pastePressedButUnread:
+                return .failed
+            case .notInserted:
                 guard shouldContinue() else { return .failed }
             }
-            return .failed
         }
+        return .failed
     }
 
     private static func perform(
@@ -293,23 +328,31 @@ enum FocusedFieldTextInserter {
         text: String,
         target: DictationTarget,
         shouldContinue: @escaping () -> Bool
-    ) async -> Bool {
+    ) async -> DictationInsertionAttempt {
         switch method {
         case .insertIntoElfhubTextView:
-            return insertIntoElfhubTextView(text)
+            return insertIntoElfhubTextView(text) ? .inserted : .notInserted
         case .accessibilityInsert:
-            return await AccessibilityElementActions.insertTextIntoFocusedElement(text)
+            return await AccessibilityElementActions.insertTextIntoFocusedElement(text) ? .inserted : .notInserted
         case .paste:
-            return await ClipboardPasteInserter.shared.paste(text)
+            switch await ClipboardPasteInserter.shared.paste(text) {
+            case .pasted:
+                return .inserted
+            case .commandVNotPressed:
+                return .notInserted
+            case .commandVPressedButUnread:
+                return .pastePressedButUnread
+            }
         case .typeCharacters:
             await waitForModifierKeysToBeReleased()
-            return await ScreenActionSynthesizer.typeText(
+            let didTypeEverything = await ScreenActionSynthesizer.typeText(
                 DictationInsertionPlanner.textForTyping(text),
                 shouldContinue: {
                     shouldContinue()
                         && NSWorkspace.shared.frontmostApplication?.processIdentifier == target.processIdentifier
                 }
             )
+            return didTypeEverything ? .inserted : .notInserted
         }
     }
 
