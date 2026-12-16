@@ -35,25 +35,24 @@ private final class FakeInterruptionEventTapMaker {
 @MainActor
 struct UserInterruptionMonitorTapDrainTests {
 
-    private static let quietSeconds = 0.05
-    private static let maximumDrainSeconds = 0.5
-
     private func makeMonitor(using fakeInterruptionEventTapMaker: FakeInterruptionEventTapMaker) -> UserInterruptionMonitor {
         UserInterruptionMonitor(
             makeEventTap: { mode, userInfo in fakeInterruptionEventTapMaker.make(mode: mode, userInfo: userInfo) },
-            drainQuietSeconds: Self.quietSeconds,
-            maximumDrainSeconds: Self.maximumDrainSeconds
+            // Tests advance the clock at the poll boundary.
+            waitForDrainPoll: { _ in throw CancellationError() }
         )
     }
 
-    private func waitUntil(_ condition: () -> Bool, timeoutSeconds: Double = 10) async {
-        let deadline = Date().addingTimeInterval(timeoutSeconds)
-        while !condition() && Date() < deadline {
-            try? await Task.sleep(nanoseconds: 10_000_000)
-        }
+    @Test func aStoppedTapIsNeverRemovedOnItsFirstPoll() {
+        #expect(!UserInterruptionMonitor.stoppedEventTapMayBeRemoved(pollsSinceStop: 1, consecutiveQuietPolls: 1))
+        #expect(UserInterruptionMonitor.stoppedEventTapMayBeRemoved(pollsSinceStop: 2, consecutiveQuietPolls: 2))
+        #expect(!UserInterruptionMonitor.stoppedEventTapMayBeRemoved(pollsSinceStop: 9, consecutiveQuietPolls: 0))
+        #expect(UserInterruptionMonitor.stoppedEventTapMayBeRemoved(
+            pollsSinceStop: UserInterruptionMonitor.maximumPollsWhileDraining, consecutiveQuietPolls: 0
+        ))
     }
 
-    @Test func aStoppedActingTapStaysInPlaceUntilWhatIsQueuedHasPassed() async {
+    @Test func aStoppedActingTapStaysInPlaceUntilWhatIsQueuedHasPassed() {
         let fakeInterruptionEventTapMaker = FakeInterruptionEventTapMaker()
         let userInterruptionMonitor = makeMonitor(using: fakeInterruptionEventTapMaker)
 
@@ -64,27 +63,45 @@ struct UserInterruptionMonitorTapDrainTests {
         #expect(!actingEventTap.wasRemoved)
         #expect(userInterruptionMonitor.activeMonitoringMode == nil)
 
-        await waitUntil { actingEventTap.wasRemoved }
+        userInterruptionMonitor.pollStoppedEventTap()
+        #expect(!actingEventTap.wasRemoved)
+        userInterruptionMonitor.pollStoppedEventTap()
         #expect(actingEventTap.wasRemoved)
     }
 
-    @Test func eventsStillPassingKeepTheTapUntilTheyStop() async {
+    @Test func eventsStillPassingKeepTheTapUntilTheyStop() {
         let fakeInterruptionEventTapMaker = FakeInterruptionEventTapMaker()
         let userInterruptionMonitor = makeMonitor(using: fakeInterruptionEventTapMaker)
-
         userInterruptionMonitor.start(mode: .stopActionsOnEscapeOrUserInput)
         userInterruptionMonitor.stop()
         let actingEventTap = fakeInterruptionEventTapMaker.madeEventTaps[0].eventTap
 
-        // Events keep arriving for longer than the quiet period.
-        let eventsKeepArrivingUntil = Date().addingTimeInterval(Self.quietSeconds * 3)
-        while Date() < eventsKeepArrivingUntil {
-            userInterruptionMonitor.noteEventPassedThroughEventTap()
-            #expect(!actingEventTap.wasRemoved)
-            try? await Task.sleep(nanoseconds: 10_000_000)
-        }
+        userInterruptionMonitor.pollStoppedEventTap()
+        userInterruptionMonitor.noteEventPassedThroughEventTap()
+        userInterruptionMonitor.pollStoppedEventTap()
+        userInterruptionMonitor.pollStoppedEventTap()
+        #expect(!actingEventTap.wasRemoved)
 
-        await waitUntil { actingEventTap.wasRemoved }
+        userInterruptionMonitor.pollStoppedEventTap()
+        #expect(actingEventTap.wasRemoved)
+    }
+
+    @Test func aTapThatKeepsSeeingEventsStaysHoweverLongItTakes() {
+        let fakeInterruptionEventTapMaker = FakeInterruptionEventTapMaker()
+        let userInterruptionMonitor = makeMonitor(using: fakeInterruptionEventTapMaker)
+        userInterruptionMonitor.start(mode: .stopActionsOnEscapeOrUserInput)
+        userInterruptionMonitor.stop()
+        let actingEventTap = fakeInterruptionEventTapMaker.madeEventTaps[0].eventTap
+        let mouseMove = CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: .zero, mouseButton: .left)!
+
+        for _ in 0..<20 {
+            #expect(userInterruptionMonitor.handleEventTap(eventType: .mouseMoved, event: mouseMove) != nil)
+            userInterruptionMonitor.pollStoppedEventTap()
+        }
+        #expect(!actingEventTap.wasRemoved)
+        userInterruptionMonitor.pollStoppedEventTap()
+        #expect(!actingEventTap.wasRemoved)
+        userInterruptionMonitor.pollStoppedEventTap()
         #expect(actingEventTap.wasRemoved)
     }
 
@@ -101,7 +118,7 @@ struct UserInterruptionMonitorTapDrainTests {
         #expect(userInterruptionMonitor.activeMonitoringMode == .stopActionsOnEscapeOrUserInput)
     }
 
-    @Test func aReusedTapIsNotRemovedByTheEarlierStopsDrain() async {
+    @Test func aReusedTapIsNotRemovedByTheEarlierStopsDrain() {
         let fakeInterruptionEventTapMaker = FakeInterruptionEventTapMaker()
         let userInterruptionMonitor = makeMonitor(using: fakeInterruptionEventTapMaker)
 
@@ -109,7 +126,7 @@ struct UserInterruptionMonitorTapDrainTests {
         userInterruptionMonitor.stop()
         userInterruptionMonitor.start(mode: .stopActionsOnEscapeOrUserInput)
 
-        try? await Task.sleep(nanoseconds: UInt64(Self.maximumDrainSeconds * 2 * 1_000_000_000))
+        for _ in 0..<3 { userInterruptionMonitor.pollStoppedEventTap() }
         #expect(!fakeInterruptionEventTapMaker.madeEventTaps[0].eventTap.wasRemoved)
         #expect(userInterruptionMonitor.activeMonitoringMode == .stopActionsOnEscapeOrUserInput)
     }

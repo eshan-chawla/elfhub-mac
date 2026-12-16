@@ -82,8 +82,9 @@ negated ("don't send it") and noun ("draft a reply") uses don't authorize; a typ
 caution; secrets, Secure Event Input and privacy-blocked apps are always the user's step), previewed with the pointer for ~350 ms, and
 stoppable instantly: while acting, `UserInterruptionMonitor` runs an active tap that consumes Esc and treats any untagged physical input as
 the user taking over. That tap holds each event until its callback runs, so it is never removed the instant a step returns: it passes
-everything through until events stop arriving (removing it at once dropped the click's mouse-up and left apps like Chrome thinking the
-button was held). Approval is bound to what was shown: every action is re-resolved right before it fires; if the first target is no
+everything through until two polls in a row see no new event, with a 400-poll limit for a continuously busy tap (30 seconds at the
+default interval). Removing it at once dropped the click's mouse-up and left apps like Chrome thinking the button was held.
+Approval is bound to what was shown: every action is re-resolved right before it fires; if the first target is no
 longer the approved element nothing fires, and if a later action became riskier (`ConsentPolicy.requiresFreshApproval`) the chain pauses and
 re-arms the card. Only the newest turn may act (`ScreenActionCoordinator.beginTurn` token, called by `CompanionTurnPipeline.runTurn`; a new
 chain waits for a stopped one to unwind). A spoken answer to a card goes through `SpokenConfirmationParser` (any "no" wins; a consequential
@@ -92,6 +93,12 @@ is inserted with Accessibility (`AccessibilityElementActions`, never in web cont
 (unknown keys refused), follow the current keyboard layout (`UCKeyTranslate`) and press real modifier keys; the pointer returns where the
 user left it if they didn't move it. Every decision and outcome goes to the local action log (`ComputerUseAuditLog`, `ActionLog.jsonl`,
 never typed text; Settings › Privacy & permissions). Typing clears modifier flags and yields between characters.
+Accessibility omits elfhub's own windows, so a pointer step that would land on one is the user's step.
+Typing and key presses are also the user's step while elfhub has the keyboard.
+The overlay passes clicks through and cannot become the key window. Hit testing skips a click-through window if AppKit returns it.
+The coordinator checks again after the pointer preview, before a synthetic click following an unsuccessful AX press, and before each typed
+character. The Accessibility insertion checks the process that owns the selected field. If a keyboard step follows a click or app open
+within one round and elfhub still has focus, it waits out the first 250 ms after that step before resolving the keyboard target again.
 
 **Dual-Hosted UI, Shared Components**: The main window hosts `MainAppView` (chat first: the sidebar is the chat list, with a Tutorial row
 while it runs, and the detail pane the active chat; a banner in the chat links to Settings › Models while no model is ready; Support and

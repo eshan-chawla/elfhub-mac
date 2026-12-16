@@ -24,6 +24,7 @@ final class ScriptedLanguageModelProvider: LanguageModelProvider {
     /// "streaming" this long before the reply ends (so work started on the
     /// announced calls can be seen).
     var announcesComputerCallsWhileStreaming = false
+    var afterAnnouncingCalls: (@MainActor (_ requestNumber: Int) async throws -> Void)?
     var streamingTimeAfterAnnouncedCallsInSeconds: Double = 0
     /// How many screen steps had been done when each reply ended.
     var onReplyEnded: (() -> Void)?
@@ -67,6 +68,7 @@ final class ScriptedLanguageModelProvider: LanguageModelProvider {
             for toolCall in scriptedResponse.toolCalls {
                 onStreamEvent(.toolCallCompleted(toolCall))
             }
+            try await afterAnnouncingCalls?(receivedRequests.count)
             if streamingTimeAfterAnnouncedCallsInSeconds > 0 {
                 try await Task.sleep(nanoseconds: UInt64(streamingTimeAfterAnnouncedCallsInSeconds * 1_000_000_000))
             }

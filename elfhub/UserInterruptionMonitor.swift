@@ -141,25 +141,30 @@ final class UserInterruptionMonitor {
     private var mouseLocationWhenMonitoringStarted: CGPoint?
 
     private let makeEventTap: @MainActor (MonitoringMode, UnsafeMutableRawPointer) -> InterruptionEventTap?
-    /// A stopped tap is removed once no event has passed through it for this
-    /// long — by then whatever was queued in it has reached the app.
-    private let drainQuietSeconds: Double
-    /// …or after this long at most, however busy the event stream is.
-    private let maximumDrainSeconds: Double
+    private let drainPollSeconds: TimeInterval
+    private let waitForDrainPoll: @MainActor (TimeInterval) async throws -> Void
     private var removeDrainedEventTapTask: Task<Void, Never>?
-    private var lastEventPassedThroughEventTapAt: Date?
+    private var eventCount = 0
+    private var eventCountAtPreviousPoll = 0
+    private var pollsSinceStop = 0
+    private var consecutiveQuietPolls = 0
+
+    /// Bounds a continuously busy tap to 30 seconds at the default interval.
+    nonisolated static let maximumPollsWhileDraining = 400
 
     /// A nudge of the mouse shouldn't abort a task; a deliberate move should.
     private static let mouseMovementTakeoverDistance: CGFloat = 40
 
     init(
         makeEventTap: @escaping @MainActor (MonitoringMode, UnsafeMutableRawPointer) -> InterruptionEventTap? = CoreGraphicsInterruptionEventTap.make,
-        drainQuietSeconds: Double = 0.15,
-        maximumDrainSeconds: Double = 1.0
+        drainPollSeconds: TimeInterval = 0.075,
+        waitForDrainPoll: @escaping @MainActor (TimeInterval) async throws -> Void = { seconds in
+            try await Task.sleep(for: .seconds(seconds))
+        }
     ) {
         self.makeEventTap = makeEventTap
-        self.drainQuietSeconds = drainQuietSeconds
-        self.maximumDrainSeconds = maximumDrainSeconds
+        self.drainPollSeconds = drainPollSeconds
+        self.waitForDrainPoll = waitForDrainPoll
     }
 
     /// Starts (or switches) monitoring. No-op if already in this mode.
@@ -189,33 +194,45 @@ final class UserInterruptionMonitor {
     func stop() {
         activeMonitoringMode = nil
         mouseLocationWhenMonitoringStarted = nil
-        guard installedEventTap != nil else { return }
+        guard installedEventTap != nil, removeDrainedEventTapTask == nil else { return }
+        eventCountAtPreviousPoll = eventCount
+        pollsSinceStop = 0
+        consecutiveQuietPolls = 0
         removeEventTapOnceDrained()
     }
 
-    /// Called for every event the tap sees, so draining waits for them to stop.
+    /// Count events rather than elapsed time while the main actor is busy.
     func noteEventPassedThroughEventTap() {
-        lastEventPassedThroughEventTapAt = Date()
+        eventCount &+= 1
     }
 
     private func removeEventTapOnceDrained() {
-        removeDrainedEventTapTask?.cancel()
-        let drainStartedAt = Date()
-        // Holds the monitor until its tap is gone: the tap's callback points
-        // at it, so it must not be freed while the tap is still installed.
-        removeDrainedEventTapTask = Task { @MainActor [self, drainQuietSeconds, maximumDrainSeconds] in
+        // The tap's callback points at the monitor, so hold it until removal.
+        removeDrainedEventTapTask = Task { @MainActor [self] in
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: UInt64(drainQuietSeconds / 2 * 1_000_000_000))
-                guard !Task.isCancelled else { return }
-                let lastActivityAt = max(drainStartedAt, self.lastEventPassedThroughEventTapAt ?? drainStartedAt)
-                let now = Date()
-                let hasBeenQuiet = now.timeIntervalSince(lastActivityAt) >= drainQuietSeconds
-                let hasDrainedLongEnough = now.timeIntervalSince(drainStartedAt) >= maximumDrainSeconds
-                if hasBeenQuiet || hasDrainedLongEnough {
-                    self.removeEventTapNow()
+                do {
+                    try await waitForDrainPoll(drainPollSeconds)
+                } catch {
                     return
                 }
+                guard !Task.isCancelled else { return }
+                pollStoppedEventTap()
             }
+        }
+    }
+
+    nonisolated static func stoppedEventTapMayBeRemoved(pollsSinceStop: Int, consecutiveQuietPolls: Int) -> Bool {
+        consecutiveQuietPolls >= 2 || pollsSinceStop >= maximumPollsWhileDraining
+    }
+
+    func pollStoppedEventTap() {
+        guard activeMonitoringMode == nil, removeDrainedEventTapTask != nil,
+              installedEventTap != nil else { return }
+        pollsSinceStop += 1
+        consecutiveQuietPolls = eventCount == eventCountAtPreviousPoll ? consecutiveQuietPolls + 1 : 0
+        eventCountAtPreviousPoll = eventCount
+        if Self.stoppedEventTapMayBeRemoved(pollsSinceStop: pollsSinceStop, consecutiveQuietPolls: consecutiveQuietPolls) {
+            removeEventTapNow()
         }
     }
 

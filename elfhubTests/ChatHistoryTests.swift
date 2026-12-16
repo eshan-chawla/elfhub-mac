@@ -186,6 +186,55 @@ struct ChatHistoryTests {
         #expect(historyTurns.first?.speakingElfName == "Juniper")
     }
 
+    @Test func switchingChatsKeepsAStoppedTurnOutOfTheNewChatsHistory() {
+        let firstConversationExchange = LanguageModelHistoryTurn(userText: "open Notes", assistantText: "open")
+        let secondConversationExchange = LanguageModelHistoryTurn(userText: "open Mail", assistantText: "open")
+        let stoppedScreenExchange = LanguageModelHistoryTurn(
+            userText: "save the note", assistantText: "(on the screen you did: click Save)"
+        )
+        var mainHistory = CompanionTurnPipeline.MainConversationHistory()
+        mainHistory.replace(with: [firstConversationExchange])
+        let historyAtTurnStart = mainHistory
+
+        mainHistory.replace(with: [secondConversationExchange])
+        mainHistory.append(stoppedScreenExchange, matching: historyAtTurnStart.identifier)
+
+        #expect(historyAtTurnStart.turns.map(\.userText) == ["open Notes"])
+        #expect(mainHistory.turns.map(\.userText) == ["open Mail"])
+        let activeHistoryIdentifier = mainHistory.identifier
+        mainHistory.append(stoppedScreenExchange, matching: activeHistoryIdentifier)
+        #expect(mainHistory.turns.map(\.userText) == ["open Mail", "save the note"])
+
+        mainHistory.replace(with: [])
+        mainHistory.append(stoppedScreenExchange, matching: activeHistoryIdentifier)
+        #expect(mainHistory.turns.isEmpty)
+    }
+
+    @Test func aReopenedChatsHistoryKeepsWhatWasDoneOnTheScreen() throws {
+        let isolatedChatStorage = IsolatedChatStorage()
+        defer { isolatedChatStorage.removeEverything() }
+        var conversation = ChatConversation()
+
+        let completedExchangeIdentifiers = conversation.appendExchange(userText: "save the page", inputSource: .typed)
+        conversation.setText("done.", ofMessageWithIdentifier: completedExchangeIdentifiers.assistantMessageIdentifier)
+        conversation.recordScreenStep("click “Save”", assistantMessageIdentifier: completedExchangeIdentifiers.assistantMessageIdentifier)
+
+        let stoppedExchangeIdentifiers = conversation.appendExchange(userText: "delete the old page", inputSource: .typed)
+        conversation.recordScreenStep("click “Delete”", assistantMessageIdentifier: stoppedExchangeIdentifiers.assistantMessageIdentifier)
+        conversation.markStoppedByUser(assistantMessageIdentifier: stoppedExchangeIdentifiers.assistantMessageIdentifier)
+
+        let unactedExchangeIdentifiers = conversation.appendExchange(userText: "find another page", inputSource: .typed)
+        conversation.markStoppedByUser(assistantMessageIdentifier: unactedExchangeIdentifiers.assistantMessageIdentifier)
+        isolatedChatStorage.makeStore().save(conversation)
+
+        let reopened = try #require(isolatedChatStorage.makeStore().conversation(withIdentifier: conversation.id))
+        let historyTurns = reopened.historyTurns(maximumTurnCount: 10)
+        #expect(historyTurns.map(\.assistantText) == [
+            "done.\n\n(on the screen you did: click “Save”)",
+            "(the user stopped this before you answered.)\n\n(on the screen you did: click “Delete”)",
+        ])
+    }
+
     @Test func thePickerOverridesTheRouterAndResetsAfterSending() {
         var chatComposerElfSelection = ChatComposerElfSelection()
         #expect(chatComposerElfSelection.takeElfIdentifierForSending() == nil)

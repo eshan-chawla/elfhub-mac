@@ -224,4 +224,10 @@ struct ElfPackageTests {
     @Test func duplicatesThatTheDiskWouldMergeAreRefused() throws {
         #expect(rejection(try package(files: [("elf/files/cafe\u{0301}.md", soulData), ("elf/files/caf\u{00E9}.md", soulData)])) != nil)
     }
+
+    @Test func notesAboutThisMacsAppsStayOutOfExports() {
+        #expect(ElfExporter.leftOutFolderPaths == ["files/screen-recipes"])
+        #expect(ElfExporter.isLeftOutOfExports(packagePath: "elf/files/screen-recipes/numbers.md"))
+        #expect(!ElfExporter.isLeftOutOfExports(packagePath: "elf/files/notes.md"))
+    }
 }

@@ -11,9 +11,10 @@
 //  apart from chats and Elfs (an .elf export never holds them; deleting
 //  chats leaves them), and are never sent anywhere. Only the screenshots the
 //  model could be sent are stored — privacy-filtered and with personal
-//  numbers masked (`imageData`, never `comparisonImageData`) — and typed text
-//  is only ever its length. Whole traces are deleted, oldest first, once
-//  they pass 1 GB together.
+//  numbers masked (`imageData`, never `comparisonImageData`). Typed steps keep
+//  their length. The recorder redacts typed values and personal numbers from
+//  the saved step lines and reasons. Whole traces are deleted oldest first
+//  once they pass 1 GB together.
 //
 //  Three parts: the trace (Codable, decoded field by field with defaults),
 //  the store (one folder per trace: trace.json plus NNN-before.jpg and
@@ -725,8 +726,8 @@ final class ComputerUseRunTraceRecorder {
             }
             if typedText.count >= Self.minimumTypedTextCharactersKeptOutOfModelText {
                 typedTextsInRoundInProgress.append(typedText)
-                typedTextsInWholeRun.append(typedText)
             }
+            typedTextsInWholeRun.append(typedText)
         }
         let stepIndex = trace.steps.count + 1
         var step = ComputerUseRunTraceStep(
@@ -810,7 +811,7 @@ final class ComputerUseRunTraceRecorder {
         takeTypedTextAndPersonalNumbersOutOfStoredWords()
         trace.ending = ending
         trace.endingReason = endingReason.map { reason in
-            String(textWithQuotedTypedTextReplaced(reason).prefix(ScreenAgentReport.maximumEndingReasonCharacters))
+            String(Self.storedStepWords(reason, typedTexts: typedTextsInWholeRun).prefix(ScreenAgentReport.maximumEndingReasonCharacters))
         }
         trace.finishedAt = finishedAt
         let finishedTrace = trace
@@ -849,28 +850,13 @@ final class ComputerUseRunTraceRecorder {
 
     /// Typed strings this short are left in the round's words: replacing
     /// every "the" or "ok" would garble them, and they say little.
-    static let minimumTypedTextCharactersKeptOutOfModelText = 4
-    static let typedTextPlaceholder = "[typed text]"
-    static let personalNumberPlaceholder = "[hidden number]"
+    nonisolated static let minimumTypedTextCharactersKeptOutOfModelText = 4
+    nonisolated static let typedTextPlaceholder = "[typed text]"
+    nonisolated static let personalNumberPlaceholder = "[hidden number]"
 
-    /// `text` with every string the run typed replaced, whatever its case,
-    /// longest first so a typed string inside another is replaced whole.
-    private func textWithTypedTextReplaced(_ text: String) -> String {
-        var replacedText = text
-        for typedText in Set(typedTextsInWholeRun).sorted(by: { $0.count > $1.count }) {
-            replacedText = replacedText.replacingOccurrences(of: typedText, with: Self.typedTextPlaceholder, options: .caseInsensitive)
-        }
-        return replacedText
-    }
-
-    /// `text` without what the run typed and without personal numbers (card,
-    /// social insurance, health card numbers — what screenshots are masked for).
     private func textWithTypedTextAndPersonalNumbersReplaced(_ text: String) -> String {
-        var replacedText = textWithTypedTextReplaced(text)
-        for sensitiveRange in SensitiveIdentifierDetector.sensitiveRanges(in: replacedText).reversed() {
-            replacedText.replaceSubrange(sensitiveRange, with: Self.personalNumberPlaceholder)
-        }
-        return replacedText
+        let longerTypedTexts = typedTextsInWholeRun.filter { $0.count >= Self.minimumTypedTextCharactersKeptOutOfModelText }
+        return Self.storedStepWords(text, typedTexts: longerTypedTexts)
     }
 
     /// Run once the whole run's typed text is known: a round's words can
@@ -885,34 +871,84 @@ final class ComputerUseRunTraceRecorder {
         // A later step's line can quote what an earlier one typed (a field
         // labelled with its new value).
         for stepIndex in trace.steps.indices {
-            trace.steps[stepIndex].recordLine = textWithQuotedTypedTextReplaced(trace.steps[stepIndex].recordLine)
-            trace.steps[stepIndex].outcomeReason = trace.steps[stepIndex].outcomeReason.map(textWithQuotedTypedTextReplaced)
+            trace.steps[stepIndex].recordLine = Self.storedStepWords(trace.steps[stepIndex].recordLine, typedTexts: typedTextsInWholeRun)
+            trace.steps[stepIndex].outcomeReason = trace.steps[stepIndex].outcomeReason.map { reason in
+                Self.storedStepWords(reason, typedTexts: typedTextsInWholeRun)
+            }
         }
         trace.subtaskTask = textWithTypedTextAndPersonalNumbersReplaced(trace.subtaskTask)
     }
 
     /// The quotes the app's own lines and reasons put around content: the
     /// step's description ("type \"…\"") and a control's name (“…”).
-    private static let quotePairs: [(opening: String, closing: String)] = [("\"", "\""), ("“", "”")]
+    private nonisolated static let quotePairs: [(opening: String, closing: String)] = [("\"", "\""), ("“", "”")]
 
     static func containsQuoted(_ typedText: String, in text: String) -> Bool {
         quotePairs.contains { quotePair in text.contains(quotePair.opening + typedText + quotePair.closing) }
     }
 
-    /// An app-built line or reason with each typed string replaced only where
-    /// it's quoted, so its own words ("the screen locked.") are never touched.
-    private func textWithQuotedTypedTextReplaced(_ text: String) -> String {
-        var replacedText = text
-        for typedText in Set(typedTextsInWholeRun).sorted(by: { $0.count > $1.count }) {
-            for quotePair in Self.quotePairs {
-                replacedText = replacedText.replacingOccurrences(
-                    of: quotePair.opening + typedText + quotePair.closing,
-                    with: quotePair.opening + Self.typedTextPlaceholder + quotePair.closing,
-                    options: .caseInsensitive
-                )
+    /// Find both kinds of text before changing anything so a typed fragment
+    /// inside a personal number cannot prevent the whole number being masked.
+    nonisolated static func storedStepWords(_ text: String, typedTexts: [String]) -> String {
+        var typedRanges: [Range<String.Index>] = []
+        for typedText in Set(typedTexts) where !typedText.isEmpty {
+            if typedText.count >= minimumTypedTextCharactersKeptOutOfModelText {
+                typedRanges += ranges(of: typedText, in: text)
+                continue
+            }
+            for (opening, closing) in quotePairs {
+                typedRanges += ranges(of: opening + typedText + closing, in: text).map { quotedRange in
+                    let unquotedStart = text.index(quotedRange.lowerBound, offsetBy: opening.count)
+                    let unquotedEnd = text.index(quotedRange.upperBound, offsetBy: -closing.count)
+                    return unquotedStart..<unquotedEnd
+                }
+            }
+            if (2...3).contains(typedText.count), typedText.allSatisfy(isDecimalDigit) {
+                typedRanges += ranges(of: typedText, in: text).filter { typedRange in
+                    let hasDigitBefore = typedRange.lowerBound > text.startIndex
+                        && isDecimalDigit(text[text.index(before: typedRange.lowerBound)])
+                    let hasDigitAfter = typedRange.upperBound < text.endIndex && isDecimalDigit(text[typedRange.upperBound])
+                    return !hasDigitBefore && !hasDigitAfter
+                }
             }
         }
-        return replacedText
+        let additionalPersonalRanges = SensitiveIdentifierDetector.sensitiveRanges(in: text).filter { personalRange in
+            !typedRanges.contains { typedRange in
+                typedRange.lowerBound <= personalRange.lowerBound && personalRange.upperBound <= typedRange.upperBound
+            }
+        }
+        let rangesToHide = (typedRanges.map { (range: $0, isPersonal: false) }
+            + additionalPersonalRanges.map { (range: $0, isPersonal: true) })
+            .sorted { $0.range.lowerBound < $1.range.lowerBound }
+        var mergedRanges: [(range: Range<String.Index>, isPersonal: Bool)] = []
+        for match in rangesToHide {
+            if let previous = mergedRanges.last, match.range.lowerBound < previous.range.upperBound {
+                let combinedRange = previous.range.lowerBound..<max(previous.range.upperBound, match.range.upperBound)
+                mergedRanges[mergedRanges.count - 1] = (combinedRange, previous.isPersonal || match.isPersonal)
+            } else {
+                mergedRanges.append(match)
+            }
+        }
+        var redactedText = text
+        for match in mergedRanges.reversed() {
+            redactedText.replaceSubrange(match.range, with: match.isPersonal ? personalNumberPlaceholder : typedTextPlaceholder)
+        }
+        return redactedText
+    }
+
+    nonisolated private static func ranges(of textToFind: String, in text: String) -> [Range<String.Index>] {
+        var matches: [Range<String.Index>] = []
+        var searchStart = text.startIndex
+        while let match = text.range(of: textToFind, options: .caseInsensitive, range: searchStart..<text.endIndex),
+              !match.isEmpty {
+            matches.append(match)
+            searchStart = match.upperBound
+        }
+        return matches
+    }
+
+    nonisolated private static func isDecimalDigit(_ character: Character) -> Bool {
+        character.unicodeScalars.allSatisfy(CharacterSet.decimalDigits.contains)
     }
 
     /// The round's words, with what its type steps typed replaced (so "i'll

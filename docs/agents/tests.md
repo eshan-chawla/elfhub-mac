@@ -59,8 +59,8 @@ One entry per test file, with what it covers.
 - `AppUpdateTests` (which builds update, feed override, shipped Sparkle settings)
 - `AppBrandingTests` (igloo menu bar template icon)
 - `OnboardingV2Tests` (suggested names pass the rules and route without a pause, Suggest another, the natural voice offer and switch rules)
-- `UserInterruptionMonitorTapDrainTests` (a stopped acting tap stays until events stop passing through, the next step reuses it, a
-  draining tap passes everything and reports nothing, switching modes replaces the tap)
+- `UserInterruptionMonitorTapDrainTests` (two consecutive quiet polls with an injected clock, events reset the quiet count, capped
+  draining, tap reuse, pass-through without callbacks, and mode switches)
 - `VisualSnapshotTests` (renders screens offscreen to PNGs — the Elf's pen on white, dark and orange backgrounds, every onboarding step, the
   main Elf's page, a side Elf's Work view, the Elf settings sheet, the main window's pages (`MainAppView(…,
   showsPagesBeforeSetupForSnapshots:)`), the menu bar panel, the notepad and the status pill, the "Screen agent" card folded and open
@@ -150,12 +150,12 @@ One entry per test file, with what it covers.
   window left out, screen grants only from the user's words and running out, unnamed websites ask)
 - `OpenAppOrWebsiteTests` (open steps from the tool, http(s) only, one at a time, apps found by name, a website opens in the browser in
   front, plain descriptions)
-- `ScreenRecipeTests` (only runs that worked, one note per app, newest first without repeats, eight at most)
 - `SpokenStopCommandTests` (stop words heard, negations and nouns not, only the newest words)
 - `SensitiveIdentifierTests` (every pattern compiles (`patternsThatDidNotCompile`),
   personal numbers hidden through a long text, cards with checksum, SSN/SIN/health card, labelled values, everyday numbers left alone,
   box conversion, a card number blacked out through real text recognition)
-- `PrivateWebsiteTests` (sites and subdomains, look-alikes, patient portals by name, acting there is the user's step)
+- `PrivateWebsiteTests` (sites and subdomains, look-alikes, patient portals by name, acting there is the user's step, HTTP(S) page hosts,
+  incomplete browser scans, and the screenshot label only where an unchecked browser has a window)
 - `UntrustedContentFenceTests` (matching markers, an 8-hex random marker, text that can't close the fence, `textForPeople` showing each
   fenced text once and keeping a look-alike closing tag as content, staying quick on a 40,000-character line with no fence)
 - `AccessibilitySnapshotTests` (rows in the model's coordinates, fenced screen text, no password values, only this screen and useful roles,
@@ -198,7 +198,8 @@ One entry per test file, with what it covers.
   unsaid, keeping its notepad line, and saying only the closing summary, also when that round points or saves a file (presenter
   and through `ElfAgentLoop`); a turn without a hand-over said at round end; Esc dropping held
   sentences; the prompt's announcement line swapped and nothing else; the same chat text either way. Updates on: sentence by sentence)
-- `ComputerUseRunTraceTests` (nothing recorded or captured with recording off; a before and after per action, a shared frame stored once,
+- `ComputerUseRunTraceTests` (nothing recorded or captured with recording off, a before and after per action, a shared frame stored once,
+  typed text and personal number redaction in step lines and reasons, including overlapping redactions,
   the marker where the click landed; a round's later actions getting their own after while `latestCapture` stays the model's; the report
   round's plain capture; no trace frame of a locked screen, nor its settled look (the run ends as the user's step); typed text only as a
   length, also in a failed step's reason and the round's
@@ -249,7 +250,7 @@ One entry per test file, with what it covers.
   requests staying in the foreground) and lenient reading)
 - `ElfImporterTests` (export then import, unique names, switches reset, model matching, chats under new ids and marked as imported,
   preview writes nothing)
-- `ElfPackageTests` (manifest, every refusal)
+- `ElfPackageTests` (manifest, every refusal, notes about this Mac's apps left out of exports)
 - `ElfArchiveTests` (CRC, listing, round trips with macOS's ditto, damaged data)
 - `ElfTaskScreenTests` (request_screen parks the task, a granted run hands over to the screen agent instead of acting — no image, no screen
   tools — and reads its report, screen work ending before the run so a report that ran out of time is still read and the task finishes, no
@@ -318,21 +319,23 @@ One entry per test file, with what it covers.
   an origin is from a chat)
 - `ScreenAgentHandoverTests` (a hand-over returns the report and marks the turn screen-influenced, steps shared across sub-tasks, a
   hand-over refused once the request's time is used up or past its deadline, a sub-task past the deadline ending out of steps, hand-overs
-  counted with the cap's own refusal and hand-overs left in each report, a hand-over stopped by Esc still cleans up the run, nothing more
-  after the user stops it, the user's step lets the Elf speak but not act, consent from the user's words never the sub-task (and the
-  screen agent's first message never holds them), the screen agent's own screenshot, an unavailable screen model said plainly, a
+  counted with the cap's own refusal and hand-overs left in each report, Esc cleanup and the steps preserved when Esc lands between
+  rounds or while a step is firing, nothing more after the user stops it, the user's step lets the Elf speak but not act,
+  consent from the user's words never the sub-task (and the screen agent's first message never holds them), the screen agent's own
+  screenshot, an unavailable screen model said plainly, a
   hand-over without a task refused, a fresh screenshot after a sub-task that only waited, the no-screenshot note when none came (an Elf
   that can look told to look first), no capture once Esc lands, a locked screen refusing the hand-over before any capture (and working
   once unlocked), no screenshot for the Elf after a sub-task a lock ended, the Mac going to sleep ending the Elf's run with no further
   request and the fixed reply, only the display sleeping keeping its round, the history note naming why the screen work stopped, the
   Elf's own pointer kept up after acting — and set again by the guidance rules when its hide came due while acting — while an action
-  preview's goes, with hides fired by hand)
+  preview's goes, with hides fired by hand; a ChatGPT-plan limit before any step moving the sub-task to the fallback under a new record
+  and a fresh conversation, but not after a step (the pause still asked for), without a fallback, a second time, or once the screen locked)
 - `ScreenAgentTests` (a sub-task needs a task and long fields are cut, the report is short and quoted so it can't break out, step names and
   reasons cut and stripped of quote marks, hand-overs left when known, which endings close screen work for the turn; the runner starts a
   fresh conversation without the Elf's name, counts as screen work, reports its steps and steps left, still reports when out of steps,
-  reminds a silent model twice, the user stopping or a step that's theirs ends it, a failing model becomes a report, cancelling throws,
-  its safety rule speaking of its sub-task, being told not to wait or screenshot after every step, to read_page in a browser and then
-  click_element by number, with the tool's description and schema)
+  reminds a silent model twice, the user stopping or a step that's theirs ends it, a failing model reports a step that might have
+  happened, cancelling throws, its safety rule speaking of its sub-task, being told not to wait or screenshot after every step,
+  to read_page in a browser and then click_element by number, with the tool's description and schema)
 - `ElfScreenHolderTests` (screen follows who answers, guidance tools only for the holder, Esc back to main, pill names the elf)
 - `SideElfTurnTests` (history per speaker, side elf's folder, role and rounds)
 - `ElevenLabsVoiceTests` (the presets file ships and hangs together, retiring voices point to their replacements and keep their names,
@@ -374,7 +377,8 @@ One entry per test file, with what it covers.
 - `ChatHistoryTests` (a typed question after a quiet half hour starts a new chat unless reopened on purpose, the notice and the way back,
   who answered, composer elf picker, a task reported by its title never its code, file changes under replies, kit activities under replies
   (updated in place, closed when the reply
-  ends, older and damaged lists), voice turns, quiet-period split, screenshot storage, saved marks, exchange lookup;
+  ends, older and damaged lists), voice turns, quiet-period split, screenshot storage, saved marks, exchange lookup and screen steps
+  in a reopened chat, including a stopped reply without text and keeping a stopped turn out of a newly loaded chat;
   `aChatThatReadOutsideContentKeepsSayingSoAcrossSavesAndRelaunches`: `hasReadOutsideContent` false for older files, kept when an
   older copy is saved again and across a relaunch, only on the chat marked)
 - `UserScreenInkTests` (stroke recording, ink into screenshot pixels and image, mark description, modifier safety net)
@@ -385,7 +389,9 @@ One entry per test file, with what it covers.
 - `SpokenConfirmationParserTests` (any no wins, verb restatement, a bare okay or continue is a yes)
 - `ScreenActionApprovalTests` (when a step asks in each mode, allow-everything asks only a background task's first step and is never saved,
   a minute to answer, where the popup sits)
-- `ScreenActionExecutionTests` (strict/layout-aware key combos, approved-target matching, confirmation verbs, AX channel choice)
+- `ScreenActionExecutionTests` (strict/layout-aware key combos, approved-target matching, confirmation verbs, AX channel choice, a step
+  landing on elfhub's own window or keys while elfhub has the keyboard handed back before ConsentPolicy; a fresh check before firing,
+  hit testing below the click-through overlay, and the brief focus settle after a click)
 - `ComputerUseAuditLogTests` (round trip, no typed text, off/delete, latency timeline, a Dictate take's own milestones)
 - `ChatGPTPlanSignInTests` (PKCE, authorize URL, callback checks, token bodies, credentials, ID-token validation)
 - `ChatGPTPlanAccountTests` (full sign-in through a simulated browser, consent re-prompt, renewal once for two callers, terminal vs

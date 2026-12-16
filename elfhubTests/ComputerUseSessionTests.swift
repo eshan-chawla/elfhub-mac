@@ -707,6 +707,40 @@ struct ComputerUseSessionTests {
         #expect(stepResult.ending == .stopNow(spokenReason: nil))
     }
 
+    @Test func aRepeatStoppedPartwayRecordsThePressesThatHappened() async {
+        let screen = FakeComputerUseScreen()
+        screen.scriptedOutcomes = [.performed, .performed, .performed, .stoppedByUser]
+        let session = makeSession(screen: screen)
+        let stepResult = await session.runStep([toolsetCall("a", "key", #"{"text":"tab","repeat":5}"#)])
+        // The fake lists only presses it performed: three of the four asked for.
+        #expect(screen.performedActions.count == 3)
+        #expect(session.performedStepDescriptions == ["press tab ×3"])
+        #expect(session.performedStepRecordLines.count == 1)
+        #expect(session.performedStepRecordLines.first?.hasSuffix("×3") == true)
+        #expect(computerResults(stepResult).first?.resultText.hasPrefix("(3 of 5 were done before this.) ") == true)
+        #expect(stepResult.ending == .stopNow(spokenReason: nil))
+    }
+
+    @Test func aRepeatStoppedBeforeItsFirstPressRecordsNoStep() async {
+        let screen = FakeComputerUseScreen()
+        screen.scriptedOutcomes = [.declinedByUser]
+        let session = makeSession(screen: screen)
+        let stepResult = await session.runStep([toolsetCall("a", "key", #"{"text":"tab","repeat":5}"#)])
+        #expect(session.performedStepDescriptions.isEmpty)
+        #expect(session.performedStepRecordLines.isEmpty)
+        #expect(computerResults(stepResult).first?.resultText.contains("of 5 were done") == false)
+    }
+
+    @Test func aRepeatCutShortWhileFiringNamesBothTheDoneAndTheDoubtfulPress() async {
+        let screen = FakeComputerUseScreen()
+        screen.scriptedOutcomes = [.performed, .performed, .stoppedWhileFiring]
+        let session = makeSession(screen: screen)
+        let stepResult = await session.runStep([toolsetCall("a", "key", #"{"text":"tab","repeat":5}"#)])
+        #expect(session.performedStepDescriptions == ["press tab ×2"])
+        #expect(session.stepStoppedWhileFiring == "press tab")
+        #expect(computerResults(stepResult).first?.resultText == "(2 of 5 were done before this.) " + ComputerUseSession.stoppedWhileFiringResultText)
+    }
+
     @Test func aStepStoppedWhileFiringGoesBackAsMayHaveHappenedAndEndsTheRun() async {
         let screen = FakeComputerUseScreen()
         screen.scriptedOutcomes = [.stoppedWhileFiring]
@@ -727,15 +761,25 @@ struct ComputerUseSessionTests {
         #expect(session.stepStoppedWhileFiring?.contains("secret") == false)
     }
 
-    @Test func aReportAndTheNextTurnsHistoryNameTheStepThatMayHaveHappened() {
-        var report = ScreenAgentReport(
-            status: .couldNot, update: "", findings: "", performedStepDescriptions: [], ending: .stoppedByUser, stepsLeftForRequest: 5
+    @Test func aStoppedTurnThatActedLeavesAHistoryTurn() {
+        #expect(CompanionTurnPipeline.assistantTextForHistoryOfStoppedTurn(
+            screenStepDescriptions: [], screenStepStoppedWhileFiring: nil
+        ) == nil)
+        #expect(CompanionTurnPipeline.assistantTextForHistoryOfStoppedTurn(
+            screenStepDescriptions: ["click here"], screenStepStoppedWhileFiring: nil
+        ) == "(the user stopped this before you answered.)\n\n(on the screen you did: click here)")
+        let withStepCutShort = CompanionTurnPipeline.assistantTextForHistoryOfStoppedTurn(
+            screenStepDescriptions: [], screenStepStoppedWhileFiring: "press return"
         )
-        #expect(!report.textForElf.contains("may have happened"))
-        report.stepStoppedWhileFiring = "type 12 characters"
-        #expect(report.textForElf.contains("the user stopped it."))
-        #expect(report.textForElf.contains("the step being done when they stopped may have happened: type 12 characters. look before doing it again."))
+        #expect(withStepCutShort == CompanionTurnPipeline.assistantTextForHistory(
+            spokenText: CompanionTurnPipeline.stoppedBeforeAnsweringHistoryText,
+            notepad: nil,
+            fileChanges: [],
+            screenStepStoppedWhileFiring: "press return"
+        ))
+    }
 
+    @Test func theNextTurnsHistoryNamesTheStepThatMayHaveHappened() {
         let historyText = CompanionTurnPipeline.assistantTextForHistory(
             spokenText: "done.",
             notepad: nil,
@@ -1219,7 +1263,6 @@ struct ComputerUseSessionTests {
         // The audit record's line names the role, app and site too.
         #expect(session.performedStepRecordLines == ["click “Export…” (button) in Numbers (example.com)"])
         #expect(exportReceipt.recordLine(repeatCount: 3) == "click “Export…” (button) in Numbers (example.com) ×3")
-        #expect(session.performedStepApplicationBundleIdentifiers == ["com.apple.iWork.Numbers"])
 
         // A key pressed three times: one receipt, ×3.
         let tabScreen = FakeComputerUseScreen()

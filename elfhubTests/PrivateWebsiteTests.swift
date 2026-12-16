@@ -64,4 +64,69 @@ struct PrivateWebsiteTests {
             return
         }
     }
+
+    @Test func aWindowWhoseScanStoppedBeforeItsPageCannotBeToldApart() {
+        #expect(AccessibilityElementLocator.pageHostsScan(
+            windowScans: [(["example.com"], false), ([], false)], allWindowsWereScanned: true
+        ) == .hosts(["example.com"]))
+        #expect(AccessibilityElementLocator.pageHostsScan(
+            windowScans: [(["public-sidebar.example"], true)], allWindowsWereScanned: true
+        ) == .couldNotTell)
+        #expect(AccessibilityElementLocator.pageHostsScan(
+            windowScans: [(["example.com"], false), ([], true)], allWindowsWereScanned: true
+        ) == .couldNotTell)
+        #expect(AccessibilityElementLocator.pageHostsScan(
+            windowScans: [(["example.com"], false)], allWindowsWereScanned: false
+        ) == .couldNotTell)
+    }
+
+    @Test func aFailedBrowserMetadataReadLeavesTheBrowserUnchecked() {
+        // An unreadable role or child list need not leave elements queued.
+        #expect(AccessibilityElementLocator.pageHostsScan(
+            windowScans: [([], false)],
+            allWindowsWereScanned: true,
+            allVisitedBrowserMetadataWasReadable: false
+        ) == .couldNotTell)
+        // A readable sidebar does not make an unreadable main page safe.
+        #expect(AccessibilityElementLocator.pageHostsScan(
+            windowScans: [(["example.com"], false)],
+            allWindowsWereScanned: true,
+            allVisitedBrowserMetadataWasReadable: false
+        ) == .couldNotTell)
+    }
+
+    @Test func aBrowserThatCouldNotBeCheckedIsLeftOutLikeAPrivateOne() {
+        let leftOut = PrivateWebsiteList.browserProcessesToLeaveOut(
+            scansByProcessIdentifier: [
+                11: .hosts(["en.wikipedia.org"]), 12: .hosts(["en.wikipedia.org", "mybank.example"]),
+                13: .couldNotTell, 14: .hosts([])
+            ],
+            isPrivateHost: { $0 == "mybank.example" }
+        )
+        #expect(leftOut == [12, 13])
+    }
+
+    @Test func aBrowserThatCouldNotBeReadIsLeftOutOnlyWhereItHasAWindow() {
+        #expect(CompanionScreenCaptureUtility.labelNote(
+            uncheckedBrowserProcessIdentifiers: [13], processIdentifiersWithWindowOnCapturedDisplay: [11]
+        ).isEmpty)
+        #expect(CompanionScreenCaptureUtility.labelNote(
+            uncheckedBrowserProcessIdentifiers: [13], processIdentifiersWithWindowOnCapturedDisplay: [11, 13]
+        ) == PrivateWebsiteList.browsersLeftOutUncheckedLabelNote)
+    }
+
+    @Test func onlyHTTPAndHTTPSAddressesHaveAPageHost() {
+        #expect(AccessibilityElementLocator.pageHost(of: URL(string: "https://mybank.example/login")) == "mybank.example")
+        #expect(AccessibilityElementLocator.pageHost(of: URL(string: "http://example.com")) == "example.com")
+        for address in [
+            "blob:https://mybank.example/123",
+            "blob://mybank.example/123",
+            "filesystem:https://mybank.example/temporary",
+            "view-source:https://mybank.example",
+            "file:///profile.html"
+        ] {
+            #expect(AccessibilityElementLocator.pageHost(of: URL(string: address)) == nil)
+        }
+    }
+
 }

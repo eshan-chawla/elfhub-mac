@@ -116,7 +116,11 @@
   fits the fallback's `ModelVisionProfile`, else a new one), `CompanionManager` stops the spoken reply,
   `TextChatViewModel.restartExchangeAfterLanguageModelSwitch` keeps any partial reply as interrupted, and a `LanguageModelSwitchNotice`
   shows as a pill hint (not repeated over running actions) and a dismissible notice in the chat whose turn switched
-  (`LanguageModelSwitchChatNotice`; after the usage limit it has a Manage usage button); the fallback's answer goes into that same chat. UI:
+  (`LanguageModelSwitchChatNotice`; after the usage limit it has a Manage usage button); the fallback's answer goes into that same chat.
+  When the plan fails inside a hand-over (`ScreenAgentRunResult.chatGPTPlanFailure`), the turn's `switchToFallbackAfterChatGPTPlanFailure`
+  (`makeScreenWorkForTurn`) pauses it the same way and moves the request's screen agent to the fallback when that can act on the screen;
+  a sub-task that had done nothing yet runs once more there (`ScreenWorkForTurn.handOver`: a new record, a fresh conversation from a fresh
+  first capture, one hand-over counted; the failed run is left as it was, and a second failure is reported, never run again). UI:
   no card — the plan is the first tile in the language model's "Add a model" grid ("ChatGPT plan · Sign in · no API key"), a row in the
   model list once set up (model and account; "needs sign-in", and a "usage limit · using <fallback>" badge during the hour's pause), and its
   editor `ChatGPTPlanEditor` (Continue with ChatGPT, model picker from `/v1/models`, "Using ChatGPT plan" + Manage usage, sees-screen
@@ -164,7 +168,9 @@
   (`HeldVoiceScreenCapture`, dropped when dictation goes idle). When it can't be taken, a turn whose Elf looks on request runs with none
   held (`turnMayGoWithoutAHeldCapture`, `heldScreenCaptures`; a look then tries a fresh capture); a turn whose first message must carry an
   image (the user drew, or a model without tool calling) fails as before. Reopening a saved chat replaces the pipeline history with that
-  chat's recent exchanges (`replaceConversationHistory`).
+  chat's recent exchanges (`replaceConversationHistory`), including the recorded screen steps even if the reply stopped before any words.
+  A turn keeps the main chat history it started with. If another chat loads before the turn ends, its reply is saved to the original
+  chat without adding an exchange to the newly loaded history.
 - **Speech-to-Text**: runtime-switchable `TranscriptionProviderChoice` — on-device Apple (`SpeechAnalyzerTranscriptionProvider` on macOS
   26+, `AppleSpeechTranscriptionProvider` before; the default), AssemblyAI with your key, ElevenLabs Scribe with your ElevenLabs key
   (`ElevenLabsScribeTranscriptionProvider`: the realtime websocket, `scribe_v2_realtime`, 16 kHz PCM in base64 chunks, manual commit when
@@ -276,7 +282,8 @@
   system prompt (`CompanionPromptBuilder.systemPrompt(…, elfPromptContext:)`); the screen-text safety rule and all mechanics (coordinates,
   tools, notepad) stay app-owned so editing the soul can't remove them. `ElfExporter` writes a `.elf` (format 2, `ElfPackage`): always the
   config, soul.md, skills/ and files/; user.md only for the main Elf, on by default (`ElfExporter.includesUserNotes`; a side Elf's export
-  never has it, and an import never installs one); chats with that elf only when switched on; never keys, access.json, `.elfhub/` or links.
+  never has it, and an import never installs one); chats with that elf only when switched on; never keys, access.json, `.elfhub/` or links, nor `files/screen-recipes/`
+  (notes earlier versions wrote about this Mac's apps; they stay where they are, never exported; kits now save jobs that come back).
   The chats that come in become one thread marked `ChatConversation.wasImportedWithAnElf`; memory never folds it, even after its Elf is
   deleted. The mark is on the whole chat, so what the user says later in it isn't folded either; they can use "remember".
   `ElfImporter` previews and installs one after `ElfImportValidator` has checked it. Each elf's page in the Elfs hub (`ElfHubPage`) edits
@@ -563,7 +570,11 @@
   the same switch. Saving, screenshots and deletion are in Settings › Privacy & permissions. One `TextChatViewModel` (owned by
   `CompanionManager`) backs both the main window's Chat section (with a conversation list) and the compact chat window.
 - **Screen Capture**: ScreenCaptureKit (macOS 14.2+). Before a screenshot leaves the Mac, privacy-blocklisted apps and a browser showing a
-  private website are left out (`PrivateWebsiteList`) and personal numbers are blacked out (`ScreenshotSensitiveContentMasker`). Only the
+  private website are left out (`PrivateWebsiteList`) and personal numbers are blacked out (`ScreenshotSensitiveContentMasker`). While
+  the private-website guard is on, screenshots and screen-agent zooms also omit browsers whose pages Accessibility couldn't check.
+  A window with unreadable metadata or parts left unvisited by the scan limits leaves its browser unchecked.
+  The screenshot on a display with an unchecked browser window says why it was left out. Without Accessibility, every browser in
+  the guard is unchecked. The screen-agent controls list uses the same exclusion for the browser it would read. Only the
   display under the mouse cursor is captured (`indexOfScreenFrame(containingCursorLocation:in:)` — edges and gaps fall to the nearest
   screen), so the model sees one image and is never asked for a screen number; the overlay still works on every monitor
 - **Drawing while talking**: while push-to-talk is held, `UserScreenInkRecorder` installs an active mouse tap (only between key-down and
@@ -684,8 +695,9 @@
   action tags (`[CLICK|…]`) an Elf writes anyway are dropped. With action mode on, an Elf whose model calls tools gets
   `hand_to_screen_agent` (`HandToScreenAgentTool`,
   offered when `CompanionTurnPipeline.handsScreenWorkToScreenAgent`: action mode on, the Elf's model calls tools, and there's a screen agent
-  model that sees images and calls tools — the user's pick or the Elf's own, `ScreenAgentSettings`, resolved once per turn) and
-  `screenAgentHandoverInstructions` in its prompt: it hands one sub-task at a time to the **screen agent** (`ScreenAgentRunner`: a fresh
+  model that sees images and calls tools — the user's pick or the Elf's own, `ScreenAgentSettings`, resolved once per turn and moved to
+  the ChatGPT plan's fallback when the plan fails in a hand-over) and `screenAgentHandoverInstructions` in its prompt: it hands one
+  sub-task at a time to the **screen agent** (`ScreenAgentRunner`: a fresh
   conversation per sub-task with its own app-owned prompt and model — its screen-text safety rule speaks of its sub-task, not the user
   (`ScreenAgentPrompt.screenContentSafetyRule`) —, a fresh screenshot at that model's size, of the held capture's display or else the
   one under the cursor) and gets a short report back.
@@ -773,8 +785,11 @@
   outcome of the same name). The round ends, so the model learns it from `ComputerUseSession.stepStoppedWhileFiring` (typed text only as
   its length): the screen agent's report to the Elf adds "the step being done when they stopped may have happened: …", and the next
   turn's history adds "(the user stopped you while you were doing: … — it may have happened; look before doing it again)"
-  (`stoppedWhileFiringResultText` is the result text it would get were the round to continue). Models without tool calling only point and
-  annotate.
+  (`stoppedWhileFiringResultText` is the result text it would get were the round to continue). If Esc cancels a sub-task before it reports,
+  the runner passes the completed steps and the step that may have happened to its hand-over before propagating the cancellation.
+  A report about a model failure also includes the step that may have happened. A cancelled turn adds a history exchange when the
+  screen agent finished a step or may have done part of one, so the next request can take that work into account. Models without tool
+  calling only point and annotate.
 - **Awake during a run, safe when it sleeps anyway** (`ComputerUseWakeGuard.swift`): `beginComputerUseRun` holds one IOKit assertion
   (`kIOPMAssertionTypePreventUserIdleDisplaySleep`, "elfhub is working on your screen" — no display or idle system sleep) for the whole run,
   foreground or background — steps, waits, approval cards, the model's thinking — and `finishComputerUseRun` releases it (a newer begin
@@ -851,10 +866,11 @@
   landed (`ComputerUseStepPerformance.resolvedTargetScreenshotPixel`, from the resolved action's AppKit point), else the model's point —, a
   drag's end, seconds waited, the round's visible model text (from `ElfAgentLoop`'s `onReplyTextDelta` / `onModelRoundEnded`; what the
   run's type steps typed, 4+ characters and whatever its case, replaced with "[typed text]" in every round's words and in the sub-task's
-  wording once the run ends, then personal numbers (`SensitiveIdentifierDetector`) with "[hidden number]", then cut to 1,000
-  characters; the typed strings are only ever in memory), typed text only as a length (a line or reason quoting it — `"…"` or `“…”`,
-  never a bare substring, so "the screen locked." stays — falls back to "type N characters …"; the coordinator's "didn't go through."
-  reason is length-only too), and
+  wording once the run ends, and personal numbers with "[hidden number]" — matched in the original words with
+  `SensitiveIdentifierDetector`, so a typed fragment can't leave a number's other digits behind —, then cut to 1,000 characters. The
+  typed strings are only ever in memory. The recorder redacts each step line, step reason and ending reason before
+  writing the trace. It masks personal numbers plus typed values of at least four characters, shorter whole quoted values, and typed
+  numbers of two or three digits as whole numbers. A type step keeps its length. The trace also keeps
   before / after frames: the before is the screenshot the model saw (or, for a round's later step, the one capture taken after the step
   before it — only while recording, never while `ComputerUseScreen.currentScreenUnavailability()` reports sleep or a lock, and never
   replacing `latestCapture`); the

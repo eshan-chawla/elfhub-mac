@@ -150,7 +150,6 @@ final class ComputerUseSession: ComputerUseStepExecutor {
     /// the user switched away (the ending is then the user's step).
     private(set) var screenUnavailabilityThatEndedTheRun: ComputerUseScreenUnavailability?
     /// The app each performed step worked in (nil when unknown), in order.
-    private(set) var performedStepApplicationBundleIdentifiers: [String?] = []
     /// The performed steps as a kit command could repeat them (KitRecording),
     /// typed text included — kept only in memory, for saving a command.
     private(set) var recordedKitSteps: [KitRecordedStep] = []
@@ -472,6 +471,12 @@ final class ComputerUseSession: ComputerUseStepExecutor {
         }
     }
 
+    /// Told to the model in front of the result of a repeat that stopped
+    /// after `performedRepetitionCount` of its `repeatCount` presses.
+    static func partlyRepeatedNote(performedRepetitionCount: Int, repeatCount: Int) -> String {
+        "(\(performedRepetitionCount) of \(repeatCount) were done before this.) "
+    }
+
     /// Acts on the screen through `screen.perform` (ScreenActionCoordinator:
     /// consent, snapping, the action log), `repeatCount` times, and answers
     /// the call. `capture` is the screenshot the action's pixels belong to
@@ -518,6 +523,11 @@ final class ComputerUseSession: ComputerUseStepExecutor {
         let stepDescription = "step \(round.stepNumber) of \(loopGuard.limits.maximumSteps) · \(actionDescription)"
         var lastOutcome = ComputerUseActionOutcome.performed
         var lastReceipt: ComputerUseStepReceipt?
+        // The last press that was really performed, and how many were: a
+        // repeat that stops partway still owes the record the presses that
+        // happened, which `lastReceipt` (the stopped press's) can't tell.
+        var lastPerformedReceipt: ComputerUseStepReceipt?
+        var performedRepetitionCount = 0
         var lastScreenUnavailability: ComputerUseScreenUnavailability?
         var lastResolvedTargetScreenshotPixel: CGPoint?
         didTryToAct = true
@@ -532,6 +542,8 @@ final class ComputerUseSession: ComputerUseStepExecutor {
             lastScreenUnavailability = stepPerformance.screenUnavailability
             lastResolvedTargetScreenshotPixel = stepPerformance.resolvedTargetScreenshotPixel ?? lastResolvedTargetScreenshotPixel
             guard lastOutcome == .performed else { break }
+            lastPerformedReceipt = stepPerformance.receipt
+            performedRepetitionCount += 1
         }
         round.timeSpentActing += Date().timeIntervalSince(actingStartedAt)
         // The step as the trace keeps it: where the click really
@@ -557,14 +569,16 @@ final class ComputerUseSession: ComputerUseStepExecutor {
         let recordLineWithoutTypedText = repeatCount > 1
             ? ComputerUseRunTraceStep.recordLineWithoutTypedText(of: action) + " ×\(repeatCount)"
             : ComputerUseRunTraceStep.recordLineWithoutTypedText(of: action)
-        switch lastOutcome {
-        case .performed:
+        /// Records `repetitionCount` presses of the action as performed:
+        /// history, audit record, trace, kit steps. Returns the receipt's
+        /// text for the model.
+        func recordPerformedRepetitions(_ repetitionCount: Int, receiptOfLastPress: ComputerUseStepReceipt?) -> String {
             round.performedActions.append(action)
             // Without a receipt, the action's own description, typed
             // text only as its length.
             let receipt: ComputerUseStepReceipt
-            if let lastReceipt {
-                receipt = lastReceipt
+            if let receiptOfLastPress {
+                receipt = receiptOfLastPress
             } else if case let .type(typedText) = action.withoutModifierKeys {
                 receipt = ComputerUseStepReceipt(actionDescription: "type \(typedText.count) characters")
             } else {
@@ -574,20 +588,31 @@ final class ComputerUseSession: ComputerUseStepExecutor {
                 loopGuard.countRoundAsStep()
                 round.countedAsStep = true
             }
-            let historyDescription = repeatCount > 1 ? "\(receipt.actionDescription) ×\(repeatCount)" : receipt.actionDescription
-            let recordLine = receipt.recordLine(repeatCount: repeatCount)
+            let historyDescription = repetitionCount > 1 ? "\(receipt.actionDescription) ×\(repetitionCount)" : receipt.actionDescription
+            let recordLine = receipt.recordLine(repeatCount: repetitionCount)
             performedStepDescriptions.append(historyDescription)
             performedStepRecordLines.append(recordLine)
             onStepPerformed(PerformedComputerUseStep(historyDescription: historyDescription, recordLine: recordLine))
             recordActionStep(recordLine: recordLine, outcome: .performed)
-            performedStepApplicationBundleIdentifiers.append(receipt.applicationBundleIdentifier)
-            recordedKitSteps.append(contentsOf: KitRecordedStep.steps(for: action, repeatCount: repeatCount, receipt: receipt))
+            recordedKitSteps.append(contentsOf: KitRecordedStep.steps(for: action, repeatCount: repetitionCount, receipt: receipt))
             round.needsFreshScreenshot = true
-            round.results.append((toolCall, receipt.textForModel(repeatCount: repeatCount), nil, false))
+            return receipt.textForModel(repeatCount: repetitionCount)
+        }
+        // A repeat that stopped partway: the presses that did happen are
+        // recorded first, then the press that didn't, as below.
+        var partlyRepeatedNote = ""
+        if lastOutcome != .performed, performedRepetitionCount > 0 {
+            _ = recordPerformedRepetitions(performedRepetitionCount, receiptOfLastPress: lastPerformedReceipt)
+            partlyRepeatedNote = Self.partlyRepeatedNote(performedRepetitionCount: performedRepetitionCount, repeatCount: repeatCount)
+        }
+        switch lastOutcome {
+        case .performed:
+            let textForModel = recordPerformedRepetitions(repeatCount, receiptOfLastPress: lastReceipt)
+            round.results.append((toolCall, textForModel, nil, false))
         case let .notPerformed(reason):
             round.aStepFailed = true
             round.needsFreshScreenshot = true
-            round.results.append((toolCall, "Error: " + reason, nil, true))
+            round.results.append((toolCall, partlyRepeatedNote + "Error: " + reason, nil, true))
             recordActionStep(recordLine: recordLineWithoutTypedText, outcome: .failed, outcomeReason: reason)
         case .declinedByUser:
             // Remembered for the history: a later "continue" then knows
@@ -599,11 +624,11 @@ final class ComputerUseSession: ComputerUseStepExecutor {
                 stepLeftWaitingForApproval = action.humanReadableDescription
             }
             round.ending = .stopNow(spokenReason: nil)
-            round.results.append((toolCall, "Not executed: the user stopped this.", nil, true))
+            round.results.append((toolCall, partlyRepeatedNote + "Not executed: the user stopped this.", nil, true))
             recordActionStep(recordLine: recordLineWithoutTypedText, outcome: .declined, outcomeReason: ComputerUseRunTraceStep.declinedReason)
         case .stoppedByUser:
             round.ending = .stopNow(spokenReason: nil)
-            round.results.append((toolCall, "Not executed: the user stopped this.", nil, true))
+            round.results.append((toolCall, partlyRepeatedNote + "Not executed: the user stopped this.", nil, true))
             recordActionStep(recordLine: recordLineWithoutTypedText, outcome: .stoppedByUser)
         case .stoppedWhileFiring:
             if case let .type(typedText) = action.withoutModifierKeys {
@@ -612,7 +637,7 @@ final class ComputerUseSession: ComputerUseStepExecutor {
                 stepStoppedWhileFiring = action.humanReadableDescription
             }
             round.ending = .stopNow(spokenReason: nil)
-            round.results.append((toolCall, Self.stoppedWhileFiringResultText, nil, true))
+            round.results.append((toolCall, partlyRepeatedNote + Self.stoppedWhileFiringResultText, nil, true))
             recordActionStep(recordLine: recordLineWithoutTypedText, outcome: .stoppedWhileFiring)
         case let .handedToUser(reason):
             if let lastScreenUnavailability {
@@ -626,7 +651,7 @@ final class ComputerUseSession: ComputerUseStepExecutor {
                 }
             }
             round.ending = .stopNow(spokenReason: reason)
-            round.results.append((toolCall, "Not executed: " + reason, nil, true))
+            round.results.append((toolCall, partlyRepeatedNote + "Not executed: " + reason, nil, true))
             recordActionStep(recordLine: recordLineWithoutTypedText, outcome: .usersStep, outcomeReason: reason)
         }
     }

@@ -104,7 +104,6 @@ final class ScreenWorkForTurn {
     var showsMarksWhileActing = true
     private(set) var isClosedForThisTurn = false
     private(set) var performedStepDescriptions: [String] = []
-    private(set) var performedStepApplicationBundleIdentifiers: [String?] = []
     private(set) var stepLeftWaitingForApproval: String?
     /// The step a stop landed on while it was being done (it may have
     /// happened); the newest sub-task's, for the next turn's history.
@@ -140,14 +139,6 @@ final class ScreenWorkForTurn {
         endsTheElfsRunWhenTheMacSleeps && screenUnavailabilityThatStoppedTheWork == .wentToSleep
     }
 
-    /// Whether the request's screen work worked (what a recipe needs): every
-    /// sub-task finished, said done and reported — not only the last one.
-    var everySubtaskWasDoneAndReported: Bool {
-        !reports.isEmpty && reports.allSatisfy { report in
-            report.status == .done && report.ending == .reported
-        }
-    }
-
     /// The newest screenshot the Elf was sent with a report (the screen after
     /// the screen agent acted); the Elf's later pointing refers to it. Nil
     /// before any, and again when the screen changed and couldn't be captured.
@@ -173,6 +164,7 @@ final class ScreenWorkForTurn {
     private let recordsRunTraces: () -> Bool
     private let currentScreenUnavailability: () -> ComputerUseScreenUnavailability?
     private let endsTheElfsRunWhenTheMacSleeps: Bool
+    private let switchToFallbackAfterChatGPTPlanFailure: @MainActor (ChatGPTPlanUsageError) -> Bool
 
     init(
         totalStepsForRequest: Int,
@@ -205,8 +197,14 @@ final class ScreenWorkForTurn {
         currentScreenUnavailability: @escaping () -> ComputerUseScreenUnavailability? = { nil },
         /// A foreground turn ends at once when the Mac goes to sleep; a
         /// background task asks its question after the report as before.
-        endsTheElfsRunWhenTheMacSleeps: Bool = false
+        endsTheElfsRunWhenTheMacSleeps: Bool = false,
+        /// Told when the ChatGPT plan failed inside a sub-task: pauses the
+        /// plan when that failure calls for it, and says whether the next
+        /// `prepareScreenAgent` will hand out another model (the fallback).
+        /// False where nothing can move (a background task).
+        switchToFallbackAfterChatGPTPlanFailure: @escaping @MainActor (ChatGPTPlanUsageError) -> Bool = { _ in false }
     ) {
+        self.switchToFallbackAfterChatGPTPlanFailure = switchToFallbackAfterChatGPTPlanFailure
         self.runTraceStore = runTraceStore
         self.recordsRunTraces = recordsRunTraces
         self.currentScreenUnavailability = currentScreenUnavailability
@@ -246,7 +244,7 @@ final class ScreenWorkForTurn {
         // Only the user's own words go to consent: the sub-task is the
         // Elf's wording, and a model's words must never authorize a send,
         // delete or purchase.
-        let screenAgentSetup: ScreenAgentSetup
+        var screenAgentSetup: ScreenAgentSetup
         switch await prepareScreenAgent(userWords) {
         case let .success(preparedSetup):
             screenAgentSetup = preparedSetup
@@ -261,63 +259,29 @@ final class ScreenWorkForTurn {
         }
 
         handoverCount += 1
-        let budgetAtSubtaskStart = RequestBudgetReading(requestBudget)
-        let subtaskRecordIdentifier = beginSubtaskRecord(for: subtask, modelName: screenAgentSetup.modelName)
-        let runResult: ScreenAgentRunResult
-        do {
-            runResult = try await ScreenAgentRunner.runSubtask(
-                subtask,
-                languageModelProvider: screenAgentSetup.languageModelProvider,
-                screen: screenAgentSetup.screen,
-                firstCapture: screenAgentSetup.firstCapture,
-                limits: .forSubtask(maximumSteps: min(Self.maximumStepsPerSubtask, stepsLeftForRequest)),
-                requestBudget: requestBudget,
-                toolContext: toolContext,
-                traceIdentity: ComputerUseRunTraceIdentity(
-                    traceIdentifier: subtaskRecordIdentifier,
-                    runIdentifier: savedRun?.id,
-                    modelName: screenAgentSetup.modelName
-                ),
-                runTraceStore: runTraceStore,
-                recordsRunTraces: recordsRunTraces(),
-                onStepPerformed: { [weak self] performedStep in
-                    guard let self else { return }
-                    self.onScreenAgentProgress(.stepPerformed(performedStep.historyDescription))
-                    self.updateSubtaskRecord(withIdentifier: subtaskRecordIdentifier, budgetAtSubtaskStart: budgetAtSubtaskStart) { subtaskRecord in
-                        subtaskRecord.steps.append(performedStep.recordLine)
-                    }
-                }
-            )
-        } catch {
-            // Esc throws before the run's result exists. A sub-task that
-            // started may have acted, so the run's clean-up (pointer back,
-            // the pill's "acting" cleared) must still happen; it's harmless
-            // when nothing was done.
-            didTryToAct = true
-            // The record says where it stopped before the error goes on,
-            // so the reply saved as stopped carries it.
-            let wasStoppedByUser = error is CancellationError || Task.isCancelled
-            let subtaskHasTrace = runTraceStore.containsTrace(withIdentifier: subtaskRecordIdentifier)
-            updateSubtaskRecord(withIdentifier: subtaskRecordIdentifier, budgetAtSubtaskStart: budgetAtSubtaskStart) { subtaskRecord in
-                subtaskRecord.ending = wasStoppedByUser ? .stoppedByUser : .interrupted
-                subtaskRecord.finishedAt = Date()
-                subtaskRecord.hasTrace = subtaskHasTrace
-            }
-            throw error
-        }
+        let budgetAtHandoverStart = RequestBudgetReading(requestBudget)
+        var runResult = try await runSubtaskUnderItsOwnRecord(subtask, screenAgentSetup: screenAgentSetup, toolContext: toolContext)
 
-        let subtaskHasTrace = runTraceStore.containsTrace(withIdentifier: subtaskRecordIdentifier)
-        updateSubtaskRecord(withIdentifier: subtaskRecordIdentifier, budgetAtSubtaskStart: budgetAtSubtaskStart) { subtaskRecord in
-            Self.fill(subtaskRecord: &subtaskRecord, from: runResult.report)
-            subtaskRecord.steps = runResult.performedStepRecordLines
-            subtaskRecord.finishedAt = Date()
-            subtaskRecord.hasTrace = subtaskHasTrace
+        // The ChatGPT plan failing (its usage limit, its sign-in) is the
+        // plan's problem, not the sub-task's: the plan is paused for later
+        // hand-overs as a turn would pause it, and a sub-task that hasn't
+        // touched the screen yet runs once more on the fallback model, under
+        // its own record, in a fresh conversation from a fresh first
+        // capture. The failed run's conversation is finished and stays as it
+        // was. A second failure is reported, never run again.
+        if let chatGPTPlanFailure = runResult.chatGPTPlanFailure {
+            let nextSetupUsesAnotherModel = switchToFallbackAfterChatGPTPlanFailure(chatGPTPlanFailure)
+            let failedRunLeftTheScreenAlone = runResult.report.performedStepDescriptions.isEmpty && !runResult.didTryToAct
+            if nextSetupUsesAnotherModel, failedRunLeftTheScreenAlone,
+               let fallbackSetup = try await screenAgentSetupForRunningTheSubtaskAgain() {
+                screenAgentSetup = fallbackSetup
+                runResult = try await runSubtaskUnderItsOwnRecord(subtask, screenAgentSetup: fallbackSetup, toolContext: toolContext)
+            }
         }
 
         var report = runResult.report
         report.handoversLeftForRequest = max(0, maximumHandoversForRequest - handoverCount)
         performedStepDescriptions.append(contentsOf: report.performedStepDescriptions)
-        performedStepApplicationBundleIdentifiers.append(contentsOf: runResult.performedStepApplicationBundleIdentifiers)
         // The newest sub-task's waiting step is the one "continue" picks up.
         stepLeftWaitingForApproval = runResult.stepLeftWaitingForApproval
         stepStoppedWhileFiring = runResult.stepStoppedWhileFiring
@@ -350,7 +314,7 @@ final class ScreenWorkForTurn {
         // A sub-task that only looked can't have changed the screen through
         // its own doing. One that waited may have: whatever it waited for
         // (a page loading, a download) happened meanwhile.
-        let subtaskWaited = requestBudget.waitedSeconds > budgetAtSubtaskStart.waitedSeconds
+        let subtaskWaited = requestBudget.waitedSeconds > budgetAtHandoverStart.waitedSeconds
         guard runResult.didTryToAct || subtaskWaited else { return outcome }
         // Whatever the Elf pointed at before may have moved, even when no
         // new screenshot can be sent.
@@ -400,6 +364,100 @@ final class ScreenWorkForTurn {
         return outcome
     }
 
+    /// Starts the sub-task's record, runs the sub-task, and closes the
+    /// record with how it ended. Throws only on cancellation, with the
+    /// record saying where it stopped.
+    private func runSubtaskUnderItsOwnRecord(
+        _ subtask: ScreenAgentSubtask,
+        screenAgentSetup: ScreenAgentSetup,
+        toolContext: ElfToolContext
+    ) async throws -> ScreenAgentRunResult {
+        let budgetAtSubtaskStart = RequestBudgetReading(requestBudget)
+        let subtaskRecordIdentifier = beginSubtaskRecord(for: subtask, modelName: screenAgentSetup.modelName)
+        let runResult: ScreenAgentRunResult
+        do {
+            runResult = try await ScreenAgentRunner.runSubtask(
+                subtask,
+                languageModelProvider: screenAgentSetup.languageModelProvider,
+                screen: screenAgentSetup.screen,
+                firstCapture: screenAgentSetup.firstCapture,
+                limits: .forSubtask(maximumSteps: min(Self.maximumStepsPerSubtask, stepsLeftForRequest)),
+                requestBudget: requestBudget,
+                toolContext: toolContext,
+                traceIdentity: ComputerUseRunTraceIdentity(
+                    traceIdentifier: subtaskRecordIdentifier,
+                    runIdentifier: savedRun?.id,
+                    modelName: screenAgentSetup.modelName
+                ),
+                runTraceStore: runTraceStore,
+                recordsRunTraces: recordsRunTraces(),
+                onStepPerformed: { [weak self] performedStep in
+                    guard let self else { return }
+                    self.onScreenAgentProgress(.stepPerformed(performedStep.historyDescription))
+                    self.updateSubtaskRecord(withIdentifier: subtaskRecordIdentifier, budgetAtSubtaskStart: budgetAtSubtaskStart) { subtaskRecord in
+                        subtaskRecord.steps.append(performedStep.recordLine)
+                    }
+                },
+                onStoppedBeforeReporting: { [weak self] stoppedRunResult in
+                    self?.keepWhatAStoppedSubtaskDid(
+                        stoppedRunResult,
+                        subtaskRecordIdentifier: subtaskRecordIdentifier,
+                        budgetAtSubtaskStart: budgetAtSubtaskStart
+                    )
+                }
+            )
+        } catch {
+            // Esc throws before the run's result exists. A sub-task that
+            // started may have acted, so the run's clean-up (pointer back,
+            // the pill's "acting" cleared) must still happen; it's harmless
+            // when nothing was done.
+            didTryToAct = true
+            // The record says where it stopped before the error goes on,
+            // so the reply saved as stopped carries it.
+            let wasStoppedByUser = error is CancellationError || Task.isCancelled
+            let subtaskHasTrace = runTraceStore.containsTrace(withIdentifier: subtaskRecordIdentifier)
+            updateSubtaskRecord(withIdentifier: subtaskRecordIdentifier, budgetAtSubtaskStart: budgetAtSubtaskStart) { subtaskRecord in
+                subtaskRecord.ending = wasStoppedByUser ? .stoppedByUser : .interrupted
+                subtaskRecord.finishedAt = Date()
+                subtaskRecord.hasTrace = subtaskHasTrace
+            }
+            throw error
+        }
+
+        let subtaskHasTrace = runTraceStore.containsTrace(withIdentifier: subtaskRecordIdentifier)
+        updateSubtaskRecord(withIdentifier: subtaskRecordIdentifier, budgetAtSubtaskStart: budgetAtSubtaskStart) { subtaskRecord in
+            Self.fill(subtaskRecord: &subtaskRecord, from: runResult.report)
+            subtaskRecord.steps = runResult.performedStepRecordLines
+            subtaskRecord.finishedAt = Date()
+            subtaskRecord.hasTrace = subtaskHasTrace
+        }
+        return runResult
+    }
+
+    /// The setup for running a sub-task again after the ChatGPT plan
+    /// failed (the fallback model and a fresh first capture), or nil when
+    /// it can't start: the request's time is up, the screen is locked,
+    /// asleep or another user's (it is never captured then), or the setup
+    /// failed. Throws only on cancellation, before anything is captured.
+    private func screenAgentSetupForRunningTheSubtaskAgain() async throws -> ScreenAgentSetup? {
+        try Task.checkCancellation()
+        if requestBudget.hasRunOutOfActiveTime || requestBudget.isPastDeadline(now: Date()) {
+            return nil
+        }
+        if currentScreenUnavailability() != nil {
+            return nil
+        }
+        guard case let .success(fallbackSetup) = await prepareScreenAgent(userWords) else {
+            return nil
+        }
+        // The first screenshot took a moment: a screen that locked meanwhile
+        // starts no run, and the picture is dropped with the setup.
+        if currentScreenUnavailability() != nil {
+            return nil
+        }
+        return fallbackSetup
+    }
+
     /// An Elf that can look is told to look; one that can't, not to point.
     private var noFreshScreenshotNoteForThisElf: String {
         if !showsMarksWhileActing { return Self.marksAreOffNote }
@@ -429,6 +487,19 @@ final class ScreenWorkForTurn {
             activeSecondsUsed = requestBudget.activeSecondsUsed
             waitedSeconds = requestBudget.waitedSeconds
             approvalsAsked = requestBudget.approvalsAsked
+        }
+    }
+
+    private func keepWhatAStoppedSubtaskDid(
+        _ stoppedRunResult: ScreenAgentRunResult,
+        subtaskRecordIdentifier: UUID,
+        budgetAtSubtaskStart: RequestBudgetReading
+    ) {
+        performedStepDescriptions.append(contentsOf: stoppedRunResult.report.performedStepDescriptions)
+        stepStoppedWhileFiring = stoppedRunResult.stepStoppedWhileFiring
+        stepLeftWaitingForApproval = stoppedRunResult.stepLeftWaitingForApproval
+        updateSubtaskRecord(withIdentifier: subtaskRecordIdentifier, budgetAtSubtaskStart: budgetAtSubtaskStart) { subtaskRecord in
+            subtaskRecord.steps = stoppedRunResult.performedStepRecordLines
         }
     }
 

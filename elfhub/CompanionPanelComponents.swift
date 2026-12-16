@@ -272,7 +272,7 @@ struct PermissionRow: View {
 /// The small outlined pill on a permission row (Grant, Find app, Quit &
 /// reopen). Secondary on purpose: the step's own Continue stays the one
 /// primary action, however many permissions are missing. Darkens on hover.
-private struct PermissionPillLabel: View {
+struct PermissionPillLabel: View {
     let title: String
     @State private var isHovered = false
 
