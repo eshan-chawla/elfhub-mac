@@ -19,7 +19,9 @@
 //  (`OpenAILiveTranscriptItems`). Completed items in order are committed
 //  text (Type as I speak). Letting go commits the rest, and the answer
 //  waits for every commit to be acknowledged and every item completed; an
-//  empty commit (`input_audio_buffer_commit_empty`) counts as answered.
+//  empty commit (`input_audio_buffer_commit_empty`) counts as answered. An
+//  answer given before that (the grace deadline passed, or the socket
+//  broke) says it isn't complete, and the take's recording is transcribed.
 //
 
 import AVFoundation
@@ -305,13 +307,13 @@ final class OpenAILiveTranscriptionProvider: BuddyTranscriptionProvider {
             apiKey: apiKey,
             modelName: WhisperTranscriptionEndpointPreset.openAI.modelName
         )
-        return await RecordingFallbackTranscriptionSession.start(
+        return RecordingFallbackTranscriptionSession.start(
             serviceName: "OpenAI live",
             startsStream: true,
-            startStream: { streamCallbacks in
-                let session = OpenAILiveTranscriptionSession(
+            makeStream: { streamCallbacks in
+                OpenAILiveTranscriptionSession(
                     apiKey: apiKey,
-                    urlSession: urlSession,
+                    makeWebSocket: { websocketRequest in urlSession.webSocketTask(with: websocketRequest) },
                     keywords: keyterms,
                     languageCode: languageCode,
                     onTranscriptUpdate: streamCallbacks.onTranscriptUpdate,
@@ -319,8 +321,6 @@ final class OpenAILiveTranscriptionProvider: BuddyTranscriptionProvider {
                     onFinalTranscriptReady: streamCallbacks.onFinalTranscriptReady,
                     onError: streamCallbacks.onError
                 )
-                try await session.open()
-                return session
             },
             transcribeRecording: { pcm16AudioData in
                 try await fileTranscriptionProvider.transcribeRecording(pcm16AudioData: pcm16AudioData, keyterms: keyterms)
@@ -336,7 +336,7 @@ final class OpenAILiveTranscriptionProvider: BuddyTranscriptionProvider {
     }
 }
 
-private final class OpenAILiveTranscriptionSession: NSObject, BuddyStreamingTranscriptionSession {
+final class OpenAILiveTranscriptionSession: NSObject, LiveTranscriptionStream {
     /// How long to wait for the last stretch's words after letting go,
     /// before using what was heard so far.
     private static let explicitFinalTranscriptGracePeriodSeconds = 5.0
@@ -348,15 +348,21 @@ private final class OpenAILiveTranscriptionSession: NSObject, BuddyStreamingTran
     private let languageCode: String?
     private let onTranscriptUpdate: (String) -> Void
     private let onCommittedTextUpdate: (String) -> Void
-    private let onFinalTranscriptReady: (String) -> Void
+    private let onFinalTranscriptReady: (_ transcriptText: String, _ isComplete: Bool) -> Void
     private let onError: (Error) -> Void
 
     private let stateQueue = DispatchQueue(label: "com.elfhub.openai-live.state")
     private let sendQueue = DispatchQueue(label: "com.elfhub.openai-live.send")
     private let audioPCM16Converter = BuddyPCM16AudioConverter(targetSampleRate: Double(OpenAILiveTranscriptionProtocol.sampleRate))
-    private let urlSession: URLSession
+    private let makeWebSocket: (URLRequest) -> any TranscriptionWebSocket
+    private let scheduleStreamOpenDeadline: TranscriptionDeadlineScheduler
+    private let scheduleFinalTranscriptDeadline: TranscriptionDeadlineScheduler
 
-    private var webSocketTask: URLSessionWebSocketTask?
+    /// Set on `stateQueue`, where `cancel()` reads it.
+    private var webSocketTask: (any TranscriptionWebSocket)?
+    /// `stateQueue` only: a session cancelled before it opened never makes
+    /// its socket.
+    private var isCancelled = false
     /// `sendQueue` only: audio not sent yet, until it makes a whole chunk;
     /// whether audio went since the last commit; when to commit.
     private var pendingPCM16AudioData = Data()
@@ -371,21 +377,26 @@ private final class OpenAILiveTranscriptionSession: NSObject, BuddyStreamingTran
     private var readyContinuation: CheckedContinuation<Void, Error>?
     private var hasResolvedReadyContinuation = false
     private var hasDeliveredFinalTranscript = false
+    private var hasFailed = false
     private var isAwaitingExplicitFinalTranscript = false
     private var explicitFinalTranscriptDeadlineWorkItem: DispatchWorkItem?
 
     init(
         apiKey: String,
-        urlSession: URLSession,
+        makeWebSocket: @escaping (URLRequest) -> any TranscriptionWebSocket,
         keywords: [String],
         languageCode: String?,
+        scheduleStreamOpenDeadline: @escaping TranscriptionDeadlineScheduler = TranscriptionDeadline.onTheMainQueue,
+        scheduleFinalTranscriptDeadline: @escaping TranscriptionDeadlineScheduler = TranscriptionDeadline.onTheMainQueue,
         onTranscriptUpdate: @escaping (String) -> Void,
         onCommittedTextUpdate: @escaping (String) -> Void,
-        onFinalTranscriptReady: @escaping (String) -> Void,
+        onFinalTranscriptReady: @escaping (_ transcriptText: String, _ isComplete: Bool) -> Void,
         onError: @escaping (Error) -> Void
     ) {
         self.apiKey = apiKey
-        self.urlSession = urlSession
+        self.makeWebSocket = makeWebSocket
+        self.scheduleStreamOpenDeadline = scheduleStreamOpenDeadline
+        self.scheduleFinalTranscriptDeadline = scheduleFinalTranscriptDeadline
         self.keywords = keywords
         self.languageCode = languageCode
         self.onTranscriptUpdate = onTranscriptUpdate
@@ -406,23 +417,45 @@ private final class OpenAILiveTranscriptionSession: NSObject, BuddyStreamingTran
         var websocketRequest = URLRequest(url: websocketURL)
         websocketRequest.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
 
-        let webSocketTask = urlSession.webSocketTask(with: websocketRequest)
-        self.webSocketTask = webSocketTask
-        webSocketTask.resume()
-
-        receiveNextMessage()
-        sendQueue.async {
-            self.sendTextOnSendQueue(OpenAILiveTranscriptionProtocol.sessionUpdateMessage(
-                keywords: self.keywords,
-                languageCode: self.languageCode
-            ))
+        // Made and kept on `stateQueue`, so a `cancel()` either comes first
+        // (no socket) or finds the socket and closes it.
+        let openedWebSocketTask: (any TranscriptionWebSocket)? = stateQueue.sync {
+            guard !isCancelled else { return nil }
+            let webSocketTask = makeWebSocket(websocketRequest)
+            self.webSocketTask = webSocketTask
+            return webSocketTask
         }
+        guard let openedWebSocketTask else { throw CancellationError() }
+        openedWebSocketTask.resume()
 
         try await withCheckedThrowingContinuation { continuation in
             stateQueue.async {
                 self.readyContinuation = continuation
+                self.scheduleGivingUpIfNotReadyInTime()
+                // Listening and asking only once the wait is set up, so a
+                // quick answer can't come before anyone waits for it.
+                self.receiveNextMessage()
+                self.sendQueue.async {
+                    self.sendTextOnSendQueue(OpenAILiveTranscriptionProtocol.sessionUpdateMessage(
+                        keywords: self.keywords,
+                        languageCode: self.languageCode
+                    ))
+                }
             }
         }
+    }
+
+    /// Call only on `stateQueue`. A service that hasn't said it's ready in
+    /// time is given up on, so a stuck connection can't stall the take.
+    private func scheduleGivingUpIfNotReadyInTime() {
+        let deadlineWorkItem = DispatchWorkItem { [weak self] in
+            self?.stateQueue.async {
+                guard let self, !self.hasResolvedReadyContinuation else { return }
+                print("[OpenAI live] ❌ Not ready after \(Int(TranscriptionDeadline.streamOpenTimeoutSeconds)) s; giving up on the stream")
+                self.failSessionOnStateQueue(with: TranscriptionStreamOpenTimeoutError(serviceName: "OpenAI live"))
+            }
+        }
+        scheduleStreamOpenDeadline(TranscriptionDeadline.streamOpenTimeoutSeconds, deadlineWorkItem)
     }
 
     func appendAudioBuffer(_ audioBuffer: AVAudioPCMBuffer) {
@@ -477,11 +510,13 @@ private final class OpenAILiveTranscriptionSession: NSObject, BuddyStreamingTran
     }
 
     func cancel() {
-        stateQueue.async {
-            self.explicitFinalTranscriptDeadlineWorkItem?.cancel()
-            self.explicitFinalTranscriptDeadlineWorkItem = nil
+        let webSocketTaskToClose: (any TranscriptionWebSocket)? = stateQueue.sync {
+            isCancelled = true
+            explicitFinalTranscriptDeadlineWorkItem?.cancel()
+            explicitFinalTranscriptDeadlineWorkItem = nil
+            return webSocketTask
         }
-        webSocketTask?.cancel(with: .goingAway, reason: nil)
+        webSocketTaskToClose?.cancel(with: .goingAway, reason: nil)
     }
 
     /// Call only on `sendQueue`. The count goes up before the commit is
@@ -579,11 +614,15 @@ private final class OpenAILiveTranscriptionSession: NSObject, BuddyStreamingTran
         }
     }
 
+    /// Call only on `stateQueue`. Every commit acknowledged and every item
+    /// completed: the transcript holds every stretch of the take.
+    private var hasEveryStretchBeenTranscribed: Bool {
+        unacknowledgedCommitCount == 0 && transcriptItems.areAllCommittedItemsCompleted
+    }
+
     /// Call only on `stateQueue`.
     private func deliverFinalTranscriptIfEverythingIsIn() {
-        guard isAwaitingExplicitFinalTranscript,
-              unacknowledgedCommitCount == 0,
-              transcriptItems.areAllCommittedItemsCompleted else { return }
+        guard isAwaitingExplicitFinalTranscript, hasEveryStretchBeenTranscribed else { return }
         deliverFinalTranscriptIfNeeded(transcriptItems.fullTranscript)
     }
 
@@ -596,10 +635,7 @@ private final class OpenAILiveTranscriptionSession: NSObject, BuddyStreamingTran
             }
         }
         explicitFinalTranscriptDeadlineWorkItem = deadlineWorkItem
-        DispatchQueue.main.asyncAfter(
-            deadline: .now() + Self.explicitFinalTranscriptGracePeriodSeconds,
-            execute: deadlineWorkItem
-        )
+        scheduleFinalTranscriptDeadline(Self.explicitFinalTranscriptGracePeriodSeconds, deadlineWorkItem)
     }
 
     /// Call only on `stateQueue`.
@@ -608,7 +644,9 @@ private final class OpenAILiveTranscriptionSession: NSObject, BuddyStreamingTran
         hasDeliveredFinalTranscript = true
         explicitFinalTranscriptDeadlineWorkItem?.cancel()
         explicitFinalTranscriptDeadlineWorkItem = nil
-        onFinalTranscriptReady(transcriptText)
+        // At the grace deadline or after the socket broke, a stretch is
+        // still out: the answer says it's incomplete.
+        onFinalTranscriptReady(transcriptText, hasEveryStretchBeenTranscribed)
         webSocketTask?.cancel(with: .normalClosure, reason: nil)
     }
 
@@ -623,32 +661,47 @@ private final class OpenAILiveTranscriptionSession: NSObject, BuddyStreamingTran
     }
 
     private func failSession(with error: Error) {
-        resolveReadyContinuationIfNeeded(with: .failure(error))
         stateQueue.async {
-            // Closing the socket after the transcript was delivered isn't a failure.
-            guard !self.hasDeliveredFinalTranscript else { return }
-            let latestTranscriptText = self.transcriptItems.fullTranscript
-            if self.isAwaitingExplicitFinalTranscript && !latestTranscriptText.isEmpty {
-                print("[OpenAI live] ⚠️ Error during an active session, using what was heard: \(error.localizedDescription)")
-                self.deliverFinalTranscriptIfNeeded(latestTranscriptText)
-                return
-            }
-            print("[OpenAI live] ❌ Session failed: \(error.localizedDescription)")
-            self.onError(error)
+            self.failSessionOnStateQueue(with: error)
         }
+    }
+
+    /// Call only on `stateQueue`. A session fails once, and closes its
+    /// socket: one refused or given up on before it was ready doesn't stay
+    /// open.
+    private func failSessionOnStateQueue(with error: Error) {
+        resolveReadyContinuationOnStateQueue(with: .failure(error))
+        // Closing the socket after the transcript was delivered, or after
+        // the session failed, isn't another failure.
+        guard !hasDeliveredFinalTranscript, !hasFailed else { return }
+        let latestTranscriptText = transcriptItems.fullTranscript
+        if isAwaitingExplicitFinalTranscript && !latestTranscriptText.isEmpty {
+            print("[OpenAI live] ⚠️ Error during an active session, using what was heard: \(error.localizedDescription)")
+            deliverFinalTranscriptIfNeeded(latestTranscriptText)
+            return
+        }
+        hasFailed = true
+        print("[OpenAI live] ❌ Session failed: \(error.localizedDescription)")
+        webSocketTask?.cancel(with: .goingAway, reason: nil)
+        onError(error)
     }
 
     private func resolveReadyContinuationIfNeeded(with result: Result<Void, Error>) {
         stateQueue.async {
-            guard !self.hasResolvedReadyContinuation else { return }
-            self.hasResolvedReadyContinuation = true
-            switch result {
-            case .success:
-                self.readyContinuation?.resume()
-            case .failure(let error):
-                self.readyContinuation?.resume(throwing: error)
-            }
-            self.readyContinuation = nil
+            self.resolveReadyContinuationOnStateQueue(with: result)
         }
+    }
+
+    /// Call only on `stateQueue`.
+    private func resolveReadyContinuationOnStateQueue(with result: Result<Void, Error>) {
+        guard !hasResolvedReadyContinuation else { return }
+        hasResolvedReadyContinuation = true
+        switch result {
+        case .success:
+            readyContinuation?.resume()
+        case .failure(let error):
+            readyContinuation?.resume(throwing: error)
+        }
+        readyContinuation = nil
     }
 }

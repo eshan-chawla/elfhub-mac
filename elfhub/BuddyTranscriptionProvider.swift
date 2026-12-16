@@ -29,6 +29,44 @@ extension BuddyStreamingTranscriptionSession {
     func provideTextBeforeSpeech(_ textBeforeSpeech: String) {}
 }
 
+/// The socket a live session talks to its speech service through: a
+/// `URLSessionWebSocketTask`, or a test's stand-in that answers by hand.
+protocol TranscriptionWebSocket: AnyObject {
+    func resume()
+    func send(_ message: URLSessionWebSocketTask.Message, completionHandler: @escaping @Sendable (Error?) -> Void)
+    func receive(completionHandler: @escaping @Sendable (Result<URLSessionWebSocketTask.Message, Error>) -> Void)
+    func cancel(with closeCode: URLSessionWebSocketTask.CloseCode, reason: Data?)
+}
+
+extension URLSessionWebSocketTask: TranscriptionWebSocket {}
+
+/// Runs `deadlineWorkItem` once `delaySeconds` have passed: how a live
+/// session stops waiting for its service to be ready, and for the last
+/// words after key-up. Tests pass their own, to make a deadline pass when
+/// they choose.
+typealias TranscriptionDeadlineScheduler = (_ delaySeconds: TimeInterval, _ deadlineWorkItem: DispatchWorkItem) -> Void
+
+nonisolated enum TranscriptionDeadline {
+    /// A live session whose service hasn't said it's ready by then gives
+    /// up: it fails and closes its socket, so a slow or stuck service
+    /// can't stall the take.
+    static let streamOpenTimeoutSeconds: TimeInterval = 8
+
+    static let onTheMainQueue: TranscriptionDeadlineScheduler = { delaySeconds, deadlineWorkItem in
+        DispatchQueue.main.asyncAfter(deadline: .now() + delaySeconds, execute: deadlineWorkItem)
+    }
+}
+
+/// A live session's service didn't say it was ready within
+/// `TranscriptionDeadline.streamOpenTimeoutSeconds`.
+struct TranscriptionStreamOpenTimeoutError: LocalizedError {
+    let serviceName: String
+
+    var errorDescription: String? {
+        "\(serviceName) didn't connect in time."
+    }
+}
+
 /// What a take asks of its speech-to-text session, decided before it
 /// connects (some services take it in the connection's address).
 struct TranscriptionSessionOptions: Equatable {

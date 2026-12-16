@@ -319,16 +319,16 @@ final class ElevenLabsScribeTranscriptionProvider: BuddyTranscriptionProvider {
         // The take is recorded too: batch scribe_v3 transcribes it if the
         // stream fails, or instead of the stream when the user chose it for
         // dictation (RecordingFallbackTranscription.swift).
-        return await RecordingFallbackTranscriptionSession.start(
+        return RecordingFallbackTranscriptionSession.start(
             serviceName: "ElevenLabs Scribe",
             startsStream: !ElevenLabsScribeBatch.transcribesRecordingOnly(
                 options: options,
                 isUsedForDictation: ElevenLabsScribeBatch.isUsedForDictation
             ),
-            startStream: { streamCallbacks in
-                let session = ElevenLabsScribeTranscriptionSession(
+            makeStream: { streamCallbacks in
+                ElevenLabsScribeTranscriptionSession(
                     apiKey: apiKey,
-                    urlSession: urlSession,
+                    makeWebSocket: { websocketRequest in urlSession.webSocketTask(with: websocketRequest) },
                     keyterms: keyterms,
                     languageCode: languageCode,
                     model: ElevenLabsScribeProtocol.chosenModel,
@@ -338,8 +338,6 @@ final class ElevenLabsScribeTranscriptionProvider: BuddyTranscriptionProvider {
                     onFinalTranscriptReady: streamCallbacks.onFinalTranscriptReady,
                     onError: streamCallbacks.onError
                 )
-                try await session.open()
-                return session
             },
             transcribeRecording: { pcm16AudioData in
                 try await batchTranscriber.transcribe(pcm16AudioData: pcm16AudioData, keyterms: keyterms, languageCode: languageCode)
@@ -355,7 +353,7 @@ final class ElevenLabsScribeTranscriptionProvider: BuddyTranscriptionProvider {
     }
 }
 
-private final class ElevenLabsScribeTranscriptionSession: NSObject, BuddyStreamingTranscriptionSession {
+final class ElevenLabsScribeTranscriptionSession: NSObject, LiveTranscriptionStream {
     /// How long to wait for the committed text after letting go, before
     /// using what was heard so far.
     private static let explicitFinalTranscriptGracePeriodSeconds = 2.0
@@ -370,15 +368,21 @@ private final class ElevenLabsScribeTranscriptionSession: NSObject, BuddyStreami
     private let onTranscriptUpdate: (String) -> Void
     /// Every committed segment so far, each time one comes (Type as I speak).
     private let onCommittedTextUpdate: (String) -> Void
-    private let onFinalTranscriptReady: (String) -> Void
+    private let onFinalTranscriptReady: (_ transcriptText: String, _ isComplete: Bool) -> Void
     private let onError: (Error) -> Void
 
     private let stateQueue = DispatchQueue(label: "com.elfhub.elevenlabs-scribe.state")
     private let sendQueue = DispatchQueue(label: "com.elfhub.elevenlabs-scribe.send")
     private let audioPCM16Converter = BuddyPCM16AudioConverter(targetSampleRate: Double(ElevenLabsScribeProtocol.sampleRate))
-    private let urlSession: URLSession
+    private let makeWebSocket: (URLRequest) -> any TranscriptionWebSocket
+    private let scheduleStreamOpenDeadline: TranscriptionDeadlineScheduler
+    private let scheduleFinalTranscriptDeadline: TranscriptionDeadlineScheduler
 
-    private var webSocketTask: URLSessionWebSocketTask?
+    /// Set on `stateQueue`, where `cancel()` reads it.
+    private var webSocketTask: (any TranscriptionWebSocket)?
+    /// `stateQueue` only: a session cancelled before it opened never makes
+    /// its socket.
+    private var isCancelled = false
     /// Audio not sent yet, until it makes a whole chunk. Only touched on
     /// `sendQueue`, which also keeps the chunks in order.
     private var pendingPCM16AudioData = Data()
@@ -393,6 +397,7 @@ private final class ElevenLabsScribeTranscriptionSession: NSObject, BuddyStreami
     private var readyContinuation: CheckedContinuation<Void, Error>?
     private var hasResolvedReadyContinuation = false
     private var hasDeliveredFinalTranscript = false
+    private var hasFailed = false
     private var isAwaitingExplicitFinalTranscript = false
     private var committedTranscriptSegments: [String] = []
     private var partialTranscriptText = ""
@@ -400,18 +405,22 @@ private final class ElevenLabsScribeTranscriptionSession: NSObject, BuddyStreami
 
     init(
         apiKey: String,
-        urlSession: URLSession,
+        makeWebSocket: @escaping (URLRequest) -> any TranscriptionWebSocket,
         keyterms: [String],
         languageCode: String?,
         model: ElevenLabsScribeProtocol.Model,
         commitsAtEveryPause: Bool,
+        scheduleStreamOpenDeadline: @escaping TranscriptionDeadlineScheduler = TranscriptionDeadline.onTheMainQueue,
+        scheduleFinalTranscriptDeadline: @escaping TranscriptionDeadlineScheduler = TranscriptionDeadline.onTheMainQueue,
         onTranscriptUpdate: @escaping (String) -> Void,
         onCommittedTextUpdate: @escaping (String) -> Void,
-        onFinalTranscriptReady: @escaping (String) -> Void,
+        onFinalTranscriptReady: @escaping (_ transcriptText: String, _ isComplete: Bool) -> Void,
         onError: @escaping (Error) -> Void
     ) {
         self.apiKey = apiKey
-        self.urlSession = urlSession
+        self.makeWebSocket = makeWebSocket
+        self.scheduleStreamOpenDeadline = scheduleStreamOpenDeadline
+        self.scheduleFinalTranscriptDeadline = scheduleFinalTranscriptDeadline
         self.keyterms = keyterms
         self.languageCode = languageCode
         self.model = model
@@ -426,17 +435,39 @@ private final class ElevenLabsScribeTranscriptionSession: NSObject, BuddyStreami
         var websocketRequest = URLRequest(url: try ElevenLabsScribeProtocol.websocketURL(keyterms: keyterms, languageCode: languageCode, model: model))
         websocketRequest.setValue(apiKey, forHTTPHeaderField: "xi-api-key")
 
-        let webSocketTask = urlSession.webSocketTask(with: websocketRequest)
-        self.webSocketTask = webSocketTask
-        webSocketTask.resume()
-
-        receiveNextMessage()
+        // Made and kept on `stateQueue`, so a `cancel()` either comes first
+        // (no socket) or finds the socket and closes it.
+        let openedWebSocketTask: (any TranscriptionWebSocket)? = stateQueue.sync {
+            guard !isCancelled else { return nil }
+            let webSocketTask = makeWebSocket(websocketRequest)
+            self.webSocketTask = webSocketTask
+            return webSocketTask
+        }
+        guard let openedWebSocketTask else { throw CancellationError() }
+        openedWebSocketTask.resume()
 
         try await withCheckedThrowingContinuation { continuation in
             stateQueue.async {
                 self.readyContinuation = continuation
+                self.scheduleGivingUpIfNotReadyInTime()
+                // Listening only once the wait is set up, so a quick
+                // session_started can't come before anyone waits for it.
+                self.receiveNextMessage()
             }
         }
+    }
+
+    /// Call only on `stateQueue`. A service that hasn't said it's ready in
+    /// time is given up on, so a stuck connection can't stall the take.
+    private func scheduleGivingUpIfNotReadyInTime() {
+        let deadlineWorkItem = DispatchWorkItem { [weak self] in
+            self?.stateQueue.async {
+                guard let self, !self.hasResolvedReadyContinuation else { return }
+                print("[ElevenLabs Scribe] ❌ Not ready after \(Int(TranscriptionDeadline.streamOpenTimeoutSeconds)) s; giving up on the stream")
+                self.failSessionOnStateQueue(with: TranscriptionStreamOpenTimeoutError(serviceName: "ElevenLabs Scribe"))
+            }
+        }
+        scheduleStreamOpenDeadline(TranscriptionDeadline.streamOpenTimeoutSeconds, deadlineWorkItem)
     }
 
     func appendAudioBuffer(_ audioBuffer: AVAudioPCMBuffer) {
@@ -513,11 +544,13 @@ private final class ElevenLabsScribeTranscriptionSession: NSObject, BuddyStreami
     }
 
     func cancel() {
-        stateQueue.async {
-            self.explicitFinalTranscriptDeadlineWorkItem?.cancel()
-            self.explicitFinalTranscriptDeadlineWorkItem = nil
+        let webSocketTaskToClose: (any TranscriptionWebSocket)? = stateQueue.sync {
+            isCancelled = true
+            explicitFinalTranscriptDeadlineWorkItem?.cancel()
+            explicitFinalTranscriptDeadlineWorkItem = nil
+            return webSocketTask
         }
-        webSocketTask?.cancel(with: .goingAway, reason: nil)
+        webSocketTaskToClose?.cancel(with: .goingAway, reason: nil)
     }
 
     private func receiveNextMessage() {
@@ -604,10 +637,7 @@ private final class ElevenLabsScribeTranscriptionSession: NSObject, BuddyStreami
             }
         }
         explicitFinalTranscriptDeadlineWorkItem = deadlineWorkItem
-        DispatchQueue.main.asyncAfter(
-            deadline: .now() + Self.explicitFinalTranscriptGracePeriodSeconds,
-            execute: deadlineWorkItem
-        )
+        scheduleFinalTranscriptDeadline(Self.explicitFinalTranscriptGracePeriodSeconds, deadlineWorkItem)
     }
 
     private func deliverFinalTranscriptIfNeeded(_ transcriptText: String) {
@@ -615,7 +645,9 @@ private final class ElevenLabsScribeTranscriptionSession: NSObject, BuddyStreami
         hasDeliveredFinalTranscript = true
         explicitFinalTranscriptDeadlineWorkItem?.cancel()
         explicitFinalTranscriptDeadlineWorkItem = nil
-        onFinalTranscriptReady(transcriptText)
+        // At the grace deadline or after the socket broke, a commit is
+        // still unanswered: the answer says it's incomplete.
+        onFinalTranscriptReady(transcriptText, unansweredCommitCount == 0)
         webSocketTask?.cancel(with: .normalClosure, reason: nil)
     }
 
@@ -630,32 +662,47 @@ private final class ElevenLabsScribeTranscriptionSession: NSObject, BuddyStreami
     }
 
     private func failSession(with error: Error) {
-        resolveReadyContinuationIfNeeded(with: .failure(error))
         stateQueue.async {
-            // Closing the socket after the transcript was delivered isn't a failure.
-            guard !self.hasDeliveredFinalTranscript else { return }
-            let latestTranscriptText = self.composeFullTranscript()
-            if self.isAwaitingExplicitFinalTranscript && !latestTranscriptText.isEmpty {
-                print("[ElevenLabs Scribe] ⚠️ Error during an active session, using the partial transcript: \(error.localizedDescription)")
-                self.deliverFinalTranscriptIfNeeded(latestTranscriptText)
-                return
-            }
-            print("[ElevenLabs Scribe] ❌ Session failed: \(error.localizedDescription)")
-            self.onError(error)
+            self.failSessionOnStateQueue(with: error)
         }
+    }
+
+    /// Call only on `stateQueue`. A session fails once, and closes its
+    /// socket: one refused or given up on before it was ready doesn't stay
+    /// open.
+    private func failSessionOnStateQueue(with error: Error) {
+        resolveReadyContinuationOnStateQueue(with: .failure(error))
+        // Closing the socket after the transcript was delivered, or after
+        // the session failed, isn't another failure.
+        guard !hasDeliveredFinalTranscript, !hasFailed else { return }
+        let latestTranscriptText = composeFullTranscript()
+        if isAwaitingExplicitFinalTranscript && !latestTranscriptText.isEmpty {
+            print("[ElevenLabs Scribe] ⚠️ Error during an active session, using the partial transcript: \(error.localizedDescription)")
+            deliverFinalTranscriptIfNeeded(latestTranscriptText)
+            return
+        }
+        hasFailed = true
+        print("[ElevenLabs Scribe] ❌ Session failed: \(error.localizedDescription)")
+        webSocketTask?.cancel(with: .goingAway, reason: nil)
+        onError(error)
     }
 
     private func resolveReadyContinuationIfNeeded(with result: Result<Void, Error>) {
         stateQueue.async {
-            guard !self.hasResolvedReadyContinuation else { return }
-            self.hasResolvedReadyContinuation = true
-            switch result {
-            case .success:
-                self.readyContinuation?.resume()
-            case .failure(let error):
-                self.readyContinuation?.resume(throwing: error)
-            }
-            self.readyContinuation = nil
+            self.resolveReadyContinuationOnStateQueue(with: result)
         }
+    }
+
+    /// Call only on `stateQueue`.
+    private func resolveReadyContinuationOnStateQueue(with result: Result<Void, Error>) {
+        guard !hasResolvedReadyContinuation else { return }
+        hasResolvedReadyContinuation = true
+        switch result {
+        case .success:
+            readyContinuation?.resume()
+        case .failure(let error):
+            readyContinuation?.resume(throwing: error)
+        }
+        readyContinuation = nil
     }
 }

@@ -47,7 +47,9 @@ struct DictationKeyGesture: Equatable {
 
     /// Shorter presses are a slip (hold to talk) or a tap (tap mode).
     static let shortestHoldSeconds: TimeInterval = 0.3
-    static let longestTakeSeconds: TimeInterval = 600
+    /// Under the 600 s recording cap (`TakeRecording`), so the take's own
+    /// end comes before its recording is let go.
+    static let longestTakeSeconds: TimeInterval = 595
 
     private(set) var phase: Phase = .idle
 
