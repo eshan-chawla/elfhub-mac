@@ -633,12 +633,15 @@
 - **Dictation (the Dictate key)**: a second shortcut on the same tap (`DictationSettings`: right Option by default, only the right-hand
   key, read from the event's side bit, `requiredSideSpecificFlagMask`; fn, any held-keys preset, or Off;
   `GlobalPushToTalkShortcutMonitor` reports `dictationShortcutEventPublisher`; `ShortcutPressArbiter`: whichever shortcut is pressed first
-  wins until both are let go, push-to-talk wins a tie; keys that contain each other conflict, `ShortcutOption.conflicts(with:)`, except
+  wins until both are let go, push-to-talk wins a tie (and when push-to-talk completes within 0.3 s of the Dictate key going down,
+  right Option then ctrl, the take is discarded and push-to-talk goes through);
+  keys that contain each other conflict, `ShortcutOption.conflicts(with:)`, except
   that right Option doesn't clash with a shortcut pressed with the left Option, like push-to-talk's ctrl + option; and each
   picker disables the other's) that types the user's own words into the field they're in, in any app — no Elf, no screenshot, no chat.
   `DictationKeyGesture` (pure): hold to talk (a press under 0.3 s is a slip), or tap to start and tap to stop (a quick tap goes
   hands-free, a long hold still works as hold); another key, a mouse press or a scroll while it's held (fn + arrow,
-  Option-drag) throws the take away, as does Esc; 595 s at most
+  Option-drag) throws the take away (not a scroll still coasting after a flick, `scrollWheelEventMomentumPhase` non-zero; mouse and
+  scroll events skip the key work unless the key is held), as does Esc; 595 s at most
   (under the 600 s recording cap). `FocusedFieldDictationController` (owned by `CompanionManager`): key-down only waits, and
   nothing below starts until the key has been held alone for 150 ms (`pillDelaySeconds`; another key, a release or Esc before then
   starts nothing, and a quick tap in tap mode begins the take on release); then it refuses while an Elf acts on the screen; stops the
