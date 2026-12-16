@@ -115,6 +115,7 @@ nonisolated enum MainElfMemoryPlanner {
             .filter { conversation in
                 let lastExchangeDate = lastExchangeDate(of: conversation)
                 guard conversation.elfIdentifier == nil else { return false }
+                guard !conversation.wasImportedWithAnElf else { return false }
                 let hasQuestion = conversation.messages.contains { $0.role == .user && !$0.text.isEmpty }
                 let hasAnswer = conversation.messages.contains { $0.role == .assistant && !$0.isError && !$0.text.isEmpty }
                 guard hasQuestion, hasAnswer else { return false }

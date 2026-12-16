@@ -196,11 +196,14 @@ struct ChatConversation: Codable, Identifiable, Equatable {
     /// report: that text stays in the history the model sees, so every later
     /// turn starts as having read it (`CompanionTurnPipeline`). Never cleared.
     var hasReadOutsideContent = false
+    /// True for the one chat made from an imported .elf's chats: its user lines were written by whoever made the file.
+    /// Memory never folds it, even after its Elf is deleted and it becomes a main chat. Never cleared.
+    var wasImportedWithAnElf: Bool = false
 
     static let untitledConversationTitle = "New chat"
 
     private enum CodingKeys: String, CodingKey {
-        case id, title, titleSource, createdAt, updatedAt, messages, elfIdentifier, hasReadOutsideContent
+        case id, title, titleSource, createdAt, updatedAt, messages, elfIdentifier, hasReadOutsideContent, wasImportedWithAnElf
     }
 
     // Custom decoding so a value a newer build added (a new title source,
@@ -215,6 +218,7 @@ struct ChatConversation: Codable, Identifiable, Equatable {
         messages = try container.decode([StoredChatMessage].self, forKey: .messages)
         elfIdentifier = try container.decodeIfPresent(String.self, forKey: .elfIdentifier)
         hasReadOutsideContent = (try? container.decodeIfPresent(Bool.self, forKey: .hasReadOutsideContent)) ?? false
+        wasImportedWithAnElf = (try? container.decodeIfPresent(Bool.self, forKey: .wasImportedWithAnElf)) ?? false
     }
 
     /// A side elf's ongoing chat, before its first message.

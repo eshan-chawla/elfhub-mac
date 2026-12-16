@@ -223,11 +223,13 @@ enum ElfImporter {
             importedChats.append(importedChat)
         }
         // A side elf has one ongoing chat: what came with it becomes that chat.
-        if let importedThread = ChatConversation.mergedElfThread(
+        if var importedThread = ChatConversation.mergedElfThread(
             from: importedChats,
             elfIdentifier: importedElf.id,
             title: importedElf.configuration.identity.name
         ) {
+            // Its user lines were written by the file's author: memory must never fold them, even once this Elf is deleted.
+            importedThread.wasImportedWithAnElf = true
             onImportedChat(importedThread)
         }
         return importedElf
