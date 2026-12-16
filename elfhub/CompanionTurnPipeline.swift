@@ -759,6 +759,9 @@ final class CompanionTurnPipeline {
             guidanceToolNames: GuidanceToolDefinitions.toolNames,
             maximumRounds: maximumRounds,
             computerUseExecutor: nil,
+            // The user is waiting for this reply: a tool that kept failing
+            // makes the Elf answer with what it has, not end the turn in an error.
+            endsRunOnRepeatedToolFailure: false,
             // Pointing before the Elf saw any screenshot would be blind, and
             // after a hand-over with marks switched off it isn't wanted. A
             // model that can't look is answered as before.
@@ -884,19 +887,22 @@ final class CompanionTurnPipeline {
             screenStepDescriptions: screenWork?.performedStepDescriptions ?? [],
             screenStepLeftWaitingForApproval: screenWork?.stepLeftWaitingForApproval,
             screenStepStoppedWhileFiring: screenWork?.stepStoppedWhileFiring,
-            screenWorkStoppedBecause: screenWork?.screenUnavailabilityThatStoppedTheWork
+            screenWorkStoppedBecause: screenWork?.screenUnavailabilityThatStoppedTheWork,
+            placedPointer: placedGuidance.pointer,
+            placedAnnotations: placedGuidance.annotations
         )
         if let elfToolContextForTurn, !turnFileChanges.isEmpty {
             // Keeps the change list within its limits (500 changes, 30 days,
             // 20 MB of backups).
             try? ElfChangeLog(home: elfToolContextForTurn.home).prune(now: Date())
         }
-        if Self.recordsInMainConversationHistory(speakingElfName: speakingElfName) {
-            conversationHistory.append(LanguageModelHistoryTurn(
-                userText: userText,
-                assistantText: assistantTextForHistory,
-                speakingElfName: speakingElfName
-            ))
+        if Self.recordsInMainConversationHistory(speakingElfName: speakingElfName),
+           let historyTurnToRecord = Self.historyTurnToRecord(
+               userText: userText,
+               assistantTextForHistory: assistantTextForHistory,
+               speakingElfName: speakingElfName
+           ) {
+            conversationHistory.append(historyTurnToRecord)
             if conversationHistory.count > Self.maximumHistoryTurns {
                 conversationHistory.removeFirst(conversationHistory.count - Self.maximumHistoryTurns)
             }
@@ -1010,7 +1016,8 @@ final class CompanionTurnPipeline {
     /// What the model remembers of its reply: what it said, the notepad it
     /// wrote (the window isn't in screenshots), and a footnote of what it
     /// changed ("(you saved files/trip.md)") — so the history stays one
-    /// plain exchange per turn, without the tool calls.
+    /// plain exchange per turn, without the tool calls. Empty when the turn
+    /// left nothing to remember (see historyTurnToRecord).
     static func assistantTextForHistory(
         spokenText: String,
         notepad: SavedNotepad?,
@@ -1021,9 +1028,19 @@ final class CompanionTurnPipeline {
         screenStepStoppedWhileFiring: String? = nil,
         /// The Mac sleeping, locking or switching user that stopped the
         /// screen work, so the note says why instead of "didn't okay it".
-        screenWorkStoppedBecause screenUnavailability: ComputerUseScreenUnavailability? = nil
+        screenWorkStoppedBecause screenUnavailability: ComputerUseScreenUnavailability? = nil,
+        /// The pointer and marks the turn drew, so a turn that only showed
+        /// something is remembered as having done so.
+        placedPointer: PlacedPointer? = nil,
+        placedAnnotations: [PlacedAnnotation] = []
     ) -> String {
-        var assistantTextForHistory = notepad.map { spokenText + "\n\n" + $0.textForConversationHistory } ?? spokenText
+        // A turn that pointed or drew without a word says so: an empty reply
+        // would be an empty text block in every later request, which Claude
+        // refuses.
+        let turnShowedSomethingOnScreen = placedPointer != nil || !placedAnnotations.isEmpty
+        let spokenTextIsEmpty = spokenText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let repliedWords = spokenTextIsEmpty && turnShowedSomethingOnScreen ? pointedWithoutSpeakingHistoryText : spokenText
+        var assistantTextForHistory = notepad.map { repliedWords + "\n\n" + $0.textForConversationHistory } ?? repliedWords
         let chatNotes = fileChanges.map(ElfFileTools.chatNote)
         if !chatNotes.isEmpty {
             assistantTextForHistory += "\n\n(you " + chatNotes.joined(separator: "; ") + ")"
@@ -1054,7 +1071,26 @@ final class CompanionTurnPipeline {
             assistantTextForHistory += "\n\n(the user stopped you while you were doing: " + screenStepStoppedWhileFiring
                 + " — it may have happened; look before doing it again)"
         }
-        return assistantTextForHistory
+        // Without words, a note would start with the blank lines meant to
+        // set it apart from them.
+        return assistantTextForHistory.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// What the history keeps of a turn that pointed or drew without a word.
+    static let pointedWithoutSpeakingHistoryText = "(pointed at the screen without speaking)"
+
+    /// The exchange the history keeps for a turn, or nil when the reply left
+    /// nothing to remember (no words, notepad, note or pointing): an empty
+    /// reply would be an empty text block, which Claude refuses. The question
+    /// is left out with it, so the history stays in user/assistant pairs —
+    /// as a reopened chat leaves out a question that got no answer.
+    static func historyTurnToRecord(
+        userText: String,
+        assistantTextForHistory: String,
+        speakingElfName: String?
+    ) -> LanguageModelHistoryTurn? {
+        guard !assistantTextForHistory.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return LanguageModelHistoryTurn(userText: userText, assistantText: assistantTextForHistory, speakingElfName: speakingElfName)
     }
 
     /// "the Mac went to sleep", to sit inside a note's sentence.

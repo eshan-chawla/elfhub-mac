@@ -289,7 +289,10 @@ final class ClaudeAPI {
         request: LanguageModelRequest,
         isDirectToAnthropic: Bool = false
     ) -> [String: Any] {
-        var messagesJSON = request.messages.map(messageJSON)
+        // A message left with no content isn't sent (Claude refuses an empty
+        // content array); its neighbours then read as one turn. It's left
+        // out the same way every round, so what was sent never changes.
+        var messagesJSON = request.messages.compactMap(messageJSON)
         var body: [String: Any] = [
             "model": model,
             "max_tokens": request.maxOutputTokens,
@@ -358,9 +361,16 @@ final class ClaudeAPI {
         return markedMessageJSON
     }
 
-    private static func messageJSON(_ message: LanguageModelMessage) -> [String: Any] {
+    /// The message as Claude takes it, or nil when nothing is left to send.
+    private static func messageJSON(_ message: LanguageModelMessage) -> [String: Any]? {
         let role = message.role == .user ? "user" : "assistant"
         let contentBlocks: [[String: Any]] = message.content.flatMap { contentBlock -> [[String: Any]] in
+            // Claude refuses a text block with no words, its own streamed
+            // ones too. Dropping one is the same every time a message is
+            // serialized, so a message's bytes never differ between rounds
+            // (the conversation only grows: Claude 5 models reject changed
+            // history).
+            if contentBlock.isBlankText { return [] }
             switch contentBlock {
             case let .text(text):
                 return [["type": "text", "text": text]]
@@ -428,6 +438,7 @@ final class ClaudeAPI {
                 return []
             }
         }
+        guard !contentBlocks.isEmpty else { return nil }
         return ["role": role, "content": contentBlocks]
     }
 }
