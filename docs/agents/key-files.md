@@ -998,8 +998,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   ≤ 10 minutes), `RecordingFallbackDecision` (pure) and `RecordingFallbackTranscriptionSession`: wraps a stream, keeps the recording, and
   when the stream fails, can't start, answers nothing to over 2 s of speech, or answers incompletely (`InnerTranscriptionStreamCallbacks`:
   the inner session's final answer says whether it is complete), transcribes the recording once at key-up with the same service's file
-  endpoint (an incomplete answer's words are kept if that gives none); over the cap it says the take was too long; or records only
-  (Dictate with Scribe v3).
+  endpoint (an incomplete answer's words are kept if that gives none); over the cap, an answer without words says the take was too
+  long; or records only (Dictate with Scribe v3).
 - **`OpenAILiveTranscriptionProvider.swift`** (~655 lines) — OpenAI live speech recognition (`gpt-live-transcribe`) with an OpenAI key:
   `OpenAILiveTranscriptionProtocol` (pure: the transcription socket, the `session.update` with keywords and language and no turn
   detection, 24 kHz audio in chunks of ≥ 100 ms, server messages and friendly errors), `OpenAILiveTranscriptItems` (pure: items in commit

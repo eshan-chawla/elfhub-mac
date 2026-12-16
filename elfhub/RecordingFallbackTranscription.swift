@@ -291,11 +291,16 @@ final class RecordingFallbackTranscriptionSession: BuddyStreamingTranscriptionSe
                 return
             }
             // The recording is what would save the take now. Over the cap
-            // it's gone, so say so, whatever was audible: the audible count
-            // stops at the cap.
-            guard !self.recording.isTooLongToKeep else {
+            // it's gone: an incomplete answer's words are the best the take
+            // has; with no words, say the take was too long, whatever was
+            // audible (the audible count stops at the cap).
+            if self.recording.isTooLongToKeep {
                 self.hasFinished = true
-                self.callbacks.onError(TakeTooLongToKeepError())
+                if hasWords {
+                    self.callbacks.onFinalTranscriptReady(transcriptText)
+                } else {
+                    self.callbacks.onError(TakeTooLongToKeepError())
+                }
                 return
             }
             let streamOutcome: RecordingFallbackDecision.StreamOutcome = isComplete ? .answeredNothing : .answeredIncompletely

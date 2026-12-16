@@ -54,7 +54,8 @@ One entry per test file, with what it covers.
 - `RecordingFallbackTranscriptionTests` (audible seconds counted, a take over the limit not kept; a failed, unstarted or empty stream
   transcribed from the recording, a stream's answer used as it is, a recording-only take; OpenAI live and Scribe sessions over a fake
   socket: an answer cut off by the grace deadline or by a socket that breaks after key-up transcribed from the recording once, the
-  stream's words kept when the recording can't be; a take over the cap says it was too long, also after an empty or incomplete answer;
+  stream's words kept when the recording can't be; a take over the cap says it was too long, also after an empty answer, while an
+  incomplete answer to it keeps its words;
   Scribe's batch request, answers and refused keyterms, and which takes use it)
 - `OnDeviceTranscriptionGuardTests` (`[BLANK_AUDIO]` is no words, a short take whole, long takes cut inside their pauses or at the limit,
   a silent take never decoded, an empty answer tried once more and a second believed)

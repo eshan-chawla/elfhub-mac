@@ -286,7 +286,7 @@ struct RecordingFallbackTranscriptionTests {
         #expect(harness.recordingTranscriptionCount == 1)
     }
 
-    @Test func anIncompleteAnswerToATakeOverTheCapSaysItWasTooLong() async throws {
+    @Test func anIncompleteAnswerToATakeOverTheCapKeepsTheStreamsWords() async throws {
         let harness = LiveStreamFallbackHarness(
             service: .openAILive,
             recordingTranscription: .success("never sent"),
@@ -296,7 +296,8 @@ struct RecordingFallbackTranscriptionTests {
         #expect(await harness.handFiredDeadline.waitUntilScheduled())
         harness.handFiredDeadline.passTheDeadline()
         let outcome = await harness.waitForOutcome()
-        #expect(outcome == .error("That take was too long to keep (over 10 minutes)."))
+        #expect(outcome == .transcript("the first sentence"), "the recording is gone: the heard words are the best the take has")
+        #expect(harness.firstReportedError == nil)
         #expect(harness.recordingTranscriptionCount == 0)
     }
 
@@ -586,6 +587,7 @@ final class LiveStreamFallbackHarness: @unchecked Sendable {
     }
 
     var recordingTranscriptionCount: Int { lock.withLock { recordingTranscriptions } }
+    var firstReportedError: String? { reportedErrors.first }
 
     func start() async -> RecordingFallbackTranscriptionSession {
         switch service {

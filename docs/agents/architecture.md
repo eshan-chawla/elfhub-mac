@@ -185,8 +185,8 @@
   its socket broke after key-up), `RecordingFallbackTranscriptionSession` sends the recording once at key-up to the same service's file
   endpoint with the same key (Scribe's batch `scribe_v3`, `ElevenLabsScribeBatchTranscriber`; OpenAI's gpt-transcribe); if that gives
   no words, an incomplete answer's own words are kept. Whenever the recording is needed but the take ran past the cap, it says "That
-  take was too long to keep (over 10 minutes)." instead (a complete answer with words is still used). "Dictate with Scribe v3" in the
-  Scribe row's editor (off by default)
+  take was too long to keep (over 10 minutes)." instead, unless the stream's answer has words (complete or not), which are used.
+  "Dictate with Scribe v3" in the Scribe row's editor (off by default)
   sends Dictate takes typed when let go only that way: one upload, no live words, billed once. "Language you speak" under the layer's list
   (`SpeechRecognitionLanguagePicker`, `SpeechRecognitionLanguageSettings`: Automatic by default, or one ISO 639-1 language, read at each
   recording's start) fixes the language for Scribe (`language_code`), Whisper endpoints (`language`; Automatic sends none, so they detect
