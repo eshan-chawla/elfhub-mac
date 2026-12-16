@@ -339,7 +339,10 @@ One entry per test file, with what it covers.
 - `ElfAgentLoopTests` (stop rules, results fed back, round cap, guidance merged, cancellation, restart without repeated writes, round flush,
   history footnote, a run's conversation only ever grows (also after a sub-task runs out of steps and is reminded), a hand-over in the last
   round doesn't start the screen agent, pointing before looking is answered "not shown: look first" and never drawn, a look in the last
-  round isn't taken — with `ScriptedLanguageModelProvider`)
+  round isn't taken, a foreground turn whose tool failed three rounds in a row answers in one more round told the note (the run's
+  history unchanged, its file change kept, that round its last) while the default still throws `sameToolKeptFailing`, and only
+  `CompanionTurnPipeline`'s one call passes `endsRunOnRepeatedToolFailure: false` (read from the source: the pipeline has no test
+  seam) — with `ScriptedLanguageModelProvider`)
 - `ScreenLookToolTests` (the screen on request: no image with the message without ink, the inked screenshot always attached and counted
   as shown, models without tool calling still get it and their prompt is unchanged, the Elf's prompt says how to look (and to look before
   answering when the question needs the screen), background workers never look, the first look returns the held capture and later ones

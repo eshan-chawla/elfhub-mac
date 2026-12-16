@@ -13,7 +13,9 @@
 //  uses the same loop with a ComputerUseStepExecutor, which carries out its
 //  screen steps.
 //  The loop stops when the model has answered and needs no result back, or
-//  at the round cap, where it's told to answer with what it has. The
+//  at the round cap, where it's told to answer with what it has — in a
+//  foreground turn also a round after one tool failed three rounds in a
+//  row, told the same way (other runs stop there with an error). The
 //  conversation only ever grows between rounds — nothing sent once is
 //  edited later — since Claude 5 models reject changed history. Every
 //  round's text goes to the same reply; cancellation (Esc) is checked
@@ -112,6 +114,10 @@ enum ElfAgentLoop {
     /// Added to the newest message of the last allowed round.
     static let answerNowInstruction = "you've used all your tool rounds for this reply. answer now with what you have."
 
+    /// Added instead, in a foreground turn, to the round after one tool
+    /// failed in three rounds in a row (see endsRunOnRepeatedToolFailure).
+    static let repeatedToolFailureInstruction = "this tool failed three times; answer the user now with what you have"
+
     /// Said when the last round asked for screen steps that can't run.
     static let skippedFinalStepsNote = "(i ran out of steps before doing the last part.)"
 
@@ -185,6 +191,10 @@ enum ElfAgentLoop {
         /// Added to the newest message of the last allowed round (the
         /// screen agent is told to report instead of to answer).
         lastRoundInstruction: String = answerNowInstruction,
+        /// Whether one tool failing in three rounds in a row ends the run
+        /// with `sameToolKeptFailing` (tasks, schedules, the screen agent).
+        /// A foreground turn passes false: the user still gets an answer.
+        endsRunOnRepeatedToolFailure: Bool = true,
         /// Tools whose call ends the run (the screen agent's report_back):
         /// screen steps announced after one in the stream never start.
         runEndingToolNames: Set<String> = [],
@@ -213,6 +223,10 @@ enum ElfAgentLoop {
         var screenStepFailedInEndingRound = false
         var guidanceWasInvalidated = false
         var toolFailureStreak = ElfToolFailureStreak()
+        // The round the run ends with and what that round is told: the round
+        // cap, or the round after a foreground turn's tool kept failing.
+        var lastRoundNumber = maximumRounds
+        var instructionForLastRound = lastRoundInstruction
         // Set when a run on the screen was stopped by its guard: from then on
         // the model only sums up, without acting.
         var isComputerUseSummaryRound = false
@@ -228,7 +242,7 @@ enum ElfAgentLoop {
             // The tools stay defined on the last round (providers refuse a
             // conversation with tool calls but no tools); the model is told
             // to answer instead.
-            let isLastAllowedRound = roundNumber == maximumRounds && roundNumber > 1
+            let isLastAllowedRound = roundNumber == lastRoundNumber && roundNumber > 1
             // Told in the newest message rather than the system prompt, so
             // the system prompt (and Claude's prompt cache behind it) stays
             // the same every round. Only on the last allowed round, which no
@@ -237,7 +251,7 @@ enum ElfAgentLoop {
             // run on the screen that its guard ended needs nothing added —
             // the last step's result already says to stop and report.
             var roundMessages = messages
-            let finalRoundInstruction = isLastAllowedRound && !isComputerUseSummaryRound ? lastRoundInstruction : nil
+            let finalRoundInstruction = isLastAllowedRound && !isComputerUseSummaryRound ? instructionForLastRound : nil
             if let finalRoundInstruction, let lastMessage = roundMessages.last {
                 if lastMessage.role == .user {
                     roundMessages[roundMessages.count - 1] = LanguageModelMessage(
@@ -269,7 +283,7 @@ enum ElfAgentLoop {
             // rest of the reply is still arriving (Claude's computer toolset
             // announces them) — not on the last round, whose steps never run.
             let streamedRound = StreamedComputerUseRound()
-            let mayStartStepsWhileStreaming = computerUseExecutor.map { !$0.hasEnded } == true && roundNumber < maximumRounds
+            let mayStartStepsWhileStreaming = computerUseExecutor.map { !$0.hasEnded } == true && roundNumber < lastRoundNumber
             let roundResponse: LanguageModelResponse
             do {
                 roundResponse = try await withTaskCancellationHandler {
@@ -336,7 +350,7 @@ enum ElfAgentLoop {
                 : roundResponse.toolCalls.filter(ComputerUseToolCallTranslator.isComputerUseCall)
             // Steps asked for in the last round would run unseen (no round
             // after it shows the model what they did), so they don't run.
-            let isFinalRound = roundNumber == maximumRounds
+            let isFinalRound = roundNumber == lastRoundNumber
             let computerUseToolCallIdentifiers = Set(computerUseToolCalls.map(\.toolCallIdentifier))
             // This round's pointing was written against what the Elf had seen
             // before the round: with no screenshot yet, it was made blind; with
@@ -349,14 +363,14 @@ enum ElfAgentLoop {
             }
             // The server paused a long turn (its own searches): sending the
             // turn back as it is lets it carry on.
-            if roundResponse.stopReason == .pausedByServer, roundResponse.toolCalls.isEmpty, roundNumber < maximumRounds {
+            if roundResponse.stopReason == .pausedByServer, roundResponse.toolCalls.isEmpty, roundNumber < lastRoundNumber {
                 appendAssistantContent(roundResponse.assistantContent, to: &messages)
                 continue
             }
             guard !roundResponse.toolCalls.isEmpty else {
                 // A worker that only talked hasn't finished: remind it how to
                 // (finish, ask, or keep working) a couple of times.
-                if let textOnlyRoundNudge, textOnlyRoundNudgesUsed < maximumTextOnlyRoundNudges, roundNumber < maximumRounds {
+                if let textOnlyRoundNudge, textOnlyRoundNudgesUsed < maximumTextOnlyRoundNudges, roundNumber < lastRoundNumber {
                     textOnlyRoundNudgesUsed += 1
                     appendAssistantContent(roundResponse.assistantContent, to: &messages)
                     messages.append(LanguageModelMessage(role: .user, content: [.text(textOnlyRoundNudge)]))
@@ -455,8 +469,16 @@ enum ElfAgentLoop {
             // a tool ended the run.
             if !aToolEndedTheRun, !isFinalRound,
                let toolKeptFailingReason = toolFailureStreak.recordRound(roundToolResults) {
-                await streamedRound.stopStartedSteps()
-                throw ElfAgentLoopError.sameToolKeptFailing(reason: toolKeptFailingReason)
+                if endsRunOnRepeatedToolFailure {
+                    await streamedRound.stopStartedSteps()
+                    throw ElfAgentLoopError.sameToolKeptFailing(reason: toolKeptFailingReason)
+                }
+                // A foreground turn answers instead of failing: this round's
+                // results go back as usual, and the next round is the last,
+                // told why the way the round cap's is (added to that round's
+                // newest message only, so nothing sent before changes).
+                lastRoundNumber = roundNumber + 1
+                instructionForLastRound = repeatedToolFailureInstruction
             }
             // The screen changed: every pointer and mark so far was made
             // against an old screenshot. Earlier rounds were already told
@@ -561,7 +583,7 @@ enum ElfAgentLoop {
             // Calls in the last round still run (a file the model says it
             // saved is saved); there's just no round after it. A tool that
             // ends the run (finishing a task, asking the user) ends it here.
-            guard needsAnotherRound, roundNumber < maximumRounds, !aToolEndedTheRun else { break }
+            guard needsAnotherRound, roundNumber < lastRoundNumber, !aToolEndedTheRun else { break }
             appendAssistantContent(roundResponse.assistantContent, to: &messages)
             messages.append(LanguageModelMessage(role: .user, content: toolResultBlocks))
         }

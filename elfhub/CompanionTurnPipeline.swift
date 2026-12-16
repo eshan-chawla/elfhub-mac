@@ -759,6 +759,9 @@ final class CompanionTurnPipeline {
             guidanceToolNames: GuidanceToolDefinitions.toolNames,
             maximumRounds: maximumRounds,
             computerUseExecutor: nil,
+            // The user is waiting for this reply: a tool that kept failing
+            // makes the Elf answer with what it has, not end the turn in an error.
+            endsRunOnRepeatedToolFailure: false,
             // Pointing before the Elf saw any screenshot would be blind, and
             // after a hand-over with marks switched off it isn't wanted. A
             // model that can't look is answered as before.

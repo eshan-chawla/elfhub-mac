@@ -132,7 +132,11 @@
   `hand_to_screen_agent` (see Point · Annotate · Act); others use text tags (`TagGuidanceDecoder`) and only point and annotate. Models with
   tool calling also get the elf's own tools (`ElfFileTools`); `ElfAgentLoop` runs them and feeds results back over up to three rounds;
   a tool that fails in three rounds in a row (`ElfToolFailureStreak`, counted per round) stops the run with
-  `ElfAgentLoopError.sameToolKeptFailing` (a task fails with its reason; no error-report offer);
+  `ElfAgentLoopError.sameToolKeptFailing` (a task fails with its reason; no error-report offer) — except a foreground turn
+  (`CompanionTurnPipeline`, main and side Elfs, passes `endsRunOnRepeatedToolFailure: false`), which answers instead: that round's
+  results go back as usual and the next round is the last, its newest message told `ElfAgentLoop.repeatedToolFailureInstruction`
+  ("this tool failed three times; answer the user now with what you have") in place of `answerNowInstruction`, so the reply is shown,
+  spoken and kept in history with the turn's file changes, and nothing sent before is changed;
   guidance calls are answered "shown" and a tools-only reply is asked once more, replaying the assistant turn verbatim (Claude thinking
   blocks preserved via `anthropicRawBlock`). Each round's held-back speech is flushed (`StreamingReplyPresenter.markEndOfModelRound`,
   told the round's called tool names by `onModelRoundEnded(calledToolNames)`);

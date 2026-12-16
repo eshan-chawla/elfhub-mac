@@ -196,6 +196,7 @@ struct ElfAgentLoopTests {
         provider: ScriptedLanguageModelProvider,
         toolContext: ElfToolContext,
         maximumRounds: Int = 3,
+        endsRunOnRepeatedToolFailure: Bool = true,
         onModelRoundEnded: @escaping @MainActor (_ calledToolNames: [String]) -> Void = { _ in }
     ) async throws -> ElfAgentLoopResult {
         let initialRequest = LanguageModelRequest(
@@ -211,6 +212,7 @@ struct ElfAgentLoopTests {
             toolContext: toolContext,
             guidanceToolNames: GuidanceToolDefinitions.toolNames,
             maximumRounds: maximumRounds,
+            endsRunOnRepeatedToolFailure: endsRunOnRepeatedToolFailure,
             onReplyTextDelta: { _ in },
             onModelRoundEnded: onModelRoundEnded
         )
@@ -560,6 +562,148 @@ struct ElfAgentLoopTests {
         #expect(reason.hasPrefix("read_file failed \(ElfToolFailureStreak.maximumConsecutiveFailures) times in a row: "))
         #expect(thrownError?.errorDescription == reason)
         #expect(provider.receivedRequests.count == ElfToolFailureStreak.maximumConsecutiveFailures)
+    }
+
+    private func missingFileRead() -> LanguageModelToolCall {
+        ScriptedLanguageModelProvider.toolCall("read_file", ["path": "files/no-such-file.md"])
+    }
+
+    private func textBlocks(of message: LanguageModelMessage) -> [String] {
+        message.content.compactMap { block -> String? in
+            if case let .text(text) = block { return text }
+            return nil
+        }
+    }
+
+    @Test func aForegroundTurnWhoseToolFailedThreeRoundsInARowAnswersInsteadOfFailing() async throws {
+        let turnEffectLedger = ElfTurnEffectLedger()
+        let (toolContext, home) = try makeToolContext(turnEffectLedger: turnEffectLedger)
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let thirdRoundRead = missingFileRead()
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [
+            // The first round also saves a file, which the turn keeps.
+            ScriptedLanguageModelProvider.toolCalls([
+                ScriptedLanguageModelProvider.toolCall("write_file", ["path": "files/units.md", "content": "# units\n\n- metric"]),
+                missingFileRead(),
+            ]),
+            ScriptedLanguageModelProvider.toolCalls([missingFileRead()]),
+            ScriptedLanguageModelProvider.toolCalls([thirdRoundRead]),
+            ScriptedLanguageModelProvider.reply("i couldn't find that file, but metric is saved."),
+            ScriptedLanguageModelProvider.reply("never asked"),
+        ])
+
+        let loopResult = try await runLoop(provider: provider, toolContext: toolContext, maximumRounds: 25, endsRunOnRepeatedToolFailure: false)
+
+        #expect(loopResult.replyText == "i couldn't find that file, but metric is saved.")
+        let requests = provider.receivedRequests
+        #expect(requests.count == ElfToolFailureStreak.maximumConsecutiveFailures + 1)
+        // The fourth request answers the third round's failed read as usual,
+        // and its last instruction is the note.
+        let fourthRequestLastMessage = try #require(requests.last?.messages.last)
+        #expect(fourthRequestLastMessage.role == .user)
+        let thirdRoundReadWasAnswered = fourthRequestLastMessage.content.contains { block in
+            if case let .toolResult(toolCallIdentifier, toolName, _) = block {
+                return toolCallIdentifier == thirdRoundRead.toolCallIdentifier && toolName == "read_file"
+            }
+            return false
+        }
+        #expect(thirdRoundReadWasAnswered)
+        guard case let .text(lastInstruction)? = fourthRequestLastMessage.content.last else {
+            Issue.record("expected the note as the fourth request's last block, got \(describe(fourthRequestLastMessage))")
+            return
+        }
+        #expect(lastInstruction == "this tool failed three times; answer the user now with what you have")
+        #expect(lastInstruction == ElfAgentLoop.repeatedToolFailureInstruction)
+        #expect(!textBlocks(of: fourthRequestLastMessage).contains(ElfAgentLoop.answerNowInstruction))
+        // Nothing sent before is changed: every message of each request is
+        // still there, as it was, in the next one (Claude 5 models reject
+        // edited history), and only the fourth request carries the note.
+        for (earlierRequest, laterRequest) in zip(requests, requests.dropFirst()) {
+            #expect(laterRequest.messages.count > earlierRequest.messages.count)
+            for (messageIndex, earlierMessage) in earlierRequest.messages.enumerated() {
+                #expect(describe(laterRequest.messages[messageIndex]) == describe(earlierMessage))
+            }
+        }
+        let anEarlierRequestCarriedTheNote = requests.dropLast().contains { request in
+            request.messages.contains { message in textBlocks(of: message).contains(ElfAgentLoop.repeatedToolFailureInstruction) }
+        }
+        #expect(!anEarlierRequestCarriedTheNote)
+        #expect(Set(requests.map(\.systemPrompt)).count == 1)
+        // The turn's file change stands, for its history footnote and Undo.
+        #expect(loopResult.toolOutcomes.flatMap(\.fileChanges).map(\.path) == ["files/units.md"])
+        #expect(turnEffectLedger.recordedFileChanges.map(\.path) == ["files/units.md"])
+        #expect(ElfChangeLog(home: home).entries().count == 1)
+    }
+
+    @Test func theAnswerRoundAfterAToolFailedThreeRoundsInARowIsTheRunsLast() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([missingFileRead()]),
+            ScriptedLanguageModelProvider.toolCalls([missingFileRead()]),
+            ScriptedLanguageModelProvider.toolCalls([missingFileRead()]),
+            // Told to answer, it tries once more anyway: the run still ends here.
+            ScriptedLanguageModelProvider.toolCalls([missingFileRead()], text: "i couldn't find it."),
+            ScriptedLanguageModelProvider.reply("never asked"),
+        ])
+
+        let loopResult = try await runLoop(provider: provider, toolContext: toolContext, maximumRounds: 25, endsRunOnRepeatedToolFailure: false)
+
+        #expect(loopResult.replyText == "i couldn't find it.")
+        #expect(loopResult.roundsUsed == ElfToolFailureStreak.maximumConsecutiveFailures + 1)
+        #expect(provider.receivedRequests.count == ElfToolFailureStreak.maximumConsecutiveFailures + 1)
+    }
+
+    @Test func aRunLeftToItsDefaultStillStopsWhenAToolFailsThreeRoundsInARow() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([missingFileRead()]),
+            ScriptedLanguageModelProvider.toolCalls([missingFileRead()]),
+            ScriptedLanguageModelProvider.toolCalls([missingFileRead()]),
+            ScriptedLanguageModelProvider.reply("never asked"),
+        ])
+        var thrownError: ElfAgentLoopError?
+        do {
+            _ = try await runLoop(provider: provider, toolContext: toolContext, maximumRounds: 25)
+        } catch let loopError as ElfAgentLoopError {
+            thrownError = loopError
+        }
+        guard case let .sameToolKeptFailing(reason)? = thrownError else {
+            Issue.record("expected sameToolKeptFailing, got \(String(describing: thrownError))")
+            return
+        }
+        #expect(reason.hasPrefix("read_file failed \(ElfToolFailureStreak.maximumConsecutiveFailures) times in a row: "))
+        #expect(provider.receivedRequests.count == ElfToolFailureStreak.maximumConsecutiveFailures)
+    }
+
+    /// There's no seam to run a whole turn through the pipeline with a
+    /// scripted model (it builds its provider from the Keychain's key), so
+    /// its call is pinned here: only the foreground turn answers after a
+    /// tool kept failing; tasks, schedules and the screen agent still stop.
+    @Test func onlyTheForegroundTurnAsksTheLoopToAnswerAfterAToolKeptFailing() throws {
+        let sourceFolderURL = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("elfhub", isDirectory: true)
+        let sourceFileNames = try FileManager.default.contentsOfDirectory(atPath: sourceFolderURL.path)
+            .filter { $0.hasSuffix(".swift") }
+        #expect(sourceFileNames.contains("CompanionTurnPipeline.swift"))
+        var sourceFileNamesThatAnswerAfterRepeatedToolFailure: [String] = []
+        for sourceFileName in sourceFileNames {
+            let sourceText = try String(contentsOf: sourceFolderURL.appendingPathComponent(sourceFileName), encoding: .utf8)
+            if sourceText.contains("endsRunOnRepeatedToolFailure: false") {
+                sourceFileNamesThatAnswerAfterRepeatedToolFailure.append(sourceFileName)
+            }
+        }
+        #expect(sourceFileNamesThatAnswerAfterRepeatedToolFailure == ["CompanionTurnPipeline.swift"])
+
+        let pipelineSourceText = try String(contentsOf: sourceFolderURL.appendingPathComponent("CompanionTurnPipeline.swift"), encoding: .utf8)
+        let agentLoopCallParts = pipelineSourceText.components(separatedBy: "ElfAgentLoop.run(")
+        // One call, for the main Elf and a side Elf called by name alike.
+        #expect(agentLoopCallParts.count == 2)
+        let agentLoopCallArguments = try #require(agentLoopCallParts.last?.components(separatedBy: "onModelRoundEnded:").first)
+        #expect(agentLoopCallArguments.contains("endsRunOnRepeatedToolFailure: false"))
     }
 
     @Test func aToolThatEndsTheRunStopsTheLoop() async throws {
