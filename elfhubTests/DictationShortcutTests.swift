@@ -175,4 +175,48 @@ struct DictationShortcutTests {
         #expect(GlobeKeySystemSetting.warning(forDictationShortcutOption: .shiftControl, globeKeyAction: .showEmojiAndSymbols) == nil)
         #expect(GlobeKeySystemSetting.warning(forDictationShortcutOption: nil, globeKeyAction: .showEmojiAndSymbols) == nil)
     }
+
+    // MARK: Mouse and scroll events on the tap
+
+    private let mouseAndScrollEventTypes: [CGEventType] = [
+        .leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel
+    ]
+
+    @Test func theTapWatchesMousePressesAndScrollsButNotMouseMovement() {
+        let monitoredEventTypes = GlobalPushToTalkShortcutMonitor.monitoredEventTypes
+        for eventType in mouseAndScrollEventTypes {
+            #expect(monitoredEventTypes.contains(eventType), "\(eventType.rawValue) is in the mask")
+        }
+        #expect(!monitoredEventTypes.contains(.mouseMoved), "movement would cost work on every event")
+        #expect(!monitoredEventTypes.contains(.leftMouseDragged))
+    }
+
+    @Test func aMousePressOrScrollWhileTheDictateKeyIsHeldIsReportedToTheGesture() {
+        for eventType in mouseAndScrollEventTypes {
+            #expect(GlobalPushToTalkShortcutMonitor.dictationGestureEvent(
+                forInterruptingEventType: eventType, isDictationShortcutHeld: true
+            ) == .mouseOrScrollWhileHeld)
+            #expect(GlobalPushToTalkShortcutMonitor.dictationGestureEvent(
+                forInterruptingEventType: eventType, isDictationShortcutHeld: false
+            ) == nil, "the user's own clicking is none of dictation's business")
+        }
+        #expect(GlobalPushToTalkShortcutMonitor.dictationGestureEvent(
+            forInterruptingEventType: .keyDown, isDictationShortcutHeld: true
+        ) == .otherKeyPressedWhileHeld)
+        #expect(GlobalPushToTalkShortcutMonitor.dictationGestureEvent(
+            forInterruptingEventType: .keyUp, isDictationShortcutHeld: true
+        ) == nil)
+    }
+
+    @Test func aMousePressOrScrollNeverChangesPushToTalk() {
+        for eventType in mouseAndScrollEventTypes {
+            for wasPressed in [false, true] {
+                let transition = BuddyPushToTalkShortcut.shortcutTransition(
+                    for: eventType, keyCode: 0, modifierFlagsRawValue: controlOptionFlags,
+                    wasShortcutPreviouslyPressed: wasPressed, shortcutOption: .controlOption
+                )
+                #expect(transition == .none, "push-to-talk keeps doing what it did")
+            }
+        }
+    }
 }

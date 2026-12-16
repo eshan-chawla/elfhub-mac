@@ -16,8 +16,8 @@ One entry per test file, with what it covers.
 - `DictationShortcutTests` (right Option by default and matched only by the right-hand key, the fn preset, matching an explicit shortcut,
   which keys conflict (right Option not with ctrl + option), the Dictate key moving off push-to-talk's, held keys only with right Option
   then fn first, whichever shortcut is pressed first winning, the fn-key warning)
-- `DictationKeyGestureTests` (hold to talk, slips, tap to start and stop, a long hold in tap mode, another key while held, Esc, the
-  10-minute cap, a take ended elsewhere)
+- `DictationKeyGestureTests` (hold to talk, slips, tap to start and stop, a long hold in tap mode, another key, a mouse press or a
+  scroll while held, Esc, the 10-minute cap, a take ended elsewhere)
 - `DictateKeyStartsOnlyWhenHeldAloneTests` (a Dictate key pressed with another key starts nothing and leaves the Elf's speech alone, a key
   held alone begins the take after the delay, a quick tap in tap mode, Esc during the wait, a press or tap while the previous take is
   finishing shows no pill and leaves no hands-free gesture, a tap held past the delay stays its own hands-free take; the delay is

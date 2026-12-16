@@ -53,6 +53,29 @@ struct DictationKeyGestureTests {
         #expect(gesture.handle(.released, atTime: 10.2, keyBehavior: .holdToTalk) == .none)
     }
 
+    @Test func aMousePressOrScrollWhileHeldMeansAnotherGestureNotDictation() {
+        var holdGesture = DictationKeyGesture()
+        _ = holdGesture.handle(.pressed, atTime: 10, keyBehavior: .holdToTalk)
+        #expect(holdGesture.handle(.mouseOrScrollWhileHeld, atTime: 10.4, keyBehavior: .holdToTalk) == .discardTake,
+                "Option-drag in Finder is not a take")
+        #expect(holdGesture.handle(.released, atTime: 11, keyBehavior: .holdToTalk) == .none)
+
+        var tapGesture = DictationKeyGesture()
+        _ = tapGesture.handle(.pressed, atTime: 10, keyBehavior: .tapToStartAndStop)
+        #expect(tapGesture.handle(.mouseOrScrollWhileHeld, atTime: 10.1, keyBehavior: .tapToStartAndStop) == .discardTake,
+                "a quick Option-click must not start a hands-free take")
+        #expect(tapGesture.handle(.released, atTime: 10.2, keyBehavior: .tapToStartAndStop) == .none)
+        #expect(!tapGesture.isTakeActive)
+    }
+
+    @Test func aMousePressInAHandsFreeTakeIsTheUsersOwn() {
+        var gesture = DictationKeyGesture()
+        _ = gesture.handle(.pressed, atTime: 10, keyBehavior: .tapToStartAndStop)
+        _ = gesture.handle(.released, atTime: 10.1, keyBehavior: .tapToStartAndStop)
+        #expect(gesture.handle(.mouseOrScrollWhileHeld, atTime: 15, keyBehavior: .tapToStartAndStop) == .none)
+        #expect(gesture.isHandsFree)
+    }
+
     @Test func escapeThrowsATakeAway() {
         var heldGesture = DictationKeyGesture()
         _ = heldGesture.handle(.pressed, atTime: 10, keyBehavior: .holdToTalk)

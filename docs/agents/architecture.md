@@ -637,8 +637,9 @@
   that right Option doesn't clash with a shortcut pressed with the left Option, like push-to-talk's ctrl + option; and each
   picker disables the other's) that types the user's own words into the field they're in, in any app — no Elf, no screenshot, no chat.
   `DictationKeyGesture` (pure): hold to talk (a press under 0.3 s is a slip), or tap to start and tap to stop (a quick tap goes
-  hands-free, a long hold still works as hold); another key while it's held (fn + arrow) throws the take away, as does Esc; 595 s
-  at most (under the 600 s recording cap). `FocusedFieldDictationController` (owned by `CompanionManager`): key-down only waits, and
+  hands-free, a long hold still works as hold); another key, a mouse press or a scroll while it's held (fn + arrow,
+  Option-drag) throws the take away, as does Esc; 595 s at most
+  (under the 600 s recording cap). `FocusedFieldDictationController` (owned by `CompanionManager`): key-down only waits, and
   nothing below starts until the key has been held alone for 150 ms (`pillDelaySeconds`; another key, a release or Esc before then
   starts nothing, and a quick tap in tap mode begins the take on release); then it refuses while an Elf acts on the screen; stops the
   Elf's voice; notes the app in front and its focused field (`DictationTarget`, `AccessibilityElementLocator.focusedTextFieldContext`:

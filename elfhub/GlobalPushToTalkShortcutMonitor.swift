@@ -9,7 +9,8 @@
 //  The same tap watches the Dictate key (DictationSettings): whichever of
 //  the two is pressed first wins until both are let go
 //  (`ShortcutPressArbiter`), and another key pressed while the Dictate key
-//  is held is reported, so fn + arrow stays a shortcut, not a dictation.
+//  is held is reported (as is a mouse press or scroll), so fn + arrow or Option-drag
+//  stays a shortcut, not a dictation.
 //
 
 import AppKit
@@ -68,6 +69,32 @@ final class GlobalPushToTalkShortcutMonitor: ObservableObject {
         stop()
     }
 
+    /// Key events drive both shortcuts. Mouse presses and scrolls are watched
+    /// only so a Dictate key held for another gesture (Option-drag) discards
+    /// its take. Mouse movement and drags are left out: they'd add work on
+    /// every event, and a drag always begins with a press.
+    static let monitoredEventTypes: [CGEventType] = [
+        .flagsChanged, .keyDown, .keyUp,
+        .leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel
+    ]
+
+    /// What an event other than the Dictate key's own transition tells the
+    /// gesture while that key is held; nil when it tells it nothing.
+    static func dictationGestureEvent(
+        forInterruptingEventType eventType: CGEventType,
+        isDictationShortcutHeld: Bool
+    ) -> DictationKeyGesture.KeyEvent? {
+        guard isDictationShortcutHeld else { return nil }
+        switch eventType {
+        case .keyDown:
+            return .otherKeyPressedWhileHeld
+        case .leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel:
+            return .mouseOrScrollWhileHeld
+        default:
+            return nil
+        }
+    }
+
     func start() {
         // If the event tap is already running, don't restart it.
         // Restarting resets isShortcutCurrentlyPressed, which would kill
@@ -75,8 +102,7 @@ final class GlobalPushToTalkShortcutMonitor: ObservableObject {
         // refreshAllPermissions → start() every few seconds.
         guard globalEventTap == nil else { return }
 
-        let monitoredEventTypes: [CGEventType] = [.flagsChanged, .keyDown, .keyUp]
-        let eventMask = monitoredEventTypes.reduce(CGEventMask(0)) { currentMask, eventType in
+        let eventMask = Self.monitoredEventTypes.reduce(CGEventMask(0)) { currentMask, eventType in
             currentMask | (CGEventMask(1) << eventType.rawValue)
         }
 
@@ -199,9 +225,13 @@ final class GlobalPushToTalkShortcutMonitor: ObservableObject {
             dictationShortcutEventPublisher.send(.released)
         case .none:
             // Any other key while the Dictate key (held keys only) is down
-            // means a shortcut like fn + arrow, not dictation.
-            if eventType == .keyDown && isDictationShortcutCurrentlyPressed {
-                dictationShortcutEventPublisher.send(.otherKeyPressedWhileHeld)
+            // means a shortcut like fn + arrow, not dictation; so does a
+            // mouse press or scroll (Option-drag).
+            if let interruptingEvent = Self.dictationGestureEvent(
+                forInterruptingEventType: eventType,
+                isDictationShortcutHeld: isDictationShortcutCurrentlyPressed
+            ) {
+                dictationShortcutEventPublisher.send(interruptingEvent)
             }
         }
 
