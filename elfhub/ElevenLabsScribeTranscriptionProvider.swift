@@ -378,7 +378,11 @@ final class ElevenLabsScribeTranscriptionSession: NSObject, LiveTranscriptionStr
     private let scheduleStreamOpenDeadline: TranscriptionDeadlineScheduler
     private let scheduleFinalTranscriptDeadline: TranscriptionDeadlineScheduler
 
+    /// Set on `stateQueue`, where `cancel()` reads it.
     private var webSocketTask: (any TranscriptionWebSocket)?
+    /// `stateQueue` only: a session cancelled before it opened never makes
+    /// its socket.
+    private var isCancelled = false
     /// Audio not sent yet, until it makes a whole chunk. Only touched on
     /// `sendQueue`, which also keeps the chunks in order.
     private var pendingPCM16AudioData = Data()
@@ -431,9 +435,16 @@ final class ElevenLabsScribeTranscriptionSession: NSObject, LiveTranscriptionStr
         var websocketRequest = URLRequest(url: try ElevenLabsScribeProtocol.websocketURL(keyterms: keyterms, languageCode: languageCode, model: model))
         websocketRequest.setValue(apiKey, forHTTPHeaderField: "xi-api-key")
 
-        let webSocketTask = makeWebSocket(websocketRequest)
-        self.webSocketTask = webSocketTask
-        webSocketTask.resume()
+        // Made and kept on `stateQueue`, so a `cancel()` either comes first
+        // (no socket) or finds the socket and closes it.
+        let openedWebSocketTask: (any TranscriptionWebSocket)? = stateQueue.sync {
+            guard !isCancelled else { return nil }
+            let webSocketTask = makeWebSocket(websocketRequest)
+            self.webSocketTask = webSocketTask
+            return webSocketTask
+        }
+        guard let openedWebSocketTask else { throw CancellationError() }
+        openedWebSocketTask.resume()
 
         try await withCheckedThrowingContinuation { continuation in
             stateQueue.async {
@@ -533,11 +544,13 @@ final class ElevenLabsScribeTranscriptionSession: NSObject, LiveTranscriptionStr
     }
 
     func cancel() {
-        stateQueue.async {
-            self.explicitFinalTranscriptDeadlineWorkItem?.cancel()
-            self.explicitFinalTranscriptDeadlineWorkItem = nil
+        let webSocketTaskToClose: (any TranscriptionWebSocket)? = stateQueue.sync {
+            isCancelled = true
+            explicitFinalTranscriptDeadlineWorkItem?.cancel()
+            explicitFinalTranscriptDeadlineWorkItem = nil
+            return webSocketTask
         }
-        webSocketTask?.cancel(with: .goingAway, reason: nil)
+        webSocketTaskToClose?.cancel(with: .goingAway, reason: nil)
     }
 
     private func receiveNextMessage() {

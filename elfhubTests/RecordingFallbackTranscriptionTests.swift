@@ -6,13 +6,13 @@
 //  stream opens and runs, and transcribed by the same service's file
 //  endpoint when the stream fails, never opens, answers nothing to clearly
 //  audible speech, or answers incompletely. How the live sessions open:
-//  given up on in time, and their socket closed when they fail. Also
+//  given up on in time, their socket closed when they fail, and never made
+//  for a take cancelled before they open. Freeing an upload session. Also
 //  ElevenLabs' batch request (scribe_v3), used for that and for Dictate
 //  takes when the user picks it.
 //
 
 import AVFoundation
-import os
 import Foundation
 import Testing
 @testable import elfhub
@@ -195,9 +195,31 @@ struct RecordingFallbackTranscriptionTests {
         }
         #expect(reportedMessage == "That take was too long to keep (over 10 minutes).")
         uploadSession.cancel()
-        // The session's deinit calls `cancel()`, whose queued block captures
-        // self and aborts the process; the test keeps the session for the run.
-        sessionsKeptAliveForTheRun.withLock { $0.append(uploadSession) }
+    }
+
+    @MainActor
+    @Test func freeingAnUploadSessionDoesNotCrash() {
+        weak var freedUploadSession: OpenAIAudioTranscriptionSession?
+        do {
+            let uploadSession = OpenAIAudioTranscriptionSession(
+                transcriptionsEndpointURL: URL(string: "http://localhost:1/v1/audio/transcriptions")!,
+                apiKey: nil,
+                modelName: "test-model",
+                keyterms: [],
+                languageCode: nil,
+                onTranscriptUpdate: { _ in },
+                onFinalTranscriptReady: { _ in },
+                onError: { _ in }
+            )
+            uploadSession.appendAudioBuffer(audibleSpeechBuffer(seconds: 0.5, amplitude: 0.3))
+            // Reading the wait drains the session's queue: the audio's queued
+            // work, which holds the session, has run.
+            _ = uploadSession.finalTranscriptFallbackDelaySeconds
+            freedUploadSession = uploadSession
+        }
+        // Freed here, never cancelled: a deinit that queued work holding the
+        // session would abort the test run at this point.
+        #expect(freedUploadSession == nil)
     }
 
     @Test func theDictateTakeEndsBeforeTheRecordingCap() {
@@ -351,6 +373,26 @@ struct RecordingFallbackTranscriptionTests {
         #expect(harness.fakeSocket.wasCancelled)
     }
 
+    @Test(arguments: [LiveStreamFallbackHarness.Service.openAILive, .elevenLabsScribe])
+    func aTakeCancelledInTheTurnItStartsNeverOpensASocket(service: LiveStreamFallbackHarness.Service) async throws {
+        let harness = LiveStreamFallbackHarness(service: service, recordingTranscription: .success("never sent"))
+        await harness.startAndCancelInTheSameTurn()
+        // The stream is let go once its open task has run its course.
+        #expect(await harness.waitUntilTheStreamIsFreed())
+        #expect(harness.fakeSocket.factoryCallCount == 0, "no socket is opened with the user's key for a take already over")
+        #expect(harness.firstReportedError == nil)
+    }
+
+    @Test(arguments: [LiveSessionUnderTest.Service.openAILive, .elevenLabsScribe])
+    func aSessionCancelledBeforeItOpensNeverMakesASocket(service: LiveSessionUnderTest.Service) async throws {
+        let liveSession = LiveSessionUnderTest(service: service)
+        liveSession.fakeSocket.serverSends(liveSession.readyMessage)
+        liveSession.startOpening(cancelledFirst: true)
+        let openOutcome = try #require(await liveSession.waitForTheOpenToEnd())
+        #expect(openOutcome == .failed)
+        #expect(liveSession.fakeSocket.factoryCallCount == 0)
+    }
+
     @Test(arguments: LiveSessionUnderTest.Service.allCases)
     func failingASessionClosesItsSocket(service: LiveSessionUnderTest.Service) async throws {
         let liveSession = LiveSessionUnderTest(service: service)
@@ -359,6 +401,7 @@ struct RecordingFallbackTranscriptionTests {
         let openOutcome = try #require(await liveSession.waitForTheOpenToEnd())
         #expect(openOutcome == .failed)
         #expect(liveSession.fakeSocket.wasCancelled, "a stream refused before it was ready doesn't keep its socket open")
+        try #require(await liveSession.waitUntilTheSocketsCloseHasBeenHandled())
         #expect(liveSession.reportedErrorCount == 1)
     }
 
@@ -374,6 +417,7 @@ struct RecordingFallbackTranscriptionTests {
         #expect(openOutcome == .failed)
         #expect(liveSession.firstReportedError == "\(liveSession.serviceName) didn't connect in time.")
         #expect(liveSession.fakeSocket.wasCancelled)
+        try #require(await liveSession.waitUntilTheSocketsCloseHasBeenHandled())
         #expect(liveSession.reportedErrorCount == 1, "the socket's own close isn't a second failure")
     }
 
@@ -473,8 +517,6 @@ private final class ControlledStreamingSession: LiveTranscriptionStream, @unchec
     }
 }
 
-private let sessionsKeptAliveForTheRun = OSAllocatedUnfairLock<[AnyObject]>(initialState: [])
-
 private final class ReportedErrors: @unchecked Sendable {
     private let lock = NSLock()
     private var messages: [String] = []
@@ -573,8 +615,22 @@ private final class FakeTranscriptionWebSocket: TranscriptionWebSocket, @uncheck
     private var waitingReceiveHandler: ReceiveHandler?
     private var undeliveredResults: [Result<URLSessionWebSocketTask.Message, Error>] = []
     private var hasBeenCancelled = false
+    private var hasDeliveredItsCancellation = false
+    private var timesMadeByTheFactory = 0
 
     var wasCancelled: Bool { lock.withLock { hasBeenCancelled } }
+    /// True once a `receive` has been handed the error of the socket's own
+    /// cancel, and has returned.
+    var cancellationWasDelivered: Bool { lock.withLock { hasDeliveredItsCancellation } }
+    /// How many times a session's socket factory was asked for a socket.
+    var factoryCallCount: Int { lock.withLock { timesMadeByTheFactory } }
+
+    /// The socket factory the sessions are given: hands out this socket,
+    /// counting each time.
+    func madeByTheFactory() -> FakeTranscriptionWebSocket {
+        lock.withLock { timesMadeByTheFactory += 1 }
+        return self
+    }
 
     func resume() {}
 
@@ -591,7 +647,7 @@ private final class FakeTranscriptionWebSocket: TranscriptionWebSocket, @uncheck
             return undeliveredResults.removeFirst()
         }
         if let resultToDeliver {
-            deliveryQueue.async { completionHandler(resultToDeliver) }
+            deliver(resultToDeliver, to: completionHandler)
         }
     }
 
@@ -625,7 +681,16 @@ private final class FakeTranscriptionWebSocket: TranscriptionWebSocket, @uncheck
             return waitingReceiveHandler
         }
         if let receiveHandler {
-            deliveryQueue.async { receiveHandler(result) }
+            deliver(result, to: receiveHandler)
+        }
+    }
+
+    private func deliver(_ result: Result<URLSessionWebSocketTask.Message, Error>, to receiveHandler: @escaping ReceiveHandler) {
+        deliveryQueue.async { [self] in
+            receiveHandler(result)
+            if case let .failure(receiveError as URLError) = result, receiveError.code == .cancelled {
+                lock.withLock { hasDeliveredItsCancellation = true }
+            }
         }
     }
 }
@@ -683,6 +748,8 @@ final class LiveStreamFallbackHarness: @unchecked Sendable {
     /// Held for the test, as the app holds its take: the session's queued
     /// work keeps only a weak hold on it.
     private var startedSession: RecordingFallbackTranscriptionSession?
+    /// The live session the take made, without keeping it.
+    private weak var madeStreamSession: AnyObject?
 
     init(service: Service, recordingTranscription: Result<String, Error>,
          maximumRecordingSeconds: Double = TakeRecording.defaultMaximumSeconds, serviceSaysItIsReady: Bool = true) {
@@ -696,6 +763,32 @@ final class LiveStreamFallbackHarness: @unchecked Sendable {
     var firstReportedError: String? { reportedErrors.first }
 
     func start() async -> RecordingFallbackTranscriptionSession {
+        let session = await startOnTheMainActor()
+        lock.withLock { startedSession = session }
+        return session
+    }
+
+    /// Starts the take and cancels it in the same main-actor turn, before
+    /// the stream's open task (which runs later on the main actor) can run.
+    @MainActor
+    func startAndCancelInTheSameTurn() {
+        let session = startOnTheMainActor()
+        session.cancel()
+        lock.withLock { startedSession = session }
+    }
+
+    /// The live session the take made is freed: nothing (its open task, the
+    /// take) holds it any more.
+    func waitUntilTheStreamIsFreed() async -> Bool {
+        for _ in 0..<3_000 {
+            if lock.withLock({ madeStreamSession }) == nil { return true }
+            try? await Task.sleep(nanoseconds: 10_000_000)
+        }
+        return false
+    }
+
+    @MainActor
+    private func startOnTheMainActor() -> RecordingFallbackTranscriptionSession {
         if serviceSaysItIsReady {
             switch service {
             case .openAILive:
@@ -707,15 +800,16 @@ final class LiveStreamFallbackHarness: @unchecked Sendable {
         let fakeSocket = self.fakeSocket
         let handFiredDeadline = self.handFiredDeadline
         let handFiredOpenDeadline = self.handFiredOpenDeadline
-        let session = await RecordingFallbackTranscriptionSession.start(
+        return RecordingFallbackTranscriptionSession.start(
             serviceName: "Test",
             startsStream: true,
-            makeStream: { [service] streamCallbacks in
+            makeStream: { [self, service] streamCallbacks in
+                let streamSession: any LiveTranscriptionStream
                 switch service {
                 case .openAILive:
-                    return OpenAILiveTranscriptionSession(
+                    streamSession = OpenAILiveTranscriptionSession(
                         apiKey: "test-key",
-                        makeWebSocket: { _ in fakeSocket },
+                        makeWebSocket: { _ in fakeSocket.madeByTheFactory() },
                         keywords: [],
                         languageCode: nil,
                         scheduleStreamOpenDeadline: handFiredOpenDeadline.schedule,
@@ -726,9 +820,9 @@ final class LiveStreamFallbackHarness: @unchecked Sendable {
                         onError: streamCallbacks.onError
                     )
                 case .elevenLabsScribe:
-                    return ElevenLabsScribeTranscriptionSession(
+                    streamSession = ElevenLabsScribeTranscriptionSession(
                         apiKey: "test-key",
-                        makeWebSocket: { _ in fakeSocket },
+                        makeWebSocket: { _ in fakeSocket.madeByTheFactory() },
                         keyterms: [],
                         languageCode: nil,
                         model: ElevenLabsScribeProtocol.defaultModel,
@@ -741,6 +835,8 @@ final class LiveStreamFallbackHarness: @unchecked Sendable {
                         onError: streamCallbacks.onError
                     )
                 }
+                lock.withLock { madeStreamSession = streamSession }
+                return streamSession
             },
             transcribeRecording: { [self] _ in
                 lock.withLock { recordingTranscriptions += 1 }
@@ -755,8 +851,6 @@ final class LiveStreamFallbackHarness: @unchecked Sendable {
                 onError: { [self] error in reportedErrors.record(error.localizedDescription) }
             )
         )
-        lock.withLock { startedSession = session }
-        return session
     }
 
     func feedAudibleSpeech(into session: RecordingFallbackTranscriptionSession, seconds: Double) {
@@ -834,24 +928,35 @@ final class LiveSessionUnderTest: @unchecked Sendable {
         }
     }
 
+    /// The service saying the session is ready.
+    var readyMessage: String {
+        switch service {
+        case .openAILive: return #"{"type":"transcription_session.updated"}"#
+        case .elevenLabsScribe: return #"{"message_type":"session_started"}"#
+        case .assemblyAI: return #"{"type":"Begin"}"#
+        }
+    }
+
     var firstReportedError: String? { reportedErrors.first }
     var reportedErrorCount: Int { reportedErrors.count }
 
     /// Opens the session on the main actor, as a take does, without the test
     /// waiting for it: an open that never ends fails the test's wait instead
-    /// of hanging it.
-    func startOpening() {
+    /// of hanging it. `cancelledFirst` cancels the session before it opens,
+    /// as a take let go at once can.
+    func startOpening(cancelledFirst: Bool = false) {
         let fakeSocket = self.fakeSocket
         let handFiredOpenDeadline = self.handFiredOpenDeadline
         let reportedErrors = self.reportedErrors
         let recordError: (Error) -> Void = { error in reportedErrors.record(error.localizedDescription) }
         Task { @MainActor [self] in
             let openSession: () async throws -> Void
+            let cancelSession: () -> Void
             switch service {
             case .openAILive:
                 let session = OpenAILiveTranscriptionSession(
                     apiKey: "test-key",
-                    makeWebSocket: { _ in fakeSocket },
+                    makeWebSocket: { _ in fakeSocket.madeByTheFactory() },
                     keywords: [],
                     languageCode: nil,
                     scheduleStreamOpenDeadline: handFiredOpenDeadline.schedule,
@@ -861,11 +966,12 @@ final class LiveSessionUnderTest: @unchecked Sendable {
                     onError: recordError
                 )
                 lock.withLock { openedSession = session }
+                cancelSession = session.cancel
                 openSession = session.open
             case .elevenLabsScribe:
                 let session = ElevenLabsScribeTranscriptionSession(
                     apiKey: "test-key",
-                    makeWebSocket: { _ in fakeSocket },
+                    makeWebSocket: { _ in fakeSocket.madeByTheFactory() },
                     keyterms: [],
                     languageCode: nil,
                     model: ElevenLabsScribeProtocol.defaultModel,
@@ -877,11 +983,12 @@ final class LiveSessionUnderTest: @unchecked Sendable {
                     onError: recordError
                 )
                 lock.withLock { openedSession = session }
+                cancelSession = session.cancel
                 openSession = session.open
             case .assemblyAI:
                 let session = AssemblyAIStreamingTranscriptionSession(
                     apiKey: "test-key",
-                    makeWebSocket: { _ in fakeSocket },
+                    makeWebSocket: { _ in fakeSocket.madeByTheFactory() },
                     keyterms: [],
                     scheduleStreamOpenDeadline: handFiredOpenDeadline.schedule,
                     onTranscriptUpdate: { _ in },
@@ -890,7 +997,11 @@ final class LiveSessionUnderTest: @unchecked Sendable {
                     onError: recordError
                 )
                 lock.withLock { openedSession = session }
+                cancelSession = session.cancel
                 openSession = session.open
+            }
+            if cancelledFirst {
+                cancelSession()
             }
             do {
                 try await openSession()
@@ -907,5 +1018,22 @@ final class LiveSessionUnderTest: @unchecked Sendable {
             try? await Task.sleep(nanoseconds: 10_000_000)
         }
         return nil
+    }
+
+    /// The socket's own close has reached the session and been dealt with:
+    /// the cancelled `receive` is delivered while the session is held, then
+    /// the session is let go, and it's freed only once the work it queued
+    /// for that close (which holds it) has run.
+    func waitUntilTheSocketsCloseHasBeenHandled() async -> Bool {
+        for _ in 0..<3_000 where !fakeSocket.cancellationWasDelivered {
+            try? await Task.sleep(nanoseconds: 10_000_000)
+        }
+        guard fakeSocket.cancellationWasDelivered else { return false }
+        weak var letGoSession: AnyObject? = lock.withLock { openedSession }
+        lock.withLock { openedSession = nil }
+        for _ in 0..<3_000 where letGoSession != nil {
+            try? await Task.sleep(nanoseconds: 10_000_000)
+        }
+        return letGoSession == nil
     }
 }

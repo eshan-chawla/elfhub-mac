@@ -219,6 +219,9 @@ final class RecordingFallbackTranscriptionSession: BuddyStreamingTranscriptionSe
     private func open(_ streamSession: any LiveTranscriptionStream) {
         stateQueue.sync { self.streamSession = streamSession }
         Task { [weak self] in
+            // A take cancelled in the turn it started (this task runs after
+            // it) never opens a socket with the user's key.
+            guard self?.isStillWaitingForTheStream == true else { return }
             do {
                 try await streamSession.open()
                 guard let self else {
@@ -230,6 +233,11 @@ final class RecordingFallbackTranscriptionSession: BuddyStreamingTranscriptionSe
                 self?.streamFailed(error)
             }
         }
+    }
+
+    /// False once the take was cancelled or ended, or its stream given up on.
+    private var isStillWaitingForTheStream: Bool {
+        stateQueue.sync { !hasFinished && !hasStreamFailed }
     }
 
     private func streamOpened(_ openedStreamSession: any BuddyStreamingTranscriptionSession) {

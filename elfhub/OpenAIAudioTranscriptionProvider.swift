@@ -590,7 +590,11 @@ final class OpenAIAudioTranscriptionSession: BuddyStreamingTranscriptionSession 
     }
 
     deinit {
-        cancel()
+        // Only the outside work is stopped, not through `cancel()`: its
+        // queued block would hold the session past its deinit, which aborts
+        // the app.
+        transcriptionUploadTask?.cancel()
+        urlSession.invalidateAndCancel()
     }
 }
 

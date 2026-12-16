@@ -258,6 +258,9 @@ final class OnDeviceModelTranscriptionSession: BuddyStreamingTranscriptionSessio
         for pieceAudioData in audiblePieces {
             try Task.checkCancellation()
             let pieceTranscript = try await transcribeOnePiece(pieceAudioData)
+            // A piece that finishes after the take ended (its wait ran out,
+            // or it was cancelled) reports nothing.
+            guard !stateQueue.sync(execute: { isCancelled }) else { throw CancellationError() }
             if !pieceTranscript.isEmpty {
                 pieceTranscripts.append(pieceTranscript)
                 // Reported after each piece, so when the take's wait runs out

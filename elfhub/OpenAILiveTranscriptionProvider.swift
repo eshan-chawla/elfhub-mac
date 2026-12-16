@@ -358,7 +358,11 @@ final class OpenAILiveTranscriptionSession: NSObject, LiveTranscriptionStream {
     private let scheduleStreamOpenDeadline: TranscriptionDeadlineScheduler
     private let scheduleFinalTranscriptDeadline: TranscriptionDeadlineScheduler
 
+    /// Set on `stateQueue`, where `cancel()` reads it.
     private var webSocketTask: (any TranscriptionWebSocket)?
+    /// `stateQueue` only: a session cancelled before it opened never makes
+    /// its socket.
+    private var isCancelled = false
     /// `sendQueue` only: audio not sent yet, until it makes a whole chunk;
     /// whether audio went since the last commit; when to commit.
     private var pendingPCM16AudioData = Data()
@@ -413,9 +417,16 @@ final class OpenAILiveTranscriptionSession: NSObject, LiveTranscriptionStream {
         var websocketRequest = URLRequest(url: websocketURL)
         websocketRequest.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
 
-        let webSocketTask = makeWebSocket(websocketRequest)
-        self.webSocketTask = webSocketTask
-        webSocketTask.resume()
+        // Made and kept on `stateQueue`, so a `cancel()` either comes first
+        // (no socket) or finds the socket and closes it.
+        let openedWebSocketTask: (any TranscriptionWebSocket)? = stateQueue.sync {
+            guard !isCancelled else { return nil }
+            let webSocketTask = makeWebSocket(websocketRequest)
+            self.webSocketTask = webSocketTask
+            return webSocketTask
+        }
+        guard let openedWebSocketTask else { throw CancellationError() }
+        openedWebSocketTask.resume()
 
         try await withCheckedThrowingContinuation { continuation in
             stateQueue.async {
@@ -499,11 +510,13 @@ final class OpenAILiveTranscriptionSession: NSObject, LiveTranscriptionStream {
     }
 
     func cancel() {
-        stateQueue.async {
-            self.explicitFinalTranscriptDeadlineWorkItem?.cancel()
-            self.explicitFinalTranscriptDeadlineWorkItem = nil
+        let webSocketTaskToClose: (any TranscriptionWebSocket)? = stateQueue.sync {
+            isCancelled = true
+            explicitFinalTranscriptDeadlineWorkItem?.cancel()
+            explicitFinalTranscriptDeadlineWorkItem = nil
+            return webSocketTask
         }
-        webSocketTask?.cancel(with: .goingAway, reason: nil)
+        webSocketTaskToClose?.cancel(with: .goingAway, reason: nil)
     }
 
     /// Call only on `sendQueue`. The count goes up before the commit is

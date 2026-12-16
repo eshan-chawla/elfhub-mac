@@ -119,4 +119,73 @@ struct OnDeviceVoiceModelLayerTests {
         #expect(finalTranscripts.isEmpty)
         session.cancel()
     }
+
+    @Test func aPieceThatFinishesAfterCancelReportsNothing() async throws {
+        let pieceInFlight = HeldPiece()
+        var reportsAfterCancel: [String] = []
+        weak var freedSession: OnDeviceModelTranscriptionSession?
+        do {
+            let session = OnDeviceModelTranscriptionSession(
+                transcribe: { _, _ in
+                    await pieceInFlight.waitUntilLetGo()
+                    return "late words"
+                },
+                onTranscriptUpdate: { reportsAfterCancel.append($0) },
+                onFinalTranscriptReady: { reportsAfterCancel.append($0) },
+                onError: { reportsAfterCancel.append($0.localizedDescription) }
+            )
+            freedSession = session
+            session.appendAudioBuffer(speechLikeBuffer(seconds: 2, sampleRate: 16_000))
+            session.requestFinalTranscript()
+            try #require(await pieceInFlight.waitUntilBeingTranscribed())
+            // The take's wait ran out: the manager ends the take.
+            session.cancel()
+        }
+        pieceInFlight.letGo()
+        // The session is freed once its transcription, which holds it, has
+        // ended: by then any report it would make has been made.
+        for _ in 0..<3_000 where freedSession != nil {
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        #expect(freedSession == nil)
+        #expect(reportsAfterCancel.isEmpty)
+    }
+}
+
+/// A piece the model is decoding until the test lets it finish.
+private final class HeldPiece: @unchecked Sendable {
+    private let lock = NSLock()
+    private var waitingContinuation: CheckedContinuation<Void, Never>?
+    private var hasBeenLetGo = false
+
+    func waitUntilLetGo() async {
+        await withCheckedContinuation { continuation in
+            let isLetGoAlready: Bool = lock.withLock {
+                guard !hasBeenLetGo else { return true }
+                waitingContinuation = continuation
+                return false
+            }
+            if isLetGoAlready {
+                continuation.resume()
+            }
+        }
+    }
+
+    func waitUntilBeingTranscribed() async -> Bool {
+        for _ in 0..<3_000 {
+            if lock.withLock({ waitingContinuation != nil }) { return true }
+            try? await Task.sleep(nanoseconds: 10_000_000)
+        }
+        return false
+    }
+
+    func letGo() {
+        let continuationToResume: CheckedContinuation<Void, Never>? = lock.withLock {
+            hasBeenLetGo = true
+            let continuationToResume = waitingContinuation
+            waitingContinuation = nil
+            return continuationToResume
+        }
+        continuationToResume?.resume()
+    }
 }
