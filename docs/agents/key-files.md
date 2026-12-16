@@ -440,7 +440,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   the Elf or the screen is `Text(verbatim:)` — never markdown or links. `ScreenAgentRunWording` holds the words. A sub-task whose run
   trace is still kept shows "Replay" (checked off the main actor and on `tracesDidChangeNotification`; `runTraceStore:` defaults to
   `.shared`), which opens `ComputerUseRunReplayView` in a sheet.
-- **`ScreenAgentHandover.swift`** (~660 lines) — How an Elf hands screen work over: `HandToScreenAgentTool` (`hand_to_screen_agent`: task,
+- **`ScreenAgentHandover.swift`** (~850 lines) — How an Elf hands screen work over: `HandToScreenAgentTool` (`hand_to_screen_agent`: task,
   context, done_when; `ElfToolGroup.screen`, its result feeds back; no task → "say what to do in task.") and `ScreenWorkForTurn`, what one
   request shares across its sub-tasks — one `requestBudget` of steps, active time, waits and approval cards with a deadline (each sub-task
   gets at most `maximumStepsPerSubtask` = 25 of the steps left; `stepsLeftForRequest` reads it), at most `maximumHandovers` (max(5,
@@ -456,6 +456,9 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   and, in a foreground turn, the Mac itself going to sleep (`endsTheElfsRunWhenTheMacSleeps`, `stoppedBecauseTheMacWentToSleep`,
   `macWentToSleepReply`); a locked session refuses the hand-over before any capture and again once the first one is in (`currentScreenUnavailability`), a
   sub-task a sleep or lock ended, or a lock that came before or during the after-work capture, takes no screenshot for the Elf, and `screenUnavailabilityThatStoppedTheWork` feeds the history note.
+  A ChatGPT-plan failure (`ScreenAgentRunResult.chatGPTPlanFailure`) is told once to `switchToFallbackAfterChatGPTPlanFailure`; when that
+  moved the screen agent to the fallback and the run did nothing yet, the sub-task runs once more on it under a new sub-task record, from
+  a fresh first capture and still one hand-over (not past the request's time, nor on a locked screen).
   `ComputerUseLiveScreen` takes that shared approval. Every foreground Elf turn in action mode (`CompanionTurnPipeline`, with
   `ComputerUseRequestBudget.foregroundDeadline`) and every background task run the user let use the screen
   (`CompanionManager.screenAccessForBackgroundTask`, with `ElfTaskScheduler.screenWorkDeadline(runDeadline:)`, which ends screen work before

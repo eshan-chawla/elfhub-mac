@@ -984,11 +984,15 @@ final class CompanionTurnPipeline {
         let providerConfigurationStore = providerConfigurationStore
         let screenActionCoordinator = screenActionCoordinator
         let totalStepsForRequest = ComputerUseRunLimits.current().maximumSteps
+        // The turn's screen agent model, until the ChatGPT plan fails in a
+        // sub-task and the fallback takes over for the rest of the request.
+        var screenAgentConfigurationInUse = screenAgentConfiguration
         return ScreenWorkForTurn(
             totalStepsForRequest: totalStepsForRequest,
             userWords: userText,
             deadline: ComputerUseRequestBudget.foregroundDeadline(startingAt: Date(), totalSteps: totalStepsForRequest),
             prepareScreenAgent: { userWordsForConsent in
+                let screenAgentConfiguration = screenAgentConfigurationInUse
                 let screenAgentProvider: LanguageModelProvider
                 do {
                     screenAgentProvider = try providerConfigurationStore.makeProvider(for: screenAgentConfiguration)
@@ -1046,7 +1050,30 @@ final class CompanionTurnPipeline {
             // The session as it is now, never the last run's remembered sleep:
             // a hand-over after the user unlocked works.
             currentScreenUnavailability: { screenActionCoordinator.wakeGuard.currentSessionUnavailability() },
-            endsTheElfsRunWhenTheMacSleeps: true
+            endsTheElfsRunWhenTheMacSleeps: true,
+            // As `runTurn` does when the plan fails in the Elf's own reply:
+            // the plan is paused (later turns and hand-overs go to the
+            // fallback) and the screen agent moves to the fallback, when it
+            // can act on the screen.
+            switchToFallbackAfterChatGPTPlanFailure: { planUsageError in
+                let fallbackConfiguration = providerConfigurationStore.fallbackConfiguration
+                guard let fallbackConfigurationForScreenAgent = Self.fallbackConfiguration(
+                    afterFailure: planUsageError,
+                    of: screenAgentConfigurationInUse,
+                    fallbackConfiguration: fallbackConfiguration,
+                    isFallbackReady: fallbackConfiguration.map(providerConfigurationStore.isReady) ?? false
+                ) else {
+                    return false
+                }
+                if let pauseReason = Self.chatGPTPlanPauseReason(afterFailure: planUsageError) {
+                    providerConfigurationStore.recordChatGPTPlanUnavailable(reason: pauseReason)
+                }
+                guard ScreenAgentSettings.canActOnScreen(fallbackConfigurationForScreenAgent) else {
+                    return false
+                }
+                screenAgentConfigurationInUse = fallbackConfigurationForScreenAgent
+                return true
+            }
         )
     }
 

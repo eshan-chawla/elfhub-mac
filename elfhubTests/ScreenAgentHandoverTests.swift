@@ -72,7 +72,8 @@ struct ScreenAgentHandoverTests {
         userWords: String = "turn on dark mode",
         deadline: Date? = nil,
         setupRecorder: ScreenAgentSetupRecorder,
-        captureScreenForElf: (@MainActor (_ displayID: CGDirectDisplayID) async -> CompanionScreenCapture?)? = nil
+        captureScreenForElf: (@MainActor (_ displayID: CGDirectDisplayID) async -> CompanionScreenCapture?)? = nil,
+        switchToFallbackAfterChatGPTPlanFailure: @escaping @MainActor (ChatGPTPlanUsageError) -> Bool = { _ in false }
     ) -> ScreenWorkForTurn {
         ScreenWorkForTurn(
             totalStepsForRequest: totalStepsForRequest,
@@ -81,8 +82,20 @@ struct ScreenAgentHandoverTests {
             prepareScreenAgent: { userWordsForConsent in
                 setupRecorder.prepare(userWordsForConsent: userWordsForConsent)
             },
-            captureScreenForElf: captureScreenForElf
+            captureScreenForElf: captureScreenForElf,
+            switchToFallbackAfterChatGPTPlanFailure: switchToFallbackAfterChatGPTPlanFailure
         )
+    }
+
+    /// A screen agent model on the ChatGPT plan that hits the plan's usage
+    /// limit on this request (1 = the first), after the scripted replies.
+    private func providerHittingThePlanLimit(
+        onRequestNumber requestNumber: Int,
+        after scriptedResponses: [LanguageModelResponse] = []
+    ) -> ScriptedLanguageModelProvider {
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: scriptedResponses)
+        provider.errorToThrowOnRequestNumber = (requestNumber: requestNumber, error: ChatGPTPlanUsageError.usageLimitReached)
+        return provider
     }
 
     private func clickCall(_ identifier: String, x: Int) -> LanguageModelToolCall {
@@ -535,6 +548,123 @@ struct ScreenAgentHandoverTests {
         _ = try await handOver(#"{"task":"turn on dark mode"}"#, screenWork: outOfStepsWork, toolContext: toolContext)
         #expect(outOfStepsWork.lastReport?.status == .done)
         #expect(!outOfStepsWork.everySubtaskWasDoneAndReported)
+    }
+
+    // MARK: - The ChatGPT plan failing inside a hand-over
+
+    @Test func aPlanLimitBeforeAnyStepMovesTheSubtaskToTheFallbackModel() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let setupRecorder = ScreenAgentSetupRecorder(providersToHandOut: [
+            providerHittingThePlanLimit(onRequestNumber: 1),
+            ScriptedLanguageModelProvider(scriptedResponses: clickRounds(1) + [reportBack()]),
+        ])
+        var switchRequests: [ChatGPTPlanUsageError] = []
+        let screenWork = makeScreenWork(setupRecorder: setupRecorder, switchToFallbackAfterChatGPTPlanFailure: { failure in
+            switchRequests.append(failure)
+            return true
+        })
+        let outcome = try await handOver(#"{"task":"turn on dark mode in Settings"}"#, screenWork: screenWork, toolContext: toolContext)
+        #expect(switchRequests == [.usageLimitReached])
+        #expect(setupRecorder.preparedCount == 2)
+        #expect(!outcome.isFailure)
+        #expect(screenWork.handoverCount == 1)
+        #expect(screenWork.performedStepDescriptions == ["click here"])
+        #expect(screenWork.savedRun?.subtasks.count == 2)
+        // The failed run stays in the record as it ended; the Elf hears only the fallback's report.
+        let subtaskEndings = try #require(screenWork.savedRun).subtasks.map(\.ending)
+        #expect(subtaskEndings == [.modelFailed, .reported])
+        #expect(screenWork.reports.map(\.ending) == [.reported])
+        // The failed conversation got no more requests; the fallback starts its own from its own first capture.
+        #expect(setupRecorder.handedOutProviders[0].receivedRequests.count == 1)
+        let fallbacksFirstRequest = try #require(setupRecorder.handedOutProviders[1].receivedRequests.first)
+        #expect(fallbacksFirstRequest.messages.count == 1)
+    }
+
+    @Test func aPlanLimitAfterAStepIsReportedAndNotRunAgain() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let setupRecorder = ScreenAgentSetupRecorder(providersToHandOut: [
+            providerHittingThePlanLimit(onRequestNumber: 2, after: clickRounds(1)),
+            ScriptedLanguageModelProvider(scriptedResponses: clickRounds(1) + [reportBack()]),
+        ])
+        var switchRequests: [ChatGPTPlanUsageError] = []
+        let screenWork = makeScreenWork(setupRecorder: setupRecorder, switchToFallbackAfterChatGPTPlanFailure: { failure in
+            switchRequests.append(failure)
+            return true
+        })
+        _ = try await handOver(#"{"task":"turn on dark mode in Settings"}"#, screenWork: screenWork, toolContext: toolContext)
+        // A step was done, so the sub-task isn't started over by another model.
+        #expect(setupRecorder.preparedCount == 1)
+        // The pause is still recorded for later hand-overs.
+        #expect(switchRequests == [.usageLimitReached])
+        #expect(screenWork.lastReport?.ending == .modelFailed(reason: ChatGPTPlanUsageError.usageLimitReached.localizedDescription))
+        #expect(screenWork.performedStepDescriptions == ["click here"])
+        #expect(screenWork.savedRun?.subtasks.count == 1)
+    }
+
+    @Test func withoutAFallbackAPlanLimitIsReportedAsToday() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let setupRecorder = ScreenAgentSetupRecorder(providersToHandOut: [
+            providerHittingThePlanLimit(onRequestNumber: 1),
+            ScriptedLanguageModelProvider(scriptedResponses: clickRounds(1) + [reportBack()]),
+        ])
+        var switchRequests: [ChatGPTPlanUsageError] = []
+        let screenWork = makeScreenWork(setupRecorder: setupRecorder, switchToFallbackAfterChatGPTPlanFailure: { failure in
+            switchRequests.append(failure)
+            return false
+        })
+        _ = try await handOver(#"{"task":"turn on dark mode in Settings"}"#, screenWork: screenWork, toolContext: toolContext)
+        #expect(switchRequests == [.usageLimitReached])
+        #expect(setupRecorder.preparedCount == 1)
+        #expect(screenWork.lastReport?.ending == .modelFailed(reason: ChatGPTPlanUsageError.usageLimitReached.localizedDescription))
+        #expect(screenWork.savedRun?.subtasks.count == 1)
+    }
+
+    @Test func aPlanFailureOnTheSecondRunIsReportedAndNeverRetried() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let setupRecorder = ScreenAgentSetupRecorder(providersToHandOut: [
+            providerHittingThePlanLimit(onRequestNumber: 1),
+            providerHittingThePlanLimit(onRequestNumber: 1),
+            ScriptedLanguageModelProvider(scriptedResponses: clickRounds(1) + [reportBack()]),
+        ])
+        var switchRequests: [ChatGPTPlanUsageError] = []
+        let screenWork = makeScreenWork(setupRecorder: setupRecorder, switchToFallbackAfterChatGPTPlanFailure: { failure in
+            switchRequests.append(failure)
+            return true
+        })
+        _ = try await handOver(#"{"task":"turn on dark mode in Settings"}"#, screenWork: screenWork, toolContext: toolContext)
+        #expect(switchRequests == [.usageLimitReached])
+        #expect(setupRecorder.preparedCount == 2)
+        #expect(screenWork.handoverCount == 1)
+        #expect(screenWork.lastReport?.ending == .modelFailed(reason: ChatGPTPlanUsageError.usageLimitReached.localizedDescription))
+        #expect(screenWork.savedRun?.subtasks.count == 2)
+    }
+
+    @Test func aScreenThatLockedWhenThePlanFailedIsNotCapturedAgain() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        var sessionUnavailability: ComputerUseScreenUnavailability?
+        let planProvider = providerHittingThePlanLimit(onRequestNumber: 1)
+        // The screen locks while the plan's request is out.
+        planProvider.beforeEachResponse = { sessionUnavailability = .screenLocked }
+        let setupRecorder = ScreenAgentSetupRecorder(providersToHandOut: [
+            planProvider,
+            ScriptedLanguageModelProvider(scriptedResponses: clickRounds(1) + [reportBack()]),
+        ])
+        let screenWork = ScreenWorkForTurn(
+            totalStepsForRequest: 15,
+            userWords: "turn on dark mode",
+            prepareScreenAgent: { userWordsForConsent in setupRecorder.prepare(userWordsForConsent: userWordsForConsent) },
+            currentScreenUnavailability: { sessionUnavailability },
+            switchToFallbackAfterChatGPTPlanFailure: { _ in true }
+        )
+        _ = try await handOver(#"{"task":"turn on dark mode in Settings"}"#, screenWork: screenWork, toolContext: toolContext)
+        // No first screenshot of the lock screen is taken for the fallback.
+        #expect(setupRecorder.preparedCount == 1)
+        #expect(screenWork.lastReport?.ending == .modelFailed(reason: ChatGPTPlanUsageError.usageLimitReached.localizedDescription))
     }
 
     // MARK: - A fresh screenshot for the Elf

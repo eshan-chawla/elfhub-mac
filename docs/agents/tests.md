@@ -329,7 +329,8 @@ One entry per test file, with what it covers.
   once unlocked), no screenshot for the Elf after a sub-task a lock ended, the Mac going to sleep ending the Elf's run with no further
   request and the fixed reply, only the display sleeping keeping its round, the history note naming why the screen work stopped, the
   Elf's own pointer kept up after acting — and set again by the guidance rules when its hide came due while acting — while an action
-  preview's goes, with hides fired by hand)
+  preview's goes, with hides fired by hand; a ChatGPT-plan limit before any step moving the sub-task to the fallback under a new record
+  and a fresh conversation, but not after a step (the pause still asked for), without a fallback, a second time, or once the screen locked)
 - `ScreenAgentTests` (a sub-task needs a task and long fields are cut, the report is short and quoted so it can't break out, step names and
   reasons cut and stripped of quote marks, hand-overs left when known, which endings close screen work for the turn; the runner starts a
   fresh conversation without the Elf's name, counts as screen work, reports its steps and steps left, still reports when out of steps,

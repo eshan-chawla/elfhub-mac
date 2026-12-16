@@ -173,6 +173,7 @@ final class ScreenWorkForTurn {
     private let recordsRunTraces: () -> Bool
     private let currentScreenUnavailability: () -> ComputerUseScreenUnavailability?
     private let endsTheElfsRunWhenTheMacSleeps: Bool
+    private let switchToFallbackAfterChatGPTPlanFailure: @MainActor (ChatGPTPlanUsageError) -> Bool
 
     init(
         totalStepsForRequest: Int,
@@ -205,8 +206,14 @@ final class ScreenWorkForTurn {
         currentScreenUnavailability: @escaping () -> ComputerUseScreenUnavailability? = { nil },
         /// A foreground turn ends at once when the Mac goes to sleep; a
         /// background task asks its question after the report as before.
-        endsTheElfsRunWhenTheMacSleeps: Bool = false
+        endsTheElfsRunWhenTheMacSleeps: Bool = false,
+        /// Told when the ChatGPT plan failed inside a sub-task: pauses the
+        /// plan when that failure calls for it, and says whether the next
+        /// `prepareScreenAgent` will hand out another model (the fallback).
+        /// False where nothing can move (a background task).
+        switchToFallbackAfterChatGPTPlanFailure: @escaping @MainActor (ChatGPTPlanUsageError) -> Bool = { _ in false }
     ) {
+        self.switchToFallbackAfterChatGPTPlanFailure = switchToFallbackAfterChatGPTPlanFailure
         self.runTraceStore = runTraceStore
         self.recordsRunTraces = recordsRunTraces
         self.currentScreenUnavailability = currentScreenUnavailability
@@ -246,7 +253,7 @@ final class ScreenWorkForTurn {
         // Only the user's own words go to consent: the sub-task is the
         // Elf's wording, and a model's words must never authorize a send,
         // delete or purchase.
-        let screenAgentSetup: ScreenAgentSetup
+        var screenAgentSetup: ScreenAgentSetup
         switch await prepareScreenAgent(userWords) {
         case let .success(preparedSetup):
             screenAgentSetup = preparedSetup
@@ -261,6 +268,120 @@ final class ScreenWorkForTurn {
         }
 
         handoverCount += 1
+        let budgetAtHandoverStart = RequestBudgetReading(requestBudget)
+        var runResult = try await runSubtaskUnderItsOwnRecord(subtask, screenAgentSetup: screenAgentSetup, toolContext: toolContext)
+
+        // The ChatGPT plan failing (its usage limit, its sign-in) is the
+        // plan's problem, not the sub-task's: the plan is paused for later
+        // hand-overs as a turn would pause it, and a sub-task that hasn't
+        // touched the screen yet runs once more on the fallback model, under
+        // its own record, in a fresh conversation from a fresh first
+        // capture. The failed run's conversation is finished and stays as it
+        // was. A second failure is reported, never run again.
+        if let chatGPTPlanFailure = runResult.chatGPTPlanFailure {
+            let nextSetupUsesAnotherModel = switchToFallbackAfterChatGPTPlanFailure(chatGPTPlanFailure)
+            let failedRunLeftTheScreenAlone = runResult.report.performedStepDescriptions.isEmpty && !runResult.didTryToAct
+            if nextSetupUsesAnotherModel, failedRunLeftTheScreenAlone,
+               let fallbackSetup = try await screenAgentSetupForRunningTheSubtaskAgain() {
+                screenAgentSetup = fallbackSetup
+                runResult = try await runSubtaskUnderItsOwnRecord(subtask, screenAgentSetup: fallbackSetup, toolContext: toolContext)
+            }
+        }
+
+        var report = runResult.report
+        report.handoversLeftForRequest = max(0, maximumHandoversForRequest - handoverCount)
+        performedStepDescriptions.append(contentsOf: report.performedStepDescriptions)
+        performedStepApplicationBundleIdentifiers.append(contentsOf: runResult.performedStepApplicationBundleIdentifiers)
+        // The newest sub-task's waiting step is the one "continue" picks up.
+        stepLeftWaitingForApproval = runResult.stepLeftWaitingForApproval
+        stepStoppedWhileFiring = runResult.stepStoppedWhileFiring
+        didTryToAct = didTryToAct || runResult.didTryToAct
+        if report.closesScreenWorkForThisTurn {
+            isClosedForThisTurn = true
+        }
+        if let screenUnavailabilityThatEndedTheRun = runResult.screenUnavailabilityThatEndedTheRun {
+            screenUnavailabilityThatStoppedTheWork = screenUnavailabilityThatEndedTheRun
+        }
+        lastReport = report
+        reports.append(report)
+        if report.ending == .reported, report.status == .done {
+            let finishedRecording = FinishedSubtaskRecording(
+                subtaskNumber: reports.count,
+                subtask: subtask,
+                recordedKitSteps: runResult.recordedKitSteps,
+                stepRecordLines: runResult.performedStepRecordLines
+            )
+            lastFinishedSubtaskRecording = finishedRecording
+            finishedSubtaskRecordings.append(finishedRecording)
+        }
+        toolContext.influencedBy.insert(.screen)
+        // The user's step leaves the Elf one more round to tell them what's
+        // theirs to do; only the user stopping it ends the Elf's turn — and
+        // the Mac going to sleep, since that round's request would be cut
+        // off by the sleep (the turn ends with a fixed reply instead).
+        let endsTheElfsRun = report.ending == .stoppedByUser || stoppedBecauseTheMacWentToSleep
+        var outcome = ElfToolOutcome(resultText: report.textForElf, endsTheRun: endsTheElfsRun)
+        // A sub-task that only looked can't have changed the screen through
+        // its own doing. One that waited may have: whatever it waited for
+        // (a page loading, a download) happened meanwhile.
+        let subtaskWaited = requestBudget.waitedSeconds > budgetAtHandoverStart.waitedSeconds
+        guard runResult.didTryToAct || subtaskWaited else { return outcome }
+        // Whatever the Elf pointed at before may have moved, even when no
+        // new screenshot can be sent.
+        outcome.invalidatesEarlierGuidance = true
+        recordCaptureShownToElf(nil)
+        // No round follows a run that ended, so nobody would see it.
+        guard !endsTheElfsRun else { return outcome }
+        // A sleeping or locked screen, or another user's, is never captured;
+        // looking won't work either until the user is back.
+        // The report took a while to write: a lock then is not seen by the run.
+        guard runResult.screenUnavailabilityThatEndedTheRun == nil, currentScreenUnavailability() == nil else {
+            outcome.resultText += "\n\n" + Self.noFreshScreenshotNote
+            return outcome
+        }
+        guard let captureScreenForElf else {
+            outcome.resultText += "\n\n" + noFreshScreenshotNoteForThisElf
+            return outcome
+        }
+        try Task.checkCancellation()
+        let captureAfterWork = await captureScreenForElf(screenAgentSetup.firstCapture.displayID)
+        try Task.checkCancellation()
+        guard let captureAfterWork else {
+            outcome.resultText += "\n\n" + noFreshScreenshotNoteForThisElf
+            return outcome
+        }
+        // Locked while the picture was taken: it may show the lock screen,
+        // so it is dropped, and looking won't work either.
+        guard currentScreenUnavailability() == nil else {
+            outcome.resultText += "\n\n" + Self.noFreshScreenshotNote
+            return outcome
+        }
+        recordCaptureShownToElf(captureAfterWork)
+        let coordinateDescription = elfCoordinateConvention.screenshotLabelSuffix(
+            sentImageWidthInPixels: captureAfterWork.screenshotWidthInPixels,
+            sentImageHeightInPixels: captureAfterWork.screenshotHeightInPixels
+        )
+        outcome.image = LanguageModelImage(
+            data: captureAfterWork.imageData,
+            label: captureAfterWork.label + coordinateDescription
+        )
+        // Said in the text too: Claude drops an image's label inside a tool result.
+        if showsMarksWhileActing {
+            outcome.resultText += "\n\nhere's the screen now, after the screen agent's work; point_at and annotate now refer to this screenshot" + coordinateDescription + "."
+        } else {
+            outcome.resultText += "\n\nhere's the screen now, after the screen agent's work. " + Self.marksAreOffNote
+        }
+        return outcome
+    }
+
+    /// Starts the sub-task's record, runs the sub-task, and closes the
+    /// record with how it ended. Throws only on cancellation, with the
+    /// record saying where it stopped.
+    private func runSubtaskUnderItsOwnRecord(
+        _ subtask: ScreenAgentSubtask,
+        screenAgentSetup: ScreenAgentSetup,
+        toolContext: ElfToolContext
+    ) async throws -> ScreenAgentRunResult {
         let budgetAtSubtaskStart = RequestBudgetReading(requestBudget)
         let subtaskRecordIdentifier = beginSubtaskRecord(for: subtask, modelName: screenAgentSetup.modelName)
         let runResult: ScreenAgentRunResult
@@ -320,91 +441,31 @@ final class ScreenWorkForTurn {
             subtaskRecord.finishedAt = Date()
             subtaskRecord.hasTrace = subtaskHasTrace
         }
+        return runResult
+    }
 
-        var report = runResult.report
-        report.handoversLeftForRequest = max(0, maximumHandoversForRequest - handoverCount)
-        performedStepDescriptions.append(contentsOf: report.performedStepDescriptions)
-        performedStepApplicationBundleIdentifiers.append(contentsOf: runResult.performedStepApplicationBundleIdentifiers)
-        // The newest sub-task's waiting step is the one "continue" picks up.
-        stepLeftWaitingForApproval = runResult.stepLeftWaitingForApproval
-        stepStoppedWhileFiring = runResult.stepStoppedWhileFiring
-        didTryToAct = didTryToAct || runResult.didTryToAct
-        if report.closesScreenWorkForThisTurn {
-            isClosedForThisTurn = true
-        }
-        if let screenUnavailabilityThatEndedTheRun = runResult.screenUnavailabilityThatEndedTheRun {
-            screenUnavailabilityThatStoppedTheWork = screenUnavailabilityThatEndedTheRun
-        }
-        lastReport = report
-        reports.append(report)
-        if report.ending == .reported, report.status == .done {
-            let finishedRecording = FinishedSubtaskRecording(
-                subtaskNumber: reports.count,
-                subtask: subtask,
-                recordedKitSteps: runResult.recordedKitSteps,
-                stepRecordLines: runResult.performedStepRecordLines
-            )
-            lastFinishedSubtaskRecording = finishedRecording
-            finishedSubtaskRecordings.append(finishedRecording)
-        }
-        toolContext.influencedBy.insert(.screen)
-        // The user's step leaves the Elf one more round to tell them what's
-        // theirs to do; only the user stopping it ends the Elf's turn — and
-        // the Mac going to sleep, since that round's request would be cut
-        // off by the sleep (the turn ends with a fixed reply instead).
-        let endsTheElfsRun = report.ending == .stoppedByUser || stoppedBecauseTheMacWentToSleep
-        var outcome = ElfToolOutcome(resultText: report.textForElf, endsTheRun: endsTheElfsRun)
-        // A sub-task that only looked can't have changed the screen through
-        // its own doing. One that waited may have: whatever it waited for
-        // (a page loading, a download) happened meanwhile.
-        let subtaskWaited = requestBudget.waitedSeconds > budgetAtSubtaskStart.waitedSeconds
-        guard runResult.didTryToAct || subtaskWaited else { return outcome }
-        // Whatever the Elf pointed at before may have moved, even when no
-        // new screenshot can be sent.
-        outcome.invalidatesEarlierGuidance = true
-        recordCaptureShownToElf(nil)
-        // No round follows a run that ended, so nobody would see it.
-        guard !endsTheElfsRun else { return outcome }
-        // A sleeping or locked screen, or another user's, is never captured;
-        // looking won't work either until the user is back.
-        // The report took a while to write: a lock then is not seen by the run.
-        guard runResult.screenUnavailabilityThatEndedTheRun == nil, currentScreenUnavailability() == nil else {
-            outcome.resultText += "\n\n" + Self.noFreshScreenshotNote
-            return outcome
-        }
-        guard let captureScreenForElf else {
-            outcome.resultText += "\n\n" + noFreshScreenshotNoteForThisElf
-            return outcome
-        }
+    /// The setup for running a sub-task again after the ChatGPT plan
+    /// failed (the fallback model and a fresh first capture), or nil when
+    /// it can't start: the request's time is up, the screen is locked,
+    /// asleep or another user's (it is never captured then), or the setup
+    /// failed. Throws only on cancellation, before anything is captured.
+    private func screenAgentSetupForRunningTheSubtaskAgain() async throws -> ScreenAgentSetup? {
         try Task.checkCancellation()
-        let captureAfterWork = await captureScreenForElf(screenAgentSetup.firstCapture.displayID)
-        try Task.checkCancellation()
-        guard let captureAfterWork else {
-            outcome.resultText += "\n\n" + noFreshScreenshotNoteForThisElf
-            return outcome
+        if requestBudget.hasRunOutOfActiveTime || requestBudget.isPastDeadline(now: Date()) {
+            return nil
         }
-        // Locked while the picture was taken: it may show the lock screen,
-        // so it is dropped, and looking won't work either.
-        guard currentScreenUnavailability() == nil else {
-            outcome.resultText += "\n\n" + Self.noFreshScreenshotNote
-            return outcome
+        if currentScreenUnavailability() != nil {
+            return nil
         }
-        recordCaptureShownToElf(captureAfterWork)
-        let coordinateDescription = elfCoordinateConvention.screenshotLabelSuffix(
-            sentImageWidthInPixels: captureAfterWork.screenshotWidthInPixels,
-            sentImageHeightInPixels: captureAfterWork.screenshotHeightInPixels
-        )
-        outcome.image = LanguageModelImage(
-            data: captureAfterWork.imageData,
-            label: captureAfterWork.label + coordinateDescription
-        )
-        // Said in the text too: Claude drops an image's label inside a tool result.
-        if showsMarksWhileActing {
-            outcome.resultText += "\n\nhere's the screen now, after the screen agent's work; point_at and annotate now refer to this screenshot" + coordinateDescription + "."
-        } else {
-            outcome.resultText += "\n\nhere's the screen now, after the screen agent's work. " + Self.marksAreOffNote
+        guard case let .success(fallbackSetup) = await prepareScreenAgent(userWords) else {
+            return nil
         }
-        return outcome
+        // The first screenshot took a moment: a screen that locked meanwhile
+        // starts no run, and the picture is dropped with the setup.
+        if currentScreenUnavailability() != nil {
+            return nil
+        }
+        return fallbackSetup
     }
 
     /// An Elf that can look is told to look; one that can't, not to point.

@@ -116,7 +116,11 @@
   fits the fallback's `ModelVisionProfile`, else a new one), `CompanionManager` stops the spoken reply,
   `TextChatViewModel.restartExchangeAfterLanguageModelSwitch` keeps any partial reply as interrupted, and a `LanguageModelSwitchNotice`
   shows as a pill hint (not repeated over running actions) and a dismissible notice in the chat whose turn switched
-  (`LanguageModelSwitchChatNotice`; after the usage limit it has a Manage usage button); the fallback's answer goes into that same chat. UI:
+  (`LanguageModelSwitchChatNotice`; after the usage limit it has a Manage usage button); the fallback's answer goes into that same chat.
+  When the plan fails inside a hand-over (`ScreenAgentRunResult.chatGPTPlanFailure`), the turn's `switchToFallbackAfterChatGPTPlanFailure`
+  (`makeScreenWorkForTurn`) pauses it the same way and moves the request's screen agent to the fallback when that can act on the screen;
+  a sub-task that had done nothing yet runs once more there (`ScreenWorkForTurn.handOver`: a new record, a fresh conversation from a fresh
+  first capture, one hand-over counted; the failed run is left as it was, and a second failure is reported, never run again). UI:
   no card — the plan is the first tile in the language model's "Add a model" grid ("ChatGPT plan · Sign in · no API key"), a row in the
   model list once set up (model and account; "needs sign-in", and a "usage limit · using <fallback>" badge during the hour's pause), and its
   editor `ChatGPTPlanEditor` (Continue with ChatGPT, model picker from `/v1/models`, "Using ChatGPT plan" + Manage usage, sees-screen
@@ -690,8 +694,9 @@
   action tags (`[CLICK|…]`) an Elf writes anyway are dropped. With action mode on, an Elf whose model calls tools gets
   `hand_to_screen_agent` (`HandToScreenAgentTool`,
   offered when `CompanionTurnPipeline.handsScreenWorkToScreenAgent`: action mode on, the Elf's model calls tools, and there's a screen agent
-  model that sees images and calls tools — the user's pick or the Elf's own, `ScreenAgentSettings`, resolved once per turn) and
-  `screenAgentHandoverInstructions` in its prompt: it hands one sub-task at a time to the **screen agent** (`ScreenAgentRunner`: a fresh
+  model that sees images and calls tools — the user's pick or the Elf's own, `ScreenAgentSettings`, resolved once per turn and moved to
+  the ChatGPT plan's fallback when the plan fails in a hand-over) and `screenAgentHandoverInstructions` in its prompt: it hands one
+  sub-task at a time to the **screen agent** (`ScreenAgentRunner`: a fresh
   conversation per sub-task with its own app-owned prompt and model — its screen-text safety rule speaks of its sub-task, not the user
   (`ScreenAgentPrompt.screenContentSafetyRule`) —, a fresh screenshot at that model's size, of the held capture's display or else the
   one under the cursor) and gets a short report back.

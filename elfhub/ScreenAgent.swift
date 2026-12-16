@@ -280,6 +280,10 @@ struct ScreenAgentRunResult {
     /// Why the sub-task ended as the user's step when the Mac slept, the
     /// screen locked or the user switched away; nil otherwise.
     var screenUnavailabilityThatEndedTheRun: ComputerUseScreenUnavailability?
+    /// The ChatGPT plan's own failure (its usage limit, sign-in, …) that
+    /// ended the run, so the hand-over can pause the plan and move the
+    /// sub-task to the fallback model, as a turn does; nil otherwise.
+    var chatGPTPlanFailure: ChatGPTPlanUsageError? = nil
 }
 
 @MainActor
@@ -418,6 +422,7 @@ enum ScreenAgentRunner {
             // task counts as stopped whatever it threw.
             let wasStoppedByUser = error is CancellationError || Task.isCancelled
             let ending: ScreenAgentReport.Ending
+            var chatGPTPlanFailure: ChatGPTPlanUsageError?
             if wasStoppedByUser {
                 ending = .stoppedByUser
             } else if let loopError = error as? ElfAgentLoopError, loopError == .budgetExceeded {
@@ -425,6 +430,7 @@ enum ScreenAgentRunner {
                 ending = .outOfSteps(reason: Self.requestTimeRanOutReason)
             } else {
                 ending = .modelFailed(reason: error.localizedDescription)
+                chatGPTPlanFailure = error as? ChatGPTPlanUsageError
             }
             var interruptedReport = ScreenAgentReport(
                 status: computerUseSession.performedStepDescriptions.isEmpty ? .couldNot : .partlyDone,
@@ -436,7 +442,8 @@ enum ScreenAgentRunner {
             )
             interruptedReport.stepStoppedWhileFiring = computerUseSession.stepStoppedWhileFiring
             await finishRunTrace(with: interruptedReport)
-            let interruptedResult = runResult(with: interruptedReport)
+            var interruptedResult = runResult(with: interruptedReport)
+            interruptedResult.chatGPTPlanFailure = chatGPTPlanFailure
             if wasStoppedByUser {
                 onStoppedBeforeReporting(interruptedResult)
                 throw error
