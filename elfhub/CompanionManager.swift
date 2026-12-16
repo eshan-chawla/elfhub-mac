@@ -2087,6 +2087,9 @@ final class CompanionManager: ObservableObject {
                 self.focusedFieldDictationController.handle(dictationKeyEvent)
             }
         wireFocusedFieldDictationController()
+        focusedFieldDictationController.endCorrectionWatchWhenAComputerUseRunStarts(
+            isRunActive: screenActionCoordinator.$isComputerUseRunActive.eraseToAnyPublisher()
+        )
     }
 
     /// What a Dictate take needs from the rest of elfhub: when it may start,
@@ -2267,6 +2270,9 @@ final class CompanionManager: ObservableObject {
             // an afterlife dictation session.
             guard interactionInputMode.isVoiceInputEnabled else { return }
             guard !buddyDictationManager.isDictationInProgress else { return }
+
+            // The last Dictate take's field is no longer watched for corrections.
+            focusedFieldDictationController.stopWatchingCorrections()
 
             // Dismiss the menu bar panel so it doesn't cover the screen
             NotificationCenter.default.post(name: .dismissCompanionPanel, object: nil)

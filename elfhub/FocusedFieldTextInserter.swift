@@ -251,12 +251,15 @@ enum FocusedFieldTextInserter {
     /// the plan that works, with a space before it when it would otherwise
     /// run into the text before the caret. `shouldContinue` is checked
     /// between typed characters (Esc, or the user moved to another app).
+    /// `onElementTypedInto` is told the element the words went into: the
+    /// focused one of the read made last before the words went in.
     static func insert(
         _ text: String,
         into target: DictationTarget,
         lastTextInsertedIntoSameField: String?,
         isPasteFallbackEnabled: Bool,
-        shouldContinue: @escaping () -> Bool
+        shouldContinue: @escaping () -> Bool,
+        onElementTypedInto: (AccessibilityElementReference) -> Void = { _ in }
     ) async -> DictationInsertionOutcome {
         let currentFocusedTextFieldContext = target.isElfhubItself
             ? nil
@@ -283,11 +286,12 @@ enum FocusedFieldTextInserter {
             isPasteFallbackEnabled: isPasteFallbackEnabled
         )
 
+        var elementReadMostRecently = currentFocusedTextFieldContext?.elementReference
         switch DictationInsertionPlanner.plan(text: text, circumstances: circumstances) {
         case let .refuse(refusal):
             return .refused(refusal)
         case let .tryInOrder(methods):
-            return await insertByTheFirstMethodThatWorks(
+            let insertionOutcome = await insertByTheFirstMethodThatWorks(
                 methods,
                 insertedText: textWithSpacing,
                 attempt: { method in
@@ -301,11 +305,13 @@ enum FocusedFieldTextInserter {
                         text: text,
                         waitForModifierKeysToBeReleased: { await waitForModifierKeysToBeReleased() },
                         readCircumstances: {
-                            insertionCircumstances(
+                            let freshFocusedTextFieldContext = await AccessibilityElementLocator.focusedTextFieldContext(
+                                maximumCharactersBeforeCaret: maximumCharactersBeforeCaret
+                            )
+                            elementReadMostRecently = freshFocusedTextFieldContext?.elementReference
+                            return insertionCircumstances(
                                 target: target,
-                                focusedTextFieldContext: await AccessibilityElementLocator.focusedTextFieldContext(
-                                    maximumCharactersBeforeCaret: maximumCharactersBeforeCaret
-                                ),
+                                focusedTextFieldContext: freshFocusedTextFieldContext,
                                 frontmostApplication: NSWorkspace.shared.frontmostApplication,
                                 isPasteFallbackEnabled: isPasteFallbackEnabled
                             )
@@ -313,6 +319,10 @@ enum FocusedFieldTextInserter {
                     )
                 }
             )
+            if case .inserted = insertionOutcome, let elementReadMostRecently {
+                onElementTypedInto(elementReadMostRecently)
+            }
+            return insertionOutcome
         }
     }
 

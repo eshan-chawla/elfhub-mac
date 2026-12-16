@@ -1,0 +1,147 @@
+//
+//  DictationCorrectionWatchTargetTests.swift
+//  elfhubTests
+//
+//  Learn from my corrections watches the field the words went into, not
+//  whatever is focused later, and ends on push-to-talk or a screen run.
+//  Fakes only: an injected element and field reader, no live Accessibility.
+//
+
+import ApplicationServices
+import Combine
+import Foundation
+import Testing
+@testable import elfhub
+
+@MainActor
+struct DictationCorrectionWatchTargetTests {
+    /// Stands in for the two fields of one app; reads are counted per field.
+    @MainActor
+    final class FakeFields {
+        let typedField = AccessibilityElementReference(element: AXUIElementCreateApplication(4_242))
+        let otherField = AccessibilityElementReference(element: AXUIElementCreateApplication(4_243))
+        var factsReads: [AccessibilityElementReference] = []
+        var textReads: [AccessibilityElementReference] = []
+        /// Reads of the typed field that answer before it can't be read.
+        var readableReadsOfTypedField = 2
+
+        func access(parkBetweenPolls: Bool = false) -> DictationCorrectionFieldAccess {
+            DictationCorrectionFieldAccess(
+                frontmostProcessIdentifier: { 42 },
+                readElementFacts: { [unowned self] elementReference in
+                    factsReads.append(elementReference)
+                    return Self.plainTextAreaFacts
+                },
+                readFieldText: { [unowned self] elementReference, _ in
+                    textReads.append(elementReference)
+                    if elementReference === otherField { return "the wrong field's words" }
+                    guard readableReadsOfTypedField > 0 else { return nil }
+                    readableReadsOfTypedField -= 1
+                    return "hello there"
+                },
+                isScreenUnavailable: { false },
+                waitForNextPoll: {
+                    if parkBetweenPolls {
+                        try? await Task.sleep(nanoseconds: 60_000_000_000)
+                    } else {
+                        await Task.yield()
+                    }
+                }
+            )
+        }
+
+        static let plainTextAreaFacts = AccessibilityElementFacts(
+            frameInCoreGraphicsGlobalCoordinates: nil,
+            role: "AXTextArea",
+            subrole: nil,
+            title: nil,
+            isSecureTextField: false,
+            isDefaultButton: false,
+            owningApplicationBundleIdentifier: "com.apple.Notes",
+            webPageHost: nil,
+            isInsideWebContent: false
+        )
+    }
+
+    private func notesTarget() -> DictationTarget {
+        DictationTarget(
+            processIdentifier: 42,
+            bundleIdentifier: "com.apple.Notes",
+            applicationName: "Notes",
+            isElfhubItself: false,
+            focusedTextFieldContext: FocusedTextFieldContext(
+                elementFacts: FakeFields.plainTextAreaFacts,
+                isSelectedTextRangeSettable: true,
+                textBeforeCaret: "",
+                elementReference: nil
+            )
+        )
+    }
+
+    @Test func theTypedFieldIsTheOneWatchedEvenWhenTheUserTabsToAnotherFieldFirst() async {
+        let fields = FakeFields()
+        let correctionWatcher = DictationCorrectionWatcher(fieldAccess: fields.access())
+        correctionWatcher.startWatching(
+            insertedText: "hello there",
+            target: notesTarget(),
+            typedElementReference: fields.typedField
+        )
+        #expect(correctionWatcher.isWatching)
+        await correctionWatcher.waitUntilWatchEnds()
+
+        #expect(!fields.textReads.isEmpty, "the typed field was read")
+        #expect(fields.textReads.allSatisfy { $0 === fields.typedField })
+        #expect(fields.factsReads.allSatisfy { $0 === fields.typedField })
+        #expect(!fields.textReads.contains { $0 === fields.otherField }, "the other field is never read")
+        #expect(!fields.factsReads.contains { $0 === fields.otherField })
+    }
+
+    @Test func noCapturedElementMeansNoWatchAtAll() async {
+        let fields = FakeFields()
+        let correctionWatcher = DictationCorrectionWatcher(fieldAccess: fields.access())
+        correctionWatcher.startWatching(insertedText: "hello there", target: notesTarget(), typedElementReference: nil)
+        #expect(!correctionWatcher.isWatching, "never falls back to the focused field")
+        await correctionWatcher.waitUntilWatchEnds()
+        #expect(fields.factsReads.isEmpty)
+        #expect(fields.textReads.isEmpty)
+    }
+
+    private func makeController(correctionWatcher: DictationCorrectionWatcher) -> FocusedFieldDictationController {
+        FocusedFieldDictationController(
+            buddyDictationManager: BuddyDictationManager(),
+            companionEventBus: CompanionEventBus(),
+            initialKeyBehavior: .holdToTalk,
+            initialIsCleanupEnabled: false,
+            correctionWatcher: correctionWatcher
+        )
+    }
+
+    @Test func aPushToTalkPressEndsTheWatch() {
+        let fields = FakeFields()
+        let correctionWatcher = DictationCorrectionWatcher(fieldAccess: fields.access(parkBetweenPolls: true))
+        let controller = makeController(correctionWatcher: correctionWatcher)
+        correctionWatcher.startWatching(insertedText: "hello there", target: notesTarget(), typedElementReference: fields.typedField)
+        #expect(correctionWatcher.isWatching)
+
+        controller.stopWatchingCorrections()
+        #expect(!correctionWatcher.isWatching)
+    }
+
+    @Test func aComputerUseRunStartingEndsTheWatchButARunEndingDoesNot() {
+        let fields = FakeFields()
+        let correctionWatcher = DictationCorrectionWatcher(fieldAccess: fields.access(parkBetweenPolls: true))
+        let controller = makeController(correctionWatcher: correctionWatcher)
+        let isComputerUseRunActive = CurrentValueSubject<Bool, Never>(false)
+        controller.endCorrectionWatchWhenAComputerUseRunStarts(isRunActive: isComputerUseRunActive.eraseToAnyPublisher())
+
+        correctionWatcher.startWatching(insertedText: "hello there", target: notesTarget(), typedElementReference: fields.typedField)
+        #expect(correctionWatcher.isWatching, "no run yet")
+        isComputerUseRunActive.send(true)
+        #expect(!correctionWatcher.isWatching, "the run started")
+
+        correctionWatcher.startWatching(insertedText: "hello again", target: notesTarget(), typedElementReference: fields.typedField)
+        isComputerUseRunActive.send(false)
+        #expect(correctionWatcher.isWatching, "a run ending is not a reason to stop")
+        correctionWatcher.stopWatching()
+    }
+}

@@ -85,7 +85,8 @@ final class FocusedFieldDictationController: ObservableObject {
     /// Internal so tests can stand in a typer that already typed.
     var liveTyper: FocusedFieldLiveTyper?
     /// Learn from my corrections: reads the last take's field for 30 s.
-    private let correctionWatcher = DictationCorrectionWatcher()
+    private let correctionWatcher: DictationCorrectionWatcher
+    private var computerUseRunStartCancellable: AnyCancellable?
     /// Waits for the Dictate key to have been held alone, then begins the
     /// take. Tests await its value.
     private(set) var takeStartGateTask: Task<Void, Never>?
@@ -150,13 +151,16 @@ final class FocusedFieldDictationController: ObservableObject {
         buddyDictationManager: BuddyDictationManager,
         companionEventBus: CompanionEventBus,
         initialKeyBehavior: DictationKeyBehavior = DictationSettings.keyBehavior,
-        initialIsCleanupEnabled: Bool = DictationSettings.isCleanupEnabled
+        initialIsCleanupEnabled: Bool = DictationSettings.isCleanupEnabled,
+        // Nil: the live watcher (tests pass one with a fake field).
+        correctionWatcher: DictationCorrectionWatcher? = nil
     ) {
+        self.correctionWatcher = correctionWatcher ?? DictationCorrectionWatcher()
         self.buddyDictationManager = buddyDictationManager
         self.companionEventBus = companionEventBus
         self.keyBehavior = initialKeyBehavior
         self.isCleanupEnabled = initialIsCleanupEnabled
-        correctionWatcher.onWordsLearned = { [weak self] addedWords in
+        self.correctionWatcher.onWordsLearned = { [weak self] addedWords in
             // Said in the pill only while nothing else is using it.
             guard let self, !self.isTakeActive, !self.buddyDictationManager.isDictationInProgress,
                   !self.isElfUsingThePill() else { return }
@@ -215,6 +219,20 @@ final class FocusedFieldDictationController: ObservableObject {
         if !isEnabled {
             correctionWatcher.stopWatching()
         }
+    }
+
+    /// A push-to-talk press ends the watch: the user has moved on.
+    func stopWatchingCorrections() {
+        correctionWatcher.stopWatching()
+    }
+
+    /// A screen run ends the watch: the screen agent's edits to the field
+    /// are not the user's corrections.
+    func endCorrectionWatchWhenAComputerUseRunStarts(isRunActive: AnyPublisher<Bool, Never>) {
+        computerUseRunStartCancellable = isRunActive
+            .removeDuplicates()
+            .filter { $0 }
+            .sink { [weak self] _ in self?.correctionWatcher.stopWatching() }
     }
 
     func setTypingTiming(_ newTypingTiming: DictationTypingTiming) {
@@ -564,12 +582,16 @@ final class FocusedFieldDictationController: ObservableObject {
 
         companionEventBus.emit(.dictationWorking(label: "typing"))
         let insertionOutcome: DictationInsertionOutcome
+        // The element the words actually went into, kept from the insert
+        // itself: the correction watch never looks up the focused field.
+        var elementTypedInto: AccessibilityElementReference?
         if typedWhileSpeaking, let liveTyper {
             insertionOutcome = await finishTypingAsYouSpoke(
                 liveTyper: liveTyper,
                 transcript: transcript,
                 cleanedText: textToInsert == transcript ? nil : textToInsert,
-                target: target
+                target: target,
+                onElementTypedInto: { elementTypedInto = $0 }
             )
         } else {
             insertionOutcome = await FocusedFieldTextInserter.insert(
@@ -579,7 +601,8 @@ final class FocusedFieldDictationController: ObservableObject {
                 isPasteFallbackEnabled: isPasteFallbackEnabled,
                 shouldContinue: { [weak self] in
                     self?.shouldKeepInsertingFinishedTake() ?? false
-                }
+                },
+                onElementTypedInto: { elementTypedInto = $0 }
             )
         }
 
@@ -593,7 +616,11 @@ final class FocusedFieldDictationController: ObservableObject {
             lastInsertion = (target.processIdentifier, focusedRole, insertedText)
             lastDictationWasNotTyped = false
             if learnsFromCorrections {
-                correctionWatcher.startWatching(insertedText: insertedText, target: target)
+                correctionWatcher.startWatching(
+                    insertedText: insertedText,
+                    target: target,
+                    typedElementReference: elementTypedInto
+                )
             }
             endTake(resultMessage: cleanupNote ?? typedIntoMessage)
         case let .refused(refusal):
@@ -618,10 +645,14 @@ final class FocusedFieldDictationController: ObservableObject {
         liveTyper: FocusedFieldLiveTyper,
         transcript: String,
         cleanedText: String?,
-        target: DictationTarget
+        target: DictationTarget,
+        onElementTypedInto: (AccessibilityElementReference) -> Void
     ) async -> DictationInsertionOutcome {
         switch await liveTyper.finish(finalText: transcript, cleanedText: cleanedText) {
         case let .finished(textInField):
+            if let elementTypedInto = liveTyper.elementTypedInto {
+                onElementTypedInto(elementTypedInto)
+            }
             return .typedAsYouSpoke(textInField: textInField)
         case let .stoppedPartway(typedText, reason):
             return .partlyTypedAsYouSpoke(typedText: typedText, stopReason: reason)
@@ -633,7 +664,8 @@ final class FocusedFieldDictationController: ObservableObject {
                 isPasteFallbackEnabled: isPasteFallbackEnabled,
                 shouldContinue: { [weak self] in
                     self?.shouldKeepInsertingFinishedTake() ?? false
-                }
+                },
+                onElementTypedInto: onElementTypedInto
             )
         }
     }

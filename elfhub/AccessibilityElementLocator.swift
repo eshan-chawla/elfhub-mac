@@ -482,6 +482,9 @@ struct FocusedTextFieldContext: Equatable, Sendable {
     /// Up to the requested number of characters before the caret; nil for a
     /// password field, or when the app doesn't say.
     let textBeforeCaret: String?
+    /// The focused element itself, so a later step (the correction watch) can
+    /// come back to this very field instead of whatever is focused then.
+    let elementReference: AccessibilityElementReference?
 }
 
 extension AccessibilityElementLocator {
@@ -527,7 +530,8 @@ extension AccessibilityElementLocator {
         return FocusedTextFieldContext(
             elementFacts: elementFacts,
             isSelectedTextRangeSettable: settableCheckResult == .success && isSelectedTextRangeSettable.boolValue,
-            textBeforeCaret: textBeforeCaret
+            textBeforeCaret: textBeforeCaret,
+            elementReference: AccessibilityElementReference(element: focusedElement)
         )
     }
 
@@ -571,11 +575,15 @@ extension AccessibilityElementLocator {
 /// A focused element kept between reads, so the next read can tell whether
 /// focus is still on the same one. Accessibility elements are thread-safe
 /// handles; this only carries one across tasks.
-final class AccessibilityElementReference: @unchecked Sendable {
+final class AccessibilityElementReference: @unchecked Sendable, Equatable {
     let element: AXUIElement
 
     init(element: AXUIElement) {
         self.element = element
+    }
+
+    static func == (first: AccessibilityElementReference, second: AccessibilityElementReference) -> Bool {
+        CFEqual(first.element, second.element)
     }
 }
 
@@ -667,6 +675,14 @@ extension AccessibilityElementLocator {
         var selectedRange = CFRange()
         guard AXValueGetValue(selectedRangeValue as! AXValue, .cfRange, &selectedRange) else { return nil }
         return selectedRange
+    }
+
+    /// What is known of one element (not the focused one), for judging it
+    /// again before it is read. Nil when it can't be read.
+    static func elementFacts(of elementReference: AccessibilityElementReference) async -> AccessibilityElementFacts? {
+        await Task.detached(priority: .utility) {
+            AXIsProcessTrusted() ? makeElementFacts(for: elementReference.element) : nil
+        }.value
     }
 
     /// The element's text in `range` (UTF-16), for checking that typed words

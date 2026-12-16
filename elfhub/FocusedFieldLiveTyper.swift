@@ -125,6 +125,8 @@ final class FocusedFieldLiveTyper {
     var typedText: String { ledger.typedText }
     /// The app and field the words went into (nil until typing began).
     var targetTypedInto: DictationTarget? { target }
+    /// The element the words went into (nil until typing began).
+    var elementTypedInto: AccessibilityElementReference? { typedElementReference }
 
     /// Lets words already going in finish.
     func waitForTypingInProgress() async {
