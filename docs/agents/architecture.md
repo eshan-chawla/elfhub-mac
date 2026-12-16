@@ -254,7 +254,9 @@
   never load a model twice or share the GPU; loads each layer's model once with `TTS.loadModel` / `STT.loadModel`, sentence → WAV,
   push-to-talk PCM → text; `OnDeviceModelTranscriptionSession` never hands the model a silent take, treats `[BLANK_AUDIO]` as no words,
   tries an empty answer to speech once more, and cuts takes over 15 s at the quietest pause before each limit,
-  `PauseAwareAudioSplitter` in `OnDeviceTranscriptionGuards.swift`). Wired in as "On-device model" in both layers
+  `PauseAwareAudioSplitter` in `OnDeviceTranscriptionGuards.swift`). The wait after key-up grows with the take's length
+  (`OnDeviceTranscriptionTiming`: 30 s plus 1 s per 4 s of audio), and the joined text is reported after each piece, so a timeout
+  keeps the pieces already transcribed. Wired in as "On-device model" in both layers
   (`TranscriptionProviderChoice.onDeviceModel`,
   `SpeechOutputMode.onDeviceModel`, and an elf's own voice `ElfSpeechChoice.onDeviceModel`) through `OnDeviceVoiceModelLayers` (one shared
   store and engine; preloads the chosen models at launch and when chosen; a voice that isn't ready falls back to Apple's on-device voice)

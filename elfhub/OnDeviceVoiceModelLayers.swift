@@ -131,12 +131,30 @@ final class OnDeviceModelTranscriptionProvider: BuddyTranscriptionProvider {
     }
 }
 
+/// How long to wait for an on-device model to transcribe a whole take. Pure,
+/// so it can be tested.
+nonisolated enum OnDeviceTranscriptionTiming {
+    /// 30 s, plus 1 s per 4 s of audio: the model decodes the take in 15 s
+    /// pieces only after the key is let go, so an 8-minute take on a slower
+    /// Mac needs far more than a fixed 30 s (which ended it empty).
+    static func finalTranscriptWaitSeconds(forAudioDurationSeconds audioDurationSeconds: TimeInterval) -> TimeInterval {
+        30 + max(0, audioDurationSeconds) / 4
+    }
+}
+
 /// Collects push-to-talk audio as 16 kHz 16-bit mono and transcribes it all
 /// when the user lets go (these models work on a whole recording).
 final class OnDeviceModelTranscriptionSession: BuddyStreamingTranscriptionSession {
     static let recordingSampleRate = 16_000
-    /// Long recordings on a slow Mac can take a while to transcribe.
-    let finalTranscriptFallbackDelaySeconds: TimeInterval = 30.0
+    /// Read when the key is let go, after the last audio arrived: long
+    /// recordings on a slow Mac take a while to transcribe.
+    var finalTranscriptFallbackDelaySeconds: TimeInterval {
+        let bufferedAudioByteCount = stateQueue.sync { bufferedPCM16AudioData.count }
+        let bytesPerSecond = Double(Self.recordingSampleRate * MemoryLayout<Int16>.size)
+        return OnDeviceTranscriptionTiming.finalTranscriptWaitSeconds(
+            forAudioDurationSeconds: Double(bufferedAudioByteCount) / bytesPerSecond
+        )
+    }
 
     private let transcribe: (_ pcm16MonoAudio: Data, _ sampleRate: Int) async throws -> String
     private let onTranscriptUpdate: (String) -> Void
@@ -242,6 +260,9 @@ final class OnDeviceModelTranscriptionSession: BuddyStreamingTranscriptionSessio
             let pieceTranscript = try await transcribeOnePiece(pieceAudioData)
             if !pieceTranscript.isEmpty {
                 pieceTranscripts.append(pieceTranscript)
+                // Reported after each piece, so when the take's wait runs out
+                // the words already decoded are kept, not lost with the rest.
+                onTranscriptUpdate(pieceTranscripts.joined(separator: " "))
             }
         }
         return pieceTranscripts.joined(separator: " ")

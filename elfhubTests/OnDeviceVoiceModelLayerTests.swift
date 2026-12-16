@@ -70,4 +70,53 @@ struct OnDeviceVoiceModelLayerTests {
         // Half a second of 16 kHz 16-bit mono.
         #expect(transcribedByteCounts.first.map { abs($0 - 16_000) < 400 } == true)
     }
+
+    @Test func theWaitGrowsWithTheTakesLengthAndNeverDropsBelowThirtySeconds() {
+        #expect(OnDeviceTranscriptionTiming.finalTranscriptWaitSeconds(forAudioDurationSeconds: 0) == 30)
+        #expect(OnDeviceTranscriptionTiming.finalTranscriptWaitSeconds(forAudioDurationSeconds: 10) >= 30)
+        #expect(OnDeviceTranscriptionTiming.finalTranscriptWaitSeconds(forAudioDurationSeconds: 600)
+                > OnDeviceTranscriptionTiming.finalTranscriptWaitSeconds(forAudioDurationSeconds: 60))
+    }
+
+    @Test func anEightMinuteTakeWaitsMoreThanThirtySeconds() {
+        let session = OnDeviceModelTranscriptionSession(
+            transcribe: { _, _ in "" },
+            onTranscriptUpdate: { _ in },
+            onFinalTranscriptReady: { _ in },
+            onError: { _ in }
+        )
+        #expect(session.finalTranscriptFallbackDelaySeconds == 30)
+        for _ in 0..<8 {
+            session.appendAudioBuffer(speechLikeBuffer(seconds: 60, sampleRate: 16_000))
+        }
+        #expect(session.finalTranscriptFallbackDelaySeconds > 30)
+        #expect(session.finalTranscriptFallbackDelaySeconds
+                == OnDeviceTranscriptionTiming.finalTranscriptWaitSeconds(forAudioDurationSeconds: 480))
+    }
+
+    @Test func eachFinishedPieceIsReportedSoATimeoutKeepsTheWordsDoneSoFar() async throws {
+        var transcriptUpdates: [String] = []
+        var finalTranscripts: [String] = []
+        var transcribedPieceCount = 0
+        let session = OnDeviceModelTranscriptionSession(
+            transcribe: { _, _ in
+                transcribedPieceCount += 1
+                if transcribedPieceCount == 1 { return "first piece" }
+                // The second piece never finishes: the take's wait ran out first.
+                try await Task.sleep(for: .seconds(3600))
+                return "second piece"
+            },
+            onTranscriptUpdate: { transcriptUpdates.append($0) },
+            onFinalTranscriptReady: { finalTranscripts.append($0) },
+            onError: { _ in }
+        )
+        session.appendAudioBuffer(speechLikeBuffer(seconds: 40, sampleRate: 16_000))
+        session.requestFinalTranscript()
+        for _ in 0..<100 where transcriptUpdates.isEmpty {
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        #expect(transcriptUpdates == ["first piece"])
+        #expect(finalTranscripts.isEmpty)
+        session.cancel()
+    }
 }
