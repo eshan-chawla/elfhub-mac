@@ -286,6 +286,13 @@ final class ScreenWorkForTurn {
                     self.updateSubtaskRecord(withIdentifier: subtaskRecordIdentifier, budgetAtSubtaskStart: budgetAtSubtaskStart) { subtaskRecord in
                         subtaskRecord.steps.append(performedStep.recordLine)
                     }
+                },
+                onStoppedBeforeReporting: { [weak self] stoppedRunResult in
+                    self?.keepWhatAStoppedSubtaskDid(
+                        stoppedRunResult,
+                        subtaskRecordIdentifier: subtaskRecordIdentifier,
+                        budgetAtSubtaskStart: budgetAtSubtaskStart
+                    )
                 }
             )
         } catch {
@@ -429,6 +436,19 @@ final class ScreenWorkForTurn {
             activeSecondsUsed = requestBudget.activeSecondsUsed
             waitedSeconds = requestBudget.waitedSeconds
             approvalsAsked = requestBudget.approvalsAsked
+        }
+    }
+
+    private func keepWhatAStoppedSubtaskDid(
+        _ stoppedRunResult: ScreenAgentRunResult,
+        subtaskRecordIdentifier: UUID,
+        budgetAtSubtaskStart: RequestBudgetReading
+    ) {
+        performedStepDescriptions.append(contentsOf: stoppedRunResult.report.performedStepDescriptions)
+        stepStoppedWhileFiring = stoppedRunResult.stepStoppedWhileFiring
+        stepLeftWaitingForApproval = stoppedRunResult.stepLeftWaitingForApproval
+        updateSubtaskRecord(withIdentifier: subtaskRecordIdentifier, budgetAtSubtaskStart: budgetAtSubtaskStart) { subtaskRecord in
+            subtaskRecord.steps = stoppedRunResult.performedStepRecordLines
         }
     }
 

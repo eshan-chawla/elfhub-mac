@@ -279,6 +279,66 @@ struct ScreenAgentHandoverTests {
         #expect(setupRecorder.preparedCount == 1)
         // The run's clean-up (pointer back, the pill cleared) keys off this.
         #expect(screenWork.didTryToAct)
+        #expect(screenWork.performedStepDescriptions.isEmpty)
+        #expect(screenWork.stepStoppedWhileFiring == nil)
+    }
+
+    @Test func stepsDoneBeforeEscReachTheHandOver() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: clickRounds(2) + [reportBack()])
+        var requestCount = 0
+        provider.beforeEachResponse = {
+            requestCount += 1
+            if requestCount == 2 {
+                withUnsafeCurrentTask { currentTask in currentTask?.cancel() }
+            }
+        }
+        let setupRecorder = ScreenAgentSetupRecorder(providersToHandOut: [provider])
+        let screenWork = makeScreenWork(setupRecorder: setupRecorder)
+        let handOverTask = Task { @MainActor in
+            try await HandToScreenAgentTool(screenWork: screenWork).run(
+                argumentsJSON: #"{"task":"click Save"}"#, context: toolContext
+            )
+        }
+        let handOverResult = await handOverTask.result
+        #expect(throws: CancellationError.self) { try handOverResult.get() }
+        #expect(setupRecorder.preparedCount == 1)
+        #expect(screenWork.didTryToAct)
+        #expect(screenWork.performedStepDescriptions == ["click here"])
+        #expect(screenWork.stepStoppedWhileFiring == nil)
+    }
+
+    @Test func aStepCutShortByEscReachesTheHandOver() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let screen = FakeComputerUseScreen()
+        var performedCallCount = 0
+        screen.performThrough = { _, _, _ in
+            performedCallCount += 1
+            guard performedCallCount == 2 else { return nil }
+            withUnsafeCurrentTask { currentTask in currentTask?.cancel() }
+            return ComputerUseStepPerformance(
+                outcome: .stoppedWhileFiring, receipt: nil, approvalWaitSeconds: 0, askedForApproval: false
+            )
+        }
+        let setupRecorder = ScreenAgentSetupRecorder(
+            providersToHandOut: [ScriptedLanguageModelProvider(scriptedResponses: clickRounds(3) + [reportBack()])],
+            screensToHandOut: [screen]
+        )
+        let screenWork = makeScreenWork(setupRecorder: setupRecorder)
+        let handOverTask = Task { @MainActor in
+            try await HandToScreenAgentTool(screenWork: screenWork).run(
+                argumentsJSON: #"{"task":"click Save"}"#, context: toolContext
+            )
+        }
+        let handOverResult = await handOverTask.result
+        #expect(throws: CancellationError.self) { try handOverResult.get() }
+        #expect(screenWork.performedStepDescriptions == ["click here"])
+        #expect(screenWork.stepStoppedWhileFiring == "click here")
+        #expect(screenWork.didTryToAct)
+        #expect(screenWork.savedRun?.subtasks.last?.steps.count == 1)
+        #expect(screenWork.savedRun?.subtasks.last?.ending == .stoppedByUser)
     }
 
     @Test func afterTheUserStopsNothingMoreIsHandedOver() async throws {

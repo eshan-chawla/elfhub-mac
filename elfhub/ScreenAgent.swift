@@ -313,7 +313,8 @@ enum ScreenAgentRunner {
         traceIdentity: ComputerUseRunTraceIdentity? = nil,
         runTraceStore: ComputerUseRunTraceStore = .shared,
         recordsRunTraces: Bool = ComputerUseRunTraceSettings.recordsRunTraces(),
-        onStepPerformed: @escaping (PerformedComputerUseStep) -> Void
+        onStepPerformed: @escaping (PerformedComputerUseStep) -> Void,
+        onStoppedBeforeReporting: @escaping @MainActor (ScreenAgentRunResult) -> Void = { _ in }
     ) async throws -> ScreenAgentRunResult {
         let coordinateConvention = languageModelProvider.capabilities.visionProfile.coordinateConvention
         // With recording off there's no recorder at all: nothing extra is
@@ -415,19 +416,17 @@ enum ScreenAgentRunner {
             // A stopped turn (Esc, a newer turn) isn't the model failing: a
             // request cut off mid-stream throws its own error, so a cancelled
             // task counts as stopped whatever it threw.
-            if error is CancellationError || Task.isCancelled {
-                // A run stopped with Esc still keeps its trace so far.
-                await runTraceRecorder?.finish(ending: .stoppedByUser, endingReason: nil)
-                throw error
-            }
+            let wasStoppedByUser = error is CancellationError || Task.isCancelled
             let ending: ScreenAgentReport.Ending
-            if let loopError = error as? ElfAgentLoopError, loopError == .budgetExceeded {
+            if wasStoppedByUser {
+                ending = .stoppedByUser
+            } else if let loopError = error as? ElfAgentLoopError, loopError == .budgetExceeded {
                 // The request's time is up: out of steps, not a failure.
                 ending = .outOfSteps(reason: Self.requestTimeRanOutReason)
             } else {
                 ending = .modelFailed(reason: error.localizedDescription)
             }
-            let failedReport = ScreenAgentReport(
+            var interruptedReport = ScreenAgentReport(
                 status: computerUseSession.performedStepDescriptions.isEmpty ? .couldNot : .partlyDone,
                 update: "",
                 findings: "",
@@ -435,8 +434,14 @@ enum ScreenAgentRunner {
                 ending: ending,
                 stepsLeftForRequest: stepsLeftForRequest()
             )
-            await finishRunTrace(with: failedReport)
-            return runResult(with: failedReport)
+            interruptedReport.stepStoppedWhileFiring = computerUseSession.stepStoppedWhileFiring
+            await finishRunTrace(with: interruptedReport)
+            let interruptedResult = runResult(with: interruptedReport)
+            if wasStoppedByUser {
+                onStoppedBeforeReporting(interruptedResult)
+                throw error
+            }
+            return interruptedResult
         }
 
         // How the run ended on the screen decides first: the user stopping

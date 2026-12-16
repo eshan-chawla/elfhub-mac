@@ -727,15 +727,7 @@ struct ComputerUseSessionTests {
         #expect(session.stepStoppedWhileFiring?.contains("secret") == false)
     }
 
-    @Test func aReportAndTheNextTurnsHistoryNameTheStepThatMayHaveHappened() {
-        var report = ScreenAgentReport(
-            status: .couldNot, update: "", findings: "", performedStepDescriptions: [], ending: .stoppedByUser, stepsLeftForRequest: 5
-        )
-        #expect(!report.textForElf.contains("may have happened"))
-        report.stepStoppedWhileFiring = "type 12 characters"
-        #expect(report.textForElf.contains("the user stopped it."))
-        #expect(report.textForElf.contains("the step being done when they stopped may have happened: type 12 characters. look before doing it again."))
-
+    @Test func theNextTurnsHistoryNamesTheStepThatMayHaveHappened() {
         let historyText = CompanionTurnPipeline.assistantTextForHistory(
             spokenText: "done.",
             notepad: nil,

@@ -318,9 +318,10 @@ One entry per test file, with what it covers.
   an origin is from a chat)
 - `ScreenAgentHandoverTests` (a hand-over returns the report and marks the turn screen-influenced, steps shared across sub-tasks, a
   hand-over refused once the request's time is used up or past its deadline, a sub-task past the deadline ending out of steps, hand-overs
-  counted with the cap's own refusal and hand-overs left in each report, a hand-over stopped by Esc still cleans up the run, nothing more
-  after the user stops it, the user's step lets the Elf speak but not act, consent from the user's words never the sub-task (and the
-  screen agent's first message never holds them), the screen agent's own screenshot, an unavailable screen model said plainly, a
+  counted with the cap's own refusal and hand-overs left in each report, Esc cleanup and the steps preserved when Esc lands between
+  rounds or while a step is firing, nothing more after the user stops it, the user's step lets the Elf speak but not act,
+  consent from the user's words never the sub-task (and the screen agent's first message never holds them), the screen agent's own
+  screenshot, an unavailable screen model said plainly, a
   hand-over without a task refused, a fresh screenshot after a sub-task that only waited, the no-screenshot note when none came (an Elf
   that can look told to look first), no capture once Esc lands, a locked screen refusing the hand-over before any capture (and working
   once unlocked), no screenshot for the Elf after a sub-task a lock ended, the Mac going to sleep ending the Elf's run with no further
@@ -330,9 +331,9 @@ One entry per test file, with what it covers.
 - `ScreenAgentTests` (a sub-task needs a task and long fields are cut, the report is short and quoted so it can't break out, step names and
   reasons cut and stripped of quote marks, hand-overs left when known, which endings close screen work for the turn; the runner starts a
   fresh conversation without the Elf's name, counts as screen work, reports its steps and steps left, still reports when out of steps,
-  reminds a silent model twice, the user stopping or a step that's theirs ends it, a failing model becomes a report, cancelling throws,
-  its safety rule speaking of its sub-task, being told not to wait or screenshot after every step, to read_page in a browser and then
-  click_element by number, with the tool's description and schema)
+  reminds a silent model twice, the user stopping or a step that's theirs ends it, a failing model reports a step that might have
+  happened, cancelling throws, its safety rule speaking of its sub-task, being told not to wait or screenshot after every step,
+  to read_page in a browser and then click_element by number, with the tool's description and schema)
 - `ElfScreenHolderTests` (screen follows who answers, guidance tools only for the holder, Esc back to main, pill names the elf)
 - `SideElfTurnTests` (history per speaker, side elf's folder, role and rounds)
 - `ElevenLabsVoiceTests` (the presets file ships and hangs together, retiring voices point to their replacements and keep their names,

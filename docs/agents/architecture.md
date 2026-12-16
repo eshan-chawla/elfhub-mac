@@ -773,8 +773,9 @@
   outcome of the same name). The round ends, so the model learns it from `ComputerUseSession.stepStoppedWhileFiring` (typed text only as
   its length): the screen agent's report to the Elf adds "the step being done when they stopped may have happened: …", and the next
   turn's history adds "(the user stopped you while you were doing: … — it may have happened; look before doing it again)"
-  (`stoppedWhileFiringResultText` is the result text it would get were the round to continue). Models without tool calling only point and
-  annotate.
+  (`stoppedWhileFiringResultText` is the result text it would get were the round to continue). If Esc cancels a sub-task before it reports,
+  the runner passes the completed steps and the step that may have happened to its hand-over before propagating the cancellation.
+  A report about a model failure also includes the step that may have happened. Models without tool calling only point and annotate.
 - **Awake during a run, safe when it sleeps anyway** (`ComputerUseWakeGuard.swift`): `beginComputerUseRun` holds one IOKit assertion
   (`kIOPMAssertionTypePreventUserIdleDisplaySleep`, "elfhub is working on your screen" — no display or idle system sleep) for the whole run,
   foreground or background — steps, waits, approval cards, the model's thinking — and `finishComputerUseRun` releases it (a newer begin
