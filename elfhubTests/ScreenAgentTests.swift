@@ -222,7 +222,6 @@ struct ScreenAgentTests {
         #expect(requestBudget.stepsUsed == 2)
         #expect(runResult.report.stepsLeftForRequest == 13)
         #expect(runResult.didTryToAct)
-        #expect(runResult.performedStepApplicationBundleIdentifiers.count == 2)
     }
 
     @Test func pageReadsAndWaitsFitInTheSubtasksModelRounds() async throws {

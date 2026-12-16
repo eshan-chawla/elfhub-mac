@@ -270,7 +270,6 @@ struct ScreenAgentRunResult {
     var report: ScreenAgentReport
     /// The report's steps with the role, app and site each hit, for the audit record.
     var performedStepRecordLines: [String]
-    var performedStepApplicationBundleIdentifiers: [String?]
     /// The steps as a kit command could repeat them (typed text included,
     /// in memory only), for hand_to_screen_agent's save_as and repairs.
     var recordedKitSteps: [KitRecordedStep] = []
@@ -380,7 +379,6 @@ enum ScreenAgentRunner {
             ScreenAgentRunResult(
                 report: report,
                 performedStepRecordLines: computerUseSession.performedStepRecordLines,
-                performedStepApplicationBundleIdentifiers: computerUseSession.performedStepApplicationBundleIdentifiers,
                 recordedKitSteps: computerUseSession.recordedKitSteps,
                 stepLeftWaitingForApproval: computerUseSession.stepLeftWaitingForApproval,
                 stepStoppedWhileFiring: computerUseSession.stepStoppedWhileFiring,

@@ -150,7 +150,6 @@ One entry per test file, with what it covers.
   window left out, screen grants only from the user's words and running out, unnamed websites ask)
 - `OpenAppOrWebsiteTests` (open steps from the tool, http(s) only, one at a time, apps found by name, a website opens in the browser in
   front, plain descriptions)
-- `ScreenRecipeTests` (only runs that worked, one note per app, newest first without repeats, eight at most)
 - `SpokenStopCommandTests` (stop words heard, negations and nouns not, only the newest words)
 - `SensitiveIdentifierTests` (every pattern compiles (`patternsThatDidNotCompile`),
   personal numbers hidden through a long text, cards with checksum, SSN/SIN/health card, labelled values, everyday numbers left alone,
@@ -251,7 +250,7 @@ One entry per test file, with what it covers.
   requests staying in the foreground) and lenient reading)
 - `ElfImporterTests` (export then import, unique names, switches reset, model matching, chats under new ids and marked as imported,
   preview writes nothing)
-- `ElfPackageTests` (manifest, every refusal)
+- `ElfPackageTests` (manifest, every refusal, notes about this Mac's apps left out of exports)
 - `ElfArchiveTests` (CRC, listing, round trips with macOS's ditto, damaged data)
 - `ElfTaskScreenTests` (request_screen parks the task, a granted run hands over to the screen agent instead of acting — no image, no screen
   tools — and reads its report, screen work ending before the run so a report that ran out of time is still read and the task finishes, no

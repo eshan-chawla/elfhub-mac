@@ -150,7 +150,6 @@ final class ComputerUseSession: ComputerUseStepExecutor {
     /// the user switched away (the ending is then the user's step).
     private(set) var screenUnavailabilityThatEndedTheRun: ComputerUseScreenUnavailability?
     /// The app each performed step worked in (nil when unknown), in order.
-    private(set) var performedStepApplicationBundleIdentifiers: [String?] = []
     /// The performed steps as a kit command could repeat them (KitRecording),
     /// typed text included — kept only in memory, for saving a command.
     private(set) var recordedKitSteps: [KitRecordedStep] = []
@@ -595,7 +594,6 @@ final class ComputerUseSession: ComputerUseStepExecutor {
             performedStepRecordLines.append(recordLine)
             onStepPerformed(PerformedComputerUseStep(historyDescription: historyDescription, recordLine: recordLine))
             recordActionStep(recordLine: recordLine, outcome: .performed)
-            performedStepApplicationBundleIdentifiers.append(receipt.applicationBundleIdentifier)
             recordedKitSteps.append(contentsOf: KitRecordedStep.steps(for: action, repeatCount: repetitionCount, receipt: receipt))
             round.needsFreshScreenshot = true
             return receipt.textForModel(repeatCount: repetitionCount)

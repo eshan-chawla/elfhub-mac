@@ -1263,7 +1263,6 @@ struct ComputerUseSessionTests {
         // The audit record's line names the role, app and site too.
         #expect(session.performedStepRecordLines == ["click “Export…” (button) in Numbers (example.com)"])
         #expect(exportReceipt.recordLine(repeatCount: 3) == "click “Export…” (button) in Numbers (example.com) ×3")
-        #expect(session.performedStepApplicationBundleIdentifiers == ["com.apple.iWork.Numbers"])
 
         // A key pressed three times: one receipt, ×3.
         let tabScreen = FakeComputerUseScreen()

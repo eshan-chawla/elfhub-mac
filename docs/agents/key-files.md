@@ -123,7 +123,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `screenAgentConfiguration(elfTurnConfiguration:)`; one `ScreenWorkForTurn` and one `ComputerUseRunApproval` per turn,
   `HandToScreenAgentTool` in the Elf's registry, `screenAgentHandoverInstructions`; each sub-task's `prepareScreenAgent` makes that model's
   provider, captures the turn's display at its size and builds a `ComputerUseLiveScreen` given only the user's words); the Elf's request has
-  no computer toolset, controls list or executor; a recipe is saved when the last report is done and finished. The screen on request: one
+  no computer toolset, controls list or executor. The screen on request: one
   `ScreenLookForTurn` per turn whose model sees images; `LookAtScreenTool` in the registry when `offersLookAtScreen` (plus one model
   round); `screenCapturesAttachedToFirstMessage` (the inked screenshot, or every message for a model without tool calling);
   `guidanceCaptures(latestCaptureShownToElf:)`; `savedTurnScreenshots` (the question's and the reply's own screenshot for chat);
@@ -413,7 +413,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   40 listed steps, each step name to 80 and the ending's reason to 300 characters with « » swapped for plain quotes; `textForElf` quotes
   what the agent read on screen as information, never instructions; `closesScreenWorkForThisTurn` after a stop or a step that is the
   user's). The runner: `ScreenAgentPrompt` (the system prompt from app-owned text only — what it is, coordinates, the step-by-step rules
-  without speaking or recipes, the same for every sub-task (`stepByStepRules`, private to it), the sub-task's scope, the report contract,
+  without speaking, the same for every sub-task (`stepByStepRules`, private to it), the sub-task's scope, the report contract,
   `reportBackAloneRule` (report_back alone in its reply, after the last step's result), the screen-text safety rule; never the Elf's name,
   soul or notes — the first message: sub-task, what the Elf knows, done when, the budget line (its steps, the
   request's active time and waiting left), the controls list, with the first screenshot; `reportReminder` for a model that only talks,
@@ -445,7 +445,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   request shares across its sub-tasks — one `requestBudget` of steps, active time, waits and approval cards with a deadline (each sub-task
   gets at most `maximumStepsPerSubtask` = 25 of the steps left; `stepsLeftForRequest` reads it), at most `maximumHandovers` (max(5,
   ceil(steps / 25) + 2); each report's last line says how many are left), the steps done and their apps, the step left waiting for approval,
-  whether it tried to act, every report in order (`reports`; `lastReport` for the scheduler; `everySubtaskWasDoneAndReported`), and
+  whether it tried to act, every report in order (`reports`; `lastReport` for the scheduler), and
   `isClosedForThisTurn` once the user stopped it or the next step is theirs. `handOver` refuses before preparing or counting anything
   (screen work over, no steps left, the request out of active time or past its deadline — "this request's time on the screen is used up. …"
   —, the hand-over cap — its own refusal, "you've handed over N times this request, the most allowed. …" —, `prepareScreenAgent` failing
@@ -468,7 +468,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   (`SavedScreenAgentRun`: steps, active and waiting seconds allowed, start, and a `SavedScreenAgentSubtask` per hand-over — the Elf's task,
   context and done-when, the model (`ScreenAgentSetup.modelName`, from `screenAgentModelName(for:)`: "Claude · claude-opus-5-5"), status,
   update, findings, step receipts with the role, app and site each hit (`ComputerUseStepReceipt.recordLine`, "click “Appearance” (button) in
-  System Settings (example.com) ×2", typed text only as its length; the report, the reply's step list, history and recipes keep the short
+  System Settings (example.com) ×2", typed text only as its length; the report, the reply's step list, and history keep the short
   `performedStepDescriptions`), `Ending` (reported / didNotReport / outOfSteps / stoppedByUser / usersStep / modelFailed / interrupted; nil
   while it runs; `Ending.recordedEnding(for:)` maps a report's ending) and reason, its steps, active time, waits and approval cards —
   differences on the shared budget, so they're right even when Esc ends it — and `hasTrace`, set when the sub-task's run trace was
@@ -606,7 +606,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   description, starter soul plus role lines), offered in onboarding and the Elfs hub's "+" menu
   (`ElfManager.createElf(fromStarterTemplate:)`, `availableStarterTemplates`).
 - **`ElfExporter.swift`** (~190 lines) — `.elf` export (format 2): a manifest plus `elf/` — config (with the setup it was used with),
-  soul.md, skills/, the whole files/, user.md unless switched off — and, when switched on, `chats/<uuid>.json` with only that elf's
+  soul.md, skills/, the whole files/ (but not `files/screen-recipes/`, `leftOutFolderPaths`: notes earlier versions wrote about this Mac's
+  apps), user.md unless switched off — and, when switched on, `chats/<uuid>.json` with only that elf's
   exchanges (no screenshots); never keys, access.json, `.elfhub/` (changes, tasks, per-Mac settings), links, hidden files, or screen marks,
   drawings, screen steps and the screen agent's record in chats; refuses up front anything its import would refuse (`ElfExportProblem`,
   naming the file). Written with `ElfArchive`.
@@ -1068,13 +1069,6 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   window (`AccessibilityElementLocator.pageHostsScanInWindows`, ≤0.3 s, Chromium's `AXManualAccessibility` asked first). Screenshots
   and the screen-agent controls list also leave out unchecked browsers. Frames compared while
   the screen settles skip these checks and are never sent.
-- **`ScreenRecipeNotes.swift`** (~95 lines) — Screen work that worked is remembered: after a foreground request of 3+ steps whose every
-  screen agent report was done and finished on its own (`ScreenWorkForTurn.everySubtaskWasDoneAndReported`), an elf that takes notes keeps
-  the request and its steps (real element names, typed text only as a length, addresses without queries, one line each, cut short) in
-  `files/screen-recipes/<app>.md` — the app its steps mostly worked in, never elfhub; ≤16 KB; never in `.elf` exports
-  (`ElfExporter.isLeftOutOfExports`); framed as notes from the screen, not instructions — newest first, the same request replaced, at most 8
-  per app — written through the change log (listed under the reply with Undo, screen-influenced); the hand-over instructions tell the Elf to
-  read it first and pass on what's useful. Nothing is replayed blindly.
 - **`ScreenshotSensitiveContentMasker.swift`** (~185 lines) — Blacks out personal numbers before a screenshot (or zoom) leaves the Mac — on
   by default, Settings › Privacy & permissions (`PersonalNumberMaskingSettingsSection`): on-device text recognition (Vision, `.fast`:
   ~0.05–0.15 s; `.accurate` loads a model for up to a minute on first use) and `SensitiveIdentifierDetector` (pure: card numbers passing the

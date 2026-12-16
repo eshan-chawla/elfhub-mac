@@ -282,7 +282,8 @@
   system prompt (`CompanionPromptBuilder.systemPrompt(…, elfPromptContext:)`); the screen-text safety rule and all mechanics (coordinates,
   tools, notepad) stay app-owned so editing the soul can't remove them. `ElfExporter` writes a `.elf` (format 2, `ElfPackage`): always the
   config, soul.md, skills/ and files/; user.md only for the main Elf, on by default (`ElfExporter.includesUserNotes`; a side Elf's export
-  never has it, and an import never installs one); chats with that elf only when switched on; never keys, access.json, `.elfhub/` or links.
+  never has it, and an import never installs one); chats with that elf only when switched on; never keys, access.json, `.elfhub/` or links, nor `files/screen-recipes/`
+  (notes earlier versions wrote about this Mac's apps; they stay where they are, never exported; kits now save jobs that come back).
   The chats that come in become one thread marked `ChatConversation.wasImportedWithAnElf`; memory never folds it, even after its Elf is
   deleted. The mark is on the whole chat, so what the user says later in it isn't folded either; they can use "remember".
   `ElfImporter` previews and installs one after `ElfImportValidator` has checked it. Each elf's page in the Elfs hub (`ElfHubPage`) edits

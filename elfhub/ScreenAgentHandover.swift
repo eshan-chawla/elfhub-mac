@@ -104,7 +104,6 @@ final class ScreenWorkForTurn {
     var showsMarksWhileActing = true
     private(set) var isClosedForThisTurn = false
     private(set) var performedStepDescriptions: [String] = []
-    private(set) var performedStepApplicationBundleIdentifiers: [String?] = []
     private(set) var stepLeftWaitingForApproval: String?
     /// The step a stop landed on while it was being done (it may have
     /// happened); the newest sub-task's, for the next turn's history.
@@ -138,14 +137,6 @@ final class ScreenWorkForTurn {
     /// with a fixed reply and no further model request.
     var stoppedBecauseTheMacWentToSleep: Bool {
         endsTheElfsRunWhenTheMacSleeps && screenUnavailabilityThatStoppedTheWork == .wentToSleep
-    }
-
-    /// Whether the request's screen work worked (what a recipe needs): every
-    /// sub-task finished, said done and reported — not only the last one.
-    var everySubtaskWasDoneAndReported: Bool {
-        !reports.isEmpty && reports.allSatisfy { report in
-            report.status == .done && report.ending == .reported
-        }
     }
 
     /// The newest screenshot the Elf was sent with a report (the screen after
@@ -291,7 +282,6 @@ final class ScreenWorkForTurn {
         var report = runResult.report
         report.handoversLeftForRequest = max(0, maximumHandoversForRequest - handoverCount)
         performedStepDescriptions.append(contentsOf: report.performedStepDescriptions)
-        performedStepApplicationBundleIdentifiers.append(contentsOf: runResult.performedStepApplicationBundleIdentifiers)
         // The newest sub-task's waiting step is the one "continue" picks up.
         stepLeftWaitingForApproval = runResult.stepLeftWaitingForApproval
         stepStoppedWhileFiring = runResult.stepStoppedWhileFiring
