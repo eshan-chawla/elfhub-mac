@@ -277,6 +277,7 @@
   tools, notepad) stay app-owned so editing the soul can't remove them. `ElfExporter` writes a `.elf` (format 2, `ElfPackage`): always the
   config, soul.md, skills/ and files/; user.md only for the main Elf, on by default (`ElfExporter.includesUserNotes`; a side Elf's export
   never has it, and an import never installs one); chats with that elf only when switched on; never keys, access.json, `.elfhub/` or links.
+  The chats that come in become one thread marked `ChatConversation.wasImportedWithAnElf`; memory never folds it, even after its Elf is deleted.
   `ElfImporter` previews and installs one after `ElfImportValidator` has checked it. Each elf's page in the Elfs hub (`ElfHubPage`) edits
   all of it — identity with other names (aliases), how it answers, soul, profile, skills, home folder, export — and deletes side Elfs (to
   the Trash). The main elf has tools on its own folder (`ElfFileTools`, run by `ElfAgentLoop`; tags for models without tool calling,
@@ -352,7 +353,8 @@
 - **The main Elf's memory** (`MainElfMemory.swift`): every Elf's notes about the user live in `user.md` (0.0.1's `profile.md`, renamed once
   per Elf by `ElfHome.createIfNeeded`; old `.elf` files' `profile.md` imports as `user.md`; 12,000 characters). For the main Elf it is also
   a memory: `MainElfMemoryKeeper` (owned by `CompanionManager`, started outside the test host) checks every 5 minutes for a main-Elf chat
-  that has been quiet for 30 minutes and changed since it was last folded in (`MainElfMemoryPlanner.conversationsToFold`, oldest first),
+  that has been quiet for 30 minutes and changed since it was last folded in
+  (`MainElfMemoryPlanner.conversationsToFold`, oldest first, never one marked `wasImportedWithAnElf`),
   sends the current `user.md` and that chat's text (no screenshots, notepads as text, newest 16,000 characters; the Elf's own lines marked
   as context only) to the main model, once for each change to the chat. A chat is dated by its last message that is not a task report (`MainElfMemoryPlanner.lastExchangeDate`), so a scheduled run's report never makes it due again. The model replies with JSON of lines to add and remove, each with a quote
   (`MainElfMemoryProposal`); code keeps a change only under these rules (`MainElfMemoryChangeValidator`): the quote has at least

@@ -66,7 +66,8 @@ One entry per test file, with what it covers.
   showsPagesBeforeSetupForSnapshots:)`), the menu bar panel, the notepad and the status pill, the "Screen agent" card folded and open
   (with Replay), a run trace's replay on a click step and a drag step and Settings' list of replays (`computerUseRunReplay`, from a
   throwaway store with drawn screens), in light and dark — only when `TEST_RUNNER_ELFHUB_SNAPSHOT_DIR` is set)
-- `MainElfMemoryTests` (only quiet, unfolded main chats, oldest first; transcript keeps text and notepads, drops errors; a quoted
+- `MainElfMemoryTests` (only quiet, unfolded main chats, oldest first; an imported Elf's chat never
+  folded, even after the Elf is deleted; transcript keeps text and notepads, drops errors; a quoted
   addition folded once through the change log with its source comment and undoable; a fact quoted only from the Elf never written; user.md
   changed while the model answered left alone; an unreadable reply changes nothing; an older state file keeps its folded chats; nothing
   while off, busy, not taking notes or too soon; on by default; Update now)
@@ -246,7 +247,8 @@ One entry per test file, with what it covers.
   leaves the turn's own reading empty, so "yes, send it to Juniper" assigns)
 - `ElfTaskReportingTests` (when to report, budget line, run lines, status block, chat search, classifier shortcuts (including schedule
   requests staying in the foreground) and lenient reading)
-- `ElfImporterTests` (export then import, unique names, switches reset, model matching, chats under new ids, preview writes nothing)
+- `ElfImporterTests` (export then import, unique names, switches reset, model matching, chats under new ids and marked as imported,
+  preview writes nothing)
 - `ElfPackageTests` (manifest, every refusal)
 - `ElfArchiveTests` (CRC, listing, round trips with macOS's ditto, damaged data)
 - `ElfTaskScreenTests` (request_screen parks the task, a granted run hands over to the screen agent instead of acting — no image, no screen
