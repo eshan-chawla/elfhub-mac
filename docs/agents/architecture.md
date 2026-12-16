@@ -565,7 +565,10 @@
   the same switch. Saving, screenshots and deletion are in Settings › Privacy & permissions. One `TextChatViewModel` (owned by
   `CompanionManager`) backs both the main window's Chat section (with a conversation list) and the compact chat window.
 - **Screen Capture**: ScreenCaptureKit (macOS 14.2+). Before a screenshot leaves the Mac, privacy-blocklisted apps and a browser showing a
-  private website are left out (`PrivateWebsiteList`) and personal numbers are blacked out (`ScreenshotSensitiveContentMasker`). Only the
+  private website are left out (`PrivateWebsiteList`) and personal numbers are blacked out (`ScreenshotSensitiveContentMasker`). While
+  the private-website guard is on, screenshots and screen-agent zooms also omit browsers whose pages Accessibility couldn't check.
+  The screenshot on a display with an unchecked browser window says why it was left out. Without Accessibility, every browser in
+  the guard is unchecked. The screen-agent controls list uses the same exclusion for the browser it would read. Only the
   display under the mouse cursor is captured (`indexOfScreenFrame(containingCursorLocation:in:)` — edges and gaps fall to the nearest
   screen), so the model sees one image and is never asked for a screen number; the overlay still works on every monitor
 - **Drawing while talking**: while push-to-talk is held, `UserScreenInkRecorder` installs an active mouse tap (only between key-down and

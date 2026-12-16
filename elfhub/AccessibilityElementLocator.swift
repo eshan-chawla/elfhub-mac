@@ -60,6 +60,11 @@ struct AccessibilityElementFacts: Equatable, Sendable {
 
 // MARK: - Locator
 
+nonisolated enum BrowserPageHostsScan: Equatable, Sendable {
+    case hosts([String])
+    case couldNotTell
+}
+
 enum AccessibilityElementLocator {
 
     /// Per-call messaging timeout. Keeps a frozen app from blocking elfhub.
@@ -188,52 +193,99 @@ enum AccessibilityElementLocator {
         return browserBundleIdentifierPrefixes.contains { loweredBundleIdentifier.hasPrefix($0) }
     }
 
-    /// The hosts of the pages an app shows in its windows (every web area
-    /// found in each, side panels included). Bounded: at most 8 windows,
-    /// about 0.1 s each, 0.3 s in all.
-    static func pageHostsInWindows(processIdentifier: pid_t) async -> [String] {
+    static func pageHostsScanInWindows(
+        processIdentifier: pid_t,
+        hasOnScreenWindow: Bool = false
+    ) async -> BrowserPageHostsScan {
+        await readPageHostsInWindows(processIdentifier: processIdentifier, hasOnScreenWindow: hasOnScreenWindow).scan
+    }
+
+    /// The page-reading guard can still act on hosts found in a partial scan.
+    /// The extension verifies its own tab if Accessibility is unavailable.
+    static func knownPageHostsInWindows(processIdentifier: pid_t) async -> [String] {
+        await readPageHostsInWindows(processIdentifier: processIdentifier, hasOnScreenWindow: false).knownHosts
+    }
+
+    private static func readPageHostsInWindows(
+        processIdentifier: pid_t,
+        hasOnScreenWindow: Bool
+    ) async -> (scan: BrowserPageHostsScan, knownHosts: [String]) {
         await Task.detached(priority: .userInitiated) {
-            pageHostsInWindowsSynchronously(processIdentifier: processIdentifier)
+            pageHostsScanInWindowsSynchronously(processIdentifier: processIdentifier, hasOnScreenWindow: hasOnScreenWindow)
         }.value
     }
 
-    nonisolated private static func pageHostsInWindowsSynchronously(processIdentifier: pid_t) -> [String] {
-        guard AXIsProcessTrusted() else { return [] }
+    nonisolated static func pageHostsScan(
+        windowScans: [(pageHosts: [String], stoppedBeforeItsEnd: Bool)],
+        allWindowsWereScanned: Bool,
+        allDiscoveredPageAddressesWereReadable: Bool = true
+    ) -> BrowserPageHostsScan {
+        guard allWindowsWereScanned, allDiscoveredPageAddressesWereReadable,
+              !windowScans.contains(where: { $0.stoppedBeforeItsEnd && $0.pageHosts.isEmpty }) else { return .couldNotTell }
+        return .hosts(windowScans.flatMap(\.pageHosts))
+    }
+
+    /// Walks at most eight windows, about 0.1 s each and 0.3 s in all.
+    nonisolated private static func pageHostsScanInWindowsSynchronously(
+        processIdentifier: pid_t,
+        hasOnScreenWindow: Bool
+    ) -> (scan: BrowserPageHostsScan, knownHosts: [String]) {
+        guard AXIsProcessTrusted() else { return (.couldNotTell, []) }
         let applicationElement = AXUIElementCreateApplication(processIdentifier)
         AXUIElementSetMessagingTimeout(applicationElement, messagingTimeoutInSeconds)
         // Chromium browsers only show their pages to Accessibility once asked.
         AccessibilitySnapshotter.enableManualAccessibilityOnce(applicationElement: applicationElement, processIdentifier: processIdentifier)
         var windowsValue: CFTypeRef?
         guard AXUIElementCopyAttributeValue(applicationElement, kAXWindowsAttribute as CFString, &windowsValue) == .success,
-              let windowElements = windowsValue as? [AXUIElement] else { return [] }
+              let windowElements = windowsValue as? [AXUIElement],
+              !hasOnScreenWindow || !windowElements.isEmpty else { return (.couldNotTell, []) }
 
         let overallDeadline = Date().addingTimeInterval(0.3)
-        var pageHosts: [String] = []
+        var windowScans: [(pageHosts: [String], stoppedBeforeItsEnd: Bool)] = []
+        var allDiscoveredPageAddressesWereReadable = true
         for windowElement in windowElements.prefix(8) {
+            guard Date() < overallDeadline else { break }
             let windowDeadline = min(overallDeadline, Date().addingTimeInterval(0.1))
             var elementsToVisit: [(element: AXUIElement, depth: Int)] = [(windowElement, 0)]
             var visitedElementCount = 0
+            var pageHosts: [String] = []
+            var couldNotReadPartOfWindow = false
             while !elementsToVisit.isEmpty, visitedElementCount < 400, Date() < windowDeadline {
                 let (element, depth) = elementsToVisit.removeFirst()
                 visitedElementCount += 1
                 AXUIElementSetMessagingTimeout(element, messagingTimeoutInSeconds)
                 if stringAttribute(kAXRoleAttribute, of: element) == "AXWebArea" {
-                    if let pageHost = webPageHost(ofWebArea: element) {
-                        pageHosts.append(pageHost)
+                    if let pageURL = webPageURL(ofWebArea: element), let scheme = pageURL.scheme?.lowercased() {
+                        if let pageHost = pageHost(of: pageURL) {
+                            pageHosts.append(pageHost)
+                        } else if scheme == "http" || scheme == "https" {
+                            allDiscoveredPageAddressesWereReadable = false
+                        }
+                    } else {
+                        // A browser can expose a sidebar URL even while the
+                        // address of its main web area is unavailable.
+                        allDiscoveredPageAddressesWereReadable = false
                     }
-                    // A page's own frames are inside it; no need to go deeper.
+                    // A page's own frames are inside it.
                     continue
                 }
                 guard depth < 14 else { continue }
                 var childrenValue: CFTypeRef?
-                if AXUIElementCopyAttributeValue(element, kAXChildrenAttribute as CFString, &childrenValue) == .success,
-                   let children = childrenValue as? [AXUIElement] {
+                let childrenResult = AXUIElementCopyAttributeValue(element, kAXChildrenAttribute as CFString, &childrenValue)
+                if childrenResult == .success, let children = childrenValue as? [AXUIElement] {
                     elementsToVisit += children.map { ($0, depth + 1) }
+                } else if childrenResult != .noValue && childrenResult != .attributeUnsupported {
+                    couldNotReadPartOfWindow = true
                 }
             }
-            if Date() >= overallDeadline { break }
+            windowScans.append((pageHosts, couldNotReadPartOfWindow || !elementsToVisit.isEmpty))
         }
-        return pageHosts
+        let scan = pageHostsScan(
+            windowScans: windowScans,
+            allWindowsWereScanned: windowScans.count == windowElements.count,
+            allDiscoveredPageAddressesWereReadable: allDiscoveredPageAddressesWereReadable
+        )
+        return (scan, windowScans.flatMap(\.pageHosts))
     }
 
     /// The AXWebArea the element is inside (itself included), if any.
@@ -256,15 +308,21 @@ enum AccessibilityElementLocator {
     }
 
     nonisolated private static func webPageHost(ofWebArea webArea: AXUIElement) -> String? {
+        pageHost(of: webPageURL(ofWebArea: webArea))
+    }
+
+    nonisolated static func pageHost(of pageURL: URL?) -> String? {
+        guard let pageURL, let scheme = pageURL.scheme?.lowercased(),
+              scheme == "http" || scheme == "https" else { return nil }
+        return pageURL.host
+    }
+
+    nonisolated private static func webPageURL(ofWebArea webArea: AXUIElement) -> URL? {
         var urlValue: CFTypeRef?
         guard AXUIElementCopyAttributeValue(webArea, kAXURLAttribute as CFString, &urlValue) == .success,
               let urlValue else { return nil }
-        if let pageURL = urlValue as? URL {
-            return pageURL.host
-        }
-        if let pageURLString = urlValue as? String {
-            return URL(string: pageURLString)?.host
-        }
+        if let pageURL = urlValue as? URL { return pageURL }
+        if let pageURLString = urlValue as? String { return URL(string: pageURLString) }
         return nil
     }
 

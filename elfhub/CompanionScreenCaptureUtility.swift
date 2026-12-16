@@ -215,11 +215,10 @@ enum CompanionScreenCaptureUtility {
         // their contents never leave the machine.
         let ownBundleIdentifier = Bundle.main.bundleIdentifier
         let screenCapturePrivacyBlocklist = ScreenCapturePrivacyBlocklist.shared
-        // Browsers with a private website open (a bank, a patient portal)
-        // are left out too, in front or not.
-        let privateBrowserProcessIdentifiers = appliesPrivacyChecks
-            ? await PrivateWebsiteList.browserProcessesShowingPrivateWebsites(Self.onScreenBrowserProcessIdentifiers(in: content))
-            : []
+        let browserExclusions = appliesPrivacyChecks
+            ? await PrivateWebsiteList.browserScreenshotExclusions(Self.onScreenBrowserProcessIdentifiers(in: content))
+            : PrivateWebsiteList.BrowserScreenshotExclusions()
+        let privateBrowserProcessIdentifiers = browserExclusions.excludedProcessIdentifiers
         let excludedWindows = content.windows.filter { window in
             let owningBundleIdentifier = window.owningApplication?.bundleIdentifier
             return owningBundleIdentifier == ownBundleIdentifier
@@ -285,9 +284,17 @@ enum CompanionScreenCaptureUtility {
 
         // Kept before masking, to compare later frames with like for like.
         let unmaskedJPEGData = jpegData
-        var captureLabel = privateBrowserProcessIdentifiers.isEmpty
+        let processIdentifiersWithWindowOnCapturedDisplay = Set(content.windows.compactMap { window in
+            window.isOnScreen && window.frame.intersects(display.frame) ? window.owningApplication?.processID : nil
+        })
+        let checkedPrivateBrowserProcessIdentifiers = privateBrowserProcessIdentifiers.subtracting(browserExclusions.uncheckedProcessIdentifiers)
+        var captureLabel = checkedPrivateBrowserProcessIdentifiers.isDisjoint(with: processIdentifiersWithWindowOnCapturedDisplay)
             ? "user's screen (the one their mouse is on)"
             : "user's screen (the one their mouse is on; a browser is left out because it has a private website open, like a bank or a patient portal)"
+        captureLabel += Self.labelNote(
+            uncheckedBrowserProcessIdentifiers: browserExclusions.uncheckedProcessIdentifiers,
+            processIdentifiersWithWindowOnCapturedDisplay: processIdentifiersWithWindowOnCapturedDisplay
+        )
         // Card, social insurance and health numbers are blacked out before
         // the screenshot goes anywhere.
         if appliesPrivacyChecks && ScreenshotSensitiveContentMasker.isEnabled {
@@ -359,7 +366,7 @@ enum CompanionScreenCaptureUtility {
         }
         let ownBundleIdentifier = Bundle.main.bundleIdentifier
         let screenCapturePrivacyBlocklist = ScreenCapturePrivacyBlocklist.shared
-        let privateBrowserProcessIdentifiers = await PrivateWebsiteList.browserProcessesShowingPrivateWebsites(Self.onScreenBrowserProcessIdentifiers(in: content))
+        let privateBrowserProcessIdentifiers = await PrivateWebsiteList.browserProcessesToLeaveOutOfScreenshots(Self.onScreenBrowserProcessIdentifiers(in: content))
         let excludedWindows = content.windows.filter { window in
             let owningBundleIdentifier = window.owningApplication?.bundleIdentifier
             return owningBundleIdentifier == ownBundleIdentifier
@@ -401,6 +408,15 @@ enum CompanionScreenCaptureUtility {
         // A zoom makes small numbers readable, so it's checked too.
         guard ScreenshotSensitiveContentMasker.isEnabled else { return jpegData }
         return await ScreenshotSensitiveContentMasker.masking(jpegData).jpegData
+    }
+
+    nonisolated static func labelNote(
+        uncheckedBrowserProcessIdentifiers: Set<pid_t>,
+        processIdentifiersWithWindowOnCapturedDisplay: Set<pid_t>
+    ) -> String {
+        uncheckedBrowserProcessIdentifiers.isDisjoint(with: processIdentifiersWithWindowOnCapturedDisplay)
+            ? ""
+            : PrivateWebsiteList.browsersLeftOutUncheckedLabelNote
     }
 
     /// Browsers with a window on screen, by process.

@@ -88,8 +88,9 @@ enum AccessibilitySnapshotter {
               !ScreenCapturePrivacyBlocklist.shared.isBlocked(bundleIdentifier: frontmostApplication.bundleIdentifier) else { return nil }
         let processIdentifier = frontmostApplication.processIdentifier
         let applicationName = frontmostApplication.localizedName
-        // A private website's page is never read.
-        if await PrivateWebsiteList.isFrontmostBrowserShowingPrivateWebsite() {
+        // Classify the same browser process this snapshot would read.
+        if AccessibilityElementLocator.isBrowser(bundleIdentifier: frontmostApplication.bundleIdentifier),
+           await PrivateWebsiteList.browserProcessesToLeaveOutOfScreenshots([processIdentifier]).contains(processIdentifier) {
             return nil
         }
         let bundleIdentifier = frontmostApplication.bundleIdentifier

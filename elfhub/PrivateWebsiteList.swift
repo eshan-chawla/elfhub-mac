@@ -3,10 +3,9 @@
 //  elfhub
 //
 //  Websites elfhub never looks at or acts on: banks and payment sites,
-//  patient portals, password vaults. While the browser in front shows one,
-//  that browser's windows are left out of every screenshot (like the apps
-//  on ScreenCapturePrivacyBlocklist), its page isn't read through
-//  Accessibility, and any action on it is the user's own step. A site
+//  patient portals, password vaults. Screenshots and Accessibility outlines
+//  omit a browser that shows one or whose pages couldn't be checked.
+//  Acting on a private website is the user's own step. A site
 //  matches with all its subdomains; patient portals that live on their
 //  hospital's domain (mychart.<hospital>.org) match by name. Editable in
 //  Settings › Privacy & permissions; kept in UserDefaults.
@@ -112,28 +111,58 @@ final class PrivateWebsiteList: ObservableObject {
         userDefaults.set(privateWebsiteDomains, forKey: Self.privateWebsiteDomainsKey)
     }
 
-    /// Of these browser processes, the ones with a private website open in
-    /// any window — all their windows are then left out of screenshots
-    /// (in front or not: a bank beside Notes is still on the screen).
-    static func browserProcessesShowingPrivateWebsites(_ browserProcessIdentifiers: Set<pid_t>) async -> Set<pid_t> {
-        // Switched off: no browser is looked at at all.
-        guard shared.isGuardEnabled else { return [] }
-        var privateBrowserProcessIdentifiers: Set<pid_t> = []
-        for browserProcessIdentifier in browserProcessIdentifiers {
-            let pageHosts = await AccessibilityElementLocator.pageHostsInWindows(processIdentifier: browserProcessIdentifier)
-            if pageHosts.contains(where: { shared.isPrivate(host: $0) }) {
-                privateBrowserProcessIdentifiers.insert(browserProcessIdentifier)
-            }
-        }
-        return privateBrowserProcessIdentifiers
+    struct BrowserScreenshotExclusions {
+        var excludedProcessIdentifiers: Set<pid_t> = []
+        var uncheckedProcessIdentifiers: Set<pid_t> = []
     }
 
-    /// Whether the browser in front has a private website open (its page
-    /// is then never read).
+    nonisolated static let browsersLeftOutUncheckedLabelNote =
+        " (browser windows are left out: elfhub couldn't check them for private websites)"
+
+    nonisolated static func browserProcessesToLeaveOut(
+        scansByProcessIdentifier: [pid_t: BrowserPageHostsScan],
+        isPrivateHost: (String) -> Bool
+    ) -> Set<pid_t> {
+        Set(scansByProcessIdentifier.compactMap { processIdentifier, scan in
+            switch scan {
+            case .couldNotTell: return processIdentifier
+            case let .hosts(hosts): return hosts.contains(where: isPrivateHost) ? processIdentifier : nil
+            }
+        })
+    }
+
+    static func browserScreenshotExclusions(_ browserProcessIdentifiers: Set<pid_t>) async -> BrowserScreenshotExclusions {
+        guard shared.isGuardEnabled else { return BrowserScreenshotExclusions() }
+        var scansByProcessIdentifier: [pid_t: BrowserPageHostsScan] = [:]
+        for browserProcessIdentifier in browserProcessIdentifiers {
+            scansByProcessIdentifier[browserProcessIdentifier] = await AccessibilityElementLocator.pageHostsScanInWindows(
+                processIdentifier: browserProcessIdentifier, hasOnScreenWindow: true
+            )
+        }
+        return BrowserScreenshotExclusions(
+            excludedProcessIdentifiers: browserProcessesToLeaveOut(
+                scansByProcessIdentifier: scansByProcessIdentifier, isPrivateHost: { shared.isPrivate(host: $0) }
+            ),
+            uncheckedProcessIdentifiers: Set(scansByProcessIdentifier.compactMap { processIdentifier, scan in
+                scan == .couldNotTell ? processIdentifier : nil
+            })
+        )
+    }
+
+    static func browserProcessesToLeaveOutOfScreenshots(_ browserProcessIdentifiers: Set<pid_t>) async -> Set<pid_t> {
+        await browserScreenshotExclusions(browserProcessIdentifiers).excludedProcessIdentifiers
+    }
+
+    /// Existing page readers can verify their target from browser metadata
+    /// even when Accessibility could only read some or none of the windows.
     static func isFrontmostBrowserShowingPrivateWebsite() async -> Bool {
-        guard let frontmostApplication = NSWorkspace.shared.frontmostApplication,
+        guard shared.isGuardEnabled,
+              let frontmostApplication = NSWorkspace.shared.frontmostApplication,
               AccessibilityElementLocator.isBrowser(bundleIdentifier: frontmostApplication.bundleIdentifier) else { return false }
-        return await !browserProcessesShowingPrivateWebsites([frontmostApplication.processIdentifier]).isEmpty
+        let knownHosts = await AccessibilityElementLocator.knownPageHostsInWindows(
+            processIdentifier: frontmostApplication.processIdentifier
+        )
+        return knownHosts.contains(where: { shared.isPrivate(host: $0) })
     }
 }
 
@@ -142,6 +171,7 @@ final class PrivateWebsiteList: ObservableObject {
 /// Settings › Privacy & permissions editor for private websites.
 struct PrivateWebsiteListEditor: View {
     @ObservedObject var privateWebsiteList: PrivateWebsiteList
+    let hasAccessibilityPermission: Bool
     @State private var newWebsiteEntry = ""
     @State private var isShowingAllWebsites = false
 
@@ -162,6 +192,17 @@ struct PrivateWebsiteListEditor: View {
                     set: { privateWebsiteList.setGuardEnabled($0) }
                 )
             )
+
+            if privateWebsiteList.isGuardEnabled && !hasAccessibilityPermission {
+                Text("Without Accessibility, elfhub can't tell which site a browser shows, so browser windows are left out of what Elfs see. Turn on Accessibility in System Settings to include them.")
+                    .font(DS.Typography.interface(size: 11))
+                    .foregroundColor(DS.Colors.textSecondary)
+                Button(action: WindowPositionManager.openAccessibilitySettings) {
+                    PermissionPillLabel(title: "Open System Settings")
+                }
+                .buttonStyle(.plain)
+                .pointerCursor()
+            }
 
             VStack(alignment: .leading, spacing: 8) {
 

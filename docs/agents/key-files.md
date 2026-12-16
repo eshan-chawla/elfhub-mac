@@ -166,7 +166,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   conversion.
 - **`ScreenGuidancePlacement.swift`** (~116 lines) — Places pointer/annotations on real screens with Accessibility refinement (element ring,
   highlight snapping).
-- **`AccessibilityElementLocator.swift`** (~815 lines) — AX hit-test/focused-element facts (off main thread, 50 ms timeout; web page host
+- **`AccessibilityElementLocator.swift`** (~905 lines) — AX hit-test/focused-element facts (off main thread, 50 ms timeout; web page host
   and web-content flag from the enclosing `AXWebArea`), `focusedTextFieldContext` for dictation (role, whether the caret can be set, ≤ 50
   characters before it, never from a secure field; 250 ms timeout), Type as I speak's field reading and one-step replace
   (`liveTypingFieldReading`, `replaceText(inRange:of:with:)`), `fieldText` for the corrections watch (length checked first), pure
@@ -1057,12 +1057,13 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `CompanionScreenAction.openApplication` / `.openWebsite`, judged like any step (an app on the privacy list or a private website is the
   user's step; the app it opens is the app the step works in; a website the user didn't name asks first, and the card shows the whole
   address).
-- **`PrivateWebsiteList.swift`** (~250 lines) — A guard switch (`isGuardEnabled`, "Keep private websites private", on by default; off skips
+- **`PrivateWebsiteList.swift`** (~270 lines) — A guard switch (`isGuardEnabled`, "Keep private websites private", on by default; off skips
   every check below) and private websites (banks, payments, patient portals — `mychart.<hospital>.org` by name —, password vaults, plus any
   the user adds; Settings › Privacy & permissions, `PrivateWebsiteListEditor`): while any browser on screen (in front or not) has one open
   in a window, all that browser's windows are left out of every screenshot (the label says so), the page in front isn't read through
   Accessibility, and acting there is the user's step (`ConsentPolicy`, `isTargetWebsitePrivate`). The hosts come from every web area of each
-  window (`AccessibilityElementLocator.pageHostsInWindows`, ≤0.3 s, Chromium's `AXManualAccessibility` asked first). Frames compared while
+  window (`AccessibilityElementLocator.pageHostsScanInWindows`, ≤0.3 s, Chromium's `AXManualAccessibility` asked first). Screenshots
+  and the screen-agent controls list also leave out unchecked browsers. Frames compared while
   the screen settles skip these checks and are never sent.
 - **`ScreenRecipeNotes.swift`** (~95 lines) — Screen work that worked is remembered: after a foreground request of 3+ steps whose every
   screen agent report was done and finished on its own (`ScreenWorkForTurn.everySubtaskWasDoneAndReported`), an elf that takes notes keeps
