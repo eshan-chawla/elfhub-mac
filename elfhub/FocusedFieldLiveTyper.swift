@@ -202,11 +202,11 @@ final class FocusedFieldLiveTyper {
 
         case let .appendRemainder(remainderText, method):
             return await appendRemainderAtKeyUp(
-                    remainderText,
-                    method: method,
-                    target: target,
-                    typedElementReference: typedElementReference
-                )
+                remainderText,
+                method: method,
+                target: target,
+                typedElementReference: typedElementReference
+            )
 
         case let .cannotFinish(reason):
             return .stoppedPartway(typedText: ledger.typedText, reason: reason)
@@ -283,11 +283,16 @@ final class FocusedFieldLiveTyper {
         // The plan was made on a read from before the wait (and before any
         // failed swap): the hard lines are judged again right before the
         // keys go, on a fresh read, and a field that can't be read gets nothing.
+        // The field must also still be the one typed into, with the caret
+        // right after the typed words.
         guard let circumstancesRightBeforeTyping = await fieldAccess.readCircumstances(typedElementReference, target) else {
             return .stoppedPartway(typedText: ledger.typedText, reason: .fieldChanged)
         }
         if let hardLineReason = DictationTypingLedger.hardLineReason(in: circumstancesRightBeforeTyping) {
             return .stoppedPartway(typedText: ledger.typedText, reason: hardLineReason)
+        }
+        if let fieldChangeReason = ledger.fieldChangeReason(in: circumstancesRightBeforeTyping) {
+            return .stoppedPartway(typedText: ledger.typedText, reason: fieldChangeReason)
         }
         guard await put(remainderText, method: method, target: target) else {
             return .stoppedPartway(typedText: ledger.typedText, reason: .insertFailed)

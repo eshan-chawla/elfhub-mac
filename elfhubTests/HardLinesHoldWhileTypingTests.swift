@@ -62,7 +62,10 @@ struct HardLinesHoldWhileTypingTests {
         isSecureEventInputEnabled: Bool = false,
         isScreenLockedOrAway: Bool = false,
         isTargetApplicationPrivacyBlocked: Bool = false,
-        isFocusedElementSecure: Bool = false
+        isFocusedElementSecure: Bool = false,
+        focusedElementRole: String? = "AXTextField",
+        isSelectedTextRangeSettable: Bool = true,
+        isPasteFallbackEnabled: Bool = false
     ) -> DictationInsertionCircumstances {
         DictationInsertionCircumstances(
             isTargetElfhubItself: false,
@@ -70,27 +73,27 @@ struct HardLinesHoldWhileTypingTests {
             isSecureEventInputEnabled: isSecureEventInputEnabled,
             isScreenLockedOrAway: isScreenLockedOrAway,
             isTargetApplicationPrivacyBlocked: isTargetApplicationPrivacyBlocked,
-            focusedElementRole: "AXTextField",
+            focusedElementRole: focusedElementRole,
             isFocusedElementSecure: isFocusedElementSecure,
             isFocusedElementInsideWebContent: true,
-            isSelectedTextRangeSettable: true,
-            isPasteFallbackEnabled: false
+            isSelectedTextRangeSettable: isSelectedTextRangeSettable,
+            isPasteFallbackEnabled: isPasteFallbackEnabled
         )
     }
 
     @Test func theRecheckPassesWhenNothingChanged() {
-        #expect(FocusedFieldTextInserter.refusalRightBeforeTyping(text: "hello", circumstances: Self.circumstances()) == nil)
+        #expect(FocusedFieldTextInserter.refusalRightBeforeKeys(method: .typeCharacters, text: "hello", circumstances: Self.circumstances()) == nil)
     }
 
     @Test func theRecheckRefusesEachHardLine() {
-        #expect(FocusedFieldTextInserter.refusalRightBeforeTyping(
-            text: "hello", circumstances: Self.circumstances(isSecureEventInputEnabled: true)) == .secureEventInput)
-        #expect(FocusedFieldTextInserter.refusalRightBeforeTyping(
-            text: "hello", circumstances: Self.circumstances(isFocusedElementSecure: true)) == .passwordField)
-        #expect(FocusedFieldTextInserter.refusalRightBeforeTyping(
-            text: "hello", circumstances: Self.circumstances(isTargetApplicationPrivacyBlocked: true)) == .privacyBlockedApplication)
-        #expect(FocusedFieldTextInserter.refusalRightBeforeTyping(
-            text: "hello", circumstances: Self.circumstances(isScreenLockedOrAway: true)) == .screenLockedOrAway)
+        #expect(FocusedFieldTextInserter.refusalRightBeforeKeys(
+            method: .typeCharacters, text: "hello", circumstances: Self.circumstances(isSecureEventInputEnabled: true)) == .secureEventInput)
+        #expect(FocusedFieldTextInserter.refusalRightBeforeKeys(
+            method: .typeCharacters, text: "hello", circumstances: Self.circumstances(isFocusedElementSecure: true)) == .passwordField)
+        #expect(FocusedFieldTextInserter.refusalRightBeforeKeys(
+            method: .typeCharacters, text: "hello", circumstances: Self.circumstances(isTargetApplicationPrivacyBlocked: true)) == .privacyBlockedApplication)
+        #expect(FocusedFieldTextInserter.refusalRightBeforeKeys(
+            method: .typeCharacters, text: "hello", circumstances: Self.circumstances(isScreenLockedOrAway: true)) == .screenLockedOrAway)
     }
 
     @Test func aHardLineThatFailsRightBeforeTypingTypesNothingAndRefuses() async {
@@ -103,7 +106,7 @@ struct HardLinesHoldWhileTypingTests {
                 return .notInserted
             },
             shouldContinue: { true },
-            refusalRightBeforeTyping: { .passwordField }
+            refusalRightBeforeKeys: { _ in .passwordField }
         )
         #expect(outcome == .refused(.passwordField), "the existing refusal path, so the pill says why")
         #expect(attemptedMethods == [.accessibilityInsert], "typing was never attempted")
@@ -120,7 +123,7 @@ struct HardLinesHoldWhileTypingTests {
                 return method == .typeCharacters ? .inserted : .notInserted
             },
             shouldContinue: { true },
-            refusalRightBeforeTyping: {
+            refusalRightBeforeKeys: { _ in
                 recheckCount += 1
                 return nil
             }
@@ -128,6 +131,108 @@ struct HardLinesHoldWhileTypingTests {
         #expect(outcome == .inserted(method: .typeCharacters, insertedText: "hello"))
         #expect(recheckCount == 1)
         #expect(attemptedMethods == [.accessibilityInsert, .typeCharacters])
+    }
+
+
+    // MARK: The fresh plan must still type (or paste)
+
+    @Test func withPasteOnAnUnreadableFieldIsRefusedBeforeTypingNotTypedInto() {
+        // A read that timed out: no role, nothing settable. The plan is paste-only.
+        let unreadableField = Self.circumstances(
+            focusedElementRole: nil, isSelectedTextRangeSettable: false, isPasteFallbackEnabled: true)
+        #expect(FocusedFieldTextInserter.refusalRightBeforeKeys(
+            method: .typeCharacters, text: "hello", circumstances: unreadableField) == .noTextField)
+    }
+
+    @Test func withPasteOnAnElementThatIsNotATextFieldIsRefusedBeforeTyping() {
+        let notATextField = Self.circumstances(
+            focusedElementRole: "AXButton", isSelectedTextRangeSettable: false, isPasteFallbackEnabled: true)
+        #expect(FocusedFieldTextInserter.refusalRightBeforeKeys(
+            method: .typeCharacters, text: "hello", circumstances: notATextField) == .noTextField)
+    }
+
+    @Test func withPasteOnATextFieldStillMayBeTypedAndPasted() {
+        let textField = Self.circumstances(isPasteFallbackEnabled: true)
+        #expect(FocusedFieldTextInserter.refusalRightBeforeKeys(method: .typeCharacters, text: "hello", circumstances: textField) == nil)
+        #expect(FocusedFieldTextInserter.refusalRightBeforeKeys(method: .paste, text: "hello", circumstances: textField) == nil)
+    }
+
+    // MARK: Before the keys, after the modifier wait
+
+    @Test func theCheckReadsTheFieldAfterTheModifierWaitSoItSeesWhatChangedDuringIt() async {
+        var secureEventInputTurnedOn = false
+        var steps: [String] = []
+        let refusal = await FocusedFieldTextInserter.refusalRightBeforeKeys(
+            method: .typeCharacters,
+            text: "hello",
+            waitForModifierKeysToBeReleased: {
+                steps.append("wait")
+                secureEventInputTurnedOn = true
+            },
+            readCircumstances: {
+                steps.append("read")
+                return Self.circumstances(isSecureEventInputEnabled: secureEventInputTurnedOn)
+            }
+        )
+        #expect(refusal == .secureEventInput)
+        #expect(steps == ["wait", "read"])
+    }
+
+    @Test func pastingDoesNotWaitForModifiersButIsStillChecked() async {
+        var steps: [String] = []
+        let refusal = await FocusedFieldTextInserter.refusalRightBeforeKeys(
+            method: .paste,
+            text: "hello",
+            waitForModifierKeysToBeReleased: { steps.append("wait") },
+            readCircumstances: {
+                steps.append("read")
+                return Self.circumstances(isFocusedElementSecure: true, isPasteFallbackEnabled: true)
+            }
+        )
+        #expect(refusal == .passwordField)
+        #expect(steps == ["read"])
+    }
+
+    @Test func aHardLineFailingRightBeforeCommandVPressesNothingAndTouchesNoClipboard() async {
+        var attemptedMethods: [DictationInsertionMethod] = []
+        let outcome = await FocusedFieldTextInserter.insertByTheFirstMethodThatWorks(
+            [.paste, .typeCharacters],
+            insertedText: "hello",
+            attempt: { method in
+                attemptedMethods.append(method)
+                return .inserted
+            },
+            shouldContinue: { true },
+            refusalRightBeforeKeys: { _ in .passwordField }
+        )
+        #expect(outcome == .refused(.passwordField))
+        #expect(attemptedMethods.isEmpty, "the paste (clipboard write and ⌘V) was never attempted")
+    }
+
+    @Test func secureEventInputTurningOnBetweenLadderMethodsEndsAsRefusedNotAGenericFailure() async {
+        var isSecureEventInputOn = false
+        let outcome = await FocusedFieldTextInserter.insertByTheFirstMethodThatWorks(
+            [.accessibilityInsert, .typeCharacters],
+            insertedText: "hello",
+            attempt: { _ in
+                isSecureEventInputOn = true
+                return .notInserted
+            },
+            shouldContinue: { !isSecureEventInputOn },
+            isSecureEventInputEnabled: { isSecureEventInputOn }
+        )
+        #expect(outcome == .refused(.secureEventInput))
+    }
+
+    @Test func aTakeDiscardedWithSecureEventInputOffStillEndsAsFailed() async {
+        let outcome = await FocusedFieldTextInserter.insertByTheFirstMethodThatWorks(
+            [.accessibilityInsert, .typeCharacters],
+            insertedText: "hello",
+            attempt: { _ in .notInserted },
+            shouldContinue: { false },
+            isSecureEventInputEnabled: { false }
+        )
+        #expect(outcome == .failed)
     }
 
     // MARK: The live typer, at key-up
@@ -204,5 +309,43 @@ struct HardLinesHoldWhileTypingTests {
 
         #expect(textsPut.isEmpty, "nothing typed once a hard line fails right before typing")
         #expect(outcome == .stoppedPartway(typedText: " hi", reason: hardLine.expectedStopReason))
+    }
+
+    @Test func aFieldChangeAfterTheModifierWaitStopsTheKeyUpAdditionWithNothingTyped() async {
+        var readCount = 0
+        var textsPut: [String] = []
+        let fieldAccess = LiveTypingFieldAccess(
+            readCircumstances: { _, _ in
+                readCount += 1
+                var circumstances = Self.circumstancesAfterTypedWords(breaking: nil)
+                if readCount > 1 {
+                    // Another field in the same app took focus.
+                    circumstances.isSameFocusedElement = false
+                }
+                return circumstances
+            },
+            readText: { _, _ in nil },
+            replaceText: { _, _, _ in .notReplaced },
+            putText: { text, _, _, _ in
+                textsPut.append(text)
+                return true
+            }
+        )
+        var ledger = DictationTypingLedger()
+        ledger.recordAppend(" hi", committedTextNowTyped: "hi", caretLocationBeforeAppend: 5)
+        let liveTyper = FocusedFieldLiveTyper(
+            targetCaptureTask: nil,
+            lastTextInsertedIntoSameField: { _ in nil },
+            shouldContinue: { true },
+            initialLedger: ledger,
+            initialTarget: Self.target,
+            initialTypedElementReference: AccessibilityElementReference(element: AXUIElementCreateApplication(4242)),
+            fieldAccess: fieldAccess
+        )
+
+        let outcome = await liveTyper.finish(finalText: "hi there", cleanedText: nil)
+
+        #expect(textsPut.isEmpty)
+        #expect(outcome == .stoppedPartway(typedText: " hi", reason: .fieldChanged))
     }
 }

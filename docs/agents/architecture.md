@@ -667,9 +667,12 @@
   paste never borrows the clipboard (no ⌘V; it goes on down the ladder: typed where typing is in the plan, else "copy it from the
   menu bar", as a target that isn't a text field is paste-only); each paste has a generation, so an earlier paste's late deadline
   never ends a later paste's wait. The hard lines hold while typing: Secure Event Input is checked between typed pieces (all three
-  `shouldContinue` closures of `FocusedFieldDictationController`), and the lines are re-checked on a fresh read right before the typing
-  method (`FocusedFieldTextInserter.refusalRightBeforeTyping`, the live typer's key-up addition), stopping with nothing typed.
-  `DictationSpacing` puts a space before the words after a letter
+  `shouldContinue` closures of `FocusedFieldDictationController`; Secure Event Input turning on between ladder methods ends as
+  "secure typing is on", not a generic failure). Right before keys are pressed, typed characters or ⌘V, and after the modifiers are
+  waited out, the lines are judged again on a fresh read (`FocusedFieldTextInserter.refusalRightBeforeKeys`): a hard line refuses, and
+  so does a fresh plan that no longer holds that method (an unreadable field or a non-text element plans paste only: `.noTextField`,
+  whatever the Paste setting), with nothing typed or pressed. The live typer's key-up addition does the same on a fresh read: a hard
+  line, another field, or a moved caret stops it with nothing typed. `DictationSpacing` puts a space before the words after a letter
   or punctuation. One action-log entry per take ("dictate", length only; a take discarded after "As you speak" typed words is logged too,
   as stopped by the user; one that typed nothing logs nothing). The menu bar panel's `LastDictationRow` shows the last take
   (memory only) with Copy; Settings › Controls › "Dictate into any app" (`DictationSettingsRows`) has the key, hold or tap, the fn-key

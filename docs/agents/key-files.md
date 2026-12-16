@@ -247,7 +247,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   whether the field still matches (`LiveTypingFieldReading`), when to stop, and the swap to the cleaned text at key-up.
 - **`FocusedFieldLiveTyper.swift`** (~315 lines) — Types committed text into the field while the user speaks: checks the field before
   each addition, waits while a modifier is held, and `finish(finalText:cleanedText:)` (`LiveTypingOutcome`) at key-up (after a failed
-  swap, and again right before the rest goes in, the hard lines judged on that fresh read). `LiveTypingFieldAccess`: its key-up reads
+  swap, and again after the modifier wait right before the rest goes in: the field read again, the hard lines and the field's identity
+  and caret judged on that fresh read). `LiveTypingFieldAccess`: its key-up reads
   and writes and every addition's write, `live` or a test's fake field (the reads while speaking call
   `AccessibilityElementLocator.liveTypingFieldReading`).
 - **`DictationCorrectionLearner.swift`** (~330 lines) — Learn from my corrections (off by default): `DictationCorrectionLearner` (pure,

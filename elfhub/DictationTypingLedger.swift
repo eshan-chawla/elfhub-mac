@@ -288,7 +288,7 @@ struct DictationTypingLedger: Equatable {
     }
 
     /// Whether the field is still as the last addition left it.
-    private func fieldChangeReason(in circumstances: LiveTypingCircumstances) -> LiveTypingStopReason? {
+    func fieldChangeReason(in circumstances: LiveTypingCircumstances) -> LiveTypingStopReason? {
         guard let caretLocation = circumstances.caretLocation else { return .caretUnknown }
         guard hasTypedAnything else { return nil }
         guard circumstances.isSameFocusedElement,

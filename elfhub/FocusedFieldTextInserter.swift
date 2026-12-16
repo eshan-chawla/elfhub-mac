@@ -294,20 +294,22 @@ enum FocusedFieldTextInserter {
                     await perform(method, text: textWithSpacing, target: target, shouldContinue: shouldContinue)
                 },
                 shouldContinue: shouldContinue,
-                refusalRightBeforeTyping: {
-                    // The first read may be seconds old (a paste waits, the
-                    // Dictate key's modifiers are waited out): read again.
-                    let focusedTextFieldContextNow = await AccessibilityElementLocator.focusedTextFieldContext(
-                        maximumCharactersBeforeCaret: maximumCharactersBeforeCaret
-                    )
-                    return refusalRightBeforeTyping(
+                isSecureEventInputEnabled: { IsSecureEventInputEnabled() },
+                refusalRightBeforeKeys: { method in
+                    await refusalRightBeforeKeys(
+                        method: method,
                         text: text,
-                        circumstances: insertionCircumstances(
-                            target: target,
-                            focusedTextFieldContext: focusedTextFieldContextNow,
-                            frontmostApplication: NSWorkspace.shared.frontmostApplication,
-                            isPasteFallbackEnabled: isPasteFallbackEnabled
-                        )
+                        waitForModifierKeysToBeReleased: { await waitForModifierKeysToBeReleased() },
+                        readCircumstances: {
+                            insertionCircumstances(
+                                target: target,
+                                focusedTextFieldContext: await AccessibilityElementLocator.focusedTextFieldContext(
+                                    maximumCharactersBeforeCaret: maximumCharactersBeforeCaret
+                                ),
+                                frontmostApplication: NSWorkspace.shared.frontmostApplication,
+                                isPasteFallbackEnabled: isPasteFallbackEnabled
+                            )
+                        }
                     )
                 }
             )
@@ -343,12 +345,34 @@ enum FocusedFieldTextInserter {
     }
 
     /// The hard lines judged again on a fresh read, right before keys are
-    /// typed: the plan's own refusals, so the pill says the same things.
-    static func refusalRightBeforeTyping(text: String, circumstances: DictationInsertionCircumstances) -> DictationInsertionRefusal? {
-        if case let .refuse(refusal) = DictationInsertionPlanner.plan(text: text, circumstances: circumstances) {
+    /// pressed (typed characters, or ⌘V): the plan's own refusals, so the
+    /// pill says the same things, and a plan that no longer holds `method`.
+    static func refusalRightBeforeKeys(
+        method: DictationInsertionMethod,
+        text: String,
+        circumstances: DictationInsertionCircumstances
+    ) -> DictationInsertionRefusal? {
+        switch DictationInsertionPlanner.plan(text: text, circumstances: circumstances) {
+        case let .refuse(refusal):
             return refusal
+        case let .tryInOrder(methods):
+            // A fresh read that no longer plans this method (an unreadable or
+            // non-text field plans paste only) fails closed, whatever the
+            // Paste setting: no keys into something the planner wouldn't type into.
+            return methods.contains(method) ? nil : .noTextField
         }
-        return nil
+    }
+
+    /// The same, after the Dictate key's modifiers are waited out (typing
+    /// only), so what changed during the wait is seen.
+    static func refusalRightBeforeKeys(
+        method: DictationInsertionMethod,
+        text: String,
+        waitForModifierKeysToBeReleased: () async -> Void,
+        readCircumstances: () async -> DictationInsertionCircumstances
+    ) async -> DictationInsertionRefusal? {
+        if method == .typeCharacters { await waitForModifierKeysToBeReleased() }
+        return refusalRightBeforeKeys(method: method, text: text, circumstances: await readCircumstances())
     }
 
     /// Tries the plan's methods in order until one puts the words in. A
@@ -359,10 +383,11 @@ enum FocusedFieldTextInserter {
         insertedText: String,
         attempt: (DictationInsertionMethod) async -> DictationInsertionAttempt,
         shouldContinue: () -> Bool,
-        refusalRightBeforeTyping: () async -> DictationInsertionRefusal? = { nil }
+        isSecureEventInputEnabled: () -> Bool = { false },
+        refusalRightBeforeKeys: (DictationInsertionMethod) async -> DictationInsertionRefusal? = { _ in nil }
     ) async -> DictationInsertionOutcome {
         for method in methods {
-            if method == .typeCharacters, let refusal = await refusalRightBeforeTyping() {
+            if method == .typeCharacters || method == .paste, let refusal = await refusalRightBeforeKeys(method) {
                 return .refused(refusal)
             }
             switch await attempt(method) {
@@ -371,7 +396,10 @@ enum FocusedFieldTextInserter {
             case .pastePressedButUnread:
                 return .pastePressedButUnread
             case .notInserted:
-                guard shouldContinue() else { return .failed }
+                guard shouldContinue() else {
+                    // Secure Event Input stops the typing too: a hard line, said as one.
+                    return isSecureEventInputEnabled() ? .refused(.secureEventInput) : .failed
+                }
             }
         }
         return .failed
@@ -398,7 +426,7 @@ enum FocusedFieldTextInserter {
                 return .pastePressedButUnread
             }
         case .typeCharacters:
-            await waitForModifierKeysToBeReleased()
+            // The modifiers were waited out by the check right before the keys.
             let didTypeEverything = await ScreenActionSynthesizer.typeText(
                 DictationInsertionPlanner.textForTyping(text),
                 shouldContinue: {
