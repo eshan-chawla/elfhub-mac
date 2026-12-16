@@ -901,7 +901,9 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ComputerUseSession.swift`** (~1,240 lines) — One multi-step run on the screen (a screen agent's sub-task, foreground or background):
   `ComputerUseSession` runs each model round's screen calls in order (`stepsTaken` counts the rounds that acted or looked, waits apart; a
   round counts the moment its first action is performed, so a round that Esc, a declined card or the user's own step ends partway still
-  counts beside the action it listed — steps are rounds, while the numbered step lines are actions) (a round can also be fed a call at a
+  counts beside the action it listed — steps are rounds, while the numbered step lines are actions)
+  (a key repeat that stops partway records the presses that did happen as one step, "press tab ×3", and its result text begins
+  "(3 of 5 were done before this.)") (a round can also be fed a call at a
   time while the reply streams: `beginRound` / `runCallInCurrentRound` / `finishRound`; each round's acting and settling times are logged)
   (stops at the first failure, the rest "Not executed"), ends a round that acted with one fresh screenshot of the same display after it
   settles and whether it changed, holds back a click whose target area changed a lot since the screenshot the model saw

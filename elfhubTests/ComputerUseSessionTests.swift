@@ -707,6 +707,40 @@ struct ComputerUseSessionTests {
         #expect(stepResult.ending == .stopNow(spokenReason: nil))
     }
 
+    @Test func aRepeatStoppedPartwayRecordsThePressesThatHappened() async {
+        let screen = FakeComputerUseScreen()
+        screen.scriptedOutcomes = [.performed, .performed, .performed, .stoppedByUser]
+        let session = makeSession(screen: screen)
+        let stepResult = await session.runStep([toolsetCall("a", "key", #"{"text":"tab","repeat":5}"#)])
+        // The fake lists only presses it performed: three of the four asked for.
+        #expect(screen.performedActions.count == 3)
+        #expect(session.performedStepDescriptions == ["press tab ×3"])
+        #expect(session.performedStepRecordLines.count == 1)
+        #expect(session.performedStepRecordLines.first?.hasSuffix("×3") == true)
+        #expect(computerResults(stepResult).first?.resultText.hasPrefix("(3 of 5 were done before this.) ") == true)
+        #expect(stepResult.ending == .stopNow(spokenReason: nil))
+    }
+
+    @Test func aRepeatStoppedBeforeItsFirstPressRecordsNoStep() async {
+        let screen = FakeComputerUseScreen()
+        screen.scriptedOutcomes = [.declinedByUser]
+        let session = makeSession(screen: screen)
+        let stepResult = await session.runStep([toolsetCall("a", "key", #"{"text":"tab","repeat":5}"#)])
+        #expect(session.performedStepDescriptions.isEmpty)
+        #expect(session.performedStepRecordLines.isEmpty)
+        #expect(computerResults(stepResult).first?.resultText.contains("of 5 were done") == false)
+    }
+
+    @Test func aRepeatCutShortWhileFiringNamesBothTheDoneAndTheDoubtfulPress() async {
+        let screen = FakeComputerUseScreen()
+        screen.scriptedOutcomes = [.performed, .performed, .stoppedWhileFiring]
+        let session = makeSession(screen: screen)
+        let stepResult = await session.runStep([toolsetCall("a", "key", #"{"text":"tab","repeat":5}"#)])
+        #expect(session.performedStepDescriptions == ["press tab ×2"])
+        #expect(session.stepStoppedWhileFiring == "press tab")
+        #expect(computerResults(stepResult).first?.resultText == "(2 of 5 were done before this.) " + ComputerUseSession.stoppedWhileFiringResultText)
+    }
+
     @Test func aStepStoppedWhileFiringGoesBackAsMayHaveHappenedAndEndsTheRun() async {
         let screen = FakeComputerUseScreen()
         screen.scriptedOutcomes = [.stoppedWhileFiring]
