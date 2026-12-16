@@ -164,7 +164,7 @@
   (`HeldVoiceScreenCapture`, dropped when dictation goes idle). When it can't be taken, a turn whose Elf looks on request runs with none
   held (`turnMayGoWithoutAHeldCapture`, `heldScreenCaptures`; a look then tries a fresh capture); a turn whose first message must carry an
   image (the user drew, or a model without tool calling) fails as before. Reopening a saved chat replaces the pipeline history with that
-  chat's recent exchanges (`replaceConversationHistory`).
+  chat's recent exchanges (`replaceConversationHistory`), including the recorded screen steps even if the reply stopped before any words.
 - **Speech-to-Text**: runtime-switchable `TranscriptionProviderChoice` — on-device Apple (`SpeechAnalyzerTranscriptionProvider` on macOS
   26+, `AppleSpeechTranscriptionProvider` before; the default), AssemblyAI with your key, ElevenLabs Scribe with your ElevenLabs key
   (`ElevenLabsScribeTranscriptionProvider`: the realtime websocket, `scribe_v2_realtime`, 16 kHz PCM in base64 chunks, manual commit when
@@ -775,7 +775,9 @@
   turn's history adds "(the user stopped you while you were doing: … — it may have happened; look before doing it again)"
   (`stoppedWhileFiringResultText` is the result text it would get were the round to continue). If Esc cancels a sub-task before it reports,
   the runner passes the completed steps and the step that may have happened to its hand-over before propagating the cancellation.
-  A report about a model failure also includes the step that may have happened. Models without tool calling only point and annotate.
+  A report about a model failure also includes the step that may have happened. A cancelled turn adds a history exchange when the
+  screen agent finished a step or may have done part of one, so the next request can take that work into account. Models without tool
+  calling only point and annotate.
 - **Awake during a run, safe when it sleeps anyway** (`ComputerUseWakeGuard.swift`): `beginComputerUseRun` holds one IOKit assertion
   (`kIOPMAssertionTypePreventUserIdleDisplaySleep`, "elfhub is working on your screen" — no display or idle system sleep) for the whole run,
   foreground or background — steps, waits, approval cards, the model's thinking — and `finishComputerUseRun` releases it (a newer begin

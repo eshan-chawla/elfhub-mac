@@ -751,32 +751,49 @@ final class CompanionTurnPipeline {
                 }
             }
         }
-        let agentLoopResult = try await ElfAgentLoop.run(
-            initialRequest: initialRequest,
-            languageModelProvider: languageModelProvider,
-            toolRegistry: elfToolRegistry,
-            toolContext: elfToolContext,
-            guidanceToolNames: GuidanceToolDefinitions.toolNames,
-            maximumRounds: maximumRounds,
-            computerUseExecutor: nil,
-            // The user is waiting for this reply: a tool that kept failing
-            // makes the Elf answer with what it has, not end the turn in an error.
-            endsRunOnRepeatedToolFailure: false,
-            // Pointing before the Elf saw any screenshot would be blind, and
-            // after a hand-over with marks switched off it isn't wanted. A
-            // model that can't look is answered as before.
-            reasonGuidanceIsNotShown: {
-                Self.reasonGuidanceIsNotShown(
-                    offersLookAtScreen: offersLookAtScreen,
-                    hasShownTheElfTheScreen: screenLook?.hasShownTheElfTheScreen == true,
-                    handoverCount: screenWork?.handoverCount ?? 0,
-                    showsMarksWhileActing: showsMarksWhileActingForThisTurn
+        let agentLoopResult: ElfAgentLoopResult
+        do {
+            agentLoopResult = try await ElfAgentLoop.run(
+                initialRequest: initialRequest,
+                languageModelProvider: languageModelProvider,
+                toolRegistry: elfToolRegistry,
+                toolContext: elfToolContext,
+                guidanceToolNames: GuidanceToolDefinitions.toolNames,
+                maximumRounds: maximumRounds,
+                computerUseExecutor: nil,
+                // The user is waiting for this reply: a tool that kept failing
+                // makes the Elf answer with what it has, not end the turn in an error.
+                endsRunOnRepeatedToolFailure: false,
+                // Pointing before the Elf saw any screenshot would be blind, and
+                // after a hand-over with marks switched off it isn't wanted. A
+                // model that can't look is answered as before.
+                reasonGuidanceIsNotShown: {
+                    Self.reasonGuidanceIsNotShown(
+                        offersLookAtScreen: offersLookAtScreen,
+                        hasShownTheElfTheScreen: screenLook?.hasShownTheElfTheScreen == true,
+                        handoverCount: screenWork?.handoverCount ?? 0,
+                        showsMarksWhileActing: showsMarksWhileActingForThisTurn
+                    )
+                },
+                onReplyTextDelta: onReplyTextDelta,
+                onModelRoundEnded: onModelRoundEnded
+            )
+            try Task.checkCancellation()
+        } catch {
+            if error is CancellationError || Task.isCancelled,
+               let screenWork,
+               let stoppedHistoryText = Self.assistantTextForHistoryOfStoppedTurn(
+                   screenStepDescriptions: screenWork.performedStepDescriptions,
+                   screenStepStoppedWhileFiring: screenWork.stepStoppedWhileFiring
+               ) {
+                recordConversationHistory(
+                    userText: userText,
+                    assistantTextForHistory: stoppedHistoryText,
+                    speakingElfName: speakingElfName
                 )
-            },
-            onReplyTextDelta: onReplyTextDelta,
-            onModelRoundEnded: onModelRoundEnded
-        )
-        try Task.checkCancellation()
+            }
+            throw error
+        }
 
         let toolCalls = agentLoopResult.guidanceToolCalls
         // Tag-using models: their file tags run through the same tools, and
@@ -896,17 +913,11 @@ final class CompanionTurnPipeline {
             // 20 MB of backups).
             try? ElfChangeLog(home: elfToolContextForTurn.home).prune(now: Date())
         }
-        if Self.recordsInMainConversationHistory(speakingElfName: speakingElfName),
-           let historyTurnToRecord = Self.historyTurnToRecord(
-               userText: userText,
-               assistantTextForHistory: assistantTextForHistory,
-               speakingElfName: speakingElfName
-           ) {
-            conversationHistory.append(historyTurnToRecord)
-            if conversationHistory.count > Self.maximumHistoryTurns {
-                conversationHistory.removeFirst(conversationHistory.count - Self.maximumHistoryTurns)
-            }
-        }
+        recordConversationHistory(
+            userText: userText,
+            assistantTextForHistory: assistantTextForHistory,
+            speakingElfName: speakingElfName
+        )
 
         if let mainElfStatusUpdate {
             onMainElfStatusDelivered(mainElfStatusUpdate.reportedTaskIdentifiers)
@@ -1074,6 +1085,40 @@ final class CompanionTurnPipeline {
         // Without words, a note would start with the blank lines meant to
         // set it apart from them.
         return assistantTextForHistory.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    static let stoppedBeforeAnsweringHistoryText = "(the user stopped this before you answered.)"
+
+    static func assistantTextForHistoryOfStoppedTurn(
+        screenStepDescriptions: [String],
+        screenStepStoppedWhileFiring: String?
+    ) -> String? {
+        guard !screenStepDescriptions.isEmpty || screenStepStoppedWhileFiring != nil else { return nil }
+        return assistantTextForHistory(
+            spokenText: stoppedBeforeAnsweringHistoryText,
+            notepad: nil,
+            fileChanges: [],
+            screenStepDescriptions: screenStepDescriptions,
+            screenStepStoppedWhileFiring: screenStepStoppedWhileFiring
+        )
+    }
+
+    private func recordConversationHistory(
+        userText: String,
+        assistantTextForHistory: String,
+        speakingElfName: String?
+    ) {
+        if Self.recordsInMainConversationHistory(speakingElfName: speakingElfName),
+           let historyTurnToRecord = Self.historyTurnToRecord(
+               userText: userText,
+               assistantTextForHistory: assistantTextForHistory,
+               speakingElfName: speakingElfName
+           ) {
+            conversationHistory.append(historyTurnToRecord)
+            if conversationHistory.count > Self.maximumHistoryTurns {
+                conversationHistory.removeFirst(conversationHistory.count - Self.maximumHistoryTurns)
+            }
+        }
     }
 
     /// What the history keeps of a turn that pointed or drew without a word.

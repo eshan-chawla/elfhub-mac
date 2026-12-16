@@ -497,16 +497,27 @@ struct ChatConversation: Codable, Identifiable, Equatable {
             case .user:
                 pendingUserText = message.text
             case .assistant:
-                if let userText = pendingUserText, !message.isError, !message.text.isEmpty {
-                    // Same as a live turn: the model remembers its notepad.
-                    let assistantText = message.notepad.map { message.text + "\n\n" + $0.textForConversationHistory } ?? message.text
-                    historyTurns.append(LanguageModelHistoryTurn(
-                        userText: userText,
-                        assistantText: assistantText,
-                        speakingElfName: message.speakingElfIdentifier.flatMap(elfNameForIdentifier)
-                    ))
-                }
+                let userText = pendingUserText
                 pendingUserText = nil
+                guard let userText, !message.isError else { continue }
+                let stoppedAfterActing = message.wasStoppedByUser && !message.screenSteps.isEmpty
+                guard !message.text.isEmpty || stoppedAfterActing else { continue }
+                let spokenText = message.text.isEmpty
+                    ? CompanionTurnPipeline.stoppedBeforeAnsweringHistoryText
+                    : message.text
+                let assistantText = CompanionTurnPipeline.assistantTextForHistory(
+                    spokenText: spokenText,
+                    notepad: message.notepad,
+                    fileChanges: [],
+                    screenStepDescriptions: message.screenSteps
+                )
+                if let historyTurn = CompanionTurnPipeline.historyTurnToRecord(
+                    userText: userText,
+                    assistantTextForHistory: assistantText,
+                    speakingElfName: message.speakingElfIdentifier.flatMap(elfNameForIdentifier)
+                ) {
+                    historyTurns.append(historyTurn)
+                }
             }
         }
         return Array(historyTurns.suffix(maximumTurnCount))

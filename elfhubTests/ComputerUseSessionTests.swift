@@ -727,6 +727,24 @@ struct ComputerUseSessionTests {
         #expect(session.stepStoppedWhileFiring?.contains("secret") == false)
     }
 
+    @Test func aStoppedTurnThatActedLeavesAHistoryTurn() {
+        #expect(CompanionTurnPipeline.assistantTextForHistoryOfStoppedTurn(
+            screenStepDescriptions: [], screenStepStoppedWhileFiring: nil
+        ) == nil)
+        #expect(CompanionTurnPipeline.assistantTextForHistoryOfStoppedTurn(
+            screenStepDescriptions: ["click here"], screenStepStoppedWhileFiring: nil
+        ) == "(the user stopped this before you answered.)\n\n(on the screen you did: click here)")
+        let withStepCutShort = CompanionTurnPipeline.assistantTextForHistoryOfStoppedTurn(
+            screenStepDescriptions: [], screenStepStoppedWhileFiring: "press return"
+        )
+        #expect(withStepCutShort == CompanionTurnPipeline.assistantTextForHistory(
+            spokenText: CompanionTurnPipeline.stoppedBeforeAnsweringHistoryText,
+            notepad: nil,
+            fileChanges: [],
+            screenStepStoppedWhileFiring: "press return"
+        ))
+    }
+
     @Test func theNextTurnsHistoryNamesTheStepThatMayHaveHappened() {
         let historyText = CompanionTurnPipeline.assistantTextForHistory(
             spokenText: "done.",
