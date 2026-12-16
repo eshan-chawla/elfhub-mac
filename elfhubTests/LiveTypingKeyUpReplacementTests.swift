@@ -3,11 +3,12 @@
 //  elfhubTests
 //
 //  Type as I speak, at key-up with cleanup: the typed words are swapped for
-//  the cleaned text in one Accessibility step. When that fails, the words
-//  are never left selected (anything put in next would replace them), the
-//  field is read again, and the raw rest goes in once, only while the typed
-//  words are exactly as typed — so a failed swap never deletes or doubles
-//  words. A fake field stands in for Accessibility throughout.
+//  the cleaned text in one Accessibility step. When that fails, nothing is
+//  put in the words' place: a selection left after it collapses to its end,
+//  the field is read again, and the raw rest goes in once, only while the
+//  typed words are exactly as typed; a selection that can't be read stops
+//  the take. So a failed swap never deletes or doubles words. A fake field
+//  stands in for Accessibility throughout.
 //
 
 import ApplicationServices
@@ -31,6 +32,10 @@ private final class FakeTextField {
     private var failsTheNextTextRead = false
     /// How many selection changes the app takes before refusing the rest.
     var selectionChangesItTakes = Int.max
+    /// The next read of the selection fails (a timeout), once.
+    var failsTheNextSelectionRead = false
+    /// The app leaves the text it took selected, instead of a caret after it.
+    var selectsTheTextItTakes = false
     /// An insert at the caret goes in but says it didn't.
     var reportsFailureAfterAnInsertGoesIn = false
     private(set) var insertCount = 0
@@ -54,12 +59,22 @@ private final class FakeTextField {
         }
         if ignoresReplacingTheSelection { return true }
         text = (text as NSString).replacingCharacters(in: selection, with: newText)
-        selection = NSRange(location: selection.location + (newText as NSString).length, length: 0)
+        selection = selectsTheTextItTakes
+            ? NSRange(location: selection.location, length: (newText as NSString).length)
+            : NSRange(location: selection.location + (newText as NSString).length, length: 0)
         if failsTheReadRightAfterTakingText {
             failsTheReadRightAfterTakingText = false
             failsTheNextTextRead = true
         }
         return true
+    }
+
+    func readSelection() -> NSRange? {
+        if failsTheNextSelectionRead {
+            failsTheNextSelectionRead = false
+            return nil
+        }
+        return selection
     }
 
     func text(in range: NSRange) -> String? {
@@ -79,13 +94,13 @@ private final class FakeTextField {
     }
 
     /// The replacement's own steps, made on this field.
-    func replace(_ range: NSRange, with replacementText: String) -> Bool {
+    func replace(_ range: NSRange, with replacementText: String) -> TextSpanReplacementResult {
         AccessibilityElementLocator.replaceText(
             inRange: range,
             with: replacementText,
             selectRange: { rangeToSelect in self.select(rangeToSelect) },
             replaceSelection: { selectionReplacement in self.replaceSelection(with: selectionReplacement) },
-            readSelectedRange: { self.selection },
+            readSelectedRange: { self.readSelection() },
             readText: { rangeToRead in self.text(in: rangeToRead) }
         )
     }
@@ -140,13 +155,20 @@ struct LiveTypingKeyUpReplacementTests {
         focusedTextFieldContext: nil
     )
 
-    private func fieldWithTheTypedWords() -> FakeTextField {
-        FakeTextField(text: Self.textBeforeTheTake + Self.typedWords)
+    private func fieldWithTheTypedWords(_ typedWords: String = LiveTypingKeyUpReplacementTests.typedWords) -> FakeTextField {
+        FakeTextField(text: Self.textBeforeTheTake + typedWords)
     }
 
-    private func typer(typingInto field: FakeTextField) -> FocusedFieldLiveTyper {
+    private func typer(
+        typingInto field: FakeTextField,
+        typedWords: String = LiveTypingKeyUpReplacementTests.typedWords
+    ) -> FocusedFieldLiveTyper {
         var ledger = DictationTypingLedger()
-        ledger.recordAppend(Self.typedWords, committedTextNowTyped: "um, the cat", caretLocationBeforeAppend: 5)
+        ledger.recordAppend(
+            typedWords,
+            committedTextNowTyped: typedWords.trimmingCharacters(in: .whitespaces),
+            caretLocationBeforeAppend: 5
+        )
         return FocusedFieldLiveTyper(
             targetCaptureTask: nil,
             lastTextInsertedIntoSameField: { _ in nil },
@@ -165,7 +187,7 @@ struct LiveTypingKeyUpReplacementTests {
         let field = fieldWithTheTypedWords()
         field.refusesTheNextSelectionReplacement = true
 
-        #expect(!field.replace(Self.typedSpan, with: " The cat sat."))
+        #expect(field.replace(Self.typedSpan, with: " The cat sat.") == .notReplaced)
         #expect(field.text == "Note: um, the cat")
         #expect(field.selection == NSRange(location: 17, length: 0),
                 "typed words left selected would be replaced by whatever goes in next")
@@ -175,16 +197,38 @@ struct LiveTypingKeyUpReplacementTests {
         let field = fieldWithTheTypedWords()
         field.ignoresReplacingTheSelection = true
 
-        #expect(!field.replace(Self.typedSpan, with: " The cat sat."))
+        #expect(field.replace(Self.typedSpan, with: " The cat sat.") == .notReplaced)
         #expect(field.text == "Note: um, the cat")
         #expect(field.selection == NSRange(location: 17, length: 0))
+    }
+
+    @Test func aFailedReplacementWhoseSelectionCantBeReadIsCollapsedAndReportedAsUnknown() {
+        let field = fieldWithTheTypedWords()
+        field.refusesTheNextSelectionReplacement = true
+        field.failsTheNextSelectionRead = true
+
+        #expect(field.replace(Self.typedSpan, with: " The cat sat.") == .unknown,
+                "a caret put back blind may sit inside new text that went in unseen")
+        #expect(field.text == "Note: um, the cat")
+        #expect(field.selection == NSRange(location: 17, length: 0))
+    }
+
+    @Test func newTextTheAppLeftSelectedIsCollapsedToTheEndOfThatSelection() {
+        let field = fieldWithTheTypedWords()
+        field.selectsTheTextItTakes = true
+        field.failsTheReadRightAfterTakingText = true
+
+        #expect(field.replace(Self.typedSpan, with: " The cat.") == .notReplaced)
+        #expect(field.text == "Note: The cat.")
+        #expect(field.selection == NSRange(location: 14, length: 0),
+                "the end of what's selected, not where the typed words used to end")
     }
 
     @Test func aReplacementThatWentInUnseenLeavesTheCaretAfterTheNewText() {
         let field = fieldWithTheTypedWords()
         field.failsTheReadRightAfterTakingText = true
 
-        #expect(!field.replace(Self.typedSpan, with: " The cat."), "it couldn't be seen to go in")
+        #expect(field.replace(Self.typedSpan, with: " The cat.") == .notReplaced, "it couldn't be seen to go in")
         #expect(field.text == "Note: The cat.")
         #expect(field.selection == NSRange(location: 14, length: 0),
                 "a caret already after the new text isn't moved to where the typed words ended")
@@ -193,7 +237,7 @@ struct LiveTypingKeyUpReplacementTests {
     @Test func aReplacementThatGoesInIsReported() {
         let field = fieldWithTheTypedWords()
 
-        #expect(field.replace(Self.typedSpan, with: " The cat sat."))
+        #expect(field.replace(Self.typedSpan, with: " The cat sat.") == .replaced)
         #expect(field.text == "Note: The cat sat.")
         #expect(field.selection == NSRange(location: 18, length: 0))
     }
@@ -220,6 +264,37 @@ struct LiveTypingKeyUpReplacementTests {
         #expect(field.text == "Note: The cat sat", "the field no longer holds the typed words, so nothing more goes in")
         #expect(field.insertCount == 0)
         #expect(outcome == .stoppedPartway(typedText: Self.typedWords, reason: .fieldChanged))
+    }
+
+    @Test func anUnseenSwapWhoseSelectionCantBeReadIsNeverDoubled() async {
+        // Cleanup that only adds punctuation keeps the typed words at the start of the swap.
+        let field = fieldWithTheTypedWords(" Hello there")
+        field.failsTheReadRightAfterTakingText = true
+        field.failsTheNextSelectionRead = true
+
+        let outcome = await typer(typingInto: field, typedWords: " Hello there").finish(
+            finalText: "Hello there how are you",
+            cleanedText: "Hello there, how are you?"
+        )
+
+        #expect(field.text == "Note: Hello there, how are you?", "the rest isn't added inside the cleaned take")
+        #expect(field.insertCount == 0)
+        #expect(outcome == .stoppedPartway(typedText: " Hello there", reason: .fieldChanged))
+    }
+
+    @Test func cleanedTextTheAppLeftSelectedGetsNothingAddedAfterIt() async {
+        let field = fieldWithTheTypedWords(" Hello there")
+        field.selectsTheTextItTakes = true
+        field.failsTheReadRightAfterTakingText = true
+
+        let outcome = await typer(typingInto: field, typedWords: " Hello there").finish(
+            finalText: "Hello there how are you",
+            cleanedText: "Hello there, how are you?"
+        )
+
+        #expect(field.text == "Note: Hello there, how are you?")
+        #expect(field.insertCount == 0)
+        #expect(outcome == .stoppedPartway(typedText: " Hello there", reason: .fieldChanged))
     }
 
     @Test func whenTheTypedWordsStaySelectedNothingIsPutInTheirPlace() async {

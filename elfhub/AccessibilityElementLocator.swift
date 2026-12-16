@@ -593,6 +593,20 @@ struct LiveTypingFieldReading: Sendable {
     let textBeforeCaret: String?
 }
 
+/// How a one-step swap of a take's typed words ended.
+nonisolated enum TextSpanReplacementResult: Equatable, Sendable {
+    /// The new text is in the field: it was read back.
+    case replaced
+    /// It didn't go in, or went in unseen. The selection after it was read,
+    /// and words left selected were collapsed to their end: reading the
+    /// field again tells what may go in next.
+    case notReplaced
+    /// It failed and the selection after it couldn't be read, so the caret
+    /// was put at the span's end blind — inside the new text, if that went
+    /// in unseen. Nothing more may go in.
+    case unknown
+}
+
 extension AccessibilityElementLocator {
     /// Reads the focused element off the main thread: its facts, caret and
     /// selection, and whether it's `comparedElement`.
@@ -685,8 +699,8 @@ extension AccessibilityElementLocator {
     }
 
     /// Selects `range` in the element and puts `text` in its place in one
-    /// step (no keys pressed), then checks the field now holds `text` there.
-    /// False otherwise — with nothing left selected, though `text` may have
+    /// step (no keys pressed), then checks the field now holds `text` there
+    /// (`TextSpanReplacementResult`). When it can't tell, `text` may have
     /// gone in unseen, so the caller reads the field again before adding
     /// anything. Only for native text fields: web content can accept this
     /// without its page noticing.
@@ -694,15 +708,19 @@ extension AccessibilityElementLocator {
         inRange range: NSRange,
         of elementReference: AccessibilityElementReference,
         with text: String
-    ) async -> Bool {
+    ) async -> TextSpanReplacementResult {
         await Task.detached(priority: .userInitiated) {
             replaceTextSynchronously(inRange: range, of: elementReference.element, with: text)
         }.value
     }
 
-    nonisolated private static func replaceTextSynchronously(inRange range: NSRange, of element: AXUIElement, with text: String) -> Bool {
+    nonisolated private static func replaceTextSynchronously(
+        inRange range: NSRange, of element: AXUIElement, with text: String
+    ) -> TextSpanReplacementResult {
         guard AXIsProcessTrusted(),
-              copyStringAttributeValue(kAXSubroleAttribute, of: element) != (kAXSecureTextFieldSubrole as String) else { return false }
+              copyStringAttributeValue(kAXSubroleAttribute, of: element) != (kAXSecureTextFieldSubrole as String) else {
+            return .notReplaced
+        }
         AXUIElementSetMessagingTimeout(element, focusedTextFieldMessagingTimeoutInSeconds)
         return replaceText(
             inRange: range,
@@ -729,21 +747,27 @@ extension AccessibilityElementLocator {
         replaceSelection: (String) -> Bool,
         readSelectedRange: () -> NSRange?,
         readText: (NSRange) -> String?
-    ) -> Bool {
+    ) -> TextSpanReplacementResult {
         let replacedRange = NSRange(location: range.location, length: (text as NSString).length)
         if selectRange(range), replaceSelection(text), readText(replacedRange) == text {
-            return true
+            return .replaced
         }
         // Words left selected would be replaced by whatever goes in next
-        // (the rest of the take, or the user's next key), so the selection
-        // collapses to the end of the span — also when it can't be read. A
-        // caret alone stays where it is: after new text that went in but
-        // couldn't be read back.
-        let isOnlyACaretLeft = readSelectedRange()?.length == 0
-        if !isOnlyACaretLeft {
+        // (the rest of the take, or the user's next key), so a selection
+        // collapses to its own end: the span's end while the typed words are
+        // still selected, after the new text when the app left that
+        // selected. A caret alone stays where it is.
+        guard let selectionAfterFailure = readSelectedRange() else {
+            // Collapsed blind, the caret may land inside new text that went
+            // in unseen, right where the typed words used to end: the field
+            // would look untouched, so nothing more may go in.
             _ = selectRange(NSRange(location: NSMaxRange(range), length: 0))
+            return .unknown
         }
-        return false
+        if selectionAfterFailure.length > 0 {
+            _ = selectRange(NSRange(location: NSMaxRange(selectionAfterFailure), length: 0))
+        }
+        return .notReplaced
     }
 
     nonisolated private static func setSelectedTextRange(_ range: NSRange, of element: AXUIElement) -> Bool {

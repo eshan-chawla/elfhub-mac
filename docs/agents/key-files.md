@@ -169,8 +169,9 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`AccessibilityElementLocator.swift`** (~950 lines) — AX hit-test/focused-element facts (off main thread, 50 ms timeout; web page host
   and web-content flag from the enclosing `AXWebArea`), `focusedTextFieldContext` for dictation (role, whether the caret can be set, ≤ 50
   characters before it, never from a secure field; 250 ms timeout), Type as I speak's field reading and one-step replace
-  (`liveTypingFieldReading`, `replaceText(inRange:of:with:)`, which never leaves the words selected when it fails; its steps are a pure
-  `replaceText(inRange:with:…)` over the calls given), `fieldText` for the corrections watch (length checked first), pure
+  (`liveTypingFieldReading`, `replaceText(inRange:of:with:)` → `TextSpanReplacementResult`: after a failure it collapses a selection
+  it can read to its end, and reports `unknown` when it can't; its steps are a pure `replaceText(inRange:with:…)` over the calls
+  given), `fieldText` for the corrections watch (length checked first), pure
   `AccessibilitySnapping` rules, `AccessibilityElementActions` (`AXPress` for
   native buttons, verified text insertion for long plain text), CG↔AppKit global conversion.
 - **`ConsentPolicy.swift`** (~470 lines) — Pure consent decision per action (proceed / explicit confirmation / user's step): negation- and

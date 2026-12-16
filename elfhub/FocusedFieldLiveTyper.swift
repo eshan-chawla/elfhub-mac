@@ -9,8 +9,12 @@
 //  the rest — or, with cleanup, swaps the typed words for the cleaned text
 //  in one Accessibility step while they're untouched; if the swap fails,
 //  the field is read again and the rest goes in once, only while the words
-//  are still exactly as typed. All decisions are the ledger's; this class
-//  only reads the field (through `LiveTypingFieldAccess`) and puts text in.
+//  are still exactly as typed (never when the selection the failed swap
+//  left couldn't be read). All decisions are the ledger's; this class only
+//  reads the field and puts text in. Its key-up reads and writes, and every
+//  addition's putting in, go through `LiveTypingFieldAccess`; the reads
+//  while speaking call `AccessibilityElementLocator.liveTypingFieldReading`
+//  directly.
 //
 //  Commits that arrive while words are still going in wait: only the
 //  latest committed text matters (it holds everything so far).
@@ -30,9 +34,11 @@ enum LiveTypingOutcome: Equatable {
     case stoppedPartway(typedText: String, reason: LiveTypingStopReason)
 }
 
-/// The reads and writes a take makes on its field: Accessibility and typed
-/// keys in the app (`live`), a fake field in tests, so the unit-test host
-/// never calls live Accessibility.
+/// The reads and writes a take makes on its field at key-up, and the
+/// putting in of every addition: Accessibility and typed keys in the app
+/// (`live`), a fake field in tests, so tests of `finish` never call live
+/// Accessibility. The reads while speaking aren't covered: they call
+/// `AccessibilityElementLocator.liveTypingFieldReading` directly.
 struct LiveTypingFieldAccess {
     /// The typed-into field, read again and judged for the take; nil when
     /// it can't be read.
@@ -43,7 +49,7 @@ struct LiveTypingFieldAccess {
     /// Swaps the text in `range` for `replacementText` in one Accessibility
     /// step (`AccessibilityElementLocator.replaceText`).
     var replaceText: (_ range: NSRange, _ typedElementReference: AccessibilityElementReference, _ replacementText: String) async
-        -> Bool
+        -> TextSpanReplacementResult
     /// Puts `text` in at the caret.
     var putText: (_ text: String, _ method: LiveTypingMethod, _ target: DictationTarget, _ shouldContinue: @escaping () -> Bool) async
         -> Bool
@@ -160,8 +166,14 @@ final class FocusedFieldLiveTyper {
             return .finished(textInField: ledger.typedText)
 
         case let .replaceTypedSpan(range, replacementText):
-            if await fieldAccess.replaceText(range, typedElementReference, replacementText) {
+            switch await fieldAccess.replaceText(range, typedElementReference, replacementText) {
+            case .replaced:
                 return .finished(textInField: replacementText)
+            case .unknown:
+                // The caret was put back blind: the field can't be judged.
+                return .stoppedPartway(typedText: ledger.typedText, reason: .fieldChanged)
+            case .notReplaced:
+                break
             }
             // The app didn't take the replacement, or took it unseen. The
             // field is read again, and the raw rest goes in — once — only

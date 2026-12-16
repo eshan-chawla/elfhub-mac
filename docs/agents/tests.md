@@ -36,8 +36,10 @@ One entry per test file, with what it covers.
   the swap to the cleaned text only while untouched, after a failed swap the rest only while the words are exactly as typed, when you
   let go by default)
 - `LiveTypingKeyUpReplacementTests` (a failed key-up swap on a fake field: refused or ignored, the selection collapses to the words'
-  end with nothing deleted; a swap that went in unseen keeps its caret and the rest isn't added again; words left selected get nothing
-  put in their place; the rest goes in once, even when its insert says it failed)
+  end with nothing deleted; a swap that went in unseen keeps its caret and the rest isn't added again; new text the app left selected
+  collapses to its end and gets nothing added after it; a selection that can't be read is reported unknown, so an unseen swap that
+  starts with the typed words is never doubled; words left selected get nothing put in their place; the rest goes in once, even when
+  its insert says it failed)
 - `CommittedTranscriptTests` (Scribe commits at each pause after speech when typing as you speak, never on silence alone or after a short
   word, not early otherwise; AssemblyAI's formatted turns once and in order)
 - `DictationCorrectionLearnerTests` (a fixed name learned, punctuation left off, known words, rewrites, short, unrelated and everyday

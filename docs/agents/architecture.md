@@ -684,9 +684,10 @@
   addition (`DictationTypingLedger`, pure: what's typed, what's new, when to stop) after checking the same app and field are in front
   with the caret right after its own words (`AccessibilityElementLocator.liveTypingFieldReading`), waits while a modifier is held, and
   at key-up swaps its words for the cleaned and expanded text in one Accessibility step while they're untouched (never Backspace).
-  A swap that fails never leaves the words selected (the selection collapses to their end; a caret after new text that went in
-  unseen stays), and the field is read again: the raw rest goes in once, only while the words are exactly as typed with the caret
-  right after them, else nothing more goes in (`keyUpPlanAfterFailedReplacement`), so a failed swap never deletes or doubles words.
+  After a failed swap nothing is put in the words' place: a selection it left collapses to its own end (a caret stays), the field is
+  read again, and the raw rest goes in once, only while the words are exactly as typed with the caret right after them and nothing
+  selected (`keyUpPlanAfterFailedReplacement`); a selection that couldn't be read stops the take (`TextSpanReplacementResult.unknown`),
+  so a failed swap never deletes or doubles words.
   **Learn from my corrections** (off by default, `DictationCorrectionWatcher`): for 30 s after a take is typed, that field is read every
   0.5 s (never elfhub, a privacy-blocked app, a secure field, a private website, a field over 10,240 characters or a locked screen;
   `DictationPrivacyGate` judges both the field noted as the take began and the one found when the watch starts);
