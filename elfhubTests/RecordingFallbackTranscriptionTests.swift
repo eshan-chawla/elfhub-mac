@@ -203,6 +203,103 @@ struct RecordingFallbackTranscriptionTests {
         #expect(DictationKeyGesture.longestTakeSeconds < TakeRecording.defaultMaximumSeconds)
     }
 
+    @Test func anEmptyAnswerToATakeOverTheCapSaysItWasTooLong() async throws {
+        let harness = FallbackHarness(recordingTranscript: "never sent", maximumRecordingSeconds: 3)
+        let session = await harness.start()
+        harness.feedAudibleSpeech(into: session, seconds: 2.5)
+        harness.feedAudibleSpeech(into: session, seconds: 1)
+        session.requestFinalTranscript()
+        harness.innerSession.answer("")
+        let outcome = await harness.waitForOutcome()
+        #expect(outcome == .error("That take was too long to keep (over 10 minutes)."), "not an empty transcript, as if nothing was said")
+        #expect(harness.recordingTranscriptionCount == 0)
+
+        let answeredHarness = FallbackHarness(recordingTranscript: "never sent", maximumRecordingSeconds: 1)
+        let answeredSession = await answeredHarness.start()
+        answeredHarness.feedAudibleSpeech(into: answeredSession, seconds: 2)
+        answeredSession.requestFinalTranscript()
+        answeredHarness.innerSession.answer("every word")
+        let answeredOutcome = await answeredHarness.waitForOutcome()
+        #expect(answeredOutcome == .transcript("every word"), "a complete answer is still used")
+    }
+
+    // MARK: An incomplete answer
+
+    private static let firstStretchMessagesForOpenAI = [
+        #"{"type":"input_audio_buffer.committed","item_id":"item_1"}"#,
+        #"{"type":"conversation.item.input_audio_transcription.completed","item_id":"item_1","transcript":"the first sentence"}"#,
+    ]
+    private static let firstStretchMessagesForScribe = [
+        #"{"message_type":"partial_transcript","text":"the first sentence"}"#,
+    ]
+
+    /// Starts a take whose first stretch the service has transcribed, and lets go.
+    private func takeWithTheFirstStretchHeard(_ harness: LiveStreamFallbackHarness, audibleSeconds: Double = 3) async {
+        let session = await harness.start()
+        harness.feedAudibleSpeech(into: session, seconds: audibleSeconds)
+        let firstStretchMessages = harness.service == .openAILive
+            ? Self.firstStretchMessagesForOpenAI
+            : Self.firstStretchMessagesForScribe
+        for serverMessage in firstStretchMessages {
+            harness.fakeSocket.serverSends(serverMessage)
+        }
+        #expect(await harness.waitForTranscriptUpdate("the first sentence"))
+        session.requestFinalTranscript()
+    }
+
+    @Test(arguments: [LiveStreamFallbackHarness.Service.openAILive, .elevenLabsScribe])
+    func anAnswerCutOffByTheGraceDeadlineIsTranscribedFromTheRecording(service: LiveStreamFallbackHarness.Service) async throws {
+        let harness = LiveStreamFallbackHarness(service: service, recordingTranscription: .success("the whole take"))
+        await takeWithTheFirstStretchHeard(harness)
+        #expect(await harness.handFiredDeadline.waitUntilScheduled())
+        if service == .openAILive {
+            // The last stretch's commit is taken, but its words never come.
+            harness.fakeSocket.serverSends(#"{"type":"input_audio_buffer.committed","item_id":"item_2"}"#)
+        }
+        harness.handFiredDeadline.passTheDeadline()
+        let outcome = await harness.waitForOutcome()
+        #expect(outcome == .transcript("the whole take"))
+        #expect(harness.recordingTranscriptionCount == 1)
+    }
+
+    @Test(arguments: [LiveStreamFallbackHarness.Service.openAILive, .elevenLabsScribe])
+    func aSocketThatBreaksAfterKeyUpGetsTheTakeTranscribedFromTheRecording(service: LiveStreamFallbackHarness.Service) async throws {
+        let harness = LiveStreamFallbackHarness(service: service, recordingTranscription: .success("the whole take"))
+        await takeWithTheFirstStretchHeard(harness)
+        #expect(await harness.handFiredDeadline.waitUntilScheduled())
+        harness.fakeSocket.breaks()
+        let outcome = await harness.waitForOutcome()
+        #expect(outcome == .transcript("the whole take"))
+        #expect(harness.recordingTranscriptionCount == 1, "sent once")
+    }
+
+    @Test func whenTheRecordingCantBeTranscribedTheStreamsWordsAreKept() async throws {
+        let harness = LiveStreamFallbackHarness(
+            service: .openAILive,
+            recordingTranscription: .failure(URLError(.notConnectedToInternet))
+        )
+        await takeWithTheFirstStretchHeard(harness)
+        #expect(await harness.handFiredDeadline.waitUntilScheduled())
+        harness.fakeSocket.breaks()
+        let outcome = await harness.waitForOutcome()
+        #expect(outcome == .transcript("the first sentence"))
+        #expect(harness.recordingTranscriptionCount == 1)
+    }
+
+    @Test func anIncompleteAnswerToATakeOverTheCapSaysItWasTooLong() async throws {
+        let harness = LiveStreamFallbackHarness(
+            service: .openAILive,
+            recordingTranscription: .success("never sent"),
+            maximumRecordingSeconds: 1
+        )
+        await takeWithTheFirstStretchHeard(harness, audibleSeconds: 2)
+        #expect(await harness.handFiredDeadline.waitUntilScheduled())
+        harness.handFiredDeadline.passTheDeadline()
+        let outcome = await harness.waitForOutcome()
+        #expect(outcome == .error("That take was too long to keep (over 10 minutes)."))
+        #expect(harness.recordingTranscriptionCount == 0)
+    }
+
     // MARK: ElevenLabs batch
 
     @Test func theBatchRequestAsksForScribeV3WithTheWordsAndLanguage() {
@@ -252,10 +349,28 @@ struct RecordingFallbackTranscriptionTests {
 
 // MARK: - Test doubles
 
+private func audibleSpeechBuffer(seconds: Double, amplitude: Double) -> AVAudioPCMBuffer {
+    let audioFormat = AVAudioFormat(standardFormatWithSampleRate: 16_000, channels: 1)!
+    let frameCount = AVAudioFrameCount(seconds * 16_000)
+    let audioBuffer = AVAudioPCMBuffer(pcmFormat: audioFormat, frameCapacity: frameCount)!
+    audioBuffer.frameLength = frameCount
+    let samples = audioBuffer.floatChannelData![0]
+    for sampleIndex in 0..<Int(frameCount) {
+        samples[sampleIndex] = Float(amplitude * sin(Double(sampleIndex) * 2 * .pi * 220 / 16_000))
+    }
+    return audioBuffer
+}
+
+/// How a take ended: its transcript, or the error it reported.
+enum TakeOutcome: Equatable {
+    case transcript(String)
+    case error(String)
+}
+
 /// A stream the test answers or fails by hand.
 private final class ControlledStreamingSession: BuddyStreamingTranscriptionSession, @unchecked Sendable {
     let finalTranscriptFallbackDelaySeconds: TimeInterval = 1
-    var callbacks: TranscriptionStreamCallbacks?
+    var callbacks: InnerTranscriptionStreamCallbacks?
     private let lock = NSLock()
     private var askedForFinalTranscript = false
 
@@ -269,8 +384,8 @@ private final class ControlledStreamingSession: BuddyStreamingTranscriptionSessi
         callbacks?.onError(NSError(domain: "test", code: 1))
     }
 
-    func answer(_ transcriptText: String) {
-        callbacks?.onFinalTranscriptReady(transcriptText)
+    func answer(_ transcriptText: String, isComplete: Bool = true) {
+        callbacks?.onFinalTranscriptReady(transcriptText, isComplete)
     }
 }
 
@@ -334,15 +449,16 @@ private final class FallbackHarness: @unchecked Sendable {
     }
 
     func feedAudibleSpeech(into session: RecordingFallbackTranscriptionSession, seconds: Double, amplitude: Double = 0.3) {
-        let audioFormat = AVAudioFormat(standardFormatWithSampleRate: 16_000, channels: 1)!
-        let frameCount = AVAudioFrameCount(seconds * 16_000)
-        let audioBuffer = AVAudioPCMBuffer(pcmFormat: audioFormat, frameCapacity: frameCount)!
-        audioBuffer.frameLength = frameCount
-        let samples = audioBuffer.floatChannelData![0]
-        for sampleIndex in 0..<Int(frameCount) {
-            samples[sampleIndex] = Float(amplitude * sin(Double(sampleIndex) * 2 * .pi * 220 / 16_000))
+        session.appendAudioBuffer(audibleSpeechBuffer(seconds: seconds, amplitude: amplitude))
+    }
+
+    func waitForOutcome() async -> TakeOutcome? {
+        for _ in 0..<3_000 {
+            if let finalTranscript = lock.withLock({ finalTranscript }) { return .transcript(finalTranscript) }
+            if let message = reportedErrors.first { return .error(message) }
+            try? await Task.sleep(nanoseconds: 10_000_000)
         }
-        session.appendAudioBuffer(audioBuffer)
+        return nil
     }
 
     func waitForReportedError() async -> String? {
@@ -357,6 +473,199 @@ private final class FallbackHarness: @unchecked Sendable {
         // Up to 30 s: the full suite runs many tests at once.
         for _ in 0..<3_000 {
             if let finalTranscript = lock.withLock({ finalTranscript }) { return finalTranscript }
+            try? await Task.sleep(nanoseconds: 10_000_000)
+        }
+        return nil
+    }
+}
+
+/// A socket the test speaks for: the server's messages are queued by hand
+/// and handed to the session's `receive` in order; every send succeeds.
+private final class FakeTranscriptionWebSocket: TranscriptionWebSocket, @unchecked Sendable {
+    typealias ReceiveHandler = @Sendable (Result<URLSessionWebSocketTask.Message, Error>) -> Void
+
+    private let lock = NSLock()
+    private let deliveryQueue = DispatchQueue(label: "test.fake-transcription-socket")
+    private var waitingReceiveHandler: ReceiveHandler?
+    private var undeliveredResults: [Result<URLSessionWebSocketTask.Message, Error>] = []
+
+    func resume() {}
+
+    func send(_ message: URLSessionWebSocketTask.Message, completionHandler: @escaping @Sendable (Error?) -> Void) {
+        completionHandler(nil)
+    }
+
+    func receive(completionHandler: @escaping ReceiveHandler) {
+        let resultToDeliver: Result<URLSessionWebSocketTask.Message, Error>? = lock.withLock {
+            guard !undeliveredResults.isEmpty else {
+                waitingReceiveHandler = completionHandler
+                return nil
+            }
+            return undeliveredResults.removeFirst()
+        }
+        if let resultToDeliver {
+            deliveryQueue.async { completionHandler(resultToDeliver) }
+        }
+    }
+
+    func cancel(with closeCode: URLSessionWebSocketTask.CloseCode, reason: Data?) {}
+
+    func serverSends(_ messageText: String) {
+        hand(.success(.string(messageText)))
+    }
+
+    /// The connection drops: the waiting `receive` fails.
+    func breaks() {
+        hand(.failure(URLError(.networkConnectionLost)))
+    }
+
+    private func hand(_ result: Result<URLSessionWebSocketTask.Message, Error>) {
+        let receiveHandler: ReceiveHandler? = lock.withLock {
+            guard let waitingReceiveHandler else {
+                undeliveredResults.append(result)
+                return nil
+            }
+            self.waitingReceiveHandler = nil
+            return waitingReceiveHandler
+        }
+        if let receiveHandler {
+            deliveryQueue.async { receiveHandler(result) }
+        }
+    }
+}
+
+/// The grace deadline after key-up, passed when the test says so.
+final class HandFiredDeadline: @unchecked Sendable {
+    private let lock = NSLock()
+    private var scheduledWorkItem: DispatchWorkItem?
+
+    func schedule(_ delaySeconds: TimeInterval, _ deadlineWorkItem: DispatchWorkItem) {
+        lock.withLock { scheduledWorkItem = deadlineWorkItem }
+    }
+
+    func waitUntilScheduled() async -> Bool {
+        for _ in 0..<3_000 {
+            if lock.withLock({ scheduledWorkItem }) != nil { return true }
+            try? await Task.sleep(nanoseconds: 10_000_000)
+        }
+        return false
+    }
+
+    func passTheDeadline() {
+        lock.withLock { scheduledWorkItem }?.perform()
+    }
+}
+
+/// A real live session (OpenAI live or Scribe) over the fake socket, inside
+/// the recording fallback, with the recording's transcription faked.
+final class LiveStreamFallbackHarness: @unchecked Sendable {
+    enum Service {
+        case openAILive
+        case elevenLabsScribe
+    }
+
+    let service: Service
+    fileprivate let fakeSocket = FakeTranscriptionWebSocket()
+    let handFiredDeadline = HandFiredDeadline()
+    private let recordingTranscription: Result<String, Error>
+    private let maximumRecordingSeconds: Double
+    private let reportedErrors = ReportedErrors()
+    private let lock = NSLock()
+    private var finalTranscript: String?
+    private var latestTranscriptUpdate = ""
+    private var recordingTranscriptions = 0
+    /// Held for the test, as the app holds its take: the session's queued
+    /// work keeps only a weak hold on it.
+    private var startedSession: RecordingFallbackTranscriptionSession?
+
+    init(service: Service, recordingTranscription: Result<String, Error>,
+         maximumRecordingSeconds: Double = TakeRecording.defaultMaximumSeconds) {
+        self.service = service
+        self.recordingTranscription = recordingTranscription
+        self.maximumRecordingSeconds = maximumRecordingSeconds
+    }
+
+    var recordingTranscriptionCount: Int { lock.withLock { recordingTranscriptions } }
+
+    func start() async -> RecordingFallbackTranscriptionSession {
+        switch service {
+        case .openAILive:
+            fakeSocket.serverSends(#"{"type":"transcription_session.updated"}"#)
+        case .elevenLabsScribe:
+            fakeSocket.serverSends(#"{"message_type":"session_started"}"#)
+        }
+        let fakeSocket = self.fakeSocket
+        let handFiredDeadline = self.handFiredDeadline
+        let session = await RecordingFallbackTranscriptionSession.start(
+            serviceName: "Test",
+            startsStream: true,
+            startStream: { [service] streamCallbacks in
+                switch service {
+                case .openAILive:
+                    let session = OpenAILiveTranscriptionSession(
+                        apiKey: "test-key",
+                        makeWebSocket: { _ in fakeSocket },
+                        keywords: [],
+                        languageCode: nil,
+                        scheduleFinalTranscriptDeadline: handFiredDeadline.schedule,
+                        onTranscriptUpdate: streamCallbacks.onTranscriptUpdate,
+                        onCommittedTextUpdate: streamCallbacks.onCommittedTextUpdate,
+                        onFinalTranscriptReady: streamCallbacks.onFinalTranscriptReady,
+                        onError: streamCallbacks.onError
+                    )
+                    try await session.open()
+                    return session
+                case .elevenLabsScribe:
+                    let session = ElevenLabsScribeTranscriptionSession(
+                        apiKey: "test-key",
+                        makeWebSocket: { _ in fakeSocket },
+                        keyterms: [],
+                        languageCode: nil,
+                        model: ElevenLabsScribeProtocol.defaultModel,
+                        commitsAtEveryPause: false,
+                        scheduleFinalTranscriptDeadline: handFiredDeadline.schedule,
+                        onTranscriptUpdate: streamCallbacks.onTranscriptUpdate,
+                        onCommittedTextUpdate: streamCallbacks.onCommittedTextUpdate,
+                        onFinalTranscriptReady: streamCallbacks.onFinalTranscriptReady,
+                        onError: streamCallbacks.onError
+                    )
+                    try await session.open()
+                    return session
+                }
+            },
+            transcribeRecording: { [self] _ in
+                lock.withLock { recordingTranscriptions += 1 }
+                return try recordingTranscription.get()
+            },
+            recordingWaitSeconds: { _ in 5 },
+            maximumRecordingSeconds: maximumRecordingSeconds,
+            callbacks: TranscriptionStreamCallbacks(
+                onTranscriptUpdate: { [self] transcriptText in lock.withLock { latestTranscriptUpdate = transcriptText } },
+                onCommittedTextUpdate: { _ in },
+                onFinalTranscriptReady: { [self] transcriptText in lock.withLock { finalTranscript = transcriptText } },
+                onError: { [self] error in reportedErrors.record(error.localizedDescription) }
+            )
+        )
+        lock.withLock { startedSession = session }
+        return session
+    }
+
+    func feedAudibleSpeech(into session: RecordingFallbackTranscriptionSession, seconds: Double) {
+        session.appendAudioBuffer(audibleSpeechBuffer(seconds: seconds, amplitude: 0.3))
+    }
+
+    func waitForTranscriptUpdate(_ expectedTranscriptText: String) async -> Bool {
+        for _ in 0..<3_000 {
+            if lock.withLock({ latestTranscriptUpdate }) == expectedTranscriptText { return true }
+            try? await Task.sleep(nanoseconds: 10_000_000)
+        }
+        return false
+    }
+
+    func waitForOutcome() async -> TakeOutcome? {
+        for _ in 0..<3_000 {
+            if let finalTranscript = lock.withLock({ finalTranscript }) { return .transcript(finalTranscript) }
+            if let message = reportedErrors.first { return .error(message) }
             try? await Task.sleep(nanoseconds: 10_000_000)
         }
         return nil

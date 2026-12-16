@@ -328,7 +328,7 @@ final class ElevenLabsScribeTranscriptionProvider: BuddyTranscriptionProvider {
             startStream: { streamCallbacks in
                 let session = ElevenLabsScribeTranscriptionSession(
                     apiKey: apiKey,
-                    urlSession: urlSession,
+                    makeWebSocket: { websocketRequest in urlSession.webSocketTask(with: websocketRequest) },
                     keyterms: keyterms,
                     languageCode: languageCode,
                     model: ElevenLabsScribeProtocol.chosenModel,
@@ -355,7 +355,7 @@ final class ElevenLabsScribeTranscriptionProvider: BuddyTranscriptionProvider {
     }
 }
 
-private final class ElevenLabsScribeTranscriptionSession: NSObject, BuddyStreamingTranscriptionSession {
+final class ElevenLabsScribeTranscriptionSession: NSObject, BuddyStreamingTranscriptionSession {
     /// How long to wait for the committed text after letting go, before
     /// using what was heard so far.
     private static let explicitFinalTranscriptGracePeriodSeconds = 2.0
@@ -370,15 +370,16 @@ private final class ElevenLabsScribeTranscriptionSession: NSObject, BuddyStreami
     private let onTranscriptUpdate: (String) -> Void
     /// Every committed segment so far, each time one comes (Type as I speak).
     private let onCommittedTextUpdate: (String) -> Void
-    private let onFinalTranscriptReady: (String) -> Void
+    private let onFinalTranscriptReady: (_ transcriptText: String, _ isComplete: Bool) -> Void
     private let onError: (Error) -> Void
 
     private let stateQueue = DispatchQueue(label: "com.elfhub.elevenlabs-scribe.state")
     private let sendQueue = DispatchQueue(label: "com.elfhub.elevenlabs-scribe.send")
     private let audioPCM16Converter = BuddyPCM16AudioConverter(targetSampleRate: Double(ElevenLabsScribeProtocol.sampleRate))
-    private let urlSession: URLSession
+    private let makeWebSocket: (URLRequest) -> any TranscriptionWebSocket
+    private let scheduleFinalTranscriptDeadline: FinalTranscriptDeadlineScheduler
 
-    private var webSocketTask: URLSessionWebSocketTask?
+    private var webSocketTask: (any TranscriptionWebSocket)?
     /// Audio not sent yet, until it makes a whole chunk. Only touched on
     /// `sendQueue`, which also keeps the chunks in order.
     private var pendingPCM16AudioData = Data()
@@ -400,18 +401,20 @@ private final class ElevenLabsScribeTranscriptionSession: NSObject, BuddyStreami
 
     init(
         apiKey: String,
-        urlSession: URLSession,
+        makeWebSocket: @escaping (URLRequest) -> any TranscriptionWebSocket,
         keyterms: [String],
         languageCode: String?,
         model: ElevenLabsScribeProtocol.Model,
         commitsAtEveryPause: Bool,
+        scheduleFinalTranscriptDeadline: @escaping FinalTranscriptDeadlineScheduler = FinalTranscriptDeadline.onTheMainQueue,
         onTranscriptUpdate: @escaping (String) -> Void,
         onCommittedTextUpdate: @escaping (String) -> Void,
-        onFinalTranscriptReady: @escaping (String) -> Void,
+        onFinalTranscriptReady: @escaping (_ transcriptText: String, _ isComplete: Bool) -> Void,
         onError: @escaping (Error) -> Void
     ) {
         self.apiKey = apiKey
-        self.urlSession = urlSession
+        self.makeWebSocket = makeWebSocket
+        self.scheduleFinalTranscriptDeadline = scheduleFinalTranscriptDeadline
         self.keyterms = keyterms
         self.languageCode = languageCode
         self.model = model
@@ -426,15 +429,16 @@ private final class ElevenLabsScribeTranscriptionSession: NSObject, BuddyStreami
         var websocketRequest = URLRequest(url: try ElevenLabsScribeProtocol.websocketURL(keyterms: keyterms, languageCode: languageCode, model: model))
         websocketRequest.setValue(apiKey, forHTTPHeaderField: "xi-api-key")
 
-        let webSocketTask = urlSession.webSocketTask(with: websocketRequest)
+        let webSocketTask = makeWebSocket(websocketRequest)
         self.webSocketTask = webSocketTask
         webSocketTask.resume()
-
-        receiveNextMessage()
 
         try await withCheckedThrowingContinuation { continuation in
             stateQueue.async {
                 self.readyContinuation = continuation
+                // Listening only once the wait is set up, so a quick
+                // session_started can't come before anyone waits for it.
+                self.receiveNextMessage()
             }
         }
     }
@@ -604,10 +608,7 @@ private final class ElevenLabsScribeTranscriptionSession: NSObject, BuddyStreami
             }
         }
         explicitFinalTranscriptDeadlineWorkItem = deadlineWorkItem
-        DispatchQueue.main.asyncAfter(
-            deadline: .now() + Self.explicitFinalTranscriptGracePeriodSeconds,
-            execute: deadlineWorkItem
-        )
+        scheduleFinalTranscriptDeadline(Self.explicitFinalTranscriptGracePeriodSeconds, deadlineWorkItem)
     }
 
     private func deliverFinalTranscriptIfNeeded(_ transcriptText: String) {
@@ -615,7 +616,9 @@ private final class ElevenLabsScribeTranscriptionSession: NSObject, BuddyStreami
         hasDeliveredFinalTranscript = true
         explicitFinalTranscriptDeadlineWorkItem?.cancel()
         explicitFinalTranscriptDeadlineWorkItem = nil
-        onFinalTranscriptReady(transcriptText)
+        // At the grace deadline or after the socket broke, a commit is
+        // still unanswered: the answer says it's incomplete.
+        onFinalTranscriptReady(transcriptText, unansweredCommitCount == 0)
         webSocketTask?.cancel(with: .normalClosure, reason: nil)
     }
 

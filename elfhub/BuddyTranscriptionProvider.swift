@@ -29,6 +29,28 @@ extension BuddyStreamingTranscriptionSession {
     func provideTextBeforeSpeech(_ textBeforeSpeech: String) {}
 }
 
+/// The socket a live session talks to its speech service through: a
+/// `URLSessionWebSocketTask`, or a test's stand-in that answers by hand.
+protocol TranscriptionWebSocket: AnyObject {
+    func resume()
+    func send(_ message: URLSessionWebSocketTask.Message, completionHandler: @escaping @Sendable (Error?) -> Void)
+    func receive(completionHandler: @escaping @Sendable (Result<URLSessionWebSocketTask.Message, Error>) -> Void)
+    func cancel(with closeCode: URLSessionWebSocketTask.CloseCode, reason: Data?)
+}
+
+extension URLSessionWebSocketTask: TranscriptionWebSocket {}
+
+/// Runs `deadlineWorkItem` once `delaySeconds` have passed: how a live
+/// session stops waiting for the last words after key-up. Tests pass their
+/// own, to make the deadline pass when they choose.
+typealias FinalTranscriptDeadlineScheduler = (_ delaySeconds: TimeInterval, _ deadlineWorkItem: DispatchWorkItem) -> Void
+
+nonisolated enum FinalTranscriptDeadline {
+    static let onTheMainQueue: FinalTranscriptDeadlineScheduler = { delaySeconds, deadlineWorkItem in
+        DispatchQueue.main.asyncAfter(deadline: .now() + delaySeconds, execute: deadlineWorkItem)
+    }
+}
+
 /// What a take asks of its speech-to-text session, decided before it
 /// connects (some services take it in the connection's address).
 struct TranscriptionSessionOptions: Equatable {

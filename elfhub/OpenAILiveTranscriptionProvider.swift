@@ -19,7 +19,9 @@
 //  (`OpenAILiveTranscriptItems`). Completed items in order are committed
 //  text (Type as I speak). Letting go commits the rest, and the answer
 //  waits for every commit to be acknowledged and every item completed; an
-//  empty commit (`input_audio_buffer_commit_empty`) counts as answered.
+//  empty commit (`input_audio_buffer_commit_empty`) counts as answered. An
+//  answer given before that (the grace deadline passed, or the socket
+//  broke) says it isn't complete, and the take's recording is transcribed.
 //
 
 import AVFoundation
@@ -311,7 +313,7 @@ final class OpenAILiveTranscriptionProvider: BuddyTranscriptionProvider {
             startStream: { streamCallbacks in
                 let session = OpenAILiveTranscriptionSession(
                     apiKey: apiKey,
-                    urlSession: urlSession,
+                    makeWebSocket: { websocketRequest in urlSession.webSocketTask(with: websocketRequest) },
                     keywords: keyterms,
                     languageCode: languageCode,
                     onTranscriptUpdate: streamCallbacks.onTranscriptUpdate,
@@ -336,7 +338,7 @@ final class OpenAILiveTranscriptionProvider: BuddyTranscriptionProvider {
     }
 }
 
-private final class OpenAILiveTranscriptionSession: NSObject, BuddyStreamingTranscriptionSession {
+final class OpenAILiveTranscriptionSession: NSObject, BuddyStreamingTranscriptionSession {
     /// How long to wait for the last stretch's words after letting go,
     /// before using what was heard so far.
     private static let explicitFinalTranscriptGracePeriodSeconds = 5.0
@@ -348,15 +350,16 @@ private final class OpenAILiveTranscriptionSession: NSObject, BuddyStreamingTran
     private let languageCode: String?
     private let onTranscriptUpdate: (String) -> Void
     private let onCommittedTextUpdate: (String) -> Void
-    private let onFinalTranscriptReady: (String) -> Void
+    private let onFinalTranscriptReady: (_ transcriptText: String, _ isComplete: Bool) -> Void
     private let onError: (Error) -> Void
 
     private let stateQueue = DispatchQueue(label: "com.elfhub.openai-live.state")
     private let sendQueue = DispatchQueue(label: "com.elfhub.openai-live.send")
     private let audioPCM16Converter = BuddyPCM16AudioConverter(targetSampleRate: Double(OpenAILiveTranscriptionProtocol.sampleRate))
-    private let urlSession: URLSession
+    private let makeWebSocket: (URLRequest) -> any TranscriptionWebSocket
+    private let scheduleFinalTranscriptDeadline: FinalTranscriptDeadlineScheduler
 
-    private var webSocketTask: URLSessionWebSocketTask?
+    private var webSocketTask: (any TranscriptionWebSocket)?
     /// `sendQueue` only: audio not sent yet, until it makes a whole chunk;
     /// whether audio went since the last commit; when to commit.
     private var pendingPCM16AudioData = Data()
@@ -376,16 +379,18 @@ private final class OpenAILiveTranscriptionSession: NSObject, BuddyStreamingTran
 
     init(
         apiKey: String,
-        urlSession: URLSession,
+        makeWebSocket: @escaping (URLRequest) -> any TranscriptionWebSocket,
         keywords: [String],
         languageCode: String?,
+        scheduleFinalTranscriptDeadline: @escaping FinalTranscriptDeadlineScheduler = FinalTranscriptDeadline.onTheMainQueue,
         onTranscriptUpdate: @escaping (String) -> Void,
         onCommittedTextUpdate: @escaping (String) -> Void,
-        onFinalTranscriptReady: @escaping (String) -> Void,
+        onFinalTranscriptReady: @escaping (_ transcriptText: String, _ isComplete: Bool) -> Void,
         onError: @escaping (Error) -> Void
     ) {
         self.apiKey = apiKey
-        self.urlSession = urlSession
+        self.makeWebSocket = makeWebSocket
+        self.scheduleFinalTranscriptDeadline = scheduleFinalTranscriptDeadline
         self.keywords = keywords
         self.languageCode = languageCode
         self.onTranscriptUpdate = onTranscriptUpdate
@@ -406,21 +411,22 @@ private final class OpenAILiveTranscriptionSession: NSObject, BuddyStreamingTran
         var websocketRequest = URLRequest(url: websocketURL)
         websocketRequest.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
 
-        let webSocketTask = urlSession.webSocketTask(with: websocketRequest)
+        let webSocketTask = makeWebSocket(websocketRequest)
         self.webSocketTask = webSocketTask
         webSocketTask.resume()
-
-        receiveNextMessage()
-        sendQueue.async {
-            self.sendTextOnSendQueue(OpenAILiveTranscriptionProtocol.sessionUpdateMessage(
-                keywords: self.keywords,
-                languageCode: self.languageCode
-            ))
-        }
 
         try await withCheckedThrowingContinuation { continuation in
             stateQueue.async {
                 self.readyContinuation = continuation
+                // Listening and asking only once the wait is set up, so a
+                // quick answer can't come before anyone waits for it.
+                self.receiveNextMessage()
+                self.sendQueue.async {
+                    self.sendTextOnSendQueue(OpenAILiveTranscriptionProtocol.sessionUpdateMessage(
+                        keywords: self.keywords,
+                        languageCode: self.languageCode
+                    ))
+                }
             }
         }
     }
@@ -579,11 +585,15 @@ private final class OpenAILiveTranscriptionSession: NSObject, BuddyStreamingTran
         }
     }
 
+    /// Call only on `stateQueue`. Every commit acknowledged and every item
+    /// completed: the transcript holds every stretch of the take.
+    private var hasEveryStretchBeenTranscribed: Bool {
+        unacknowledgedCommitCount == 0 && transcriptItems.areAllCommittedItemsCompleted
+    }
+
     /// Call only on `stateQueue`.
     private func deliverFinalTranscriptIfEverythingIsIn() {
-        guard isAwaitingExplicitFinalTranscript,
-              unacknowledgedCommitCount == 0,
-              transcriptItems.areAllCommittedItemsCompleted else { return }
+        guard isAwaitingExplicitFinalTranscript, hasEveryStretchBeenTranscribed else { return }
         deliverFinalTranscriptIfNeeded(transcriptItems.fullTranscript)
     }
 
@@ -596,10 +606,7 @@ private final class OpenAILiveTranscriptionSession: NSObject, BuddyStreamingTran
             }
         }
         explicitFinalTranscriptDeadlineWorkItem = deadlineWorkItem
-        DispatchQueue.main.asyncAfter(
-            deadline: .now() + Self.explicitFinalTranscriptGracePeriodSeconds,
-            execute: deadlineWorkItem
-        )
+        scheduleFinalTranscriptDeadline(Self.explicitFinalTranscriptGracePeriodSeconds, deadlineWorkItem)
     }
 
     /// Call only on `stateQueue`.
@@ -608,7 +615,9 @@ private final class OpenAILiveTranscriptionSession: NSObject, BuddyStreamingTran
         hasDeliveredFinalTranscript = true
         explicitFinalTranscriptDeadlineWorkItem?.cancel()
         explicitFinalTranscriptDeadlineWorkItem = nil
-        onFinalTranscriptReady(transcriptText)
+        // At the grace deadline or after the socket broke, a stretch is
+        // still out: the answer says it's incomplete.
+        onFinalTranscriptReady(transcriptText, hasEveryStretchBeenTranscribed)
         webSocketTask?.cancel(with: .normalClosure, reason: nil)
     }
 

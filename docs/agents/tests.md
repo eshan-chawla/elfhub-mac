@@ -52,8 +52,10 @@ One entry per test file, with what it covers.
   keywords cut to what OpenAI takes, audio as base64 in 24 kHz chunks, server messages, items in the order said, a failed item skipped,
   commits at a pause after speech or a long stretch, never on silence alone, the choice with the OpenAI key)
 - `RecordingFallbackTranscriptionTests` (audible seconds counted, a take over the limit not kept; a failed, unstarted or empty stream
-  transcribed from the recording, a stream's answer used as it is, a recording-only take; Scribe's batch request, answers and refused
-  keyterms, and which takes use it)
+  transcribed from the recording, a stream's answer used as it is, a recording-only take; OpenAI live and Scribe sessions over a fake
+  socket: an answer cut off by the grace deadline or by a socket that breaks after key-up transcribed from the recording once, the
+  stream's words kept when the recording can't be; a take over the cap says it was too long, also after an empty or incomplete answer;
+  Scribe's batch request, answers and refused keyterms, and which takes use it)
 - `OnDeviceTranscriptionGuardTests` (`[BLANK_AUDIO]` is no words, a short take whole, long takes cut inside their pauses or at the limit,
   a silent take never decoded, an empty answer tried once more and a second believed)
 - `AppUpdateTests` (which builds update, feed override, shipped Sparkle settings)

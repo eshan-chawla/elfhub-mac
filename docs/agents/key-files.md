@@ -199,9 +199,10 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   take's snippet phrases after the user's words), and live audio-level reporting for waveform feedback.
 - **`CaptureFirstAudioBuffer.swift`** (~90 lines) — Copies of the microphone's buffers while the speech service connects (locked, at most
   30 s), handed to the session in order when it attaches; afterwards buffers go straight through.
-- **`BuddyTranscriptionProvider.swift`** (~425 lines) — Transcription protocol (sessions may take `provideTextBeforeSpeech`; most ignore
+- **`BuddyTranscriptionProvider.swift`** (~450 lines) — Transcription protocol (sessions may take `provideTextBeforeSpeech`; most ignore
   it; `TranscriptionSessionOptions`: commit text while speaking, a Dictate take; `canCommitTextWhileSpeaking`),
-  `TranscriptionProviderChoice`,
+  `TranscriptionWebSocket` (the live sessions' socket: `URLSessionWebSocketTask`, or a test's fake), `FinalTranscriptDeadline` (when a
+  live session stops waiting after key-up; tests pass it by hand), `TranscriptionProviderChoice`,
   `WhisperTranscriptionEndpointPreset`, `WhisperTranscriptionSettings`, and the factory.
 - **`AssemblyAIStreamingTranscriptionProvider.swift`** (~505 lines) — AssemblyAI v3 websocket streaming with the user's own key. Shares one
   URLSession across sessions; reports formatted turns as committed text for typing as you speak.
@@ -986,22 +987,25 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   (pure: the model, v3 Live by default or v2 Realtime, chosen in the Scribe row's editor; address and keyterms within the budget, audio
   sent in chunks of at least 100 ms, the committing chunk ending in silence, `previous_text` (≤ 50 characters) on the first chunk, warnings
   that don't end the session read as advisory), `ScribeCommitScheduler` (pure: a long take commits at the first 0.2 s pause after 20 s,
-  or at 30 s; at every pause when typing as you speak) and the streaming session, whose answer at key-up waits for every commit sent;
-  the provider wraps it in `RecordingFallbackTranscriptionSession`, with batch scribe_v3 behind it.
+  or at 30 s; at every pause when typing as you speak) and the streaming session, whose answer at key-up waits for every commit sent
+  (one given at the grace deadline or after the socket broke says it is incomplete); the provider wraps it in
+  `RecordingFallbackTranscriptionSession`, with batch scribe_v3 behind it.
 - **`ElevenLabsScribeBatchTranscription.swift`** (~250 lines) — Scribe's batch endpoint (`POST /v1/speech-to-text`, scribe_v3):
   `ElevenLabsScribeBatch` (pure: the "Dictate with Scribe v3" setting, which takes use it, the multipart body without audio events or
   timestamps, keyterms within the batch limits and ≤ 5 words, and the answer: `[pause]` and audio too short are no words, refused
   keyterms retried once without them) and `ElevenLabsScribeBatchTranscriber` (silence gate, M4A, redirects refused).
-- **`RecordingFallbackTranscription.swift`** (~325 lines) — `TakeRecording` (pure: the take's 16 kHz audio and its audible seconds,
+- **`RecordingFallbackTranscription.swift`** (~405 lines) — `TakeRecording` (pure: the take's 16 kHz audio and its audible seconds,
   ≤ 10 minutes), `RecordingFallbackDecision` (pure) and `RecordingFallbackTranscriptionSession`: wraps a stream, keeps the recording, and
-  when the stream fails, can't start, or answers nothing to over 2 s of speech, transcribes the recording once at key-up with the same
-  service's file endpoint; or records only (Dictate with Scribe v3).
+  when the stream fails, can't start, answers nothing to over 2 s of speech, or answers incompletely (`InnerTranscriptionStreamCallbacks`:
+  the inner session's final answer says whether it is complete), transcribes the recording once at key-up with the same service's file
+  endpoint (an incomplete answer's words are kept if that gives none); over the cap it says the take was too long; or records only
+  (Dictate with Scribe v3).
 - **`OpenAILiveTranscriptionProvider.swift`** (~655 lines) — OpenAI live speech recognition (`gpt-live-transcribe`) with an OpenAI key:
   `OpenAILiveTranscriptionProtocol` (pure: the transcription socket, the `session.update` with keywords and language and no turn
   detection, 24 kHz audio in chunks of ≥ 100 ms, server messages and friendly errors), `OpenAILiveTranscriptItems` (pure: items in commit
   order), `OpenAILiveCommitScheduler` (pure: a 0.6 s pause after ≥ 1 s of speech, or 30 s), and the session (refused vocabulary or
-  language retried once without; the answer at key-up waits for every commit), wrapped in `RecordingFallbackTranscriptionSession` with
-  gpt-transcribe behind it.
+  language retried once without; the answer at key-up waits for every commit, and one given at the grace deadline or after the socket
+  broke says it is incomplete), wrapped in `RecordingFallbackTranscriptionSession` with gpt-transcribe behind it.
 - **`ProviderAccountBalance.swift`** (~420 lines) — What's left on the user's accounts, for providers whose API reports it with an ordinary
   key: `ProviderAccountBalanceService` (OpenRouter `GET /api/v1/key` — the key's limit or spend; DeepSeek `GET /user/balance`; ElevenLabs
   `GET /v1/user/subscription` — characters left; matched by preset or address), `ProviderAccountBalanceParsing` (pure),
