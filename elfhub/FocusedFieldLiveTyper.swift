@@ -35,7 +35,7 @@ final class FocusedFieldLiveTyper {
     /// False once the take is thrown away (Esc): typing stops between characters.
     private let shouldContinue: () -> Bool
 
-    private var ledger = DictationTypingLedger()
+    private var ledger: DictationTypingLedger
     private var target: DictationTarget?
     /// The element the first words went into; later reads must find it focused.
     private var typedElementReference: AccessibilityElementReference?
@@ -45,8 +45,12 @@ final class FocusedFieldLiveTyper {
     init(
         targetCaptureTask: Task<DictationTarget?, Never>?,
         lastTextInsertedIntoSameField: @escaping (DictationTarget) -> String?,
-        shouldContinue: @escaping () -> Bool
+        shouldContinue: @escaping () -> Bool,
+        initialLedger: DictationTypingLedger = DictationTypingLedger(),
+        initialTarget: DictationTarget? = nil
     ) {
+        self.ledger = initialLedger
+        self.target = initialTarget
         self.targetCaptureTask = targetCaptureTask
         self.lastTextInsertedIntoSameField = lastTextInsertedIntoSameField
         self.shouldContinue = shouldContinue
@@ -54,6 +58,8 @@ final class FocusedFieldLiveTyper {
 
     var hasTypedAnything: Bool { ledger.hasTypedAnything }
     var typedText: String { ledger.typedText }
+    /// The app and field the words went into (nil until typing began).
+    var targetTypedInto: DictationTarget? { target }
 
     /// Lets words already going in finish.
     func waitForTypingInProgress() async {

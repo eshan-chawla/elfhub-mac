@@ -81,7 +81,8 @@ final class FocusedFieldDictationController: ObservableObject {
     private var targetCaptureTask: Task<DictationTarget?, Never>?
     /// Type as I speak, for the take now running; nil when it types when
     /// let go.
-    private var liveTyper: FocusedFieldLiveTyper?
+    /// Internal so tests can stand in a typer that already typed.
+    var liveTyper: FocusedFieldLiveTyper?
     /// Learn from my corrections: reads the last take's field for 30 s.
     private let correctionWatcher = DictationCorrectionWatcher()
     /// Waits for the Dictate key to have been held alone, then begins the
@@ -91,6 +92,12 @@ final class FocusedFieldDictationController: ObservableObject {
     private var hasShownPillForCurrentTake = false
     /// Esc, a chord, a slip or a mode change: type nothing, say nothing.
     private var wasCurrentTakeDiscarded = false
+    /// The take's one action-log entry was already recorded (so a discarded
+    /// take that typed words is never logged twice).
+    private var hasRecordedActionLogEntryForCurrentTake = false
+    /// Where the take's action-log entry goes. Tests replace it so the real
+    /// action log is never touched.
+    var recordActionLogEntry: (ComputerUseAuditEntry) -> Void = { ComputerUseAuditLog.shared.record($0) }
     /// The take was finished before the microphone was recording.
     private var wasFinishedBeforeRecordingStarted = false
     /// What elfhub last typed, and where: for spacing the next take.
@@ -328,6 +335,7 @@ final class FocusedFieldDictationController: ObservableObject {
         isTakeActive = true
         hasShownPillForCurrentTake = false
         wasCurrentTakeDiscarded = false
+        hasRecordedActionLogEntryForCurrentTake = false
         wasFinishedBeforeRecordingStarted = false
         dictationLatencyTimeline.startTurn(trigger: .dictateKeyPressed)
         prepareForTake()
@@ -625,6 +633,7 @@ final class FocusedFieldDictationController: ObservableObject {
     }
 
     private func endTake(resultMessage: String?) {
+        recordDiscardedTakeThatTypedWordsInActionLog()
         takeCapTimer?.invalidate()
         takeCapTimer = nil
         pendingStartTask = nil
@@ -638,11 +647,29 @@ final class FocusedFieldDictationController: ObservableObject {
     /// One action-log entry per take: where, how, and how long — never the
     /// words.
     private func recordInActionLog(insertionOutcome: DictationInsertionOutcome, textToInsert: String, target: DictationTarget?) {
-        ComputerUseAuditLog.shared.record(DictationActionLogEntry.make(
+        hasRecordedActionLogEntryForCurrentTake = true
+        recordActionLogEntry(DictationActionLogEntry.make(
             insertionOutcome: insertionOutcome,
             textToInsert: textToInsert,
             target: target,
             wasTakeDiscarded: wasCurrentTakeDiscarded,
+            date: Date()
+        ))
+    }
+}
+
+extension FocusedFieldDictationController {
+    /// A take thrown away (Esc, another key, a mouse press, a mode change, a
+    /// cancel during cleanup) after "As you speak" already typed words still
+    /// changed a field, so it gets its one entry. A discarded take that typed
+    /// nothing logs nothing, and a take already logged is never logged again.
+    fileprivate func recordDiscardedTakeThatTypedWordsInActionLog() {
+        guard wasCurrentTakeDiscarded, !hasRecordedActionLogEntryForCurrentTake,
+              let liveTyper, liveTyper.hasTypedAnything else { return }
+        hasRecordedActionLogEntryForCurrentTake = true
+        recordActionLogEntry(DictationActionLogEntry.makeForDiscardedTake(
+            typedCharacterCount: liveTyper.typedText.count,
+            target: liveTyper.targetTypedInto,
             date: Date()
         ))
     }
@@ -696,6 +723,29 @@ enum DictationActionLogEntry {
             consentDecision: decision,
             approvalProvenance: nil,
             outcome: auditOutcome
+        )
+    }
+
+    /// A take discarded after words were already typed as they were said:
+    /// the field changed, so it is logged — the length only, never the words.
+    static func makeForDiscardedTake(
+        typedCharacterCount: Int,
+        target: DictationTarget?,
+        date: Date
+    ) -> ComputerUseAuditEntry {
+        let focusedElementFacts = target?.focusedTextFieldContext?.elementFacts
+        return ComputerUseAuditEntry(
+            date: date,
+            actionKind: "dictate",
+            actionSummary: "dictated \(typedCharacterCount) characters (as you spoke), then the take was discarded",
+            targetRole: focusedElementFacts?.role,
+            targetTitle: nil,
+            targetApplicationBundleIdentifier: target?.bundleIdentifier,
+            webPageHost: focusedElementFacts?.webPageHost,
+            frontmostApplicationBundleIdentifier: target?.bundleIdentifier,
+            consentDecision: "proceed: the user's own words, on their Dictate key",
+            approvalProvenance: nil,
+            outcome: .stoppedByUser
         )
     }
 
