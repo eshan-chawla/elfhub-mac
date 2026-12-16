@@ -21,8 +21,8 @@
 //      focused text view, directly — never Accessibility on our own process.
 //   2. Accessibility insert into a native text field, checked to have
 //      changed the value.
-//   3. Paste (if on), checked by the app reading the clipboard. Once ⌘V
-//      was pressed and not read, nothing else is tried.
+//   3. Paste (if on), checked by something reading the clipboard. Once ⌘V
+//      was pressed, nothing else is tried, read or not.
 //   4. Typing the characters, line breaks as spaces.
 //
 
@@ -216,12 +216,20 @@ enum DictationInsertionOutcome: Equatable {
     case refused(DictationInsertionRefusal)
     /// Every method was tried and none worked (or typing was stopped).
     case failed
+    /// ⌘V was pressed and the app hadn't read the paste by the deadline: it
+    /// may still paste, and the words wait in the menu bar for Copy.
+    case pastePressedButUnread
     /// Typed as it was said (Type as I speak); `textInField` is everything
     /// the take put in the field.
     case typedAsYouSpoke(textInField: String)
     /// Part was typed as it was said, then typing stopped; the whole take
     /// waits in the menu bar for Copy.
     case partlyTypedAsYouSpoke(typedText: String, stopReason: LiveTypingStopReason)
+}
+
+extension DictationInsertionOutcome {
+    /// The pill's words after a ⌘V the app hasn't read yet.
+    static let unreadPastePillMessage = "it may still paste. if it doesn't, copy it from the menu bar"
 }
 
 /// How one method of the ladder went.
@@ -302,8 +310,8 @@ enum FocusedFieldTextInserter {
     }
 
     /// Tries the plan's methods in order until one puts the words in. A
-    /// pressed ⌘V the app hasn't read ends the ladder as failed (the words
-    /// wait in the menu bar for Copy): the app may still paste them late.
+    /// pressed ⌘V the app hasn't read ends the ladder (the words wait in the
+    /// menu bar for Copy): the app may still paste them late.
     static func insertByTheFirstMethodThatWorks(
         _ methods: [DictationInsertionMethod],
         insertedText: String,
@@ -315,7 +323,7 @@ enum FocusedFieldTextInserter {
             case .inserted:
                 return .inserted(method: method, insertedText: insertedText)
             case .pastePressedButUnread:
-                return .failed
+                return .pastePressedButUnread
             case .notInserted:
                 guard shouldContinue() else { return .failed }
             }

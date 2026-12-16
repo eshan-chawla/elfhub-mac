@@ -29,12 +29,14 @@ One entry per test file, with what it covers.
   never read, `DictationPrivacyGate`'s table (the field's owner or the app in front blocked, a private or unreadable page, and with
   "Keep private websites private" off only the blocked app still counting), no text
   before the caret sent from a blocked app or a private website, a panel over another app judged by the field's owner (no read, no
-  typing, no corrections watch), no Return or Tab typed, spacing, the paste fallback's restore timing and change count, heard text
+  typing, no corrections watch), no Return or Tab typed, spacing, the paste fallback's deadline, 3 s and change count, heard text
   split, the pill's dictation states, a take typed as it was said still one action-log entry)
-- `DictationPasteFallbackTests` (Paste never pastes the old clipboard: nothing typed after an unread ⌘V and the take fails for Copy, a
-  clipboard that can't be borrowed presses no ⌘V and still falls back to typing, a read paste goes in and the clipboard comes back,
-  an unread paste's promise answers with the words for 3 s and then the clipboard comes back, something copied meanwhile stays, an
-  older paste's late restore, answer or deadline never lands on a newer one; a stand-in clipboard, a ⌘V counter and hand-released waits)
+- `DictationPasteFallbackTests` (Paste never pastes the old clipboard: nothing typed after an unread ⌘V, its own pill text and
+  length-only log entry, a clipboard that can't be borrowed presses no ⌘V and still falls back to typing, an early read (a clipboard
+  manager) and a later one both get the words and the clipboard comes back only after the 3 s, an unread paste's promise answers for
+  3 s, something copied meanwhile stays while the 3 s step still runs, a paste inside an earlier paste's 3 s makes no clipboard write
+  and lets typing follow, the earlier paste's late read still gets its own words, an earlier paste's late deadline never ends a later
+  paste's wait; a stand-in clipboard, a ⌘V counter and hand-released waits)
 - `DictationTypingLedgerTests` (Type as I speak: only newly committed words typed, spacing around commits, a revised earlier commit stops
   it, a moved caret or field and the hard lines stop it, keys wait while a modifier is held, line breaks as spaces, the rest at key-up,
   the swap to the cleaned text only while untouched, after a failed swap the rest only while the words are exactly as typed, when you

@@ -3,12 +3,14 @@
 //  elfhubTests
 //
 //  Paste never pastes the old clipboard: once ⌘V is pressed and the app
-//  hasn't read the paste, nothing is typed after it and the take fails with
-//  its words left for Copy; the promise keeps answering for 3 s after ⌘V
-//  before the clipboard comes back; and each paste has a generation, so an
-//  older paste's late restore or answer never lands on a newer paste. A
-//  stand-in clipboard, a ⌘V counter and hand-released waits: the user's
-//  clipboard is never touched, no key is pressed and nothing sleeps.
+//  hasn't read the paste, nothing is typed after it and the take says it may
+//  still paste, with its words left for Copy; the promise answers every read
+//  for 3 s after ⌘V and only then does the clipboard come back; while those
+//  3 s are open no other paste borrows the clipboard (its words are typed
+//  instead); and each paste has a generation, so an earlier paste's late
+//  deadline never ends a later paste's wait. A stand-in clipboard, a ⌘V
+//  counter and hand-released waits: the user's clipboard is never touched,
+//  no key is pressed and nothing sleeps.
 //
 
 import AppKit
@@ -116,14 +118,6 @@ private final class HandReleasedWaits {
         pendingWaits.remove(at: waitIndex).continuation.resume()
     }
 
-    /// Ends every pending wait shorter than the paste's read deadline: the
-    /// short wait after the app read the paste.
-    func releaseWaitsAfterTheRead() {
-        let waitsAfterTheRead = pendingWaits.filter { $0.milliseconds < ClipboardRestoreTiming.pasteReadDeadlineMilliseconds }
-        pendingWaits.removeAll { $0.milliseconds < ClipboardRestoreTiming.pasteReadDeadlineMilliseconds }
-        waitsAfterTheRead.forEach { $0.continuation.resume() }
-    }
-
     func releaseAll() {
         let allWaits = pendingWaits
         pendingWaits.removeAll()
@@ -175,6 +169,32 @@ struct DictationPasteFallbackTests {
         }
     }
 
+    /// What the inserter's promise answers if asked now (nil once it no
+    /// longer answers).
+    private func promiseAnswer(from inserter: ClipboardPasteInserter) -> String? {
+        let askedItem = NSPasteboardItem()
+        inserter.pasteboard(nil, item: askedItem, provideDataForType: .string)
+        return askedItem.string(forType: .string)
+    }
+
+    /// Starts a paste and lets it run until its ⌘V is pressed and both its
+    /// deadline and its 3 s are waiting.
+    private func startPasteAndWaitForItsCommandV(
+        _ text: String,
+        by inserter: ClipboardPasteInserter,
+        commandVKey: CommandVKey,
+        waits: HandReleasedWaits
+    ) async -> StartedPaste {
+        let pressCountBefore = commandVKey.pressCount
+        let paste = StartedPaste(text, by: inserter)
+        await waitUntil {
+            commandVKey.pressCount == pressCountBefore + 1
+                && waits.pendingMilliseconds.contains(ClipboardRestoreTiming.pasteReadDeadlineMilliseconds)
+                && waits.pendingMilliseconds.contains(ClipboardRestoreTiming.promiseAnswersForMilliseconds)
+        }
+        return paste
+    }
+
     // MARK: The ladder
 
     @Test func nothingIsTypedAfterAnUnreadCommandV() async {
@@ -192,7 +212,7 @@ struct DictationPasteFallbackTests {
             },
             shouldContinue: { true }
         )
-        #expect(outcome == .failed, "the take fails, so its words wait in the menu bar for Copy")
+        #expect(outcome == .pastePressedButUnread, "the take says it may still paste, and its words wait for Copy")
         #expect(attemptedMethods == [.accessibilityInsert, .paste], "the app may still handle the ⌘V: typing now could put the words in twice")
     }
 
@@ -211,22 +231,56 @@ struct DictationPasteFallbackTests {
         #expect(attemptedMethods == [.paste, .typeCharacters])
     }
 
+    @Test func anUnreadPasteGetsItsOwnPillAndActionLogEntry() {
+        let entry = DictationActionLogEntry.make(
+            insertionOutcome: .pastePressedButUnread,
+            textToInsert: "hello there",
+            target: nil,
+            wasTakeDiscarded: false,
+            date: Date()
+        )
+        #expect(entry.actionSummary == "dictated 11 characters, ⌘V pressed but not read yet (it may still paste)")
+        #expect(entry.outcome == .performed, "the ⌘V was posted")
+        #expect(!entry.actionSummary.contains("hello"), "never the words")
+
+        let discardedEntry = DictationActionLogEntry.make(
+            insertionOutcome: .pastePressedButUnread,
+            textToInsert: "hello there",
+            target: nil,
+            wasTakeDiscarded: true,
+            date: Date()
+        )
+        #expect(discardedEntry.outcome == .stoppedWhileFiring, "stopped after the ⌘V was posted: it may still have pasted")
+
+        #expect(DictationInsertionOutcome.unreadPastePillMessage == "it may still paste. if it doesn't, copy it from the menu bar")
+    }
+
     // MARK: One paste
 
-    @Test func aPasteTheAppReadsInTimeGoesInAndTheClipboardComesBack() async {
+    @Test func aReadPasteGoesInButTheClipboardComesBackOnlyAfterThreeSeconds() async {
         let clipboard = StandInClipboard(userText: usersOldClipboardText)
         let commandVKey = CommandVKey()
         let waits = HandReleasedWaits()
         let inserter = makeInserter(clipboard: clipboard, commandVKey: commandVKey, waits: waits)
 
-        let paste = StartedPaste("hello there", by: inserter)
-        await waitUntil { commandVKey.pressCount == 1 && waits.pendingMilliseconds.contains(ClipboardRestoreTiming.pasteReadDeadlineMilliseconds) }
-        #expect(clipboard.appReadsThePaste() == "hello there")
-        await waitUntil { waits.pendingMilliseconds.contains { $0 < ClipboardRestoreTiming.pasteReadDeadlineMilliseconds } }
-        waits.releaseWaitsAfterTheRead()
-        await waitUntil { paste.result != nil }
+        let paste = await startPasteAndWaitForItsCommandV("hello there", by: inserter, commandVKey: commandVKey, waits: waits)
+        let changeCountAfterTheWrite = clipboard.changeCount
 
-        #expect(paste.result == .pasted)
+        // A clipboard manager reads the promise at once: the take counts as pasted.
+        #expect(clipboard.appReadsThePaste() == "hello there")
+        await waitUntil { paste.result != nil }
+        #expect(paste.result == .pasted, "no typing follows a read")
+
+        // The app itself reads it later, still within the 3 s: the words again.
+        await letReadyWorkRun()
+        #expect(clipboard.holdsPromise, "a read doesn't shorten the 3 s")
+        #expect(clipboard.appReadsThePaste() == "hello there")
+        await letReadyWorkRun()
+        #expect(clipboard.changeCount == changeCountAfterTheWrite, "nothing was put back before the 3 s step")
+
+        // The 3 s step: only now does the user's clipboard come back.
+        waits.releaseEarliest(milliseconds: ClipboardRestoreTiming.promiseAnswersForMilliseconds)
+        await waitUntil { !clipboard.holdsPromise }
         #expect(clipboard.plainText == usersOldClipboardText)
         waits.releaseAll()
     }
@@ -237,11 +291,7 @@ struct DictationPasteFallbackTests {
         let waits = HandReleasedWaits()
         let inserter = makeInserter(clipboard: clipboard, commandVKey: commandVKey, waits: waits)
 
-        let paste = StartedPaste("hello there", by: inserter)
-        await waitUntil {
-            waits.pendingMilliseconds.contains(ClipboardRestoreTiming.pasteReadDeadlineMilliseconds)
-                && waits.pendingMilliseconds.contains(ClipboardRestoreTiming.promiseAnswersForMilliseconds)
-        }
+        let paste = await startPasteAndWaitForItsCommandV("hello there", by: inserter, commandVKey: commandVKey, waits: waits)
         #expect(ClipboardRestoreTiming.promiseAnswersForMilliseconds == 3_000)
         #expect(commandVKey.pressCount == 1)
 
@@ -268,16 +318,20 @@ struct DictationPasteFallbackTests {
         let waits = HandReleasedWaits()
         let inserter = makeInserter(clipboard: clipboard, commandVKey: commandVKey, waits: waits)
 
-        let paste = StartedPaste("hello there", by: inserter)
-        await waitUntil { waits.pendingMilliseconds.contains(ClipboardRestoreTiming.promiseAnswersForMilliseconds) }
+        let paste = await startPasteAndWaitForItsCommandV("hello there", by: inserter, commandVKey: commandVKey, waits: waits)
         waits.releaseEarliest(milliseconds: ClipboardRestoreTiming.pasteReadDeadlineMilliseconds)
         await waitUntil { paste.result != nil }
         #expect(paste.result == .commandVPressedButUnread)
 
         clipboard.userCopies("copied from the menu bar")
+        let changeCountAfterTheUsersCopy = clipboard.changeCount
+        #expect(promiseAnswer(from: inserter) == "hello there", "the 3 s aren't over yet")
+
         waits.releaseEarliest(milliseconds: ClipboardRestoreTiming.promiseAnswersForMilliseconds)
-        await letReadyWorkRun()
+        await waitUntil { promiseAnswer(from: inserter) == nil }
+        #expect(promiseAnswer(from: inserter) == nil, "the 3 s step ran: the promise no longer answers")
         #expect(clipboard.plainText == "copied from the menu bar")
+        #expect(clipboard.changeCount == changeCountAfterTheUsersCopy, "and it put nothing back over the user's copy")
         waits.releaseAll()
     }
 
@@ -296,63 +350,83 @@ struct DictationPasteFallbackTests {
         waits.releaseAll()
     }
 
-    // MARK: Generations
+    // MARK: While an earlier paste's 3 s are open
 
-    @Test func anOlderPastesLateRestoreAndAnswerNeverLandOnANewerPaste() async {
+    @Test func aPasteDuringAnEarlierPastesThreeSecondsNeverTouchesTheClipboard() async {
         let clipboard = StandInClipboard(userText: usersOldClipboardText)
         let commandVKey = CommandVKey()
         let waits = HandReleasedWaits()
         let inserter = makeInserter(clipboard: clipboard, commandVKey: commandVKey, waits: waits)
 
         // Paste A: ⌘V pressed, not read by the deadline.
-        let pasteA = StartedPaste("first take", by: inserter)
-        await waitUntil { waits.pendingMilliseconds.contains(ClipboardRestoreTiming.promiseAnswersForMilliseconds) }
+        let pasteA = await startPasteAndWaitForItsCommandV("first take", by: inserter, commandVKey: commandVKey, waits: waits)
         waits.releaseEarliest(milliseconds: ClipboardRestoreTiming.pasteReadDeadlineMilliseconds)
         await waitUntil { pasteA.result != nil }
         #expect(pasteA.result == .commandVPressedButUnread)
+        let changeCountWithAsPromise = clipboard.changeCount
 
-        // Paste B, before A's 3 s are over.
+        // Paste B, inside A's 3 s.
         let pasteB = StartedPaste("second take", by: inserter)
-        await waitUntil { commandVKey.pressCount == 2 && waits.pendingMilliseconds.contains(ClipboardRestoreTiming.pasteReadDeadlineMilliseconds) }
-
-        // A's 3 s end while B's ⌘V waits to be read.
-        waits.releaseEarliest(milliseconds: ClipboardRestoreTiming.promiseAnswersForMilliseconds)
-        await letReadyWorkRun()
-        #expect(clipboard.holdsPromise, "A's late restore doesn't put the old clipboard back over B's paste")
-        #expect(clipboard.appReadsThePaste() == "second take", "B's paste gets B's words: not A's, not the old clipboard")
-
-        await waitUntil { waits.pendingMilliseconds.contains { $0 < ClipboardRestoreTiming.pasteReadDeadlineMilliseconds } }
-        waits.releaseWaitsAfterTheRead()
         await waitUntil { pasteB.result != nil }
-        #expect(pasteB.result == .pasted)
-        #expect(clipboard.plainText == usersOldClipboardText, "the user's own clipboard comes back, not A's words")
+
+        #expect(pasteB.result == .commandVNotPressed, "nothing is pending for B, so its words are typed after A's ⌘V")
+        #expect(commandVKey.pressCount == 1, "B presses no ⌘V")
+        #expect(clipboard.changeCount == changeCountWithAsPromise, "B makes no clipboard write")
+        #expect(clipboard.appReadsThePaste() == "first take", "A's ⌘V still gets A's words")
         waits.releaseAll()
     }
 
-    @Test func anOlderPastesDeadlineNeverEndsANewerPastesWait() async {
+    @Test func anEarlierPastesLateReadDuringALaterTakeGetsItsOwnWords() async {
         let clipboard = StandInClipboard(userText: usersOldClipboardText)
         let commandVKey = CommandVKey()
         let waits = HandReleasedWaits()
         let inserter = makeInserter(clipboard: clipboard, commandVKey: commandVKey, waits: waits)
 
-        // Paste A is still waiting to be read when paste B begins.
-        let pasteA = StartedPaste("first take", by: inserter)
-        await waitUntil { commandVKey.pressCount == 1 && waits.pendingMilliseconds.contains(ClipboardRestoreTiming.pasteReadDeadlineMilliseconds) }
-        let pasteB = StartedPaste("second take", by: inserter)
-        await waitUntil { commandVKey.pressCount == 2 && pasteA.result != nil }
-        #expect(pasteA.result == .commandVPressedButUnread, "a newer paste ends the older one's wait as unread")
+        let pasteA = await startPasteAndWaitForItsCommandV("first take", by: inserter, commandVKey: commandVKey, waits: waits)
+        waits.releaseEarliest(milliseconds: ClipboardRestoreTiming.pasteReadDeadlineMilliseconds)
+        await waitUntil { pasteA.result != nil }
+        let changeCountWithAsPromise = clipboard.changeCount
 
-        // A's deadline passes: B is still waiting, and its paste gets its words.
+        // A later take runs (and is typed) while A's 3 s are open.
+        let pasteB = StartedPaste("second take", by: inserter)
+        await waitUntil { pasteB.result != nil }
+
+        // A's ⌘V is handled late: A's words, and nothing is put back early.
+        #expect(clipboard.appReadsThePaste() == "first take")
+        await letReadyWorkRun()
+        #expect(clipboard.holdsPromise)
+        #expect(clipboard.changeCount == changeCountWithAsPromise, "nothing is restored before A's 3 s end")
+
+        waits.releaseEarliest(milliseconds: ClipboardRestoreTiming.promiseAnswersForMilliseconds)
+        await waitUntil { !clipboard.holdsPromise }
+        #expect(clipboard.plainText == usersOldClipboardText)
+        waits.releaseAll()
+    }
+
+    // MARK: Generations
+
+    @Test func anEarlierPastesLateDeadlineNeverEndsALaterPastesWait() async {
+        let clipboard = StandInClipboard(userText: usersOldClipboardText)
+        let commandVKey = CommandVKey()
+        let waits = HandReleasedWaits()
+        let inserter = makeInserter(clipboard: clipboard, commandVKey: commandVKey, waits: waits)
+
+        // Paste A's 3 s end before its deadline fires (only a test can order them so).
+        let pasteA = await startPasteAndWaitForItsCommandV("first take", by: inserter, commandVKey: commandVKey, waits: waits)
+        waits.releaseEarliest(milliseconds: ClipboardRestoreTiming.promiseAnswersForMilliseconds)
+        await waitUntil { pasteA.result != nil }
+        #expect(pasteA.result == .commandVPressedButUnread, "the promise stopped answering, so A ends unread")
+        #expect(clipboard.plainText == usersOldClipboardText)
+
+        // Paste B borrows the clipboard; then A's deadline fires.
+        let pasteB = await startPasteAndWaitForItsCommandV("second take", by: inserter, commandVKey: commandVKey, waits: waits)
         waits.releaseEarliest(milliseconds: ClipboardRestoreTiming.pasteReadDeadlineMilliseconds)
         await letReadyWorkRun()
-        #expect(pasteB.result == nil)
-        #expect(clipboard.appReadsThePaste() == "second take")
+        #expect(pasteB.result == nil, "A's deadline doesn't end B's wait")
 
-        await waitUntil { waits.pendingMilliseconds.contains { $0 < ClipboardRestoreTiming.pasteReadDeadlineMilliseconds } }
-        waits.releaseWaitsAfterTheRead()
+        #expect(clipboard.appReadsThePaste() == "second take")
         await waitUntil { pasteB.result != nil }
         #expect(pasteB.result == .pasted)
-        #expect(clipboard.plainText == usersOldClipboardText)
         waits.releaseAll()
     }
 }

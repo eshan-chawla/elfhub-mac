@@ -590,6 +590,9 @@ final class FocusedFieldDictationController: ObservableObject {
         case .failed:
             lastDictationWasNotTyped = true
             endTake(resultMessage: wasCurrentTakeDiscarded ? nil : "couldn't type here. copy it from the menu bar")
+        case .pastePressedButUnread:
+            lastDictationWasNotTyped = true
+            endTake(resultMessage: wasCurrentTakeDiscarded ? nil : DictationInsertionOutcome.unreadPastePillMessage)
         }
     }
 
@@ -701,6 +704,11 @@ enum DictationActionLogEntry {
         case .failed:
             actionSummary = "dictated \(textToInsert.count) characters, not typed"
             auditOutcome = wasTakeDiscarded ? .stoppedByUser : .notPerformed
+            decision = "proceed: the user's own words, on their Dictate key"
+        case .pastePressedButUnread:
+            // The ⌘V was posted and may still paste within its 3 s.
+            actionSummary = "dictated \(textToInsert.count) characters, ⌘V pressed but not read yet (it may still paste)"
+            auditOutcome = wasTakeDiscarded ? .stoppedWhileFiring : .performed
             decision = "proceed: the user's own words, on their Dictate key"
         case let .typedAsYouSpoke(textInField):
             actionSummary = "dictated \(textInField.count) characters (as you spoke)"

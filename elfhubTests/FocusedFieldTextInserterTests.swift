@@ -273,11 +273,9 @@ struct FocusedFieldTextInserterTests {
 
     // MARK: Paste fallback timing
 
-    @Test func theClipboardComesBackSoonAfterTheAppReadsIt() {
-        #expect(ClipboardRestoreTiming.restoreDelayMilliseconds(afterReadTookMilliseconds: 20) == 430)
-        #expect(ClipboardRestoreTiming.restoreDelayMilliseconds(afterReadTookMilliseconds: 420) == 50)
-        #expect(ClipboardRestoreTiming.restoreDelayMilliseconds(afterReadTookMilliseconds: 900) == 50)
+    @Test func thePasteHasASecondToBeReadAndTheClipboardComesBackAfterThreeSeconds() {
         #expect(ClipboardRestoreTiming.pasteReadDeadlineMilliseconds == 1_000)
+        #expect(ClipboardRestoreTiming.promiseAnswersForMilliseconds == 3_000)
     }
 
     @Test func somethingCopiedMeanwhileIsNeverOverwritten() {

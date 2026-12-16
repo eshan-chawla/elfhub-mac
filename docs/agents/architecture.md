@@ -661,9 +661,11 @@
   try the Accessibility insert (value checked to change), then paste if on (`ClipboardPasteInserter`), then typing
   (`ScreenActionSynthesizer.typeText`, line breaks as spaces, after the modifiers are let go); web areas skip the Accessibility insert;
   something that isn't a text field is only pasted into (with Paste on). Paste: no typing fallback once ⌘V was posted (unread after
-  1 s, the take fails and the words wait for Copy); the clipboard keeps answering with the words for 3 s after ⌘V, so a late ⌘V never
-  pastes the old clipboard, then comes back unless something was copied meanwhile; each paste has a generation, so an older paste's
-  late restore or answer does nothing to a newer one. `DictationSpacing` puts a space before the words after a letter
+  1 s, the pill says it may still paste and the words wait for Copy; the log entry says so, length only); the clipboard answers every
+  read with the words for 3 s after ⌘V (a read, maybe a clipboard manager's, counts as pasted but ends nothing early), so a late ⌘V
+  never pastes the old clipboard, and comes back only then, unless something was copied meanwhile; while those 3 s are open another
+  paste never borrows the clipboard (no ⌘V, its words are typed); each paste has a generation, so an earlier paste's late deadline
+  never ends a later paste's wait. `DictationSpacing` puts a space before the words after a letter
   or punctuation. One action-log entry per take ("dictate", length only; a take discarded after "As you speak" typed words is logged too,
   as stopped by the user; one that typed nothing logs nothing). The menu bar panel's `LastDictationRow` shows the last take
   (memory only) with Copy; Settings › Controls › "Dictate into any app" (`DictationSettingsRows`) has the key, hold or tap, the fn-key

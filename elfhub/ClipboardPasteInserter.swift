@@ -4,7 +4,7 @@
 //
 //  Dictation's paste fallback (Settings › Controls › "Paste when it can't
 //  type directly", off by default): for apps where inserting or typing
-//  doesn't work. It borrows the clipboard as briefly as it can and puts back
+//  doesn't work. It borrows the clipboard for 3 s after ⌘V and puts back
 //  what the user had there:
 //   1. Keep a copy of everything on the clipboard.
 //   2. Put a promise on it (marked transient and concealed, so clipboard
@@ -12,18 +12,22 @@
 //      Universal Clipboard): the text is handed over only when an app asks.
 //   3. Press ⌘V — the "v" key found in the user's keyboard layout, so it
 //      works in Dvorak or AZERTY — tagged as elfhub's own event.
-//   4. When the app reads the promise, that's the proof the paste happened.
-//      The old clipboard comes back max(50, 450 − read time) ms later (some
-//      apps read twice), but only if nothing else changed it meanwhile.
-//   5. Not read within a second: the paste counts as failed and nothing else
-//      is tried (the app may still handle the ⌘V, so typing could put the
-//      words in twice); the words wait in the menu bar for Copy. The promise
-//      keeps answering with them until 3 s after ⌘V, so a late ⌘V pastes the
-//      words, never the old clipboard; then the clipboard comes back, under
-//      the same rule.
-//  Each paste carries a generation: a newer paste puts back the clipboard an
-//  older one saved, and the older one's late steps do nothing.
-//  The idea and timings come from OpenWhispr (MIT; see NOTICE).
+//   4. A read of the promise within a second counts as the paste: nothing
+//      else is tried. It may be a clipboard manager's read rather than the
+//      app's, so it doesn't end anything early.
+//   5. Not read within a second: nothing else is tried either (the app may
+//      still handle the ⌘V, so typing could put the words in twice); the
+//      take says it may still paste, and the words wait in the menu bar for
+//      Copy.
+//   6. Either way, the promise answers every read with the words until 3 s
+//      after ⌘V, so a late ⌘V pastes them, never the old clipboard. Only then
+//      does the clipboard come back, and only if nothing else was copied
+//      meanwhile.
+//  While those 3 s are open, another paste never borrows the clipboard: it
+//  presses no ⌘V and its words are typed instead, after the earlier ⌘V. Each
+//  paste carries a generation, so an earlier paste's late deadline never
+//  ends a later paste's wait.
+//  The idea and the read deadline come from OpenWhispr (MIT; see NOTICE).
 //
 
 import AppKit
@@ -35,16 +39,11 @@ enum ClipboardRestoreTiming {
     /// How long the app has to read the pasted text.
     static let pasteReadDeadlineMilliseconds = 1_000
 
-    /// How long after ⌘V the promise keeps answering with the words when the
-    /// app hasn't read them by the deadline: an app that handles the ⌘V late
-    /// still pastes the words, never the clipboard the user had.
+    /// How long after ⌘V the promise answers with the words, read or not:
+    /// an app that handles the ⌘V late, or reads after a clipboard manager
+    /// did, still pastes the words, never the clipboard the user had. The
+    /// clipboard comes back only then.
     static let promiseAnswersForMilliseconds = 3_000
-
-    /// Wait after the app read the text before restoring: apps that read
-    /// slowly tend to read again, so give them up to ~450 ms in all.
-    static func restoreDelayMilliseconds(afterReadTookMilliseconds readMilliseconds: Int) -> Int {
-        max(50, 450 - readMilliseconds)
-    }
 
     /// Only restore while the clipboard still holds elfhub's paste; if the
     /// user (or an app) copied something since, that stays.
@@ -55,9 +54,11 @@ enum ClipboardRestoreTiming {
 
 /// How a paste went.
 enum ClipboardPasteResult: Equatable {
-    /// The app read the promise: the words went in.
+    /// Something read the promise by the deadline (the app, or perhaps a
+    /// clipboard manager): it counts as pasted, so nothing else is tried.
     case pasted
-    /// The clipboard couldn't be borrowed, so ⌘V was never pressed: another
+    /// The clipboard wasn't borrowed (an earlier paste's 3 s are still open,
+    /// or the promise couldn't be written), so ⌘V was never pressed: another
     /// way may still be tried.
     case commandVNotPressed
     /// ⌘V was pressed and the app hadn't read the words by the deadline. It
@@ -99,17 +100,17 @@ final class ClipboardPasteInserter: NSObject, NSPasteboardItemDataProvider {
     private let waitMilliseconds: @MainActor (Int) async -> Void
 
     /// Goes up by one with every paste. A paste's late steps (its deadline,
-    /// the end of its 3 s, putting the clipboard back) carry the generation
-    /// they belong to and do nothing once a newer paste has begun.
+    /// the end of its 3 s) carry the generation they belong to and do
+    /// nothing once a later paste has begun.
     private var latestPasteGeneration = 0
 
     // The latest paste's own state.
 
     /// The words the promise hands over, while it answers.
     private var textBeingPasted: String?
-    private var pasteStartTime: Date?
-    private var pasteReadContinuation: CheckedContinuation<Int?, Never>?
-    /// Set from writing the promise until the clipboard comes back.
+    private var pasteReadContinuation: CheckedContinuation<Bool, Never>?
+    /// Set from writing the promise until the end of its 3 s: while it's
+    /// set, no other paste borrows the clipboard.
     private var borrowedClipboard: BorrowedClipboard?
 
     init(
@@ -127,13 +128,14 @@ final class ClipboardPasteInserter: NSObject, NSPasteboardItemDataProvider {
 
     /// Pastes `text` into the app in front.
     func paste(_ text: String) async -> ClipboardPasteResult {
+        // An earlier paste's 3 s are open: its ⌘V may still be handled and
+        // must get its own words, and only its 3 s step may put the
+        // clipboard back. This paste leaves the clipboard alone.
+        guard borrowedClipboard == nil else { return .commandVNotPressed }
+
         latestPasteGeneration += 1
         let pasteGeneration = latestPasteGeneration
-        let savedClipboardItems = clipboardItemsToPutBack()
-        // An older paste still waiting to be read ends as unread; its other
-        // late steps do nothing from here.
-        endTheWaitForTheRead(readMilliseconds: nil)
-        borrowedClipboard = nil
+        let savedClipboardItems = clipboard.copyOfItems()
 
         textBeingPasted = text
         guard clipboard.writePromisedText(from: self) else {
@@ -146,35 +148,16 @@ final class ClipboardPasteInserter: NSObject, NSPasteboardItemDataProvider {
             changeCountAfterOurWrite: clipboard.changeCount
         )
 
-        pasteStartTime = Date()
         pressCommandV()
         putTheClipboardBackWhenThePromiseEnds(forPasteOfGeneration: pasteGeneration)
-        guard let readMilliseconds = await waitForTheAppToReadThePaste(ofGeneration: pasteGeneration) else {
-            // The app may still handle the ⌘V: the promise keeps answering
-            // with the words until its 3 s are over.
-            return .commandVPressedButUnread
-        }
-        await waitMilliseconds(ClipboardRestoreTiming.restoreDelayMilliseconds(afterReadTookMilliseconds: readMilliseconds))
-        stopAnsweringAndPutTheClipboardBack(forPasteOfGeneration: pasteGeneration)
-        return .pasted
+        // Read or not, the promise keeps answering with the words until its
+        // 3 s are over.
+        let wasRead = await waitForTheAppToReadThePaste(ofGeneration: pasteGeneration)
+        return wasRead ? .pasted : .commandVPressedButUnread
     }
 
-    /// What the user had on the clipboard. While an older paste's promise is
-    /// still on it (its 3 s aren't over), that's what the older paste saved:
-    /// a copy now would copy the promise, and put the older words back
-    /// instead of the user's clipboard.
-    private func clipboardItemsToPutBack() -> [SavedClipboardItem] {
-        if let borrowedClipboard, ClipboardRestoreTiming.shouldRestore(
-            currentChangeCount: clipboard.changeCount,
-            changeCountAfterOurWrite: borrowedClipboard.changeCountAfterOurWrite
-        ) {
-            return borrowedClipboard.savedClipboardItems
-        }
-        return clipboard.copyOfItems()
-    }
-
-    /// The promise answers until 3 s after ⌘V; then the clipboard comes back
-    /// (if the app's read hasn't brought it back sooner).
+    /// The promise answers until 3 s after ⌘V; only then does the clipboard
+    /// come back.
     private func putTheClipboardBackWhenThePromiseEnds(forPasteOfGeneration pasteGeneration: Int) {
         let waitMilliseconds = self.waitMilliseconds
         Task { @MainActor [weak self] in
@@ -183,14 +166,14 @@ final class ClipboardPasteInserter: NSObject, NSPasteboardItemDataProvider {
         }
     }
 
-    /// The promise stops answering and the user's clipboard comes back,
-    /// unless something else was copied meanwhile. Only for the latest
-    /// paste: an older paste's late call does nothing, so it never takes a
-    /// newer paste's words off the promise or puts the old clipboard over it.
+    /// The promise stops answering (a wait for its read ends as unread) and
+    /// the user's clipboard comes back, unless something else was copied
+    /// meanwhile.
     private func stopAnsweringAndPutTheClipboardBack(forPasteOfGeneration pasteGeneration: Int) {
         guard pasteGeneration == latestPasteGeneration, let borrowedClipboard else { return }
         self.borrowedClipboard = nil
         textBeingPasted = nil
+        endTheWaitForTheRead(wasRead: false)
         if ClipboardRestoreTiming.shouldRestore(
             currentChangeCount: clipboard.changeCount,
             changeCountAfterOurWrite: borrowedClipboard.changeCountAfterOurWrite
@@ -212,34 +195,33 @@ final class ClipboardPasteInserter: NSObject, NSPasteboardItemDataProvider {
         }
     }
 
-    /// Only the latest paste's words, and only while its promise answers.
+    /// The words, to every read while the promise answers.
     private func provideTextBeingPasted(to item: NSPasteboardItem, forType type: NSPasteboard.PasteboardType) {
         guard type == .string, let textBeingPasted else { return }
         item.setString(textBeingPasted, forType: .string)
-        let readMilliseconds = Int((Date().timeIntervalSince(pasteStartTime ?? Date())) * 1_000)
-        endTheWaitForTheRead(readMilliseconds: readMilliseconds)
+        endTheWaitForTheRead(wasRead: true)
     }
 
     nonisolated func pasteboardFinishedWithDataProvider(_ pasteboard: NSPasteboard) {}
 
-    /// The milliseconds the app took to read the text, or nil if it didn't
-    /// by the deadline.
-    private func waitForTheAppToReadThePaste(ofGeneration pasteGeneration: Int) async -> Int? {
+    /// True once something reads the promise, false if nothing did by the
+    /// deadline.
+    private func waitForTheAppToReadThePaste(ofGeneration pasteGeneration: Int) async -> Bool {
         let waitMilliseconds = self.waitMilliseconds
         return await withCheckedContinuation { continuation in
             pasteReadContinuation = continuation
             Task { @MainActor [weak self] in
                 await waitMilliseconds(ClipboardRestoreTiming.pasteReadDeadlineMilliseconds)
-                // An older paste's deadline never ends a newer paste's wait.
+                // An earlier paste's deadline never ends a later paste's wait.
                 guard let self, self.latestPasteGeneration == pasteGeneration else { return }
-                self.endTheWaitForTheRead(readMilliseconds: nil)
+                self.endTheWaitForTheRead(wasRead: false)
             }
         }
     }
 
     /// Ends the latest paste's wait for the read, if it's still waiting.
-    private func endTheWaitForTheRead(readMilliseconds: Int?) {
-        pasteReadContinuation?.resume(returning: readMilliseconds)
+    private func endTheWaitForTheRead(wasRead: Bool) {
+        pasteReadContinuation?.resume(returning: wasRead)
         pasteReadContinuation = nil
     }
 
