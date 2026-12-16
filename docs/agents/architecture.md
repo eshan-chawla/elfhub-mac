@@ -567,6 +567,7 @@
 - **Screen Capture**: ScreenCaptureKit (macOS 14.2+). Before a screenshot leaves the Mac, privacy-blocklisted apps and a browser showing a
   private website are left out (`PrivateWebsiteList`) and personal numbers are blacked out (`ScreenshotSensitiveContentMasker`). While
   the private-website guard is on, screenshots and screen-agent zooms also omit browsers whose pages Accessibility couldn't check.
+  A window with unreadable metadata or parts left unvisited by the scan limits leaves its browser unchecked.
   The screenshot on a display with an unchecked browser window says why it was left out. Without Accessibility, every browser in
   the guard is unchecked. The screen-agent controls list uses the same exclusion for the browser it would read. Only the
   display under the mouse cursor is captured (`indexOfScreenFrame(containingCursorLocation:in:)` — edges and gaps fall to the nearest

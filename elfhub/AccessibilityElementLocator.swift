@@ -218,10 +218,10 @@ enum AccessibilityElementLocator {
     nonisolated static func pageHostsScan(
         windowScans: [(pageHosts: [String], stoppedBeforeItsEnd: Bool)],
         allWindowsWereScanned: Bool,
-        allDiscoveredPageAddressesWereReadable: Bool = true
+        allVisitedBrowserMetadataWasReadable: Bool = true
     ) -> BrowserPageHostsScan {
-        guard allWindowsWereScanned, allDiscoveredPageAddressesWereReadable,
-              !windowScans.contains(where: { $0.stoppedBeforeItsEnd && $0.pageHosts.isEmpty }) else { return .couldNotTell }
+        guard allWindowsWereScanned, allVisitedBrowserMetadataWasReadable,
+              !windowScans.contains(where: \.stoppedBeforeItsEnd) else { return .couldNotTell }
         return .hosts(windowScans.flatMap(\.pageHosts))
     }
 
@@ -242,48 +242,53 @@ enum AccessibilityElementLocator {
 
         let overallDeadline = Date().addingTimeInterval(0.3)
         var windowScans: [(pageHosts: [String], stoppedBeforeItsEnd: Bool)] = []
-        var allDiscoveredPageAddressesWereReadable = true
+        var allVisitedBrowserMetadataWasReadable = true
         for windowElement in windowElements.prefix(8) {
             guard Date() < overallDeadline else { break }
             let windowDeadline = min(overallDeadline, Date().addingTimeInterval(0.1))
             var elementsToVisit: [(element: AXUIElement, depth: Int)] = [(windowElement, 0)]
             var visitedElementCount = 0
             var pageHosts: [String] = []
-            var couldNotReadPartOfWindow = false
+            var foundChildrenAtDepthLimit = false
             while !elementsToVisit.isEmpty, visitedElementCount < 400, Date() < windowDeadline {
                 let (element, depth) = elementsToVisit.removeFirst()
                 visitedElementCount += 1
                 AXUIElementSetMessagingTimeout(element, messagingTimeoutInSeconds)
-                if stringAttribute(kAXRoleAttribute, of: element) == "AXWebArea" {
+                let role = stringAttribute(kAXRoleAttribute, of: element)
+                if role == nil { allVisitedBrowserMetadataWasReadable = false }
+                if role == "AXWebArea" {
                     if let pageURL = webPageURL(ofWebArea: element), let scheme = pageURL.scheme?.lowercased() {
                         if let pageHost = pageHost(of: pageURL) {
                             pageHosts.append(pageHost)
                         } else if scheme == "http" || scheme == "https" {
-                            allDiscoveredPageAddressesWereReadable = false
+                            allVisitedBrowserMetadataWasReadable = false
                         }
                     } else {
                         // A browser can expose a sidebar URL even while the
                         // address of its main web area is unavailable.
-                        allDiscoveredPageAddressesWereReadable = false
+                        allVisitedBrowserMetadataWasReadable = false
                     }
                     // A page's own frames are inside it.
                     continue
                 }
-                guard depth < 14 else { continue }
                 var childrenValue: CFTypeRef?
                 let childrenResult = AXUIElementCopyAttributeValue(element, kAXChildrenAttribute as CFString, &childrenValue)
                 if childrenResult == .success, let children = childrenValue as? [AXUIElement] {
-                    elementsToVisit += children.map { ($0, depth + 1) }
+                    if depth < 14 {
+                        elementsToVisit += children.map { ($0, depth + 1) }
+                    } else if !children.isEmpty {
+                        foundChildrenAtDepthLimit = true
+                    }
                 } else if childrenResult != .noValue && childrenResult != .attributeUnsupported {
-                    couldNotReadPartOfWindow = true
+                    allVisitedBrowserMetadataWasReadable = false
                 }
             }
-            windowScans.append((pageHosts, couldNotReadPartOfWindow || !elementsToVisit.isEmpty))
+            windowScans.append((pageHosts, foundChildrenAtDepthLimit || !elementsToVisit.isEmpty))
         }
         let scan = pageHostsScan(
             windowScans: windowScans,
             allWindowsWereScanned: windowScans.count == windowElements.count,
-            allDiscoveredPageAddressesWereReadable: allDiscoveredPageAddressesWereReadable
+            allVisitedBrowserMetadataWasReadable: allVisitedBrowserMetadataWasReadable
         )
         return (scan, windowScans.flatMap(\.pageHosts))
     }

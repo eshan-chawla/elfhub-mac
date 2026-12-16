@@ -70,18 +70,28 @@ struct PrivateWebsiteTests {
             windowScans: [(["example.com"], false), ([], false)], allWindowsWereScanned: true
         ) == .hosts(["example.com"]))
         #expect(AccessibilityElementLocator.pageHostsScan(
-            windowScans: [(["example.com"], true)], allWindowsWereScanned: true
-        ) == .hosts(["example.com"]))
+            windowScans: [(["public-sidebar.example"], true)], allWindowsWereScanned: true
+        ) == .couldNotTell)
         #expect(AccessibilityElementLocator.pageHostsScan(
             windowScans: [(["example.com"], false), ([], true)], allWindowsWereScanned: true
         ) == .couldNotTell)
         #expect(AccessibilityElementLocator.pageHostsScan(
             windowScans: [(["example.com"], false)], allWindowsWereScanned: false
         ) == .couldNotTell)
+    }
+
+    @Test func aFailedBrowserMetadataReadLeavesTheBrowserUnchecked() {
+        // An unreadable role or child list need not leave elements queued.
+        #expect(AccessibilityElementLocator.pageHostsScan(
+            windowScans: [([], false)],
+            allWindowsWereScanned: true,
+            allVisitedBrowserMetadataWasReadable: false
+        ) == .couldNotTell)
+        // A readable sidebar does not make an unreadable main page safe.
         #expect(AccessibilityElementLocator.pageHostsScan(
             windowScans: [(["example.com"], false)],
             allWindowsWereScanned: true,
-            allDiscoveredPageAddressesWereReadable: false
+            allVisitedBrowserMetadataWasReadable: false
         ) == .couldNotTell)
     }
 
