@@ -458,6 +458,24 @@ struct BrowserExtensionJavaScriptTests {
         #expect(outcome["endless"] as? Bool == false)
     }
 
+    @Test func aPageThatGoesQuietAtItsEndInTheLastRoundIsStillComplete() throws {
+        // One screen tall (always at its end), its elements changing until 12.7 s into the load. Rounds start every 450 ms,
+        // so the last change is seen at 13.05 s and the 1.5 s of quiet are over at 14.85 s, when no round fits before the
+        // 15 s run out: the load still says complete, since it checks that before whether another round fits.
+        let harness = try ExtensionJavaScriptHarness()
+        try harness.loadPageMap(fakePageJavaScript: """
+            const loadStartedAt = Date.now();
+            const quietFrom = loadStartedAt + 12700;
+            document.getElementsByTagName = () => ({ length: Date.now() < quietFrom ? Date.now() : 1 });
+            """)
+        let outcome = try Self.wholePageLoadOutcome(harness)
+        let loadEndedAt = try #require(Int(try harness.readJSON("fakeNow")))
+        let loadStartedAt = try #require(Int(try harness.readJSON("loadStartedAt")))
+        #expect(outcome["complete"] as? Bool == true)
+        #expect(outcome["endless"] as? Bool == false)
+        #expect(loadEndedAt - loadStartedAt == 14850)
+    }
+
     @Test func anEndlessPageStopsAfterTwelveScreensAndSaysSo() throws {
         let harness = try ExtensionJavaScriptHarness()
         try harness.loadPageMap(fakePageJavaScript: Self.growingPageJavaScript(growsOnEveryScroll: true))
@@ -570,13 +588,13 @@ struct BrowserExtensionJavaScriptTests {
 
     // MARK: - A request whose time ran out
 
-    /// Replaces `chrome` with a fake for a runPageCode request in tab 41 (one the extension opened), and `setTimeout` with
-    /// one that holds its callbacks in `heldTimeouts` until the test calls them. Every chrome step is listed in
-    /// `calledChromeSteps` (an executeScript by the name of the function it runs, else "page_map.js"); the step named
-    /// `heldStepName` answers only once the test calls `heldStepReleases[0]()`. What handleRequest posts is in
+    /// Replaces `chrome` with a fake for a runPageCode or pageOutline request in tab 41 (one the extension opened), and
+    /// `setTimeout` with one that holds its callbacks in `heldTimeouts` until the test calls them. Every chrome step is
+    /// listed in `calledChromeSteps` (an executeScript by the name of the function it runs, else "page_map.js"); the first
+    /// step named `heldStepName` answers only once the test calls `heldStepReleases[0]()`. What handleRequest posts is in
     /// `postedMessages`, and the error answerRequest's promise ended with in `answerRequestError`.
-    private static func installFakeChromeForATimedOutPageCommand(_ harness: ExtensionJavaScriptHarness, heldStepName: String) throws {
-        try harness.loadServiceWorkerFunctions(["handleRequest", "readPasswordFieldValuesInPage", "loadWholePageInPage"])
+    private static func installFakeChromeForATimedOutRequest(_ harness: ExtensionJavaScriptHarness, heldStepName: String) throws {
+        try harness.loadServiceWorkerFunctions(["handleRequest", "readPasswordFieldValuesInPage", "loadWholePageInPage", "readPageOutlineInPage"])
         let heldStepNameLiteral = try Self.javaScriptStringLiteral(heldStepName)
         try harness.runScript("""
         globalThis.heldTimeouts = [];
@@ -599,7 +617,7 @@ struct BrowserExtensionJavaScriptTests {
         };
         globalThis.answerStep = (stepName, answer) => {
           calledChromeSteps.push(stepName);
-          if (stepName !== \(heldStepNameLiteral)) return Promise.resolve(answer);
+          if (stepName !== \(heldStepNameLiteral) || heldStepReleases.length > 0) return Promise.resolve(answer);
           return new Promise((resolve) => { heldStepReleases.push(() => resolve(answer)); });
         };
         globalThis.chrome = {
@@ -623,7 +641,7 @@ struct BrowserExtensionJavaScriptTests {
 
     @Test func aPageCommandWhosePasswordReadAnsweredAfterItsRequestTimedOutNeverRuns() throws {
         let harness = try ExtensionJavaScriptHarness()
-        try Self.installFakeChromeForATimedOutPageCommand(harness, heldStepName: "readPasswordFieldValuesInPage")
+        try Self.installFakeChromeForATimedOutRequest(harness, heldStepName: "readPasswordFieldValuesInPage")
         try harness.runScript("""
         handleRequest(fakePort, { id: 7, type: "runPageCode", tabId: 41, expectedHost: "www.linkedin.com", timeoutMilliseconds: 30000,
           code: "document.querySelector('button.withdraw').click(); return 1;" });
@@ -644,7 +662,7 @@ struct BrowserExtensionJavaScriptTests {
 
     @Test func aPageCommandWhoseTabAnsweredAfterItsRequestTimedOutNeverLoadsThePage() throws {
         let harness = try ExtensionJavaScriptHarness()
-        try Self.installFakeChromeForATimedOutPageCommand(harness, heldStepName: "tabs.get")
+        try Self.installFakeChromeForATimedOutRequest(harness, heldStepName: "tabs.get")
         try harness.runScript("""
         handleRequest(fakePort, { id: 8, type: "runPageCode", tabId: 41, expectedHost: "www.linkedin.com", timeoutMilliseconds: 30000,
           loadWholePageFirst: true, code: "return 1;" });
@@ -657,6 +675,44 @@ struct BrowserExtensionJavaScriptTests {
         try harness.runScript("")
         #expect(try harness.readJSON("calledChromeSteps") == #"["tabs.get"]"#)
         #expect(try harness.readJSON("answerRequestError") == "\"the request timed out\"")
+    }
+
+    @Test func aPageCommandWhosePageMapAnsweredAfterItsRequestTimedOutNeverLoadsThePage() throws {
+        let harness = try ExtensionJavaScriptHarness()
+        try Self.installFakeChromeForATimedOutRequest(harness, heldStepName: "page_map.js")
+        try harness.runScript("""
+        handleRequest(fakePort, { id: 9, type: "runPageCode", tabId: 41, expectedHost: "www.linkedin.com", timeoutMilliseconds: 30000,
+          loadWholePageFirst: true, code: "return 1;" });
+        """)
+        // page_map.js goes in first (waiting for the page's document), and is still going in when the time runs out.
+        #expect(try harness.readJSON("calledChromeSteps") == #"["tabs.get","page_map.js"]"#)
+        try harness.runScript("heldTimeouts[0]();")
+        #expect(try harness.readJSON("postedMessages") == #"[{"id":9,"ok":false,"error":"timed out"}]"#)
+        // It goes in late: the whole-page load that would scroll the page and press its Show more buttons never starts.
+        try harness.runScript("heldStepReleases[0]();")
+        try harness.runScript("")
+        #expect(try harness.readJSON("calledChromeSteps") == #"["tabs.get","page_map.js"]"#)
+        #expect(try harness.readJSON("answerRequestError") == "\"the request timed out\"")
+    }
+
+    @Test func anOutlineWithLoadAllWhoseRequestTimedOutNeverLoadsThePage() throws {
+        // Held: the tab, then page_map.js going in; either answers after the request's time ran out.
+        let stepsByHeldStep = ["tabs.get": #"["tabs.get"]"#, "page_map.js": #"["tabs.get","page_map.js"]"#]
+        for (heldStepName, expectedSteps) in stepsByHeldStep {
+            let harness = try ExtensionJavaScriptHarness()
+            try Self.installFakeChromeForATimedOutRequest(harness, heldStepName: heldStepName)
+            try harness.runScript("""
+            handleRequest(fakePort, { id: 10, type: "pageOutline", tabId: 41, expectedHost: "www.linkedin.com", within: "", loadAll: true });
+            """)
+            #expect(try harness.readJSON("calledChromeSteps") == expectedSteps, "\(heldStepName)")
+            try harness.runScript("heldTimeouts[0]();")
+            #expect(try harness.readJSON("postedMessages") == #"[{"id":10,"ok":false,"error":"timed out"}]"#, "\(heldStepName)")
+            // The page is never scrolled through nor its Show more buttons pressed: the outline isn't read at all.
+            try harness.runScript("heldStepReleases[0]();")
+            try harness.runScript("")
+            #expect(try harness.readJSON("calledChromeSteps") == expectedSteps, "\(heldStepName)")
+            #expect(try harness.readJSON("answerRequestError") == "\"the request timed out\"", "\(heldStepName)")
+        }
     }
 
     // MARK: - Tabs and windows the extension opened

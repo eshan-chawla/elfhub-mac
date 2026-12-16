@@ -42,9 +42,9 @@
 //  KitCommandRunner calls this for page commands, after the kit's check,
 //  so the trust rules are the same as for scripts. inspect_page uses the
 //  same browser and tab steps to read a page's outline ("pageOutline",
-//  read only; a page the Elf was led to or one of its checked kits' sites;
-//  never a private website, this Mac or its network) for an Elf writing
-//  page code.
+//  read only unless `loadAll` is set; a page the Elf was led to or one of
+//  its checked kits' sites; never a private website, this Mac or its
+//  network) for an Elf writing page code.
 //
 
 import AppKit

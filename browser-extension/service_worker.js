@@ -388,7 +388,9 @@ async function runInActiveTab(functionToCall, functionArguments) {
   return await runInTab(await activeTabOfLastFocusedWindow(), functionToCall, functionArguments);
 }
 
-async function runInTab(chosenTab, functionToCall, functionArguments) {
+// `requestExpiry` (optional; a page command's whole-page load and an outline pass handleRequest's mark): checked once
+// page_map.js is in, which waits for the page's document, so a request that timed out meanwhile never scrolls the page.
+async function runInTab(chosenTab, functionToCall, functionArguments, requestExpiry) {
   if (!chosenTab || chosenTab.id === undefined) {
     throw new Error("no active tab");
   }
@@ -397,6 +399,7 @@ async function runInTab(chosenTab, functionToCall, functionArguments) {
   }
   const target = { tabId: chosenTab.id, allFrames: false };
   await chrome.scripting.executeScript({ target, files: ["page_map.js"] });
+  if (requestExpiry !== undefined) throwIfTheRequestExpired(requestExpiry);
   const injectionResults = await chrome.scripting.executeScript({
     target,
     func: functionToCall,
@@ -805,7 +808,7 @@ function pageCodeAnswer(codeOutcome, passwordValues, wholePageLoad) {
 }
 
 // elfhub was told a request failed once its time ran out (handleRequest), while its answer may still be on its way: what
-// would act on the page after a wait (the whole-page load, the page code) must then not happen at all.
+// would act on the page after a wait (the whole-page load, an outline's load_all, the page code) must then not happen.
 function throwIfTheRequestExpired(requestExpiry) {
   if (requestExpiry.expired === true) {
     throw new Error("the request timed out");
@@ -842,7 +845,7 @@ async function runPageCode(request, requestExpiry) {
   // scrolls already loaded; the answer says how that load ended.
   let wholePageLoad = null;
   if (request.loadWholePageFirst === true) {
-    wholePageLoad = await runInTab(chosenTab, loadWholePageInPage, [WHOLE_PAGE_LOAD_MILLISECONDS, request.expectedHost]);
+    wholePageLoad = await runInTab(chosenTab, loadWholePageInPage, [WHOLE_PAGE_LOAD_MILLISECONDS, request.expectedHost], requestExpiry);
     throwIfTheRequestExpired(requestExpiry);
     if (wholePageLoad.wrongHost === true) {
       throw new Error("the tab in front is on another site now");
@@ -921,12 +924,13 @@ async function answerRequest(request, requestExpiry) {
   // presses its Show more buttons.
   if (request.type === "pageOutline") {
     const chosenTab = await requestedTab(request);
+    throwIfTheRequestExpired(requestExpiry);
     if (chosenTab && isReadableWebAddress(chosenTab.url) && typeof request.expectedHost === "string"
       && new URL(chosenTab.url).hostname.toLowerCase() !== request.expectedHost.toLowerCase()) {
       throw new Error("the tab in front is on another site now");
     }
     const withinSelector = typeof request.within === "string" ? request.within.slice(0, 500) : "";
-    const outlineResult = await runInTab(chosenTab, readPageOutlineInPage, [withinSelector, request.loadAll === true]);
+    const outlineResult = await runInTab(chosenTab, readPageOutlineInPage, [withinSelector, request.loadAll === true], requestExpiry);
     if (outlineResult.notFound) {
       throw new Error("nothing on the page matches " + withinSelector);
     }
@@ -967,7 +971,7 @@ async function handleRequest(port, request) {
       requestTimeoutMilliseconds = REQUEST_TIMEOUT_MILLISECONDS + BACKGROUND_TAB_LOAD_MILLISECONDS;
     }
     let timeoutIdentifier;
-    // Set when the time runs out, so a page command still on its way never acts after elfhub was told it failed.
+    // Set when the time runs out, so a page command or an outline still on its way never acts after elfhub was told it failed.
     const requestExpiry = { expired: false };
     const answerPromise = answerRequest(request, requestExpiry);
     const timeoutPromise = new Promise((_, reject) => {

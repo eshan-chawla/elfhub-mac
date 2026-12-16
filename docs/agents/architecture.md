@@ -1198,7 +1198,8 @@
     load is reported back as `lists`. `elfhub.scrollToEnd()` goes down the page a screen at a time, at most 12. The outline starts with
     facts (screens tall, what scrolls, buttons that load more, counts the page shows, and its lists: runs of 3+ siblings alike with the
     label before them); `load_all` loads the page first (`page_map.js` `loadWholePage`: a screen at a time, at most 12 screens or 15 s,
-    no 450 ms round started that the time left can't hold, only a round that scrolled the page or an area (moved right after its
+    no 450 ms round started that the time left can't hold (checked after the end is looked for, so a page quiet at its end in the
+    last round is still complete), only a round that scrolled the page or an area (moved right after its
     scroll calls or after its wait, so a page that snaps back still uses up its screens) or pressed a button counting as a screen —
     rounds that only wait for a slow list's next batch don't —, "show / load / view more" buttons pressed, never links; it ends
     `complete` at the end with nothing new for 1.5 s, `endless` at its 12th screen when the page grew during it (→ an "endless"
@@ -1332,8 +1333,9 @@
     sites drops the result ("the page moved to <host> while <command> ran"), never as the code's fault. The result reads as its text,
     "Done." for nothing, or JSON; Stop and cancellation end the wait (the code itself runs to its own time limit in the page). The
     extension's own timeout (`handleRequest`) marks the request (`requestExpiry`), and `runPageCode` checks the mark after each wait
-    (`throwIfTheRequestExpired`: the tab, the whole-page load, the password read, setting up the world), so a late answer never loads
-    the page or runs the code after elfhub was told the request failed.
+    (`throwIfTheRequestExpired`: the tab, the whole-page load, the password read, setting up the world), as `pageOutline` does after
+    its tab and `runInTab` once page_map.js is in (before the whole-page load or the outline runs), so a late answer never loads
+    the page, reads its outline or runs the code after elfhub was told the request failed.
     `save_command` saves page code too (`kind: page`, with `page` or `site`). `elfhub act check browser-extension-user-scripts` waits
     until a ping says the extension may run it.
   - **Screen steps** (`elfhub act`): `ElfhubEntryPoint` runs the binary as `KitActCommandLine` when started as `elfhub act …` (before

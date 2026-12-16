@@ -576,8 +576,7 @@
     let pressedButtonCount = 0;
     let signatureAfterTheLastScreen = pageSizeSignature();
     let grewDuringTheLastScreen = false;
-    // A round is started only when the time left holds all of it, so the load never runs past its time.
-    while (Date.now() + LOAD_ROUND_MILLISECONDS <= deadline && screenCount < WHOLE_PAGE_MAXIMUM_SCREENS) {
+    while (screenCount < WHOLE_PAGE_MAXIMUM_SCREENS) {
       const signature = pageSizeSignature();
       if (signature !== lastSignature) {
         lastSignature = signature;
@@ -585,6 +584,9 @@
       } else if (Date.now() - quietSince >= LOAD_QUIET_MILLISECONDS && isScrolledToTheEnd()) {
         return { complete: true, endless: false, stillGrowing: false, screens: screenCount, pressedButtons: pressedButtonCount };
       }
+      // A round is started only when the time left holds all of it, so the load never runs past its time. Checked
+      // after the end is looked for, so a page that went quiet at its end during the last round is still complete.
+      if (Date.now() + LOAD_ROUND_MILLISECONDS > deadline) break;
       const windowScrollBefore = window.scrollY;
       window.scrollBy(0, window.innerHeight);
       const scrollAreas = scrollAreasWithMoreBelow().slice(0, 2);

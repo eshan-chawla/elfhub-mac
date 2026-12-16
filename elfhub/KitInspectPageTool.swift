@@ -4,10 +4,11 @@
 //
 //  inspect_page: how a web page in the user's browser is built, as an
 //  outline of CSS selectors with roles, labels, link paths and each
-//  element's own text (the extension's read-only "pageOutline"), so an Elf
-//  can write a page command that reads data off that page or acts on it —
-//  the first time a question like "what invitations are pending on
-//  LinkedIn?" comes up; the command answers it from then on.
+//  element's own text (the extension's "pageOutline", read only unless
+//  `loadAll` is set), so an Elf can write a page command that reads data
+//  off that page or acts on it — the first time a question like "what
+//  invitations are pending on LinkedIn?" comes up; the command answers it
+//  from then on.
 //
 //  It opens the address it's given (a page the Elf was led to, or one of
 //  its kits' sites; in the browser in front, else the default one) in a

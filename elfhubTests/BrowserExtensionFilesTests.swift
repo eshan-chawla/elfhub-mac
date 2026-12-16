@@ -184,7 +184,7 @@ struct BrowserExtensionFilesTests {
         // The page's host is checked inside the page, by the code that runs there and before loading the whole page,
         // whose answer is kept so the code's answer says how the load ended.
         #expect(serviceWorker.contains("js: [{ code: wrappedPageCode(request.code, inputs, pageCodeMilliseconds(request), request.expectedHost) }]"))
-        #expect(serviceWorker.contains("wholePageLoad = await runInTab(chosenTab, loadWholePageInPage, [WHOLE_PAGE_LOAD_MILLISECONDS, request.expectedHost]);"))
+        #expect(serviceWorker.contains("wholePageLoad = await runInTab(chosenTab, loadWholePageInPage, [WHOLE_PAGE_LOAD_MILLISECONDS, request.expectedHost], requestExpiry);"))
         #expect(BrowserExtensionFiles.files["page_map.js"]?.contains("if (expectedHost && location.hostname.toLowerCase() !== String(expectedHost).toLowerCase()) return { wrongHost: true };") == true)
     }
 
@@ -195,6 +195,12 @@ struct BrowserExtensionFilesTests {
         #expect(serviceWorker.contains("requestExpiry.expired = true;"))
         #expect(serviceWorker.contains("const passwordValuesBefore = await passwordFieldValues(target);\n  throwIfTheRequestExpired(requestExpiry);"))
         #expect(serviceWorker.contains("throwIfTheRequestExpired(requestExpiry);\n  const injectionResults = await chrome.userScripts.execute({"))
+        #expect(serviceWorker.contains("[WHOLE_PAGE_LOAD_MILLISECONDS, request.expectedHost], requestExpiry);\n    throwIfTheRequestExpired(requestExpiry);"))
+        // runInTab checks it once page_map.js is in, before the function that loads or reads the page runs; an outline
+        // checks it after finding its tab too.
+        #expect(serviceWorker.contains("await chrome.scripting.executeScript({ target, files: [\"page_map.js\"] });\n  if (requestExpiry !== undefined) throwIfTheRequestExpired(requestExpiry);\n  const injectionResults = await chrome.scripting.executeScript({"))
+        #expect(serviceWorker.contains("if (request.type === \"pageOutline\") {\n    const chosenTab = await requestedTab(request);\n    throwIfTheRequestExpired(requestExpiry);"))
+        #expect(serviceWorker.contains("await runInTab(chosenTab, readPageOutlineInPage, [withinSelector, request.loadAll === true], requestExpiry);"))
     }
 
     @Test func passwordFieldsAreReadInEveryFrameByThePageMapsRuleAndAPageWhoseFieldsCantBeReadAnswersNothing() throws {
