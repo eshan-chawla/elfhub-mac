@@ -854,25 +854,9 @@ final class ComputerUseRunTraceRecorder {
     nonisolated static let typedTextPlaceholder = "[typed text]"
     nonisolated static let personalNumberPlaceholder = "[hidden number]"
 
-    /// `text` with every string the run typed replaced, whatever its case,
-    /// longest first so a typed string inside another is replaced whole.
-    private func textWithTypedTextReplaced(_ text: String) -> String {
-        var replacedText = text
-        let longerTypedTexts = Set(typedTextsInWholeRun.filter { $0.count >= Self.minimumTypedTextCharactersKeptOutOfModelText })
-        for typedText in longerTypedTexts.sorted(by: { $0.count > $1.count }) {
-            replacedText = replacedText.replacingOccurrences(of: typedText, with: Self.typedTextPlaceholder, options: .caseInsensitive)
-        }
-        return replacedText
-    }
-
-    /// `text` without what the run typed and without personal numbers (card,
-    /// social insurance, health card numbers — what screenshots are masked for).
     private func textWithTypedTextAndPersonalNumbersReplaced(_ text: String) -> String {
-        var replacedText = textWithTypedTextReplaced(text)
-        for sensitiveRange in SensitiveIdentifierDetector.sensitiveRanges(in: replacedText).reversed() {
-            replacedText.replaceSubrange(sensitiveRange, with: Self.personalNumberPlaceholder)
-        }
-        return replacedText
+        let longerTypedTexts = typedTextsInWholeRun.filter { $0.count >= Self.minimumTypedTextCharactersKeptOutOfModelText }
+        return Self.storedStepWords(text, typedTexts: longerTypedTexts)
     }
 
     /// Run once the whole run's typed text is known: a round's words can
@@ -955,7 +939,8 @@ final class ComputerUseRunTraceRecorder {
     nonisolated private static func ranges(of textToFind: String, in text: String) -> [Range<String.Index>] {
         var matches: [Range<String.Index>] = []
         var searchStart = text.startIndex
-        while let match = text.range(of: textToFind, options: .caseInsensitive, range: searchStart..<text.endIndex) {
+        while let match = text.range(of: textToFind, options: .caseInsensitive, range: searchStart..<text.endIndex),
+              !match.isEmpty {
             matches.append(match)
             searchStart = match.upperBound
         }

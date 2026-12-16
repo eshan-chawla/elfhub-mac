@@ -860,8 +860,9 @@
   landed (`ComputerUseStepPerformance.resolvedTargetScreenshotPixel`, from the resolved action's AppKit point), else the model's point —, a
   drag's end, seconds waited, the round's visible model text (from `ElfAgentLoop`'s `onReplyTextDelta` / `onModelRoundEnded`; what the
   run's type steps typed, 4+ characters and whatever its case, replaced with "[typed text]" in every round's words and in the sub-task's
-  wording once the run ends, then personal numbers (`SensitiveIdentifierDetector`) with "[hidden number]", then cut to 1,000
-  characters. The typed strings are only ever in memory. The recorder redacts each step line, step reason and ending reason before
+  wording once the run ends, and personal numbers with "[hidden number]" — matched in the original words with
+  `SensitiveIdentifierDetector`, so a typed fragment can't leave a number's other digits behind —, then cut to 1,000 characters. The
+  typed strings are only ever in memory. The recorder redacts each step line, step reason and ending reason before
   writing the trace. It masks personal numbers plus typed values of at least four characters, shorter whole quoted values, and typed
   numbers of two or three digits as whole numbers. A type step keeps its length. The trace also keeps
   before / after frames: the before is the screenshot the model saw (or, for a round's later step, the one capture taken after the step

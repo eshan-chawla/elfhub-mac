@@ -502,6 +502,23 @@ struct ComputerUseRunTraceTests {
         ) == "SIN [hidden number]")
     }
 
+    @Test func roundAndSubtaskTextMaskPersonalNumbersThatOverlapTypedText() async throws {
+        let store = makeThrowawayStore()
+        defer { store.deleteAllTraces() }
+        let screen = TraceRecordingFakeScreen()
+        let (session, recorder) = makeRecordedSession(
+            screen: screen, store: store, subtaskTask: "the screen shows SIN 046454286"
+        )
+        recorder.modelReplyTextArrived("the screen shows SIN 046454286")
+        recorder.modelRoundEnded()
+        _ = await session.runStep([toolsetCall("type", "type", #"{"text":"0464"}"#)])
+        await recorder.finish(ending: .reported, endingReason: nil)
+
+        let trace = try #require(store.loadTrace(withIdentifier: recorder.trace.id))
+        #expect(trace.subtaskTask == "the screen shows SIN [hidden number]")
+        #expect(trace.steps.first?.modelText == "the screen shows SIN [hidden number]")
+    }
+
     @Test func aShortTypedTextNeverOverwritesTheReasonTheRunEnded() async throws {
         let store = makeThrowawayStore()
         defer { store.deleteAllTraces() }
