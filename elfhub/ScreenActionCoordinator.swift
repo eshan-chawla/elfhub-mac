@@ -448,6 +448,7 @@ final class ScreenActionCoordinator: ObservableObject {
     /// When the run's last step ended (or the user last okayed one): input
     /// from the user after this means they've taken over.
     private var computerUseRunLastStepEndedAt: Date?
+    private var computerUseRunLastFocusChangingStepEndedAt: Date?
 
     /// True from the start of a multi-step run to its end, including while
     /// the model thinks between steps — so Esc is watched the whole time.
@@ -845,7 +846,17 @@ final class ScreenActionCoordinator: ObservableObject {
                 break
             }
 
-            let didPerformAction = await perform(currentAction)
+            let delivery = await perform(currentAction)
+            if case let .refusedOwnWindow(reason, partiallyTyped) = delivery {
+                speak?(reason)
+                recordAuditEntry(
+                    for: currentAction,
+                    approvalProvenance: approvalProvenance,
+                    outcome: partiallyTyped ? .stoppedWhileFiring : .handedToUser
+                )
+                break
+            }
+            let didPerformAction = delivery == .performed
             recordAuditEntry(
                 for: currentAction,
                 approvalProvenance: approvalProvenance,
@@ -875,21 +886,57 @@ final class ScreenActionCoordinator: ObservableObject {
         }
     }
 
-    /// Posts the real events for one action. Returns false if the chain
-    /// should stop (e.g. typing would go into a password field).
-    private func perform(_ resolvedAction: ResolvedScreenAction) async -> Bool {
-        await perform(resolvedAction.action, of: resolvedAction, mayPressWithAccessibility: true)
+    private enum ScreenActionDelivery: Equatable {
+        case performed
+        case notPerformed
+        case refusedOwnWindow(reason: String, partiallyTyped: Bool)
+    }
+
+    private func perform(_ resolvedAction: ResolvedScreenAction) async -> ScreenActionDelivery {
+        var ownWindowRefusal: String?
+        var hasStartedTyping = false
+        let didPerform = await perform(
+            resolvedAction.action,
+            of: resolvedAction,
+            mayPressWithAccessibility: true,
+            canDeliver: {
+                ownWindowRefusal = self.ownWindowReasonForActionAboutToFire(resolvedAction)
+                return ownWindowRefusal == nil
+            },
+            willTypeCharacter: { hasStartedTyping = true }
+        )
+        if let ownWindowRefusal {
+            let reason = hasStartedTyping
+                ? "i stopped typing when my own window got the keyboard. check what went through before you continue."
+                : ownWindowRefusal
+            return .refusedOwnWindow(reason: reason, partiallyTyped: hasStartedTyping)
+        }
+        return didPerform ? .performed : .notPerformed
     }
 
     /// `action` is the resolved action's own, or (keys held) the action
     /// inside it; Accessibility presses ignore held keys, so they're off then.
-    private func perform(_ action: CompanionScreenAction, of resolvedAction: ResolvedScreenAction, mayPressWithAccessibility: Bool) async -> Bool {
+    private func perform(
+        _ action: CompanionScreenAction,
+        of resolvedAction: ResolvedScreenAction,
+        mayPressWithAccessibility: Bool,
+        canDeliver: () -> Bool,
+        willTypeCharacter: () -> Void
+    ) async -> Bool {
+        // A window can move or take focus while the pointer preview is up.
+        guard canDeliver() else { return false }
         switch action {
         case let .withModifierKeys(modifierNames, innerAction):
             // Keys are only ever held around a click, drag or scroll.
             guard action.isPointerActionWithKeysHeld else { return false }
             return await ScreenActionSynthesizer.performWithModifierKeysHeld(modifierNames) {
-                await perform(innerAction, of: resolvedAction, mayPressWithAccessibility: false)
+                await perform(
+                    innerAction,
+                    of: resolvedAction,
+                    mayPressWithAccessibility: false,
+                    canDeliver: canDeliver,
+                    willTypeCharacter: willTypeCharacter
+                )
             }
         case .click:
             guard let coreGraphicsTargetPoint = resolvedAction.coreGraphicsTargetPoint else { return false }
@@ -905,6 +952,8 @@ final class ScreenActionCoordinator: ObservableObject {
                ) {
                 return true
             }
+            // A failed AX press can return after an elfhub window covered the target.
+            guard canDeliver() else { return false }
             await ScreenActionSynthesizer.performSingleClick(at: coreGraphicsTargetPoint)
         case .doubleClick:
             guard let coreGraphicsTargetPoint = resolvedAction.coreGraphicsTargetPoint else { return false }
@@ -929,6 +978,7 @@ final class ScreenActionCoordinator: ObservableObject {
                 return false
             }
             let focusedElementFacts = await AccessibilityElementLocator.focusedElementFacts()
+            guard canDeliver() else { return false }
             if focusedElementFacts?.isSecureTextField == true {
                 speak?("that's a password field, so please fill it in yourself.")
                 return false
@@ -936,11 +986,15 @@ final class ScreenActionCoordinator: ObservableObject {
             // Long text goes into a native field in one step; anything else
             // (or a field that refuses) is typed character by character.
             if AccessibilityElementActions.shouldInsertTextWithAccessibility(text, into: focusedElementFacts),
-               await AccessibilityElementActions.insertTextIntoFocusedElement(text) {
+               await AccessibilityElementActions.insertTextIntoFocusedElement(
+                   text, excludingProcessIdentifier: ProcessInfo.processInfo.processIdentifier
+               ) {
                 return true
             }
-            return await ScreenActionSynthesizer.typeText(text, shouldContinue: { [weak self] in
-                !(self?.isStopRequested ?? true)
+            return await ScreenActionSynthesizer.typeText(text, shouldContinue: {
+                guard !isStopRequested, canDeliver() else { return false }
+                willTypeCharacter()
+                return true
             })
         case let .key(comboString):
             let didPressKeyCombo = await ScreenActionSynthesizer.performKeyCombo(comboString: comboString)
@@ -989,6 +1043,7 @@ final class ScreenActionCoordinator: ObservableObject {
         // task's run starts on its own, so the user's input counts from
         // the start.
         computerUseRunLastStepEndedAt = watchesForTakeoverFromStart ? Date() : nil
+        computerUseRunLastFocusChangingStepEndedAt = nil
         isComputerUseRunActive = true
         computerUseRunShowedWaiting = false
         // The whole run — steps, waits, approval cards, the model thinking —
@@ -1104,6 +1159,7 @@ final class ScreenActionCoordinator: ObservableObject {
         let screenIsUnavailable = currentScreenUnavailability() != nil
         currentComputerUseRunIdentifier = nil
         computerUseRunLastStepEndedAt = nil
+        computerUseRunLastFocusChangingStepEndedAt = nil
         isComputerUseRunActive = false
         wakeGuard.allowSleep()
         wakeGuard.stopWatching()
@@ -1206,6 +1262,18 @@ final class ScreenActionCoordinator: ObservableObject {
         guard hasAccessibilityPermission?() == true else {
             return performance(.handedToUser(reason: "i'd need accessibility permission to actually do that. you can turn it on from my menu bar panel."))
         }
+        // Calls in the same round can run before the click has activated
+        // the other app. Give that transfer time before looking up focus.
+        if let settleDelay = keyboardFocusSettleDelay(for: action, after: computerUseRunLastFocusChangingStepEndedAt) {
+            do {
+                try await waitInComputerUseRun(seconds: settleDelay)
+            } catch let unavailable as ComputerUseScreenUnavailableError {
+                return refusalForUnavailableScreen(unavailable.unavailability, resolvedAction: nil)
+            } catch {
+                return performance(.stoppedByUser)
+            }
+            guard turnToken == currentTurnToken, !Task.isCancelled else { return performance(.stoppedByUser) }
+        }
         // The user moving the mouse or typing while the model was thinking
         // means they've taken over, just like during a step.
         if userTookOverSinceLastComputerUseStep() {
@@ -1303,7 +1371,6 @@ final class ScreenActionCoordinator: ObservableObject {
             turnToken: turnToken
         )
         var firedStepPerformance = performance(firedStep.outcome, receipt: firedStep.receipt)
-        // Firing only hands a step to the user when the screen went away.
         if case .handedToUser = firedStep.outcome {
             firedStepPerformance.screenUnavailability = screenUnavailability
         }
@@ -1440,7 +1507,7 @@ final class ScreenActionCoordinator: ObservableObject {
             return (.stoppedByUser, nil)
         }
 
-        let didPerformAction = await perform(resolvedAction)
+        let delivery = await perform(resolvedAction)
         // Stopped partway because the Mac slept or locked.
         if isStopRequested, let screenUnavailability {
             recordAuditEntryForUnavailableScreen(
@@ -1457,6 +1524,19 @@ final class ScreenActionCoordinator: ObservableObject {
             recordAuditEntry(for: resolvedAction, approvalProvenance: approvalProvenance, outcome: .stoppedWhileFiring)
             return (.stoppedWhileFiring, nil)
         }
+        if case let .refusedOwnWindow(reason, partiallyTyped) = delivery {
+            recordAuditEntry(
+                for: resolvedAction,
+                approvalProvenance: approvalProvenance,
+                outcome: partiallyTyped ? .stoppedWhileFiring : .handedToUser
+            )
+            if partiallyTyped {
+                speak?(reason)
+                return (.stoppedWhileFiring, nil)
+            }
+            return (.handedToUser(reason: reason), nil)
+        }
+        let didPerformAction = delivery == .performed
         recordAuditEntry(
             for: resolvedAction,
             approvalProvenance: approvalProvenance,
@@ -1466,6 +1546,9 @@ final class ScreenActionCoordinator: ObservableObject {
             // Typed text only as its length: the reason is kept in the run's
             // record and trace, not only told to the model.
             return (.notPerformed(reason: "\(ComputerUseAuditEntry.summaryWithoutTypedText(of: resolvedAction)) didn't go through."), nil)
+        }
+        if Self.canChangeKeyboardFocus(resolvedAction.action) {
+            computerUseRunLastFocusChangingStepEndedAt = Date()
         }
         return (.performed, Self.stepReceipt(for: resolvedAction))
     }
@@ -1604,13 +1687,46 @@ final class ScreenActionCoordinator: ObservableObject {
         ScreenActionCoordinator.defaultOwnWindowWouldReceivePointerEvent(atAppKitGlobalPoint: appKitGlobalPoint)
     }
 
-    static func defaultOwnWindowWouldReceivePointerEvent(atAppKitGlobalPoint appKitGlobalPoint: CGPoint) -> Bool {
-        let topWindowNumber = NSWindow.windowNumber(at: appKitGlobalPoint, belowWindowWithWindowNumber: 0)
-        // Only elfhub's own windows are found by number: another app's is nil.
-        guard let topWindow = NSApp.window(withWindowNumber: topWindowNumber) else { return false }
-        // The overlay (pointer, marks, status pill) is click-through, so a
-        // click there reaches whatever is below it.
-        return !topWindow.ignoresMouseEvents
+    static func defaultOwnWindowWouldReceivePointerEvent(
+        atAppKitGlobalPoint appKitGlobalPoint: CGPoint,
+        windowNumberAtPoint: (CGPoint, Int) -> Int = { appKitGlobalPoint, belowWindowNumber in
+            NSWindow.windowNumber(at: appKitGlobalPoint, belowWindowWithWindowNumber: belowWindowNumber)
+        },
+        ownWindowIgnoresMouseEvents: (Int) -> Bool? = { windowNumber in
+            NSApp.window(withWindowNumber: windowNumber)?.ignoresMouseEvents
+        }
+    ) -> Bool {
+        var belowWindowNumber = 0
+        while true {
+            let windowNumber = windowNumberAtPoint(appKitGlobalPoint, belowWindowNumber)
+            // Only elfhub's own windows are found by number.
+            guard windowNumber > 0, windowNumber != belowWindowNumber,
+                  let ignoresMouseEvents = ownWindowIgnoresMouseEvents(windowNumber) else { return false }
+            if !ignoresMouseEvents { return true }
+            // If the window server returned the overlay, keep looking under it.
+            belowWindowNumber = windowNumber
+        }
+    }
+
+    func keyboardFocusSettleDelay(
+        for action: CompanionScreenAction,
+        after focusChangingStepEndedAt: Date?,
+        now: Date = Date()
+    ) -> TimeInterval? {
+        guard Self.isKeystrokeAction(action), let focusChangingStepEndedAt else { return nil }
+        let elapsed = max(0, now.timeIntervalSince(focusChangingStepEndedAt))
+        let remaining = ComputerUseLiveScreen.firstSettleDelaySeconds - elapsed
+        guard remaining > 0, ownWindowHasKeyboardFocus() else { return nil }
+        return remaining
+    }
+
+    private static func canChangeKeyboardFocus(_ action: CompanionScreenAction) -> Bool {
+        switch action.withoutModifierKeys {
+        case .click, .doubleClick, .tripleClick, .rightClick, .drag, .openApplication, .openWebsite:
+            return true
+        default:
+            return false
+        }
     }
 
     /// The reason a pointer step is the user's, or nil. A pointer move touches nothing and is never held back.
@@ -1650,29 +1766,44 @@ final class ScreenActionCoordinator: ObservableObject {
     /// the keyboard, is the user's step: Accessibility gives no facts for
     /// elfhub's own UI (AccessibilityElementLocator leaves it out), so
     /// ConsentPolicy would judge it blind. Anything else is ConsentPolicy's.
-    /// Asked once the step's Accessibility lookups are done, the latest
-    /// point before it fires: typing and keys have no pointer preview, so no
-    /// pause comes between here and the first key, and after an approval
-    /// card the step is resolved and asked again. Internal, not private,
-    /// only so tests can drive it with the window checks replaced.
     func consentDecisionAndConsequentialEffect(
         for consentContext: ScreenActionConsentContext,
         appKitTargetPoint: CGPoint?,
         coreGraphicsDragEndPoint: CGPoint?
     ) -> (consentDecision: ScreenActionConsentDecision, consequentialEffect: ConsentSensitiveEffect?) {
-        let ownWindowIsAtTargetPoint = appKitTargetPoint.map { ownWindowWouldReceivePointerEvent($0) } ?? false
-        let ownWindowIsAtDragEndPoint = coreGraphicsDragEndPoint.map { dragEndPoint in
-            ownWindowWouldReceivePointerEvent(GlobalCoordinateSpaceConversion.appKitPoint(fromCoreGraphicsGlobalPoint: dragEndPoint))
-        } ?? false
-        if let ownWindowReason = Self.usersStepReasonForOwnWindow(
-            action: consentContext.action,
-            ownWindowIsAtTargetPoint: ownWindowIsAtTargetPoint,
-            ownWindowIsAtDragEndPoint: ownWindowIsAtDragEndPoint,
-            ownWindowHasKeyboardFocus: ownWindowHasKeyboardFocus()
+        if let ownWindowReason = ownWindowUsersStepReason(
+            for: consentContext.action,
+            appKitTargetPoint: appKitTargetPoint,
+            coreGraphicsDragEndPoint: coreGraphicsDragEndPoint
         ) {
             return (.usersStep(reason: ownWindowReason), nil)
         }
         return (ConsentPolicy.evaluate(consentContext), ConsentPolicy.consequentialEffect(of: consentContext))
+    }
+
+    func ownWindowReasonForActionAboutToFire(_ resolvedAction: ResolvedScreenAction) -> String? {
+        ownWindowUsersStepReason(
+            for: resolvedAction.action,
+            appKitTargetPoint: resolvedAction.appKitTargetPoint,
+            coreGraphicsDragEndPoint: resolvedAction.coreGraphicsDragEndPoint
+        )
+    }
+
+    private func ownWindowUsersStepReason(
+        for action: CompanionScreenAction,
+        appKitTargetPoint: CGPoint?,
+        coreGraphicsDragEndPoint: CGPoint?
+    ) -> String? {
+        let ownWindowIsAtTargetPoint = appKitTargetPoint.map { ownWindowWouldReceivePointerEvent($0) } ?? false
+        let ownWindowIsAtDragEndPoint = coreGraphicsDragEndPoint.map { dragEndPoint in
+            ownWindowWouldReceivePointerEvent(GlobalCoordinateSpaceConversion.appKitPoint(fromCoreGraphicsGlobalPoint: dragEndPoint))
+        } ?? false
+        return Self.usersStepReasonForOwnWindow(
+            action: action,
+            ownWindowIsAtTargetPoint: ownWindowIsAtTargetPoint,
+            ownWindowIsAtDragEndPoint: ownWindowIsAtDragEndPoint,
+            ownWindowHasKeyboardFocus: Self.isKeystrokeAction(action) && ownWindowHasKeyboardFocus()
+        )
     }
 
     private static func isKeystrokeAction(_ action: CompanionScreenAction) -> Bool {

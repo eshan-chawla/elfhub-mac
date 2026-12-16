@@ -386,7 +386,8 @@ One entry per test file, with what it covers.
 - `ScreenActionApprovalTests` (when a step asks in each mode, allow-everything asks only a background task's first step and is never saved,
   a minute to answer, where the popup sits)
 - `ScreenActionExecutionTests` (strict/layout-aware key combos, approved-target matching, confirmation verbs, AX channel choice, a step
-  landing on elfhub's own window or keys while elfhub has the keyboard handed back before ConsentPolicy, with the window checks replaced)
+  landing on elfhub's own window or keys while elfhub has the keyboard handed back before ConsentPolicy; a fresh check before firing,
+  hit testing below the click-through overlay, and the brief focus settle after a click)
 - `ComputerUseAuditLogTests` (round trip, no typed text, off/delete, latency timeline, a Dictate take's own milestones)
 - `ChatGPTPlanSignInTests` (PKCE, authorize URL, callback checks, token bodies, credentials, ID-token validation)
 - `ChatGPTPlanAccountTests` (full sign-in through a simulated browser, consent re-prompt, renewal once for two callers, terminal vs

@@ -315,4 +315,55 @@ struct ScreenActionExecutionTests {
         #expect(uncoveredClick.consequentialEffect == .send)
     }
 
+    @Test func checksForOwnWindowsAgainAfterResolvingAnAction() async {
+        let capture = FakeComputerUseScreen.capture(imageData: Data())
+        let click = CompanionScreenAction.click(screenshotPixel: CGPoint(x: 200, y: 150), label: nil, screenNumber: nil)
+        let screenActionCoordinator = coordinator(ownWindowAtAppKitPoints: [], ownWindowHasKeyboardFocus: false)
+        let resolved = await screenActionCoordinator.resolveSingleAction(
+            click, screenCaptures: [capture], userUtterance: "click there",
+            readElementFacts: { _ in nil }, frontmostApplicationBundleIdentifier: nil
+        )
+        #expect(screenActionCoordinator.ownWindowReasonForActionAboutToFire(resolved) == nil)
+        screenActionCoordinator.ownWindowWouldReceivePointerEvent = { _ in true }
+        #expect(
+            screenActionCoordinator.ownWindowReasonForActionAboutToFire(resolved)
+                == ScreenActionCoordinator.ownWindowCoversTargetReason
+        )
+    }
+
+    @Test func skipsClickThroughWindowsWhenCheckingThePointerTarget() {
+        let targetPoint = CGPoint(x: 40, y: 80)
+        var searchedBelowWindowNumbers: [Int] = []
+        let findsOwnWindow = ScreenActionCoordinator.defaultOwnWindowWouldReceivePointerEvent(
+            atAppKitGlobalPoint: targetPoint,
+            windowNumberAtPoint: { _, belowWindowNumber in
+                searchedBelowWindowNumbers.append(belowWindowNumber)
+                return belowWindowNumber == 0 ? 10 : 20
+            },
+            ownWindowIgnoresMouseEvents: { windowNumber in windowNumber == 10 }
+        )
+        #expect(findsOwnWindow)
+        #expect(searchedBelowWindowNumbers == [0, 10])
+        #expect(!ScreenActionCoordinator.defaultOwnWindowWouldReceivePointerEvent(
+            atAppKitGlobalPoint: targetPoint,
+            windowNumberAtPoint: { _, belowWindowNumber in belowWindowNumber == 0 ? 10 : 20 },
+            ownWindowIgnoresMouseEvents: { windowNumber in windowNumber == 10 ? true : nil }
+        ))
+    }
+
+    @Test func givesARecentClickTimeToTransferTheKeyboard() {
+        let currentTime = Date(timeIntervalSinceReferenceDate: 100)
+        let screenActionCoordinator = coordinator(ownWindowAtAppKitPoints: [], ownWindowHasKeyboardFocus: true)
+        let type = CompanionScreenAction.type(text: "hello")
+        let click = CompanionScreenAction.click(screenshotPixel: .zero, label: nil, screenNumber: nil)
+
+        #expect(screenActionCoordinator.keyboardFocusSettleDelay(for: type, after: currentTime, now: currentTime) == 0.25)
+        #expect(screenActionCoordinator.keyboardFocusSettleDelay(for: click, after: currentTime, now: currentTime) == nil)
+        #expect(screenActionCoordinator.keyboardFocusSettleDelay(for: type, after: nil, now: currentTime) == nil)
+        #expect(screenActionCoordinator.keyboardFocusSettleDelay(for: type, after: currentTime.addingTimeInterval(-1), now: currentTime) == nil)
+
+        screenActionCoordinator.ownWindowHasKeyboardFocus = { false }
+        #expect(screenActionCoordinator.keyboardFocusSettleDelay(for: type, after: currentTime, now: currentTime) == nil)
+    }
+
 }

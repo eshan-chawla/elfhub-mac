@@ -745,9 +745,9 @@ enum AccessibilityElementActions {
     /// and checks that the value actually changed. Returns false when the
     /// element refused or ignored it — nothing was changed then, so the
     /// caller can safely type the text instead.
-    static func insertTextIntoFocusedElement(_ text: String) async -> Bool {
+    static func insertTextIntoFocusedElement(_ text: String, excludingProcessIdentifier: pid_t? = nil) async -> Bool {
         await Task.detached(priority: .userInitiated) {
-            insertTextIntoFocusedElementSynchronously(text)
+            insertTextIntoFocusedElementSynchronously(text, excludingProcessIdentifier: excludingProcessIdentifier)
         }.value
     }
 
@@ -792,7 +792,9 @@ enum AccessibilityElementActions {
         return AXUIElementPerformAction(hitElement, kAXPressAction as CFString) == .success
     }
 
-    nonisolated private static func insertTextIntoFocusedElementSynchronously(_ text: String) -> Bool {
+    nonisolated private static func insertTextIntoFocusedElementSynchronously(
+        _ text: String, excludingProcessIdentifier: pid_t?
+    ) -> Bool {
         guard AXIsProcessTrusted() else { return false }
         let systemWideElement = AXUIElementCreateSystemWide()
         AXUIElementSetMessagingTimeout(systemWideElement, AccessibilityElementLocator.messagingTimeoutInSeconds)
@@ -803,6 +805,13 @@ enum AccessibilityElementActions {
               CFGetTypeID(focusedElementValue) == AXUIElementGetTypeID() else { return false }
         let focusedElement = focusedElementValue as! AXUIElement
         AXUIElementSetMessagingTimeout(focusedElement, AccessibilityElementLocator.messagingTimeoutInSeconds)
+
+        // Focus can change between the coordinator's check and this AX call.
+        if let excludingProcessIdentifier {
+            var owningProcessIdentifier: pid_t = 0
+            guard AXUIElementGetPid(focusedElement, &owningProcessIdentifier) == .success,
+                  owningProcessIdentifier != excludingProcessIdentifier else { return false }
+        }
 
         guard let role = copyStringAttribute(kAXRoleAttribute, of: focusedElement), textInsertionRoles.contains(role),
               copyStringAttribute(kAXSubroleAttribute, of: focusedElement) != (kAXSecureTextFieldSubrole as String) else {
