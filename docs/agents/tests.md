@@ -59,8 +59,8 @@ One entry per test file, with what it covers.
 - `AppUpdateTests` (which builds update, feed override, shipped Sparkle settings)
 - `AppBrandingTests` (igloo menu bar template icon)
 - `OnboardingV2Tests` (suggested names pass the rules and route without a pause, Suggest another, the natural voice offer and switch rules)
-- `UserInterruptionMonitorTapDrainTests` (a stopped acting tap stays until events stop passing through, the next step reuses it, a
-  draining tap passes everything and reports nothing, switching modes replaces the tap)
+- `UserInterruptionMonitorTapDrainTests` (two consecutive quiet polls with an injected clock, events reset the quiet count, capped
+  draining, tap reuse, pass-through without callbacks, and mode switches)
 - `VisualSnapshotTests` (renders screens offscreen to PNGs — the Elf's pen on white, dark and orange backgrounds, every onboarding step, the
   main Elf's page, a side Elf's Work view, the Elf settings sheet, the main window's pages (`MainAppView(…,
   showsPagesBeforeSetupForSnapshots:)`), the menu bar panel, the notepad and the status pill, the "Screen agent" card folded and open

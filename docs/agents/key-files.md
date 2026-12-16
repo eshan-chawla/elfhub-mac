@@ -182,11 +182,9 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`CompanionTurnLatencyTimeline.swift`** (~80 lines) — `companionLogger` (unified log, private user text) and per-turn latency milestones
   (transcript, first reply text, first speech, first screen action) as log lines and signposts; a Dictate take has its own instance
   (key pressed → microphone ready → first heard text → transcript → cleanup → text inserted).
-- **`UserInterruptionMonitor.swift`** (~300 lines) — Esc kill switch + physical-input takeover detection (active tap while acting;
-  listen-only Esc while listening, thinking, talking or marks are visible). A stopped tap passes everything through and is removed only once
-  events stop arriving (the next step reuses it), so a click's mouse-up still queued in it is never dropped;
-  `CoreGraphicsInterruptionEventTap`
-  is the real tap behind the `InterruptionEventTap` protocol.
+- **`UserInterruptionMonitor.swift`** (~315 lines) — Esc and physical-input takeover detection (active tap while acting and a listen-only
+  Esc tap at other times). The stopped tap passes events through until two polls in a row see no new event or the 400-poll cap is reached.
+  The next step in the same mode reuses it. `CoreGraphicsInterruptionEventTap` is the real tap behind `InterruptionEventTap`.
 - **`CompanionScreenCaptureUtility.swift`** (~430 lines) — ScreenCaptureKit capture of the display under the cursor (or a given display,
   `captureDisplayAsJPEG`, and a full-resolution zoom of part of it, `captureZoomedRegionAsJPEG`), sized by `ModelVisionProfile`, excluding
   elfhub and privacy-blocklisted windows; pixel→AppKit/CG mapping (and back: `screenshotPixel(fromCoreGraphicsGlobalPoint:
