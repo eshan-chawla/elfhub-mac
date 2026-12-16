@@ -4,7 +4,8 @@
 
 One entry per test file, with what it covers.
 
-- `LanguageModelProviderTests`
+- `LanguageModelProviderTests` (also: Claude's body drops an empty or blank text block beside a tool use, the same bytes every
+  time, and leaves out a message with nothing but empty text; Gemini drops an empty text part and a turn left with no parts)
 - `ProviderConfigurationTests`
 - `ScreenActionParsingTests`
 - `ScreenshotGeometryTests` (also a Core Graphics point to a screenshot pixel and back on a Retina display with a non-zero origin, nil
@@ -136,6 +137,9 @@ One entry per test file, with what it covers.
   host's own folder, every response recorded with its kind, an Elf turn that can hand over screen work still counts as chat, formatting)
 - `ConversationHistoryBudgetTests` (short chats unchanged, long messages keep start and end, oldest dropped first within the total, the
   newest always kept, the pipeline's history within the budget)
+- `EmptyReplyHistoryTests` (a turn that only pointed or annotated is remembered as "(pointed at the screen without speaking)", words
+  spoken with pointing are kept as they are, a turn with no words, notepad, note or pointing is left out question and all, a
+  note or notepad without words is kept, and the Claude request after a point-only turn has no empty text block and valid roles)
 - `ComputerUseLoopGuardTests` (the step setting and its choices, time and rounds scaling with it, read-only rounds using no step and
   running out per request, a longer limit past 15, waits using no
   steps or active time, polling with tiny waits still running out, waits refused past 5 minutes or the request's half hour, waits and
@@ -340,9 +344,11 @@ One entry per test file, with what it covers.
   history footnote, a run's conversation only ever grows (also after a sub-task runs out of steps and is reminded), a hand-over in the last
   round doesn't start the screen agent, pointing before looking is answered "not shown: look first" and never drawn, a look in the last
   round isn't taken, a foreground turn whose tool failed three rounds in a row answers in one more round told the note (the run's
-  history unchanged, its file change kept, that round its last) while the default still throws `sameToolKeptFailing`, and only
-  `CompanionTurnPipeline`'s one call passes `endsRunOnRepeatedToolFailure: false` (read from the source: the pipeline has no test
-  seam) — with `ScriptedLanguageModelProvider`)
+  history unchanged, its file change kept, that round its last, also when it is the round cap; one that says nothing says
+  `repeatedToolFailureFallbackReply`, which a cap reached in silence doesn't) while the default still throws
+  `sameToolKeptFailing`, and only `CompanionTurnPipeline`'s one call passes `endsRunOnRepeatedToolFailure: false` (read from the
+  source: the pipeline has no test seam); a worker's round that said nothing isn't sent back before its reminder, and a paused
+  turn that came back empty isn't sent as an empty message — with `ScriptedLanguageModelProvider`)
 - `ScreenLookToolTests` (the screen on request: no image with the message without ink, the inked screenshot always attached and counted
   as shown, models without tool calling still get it and their prompt is unchanged, the Elf's prompt says how to look (and to look before
   answering when the question needs the screen), background workers never look, the first look returns the held capture and later ones

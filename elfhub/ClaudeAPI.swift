@@ -289,7 +289,10 @@ final class ClaudeAPI {
         request: LanguageModelRequest,
         isDirectToAnthropic: Bool = false
     ) -> [String: Any] {
-        var messagesJSON = request.messages.map(messageJSON)
+        // A message left with no content isn't sent (Claude refuses an empty
+        // content array); its neighbours then read as one turn. It's left
+        // out the same way every round, so what was sent never changes.
+        var messagesJSON = request.messages.compactMap(messageJSON)
         var body: [String: Any] = [
             "model": model,
             "max_tokens": request.maxOutputTokens,
@@ -358,11 +361,21 @@ final class ClaudeAPI {
         return markedMessageJSON
     }
 
-    private static func messageJSON(_ message: LanguageModelMessage) -> [String: Any] {
+    /// Claude refuses a text block with no words (empty or only whitespace).
+    /// Dropping one is the same every time a message is serialized, so a
+    /// message's bytes never differ between rounds (the conversation only
+    /// grows: Claude 5 models reject changed history).
+    private static func isBlankText(_ text: String) -> Bool {
+        text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// The message as Claude takes it, or nil when nothing is left to send.
+    private static func messageJSON(_ message: LanguageModelMessage) -> [String: Any]? {
         let role = message.role == .user ? "user" : "assistant"
         let contentBlocks: [[String: Any]] = message.content.flatMap { contentBlock -> [[String: Any]] in
             switch contentBlock {
             case let .text(text):
+                guard !isBlankText(text) else { return [] }
                 return [["type": "text", "text": text]]
             case let .image(image):
                 let imageBlock: [String: Any] = [
@@ -423,11 +436,17 @@ final class ClaudeAPI {
                       let rawBlock = try? JSONSerialization.jsonObject(with: rawBlockData) as? [String: Any] else {
                     return []
                 }
+                // An empty text block Claude streamed itself (before a tool
+                // call, say) can't be sent back.
+                if rawBlock["type"] as? String == "text", isBlankText(rawBlock["text"] as? String ?? "") {
+                    return []
+                }
                 return [rawBlock]
             case .openAIResponsesRawItem:
                 return []
             }
         }
+        guard !contentBlocks.isEmpty else { return nil }
         return ["role": role, "content": contentBlocks]
     }
 }

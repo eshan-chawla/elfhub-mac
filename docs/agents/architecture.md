@@ -135,12 +135,20 @@
   `ElfAgentLoopError.sameToolKeptFailing` (a task fails with its reason; no error-report offer) — except a foreground turn
   (`CompanionTurnPipeline`, main and side Elfs, passes `endsRunOnRepeatedToolFailure: false`), which answers instead: that round's
   results go back as usual and the next round is the last, its newest message told `ElfAgentLoop.repeatedToolFailureInstruction`
-  ("this tool failed three times; answer the user now with what you have") in place of `answerNowInstruction`, so the reply is shown,
-  spoken and kept in history with the turn's file changes, and nothing sent before is changed;
+  ("this tool failed three times; answer the user now with what you have") in place of `answerNowInstruction` (also when that round is
+  the cap), so the reply is shown, spoken and kept in history with the turn's file changes, and nothing sent before is changed; when that
+  round still says nothing, its words are `ElfAgentLoop.repeatedToolFailureFallbackReply` ("A tool kept failing, so I couldn't finish
+  that."), streamed like the model's;
   guidance calls are answered "shown" and a tools-only reply is asked once more, replaying the assistant turn verbatim (Claude thinking
-  blocks preserved via `anthropicRawBlock`). Each round's held-back speech is flushed (`StreamingReplyPresenter.markEndOfModelRound`,
-  told the round's called tool names by `onModelRoundEnded(calledToolNames)`);
-  history stays one exchange per turn with a footnote of the files changed.
+  blocks preserved via `anthropicRawBlock`). An assistant turn with no content is never appended, and a worker's round that said nothing
+  isn't sent back before its reminder (`textOnlyRoundNudge` then follows the message before it). Each round's held-back speech is flushed
+  (`StreamingReplyPresenter.markEndOfModelRound`, told the round's called tool names by `onModelRoundEnded(calledToolNames)`);
+  history stays one exchange per turn with a footnote of the files changed (`CompanionTurnPipeline.assistantTextForHistory`). An empty
+  reply never enters it: a turn with no words that pointed or annotated stores "(pointed at the screen without speaking)" (before any
+  notepad or note), and one that left nothing at all (no words, notepad, note or pointing) isn't stored, question included, so the
+  history stays in user/assistant pairs (`historyTurnToRecord`). `ClaudeAPI.buildRequestBody` drops empty or whitespace-only text blocks
+  (Claude's own streamed ones too) and leaves out a message left with no content, the same way every round, so a message's bytes never
+  differ between rounds; Gemini drops empty text parts the same way.
 - **Turn Pipeline**: `CompanionTurnPipeline` runs capture → model (with the hand-over to the screen agent in action mode) → decode →
   normalize → placement → history for both voice and chat; `CompanionPromptBuilder` builds the prompt per coordinate convention, guidance
   encoding and whether the Elf hands screen work over (`screenAgentHandoverInstructions`). The Elf's own decoded actions are dropped — the

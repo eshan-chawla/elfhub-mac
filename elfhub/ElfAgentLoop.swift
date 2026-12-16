@@ -118,6 +118,10 @@ enum ElfAgentLoop {
     /// failed in three rounds in a row (see endsRunOnRepeatedToolFailure).
     static let repeatedToolFailureInstruction = "this tool failed three times; answer the user now with what you have"
 
+    /// Said, shown and kept in history when that round still says nothing
+    /// (it tried another tool instead), so the turn doesn't end in silence.
+    static let repeatedToolFailureFallbackReply = "A tool kept failing, so I couldn't finish that."
+
     /// Said when the last round asked for screen steps that can't run.
     static let skippedFinalStepsNote = "(i ran out of steps before doing the last part.)"
 
@@ -168,8 +172,10 @@ enum ElfAgentLoop {
     }
 
     /// Adds the assistant's turn, continuing the previous assistant message
-    /// when the server paused it (one turn, not two in a row).
+    /// when the server paused it (one turn, not two in a row). A turn with
+    /// no content isn't added: providers refuse a message with nothing in it.
     private static func appendAssistantContent(_ assistantContent: [LanguageModelContentBlock], to messages: inout [LanguageModelMessage]) {
+        guard !assistantContent.isEmpty else { return }
         if let lastMessage = messages.last, lastMessage.role == .assistant {
             messages[messages.count - 1] = LanguageModelMessage(role: .assistant, content: lastMessage.content + assistantContent)
         } else {
@@ -227,6 +233,9 @@ enum ElfAgentLoop {
         // cap, or the round after a foreground turn's tool kept failing.
         var lastRoundNumber = maximumRounds
         var instructionForLastRound = lastRoundInstruction
+        // Set when that last round is a foreground turn's answer after a
+        // tool kept failing.
+        var lastRoundAnswersAfterRepeatedToolFailure = false
         // Set when a run on the screen was stopped by its guard: from then on
         // the model only sums up, without acting.
         var isComputerUseSummaryRound = false
@@ -344,6 +353,13 @@ enum ElfAgentLoop {
             if !trimmedRoundText.isEmpty {
                 roundReplyTexts.append(trimmedRoundText)
             }
+            // Told to answer after a tool kept failing, the model said
+            // nothing: the user hears why the turn ends instead of silence,
+            // and the history keeps the same words.
+            if lastRoundAnswersAfterRepeatedToolFailure, roundNumber == lastRoundNumber, trimmedRoundText.isEmpty {
+                onReplyTextDelta((roundReplyTexts.isEmpty ? "" : " ") + repeatedToolFailureFallbackReply)
+                roundReplyTexts.append(repeatedToolFailureFallbackReply)
+            }
             // Steps on the screen (in a run) are carried out below, not drawn later.
             let computerUseToolCalls = computerUseExecutor == nil
                 ? []
@@ -372,7 +388,12 @@ enum ElfAgentLoop {
                 // (finish, ask, or keep working) a couple of times.
                 if let textOnlyRoundNudge, textOnlyRoundNudgesUsed < maximumTextOnlyRoundNudges, roundNumber < lastRoundNumber {
                     textOnlyRoundNudgesUsed += 1
-                    appendAssistantContent(roundResponse.assistantContent, to: &messages)
+                    // A round that said nothing isn't sent back (an empty
+                    // reply is refused): the reminder follows the message
+                    // before it, which Claude reads as one turn.
+                    if !trimmedRoundText.isEmpty {
+                        appendAssistantContent(roundResponse.assistantContent, to: &messages)
+                    }
                     messages.append(LanguageModelMessage(role: .user, content: [.text(textOnlyRoundNudge)]))
                     continue
                 }
@@ -479,6 +500,7 @@ enum ElfAgentLoop {
                 // newest message only, so nothing sent before changes).
                 lastRoundNumber = roundNumber + 1
                 instructionForLastRound = repeatedToolFailureInstruction
+                lastRoundAnswersAfterRepeatedToolFailure = true
             }
             // The screen changed: every pointer and mark so far was made
             // against an old screenshot. Earlier rounds were already told

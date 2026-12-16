@@ -185,6 +185,9 @@ final class GeminiLanguageModelProvider: LanguageModelProvider {
         for contentBlock in message.content {
             switch contentBlock {
             case let .text(text):
+                // Gemini refuses a part with empty text; a turn left with no
+                // parts isn't sent (buildRequestBody).
+                guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
                 otherParts.append(["text": text])
             case let .image(image):
                 guard includeImages else { continue }
