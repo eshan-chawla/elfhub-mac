@@ -277,7 +277,8 @@
   tools, notepad) stay app-owned so editing the soul can't remove them. `ElfExporter` writes a `.elf` (format 2, `ElfPackage`): always the
   config, soul.md, skills/ and files/; user.md only for the main Elf, on by default (`ElfExporter.includesUserNotes`; a side Elf's export
   never has it, and an import never installs one); chats with that elf only when switched on; never keys, access.json, `.elfhub/` or links.
-  The chats that come in become one thread marked `ChatConversation.wasImportedWithAnElf`; memory never folds it, even after its Elf is deleted.
+  The chats that come in become one thread marked `ChatConversation.wasImportedWithAnElf`; memory never folds it, even after its Elf is
+  deleted. The mark is on the whole chat, so what the user says later in it isn't folded either; they can use "remember".
   `ElfImporter` previews and installs one after `ElfImportValidator` has checked it. Each elf's page in the Elfs hub (`ElfHubPage`) edits
   all of it — identity with other names (aliases), how it answers, soul, profile, skills, home folder, export — and deletes side Elfs (to
   the Trash). The main elf has tools on its own folder (`ElfFileTools`, run by `ElfAgentLoop`; tags for models without tool calling,
