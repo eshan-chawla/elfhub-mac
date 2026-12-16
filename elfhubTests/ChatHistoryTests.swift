@@ -186,6 +186,30 @@ struct ChatHistoryTests {
         #expect(historyTurns.first?.speakingElfName == "Juniper")
     }
 
+    @Test func switchingChatsKeepsAStoppedTurnOutOfTheNewChatsHistory() {
+        let firstConversationExchange = LanguageModelHistoryTurn(userText: "open Notes", assistantText: "open")
+        let secondConversationExchange = LanguageModelHistoryTurn(userText: "open Mail", assistantText: "open")
+        let stoppedScreenExchange = LanguageModelHistoryTurn(
+            userText: "save the note", assistantText: "(on the screen you did: click Save)"
+        )
+        var mainHistory = CompanionTurnPipeline.MainConversationHistory()
+        mainHistory.replace(with: [firstConversationExchange])
+        let historyAtTurnStart = mainHistory
+
+        mainHistory.replace(with: [secondConversationExchange])
+        mainHistory.append(stoppedScreenExchange, matching: historyAtTurnStart.identifier)
+
+        #expect(historyAtTurnStart.turns.map(\.userText) == ["open Notes"])
+        #expect(mainHistory.turns.map(\.userText) == ["open Mail"])
+        let activeHistoryIdentifier = mainHistory.identifier
+        mainHistory.append(stoppedScreenExchange, matching: activeHistoryIdentifier)
+        #expect(mainHistory.turns.map(\.userText) == ["open Mail", "save the note"])
+
+        mainHistory.replace(with: [])
+        mainHistory.append(stoppedScreenExchange, matching: activeHistoryIdentifier)
+        #expect(mainHistory.turns.isEmpty)
+    }
+
     @Test func aReopenedChatsHistoryKeepsWhatWasDoneOnTheScreen() throws {
         let isolatedChatStorage = IsolatedChatStorage()
         defer { isolatedChatStorage.removeEverything() }

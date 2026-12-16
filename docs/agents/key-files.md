@@ -117,7 +117,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`OverlayWindow.swift`** (~410 lines) — `OverlayWindow` (click-through, per screen), `OverlayWindowManager` (mount/unmount, rebuild on
   display changes), `ScreenGuidanceOverlayView`, and `PointerAtTargetView` (pointer appears at its target with a pulse, element ring and
   label).
-- **`CompanionTurnPipeline.swift`** (~1620 lines) — One turn shared by voice and chat (capture → model w/ tools or tags → decode → normalize
+- **`CompanionTurnPipeline.swift`** (~1740 lines) — One turn shared by voice and chat (capture → model w/ tools or tags → decode → normalize
   → placement → history) + `CompanionPromptBuilder`; the Elf only points and annotates — with action mode on it hands screen work to the
   screen agent (`handsScreenWorkToScreenAgent`; the screen agent's model resolved once per turn with
   `screenAgentConfiguration(elfTurnConfiguration:)`; one `ScreenWorkForTurn` and one `ComputerUseRunApproval` per turn,

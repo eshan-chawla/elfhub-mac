@@ -57,9 +57,29 @@ final class CompanionTurnPipeline {
     private let screenActionCoordinator: ScreenActionCoordinator
     private let companionEventBus: CompanionEventBus
 
-    /// Prior exchanges (tag-stripped), trimmed to the most recent ones.
-    private var conversationHistory: [LanguageModelHistoryTurn] = []
     static let maximumHistoryTurns = 10
+
+    /// A chat switch replaces the working history. A turn can still finish
+    /// or unwind afterward, so only its original chat may receive its reply.
+    struct MainConversationHistory {
+        private(set) var identifier = UUID()
+        private(set) var turns: [LanguageModelHistoryTurn] = []
+
+        mutating func replace(with replacementTurns: [LanguageModelHistoryTurn]) {
+            identifier = UUID()
+            turns = Array(replacementTurns.suffix(CompanionTurnPipeline.maximumHistoryTurns))
+        }
+
+        mutating func append(_ turn: LanguageModelHistoryTurn, matching historyIdentifier: UUID) {
+            guard historyIdentifier == identifier else { return }
+            turns.append(turn)
+            if turns.count > CompanionTurnPipeline.maximumHistoryTurns {
+                turns.removeFirst(turns.count - CompanionTurnPipeline.maximumHistoryTurns)
+            }
+        }
+    }
+
+    private var conversationHistory = MainConversationHistory()
 
     /// How many model rounds the main elf gets per turn to use its tools
     /// (usually one is enough).
@@ -242,13 +262,13 @@ final class CompanionTurnPipeline {
     }
 
     func clearConversationHistory() {
-        conversationHistory.removeAll()
+        conversationHistory.replace(with: [])
     }
 
     /// Continues from a saved chat: the model sees its recent exchanges as
     /// the conversation so far.
     func replaceConversationHistory(with historyTurns: [LanguageModelHistoryTurn]) {
-        conversationHistory = Array(historyTurns.suffix(Self.maximumHistoryTurns))
+        conversationHistory.replace(with: historyTurns)
     }
 
     /// Captures the display the cursor is on at the size the model that will
@@ -295,6 +315,7 @@ final class CompanionTurnPipeline {
         onLanguageModelSwitched: @escaping @MainActor (LanguageModelSwitchNotice) -> Void = { _ in }
     ) async throws -> TurnResult {
         defer { onTurnEnded() }
+        let mainConversationHistoryForTurn = conversationHistory
         let mainElf = elfForToolsProvider()
         let elfTurnSetup = Self.elfTurnSetup(speakingElf: speakingElf, mainElf: mainElf)
         let elfForTools = elfTurnSetup.elf
@@ -362,6 +383,7 @@ final class CompanionTurnPipeline {
                 mainElfName: mainElf?.configuration.identity.name ?? ElfConfiguration.Identity().name,
                 turnEffectLedger: turnEffectLedger,
                 conversationIdentifier: conversationIdentifier,
+                mainConversationHistoryForTurn: mainConversationHistoryForTurn,
                 onReplyTextDelta: onReplyTextDelta,
                 onModelRoundEnded: onModelRoundEnded,
                 onSpeechHeldForScreenWorkDecided: onSpeechHeldForScreenWorkDecided,
@@ -437,6 +459,7 @@ final class CompanionTurnPipeline {
                 mainElfName: mainElf?.configuration.identity.name ?? ElfConfiguration.Identity().name,
                 turnEffectLedger: turnEffectLedger,
                 conversationIdentifier: conversationIdentifier,
+                mainConversationHistoryForTurn: mainConversationHistoryForTurn,
                 onReplyTextDelta: onReplyTextDelta,
                 onModelRoundEnded: onModelRoundEnded,
                 onSpeechHeldForScreenWorkDecided: onSpeechHeldForScreenWorkDecided,
@@ -496,6 +519,7 @@ final class CompanionTurnPipeline {
         mainElfName: String,
         turnEffectLedger: ElfTurnEffectLedger,
         conversationIdentifier: UUID?,
+        mainConversationHistoryForTurn: MainConversationHistory,
         onReplyTextDelta: @escaping @MainActor @Sendable (String) -> Void,
         onModelRoundEnded: @escaping @MainActor (_ calledToolNames: [String]) -> Void,
         onSpeechHeldForScreenWorkDecided: @escaping @MainActor (_ holdsSpeechForScreenWork: Bool) -> Void,
@@ -702,7 +726,7 @@ final class CompanionTurnPipeline {
             history: Self.historyTurnsForTurn(
                 speakingElfName: speakingElfName,
                 mainElfName: mainElfName,
-                mainConversationHistory: conversationHistory,
+                mainConversationHistory: mainConversationHistoryForTurn.turns,
                 speakingElfThreadHistory: speakingElfName == nil ? [] : (elfToolContextForTurn.map(sideElfThreadHistoryProvider) ?? [])
             ),
             userText: userTextForModel,
@@ -789,7 +813,8 @@ final class CompanionTurnPipeline {
                 recordConversationHistory(
                     userText: userText,
                     assistantTextForHistory: stoppedHistoryText,
-                    speakingElfName: speakingElfName
+                    speakingElfName: speakingElfName,
+                    historyIdentifier: mainConversationHistoryForTurn.identifier
                 )
             }
             throw error
@@ -916,7 +941,8 @@ final class CompanionTurnPipeline {
         recordConversationHistory(
             userText: userText,
             assistantTextForHistory: assistantTextForHistory,
-            speakingElfName: speakingElfName
+            speakingElfName: speakingElfName,
+            historyIdentifier: mainConversationHistoryForTurn.identifier
         )
 
         if let mainElfStatusUpdate {
@@ -1106,7 +1132,8 @@ final class CompanionTurnPipeline {
     private func recordConversationHistory(
         userText: String,
         assistantTextForHistory: String,
-        speakingElfName: String?
+        speakingElfName: String?,
+        historyIdentifier: UUID
     ) {
         if Self.recordsInMainConversationHistory(speakingElfName: speakingElfName),
            let historyTurnToRecord = Self.historyTurnToRecord(
@@ -1114,10 +1141,7 @@ final class CompanionTurnPipeline {
                assistantTextForHistory: assistantTextForHistory,
                speakingElfName: speakingElfName
            ) {
-            conversationHistory.append(historyTurnToRecord)
-            if conversationHistory.count > Self.maximumHistoryTurns {
-                conversationHistory.removeFirst(conversationHistory.count - Self.maximumHistoryTurns)
-            }
+            conversationHistory.append(historyTurnToRecord, matching: historyIdentifier)
         }
     }
 

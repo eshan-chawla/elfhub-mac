@@ -165,6 +165,8 @@
   held (`turnMayGoWithoutAHeldCapture`, `heldScreenCaptures`; a look then tries a fresh capture); a turn whose first message must carry an
   image (the user drew, or a model without tool calling) fails as before. Reopening a saved chat replaces the pipeline history with that
   chat's recent exchanges (`replaceConversationHistory`), including the recorded screen steps even if the reply stopped before any words.
+  A turn keeps the main chat history it started with. If another chat loads before the turn ends, its reply is saved to the original
+  chat without adding an exchange to the newly loaded history.
 - **Speech-to-Text**: runtime-switchable `TranscriptionProviderChoice` — on-device Apple (`SpeechAnalyzerTranscriptionProvider` on macOS
   26+, `AppleSpeechTranscriptionProvider` before; the default), AssemblyAI with your key, ElevenLabs Scribe with your ElevenLabs key
   (`ElevenLabsScribeTranscriptionProvider`: the realtime websocket, `scribe_v2_realtime`, 16 kHz PCM in base64 chunks, manual commit when
