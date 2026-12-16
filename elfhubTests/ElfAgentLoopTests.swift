@@ -711,6 +711,30 @@ struct ElfAgentLoopTests {
         #expect(loopResult.roundsUsed == ElfToolFailureStreak.maximumConsecutiveFailures + 1)
     }
 
+    @Test func aSilentAnswerRoundAfterEarlierWordsAddsTheToolFailureSentenceAfterThem() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([missingFileRead()], text: "let me look."),
+            ScriptedLanguageModelProvider.toolCalls([missingFileRead()]),
+            ScriptedLanguageModelProvider.toolCalls([missingFileRead()]),
+            ScriptedLanguageModelProvider.toolCalls([missingFileRead()]),
+            ScriptedLanguageModelProvider.reply("never asked"),
+        ])
+        var streamedReplyText = ""
+
+        let loopResult = try await runLoop(
+            provider: provider,
+            toolContext: toolContext,
+            maximumRounds: 25,
+            endsRunOnRepeatedToolFailure: false,
+            onReplyTextDelta: { replyTextDelta in streamedReplyText += replyTextDelta }
+        )
+
+        #expect(loopResult.replyText == "let me look. A tool kept failing, so I couldn't finish that.")
+        #expect(streamedReplyText == loopResult.replyText)
+    }
+
     @Test func aRunThatReachesItsRoundCapWithoutAWordGetsNoToolFailureSentence() async throws {
         let (toolContext, home) = try makeToolContext()
         defer { try? FileManager.default.removeItem(at: home.directory) }
@@ -755,6 +779,73 @@ struct ElfAgentLoopTests {
         }
         #expect(!anyRequestHasAnEmptyAssistantMessage)
         assertEachRequestOnlyGrows(requests)
+    }
+
+    @Test func aWorkerRoundWithOnlyItsOwnSearchIsSentBackBeforeItsReminder() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let keepWorkingReminder = "finish the task, ask the user, or keep working."
+        // Claude searched on its own servers and ended without a word.
+        let searchBlocks: [LanguageModelContentBlock] = [
+            .anthropicRawBlock(#"{"type":"server_tool_use","id":"srvtoolu_1","name":"web_search","input":{"query":"metric units"}}"#),
+            .anthropicRawBlock(#"{"type":"web_search_tool_result","tool_use_id":"srvtoolu_1","content":[]}"#),
+            .anthropicRawBlock(#"{"type":"text","text":""}"#),
+        ]
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [
+            LanguageModelResponse(text: "", toolCalls: [], assistantContent: searchBlocks, duration: 0, stopReason: .endOfTurn),
+            ScriptedLanguageModelProvider.reply("still working on it."),
+        ])
+
+        _ = try await runLoop(provider: provider, toolContext: toolContext, maximumRounds: 2, textOnlyRoundNudge: keepWorkingReminder)
+
+        let secondRequestMessages = try #require(provider.receivedRequests.last?.messages)
+        try #require(secondRequestMessages.map(\.role) == [.user, .assistant, .user])
+        #expect(describe(secondRequestMessages[1]) == describe(LanguageModelMessage(role: .assistant, content: searchBlocks)))
+        #expect(textBlocks(of: secondRequestMessages[2]).first == keepWorkingReminder)
+    }
+
+    @Test func anEmptyTextBlockBesideAToolCallLeavesEachClaudeRequestAPrefixOfTheNext() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let firstListCall = ScriptedLanguageModelProvider.toolCall("list_files", [:])
+        let secondListCall = ScriptedLanguageModelProvider.toolCall("list_files", [:])
+        func claudeRoundCallingTool(_ toolCall: LanguageModelToolCall) -> LanguageModelResponse {
+            // As Claude streams it: an empty text block, then the call.
+            LanguageModelResponse(
+                text: "",
+                toolCalls: [toolCall],
+                assistantContent: [
+                    .anthropicRawBlock(#"{"type":"text","text":""}"#),
+                    .anthropicRawBlock(#"{"type":"tool_use","id":"\#(toolCall.toolCallIdentifier)","name":"list_files","input":{}}"#),
+                ],
+                duration: 0,
+                stopReason: .toolUse
+            )
+        }
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [
+            claudeRoundCallingTool(firstListCall),
+            claudeRoundCallingTool(secondListCall),
+            ScriptedLanguageModelProvider.reply("you have no files yet."),
+        ])
+
+        _ = try await runLoop(provider: provider, toolContext: toolContext, maximumRounds: 4)
+
+        let requests = provider.receivedRequests
+        #expect(requests.count == 3)
+        func claudeMessagesJSONData(_ request: LanguageModelRequest) throws -> [Data] {
+            let messagesJSON = try #require(ClaudeAPI.buildRequestBody(model: "claude-opus-5-5", request: request)["messages"] as? [[String: Any]])
+            return try messagesJSON.map { messageJSON in try JSONSerialization.data(withJSONObject: messageJSON, options: [.sortedKeys]) }
+        }
+        let secondRequestMessages = try claudeMessagesJSONData(requests[1])
+        let thirdRequestMessages = try claudeMessagesJSONData(requests[2])
+        // Every message the second request sent is sent again, byte for
+        // byte, at the same place (Claude 5 models reject changed history).
+        #expect(thirdRequestMessages.count > secondRequestMessages.count)
+        #expect(Array(thirdRequestMessages.prefix(secondRequestMessages.count)) == secondRequestMessages)
+        // The empty text block never reaches Claude.
+        let firstAssistantMessage = try #require(ClaudeAPI.buildRequestBody(model: "claude-opus-5-5", request: requests[1])["messages"] as? [[String: Any]])[1]
+        let firstAssistantContent = try #require(firstAssistantMessage["content"] as? [[String: Any]])
+        #expect(firstAssistantContent.map { $0["type"] as? String } == ["tool_use"])
     }
 
     @Test func aServerPausedTurnThatCameBackEmptyIsNotSentBackAsAnEmptyMessage() async throws {

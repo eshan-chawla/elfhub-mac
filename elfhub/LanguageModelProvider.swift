@@ -99,6 +99,25 @@ enum LanguageModelContentBlock {
     case openAIResponsesRawItem(String)
 }
 
+extension LanguageModelContentBlock {
+    /// A text block with no words (empty or only whitespace), plain or as
+    /// Claude streamed it. Claude refuses one, so it's never sent, and an
+    /// assistant turn made only of these said nothing. Anything else —
+    /// thinking, a call, a search and its results — is content.
+    var isBlankText: Bool {
+        switch self {
+        case let .text(text):
+            return text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        case let .anthropicRawBlock(rawBlockJSON):
+            guard let rawBlock = try? JSONSerialization.jsonObject(with: Data(rawBlockJSON.utf8)) as? [String: Any],
+                  rawBlock["type"] as? String == "text" else { return false }
+            return (rawBlock["text"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        case .image, .toolCall, .toolResult, .computerToolResult, .openAIResponsesRawItem:
+            return false
+        }
+    }
+}
+
 /// What one screen step returns to the model: a short text (what was done
 /// and whether the screen changed), optionally a screenshot, whether it
 /// failed, and the toolset to echo (Claude's computer toolset).

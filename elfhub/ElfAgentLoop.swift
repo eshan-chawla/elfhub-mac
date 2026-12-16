@@ -173,9 +173,11 @@ enum ElfAgentLoop {
 
     /// Adds the assistant's turn, continuing the previous assistant message
     /// when the server paused it (one turn, not two in a row). A turn with
-    /// no content isn't added: providers refuse a message with nothing in it.
+    /// nothing but blank text (or nothing at all) said nothing and isn't
+    /// added: providers refuse an empty reply. Anything else in it — a
+    /// search Claude ran itself, thinking — is kept.
     private static func appendAssistantContent(_ assistantContent: [LanguageModelContentBlock], to messages: inout [LanguageModelMessage]) {
-        guard !assistantContent.isEmpty else { return }
+        guard !assistantContent.allSatisfy(\.isBlankText) else { return }
         if let lastMessage = messages.last, lastMessage.role == .assistant {
             messages[messages.count - 1] = LanguageModelMessage(role: .assistant, content: lastMessage.content + assistantContent)
         } else {
@@ -389,11 +391,9 @@ enum ElfAgentLoop {
                 if let textOnlyRoundNudge, textOnlyRoundNudgesUsed < maximumTextOnlyRoundNudges, roundNumber < lastRoundNumber {
                     textOnlyRoundNudgesUsed += 1
                     // A round that said nothing isn't sent back (an empty
-                    // reply is refused): the reminder follows the message
-                    // before it, which Claude reads as one turn.
-                    if !trimmedRoundText.isEmpty {
-                        appendAssistantContent(roundResponse.assistantContent, to: &messages)
-                    }
+                    // reply is refused): the reminder then follows the
+                    // message before it, which Claude reads as one turn.
+                    appendAssistantContent(roundResponse.assistantContent, to: &messages)
                     messages.append(LanguageModelMessage(role: .user, content: [.text(textOnlyRoundNudge)]))
                     continue
                 }

@@ -140,9 +140,11 @@
   round still says nothing, its words are `ElfAgentLoop.repeatedToolFailureFallbackReply` ("A tool kept failing, so I couldn't finish
   that."), streamed like the model's;
   guidance calls are answered "shown" and a tools-only reply is asked once more, replaying the assistant turn verbatim (Claude thinking
-  blocks preserved via `anthropicRawBlock`). An assistant turn with no content is never appended, and a worker's round that said nothing
-  isn't sent back before its reminder (`textOnlyRoundNudge` then follows the message before it). Each round's held-back speech is flushed
-  (`StreamingReplyPresenter.markEndOfModelRound`, told the round's called tool names by `onModelRoundEnded(calledToolNames)`);
+  blocks preserved via `anthropicRawBlock`). An assistant turn with nothing but blank text (`LanguageModelContentBlock.isBlankText`, also
+  Claude's raw text blocks) is never appended, so a worker's round that said nothing isn't sent back before its reminder
+  (`textOnlyRoundNudge` then follows the message before it); one with a search Claude ran itself or thinking is. Each round's
+  held-back speech is flushed (`StreamingReplyPresenter.markEndOfModelRound`, told the round's called tool names by
+  `onModelRoundEnded(calledToolNames)`);
   history stays one exchange per turn with a footnote of the files changed (`CompanionTurnPipeline.assistantTextForHistory`). An empty
   reply never enters it: a turn with no words that pointed or annotated stores "(pointed at the screen without speaking)" (before any
   notepad or note), and one that left nothing at all (no words, notepad, note or pointing) isn't stored, question included, so the

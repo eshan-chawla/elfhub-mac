@@ -361,21 +361,18 @@ final class ClaudeAPI {
         return markedMessageJSON
     }
 
-    /// Claude refuses a text block with no words (empty or only whitespace).
-    /// Dropping one is the same every time a message is serialized, so a
-    /// message's bytes never differ between rounds (the conversation only
-    /// grows: Claude 5 models reject changed history).
-    private static func isBlankText(_ text: String) -> Bool {
-        text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    }
-
     /// The message as Claude takes it, or nil when nothing is left to send.
     private static func messageJSON(_ message: LanguageModelMessage) -> [String: Any]? {
         let role = message.role == .user ? "user" : "assistant"
         let contentBlocks: [[String: Any]] = message.content.flatMap { contentBlock -> [[String: Any]] in
+            // Claude refuses a text block with no words, its own streamed
+            // ones too. Dropping one is the same every time a message is
+            // serialized, so a message's bytes never differ between rounds
+            // (the conversation only grows: Claude 5 models reject changed
+            // history).
+            if contentBlock.isBlankText { return [] }
             switch contentBlock {
             case let .text(text):
-                guard !isBlankText(text) else { return [] }
                 return [["type": "text", "text": text]]
             case let .image(image):
                 let imageBlock: [String: Any] = [
@@ -434,11 +431,6 @@ final class ClaudeAPI {
                 // Thinking and other blocks replayed exactly as Claude produced them.
                 guard let rawBlockData = rawBlockJSON.data(using: .utf8),
                       let rawBlock = try? JSONSerialization.jsonObject(with: rawBlockData) as? [String: Any] else {
-                    return []
-                }
-                // An empty text block Claude streamed itself (before a tool
-                // call, say) can't be sent back.
-                if rawBlock["type"] as? String == "text", isBlankText(rawBlock["text"] as? String ?? "") {
                     return []
                 }
                 return [rawBlock]
