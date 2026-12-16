@@ -671,7 +671,9 @@
   the Ollama model on this Mac picked under "Clean up with" (`DictationCleanupModelChoice`, `DictationCleanupOnThisMac`: Ollama's
   OpenAI-compatible API on localhost, warmed at key-down with an empty generate and `keep_alive` at most every 30 s, 15 s + 1 s per 20
   words to answer), in one foreground request (counted as "Dictation" in Usage and cost, never from the unit-test host); a doubtful
-  answer types the words as heard with a note in the pill. "Words to recognize" (Settings › Models › Speech-to-text,
+  answer types the words as heard with a note in the pill (also refused as an answer: over 30% of its words of 3+ letters not said,
+  from 4 such words; or the words began with a question word and the answer does not begin with the same word). "Words to recognize"
+  (Settings › Models › Speech-to-text,
   `TranscriptionVocabularyStore`, on this Mac only) go first in every speech service's keyterms, for push-to-talk too. **Spoken
   snippets** (`DictationSnippetStore`, `dictation-snippets.json` beside the words, ≤ 100): a phrase said while dictating is typed as its
   saved text; the phrases follow the user's words in a Dictate take's keyterms; `DictationSnippetExpander` expands after cleanup (one
