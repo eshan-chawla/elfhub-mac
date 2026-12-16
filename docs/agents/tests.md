@@ -57,7 +57,8 @@ One entry per test file, with what it covers.
   stream's words kept when the recording can't be; a stream that never opens, or falls more than 30 s of audio behind, leaves the
   take to the recording, which records before the stream opens; a take over the cap says it was too long, also after an empty answer,
   while an incomplete answer to it keeps its words; each live session (also AssemblyAI) closes its socket when refused and gives up
-  on a service not ready in 8 s, failing once; Scribe's batch request, answers and refused keyterms, and which takes use it)
+  on a service not ready in 8 s, failing once; a take cancelled before its stream opens never makes a socket, and freeing an upload
+  session doesn't crash; Scribe's batch request, answers and refused keyterms, and which takes use it)
 - `OnDeviceTranscriptionGuardTests` (`[BLANK_AUDIO]` is no words, a short take whole, long takes cut inside their pauses or at the limit,
   a silent take never decoded, an empty answer tried once more and a second believed)
 - `AppUpdateTests` (which builds update, feed override, shipped Sparkle settings)
@@ -111,7 +112,7 @@ One entry per test file, with what it covers.
   can have one, a deleted Elf's folder never comes back)
 - `SystemVoiceCatalogTests` (voice chooser sections, dedupe, search, the most natural installed voice when none is picked)
 - `OnDeviceVoiceModelLayerTests` (both layers list it, what's missing until chosen, an elf's on-device voice, push-to-talk audio handed to
-  the model)
+  the model, a late on-device piece reporting nothing after cancel)
 - `OnDeviceVoiceModelTests` (compute tiers, best picks, catalog integrity, pasted repos, voices, store choices, audio conversion)
 - `ElfFolderGrantTests` (only granted folders, no `..` or links out, writes need the switch, undoable writes, folders-or-web, grants never
   exported)

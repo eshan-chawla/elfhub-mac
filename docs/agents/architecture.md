@@ -184,7 +184,8 @@
   buffer; the stream (`LiveTranscriptionStream`) opens beside it in a task of its own, and the audio heard meanwhile waits for it
   (`CaptureFirstAudioBuffer`, ≤ 30 s; more gives the stream up) and goes to it in order once it's open; a key-up meanwhile waits for it.
   Every live session (OpenAI live, Scribe, AssemblyAI) gives up on a service that isn't ready in 8 s
-  (`TranscriptionDeadline.streamOpenTimeoutSeconds`), and a session that fails closes its socket. When the stream fails, never opens,
+  (`TranscriptionDeadline.streamOpenTimeoutSeconds`), a session that fails closes its socket, and a take cancelled before its
+  stream opens never opens one. When the stream fails, never opens,
   answers nothing to at least 2 s of audible speech, or answers incompletely (the inner session's `onFinalTranscriptReady(_:isComplete:)`:
   its grace deadline passed with a stretch still pending, or its socket broke after key-up), the wrapper sends the recording once at
   key-up to the same service's file endpoint with the same key (Scribe's batch `scribe_v3`, `ElevenLabsScribeBatchTranscriber`; OpenAI's

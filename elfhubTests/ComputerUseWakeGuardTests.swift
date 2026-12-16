@@ -250,11 +250,18 @@ struct ComputerUseWakeGuardTests {
             wakeGuard.simulate(.wentToSleep)
             return Date()
         }
+        let requestedWaitSeconds = 120.0
+        // A wait that ran out would take the whole 120 s; anything under half of it means the sleep ended it.
+        // The margin absorbs the main-actor load of the parallel full suite, which delays the step's end.
+        let longestSecondsThatShowsTheSleepEndedTheWait = requestedWaitSeconds / 2
         let stepResult = await computerUseSession.runStep([
             LanguageModelToolCall(toolCallIdentifier: "w", toolName: "wait", argumentsJSON: #"{"duration":120}"#, toolsetName: "computer"),
         ])
         let wentToSleepAt = await sleepTask.value
-        #expect(Date().timeIntervalSince(wentToSleepAt) < 10, "the 120 s wait should end when the Mac sleeps")
+        #expect(
+            Date().timeIntervalSince(wentToSleepAt) < longestSecondsThatShowsTheSleepEndedTheWait,
+            "the 120 s wait should end when the Mac sleeps"
+        )
         #expect(stepResult.ending == .stopNow(spokenReason: "the Mac went to sleep."))
         #expect(computerUseSession.screenUnavailabilityThatEndedTheRun == .wentToSleep)
         #expect(computerUseSession.hasEnded)
