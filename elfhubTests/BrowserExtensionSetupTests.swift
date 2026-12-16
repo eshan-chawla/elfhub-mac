@@ -117,10 +117,11 @@ struct BrowserExtensionSetupTests {
         // 1.8.0 shows a page that loads only on screen in a small window of its own instead of in front; 1.9.0 stops a
         // list out of sight once it stops growing, and puts that window in front when the user said yes to seeing it;
         // 1.10.0 checks the host inside the injected code, checks errors for password text, and presses a kit's own
-        // more button only when it is a Show more button.
-        #expect(BrowserExtensionSetup.embeddedExtensionVersion == "1.10.0")
+        // more button only when it is a Show more button; 1.11.0 runs no code on a page whose password fields it couldn't
+        // read, leaves a text area's and an editor's text out of the outline, and never runs a command whose request timed out.
+        #expect(BrowserExtensionSetup.embeddedExtensionVersion == "1.11.0")
         #expect(BrowserExtensionSetup.connectedExtensionNeedsReload(
-            connectedExtensionVersions: ["1.9.0"],
+            connectedExtensionVersions: ["1.10.0"],
             embeddedExtensionVersion: BrowserExtensionSetup.embeddedExtensionVersion
         ))
     }
@@ -404,7 +405,7 @@ struct BrowserExtensionInstallTests {
         #expect(didShowFolder)
         #expect(rowState.browserWaitingToLoad == arcBrowser)
 
-        rowState.remove(using: browserExtensionSetup)
+        rowState.remove(using: browserExtensionSetup, closingConnections: {})
         #expect(rowState.browserWaitingToLoad == nil)
         #expect(!rowState.isSetUp)
     }
@@ -449,9 +450,44 @@ struct BrowserExtensionSettingsRowStateTests {
         #expect(rowState.setupFailureText == nil)
         #expect(rowState.isSetUp)
 
-        rowState.remove(using: browserExtensionSetup)
+        var didCloseConnections = false
+        rowState.remove(using: browserExtensionSetup, closingConnections: { didCloseConnections = true })
+        #expect(didCloseConnections)
         #expect(!rowState.isSetUp)
         #expect(rowState.setupFailureText == nil)
+        #expect(rowState.removedNote == "Removed from elfhub. Also remove elfhub on your browser's extensions page: only you can do that.")
+        _ = rowState.setUp(using: browserExtensionSetup)
+        #expect(rowState.removedNote == nil)
+    }
+
+    @Test func aFailedRemoveSaysSoAndLeavesTheConnectionsOpenWithNoRemovedNote() throws {
+        let temporaryHomeFolderURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("elfhub-extension-row-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(
+            at: temporaryHomeFolderURL.appendingPathComponent("Library/Application Support/Google/Chrome", isDirectory: true),
+            withIntermediateDirectories: true
+        )
+        let browserExtensionSetup = BrowserExtensionSetup(
+            homeFolderURL: temporaryHomeFolderURL,
+            socketPath: "/private/tmp/elfhub test/browser-bridge.sock"
+        )
+        var rowState = BrowserExtensionSettingsRowState()
+        _ = rowState.setUp(using: browserExtensionSetup)
+        let chromeBrowser = try #require(ChromiumBrowserList.knownBrowsers.first { $0.bundleIdentifier == "com.google.Chrome" })
+        // A folder that can't be changed keeps Chrome's manifest from being removed.
+        let chromeHostsFolderPath = browserExtensionSetup.nativeMessagingHostsFolder(for: chromeBrowser).path
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: chromeHostsFolderPath)
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: chromeHostsFolderPath)
+            try? FileManager.default.removeItem(at: temporaryHomeFolderURL)
+        }
+
+        var didCloseConnections = false
+        rowState.remove(using: browserExtensionSetup, closingConnections: { didCloseConnections = true })
+
+        #expect(!didCloseConnections)
+        #expect(rowState.removedNote == nil)
+        #expect(rowState.setupFailureText?.hasPrefix("Couldn't remove the extension's files") == true)
     }
 }
 
@@ -459,6 +495,15 @@ struct BrowserExtensionSettingsRowStateTests {
 
 @MainActor
 struct BrowserExtensionSetupStatusTests {
+
+    @Test func theDescriptionsSayThatKitsRunPageCommandsAndWhatSetUpTurnsOn() {
+        for description in [BrowserExtensionDescriptions.settingsRow, BrowserExtensionDescriptions.onboardingStep] {
+            #expect(!description.contains("only reads"))
+            #expect(description.contains("Kits you add can also run their page commands on their own sites"))
+        }
+        #expect(BrowserExtensionDescriptions.automaticSetupHelp(browserName: "Google Chrome").contains("“Allow User Scripts”"))
+        #expect(BrowserExtensionDescriptions.automaticSetupNote.contains("“Allow User Scripts”"))
+    }
 
     @Test func connectedBrowsersWinOverEverythingElse() {
         #expect(BrowserExtensionSetupStatus(connectedBrowserNames: ["Google Chrome"], isSetUp: false).statusText
@@ -568,7 +613,7 @@ struct BrowserExtensionReloaderTests {
             bridge: BrowserExtensionBridge(socketPath: "/private/tmp/elfhub-reloader-\(UUID().uuidString).sock"),
             writeExtensionFiles: writeExtensionFiles,
             runKitCommand: { _, _ in KitCommandResult(outcome: .done, summary: "") },
-            embeddedExtensionVersion: "1.10.0"
+            embeddedExtensionVersion: "1.11.0"
         )
     }
 

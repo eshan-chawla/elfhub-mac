@@ -49,19 +49,26 @@ struct BrowserExtensionSettingsRow: View {
             }
 
             VStack(alignment: .leading, spacing: 8) {
-                Text("Lets the Elf read the page in Chrome, Edge, Brave or Arc straight from the page itself — faster and more complete than reading the screen. It only reads; every click still asks as usual.")
+                Text(BrowserExtensionDescriptions.settingsRow)
                     .font(SettingsRowMetrics.detailFont(usesSettingsListStyle: usesSettingsListStyle))
                     .foregroundColor(SettingsRowMetrics.detailColor(usesSettingsListStyle: usesSettingsListStyle))
                     .fixedSize(horizontal: false, vertical: true)
 
                 if rowState.foundNoBrowserToSetUp {
-                    Text("elfhub didn't find Chrome, Edge, Brave or Arc on this Mac. Open your browser once, then press Show folder again.")
+                    Text(BrowserExtensionDescriptions.noBrowserFound)
                         .font(SettingsRowMetrics.detailFont(usesSettingsListStyle: usesSettingsListStyle))
                         .foregroundColor(DS.Colors.warning)
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
                 BrowserExtensionBrowserList(rowState: $rowState, browserExtensionSetup: browserExtensionSetup)
+
+                if let removedNote = rowState.removedNote {
+                    Text(removedNote)
+                        .font(SettingsRowMetrics.detailFont(usesSettingsListStyle: usesSettingsListStyle))
+                        .foregroundColor(DS.Colors.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
 
                 if rowState.isSetUp {
                     managementButtons
@@ -100,6 +107,6 @@ struct BrowserExtensionSettingsRow: View {
     }
 
     private func removeSetUp() {
-        rowState.remove(using: browserExtensionSetup)
+        rowState.remove(using: browserExtensionSetup, closingConnections: { browserExtensionBridge.closeAllConnections() })
     }
 }

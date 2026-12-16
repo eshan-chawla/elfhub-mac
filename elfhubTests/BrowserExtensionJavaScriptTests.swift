@@ -76,6 +76,252 @@ struct BrowserExtensionJavaScriptTests {
             == "its result held what's in a password field, so it was dropped")
     }
 
+    /// What `passwordValuesFromInjectionResults` answers for injection results written as JavaScript (nil: it answered null).
+    private func passwordValues(fromInjectionResults injectionResultsJavaScript: String) throws -> [String]? {
+        let harness = try ExtensionJavaScriptHarness()
+        let returnedValue = try harness.callServiceWorkerFunction(
+            "passwordValuesFromInjectionResults", argumentsJSON: "[\(injectionResultsJavaScript)]").get()
+        if returnedValue is NSNull { return nil }
+        return try #require(returnedValue as? [String])
+    }
+
+    @Test func aFailedPasswordReadIsNotAnEmptyList() throws {
+        // No answer, no frame, a main frame that failed, or only a subframe's list: the page's own fields weren't read.
+        #expect(try passwordValues(fromInjectionResults: "undefined") == nil)
+        #expect(try passwordValues(fromInjectionResults: "[]") == nil)
+        #expect(try passwordValues(fromInjectionResults: "[{ frameId: 0, error: \"x\" }]") == nil)
+        #expect(try passwordValues(fromInjectionResults: "[{ frameId: 3, result: [] }]") == nil)
+        // A main frame without password fields is read, and has none.
+        #expect(try passwordValues(fromInjectionResults: "[{ frameId: 0, result: [] }]") == [])
+        // Every frame's fields count; a subframe Chrome wouldn't read adds nothing.
+        #expect(try passwordValues(fromInjectionResults: """
+            [{ frameId: 0, result: ["hunter2!"] }, { frameId: 3, result: ["4711-code"] }, { frameId: 4, error: "blocked" }]
+            """) == ["hunter2!", "4711-code"])
+        // Only text is a value; anything else in a list is skipped.
+        #expect(try passwordValues(fromInjectionResults: "[{ frameId: 0, result: [1, \"abcd\"] }]") == ["abcd"])
+    }
+
+    /// A fake page for page_map.js whose elements are `fieldsJavaScript`, a list of
+    /// `fakeField(tagName, attributes, { value, textContent, innerText, textSecurity, shadowRoot })`; a field's computed
+    /// style masks it when it has a `textSecurity`.
+    private static func fakePageJavaScript(fieldsJavaScript: String) -> String {
+        """
+        const fakeField = (tagName, attributes, properties) => ({
+          tagName,
+          shadowRoot: null,
+          getAttribute: (attributeName) => (attributeName in attributes ? attributes[attributeName] : null),
+          ...properties,
+        });
+        const fakeFields = \(fieldsJavaScript);
+        // Every element of this fake page is one of its fields, so any selector that finds fields finds them all.
+        document.querySelectorAll = () => fakeFields;
+        globalThis.getComputedStyle = (element) => ({
+          overflowY: "visible",
+          getPropertyValue: (propertyName) => (propertyName === "-webkit-text-security" ? element.textSecurity || "none" : ""),
+        });
+        """
+    }
+
+    @Test func aFieldThePageMasksWithCSSCountsAsAPasswordField() throws {
+        let harness = try ExtensionJavaScriptHarness()
+        try harness.loadPageMap(fakePageJavaScript: Self.fakePageJavaScript(fieldsJavaScript: """
+            [
+              fakeField("INPUT", { type: "password" }, { value: "hunter2!" }),
+              fakeField("INPUT", { type: "text" }, { value: "9988-pin", textSecurity: "disc" }),
+              fakeField("INPUT", { autocomplete: "one-time-code" }, { value: "445566" }),
+              fakeField("INPUT", { type: "text" }, { value: "Ada" }),
+            ]
+            """))
+        let returnedValue = try harness.callServiceWorkerFunction("readPasswordFieldValuesInPage", argumentsJSON: "[4]").get()
+        #expect(returnedValue as? [String] == ["hunter2!", "9988-pin", "445566"])
+
+        // A masked box the page edits as text counts by the text it holds (textContent; Chrome renders its innerText as the
+        // mask's bullets), and by its rendered text too only when that differs; a field inside a shadow root counts, and a
+        // plain text box never does.
+        let editableHarness = try ExtensionJavaScriptHarness()
+        try editableHarness.loadPageMap(fakePageJavaScript: Self.fakePageJavaScript(fieldsJavaScript: """
+            [
+              fakeField("DIV", { contenteditable: "true" }, { textContent: "5150-secret", innerText: "•••••••••••", textSecurity: "disc" }),
+              fakeField("DIV", { contenteditable: "" }, { textContent: "7788-code", innerText: "7788-code", textSecurity: "circle" }),
+              fakeField("TEXTAREA", {}, { value: "Grace Hopper" }),
+              fakeField("DIV", {}, { shadowRoot: { querySelectorAll: () => [fakeField("INPUT", { type: "password" }, { value: "deep-secret" })] } }),
+            ]
+            """))
+        let editableReturnedValue = try editableHarness.callServiceWorkerFunction("readPasswordFieldValuesInPage", argumentsJSON: "[4]").get()
+        let editableValues = try #require(editableReturnedValue as? [String])
+        #expect(editableValues.contains("5150-secret"))
+        #expect(editableValues == ["5150-secret", "7788-code", "deep-secret"])
+    }
+
+    @Test func aMaskedBoxsBulletsAreNotAPasswordValueSoASavedCardResultIsKept() throws {
+        let harness = try ExtensionJavaScriptHarness()
+        try harness.loadPageMap(fakePageJavaScript: Self.fakePageJavaScript(fieldsJavaScript: """
+            [fakeField("DIV", { contenteditable: "true" }, { textContent: "5150-secret", innerText: "••••", textSecurity: "disc" })]
+            """))
+        let returnedValue = try harness.callServiceWorkerFunction("readPasswordFieldValuesInPage", argumentsJSON: "[4]").get()
+        let passwordValues = try #require(returnedValue as? [String])
+        #expect(passwordValues == ["5150-secret"])
+        // A result that shows a saved card as bullets and its last digits is the page's own data, not the box's text.
+        let keptAnswer = try harness.callServiceWorkerFunction("pageCodeAnswer", argumentsJSON: String(
+            decoding: try JSONSerialization.data(withJSONObject: [["ok": true, "json": "\"•••• 1234\"", "url": Self.linkedInFeed], passwordValues]),
+            as: UTF8.self))
+        _ = try keptAnswer.get()
+        // A box whose rendered text is bullets and something else (a visible digit, say) still counts by that text.
+        let partlyMaskedHarness = try ExtensionJavaScriptHarness()
+        try partlyMaskedHarness.loadPageMap(fakePageJavaScript: Self.fakePageJavaScript(fieldsJavaScript: """
+            [fakeField("DIV", { contenteditable: "true" }, { textContent: "5150-secret", innerText: "•••• 1234", textSecurity: "disc" })]
+            """))
+        let partlyMaskedValue = try partlyMaskedHarness.callServiceWorkerFunction("readPasswordFieldValuesInPage", argumentsJSON: "[4]").get()
+        #expect(partlyMaskedValue as? [String] == ["5150-secret", "•••• 1234"])
+    }
+
+    /// A fake page for the page outline: `makeElement(tagName, { id, classes, attributes, children, text, innerText,
+    /// isContentEditable })` builds an element, `text` being a text node of its own and `innerText` (when given) its
+    /// rendered text, children's included.
+    private static let fakeOutlinePageJavaScript = """
+        globalThis.Node = { TEXT_NODE: 3 };
+        globalThis.CSS = { escape: (text) => text };
+        const makeElement = (tagName, options = {}) => {
+          const attributes = options.attributes || {};
+          const children = options.children || [];
+          const element = {
+            tagName: tagName.toUpperCase(),
+            id: options.id || "",
+            classList: options.classes || [],
+            children,
+            shadowRoot: null,
+            isContentEditable: options.isContentEditable === true,
+            childNodes: options.text === undefined ? [] : [{ nodeType: 3, textContent: options.text }],
+            innerText: options.innerText !== undefined ? options.innerText : (options.text || ""),
+            getAttribute: (attributeName) => (attributeName in attributes ? attributes[attributeName] : null),
+            querySelectorAll: () => [],
+          };
+          return element;
+        };
+        globalThis.getComputedStyle = (element) => ({ display: "block", overflowY: "visible", getPropertyValue: () => "" });
+        document.baseURI = "https://example.com/";
+        """
+
+    /// `wirePage(pageBody)` makes `pageBody` the fake outline page's body, with a flat fake of the selectors the page
+    /// facts use: "*" is every element below, the editor selector ("[contenteditable]:not([contenteditable=false])") an
+    /// element whose contenteditable attribute isn't "false", any other part its tag name; every element is visible and
+    /// comes before the next.
+    private static let wiringOutlinePageJavaScript = """
+        const matchesSelectorPart = (candidate, selectorPart) => {
+          if (selectorPart === "[contenteditable]:not([contenteditable=false])") {
+            const contentEditableValue = candidate.getAttribute("contenteditable");
+            return contentEditableValue !== null && contentEditableValue !== "false";
+          }
+          return candidate.tagName.toLowerCase() === selectorPart;
+        };
+        const wire = (element, parentElement) => {
+          element.parentElement = parentElement;
+          element.getRootNode = () => document;
+          element.hasAttribute = () => false;
+          element.getBoundingClientRect = () => ({ x: 0, y: 0, width: 100, height: 20 });
+          element.contains = (other) => { for (let node = other; node; node = node.parentElement) { if (node === element) return true; } return false; };
+          element.compareDocumentPosition = () => 4;
+          const below = [];
+          for (const child of element.children) { wire(child, element); below.push(child, ...child.descendants); }
+          element.descendants = below;
+          element.querySelectorAll = (selector) => selector === "*" ? below
+            : below.filter((candidate) => selector.split(",").some((selectorPart) => matchesSelectorPart(candidate, selectorPart.trim())));
+          element.querySelector = (selector) => element.querySelectorAll(selector)[0] || null;
+        };
+        const wirePage = (pageBody) => {
+          wire(pageBody, null);
+          Node.DOCUMENT_POSITION_FOLLOWING = 4;
+          document.body = pageBody;
+          document.querySelectorAll = pageBody.querySelectorAll;
+        };
+        """
+
+    @Test func theOutlineListsAFieldButNeverItsText() throws {
+        let harness = try ExtensionJavaScriptHarness()
+        try harness.loadPageMap(fakePageJavaScript: Self.fakeOutlinePageJavaScript + """
+        const sendButton = makeElement("button", { text: "Send" });
+        const noteField = makeElement("textarea", { id: "note", text: "draft secret" });
+        const editorField = makeElement("div", {
+          classes: ["editor"], attributes: { contenteditable: "true" }, isContentEditable: true, text: "editor own words",
+          children: [makeElement("p", { text: "typed reply" })],
+        });
+        document.body = makeElement("body", { children: [makeElement("form", { children: [noteField, editorField, sendButton] })] });
+        """)
+        try harness.runScript("globalThis.outlineOutcome = undefined; elfhubReadPageOutline('', false).then((outcome) => { globalThis.outlineOutcome = outcome; });")
+        let outline = try Self.decodedOutline(harness)
+        #expect(outline.contains("textarea#note"))
+        #expect(outline.contains("div.editor"))
+        #expect(!outline.contains("draft secret"))
+        #expect(!outline.contains("typed reply"))
+        #expect(!outline.contains("editor own words"))
+        #expect(outline.contains("button \"Send\""))
+    }
+
+    /// The outline text `elfhubReadPageOutline` answered (set in `outlineOutcome`), as the string it is.
+    private static func decodedOutline(_ harness: ExtensionJavaScriptHarness) throws -> String {
+        let outlineJSON = try harness.readJSON("outlineOutcome.outline")
+        let decodedOutline = try JSONSerialization.jsonObject(with: Data(outlineJSON.utf8), options: [.fragmentsAllowed])
+        return try #require(decodedOutline as? String)
+    }
+
+    @Test func theOutlinesFactsNeverQuoteAnEditorsHeadingsLinksOrListLabels() throws {
+        let harness = try ExtensionJavaScriptHarness()
+        // A rich editor holding a link, a heading and a bulleted list under it; after it, a list of the page's own (the
+        // nearest heading before it being the editor's) and a button of the page's own with a count.
+        try harness.loadPageMap(fakePageJavaScript: Self.fakeOutlinePageJavaScript + Self.wiringOutlinePageJavaScript + """
+        const typedLink = makeElement("a", { text: "Invoice 4821", attributes: { href: "/invoices/4821" }, isContentEditable: true });
+        const typedHeading = makeElement("h2", { text: "Typed Heading", isContentEditable: true });
+        const typedItems = [1, 2, 3].map(() => makeElement("li", { text: "item", isContentEditable: true }));
+        const typedList = makeElement("ul", { children: typedItems, isContentEditable: true });
+        const editor = makeElement("div", {
+          classes: ["editor"], attributes: { contenteditable: "true" }, isContentEditable: true,
+          children: [typedLink, typedHeading, typedList],
+        });
+        const pageResults = makeElement("ul", { classes: ["results"], children: [1, 2, 3].map(() => makeElement("li", { text: "result" })) });
+        const pageButton = makeElement("button", { text: "Send 7" });
+        wirePage(makeElement("body", { children: [editor, pageResults, pageButton] }));
+        """)
+        try harness.runScript("globalThis.outlineOutcome = undefined; elfhubReadPageOutline('', false).then((outcome) => { globalThis.outlineOutcome = outcome; });")
+        let outline = try Self.decodedOutline(harness)
+        #expect(!outline.contains("Invoice 4821"))
+        // The page's list is listed without a label: the heading before it was typed into the editor (nearestShownLabel).
+        #expect(outline.contains("list: ul.results > li (3 now)"))
+        #expect(!outline.contains("Typed Heading"))
+        // The editor's own list isn't one of the page's lists (listFacts).
+        #expect(!outline.contains("list: ul > li"))
+        // The page's own count is still shown.
+        #expect(outline.contains("\"Send 7\""))
+    }
+
+    @Test func theOutlinesFactsNeverQuoteAHeadingThatHoldsAnEditor() throws {
+        let harness = try ExtensionJavaScriptHarness()
+        // <h1><div contenteditable>Q4 Budget 2027</div></h1>, then a list of the page's own: the heading itself isn't an
+        // editor, but its text is what was typed into the one inside it, as a count shown or as the list's label.
+        try harness.loadPageMap(fakePageJavaScript: Self.fakeOutlinePageJavaScript + Self.wiringOutlinePageJavaScript + """
+        const typedTitle = makeElement("div", { attributes: { contenteditable: "" }, isContentEditable: true, text: "Q4 Budget 2027" });
+        const titleHeading = makeElement("h1", { children: [typedTitle], innerText: "Q4 Budget 2027" });
+        const pageResults = makeElement("ul", { classes: ["results"], children: [1, 2, 3].map(() => makeElement("li", { text: "result" })) });
+        wirePage(makeElement("body", { children: [titleHeading, pageResults] }));
+        """)
+        try harness.runScript("globalThis.outlineOutcome = undefined; elfhubReadPageOutline('', false).then((outcome) => { globalThis.outlineOutcome = outcome; });")
+        let outline = try Self.decodedOutline(harness)
+        #expect(!outline.contains("Q4 Budget 2027"))
+        #expect(outline.contains("list: ul.results > li (3 now)"))
+    }
+
+    @Test func everyPasswordFieldIsReadHoweverManyAFrameHas() throws {
+        // Fifty filled decoys don't hide the field after them.
+        let harness = try ExtensionJavaScriptHarness()
+        try harness.loadPageMap(fakePageJavaScript: Self.fakePageJavaScript(fieldsJavaScript: """
+            Array.from({ length: 60 }, (unusedElement, fieldIndex) =>
+              fakeField("INPUT", { type: "password" }, { value: fieldIndex === 59 ? "the-real-one" : "decoy-" + fieldIndex }))
+            """))
+        let returnedValue = try harness.callServiceWorkerFunction("readPasswordFieldValuesInPage", argumentsJSON: "[4]").get()
+        let values = try #require(returnedValue as? [String])
+        #expect(values.count == 60)
+        #expect(values.contains("the-real-one"))
+    }
+
     @Test func aListsReasonIsOnlyEverOneOfTheExtensionsOwnSentences() throws {
         let harness = try ExtensionJavaScriptHarness()
         let codeOutcome: [String: Any] = ["ok": true, "json": "[]", "url": Self.linkedInFeed, "lists": [
@@ -96,6 +342,186 @@ struct BrowserExtensionJavaScriptTests {
         let harness = try ExtensionJavaScriptHarness()
         let outcome = try harness.runWrappedPageCode("return (await elfhub.loadAll(\"li.hunter2\")).reason;", timeoutMilliseconds: 30000)
         #expect(outcome["json"] as? String == "\"nothing matched its item selector\"")
+    }
+
+    /// A fake page for page_map.js's whole-page load, `startingScreenCount` screens (600 px each) tall to start, that grows
+    /// a screen at a time: on every scroll when `growsOnEveryScroll` (an endless feed), else a second after its end is
+    /// reached, `batchCount` times (a JavaScript number: a list that loads in slow batches). Its clock is the harness's
+    /// fake one, so each wait passes at once; `fakePageHeight` is its height now.
+    private static func growingPageJavaScript(growsOnEveryScroll: Bool, batchCount: String = "0", startingScreenCount: Int = 1) -> String {
+        """
+        const screenHeight = 600;
+        let fakePageHeight = screenHeight * \(startingScreenCount);
+        let fakeScrollY = 0;
+        let batchesLeft = \(batchCount);
+        let endReachedAt = null;
+        const growsOnEveryScroll = \(growsOnEveryScroll);
+        const loadTheNextBatchWhenDue = () => {
+          if (growsOnEveryScroll) return;
+          if (fakeScrollY + screenHeight < fakePageHeight) {
+            endReachedAt = null;
+            return;
+          }
+          if (endReachedAt === null) endReachedAt = Date.now();
+          if (batchesLeft > 0 && Date.now() - endReachedAt >= 1000) {
+            fakePageHeight += screenHeight;
+            batchesLeft -= 1;
+            endReachedAt = null;
+          }
+        };
+        const growingScrollingElement = { get scrollHeight() { loadTheNextBatchWhenDue(); return fakePageHeight; } };
+        document.scrollingElement = growingScrollingElement;
+        document.documentElement = growingScrollingElement;
+        document.getElementsByTagName = () => ({ length: 1 });
+        globalThis.window = {
+          innerHeight: screenHeight,
+          get scrollY() { return fakeScrollY; },
+          scrollBy(horizontalDistance, verticalDistance) {
+            if (growsOnEveryScroll) fakePageHeight += screenHeight;
+            fakeScrollY = Math.max(0, Math.min(fakeScrollY + verticalDistance, fakePageHeight - screenHeight));
+            loadTheNextBatchWhenDue();
+          },
+        };
+        """
+    }
+
+    /// What `elfhubLoadWholePage(15000)` answered on the harness's page.
+    private static func wholePageLoadOutcome(_ harness: ExtensionJavaScriptHarness) throws -> [String: Any] {
+        try harness.runScript("globalThis.loadOutcome = undefined; elfhubLoadWholePage(15000).then((outcome) => { globalThis.loadOutcome = outcome; });")
+        let outcomeJSON = try harness.readJSON("loadOutcome")
+        return try #require(try JSONSerialization.jsonObject(with: Data(outcomeJSON.utf8)) as? [String: Any])
+    }
+
+    @Test func aListThatLoadsInSlowBatchesIsLoadedToItsEnd() throws {
+        let harness = try ExtensionJavaScriptHarness()
+        try harness.loadPageMap(fakePageJavaScript: Self.growingPageJavaScript(growsOnEveryScroll: false, batchCount: "8"))
+        let outcome = try Self.wholePageLoadOutcome(harness)
+        #expect(outcome["complete"] as? Bool == true)
+        #expect(outcome["endless"] as? Bool == false)
+        // One screen scrolled for each batch; the rounds that only waited for one didn't count.
+        #expect(outcome["screens"] as? Int == 8)
+        // All eight batches came: the page is nine screens tall.
+        let pageHeightJSON = try harness.readJSON("fakePageHeight")
+        #expect(pageHeightJSON == "5400")
+    }
+
+    @Test func aListStillLoadingWhenTheTimeRunsOutIsNeitherCompleteNorEndless() throws {
+        // Slow batches without end: the load stops because its 15 s ran out, not at its most screens, so it is only cut short.
+        let harness = try ExtensionJavaScriptHarness()
+        try harness.loadPageMap(fakePageJavaScript: Self.growingPageJavaScript(growsOnEveryScroll: false, batchCount: "Infinity"))
+        let loadStartedAt = try #require(Int(try harness.readJSON("fakeNow")))
+        let outcome = try Self.wholePageLoadOutcome(harness)
+        let loadEndedAt = try #require(Int(try harness.readJSON("fakeNow")))
+        #expect(outcome["complete"] as? Bool == false)
+        #expect(outcome["endless"] as? Bool == false)
+        // It went on until the time left couldn't hold another 450 ms round, and never started one that would run past it.
+        #expect(loadEndedAt - loadStartedAt > 15000 - 450)
+        #expect(loadEndedAt - loadStartedAt <= 15000)
+    }
+
+    @Test func twelveScreensOfALongPageThatDidntGrowAreNeitherCompleteNorEndless() throws {
+        // Twenty screens tall and never growing: the load stops at its most screens without reaching the end.
+        let harness = try ExtensionJavaScriptHarness()
+        try harness.loadPageMap(fakePageJavaScript: Self.growingPageJavaScript(growsOnEveryScroll: false, startingScreenCount: 20))
+        let outcome = try Self.wholePageLoadOutcome(harness)
+        #expect(outcome["screens"] as? Int == 12)
+        #expect(outcome["complete"] as? Bool == false)
+        #expect(outcome["endless"] as? Bool == false)
+        #expect(try harness.readJSON("fakeScrollY") == "7200")
+    }
+
+    @Test func aPageThatSnapsBackAfterEveryScrollStopsAtTwelveCountedScreens() throws {
+        // Twenty screens tall; each scroll moves the page, which is back at its top by the time the round's wait is over.
+        let harness = try ExtensionJavaScriptHarness()
+        try harness.loadPageMap(fakePageJavaScript: """
+            const screenHeight = 600;
+            let scrollCallCount = 0;
+            let lastScrolledAt = null;
+            const longPage = { scrollHeight: screenHeight * 20 };
+            document.scrollingElement = longPage;
+            document.documentElement = longPage;
+            document.getElementsByTagName = () => ({ length: 1 });
+            globalThis.window = {
+              innerHeight: screenHeight,
+              get scrollY() { return lastScrolledAt === Date.now() ? screenHeight : 0; },
+              scrollBy() {
+                scrollCallCount += 1;
+                lastScrolledAt = Date.now();
+              },
+            };
+            """)
+        let outcome = try Self.wholePageLoadOutcome(harness)
+        // Each round moved the page right after its scroll, so each counted: scroll events stop after twelve screens.
+        #expect(outcome["screens"] as? Int == 12)
+        #expect(try harness.readJSON("scrollCallCount") == "12")
+        #expect(outcome["complete"] as? Bool == false)
+        #expect(outcome["endless"] as? Bool == false)
+    }
+
+    @Test func aPageThatGoesQuietAtItsEndInTheLastRoundIsStillComplete() throws {
+        // One screen tall (always at its end), its elements changing until 12.7 s into the load. Rounds start every 450 ms,
+        // so the last change is seen at 13.05 s and the 1.5 s of quiet are over at 14.85 s, when no round fits before the
+        // 15 s run out: the load still says complete, since it checks that before whether another round fits.
+        let harness = try ExtensionJavaScriptHarness()
+        try harness.loadPageMap(fakePageJavaScript: """
+            const loadStartedAt = Date.now();
+            const quietFrom = loadStartedAt + 12700;
+            document.getElementsByTagName = () => ({ length: Date.now() < quietFrom ? Date.now() : 1 });
+            """)
+        let outcome = try Self.wholePageLoadOutcome(harness)
+        let loadEndedAt = try #require(Int(try harness.readJSON("fakeNow")))
+        let loadStartedAt = try #require(Int(try harness.readJSON("loadStartedAt")))
+        #expect(outcome["complete"] as? Bool == true)
+        #expect(outcome["endless"] as? Bool == false)
+        #expect(loadEndedAt - loadStartedAt == 14850)
+    }
+
+    @Test func anEndlessPageStopsAfterTwelveScreensAndSaysSo() throws {
+        let harness = try ExtensionJavaScriptHarness()
+        try harness.loadPageMap(fakePageJavaScript: Self.growingPageJavaScript(growsOnEveryScroll: true))
+        let outcome = try Self.wholePageLoadOutcome(harness)
+        #expect(outcome["complete"] as? Bool == false)
+        #expect(outcome["endless"] as? Bool == true)
+        #expect(outcome["screens"] as? Int == 12)
+    }
+
+    /// The outline page_map.js reads with `load_all` (`elfhubReadPageOutline('', true)`) on a growing fake page whose body
+    /// is a list of three results.
+    private static func outlineAfterLoadingTheWholePage(_ growingPageJavaScript: String) throws -> String {
+        let harness = try ExtensionJavaScriptHarness()
+        try harness.loadPageMap(fakePageJavaScript: growingPageJavaScript + Self.fakeOutlinePageJavaScript + Self.wiringOutlinePageJavaScript + """
+        wirePage(makeElement("body", { children: [makeElement("ul", { classes: ["results"], children: [1, 2, 3].map(() => makeElement("li", { text: "result" })) })] }));
+        """)
+        try harness.runScript("globalThis.outlineOutcome = undefined; elfhubReadPageOutline('', true).then((outcome) => { globalThis.outlineOutcome = outcome; });")
+        return try Self.decodedOutline(harness)
+    }
+
+    @Test func anOutlineWhoseLoadStoppedWhileThePageWasStillGrowingSaysSo() throws {
+        // Slow batches without end: the 15 s run out while the page still grows.
+        let stillGrowingOutline = try Self.outlineAfterLoadingTheWholePage(
+            Self.growingPageJavaScript(growsOnEveryScroll: false, batchCount: "Infinity"))
+        #expect(stillGrowingOutline.contains("\nstill loading: the page was still loading more when the load stopped after "))
+        #expect(stillGrowingOutline.contains(" screens; load a list by its items (elfhub.loadAll), never the page to its end\n"))
+        #expect(!stillGrowingOutline.contains("endless:"))
+        // A long page that didn't grow is only long: no such fact.
+        let longOutline = try Self.outlineAfterLoadingTheWholePage(
+            Self.growingPageJavaScript(growsOnEveryScroll: false, startingScreenCount: 20))
+        #expect(!longOutline.contains("still loading"))
+        #expect(longOutline.contains("list: ul.results > li (3 now)"))
+    }
+
+    @Test func theCodesAnswerSaysHowTheWholePageLoadBeforeItEnded() throws {
+        let harness = try ExtensionJavaScriptHarness()
+        let codeOutcome: [String: Any] = ["ok": true, "json": "[1,2,3]", "url": Self.linkedInFeed]
+        let loadOutcome: [String: Any] = ["complete": false, "endless": true, "screens": 12, "pressedButtons": 0]
+        let argumentsJSON = String(decoding: try JSONSerialization.data(withJSONObject: [codeOutcome, [String](), loadOutcome]), as: UTF8.self)
+        let answer = try #require(try harness.callServiceWorkerFunction("pageCodeAnswer", argumentsJSON: argumentsJSON).get() as? [String: Any])
+        #expect(answer["wholePageLoad"] as? [String: Bool] == ["complete": false, "endless": true])
+        // A run that didn't load the whole page first (runPageCode passes null) says nothing about a load.
+        let withoutLoadJSON = String(decoding: try JSONSerialization.data(withJSONObject: [codeOutcome, [String](), NSNull()]), as: UTF8.self)
+        let answerWithoutLoad = try #require(try harness.callServiceWorkerFunction("pageCodeAnswer", argumentsJSON: withoutLoadJSON).get() as? [String: Any])
+        #expect(answerWithoutLoad["wholePageLoad"] == nil)
+        #expect(answerWithoutLoad["resultJSON"] as? String == "[1,2,3]")
     }
 
     /// Page code that fakes a list of two items next to one button the kit's own selector matches, calls
@@ -158,6 +584,339 @@ struct BrowserExtensionJavaScriptTests {
             pageCodeWithAKitsOwnMoreButton(label: "Show more results", isInsideALink: false), timeoutMilliseconds: 30000)
         let pressCount = Int(outcome["json"] as? String ?? "") ?? 0
         #expect(pressCount >= 1)
+    }
+
+    // MARK: - A request whose time ran out
+
+    /// Replaces `chrome` with a fake for a runPageCode or pageOutline request in tab 41 (one the extension opened), and
+    /// `setTimeout` with one that holds its callbacks in `heldTimeouts` until the test calls them. Every chrome step is
+    /// listed in `calledChromeSteps` (an executeScript by the name of the function it runs, else "page_map.js"); the first
+    /// step named `heldStepName` answers only once the test calls `heldStepReleases[0]()`. What handleRequest posts is in
+    /// `postedMessages`, and the error answerRequest's promise ended with in `answerRequestError`.
+    private static func installFakeChromeForATimedOutRequest(_ harness: ExtensionJavaScriptHarness, heldStepName: String) throws {
+        try harness.loadServiceWorkerFunctions(["handleRequest", "readPasswordFieldValuesInPage", "loadWholePageInPage", "readPageOutlineInPage"])
+        let heldStepNameLiteral = try Self.javaScriptStringLiteral(heldStepName)
+        try harness.runScript("""
+        globalThis.heldTimeouts = [];
+        globalThis.setTimeout = (callback) => { heldTimeouts.push(callback); return heldTimeouts.length; };
+        globalThis.clearTimeout = () => {};
+        globalThis.postedMessages = [];
+        globalThis.fakePort = { postMessage: (message) => { postedMessages.push(message); } };
+        globalThis.calledChromeSteps = [];
+        globalThis.heldStepReleases = [];
+        globalThis.answerRequestError = null;
+        // JavaScriptCore has no URL; runPageCode only reads a web address's host.
+        if (typeof URL === "undefined") {
+          globalThis.URL = class { constructor(address) { this.hostname = /^https?:\\/\\/([^/?#]+)/i.exec(address)[1]; } };
+        }
+        const originalAnswerRequest = answerRequest;
+        answerRequest = (...requestArguments) => {
+          const answerPromise = originalAnswerRequest(...requestArguments);
+          answerPromise.catch((error) => { answerRequestError = String(error && error.message); });
+          return answerPromise;
+        };
+        globalThis.answerStep = (stepName, answer) => {
+          calledChromeSteps.push(stepName);
+          if (stepName !== \(heldStepNameLiteral) || heldStepReleases.length > 0) return Promise.resolve(answer);
+          return new Promise((resolve) => { heldStepReleases.push(() => resolve(answer)); });
+        };
+        globalThis.chrome = {
+          storage: { session: { get: async (key) => ({ [key]: { "41": { openedAt: 1, tookFocus: false, ownWindowId: null } } }) } },
+          tabs: { get: (tabIdentifier) => answerStep("tabs.get", { id: tabIdentifier, url: "https://www.linkedin.com/feed/" }) },
+          scripting: {
+            executeScript: (details) => answerStep(details.func ? details.func.name : "page_map.js",
+              [{ frameId: 0, result: details.func === loadWholePageInPage ? { complete: true, endless: false } : [] }]),
+          },
+          userScripts: {
+            getScripts: async () => [],
+            configureWorld: async () => { calledChromeSteps.push("configureWorld"); },
+            execute: async () => {
+              calledChromeSteps.push("execute");
+              return [{ result: { ok: true, json: "1", url: "https://www.linkedin.com/feed/" } }];
+            },
+          },
+        };
+        """)
+    }
+
+    @Test func aPageCommandWhosePasswordReadAnsweredAfterItsRequestTimedOutNeverRuns() throws {
+        let harness = try ExtensionJavaScriptHarness()
+        try Self.installFakeChromeForATimedOutRequest(harness, heldStepName: "readPasswordFieldValuesInPage")
+        try harness.runScript("""
+        handleRequest(fakePort, { id: 7, type: "runPageCode", tabId: 41, expectedHost: "www.linkedin.com", timeoutMilliseconds: 30000,
+          code: "document.querySelector('button.withdraw').click(); return 1;" });
+        """)
+        // The read of the page's password fields before the run is still out when the request's time runs out.
+        let stepsUpToTheRead = #"["tabs.get","page_map.js","page_map.js","readPasswordFieldValuesInPage"]"#
+        #expect(try harness.readJSON("calledChromeSteps") == stepsUpToTheRead)
+        #expect(try harness.readJSON("postedMessages") == "[]")
+        try harness.runScript("heldTimeouts[0]();")
+        #expect(try harness.readJSON("postedMessages") == #"[{"id":7,"ok":false,"error":"timed out"}]"#)
+        // The read answers after elfhub was told the request failed: the code's world isn't set up and the code never runs.
+        try harness.runScript("heldStepReleases[0]();")
+        try harness.runScript("")
+        #expect(try harness.readJSON("calledChromeSteps") == stepsUpToTheRead)
+        #expect(try harness.readJSON("answerRequestError") == "\"the request timed out\"")
+        #expect(try harness.readJSON("postedMessages") == #"[{"id":7,"ok":false,"error":"timed out"}]"#)
+    }
+
+    @Test func aPageCommandWhoseTabAnsweredAfterItsRequestTimedOutNeverLoadsThePage() throws {
+        let harness = try ExtensionJavaScriptHarness()
+        try Self.installFakeChromeForATimedOutRequest(harness, heldStepName: "tabs.get")
+        try harness.runScript("""
+        handleRequest(fakePort, { id: 8, type: "runPageCode", tabId: 41, expectedHost: "www.linkedin.com", timeoutMilliseconds: 30000,
+          loadWholePageFirst: true, code: "return 1;" });
+        """)
+        #expect(try harness.readJSON("calledChromeSteps") == #"["tabs.get"]"#)
+        try harness.runScript("heldTimeouts[0]();")
+        #expect(try harness.readJSON("postedMessages") == #"[{"id":8,"ok":false,"error":"timed out"}]"#)
+        // The tab answers late: the page is never scrolled through (the whole-page load), read or run in.
+        try harness.runScript("heldStepReleases[0]();")
+        try harness.runScript("")
+        #expect(try harness.readJSON("calledChromeSteps") == #"["tabs.get"]"#)
+        #expect(try harness.readJSON("answerRequestError") == "\"the request timed out\"")
+    }
+
+    @Test func aPageCommandWhosePageMapAnsweredAfterItsRequestTimedOutNeverLoadsThePage() throws {
+        let harness = try ExtensionJavaScriptHarness()
+        try Self.installFakeChromeForATimedOutRequest(harness, heldStepName: "page_map.js")
+        try harness.runScript("""
+        handleRequest(fakePort, { id: 9, type: "runPageCode", tabId: 41, expectedHost: "www.linkedin.com", timeoutMilliseconds: 30000,
+          loadWholePageFirst: true, code: "return 1;" });
+        """)
+        // page_map.js goes in first (waiting for the page's document), and is still going in when the time runs out.
+        #expect(try harness.readJSON("calledChromeSteps") == #"["tabs.get","page_map.js"]"#)
+        try harness.runScript("heldTimeouts[0]();")
+        #expect(try harness.readJSON("postedMessages") == #"[{"id":9,"ok":false,"error":"timed out"}]"#)
+        // It goes in late: the whole-page load that would scroll the page and press its Show more buttons never starts.
+        try harness.runScript("heldStepReleases[0]();")
+        try harness.runScript("")
+        #expect(try harness.readJSON("calledChromeSteps") == #"["tabs.get","page_map.js"]"#)
+        #expect(try harness.readJSON("answerRequestError") == "\"the request timed out\"")
+    }
+
+    @Test func anOutlineWithLoadAllWhoseRequestTimedOutNeverLoadsThePage() throws {
+        // Held: the tab, then page_map.js going in; either answers after the request's time ran out.
+        let stepsByHeldStep = ["tabs.get": #"["tabs.get"]"#, "page_map.js": #"["tabs.get","page_map.js"]"#]
+        for (heldStepName, expectedSteps) in stepsByHeldStep {
+            let harness = try ExtensionJavaScriptHarness()
+            try Self.installFakeChromeForATimedOutRequest(harness, heldStepName: heldStepName)
+            try harness.runScript("""
+            handleRequest(fakePort, { id: 10, type: "pageOutline", tabId: 41, expectedHost: "www.linkedin.com", within: "", loadAll: true });
+            """)
+            #expect(try harness.readJSON("calledChromeSteps") == expectedSteps, "\(heldStepName)")
+            try harness.runScript("heldTimeouts[0]();")
+            #expect(try harness.readJSON("postedMessages") == #"[{"id":10,"ok":false,"error":"timed out"}]"#, "\(heldStepName)")
+            // The page is never scrolled through nor its Show more buttons pressed: the outline isn't read at all.
+            try harness.runScript("heldStepReleases[0]();")
+            try harness.runScript("")
+            #expect(try harness.readJSON("calledChromeSteps") == expectedSteps, "\(heldStepName)")
+            #expect(try harness.readJSON("answerRequestError") == "\"the request timed out\"", "\(heldStepName)")
+        }
+    }
+
+    // MARK: - Tabs and windows the extension opened
+
+    private func closeOpenedTab(
+        harness: ExtensionJavaScriptHarness, tabIdentifier: Int
+    ) throws -> [String: Any] {
+        let result = try harness.callAsyncFunction("closeOpenedTab", argumentsJSON: "[\(tabIdentifier)]")
+        return try #require(try result.get() as? [String: Any])
+    }
+
+    @Test func aWindowOfItsOwnIsClosedUnlessTheUserWentIntoIt() throws {
+        let harness = try ExtensionJavaScriptHarness()
+        try harness.installFakeChromeForOpenedTabs(
+            storedRecordsJSON: """
+            { "41": { "openedAt": 1, "tookFocus": false, "ownWindowId": 7 },
+              "42": { "openedAt": 1, "tookFocus": false, "ownWindowId": null } }
+            """,
+            tabsJSON: """
+            { "41": { "id": 41, "windowId": 7, "active": true }, "42": { "id": 42, "windowId": 3, "active": false } }
+            """,
+            windowsJSON: """
+            { "7": { "id": 7, "type": "normal", "state": "minimized", "focused": false },
+              "3": { "id": 3, "type": "normal", "state": "normal", "focused": true } }
+            """
+        )
+        // A minimized window made for the tab (no normal window was open): nobody went into it, so it closes.
+        let minimizedWindowAnswer = try closeOpenedTab(harness: harness, tabIdentifier: 41)
+        #expect(minimizedWindowAnswer["closed"] as? Bool == true)
+        #expect(try harness.readJSON("removedTabIdentifiers") == "[41]")
+        #expect(try harness.readJSON("Object.keys(sessionStore.elfhubOpenedTabs || {})") == "[\"42\"]")
+
+        // A tab in the user's window that they never went to closes too.
+        let backgroundTabAnswer = try closeOpenedTab(harness: harness, tabIdentifier: 42)
+        #expect(backgroundTabAnswer["closed"] as? Bool == true)
+        #expect(try harness.readJSON("removedTabIdentifiers") == "[41,42]")
+        #expect(try harness.readJSON("Object.keys(sessionStore.elfhubOpenedTabs || {})") == "[]")
+
+        // The user brought that window in front: the tab is theirs, so it is kept and forgotten.
+        try harness.installFakeChromeForOpenedTabs(
+            storedRecordsJSON: "{ \"41\": { \"openedAt\": 1, \"tookFocus\": false, \"ownWindowId\": 7 } }",
+            tabsJSON: "{ \"41\": { \"id\": 41, \"windowId\": 7, \"active\": true } }",
+            windowsJSON: "{ \"7\": { \"id\": 7, \"type\": \"normal\", \"state\": \"normal\", \"focused\": true } }"
+        )
+        let wentIntoItAnswer = try closeOpenedTab(harness: harness, tabIdentifier: 41)
+        #expect(wentIntoItAnswer["closed"] as? Bool == false)
+        #expect(wentIntoItAnswer["keptForUser"] as? Bool == true)
+        #expect(try harness.readJSON("removedTabIdentifiers") == "[]")
+        #expect(try harness.readJSON("Object.keys(sessionStore.elfhubOpenedTabs || {})") == "[]")
+    }
+
+    @Test func aTabThatCouldNotBeRemovedStaysRememberedForTheSweep() throws {
+        let harness = try ExtensionJavaScriptHarness()
+        try harness.installFakeChromeForOpenedTabs(
+            storedRecordsJSON: "{ \"41\": { \"openedAt\": 1, \"tookFocus\": false, \"ownWindowId\": 7 } }",
+            tabsJSON: "{ \"41\": { \"id\": 41, \"windowId\": 7, \"active\": true } }",
+            windowsJSON: "{ \"7\": { \"id\": 7, \"type\": \"popup\", \"state\": \"normal\", \"focused\": false } }",
+            failsToRemove: true
+        )
+        let answer = try closeOpenedTab(harness: harness, tabIdentifier: 41)
+        #expect(answer["closed"] as? Bool == false)
+        #expect(try harness.readJSON("removedTabIdentifiers") == "[]")
+        #expect(try harness.readJSON("Object.keys(sessionStore.elfhubOpenedTabs || {})") == "[\"41\"]")
+    }
+
+    /// What closing tab 41 does, for a record, the tab and its window (nil: the window can't be read).
+    private func closingTab41(
+        recordJSON: String, tabWindowIdentifier: Int, tabIsActive: Bool, windowJSON: String?
+    ) throws -> (answer: [String: Any], removedTabIdentifiers: String, storedRecordIdentifiers: String) {
+        let harness = try ExtensionJavaScriptHarness()
+        try harness.installFakeChromeForOpenedTabs(
+            storedRecordsJSON: "{ \"41\": \(recordJSON) }",
+            tabsJSON: "{ \"41\": { \"id\": 41, \"windowId\": \(tabWindowIdentifier), \"active\": \(tabIsActive) } }",
+            windowsJSON: windowJSON.map { "{ \"\(tabWindowIdentifier)\": \($0) }" } ?? "{}"
+        )
+        let answer = try closeOpenedTab(harness: harness, tabIdentifier: 41)
+        return (
+            answer,
+            try harness.readJSON("removedTabIdentifiers"),
+            try harness.readJSON("Object.keys(sessionStore.elfhubOpenedTabs || {})")
+        )
+    }
+
+    private static let ownWindowRecordJSON = "{ \"openedAt\": 1, \"tookFocus\": false, \"ownWindowId\": 7 }"
+    private static let focusTakingRecordJSON = "{ \"openedAt\": 1, \"tookFocus\": true, \"ownWindowId\": 7 }"
+
+    @Test func aRestoredUnfocusedNormalWindowMadeForTheTabIsKeptForTheUser() throws {
+        let outcome = try closingTab41(
+            recordJSON: Self.ownWindowRecordJSON, tabWindowIdentifier: 7, tabIsActive: true,
+            windowJSON: "{ \"id\": 7, \"type\": \"normal\", \"state\": \"normal\", \"focused\": false }")
+        #expect(outcome.answer["closed"] as? Bool == false)
+        #expect(outcome.answer["keptForUser"] as? Bool == true)
+        #expect(outcome.removedTabIdentifiers == "[]")
+        #expect(outcome.storedRecordIdentifiers == "[]")
+    }
+
+    @Test func aRestoredNormalWindowMadeForTheTabWithAnotherTabInFrontIsClosed() throws {
+        let outcome = try closingTab41(
+            recordJSON: Self.ownWindowRecordJSON, tabWindowIdentifier: 7, tabIsActive: false,
+            windowJSON: "{ \"id\": 7, \"type\": \"normal\", \"state\": \"normal\", \"focused\": true }")
+        #expect(outcome.answer["closed"] as? Bool == true)
+        #expect(outcome.removedTabIdentifiers == "[41]")
+        #expect(outcome.storedRecordIdentifiers == "[]")
+    }
+
+    @Test func aPopupMadeForTheTabIsKeptOnceTheUserWentIntoItAndClosedWhileMinimized() throws {
+        let focusedPopup = try closingTab41(
+            recordJSON: Self.ownWindowRecordJSON, tabWindowIdentifier: 7, tabIsActive: true,
+            windowJSON: "{ \"id\": 7, \"type\": \"popup\", \"state\": \"normal\", \"focused\": true }")
+        #expect(focusedPopup.answer["closed"] as? Bool == false)
+        #expect(focusedPopup.answer["keptForUser"] as? Bool == true)
+        #expect(focusedPopup.removedTabIdentifiers == "[]")
+        #expect(focusedPopup.storedRecordIdentifiers == "[]")
+        for isFocused in [false, true] {
+            let minimizedPopup = try closingTab41(
+                recordJSON: Self.ownWindowRecordJSON, tabWindowIdentifier: 7, tabIsActive: true,
+                windowJSON: "{ \"id\": 7, \"type\": \"popup\", \"state\": \"minimized\", \"focused\": \(isFocused) }")
+            #expect(minimizedPopup.answer["closed"] as? Bool == true)
+            #expect(minimizedPopup.removedTabIdentifiers == "[41]")
+            #expect(minimizedPopup.storedRecordIdentifiers == "[]")
+        }
+    }
+
+    @Test func aStillMinimizedWindowMadeForTheTabIsClosedEvenWhenFocused() throws {
+        for isFocused in [false, true] {
+            let outcome = try closingTab41(
+                recordJSON: Self.ownWindowRecordJSON, tabWindowIdentifier: 7, tabIsActive: true,
+                windowJSON: "{ \"id\": 7, \"type\": \"normal\", \"state\": \"minimized\", \"focused\": \(isFocused) }")
+            #expect(outcome.answer["closed"] as? Bool == true)
+            #expect(outcome.removedTabIdentifiers == "[41]")
+            #expect(outcome.storedRecordIdentifiers == "[]")
+        }
+    }
+
+    @Test func aTabDraggedOutOfItsWindowIsKeptWhenActiveAndClosedWhenNot() throws {
+        let userWindowJSON = "{ \"id\": 3, \"type\": \"normal\", \"state\": \"normal\", \"focused\": false }"
+        let activeOutcome = try closingTab41(
+            recordJSON: Self.ownWindowRecordJSON, tabWindowIdentifier: 3, tabIsActive: true, windowJSON: userWindowJSON)
+        #expect(activeOutcome.answer["keptForUser"] as? Bool == true)
+        #expect(activeOutcome.removedTabIdentifiers == "[]")
+        #expect(activeOutcome.storedRecordIdentifiers == "[]")
+        let inactiveOutcome = try closingTab41(
+            recordJSON: Self.ownWindowRecordJSON, tabWindowIdentifier: 3, tabIsActive: false, windowJSON: userWindowJSON)
+        #expect(inactiveOutcome.answer["closed"] as? Bool == true)
+        #expect(inactiveOutcome.removedTabIdentifiers == "[41]")
+    }
+
+    @Test func aTabThatTookFocusIsClosedInItsOwnWindowAndKeptWhenDraggedIntoTheUsersWindow() throws {
+        let inOwnWindow = try closingTab41(
+            recordJSON: Self.focusTakingRecordJSON, tabWindowIdentifier: 7, tabIsActive: true,
+            windowJSON: "{ \"id\": 7, \"type\": \"popup\", \"state\": \"normal\", \"focused\": true }")
+        #expect(inOwnWindow.answer["closed"] as? Bool == true)
+        #expect(inOwnWindow.removedTabIdentifiers == "[41]")
+        #expect(inOwnWindow.storedRecordIdentifiers == "[]")
+        let dragged = try closingTab41(
+            recordJSON: Self.focusTakingRecordJSON, tabWindowIdentifier: 3, tabIsActive: true,
+            windowJSON: "{ \"id\": 3, \"type\": \"normal\", \"state\": \"normal\", \"focused\": true }")
+        #expect(dragged.answer["keptForUser"] as? Bool == true)
+        #expect(dragged.removedTabIdentifiers == "[]")
+        #expect(dragged.storedRecordIdentifiers == "[]")
+    }
+
+    @Test func aTabThatIsGoneIsForgottenAndAWindowThatCantBeReadKeepsTheRecord() throws {
+        let harness = try ExtensionJavaScriptHarness()
+        try harness.installFakeChromeForOpenedTabs(
+            storedRecordsJSON: "{ \"41\": \(Self.ownWindowRecordJSON) }", tabsJSON: "{}", windowsJSON: "{}")
+        let goneAnswer = try closeOpenedTab(harness: harness, tabIdentifier: 41)
+        #expect(goneAnswer["closed"] as? Bool == false)
+        #expect(try harness.readJSON("removedTabIdentifiers") == "[]")
+        #expect(try harness.readJSON("Object.keys(sessionStore.elfhubOpenedTabs || {})") == "[]")
+
+        // The tab is still in its own window but that window can't be read: nothing is removed, and the sweep retries.
+        let unreadableWindow = try closingTab41(
+            recordJSON: Self.ownWindowRecordJSON, tabWindowIdentifier: 7, tabIsActive: true, windowJSON: nil)
+        #expect(unreadableWindow.answer["closed"] as? Bool == false)
+        #expect(unreadableWindow.answer["keptForUser"] == nil)
+        #expect(unreadableWindow.removedTabIdentifiers == "[]")
+        #expect(unreadableWindow.storedRecordIdentifiers == "[\"41\"]")
+    }
+
+    @Test func aTabOpenedAfterTheRequestTimedOutIsClosedOnceItsAnswerArrives() throws {
+        let harness = try ExtensionJavaScriptHarness()
+        try harness.installFakeChromeForOpenedTabs(
+            storedRecordsJSON: "{ \"41\": \(Self.ownWindowRecordJSON) }",
+            tabsJSON: "{ \"41\": { \"id\": 41, \"windowId\": 7, \"active\": true } }",
+            windowsJSON: "{ \"7\": { \"id\": 7, \"type\": \"normal\", \"state\": \"minimized\", \"focused\": false } }")
+        try harness.loadServiceWorkerFunctions(["closeTabOnceOpened"])
+        try harness.runScript("""
+        globalThis.closeSettled = "pending";
+        closeTabOnceOpened(Promise.resolve({ tabId: 41 })).then(() => { globalThis.closeSettled = "resolved"; }, () => { globalThis.closeSettled = "rejected"; });
+        """)
+        try harness.runScript("")
+        #expect(try harness.readJSON("closeSettled") == "\"resolved\"")
+        #expect(try harness.readJSON("removedTabIdentifiers") == "[41]")
+        #expect(try harness.readJSON("Object.keys(sessionStore.elfhubOpenedTabs || {})") == "[]")
+
+        // An open that failed has no tab to close: nothing is removed and the returned promise still resolves.
+        try harness.runScript("""
+        globalThis.closeSettled = "pending";
+        closeTabOnceOpened(Promise.reject(new Error("the page didn't open"))).then(() => { globalThis.closeSettled = "resolved"; }, () => { globalThis.closeSettled = "rejected"; });
+        """)
+        try harness.runScript("")
+        #expect(try harness.readJSON("closeSettled") == "\"resolved\"")
+        #expect(try harness.readJSON("removedTabIdentifiers") == "[41]")
     }
 }
 
@@ -234,6 +993,86 @@ final class ExtensionJavaScriptHarness {
             return .success(callResult["value"] ?? NSNull())
         }
         return .failure(ExtensionJavaScriptThrow(message: callResult["message"] as? String ?? ""))
+    }
+
+    /// Calls an async function of service_worker.js with the JSON array `argumentsJSON` spread as its arguments, and
+    /// returns what its promise resolved to (or the error it rejected with).
+    func callAsyncFunction(_ functionName: String, argumentsJSON: String) throws -> Result<Any, ExtensionJavaScriptThrow> {
+        try loadServiceWorkerFunction(named: functionName)
+        context.evaluateScript("globalThis.elfhubTestAsyncOutcome = undefined;")
+        try evaluate("""
+        \(functionName)(...\(argumentsJSON)).then(
+          (returnedValue) => { globalThis.elfhubTestAsyncOutcome = JSON.stringify({ ok: true, value: returnedValue === undefined ? null : returnedValue }); },
+          (error) => { globalThis.elfhubTestAsyncOutcome = JSON.stringify({ ok: false, message: String(error && error.message !== undefined ? error.message : error) }); }
+        );
+        """)
+        var outcomeValue = context.objectForKeyedSubscript("elfhubTestAsyncOutcome")
+        if outcomeValue?.isUndefined ?? true {
+            // A JSContext drains its promise jobs when a script returns; one more empty script covers a late job.
+            context.evaluateScript("")
+            outcomeValue = context.objectForKeyedSubscript("elfhubTestAsyncOutcome")
+        }
+        try throwIfJavaScriptRaised()
+        guard let outcomeText = outcomeValue?.toString(), outcomeValue?.isString == true,
+              let outcomeData = outcomeText.data(using: .utf8),
+              let outcome = try JSONSerialization.jsonObject(with: outcomeData) as? [String: Any] else {
+            throw ExtensionJavaScriptThrow(message: "the promise did not settle")
+        }
+        if outcome["ok"] as? Bool == true {
+            return .success(outcome["value"] ?? NSNull())
+        }
+        return .failure(ExtensionJavaScriptThrow(message: outcome["message"] as? String ?? ""))
+    }
+
+    /// Loads several service worker functions (each with the helpers it calls) so they can call one another.
+    func loadServiceWorkerFunctions(_ functionNames: [String]) throws {
+        for functionName in functionNames {
+            try loadServiceWorkerFunction(named: functionName)
+        }
+    }
+
+    /// Replaces `chrome` with a fake that keeps the opened-tab records in session storage and answers `tabs.get`,
+    /// `tabs.remove`, `tabs.ungroup` and `windows.get` from the given dictionaries (by id). `removedTabIdentifiers` lists
+    /// the tabs removed; with `failsToRemove`, `tabs.remove` rejects.
+    func installFakeChromeForOpenedTabs(
+        storedRecordsJSON: String, tabsJSON: String, windowsJSON: String, failsToRemove: Bool = false
+    ) throws {
+        try loadServiceWorkerFunctions(["closeOpenedTab"])
+        try evaluate("""
+        globalThis.sessionStore = { elfhubOpenedTabs: \(storedRecordsJSON) };
+        globalThis.fakeTabs = \(tabsJSON);
+        globalThis.fakeWindows = \(windowsJSON);
+        globalThis.removedTabIdentifiers = [];
+        globalThis.failsToRemove = \(failsToRemove);
+        globalThis.chrome = {
+          storage: { session: {
+            get: async (key) => ({ [key]: JSON.parse(JSON.stringify(sessionStore[key] ?? {})) }),
+            set: async (items) => { Object.assign(sessionStore, JSON.parse(JSON.stringify(items))); },
+          } },
+          tabs: {
+            get: async (tabIdentifier) => { if (!(tabIdentifier in fakeTabs)) throw new Error("no such tab"); return fakeTabs[tabIdentifier]; },
+            remove: async (tabIdentifier) => {
+              if (failsToRemove) throw new Error("could not remove");
+              removedTabIdentifiers.push(tabIdentifier);
+              delete fakeTabs[tabIdentifier];
+            },
+            ungroup: async () => {},
+          },
+          windows: {
+            get: async (windowIdentifier) => { if (!(windowIdentifier in fakeWindows)) throw new Error("no such window"); return fakeWindows[windowIdentifier]; },
+          },
+        };
+        """)
+    }
+
+    /// Runs a script as it is (for a test that builds a promise in JavaScript) and raises what it throws.
+    func runScript(_ script: String) throws {
+        try evaluate(script)
+    }
+
+    /// The JSON text of a JavaScript expression, to check the fake chrome's state.
+    func readJSON(_ expression: String) throws -> String {
+        try evaluateToString("JSON.stringify(\(expression))")
     }
 
     /// Evaluates `fakePageJavaScript` (which sets up the fake page), then page_map.js.

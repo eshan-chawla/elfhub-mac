@@ -1,6 +1,7 @@
 // elfhub browser extension: page map. Injected into the page in front (isolated world).
-// Read only. The one write it makes is a data-elfhub-id attribute so ids survive re-reads.
-// It never clicks, types, submits, dispatches events or makes network requests.
+// It reads. It writes a data-elfhub-id attribute so ids survive re-reads, scrolls an element into view when asked, and,
+// only while loading a whole page for elfhub, scrolls the page and presses its own "Show more", "Load more" and "View more"
+// buttons (never a link). It never types, submits or makes network requests.
 (() => {
   const MAXIMUM_ELEMENT_COUNT = 1000;
   const MAXIMUM_HEADING_COUNT = 40;
@@ -434,8 +435,13 @@
     return parts.length > 0 ? " [" + parts.join(" ") + "]" : "";
   }
 
+  // A text area's or an editor's text is what the user typed into it, a field's value, so it is never shown.
+  function holdsWhatAUserTyped(element) {
+    return element.tagName.toLowerCase() === "textarea" || element.isContentEditable === true;
+  }
+
   function ownText(element) {
-    if (isMaskedByStyle(element)) return "";
+    if (isMaskedByStyle(element) || holdsWhatAUserTyped(element)) return "";
     let text = "";
     for (const childNode of element.childNodes) {
       if (childNode.nodeType === Node.TEXT_NODE) text += childNode.textContent + " ";
@@ -444,6 +450,8 @@
   }
 
   function childElementsForOutline(element) {
+    // An editor's children (its paragraphs, spans) are its typed text too.
+    if (element.isContentEditable === true) return [];
     const children = element.shadowRoot ? Array.from(element.shadowRoot.children) : [];
     children.push(...element.children);
     return children.filter((child) => !OUTLINE_SKIPPED_TAGS.has(child.tagName.toLowerCase())
@@ -505,7 +513,7 @@
 
   // Loading the whole page, for elfhub's completeness check on a kit's page code and for an outline of
   // everything: scrolls the page and every area that scrolls to its end and presses "Show more" / "Load
-  // more" buttons (never links), until nothing new appears for a moment or the time runs out.
+  // more" / "View more" buttons (never links), until nothing new appears for a moment or the time runs out.
   const MORE_BUTTON_PATTERN = /^(show|load|view) more\b/i;
   const LOAD_QUIET_MILLISECONDS = 1500;
   const LOAD_ROUND_MILLISECONDS = 450;
@@ -545,8 +553,8 @@
     return signature;
   }
 
-  // A screen at a time, at most this many: an endless page (more keeps coming as it scrolls) is never
-  // scrolled for ever.
+  // A screen at a time, at most this many (rounds that only wait for the page don't count): an endless page
+  // (more keeps coming as it scrolls) is never scrolled for ever.
   const WHOLE_PAGE_MAXIMUM_SCREENS = 12;
 
   function isScrolledToTheEnd() {
@@ -556,6 +564,9 @@
   }
 
   // `expectedHost`: the site elfhub named for a page command; a page on another one now isn't scrolled at all.
+  // How it ended: `complete` (at the end and nothing new for a moment), `endless` (it scrolled its most screens and
+  // the page still grew during the last one), or neither (out of time, or a page longer than its most screens);
+  // `stillGrowing`: the page grew during the last screen it scrolled.
   async function loadWholePage(maximumMilliseconds, expectedHost) {
     if (expectedHost && location.hostname.toLowerCase() !== String(expectedHost).toLowerCase()) return { wrongHost: true };
     const deadline = Date.now() + Math.min(Math.max(Number(maximumMilliseconds) || 15000, 1000), 30000);
@@ -563,34 +574,70 @@
     let quietSince = Date.now();
     let screenCount = 0;
     let pressedButtonCount = 0;
-    let grewInTheLastScreen = false;
-    while (Date.now() < deadline && screenCount < WHOLE_PAGE_MAXIMUM_SCREENS) {
+    let signatureAfterTheLastScreen = pageSizeSignature();
+    let grewDuringTheLastScreen = false;
+    while (screenCount < WHOLE_PAGE_MAXIMUM_SCREENS) {
       const signature = pageSizeSignature();
-      grewInTheLastScreen = signature !== lastSignature;
-      if (grewInTheLastScreen) {
+      if (signature !== lastSignature) {
         lastSignature = signature;
         quietSince = Date.now();
       } else if (Date.now() - quietSince >= LOAD_QUIET_MILLISECONDS && isScrolledToTheEnd()) {
-        return { complete: true, endless: false, screens: screenCount, pressedButtons: pressedButtonCount };
+        return { complete: true, endless: false, stillGrowing: false, screens: screenCount, pressedButtons: pressedButtonCount };
       }
+      // A round is started only when the time left holds all of it, so the load never runs past its time. Checked
+      // after the end is looked for, so a page that went quiet at its end during the last round is still complete.
+      if (Date.now() + LOAD_ROUND_MILLISECONDS > deadline) break;
+      const windowScrollBefore = window.scrollY;
       window.scrollBy(0, window.innerHeight);
-      for (const scrollArea of scrollAreasWithMoreBelow().slice(0, 2)) scrollArea.scrollTop += scrollArea.clientHeight;
+      const scrollAreas = scrollAreasWithMoreBelow().slice(0, 2);
+      const scrollAreaTopsBefore = scrollAreas.map((scrollArea) => scrollArea.scrollTop);
+      for (const scrollArea of scrollAreas) scrollArea.scrollTop += scrollArea.clientHeight;
+      const movedSinceTheScroll = () => window.scrollY !== windowScrollBefore
+        || scrollAreas.some((scrollArea, scrollAreaIndex) => scrollArea.scrollTop !== scrollAreaTopsBefore[scrollAreaIndex]);
+      // Right after the scroll calls: a page that snaps back during the wait has had its scroll events all the same.
+      const movedRightAfterTheScroll = movedSinceTheScroll();
+      let pressedAButton = false;
       for (const moreButton of visibleMoreButtons().slice(0, 3)) {
         moreButton.click();
         pressedButtonCount += 1;
+        pressedAButton = true;
       }
-      screenCount += 1;
       await new Promise((resolve) => setTimeout(resolve, LOAD_ROUND_MILLISECONDS));
+      // Only a round that scrolled the page or one of its areas, or pressed a button, is a screen: at the end of a
+      // list that loads in slow batches, rounds that only wait for the next one would otherwise use up the screens.
+      // Measured right after the scroll calls (so a page that snaps back still uses up its screens) and again after
+      // the wait (so a page that scrolls smoothly has moved by then).
+      if (pressedAButton || movedRightAfterTheScroll || movedSinceTheScroll()) {
+        screenCount += 1;
+        const signatureNow = pageSizeSignature();
+        grewDuringTheLastScreen = signatureNow !== signatureAfterTheLastScreen;
+        signatureAfterTheLastScreen = signatureNow;
+      }
     }
-    // Still growing after every screen it may scroll: the page loads more for as long as it's scrolled.
-    return { complete: false, endless: grewInTheLastScreen || pageSizeSignature() !== lastSignature, screens: screenCount, pressedButtons: pressedButtonCount };
+    // Still growing at the last screen it may scroll: the page loads more for as long as it's scrolled. Out of time,
+    // it is neither: part of it may not have loaded yet.
+    const scrolledItsMostScreens = screenCount >= WHOLE_PAGE_MAXIMUM_SCREENS;
+    return {
+      complete: false,
+      endless: scrolledItsMostScreens && grewDuringTheLastScreen,
+      stillGrowing: grewDuringTheLastScreen,
+      screens: screenCount,
+      pressedButtons: pressedButtonCount,
+    };
   }
+
+  // An editor or a text area: what's typed in one is the user's text, so an element holding one never lends its text to
+  // the page facts.
+  const TYPED_TEXT_HOLDER_SELECTOR = "[contenteditable]:not([contenteditable=false]), textarea";
 
   // The page's lists: runs of three or more siblings alike, each with the count the page shows just before it.
   function nearestShownLabel(container) {
     for (let ancestor = container, level = 0; ancestor && level < 4; ancestor = ancestor.parentElement, level += 1) {
+      // A heading typed into an editor is the user's text (isContentEditable is inherited), never a label; so is one
+      // that holds an editor.
       const labels = Array.from(ancestor.querySelectorAll("[role=tab][aria-selected=true], h1, h2, h3, [role=heading]"))
-        .filter((label) => !container.contains(label) && (label.compareDocumentPosition(container) & Node.DOCUMENT_POSITION_FOLLOWING));
+        .filter((label) => !label.isContentEditable && !label.querySelector(TYPED_TEXT_HOLDER_SELECTOR)
+          && !container.contains(label) && (label.compareDocumentPosition(container) & Node.DOCUMENT_POSITION_FOLLOWING));
       for (const label of labels.reverse()) {
         const labelText = shortened(label.innerText || label.textContent, 60);
         if (labelText && labelText.length <= 40) return labelText;
@@ -606,6 +653,8 @@
       checkedCount += 1;
       if (checkedCount > 6000) break;
       if (parent.children.length < 3 || OUTLINE_SKIPPED_TAGS.has(parent.tagName.toLowerCase())) continue;
+      // A list typed into an editor is the user's text, not the page's.
+      if (parent.isContentEditable) continue;
       const countsBySelector = new Map();
       for (const child of parent.children) {
         const childSelector = outlineSelector(child);
@@ -643,6 +692,9 @@
     for (const rootNode of collectAllRoots(document, [])) {
       for (const candidate of rootNode.querySelectorAll("h1, h2, h3, [role=tab], [role=heading], button, a")) {
         const text = shortened(candidate.innerText || candidate.textContent, 60);
+        // A link or heading typed into an editor is the user's text (isContentEditable is inherited), never a count the page
+        // shows; so is one that holds an editor.
+        if (candidate.isContentEditable || candidate.querySelector(TYPED_TEXT_HOLDER_SELECTOR)) continue;
         if (text && /\d/.test(text) && text.length <= 40 && isVisible(candidate) && !countTexts.includes(text)) countTexts.push(text);
         if (countTexts.length >= 10) break;
       }
@@ -666,14 +718,18 @@
       return { notFound: true };
     }
     const outline = outlineOf(rootElement);
+    // How the load ended, when the page didn't finish loading: endless at its most screens, or out of time while it
+    // still grew (a page that was only long says nothing).
+    const loadingFacts = [];
+    if (loading && loading.endless) {
+      loadingFacts.push("endless: the page kept loading more for " + loading.screens + " screens; load a list by its items (elfhub.loadAll), never the page to its end");
+    } else if (loading && !loading.complete && loading.stillGrowing) {
+      loadingFacts.push("still loading: the page was still loading more when the load stopped after " + loading.screens + " screens; load a list by its items (elfhub.loadAll), never the page to its end");
+    }
     return {
       url: location.href.slice(0, MAXIMUM_ADDRESS_LENGTH),
       title: document.title.slice(0, MAXIMUM_NAME_LENGTH),
-      outline: pageFacts()
-        .concat(loading && loading.endless
-          ? ["endless: the page kept loading more for " + loading.screens + " screens; load a list by its items (elfhub.loadAll), never the page to its end"]
-          : [])
-        .join("\n") + "\n\n" + outline.lines.join("\n"),
+      outline: pageFacts().concat(loadingFacts).join("\n") + "\n\n" + outline.lines.join("\n"),
       truncated: outline.truncated,
     };
   }
@@ -682,4 +738,6 @@
   globalThis.elfhubScrollElementIntoView = scrollElementIntoView;
   globalThis.elfhubReadPageOutline = readPageOutline;
   globalThis.elfhubLoadWholePage = loadWholePage;
+  // The service worker's password check (runPageCode) uses this same rule, so a field the map won't show is checked too.
+  globalThis.elfhubIsPasswordLike = isPasswordLike;
 })();

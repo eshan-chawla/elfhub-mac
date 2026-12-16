@@ -28,7 +28,7 @@ import Foundation
 @MainActor
 final class KitRunStopSignal {
     private(set) var isStopRequested = false
-    private var stopHandlers: [() -> Void] = []
+    private var stopHandlers: [(registrationIdentifier: UUID, stopHandler: () -> Void)] = []
 
     /// Nonisolated so it can be a default argument.
     nonisolated init() {}
@@ -38,16 +38,25 @@ final class KitRunStopSignal {
         isStopRequested = true
         let handlersToRun = stopHandlers
         stopHandlers.removeAll()
-        handlersToRun.forEach { $0() }
+        handlersToRun.forEach { $0.stopHandler() }
     }
 
-    /// Runs `stopHandler` on Stop (at once when already stopped).
-    func onStop(_ stopHandler: @escaping () -> Void) {
+    /// Runs `stopHandler` on Stop (at once when already stopped). A wait
+    /// that can end before Stop takes it back with the returned id
+    /// (`removeStopHandler`), so it doesn't outlive that wait.
+    @discardableResult
+    func onStop(_ stopHandler: @escaping () -> Void) -> UUID {
+        let registrationIdentifier = UUID()
         if isStopRequested {
             stopHandler()
         } else {
-            stopHandlers.append(stopHandler)
+            stopHandlers.append((registrationIdentifier: registrationIdentifier, stopHandler: stopHandler))
         }
+        return registrationIdentifier
+    }
+
+    func removeStopHandler(_ registrationIdentifier: UUID) {
+        stopHandlers.removeAll { $0.registrationIdentifier == registrationIdentifier }
     }
 }
 

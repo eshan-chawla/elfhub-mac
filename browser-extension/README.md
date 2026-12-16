@@ -10,10 +10,16 @@ checks the address before asking and again on the page that comes back. The exte
 tell who is asking: any program running as you could stand in for elfhub on its socket while elfhub isn't running (such a program
 could already read your files and browser profile). It lists the interactive elements (role, name, link, value, state,
 position), the headings and the visible text. Password and one-time-code fields never carry their value. The only change it makes
-to a page is a `data-elfhub-id` attribute on elements; the page's own scripts can see those attributes.
+to a page is a `data-elfhub-id` attribute on elements; the page's own scripts can see those attributes. `ping` answers the
+active tab's address and whether the window is focused at any time; elfhub uses the address only to decide whether to ask for
+the page.
 
-What it never does on its own: click, type, submit, navigate, or make network requests. It talks only to elfhub's native
-messaging host (`com.elfhub.browser_bridge`). Every click elfhub makes still goes through elfhub's consent checks.
+On its own it reads the page in front and scrolls an element into view; it never types, submits or makes network requests. For a
+kit's page command it also opens a tab of its own and closes it, loads a list or a page (scrolling, and pressing the page's own
+"Show more", "Load more" and "View more" buttons, never a link), and runs the command's code: code elfhub checked and sends with
+`runPageCode`, run once, on the site elfhub names, through `chrome.userScripts` in a world of its own. Neither its result nor
+its error carries what a password field holds. It talks only to elfhub's native messaging host (`com.elfhub.browser_bridge`).
+Every click elfhub makes still goes through elfhub's consent checks.
 
 Page commands: the one way a page is changed through the extension is a kit's page command (`run.js`), which elfhub sends with a
 `runPageCode` request after checking it (the kit passed elfhub's check, the page is on one of the kit's sites and not on
@@ -27,18 +33,29 @@ page: brings its last item into view and presses the list's own "Show more" (a `
 button, not a link) until nothing more comes after a few tries, the total
 given is reached, or time runs out; it reports the count the page shows for the list) and `elfhub.scrollToEnd()` (the page, a screen
 at a time, at most 12), and returns its result, which goes back to elfhub as JSON (at most 64,000 characters). A result or an error
-that holds what a password or one-time-code field holds is dropped, and a list's reason is only ever one of the extension's own
-sentences. This needs the `userScripts` permission and, from Chrome 138, the
-extension's "Allow User Scripts" switch on its details page (before 138, Developer mode); the chrome kit's
-`allow-user-scripts` command turns it on.
+that holds what a password, one-time-code or card field holds (or a field the page masks, by the page map's own rule) is dropped;
+every such field is read, however many, and a masked box the page edits as text by the text it holds, not the bullets it shows
+(bullets alone aren't kept as a value).
+When those fields can't be read, the code isn't run, or what it answered is dropped. A list's reason is only ever one of the
+extension's own sentences. Once a request's time runs out, elfhub is told it failed and nothing more happens for it: a tab, the
+page_map.js injection or a password read that answers late neither loads the whole page (for a page command or an outline)
+nor runs the code ("the request timed out"). This needs the `userScripts` permission and, from Chrome 138, the extension's
+"Allow User Scripts" switch on its details page (before 138, Developer mode); the chrome kit's `allow-user-scripts` command
+turns it on.
 
-Page outline: to write that code, elfhub can ask for a page's structure (`pageOutline`, read only, like the page map): one line
-per element with its tag, id and classes, role, labels, link path and its own text (never a field's value), siblings alike shown
-three times with how many more, at most 1,500 lines or 40,000 characters, after a few facts: how many screens tall the page is,
-what scrolls, which buttons load more, the counts the page shows, and its lists (runs of items alike, with the label just before
-them). With `loadAll` it loads the page first, a screen at a time and at most 12 screens, and says when the page is endless.
+Page outline: to write that code, elfhub can ask for a page's structure (`pageOutline`, read only unless `loadAll` is set): one line
+per element with its tag, id and classes, role, labels, link path and its own text (never a field's value: a text area's or an
+editor's text is left out, and so are an editor's children), siblings alike shown three times with how many more, at most 1,500
+lines or 40,000 characters, after a few facts: how many screens tall the page is, what scrolls, which buttons load more, the
+counts the page shows, and its lists (runs of items alike, with the label just before them). An editor's links, headings and
+lists, and a heading or label that holds an editor or a text area, are left out of those facts. With `loadAll` it loads the page first, a
+screen at a time and at most 12 screens (a round counts when it pressed a button or the page or an area moved, right after its scroll
+or after its wait, so a page that snaps back still stops at 12; rounds that only wait for the page don't count), starting no round its
+time can't finish (a page found quiet at its end then is still complete), and says when the page is endless or was still loading
+more when the load stopped.
 elfhub's check of a new page command runs it a second time with `loadWholePageFirst` (the same loading first) to see whether it
-returns more; a run also says whether the page continued below what the code loaded and how each list load ended. `reload` makes
+returns more, and the answer says how that load ended (`wholePageLoad`: complete, endless, or neither when it ran out of time or
+screens); a run also says whether the page continued below what the code loaded and how each list load ended. `reload` makes
 the extension reload itself (the Reload button in elfhub's Settings).
 
 Tabs of its own: a command with a page of its own asks the extension to open it (`openTab`) in a background tab of the window last
@@ -48,17 +65,20 @@ way it never takes focus or changes your tabs — except that, when you've said 
 small window opens in front, and elfhub puts you back where you were once the run is done. The extension waits up to 15 seconds for it to load and returns its id; elfhub checks
 the address, runs the command there (`runPageCode` with that `tabId`, which works without the window being in front, for tabs it
 opened only) and asks for it to be closed (`closeTab`). It closes only tabs it opened (remembered in `chrome.storage.session`), with
-their window when it was their own, never one you've gone to (that one leaves the group and stays), and closes ones left over after
-10 minutes; a window it put in front because elfhub asked is closed even though it has focus. Out of sight, Chrome doesn't send a
+their window when it was their own, never one you've gone to (that one leaves the group and stays); a tab whose request timed out is
+closed as soon as it opens, and ones left over (elfhub quit) within about 10 minutes, from its 30-second alarm; a window it put in
+front because elfhub asked is closed even though it has focus. Out of sight, Chrome doesn't send a
 page its scroll events, so after bringing a list's last item into view `loadAll` sends them itself (to the scrolling boxes around it
 and to the page) while the tab is hidden. Hidden tabs are barely drawn even so: a list that stops growing for 5 seconds out of sight
 ends there ("it stopped growing while the page was out of sight") instead of waiting out the command's time, a run reports when it
 loaded a list while out of sight (`loadedWhileHidden`), and elfhub runs it once more shown apart to compare.
 This needs the `storage` and `tabGroups` permissions.
 
-Limits in this version: the main frame only (same-origin iframes are a later addition); open shadow roots are included.
+Limits in this version: the main frame only (password fields are checked in every frame); same-origin iframes are a later
+addition, and open shadow roots are included.
 
 Reconnecting: the extension reconnects to elfhub with quick retries (1, 2 and 5 seconds) and then every 30 seconds through a
 repeating alarm (the "alarms" permission), which also wakes a suspended service worker. It reconnects when the browser window
-focus or the active tab changes too (at most once every 10 seconds for those). This is why the extension asks for the permissions nativeMessaging, scripting, tabs and alarms (and userScripts, storage and
-tabGroups, for page commands).
+focus or the active tab changes too (at most once every 10 seconds for those). This is why the extension asks for the
+permissions `alarms`, `nativeMessaging`, `scripting`, `storage`, `tabGroups`, `tabs` and `userScripts` (`storage`, `tabGroups` and
+`userScripts` are for page commands), and the host permission for http and https pages, which is what lets it read and run on them.

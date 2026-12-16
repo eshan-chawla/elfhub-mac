@@ -654,4 +654,28 @@ struct BrowserExtensionBridgeSocketTests {
         #expect(bridge.connections.isEmpty)
         #expect(bridge.connectedBrowserNames.isEmpty)
     }
+
+    @Test func closingAllConnectionsForgetsThemAndFailsWhatWasWaiting() async throws {
+        let socketPath = temporarySocketPath()
+        defer { unlink(socketPath) }
+        let bridge = makeBridge(socketPath: socketPath)
+        try bridge.start()
+        defer { bridge.stop() }
+        let client = try await connectClient(to: socketPath)
+        defer { client.closeConnection() }
+        #expect(await waitUntil { !bridge.connections.isEmpty })
+        let connectionIdentifier = try #require(bridge.connections.first?.connectionIdentifier)
+
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 100_000_000)
+            bridge.closeAllConnections()
+        }
+        await #expect(throws: BrowserExtensionBridgeError.connectionClosed) {
+            _ = try await bridge.request("ping", elementIdentifier: nil, on: connectionIdentifier, timeoutSeconds: 5)
+        }
+        #expect(bridge.connections.isEmpty)
+        #expect(bridge.connectedBrowserNames.isEmpty)
+        // The socket stays open so an extension added again can connect.
+        #expect(bridge.isListening)
+    }
 }

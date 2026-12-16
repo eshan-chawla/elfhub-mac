@@ -638,6 +638,7 @@ struct SaveCommandTool: ElfTool {
         let trialRunRecord = TrialRunRecord()
         var wasSecondRunMade = false
         var didSecondRunAgree = false
+        var didSecondRunAgreeWithoutTheWholePage = false
         // Only in the user's own turn may a save replace code that isn't an Elf's: a background task (a repair, say)
         // never rewrites a hand-written, imported or edited command.
         let mayReplaceHandWrittenCode = KitCommandAuthorship.mayReplaceHandWrittenCode(savingFrom: context.origin)
@@ -669,7 +670,14 @@ struct SaveCommandTool: ElfTool {
                     onProgress: { progressLine in activityReport.addProgressLine(progressLine) }
                 )
                 trialResult = Self.completenessChecked(asLoaded: trialResult, wholePageLoaded: wholePageResult)
-                didSecondRunAgree = trialResult.outcome == .done
+                // Agreeing proves the code gets everything only when the whole page did load: a load cut short or
+                // stopped on an endless page keeps the command but proves nothing (nil: an extension too old to say).
+                switch wholePageResult.wholePageLoad {
+                case .complete?, nil:
+                    didSecondRunAgree = trialResult.outcome == .done
+                case .cutShort?, .endless?:
+                    didSecondRunAgreeWithoutTheWholePage = trialResult.outcome == .done
+                }
             }
             trialRunRecord.result = trialResult
             return trialResult
@@ -687,7 +695,10 @@ struct SaveCommandTool: ElfTool {
             if commandKind == .page, !wasSecondRunMade {
                 resultText += " " + Self.secondRunSkippedNote
             }
-            activityReport.finish(.done, result: trialRunRecord.result?.summary ?? "saved as \(commandReference)")
+            if didSecondRunAgreeWithoutTheWholePage {
+                resultText += " " + Self.wholePageNotLoadedNote
+            }
+            activityReport.finish(.done, result: trialRunRecord.result.map { KitTool.textHidingPersonalNumbersWhileSwitchedOn($0.summary) } ?? "saved as \(commandReference)")
             return ElfToolOutcome(
                 resultText: resultText,
                 chatNotes: ["added “\(command.name)” to the \(savedKitName) kit"]
@@ -706,6 +717,10 @@ struct SaveCommandTool: ElfTool {
     }
 
     static let secondRunSkippedNote = "It presses or changes things on its page, so elfhub didn't run it a second time to check that it gets everything."
+
+    /// Said when the second run agreed but its load of the whole page didn't finish (`KitWholePageLoad.cutShort` or
+    /// `.endless`): the command is kept, and not recorded as getting everything.
+    static let wholePageNotLoadedNote = "elfhub's check couldn't load its whole page (the page was too long or kept loading more as it was scrolled, or the load ran out of time), so elfhub couldn't confirm that it gets everything."
 
     /// The first run's result when the run with the whole page loaded
     /// first agrees; else why the command isn't kept.

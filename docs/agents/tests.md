@@ -147,8 +147,9 @@ One entry per test file, with what it covers.
   front, plain descriptions)
 - `ScreenRecipeTests` (only runs that worked, one note per app, newest first without repeats, eight at most)
 - `SpokenStopCommandTests` (stop words heard, negations and nouns not, only the newest words)
-- `SensitiveIdentifierTests` (cards with checksum, SSN/SIN/health card, labelled values, everyday numbers left alone, box conversion, a card
-  number blacked out through real text recognition)
+- `SensitiveIdentifierTests` (every pattern compiles (`patternsThatDidNotCompile`),
+  personal numbers hidden through a long text, cards with checksum, SSN/SIN/health card, labelled values, everyday numbers left alone,
+  box conversion, a card number blacked out through real text recognition)
 - `PrivateWebsiteTests` (sites and subdomains, look-alikes, patient portals by name, acting there is the user's step)
 - `UntrustedContentFenceTests` (matching markers, an 8-hex random marker, text that can't close the fence, `textForPeople` showing each
   fenced text once and keeping a look-alike closing tag as content, staying quick on a 40,000-character line with no fence)
@@ -230,7 +231,8 @@ One entry per test file, with what it covers.
 - `ElfChatThreadTests` (old chats are main's, one chat per side elf kept out of main's list, where an exchange goes, each elf's history,
   deleted Elfs' chats, imported chats merged and marked as having read outside content)
 - `ElfWebToolTests` (fetch policy, private addresses, page text, fetch_page only where led, non-text and redirects refused, web defaults per
-  elf, web-or-folders)
+  elf, web-or-folders; `pageOutlineIsFencedWithItsTitleAndAddressAndItsNotesStayOutside`: the page's title and address inside the fence,
+  elfhub's header and cut note outside)
 - `ElfTaskJournalTests` (events read back in order, a damaged line skipped, summaries redacted and cut to 200, journal deleted with its
   task, a partial line kept apart from the next entry, a cut-off run's last effect, relaunch
   marking open runs interrupted)
@@ -387,15 +389,51 @@ One entry per test file, with what it covers.
   unless it was put in front on elfhub's asking), a list out of sight ended once it stops growing for 5 s, no click, event or network
   calls in the JS but the list's own "Show more" press and the out-of-sight scroll events; page code only through one `userScripts.execute`
   in its own world, while the window is focused, and
-  a result holding a password field's text dropped, and runPageCode answering through `pageCodeAnswer`; the expected host passed to
-  the wrapper and to the whole-page load, whose guard in page_map.js answers `wrongHost`)
+  `theExtensionsOwnWordsMatchWhatItsCodeDoes`: no "never clicks" claim left in the extension's text, README names `ping` and the host
+  permission;
+  a result holding a password field's text dropped, and runPageCode answering through `pageCodeAnswer` with the whole-page load's
+  answer kept; the expected host passed to
+  the wrapper and to the whole-page load, whose guard in page_map.js answers `wrongHost`; password fields read in every frame after
+  page_map.js (its `elfhubIsPasswordLike`) goes into the main frame alone first (waiting for its document), then into each
+  frame, both with `injectImmediately`, over `input, textarea, [contenteditable]`,
+  the page code still in the main frame only, and a read that failed before the run running nothing and after it dropping the
+  answer; the openTab request's timeout pinned to its two constants; `aPageCommandWhoseRequestTimedOutIsNeverRun`: the timeout's
+  mark and its check after the whole-page load, after the password read, right before `userScripts.execute`, in `runInTab`
+  between page_map.js and the function, and after an outline's tab, which passes it to `runInTab`)
 - `BrowserExtensionJavaScriptTests` (the extension's own JavaScript run in JavaScriptCore against a fake page by
   `ExtensionJavaScriptHarness`: `wrappedPageCode` runs page code with its inputs and returns its result as JSON, a page code error
   comes back as its message; a page on another host, one whose host can't be read, or no site named answers `wrongHost` before any of
   the code runs; every answer carries the page's `url`; `pageCodeAnswer` drops an error or a result holding a password field's text,
   plain or JSON-escaped and past the 300 characters reported, and keeps a list's reason only when it is one of `LIST_LOAD_REASONS`;
-  loadAll doesn't repeat its selector when nothing matched; the harness also loads multi-line list constants and the top-level
-  functions a loaded function calls)
+  `passwordValuesFromInjectionResults` answers null, never an empty list, when the main frame gave no list (no answer, no frame, its
+  error, a subframe's list only) and joins every frame's lists of text only, a blocked subframe adding nothing;
+  `readPasswordFieldValuesInPage` over page_map.js keeps password, one-time-code and CSS-masked fields (a masked contenteditable by
+  its `textContent` though its `innerText` is the mask's bullets, and its `innerText` too only when that differs; a field in a shadow
+  root), never a plain one, and all 60 of a frame with 60 filled fields; a masked box's bullets alone aren't a password value, so a
+  result showing a saved card as "•••• 1234" is kept, while bullets with other text count; the page outline lists a text area and
+  an editor (contenteditable) but never their text or an editor's children, and its facts never quote a link, heading or list label
+  typed into an editor (each guard pinned on its own: a page list under an editor's heading unlabelled, the editor's list never
+  listed) nor a heading that holds an editor (`<h1><div contenteditable>`), as a count or a label;
+  loadAll doesn't repeat its selector when nothing matched; `loadWholePage` on a fake page with a fake clock: a list loading in
+  8 slow batches (a second after its end is reached) loaded to its end, complete after 8 counted screens, the waiting rounds not
+  counted; one still loading when the 15 s run out neither complete nor endless, stopped by its time without running past it
+  (`aListStillLoadingWhenTheTimeRunsOutIsNeitherCompleteNorEndless`); `twelveScreensOfALongPageThatDidntGrowAreNeitherCompleteNorEndless`;
+  `aPageThatSnapsBackAfterEveryScrollStopsAtTwelveCountedScreens` (12 scroll calls);
+  `aPageThatGoesQuietAtItsEndInTheLastRoundIsStillComplete` (complete at 14.85 s, when no round fits); an endless feed stopped at
+  12 screens and said endless; `anOutlineWhoseLoadStoppedWhileThePageWasStillGrowingSaysSo` (a "still loading" fact, none for a
+  long page that didn't grow); `pageCodeAnswer` carrying the load's `wholePageLoad` as two booleans, and none without a load;
+  `aPageCommandWhosePasswordReadAnsweredAfterItsRequestTimedOutNeverRuns`,
+  `aPageCommandWhoseTabAnsweredAfterItsRequestTimedOutNeverLoadsThePage`,
+  `aPageCommandWhosePageMapAnsweredAfterItsRequestTimedOutNeverLoadsThePage` and
+  `anOutlineWithLoadAllWhoseRequestTimedOutNeverLoadsThePage` (its tab or page_map.js held) (`handleRequest` over a fake `chrome`
+  and a held `setTimeout`: "timed out" posted, then the late step answers and nothing more runs, "the request timed out"); the
+  harness also loads multi-line list constants and the top-level functions a loaded function calls, and runs async ones to their
+  resolved promise over a fake `chrome` with session storage;
+  `closeOpenedTab` closes a popup made for a tab unless the user went into it in front and not minimized, closes a tab they never
+  went to, and keeps a record when `tabs.remove` fails or its window can't be read so the alarm sweep retries; a restored normal window
+  made for a tab is the user's while the tab is its active one and closed when another tab is in front, a still-minimized one is
+  closed, a dragged-out tab is judged like any user-window tab; `closeTabOnceOpened` closes the tab of a late answer and ignores a
+  failed open)
 - `BrowserExtensionBridgeTests` (suites `NativeMessageFramingTests`: round trip, split chunks, two in one chunk, over 8 MB refused;
   `BrowserExtensionBridgePeerRulesTests`: nc + Chromium parent + same uid accepted, another executable, a non-browser or Safari parent,
   another uid refused; `ChromiumBrowserListTests`; `BrowserExtensionBridgeSocketTests` over a real socket in a short /tmp path with a fake
@@ -403,7 +441,8 @@ One entry per test file, with what it covers.
   socket replaced, a failing accept pausing instead of spinning, hello kept, response matched by id, the extension's error,
   timeout, a closed connection failing its request at once, an 8 MB+ header dropping the connection, a refused peer, stop, the
   published listening state and last start error, a quitting browser's connection dropped and its request failed (a notification
-  posted on an injected center) while another app quitting changes nothing; the exact Chromium prefix set, Edge's channels)
+  posted on an injected center) while another app quitting changes nothing, `closingAllConnectionsForgetsThemAndFailsWhatWasWaiting`
+  (Remove: connections forgotten, the pending request fails, still listening); the exact Chromium prefix set, Edge's channels)
 - `BrowserExtensionSetupTests` (suites `BrowserExtensionSetupTests` in a temp home: the folders, each browser's NativeMessagingHosts
   folder, the extension files equal the embedded ones and replace older ones, the embedded version, the script text with the quoted socket
   path and 0755, escaping, manifests only for installed browsers (Chrome + Brave, not Edge) with the exact fields, isSetUp through
@@ -411,7 +450,10 @@ One entry per test file, with what it covers.
   file number) with the script's mode fixed, remove going on past a failure (a read-only folder) and throwing, refresh only when
   set up; `BrowserExtensionInstallTests`: Install for a browser that never ran still writes its manifest (and no other's), Install
   remembers the browser through Show folder until Remove; `BrowserExtensionSettingsRowStateTests`: a failed refresh says so and a
-  working one clears it, set up and remove; `BrowserExtensionSetupStatusTests`: the three statuses' words, when a connected
+  working one clears it, set up and remove (closing the connections, the "also remove it in
+  your browser" note, cleared by set up), `aFailedRemoveSaysSoAndLeavesTheConnectionsOpenWithNoRemovedNote`;
+  `BrowserExtensionSetupStatusTests`: the three statuses' words,
+  `theDescriptionsSayThatKitsRunPageCommandsAndWhatSetUpTurnsOn` (row and onboarding words), when a connected
   extension needs reloading, the two steps' words naming the browser and its page, every browser's extensions page, only installed
   browsers listed in order, connected by bundle identifier, onboarding's Browser step between permissions and your data, and the
   bridge problem line for another elfhub, another start error, listening and not started)
@@ -441,7 +483,9 @@ One entry per test file, with what it covers.
   with the folder picker open; a page that can't be told around an element or the focus refused in a browser only; a drag by an
   offset judged by its drop point; `check page-address` reading the tab's own page; on a made-up tree, every web area among a node's
   parents up to the application and the 256-node cap; which AXURL values tell a page)
-- `KitCommandRunnerTests` (`aKitsListingAndACommandsOutputCountAsWebContent`: a run and a kit's listing mark the turn `.web`, the
+- `KitCommandRunnerTests` (`aPageCommandsPersonalNumbersAreHiddenInWhatTheElfReadsButNotInTheResultItself`: output and summary hidden, the
+  fence and `standardOutput` intact; `aFailedPageCommandsPersonalNumbersAreHiddenWhileTheSettingIsOn`: the failure reason, fenced;
+  `aKitsListingAndACommandsOutputCountAsWebContent`: a run and a kit's listing mark the turn `.web`, the
   tool's own refusal doesn't, a failed check's reason does;
   real `/bin/sh` scripts in a temp Kits folder: inputs in the environment and the last line as the result,
   a plain environment with the run's token and only the command's inputs, a failure's reason from the failing step first, the
@@ -499,33 +543,42 @@ One entry per test file, with what it covers.
   `aHandWrittenCommandIsNeverQueuedForABackgroundRepair`: the queue and fix_command refuse a hand-written page command until its
   code carries the Elf's mark; `aHandWrittenCommandTheUserSaidWasWrongStillCountsAsAFailedRun`: fix_command on a hand-written page
   command is refused but counts a failed run, and a hand-written screen command still gets the kind's answer)
-- `KitPageCodeRunnerTests` (`aPageOutlineCountsAsWebContent`: an inspect_page outline marks the turn `.web`, a refused address
-  doesn't; a fake channel: kit sites with subdomains but not lookalikes, `page:` inputs URL-encoded and only web
-  addresses, which browser, the result's text; code sent with its inputs, host and time to the tab in front on a kit site; nothing
-  sent for another site, a private site or app, no sites, no browser, a window the extension can't see, or user scripts off (naming
+- `KitPageCodeRunnerTests` (`anOutlinesPersonalNumbersAreHiddenWhileTheSettingIsOn`: the outline and title, only while the switch is on;
+  `aCutOutlineLosesItsPartialLastLineSoASplitNumberCantShowThrough`: a cut outline's partial last line is dropped;
+  `aPageOutlineCountsAsWebContent`: an inspect_page outline marks the turn `.web`, a refused address doesn't;
+  a fake channel: kit sites with subdomains but not lookalikes, `page:` inputs URL-encoded and only web addresses, which browser,
+  the result's text; code sent with its inputs, host and time to the tab in front on a kit site; nothing sent for another site,
+  a private site or app, no sites, no browser, a window the extension can't see, or user scripts off (naming
   chrome/allow-user-scripts); a browser behind brought forward and the page opened first; a page off the kit's sites never opened; a
-  redirect off the site timing out; the extension's reasons passed on; Stop; a result dropped when the page it reports moved off the
-  kit's sites, onto a private one, or isn't said (never the code's fault); no code for an extension older than 1.10.0 (the fake's
-  default is that version); through `KitCommandRunner` with the kit's check (an
-  unchecked kit's code never sent) and run counts; run.js on disk; page rules of the check; `save_command`'s page or site; the chrome
+  redirect off the site timing out; the extension's reasons passed on; Stop; cancelling the task stops a run waiting for its page
+  (after one pause), a run whose code is running and an inspection waiting for its page, each as stopped, not failed;
+  a stopped or cancelled run's late tab closed only when it had an id; stop handlers taken back; a result dropped when the page it
+  reports moved off the kit's sites, onto a private one, or isn't said (never the code's fault); no code for an extension older than
+  1.11.0 (the fake's default is that version), and no outline for 1.10.0
+  (`anExtensionWhoseOutlineMayHoldAFieldsTextIsToldToReloadForInspectPage`); through `KitCommandRunner` with the kit's check
+  (an unchecked kit's code never sent) and run counts; run.js on disk; page rules of the check; `save_command`'s page or site; the chrome
   kit's allow-user-scripts by DOM id; inspecting: the page opened and its outline returned without running code, never a private
   website before or after, the extension's reason passed on, inspect_page opening only a page the Elf was led to or on a kit's site;
   this Mac and its network: never opened by inspect_page (even when the user or a kit names it), a page command or `inspectPage`, nor
   an opened page that moved there outlined, while the user's own tab there is; every form of such a host refused (IP literals in any
   base or shortened, percent-escaped or full-width, IPv6, public raw addresses, one-word and local names) while public names run;
-  whole lists: item counts, the incomplete warning, the whole-page run's field and time, an older extension told to reload, a save
-  refused when the whole page returns more; repairs: held until the request is answered and never twice, the instruction with the
-  code, fix_command queuing and counting the wrong answer, an incomplete list repaired only while learning is on; only the code's own
-  failures repaired; an unfinished list load making the run incomplete and the save refused; loaders needing 1.6.0; the chrome kit's
+  whole lists: item counts, the incomplete warning, the whole-page run's field and time, how its load ended (`wholePageLoad`:
+  complete, endless, cut short; nil for a run that didn't ask and from an older extension), an older extension told to reload, a
+  save refused when the whole page returns more, and one whose counts agree recording `completeListCodeSHA256` only when the load
+  was complete or not reported (cut short or endless: kept with `wholePageNotLoadedNote`, nothing recorded), while one cut short
+  that returned more is still refused (`aSecondRunWhoseLoadWasCutShortButReturnedMoreStillRefusesTheSave`); repairs: held until the
+  request is answered and never twice, the instruction with the code, fix_command queuing and counting the wrong answer, an
+  incomplete list repaired only while learning is on; only the code's own failures repaired (never a page whose password fields
+  couldn't be read); an unfinished list load making the run incomplete and the save refused; loaders needing 1.6.0; the chrome kit's
   reload-extension; background tabs: a command's page opened in the background and closed after, in front with the reason on the
-  card without a page / with an older extension (1.6.0, 1.7.0) / with
-  several profiles, a connection given a moment to say its version, a tab that lands elsewhere closed with nothing run, a stopped
-  run's tab still closed, a list loaded out of sight checked once shown apart and the lesson kept (shown apart from then on, never
-  with the browser brought forward, or background confirmed; a re-save forgets it), a shown run out of sight too teaching nothing, a
-  failed shown run or one that got fewer leaving the background's result, a list unfinished out of sight not repaired and the Elf told
-  why, `show_page` (one run in the small window in front with the browser, the user's app brought back after, nothing learnt; only a
-  real true; an extension older than 1.9.0 told to reload with nothing opened), a save checked
-  out of sight refused as unknowable, an earlier "needsFront" read as nothing with the run counts kept, the completeness check and
+  card without a page / with an older extension (1.6.0, 1.7.0) / with several profiles, a connection given a moment to say its
+  version, a tab that lands elsewhere closed with nothing run, a stopped run's tab still closed (also one stopped or cancelled while
+  its tab was opening, once the tab comes), a list loaded out of sight checked once shown apart and the lesson kept (shown apart
+  from then on, never with the browser brought forward, or background confirmed; a re-save forgets it), a shown run out of sight too
+  teaching nothing, a failed shown run or one that got fewer leaving the background's result, a list unfinished out of sight not
+  repaired and the Elf told why, `show_page` (one run in the small window in front with the browser, the user's app brought back
+  after, nothing learnt; only a real true; an extension older than 1.9.0 told to reload with nothing opened), a save checked out of
+  sight refused as unknowable, an earlier "needsFront" read as nothing with the run counts kept, the completeness check and
   inspect_page's load_all shown apart, an inspected address in a background tab)
 - `KitRecordingTests` (learning on by default and the switch read; the save reminder only while learning is on and for 2 steps or
   more; save_screen_steps' sub-tasks by number, in order, joined, refused when unfinished; the prompt's wording per setting; a

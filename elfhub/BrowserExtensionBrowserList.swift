@@ -171,7 +171,7 @@ struct BrowserExtensionBrowserList: View {
                 Button("Set up for me") { startAutomaticSetup(in: browserStatus.knownBrowser) }
                     .dsSecondaryButtonStyle(size: .small)
                     .disabled(automaticSetupStopSignal != nil || !hasAccessibilityPermission)
-                    .help("elfhub opens \(browserStatus.knownBrowser.applicationName), turns on Developer mode and loads the extension for you. Takes a few seconds; don't type meanwhile.")
+                    .help(BrowserExtensionDescriptions.automaticSetupHelp(browserName: browserStatus.knownBrowser.applicationName))
             } else {
                 Button("Install") { install(in: browserStatus.knownBrowser) }
                     .dsSecondaryButtonStyle(size: .small)

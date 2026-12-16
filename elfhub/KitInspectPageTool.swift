@@ -4,10 +4,11 @@
 //
 //  inspect_page: how a web page in the user's browser is built, as an
 //  outline of CSS selectors with roles, labels, link paths and each
-//  element's own text (the extension's read-only "pageOutline"), so an Elf
-//  can write a page command that reads data off that page or acts on it —
-//  the first time a question like "what invitations are pending on
-//  LinkedIn?" comes up; the command answers it from then on.
+//  element's own text (the extension's "pageOutline", read only unless
+//  `loadAll` is set), so an Elf can write a page command that reads data
+//  off that page or acts on it — the first time a question like "what
+//  invitations are pending on LinkedIn?" comes up; the command answers it
+//  from then on.
 //
 //  It opens the address it's given (a page the Elf was led to, or one of
 //  its kits' sites; in the browser in front, else the default one) in a
@@ -27,7 +28,7 @@ struct InspectPageTool: ElfTool {
 
     static let toolDefinition = LanguageModelToolDefinition(
         name: toolName,
-        description: "See how a web page in the user's browser is built, to write a page command (save_command kind page) that reads data off it or acts on it: an outline of its elements as CSS selectors (tag#id.class) with roles, labels, link paths and their own text; a run of items alike shows three of them and how many more. Pass address to open that page first (a page you were led to, or one of your kits' sites), in a background tab that's closed after (where they're signed in); leave it out for the tab in front. Pass within (a CSS selector) to outline only that part, for a big page, and load_all true to scroll the page to its end and press its Show more buttons first (for a list, so you see everything and how more loads). It starts with facts: how tall the page is, what scrolls, what loads more, and the counts the page shows. It only reads what's there; it needs action mode, since it opens pages in the user's browser.",
+        description: "See how a web page in the user's browser is built, to write a page command (save_command kind page) that reads data off it or acts on it: an outline of its elements as CSS selectors (tag#id.class) with roles, labels, link paths and their own text; a run of items alike shows three of them and how many more. Pass address to open that page first (a page you were led to, or one of your kits' sites), in a background tab that's closed after (where they're signed in); leave it out for the tab in front. Pass within (a CSS selector) to outline only that part, for a big page, and load_all true to scroll the page to its end and press its Show more buttons first (for a list, so you see everything and how more loads). It starts with facts: how tall the page is, what scrolls, what loads more, and the counts the page shows. It only reads, apart from load_all's scrolling and Show more presses; it needs action mode, since it opens pages in the user's browser.",
         inputSchema: [
             "type": "object",
             "properties": [
@@ -46,6 +47,9 @@ struct InspectPageTool: ElfTool {
     let kitWebsiteHosts: () -> [String]
     /// Where the inspection's record goes, for the reply's card.
     var reportKitActivity: ((SavedKitActivity) -> Void)? = nil
+    /// Whether the outline's personal numbers are hidden before the Elf reads
+    /// it: the screenshot setting, so one switch covers what the model sees.
+    var hidesPersonalNumbers: () -> Bool = { ScreenshotSensitiveContentMasker.isEnabled }
 
     let group = ElfToolGroup.kits
     let resultFeedsBackToModel = true
@@ -56,11 +60,14 @@ struct InspectPageTool: ElfTool {
     static let addressNotAllowedRefusal = "inspect_page only opens pages from your search results, links on pages you opened, addresses the user gave you, or your kits' own sites. For any other page, ask the user to open it, then call inspect_page without an address."
     static let privateNetworkRefusal = "inspect_page never opens pages on this Mac or its own network."
 
-    /// What the Elf reads of an outline: elfhub's own header and cut note outside the fence, the page's own text inside it.
+    /// What the Elf reads of an outline: elfhub's own header and cut note outside the fence; the page's own text,
+    /// title and address inside it, since a page chooses its title and (by redirect) its address.
     static func outlineResultText(address: String, title: String, withinSelector: String, outlineText: String, wasCut: Bool) -> String {
-        var resultText = "the page \(address)\(title.isEmpty ? "" : " (“\(title)”)") as an outline"
+        var resultText = "the page as an outline"
         if !withinSelector.isEmpty { resultText += " within \(withinSelector)" }
-        resultText += ":\n" + UntrustedContentFence.fenced(outlineText, describedAs: "page outline")
+        let titleLine = title.isEmpty ? "" : "title: \(title)\n"
+        let fencedText = "address: \(address)\n\(titleLine)\n" + outlineText
+        resultText += ":\n" + UntrustedContentFence.fenced(fencedText, describedAs: "page outline, with the page's own address and title")
         if wasCut {
             resultText += "\n… (cut short: pass within, a selector from above, to see one part whole)"
         }
@@ -103,16 +110,12 @@ struct InspectPageTool: ElfTool {
             send: reportKitActivity
         )
         let stopSignal = KitRunStopSignal()
-        let inspection = await withTaskCancellationHandler {
-            await pageCodeRunner.inspectPage(
-                opening: pageToOpen,
-                within: withinSelector.isEmpty ? nil : withinSelector,
-                loadsWholePageFirst: loadsWholePageFirst,
-                stopSignal: stopSignal
-            )
-        } onCancel: {
-            Task { @MainActor in stopSignal.stop() }
-        }
+        let inspection = await pageCodeRunner.inspectPage(
+            opening: pageToOpen,
+            within: withinSelector.isEmpty ? nil : withinSelector,
+            loadsWholePageFirst: loadsWholePageFirst,
+            stopSignal: stopSignal
+        )
         try Task.checkCancellation()
         // The browser came forward (and may show another page) either way.
         context.turnEffectLedger.didActOnScreen = true
@@ -121,8 +124,18 @@ struct InspectPageTool: ElfTool {
         case let .outline(host, address, title, outlineText, wasCut):
             let lineCount = outlineText.isEmpty ? 0 : outlineText.components(separatedBy: "\n").count
             activityReport.finish(.done, result: "\(lineCount) lines of \(host)\(wasCut ? " (cut short)" : "")")
+            // Masked before the fence goes round it, so "[hidden]" never lands in the fence's own lines.
+            let hidesNumbers = hidesPersonalNumbers()
+            // A cut can split a number in two halves that no longer match a pattern, so the partial last line goes first.
+            let outlineTextWithoutPartialLine = wasCut && hidesNumbers
+                ? outlineText.components(separatedBy: "\n").dropLast().joined(separator: "\n")
+                : outlineText
             let resultText = Self.outlineResultText(
-                address: address, title: title, withinSelector: withinSelector, outlineText: outlineText, wasCut: wasCut
+                address: address,
+                title: hidesNumbers ? SensitiveIdentifierDetector.textHidingPersonalNumbers(title) : title,
+                withinSelector: withinSelector,
+                outlineText: hidesNumbers ? SensitiveIdentifierDetector.textHidingPersonalNumbers(outlineTextWithoutPartialLine) : outlineText,
+                wasCut: wasCut
             )
             // What the elf reads on the page may steer what it does next.
             context.influencedBy.insert(.web)

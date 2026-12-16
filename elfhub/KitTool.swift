@@ -286,16 +286,19 @@ struct KitTool: ElfTool {
                 }
                 // What the script said is the script's words, not elfhub's.
                 let failureReason = Self.failureReasonForModel(result)
+                // The same summary reaches a background repair, the activity record and the saver, and a page
+                // command's error can quote page text, so they get it with personal numbers hidden too.
+                let summaryForModel = Self.textHidingPersonalNumbersWhileSwitchedOn(result.summary)
                 // A page command whose own code failed is rewritten in the
                 // background too (a screen command is repaired from the
                 // screen agent's steps below). One that couldn't reach its
                 // page — the browser, the extension, the site in front —
                 // has nothing in its code to fix.
                 let repairNote = command.kind == .page && result.isTheCodesFault
-                    ? repairWhileLearning(command, of: kit, reference: commandReference, problem: "it failed: \(result.summary)", activityReport: activityReport, context: context)
+                    ? repairWhileLearning(command, of: kit, reference: commandReference, problem: "it failed: \(summaryForModel)", activityReport: activityReport, context: context)
                     : nil
                 if let screenWork, command.kind.actsOnScreen {
-                    activityReport.addProgressLine("didn't work: \(result.summary)")
+                    activityReport.addProgressLine("didn't work: \(summaryForModel)")
                     activityReport.markHandedToScreenAgent()
                     var handedOverRun = try await handOverToScreenAgent(command, of: kit, reference: commandReference, inputs: inputs, whyHandedOver: failureReason, context: context)
                     // Done by hand: the steps that worked become the
@@ -307,7 +310,7 @@ struct KitTool: ElfTool {
                            command,
                            of: kit,
                            inputsThisTime: inputs,
-                           failureReason: result.summary,
+                           failureReason: summaryForModel,
                            actingStepsPerformedByScript: result.actingStepsPerformed,
                            recording: screenWork.lastFinishedSubtaskRecording
                        ) {
@@ -548,13 +551,24 @@ struct KitTool: ElfTool {
     /// What the Elf reads of a finished run: the whole result of a page
     /// command or of one that declares outputs (cut at 20,000 characters),
     /// else its last line.
-    static func resultForModel(of command: KitCommand, result: KitCommandResult) -> String {
+    /// Personal numbers are hidden (the screenshot setting) in what the Elf reads;
+    /// `standardOutput` itself stays whole for chains and the completeness count.
+    static func resultForModel(
+        of command: KitCommand,
+        result: KitCommandResult,
+        hidesPersonalNumbers: Bool = ScreenshotSensitiveContentMasker.isEnabled
+    ) -> String {
         let outputWasCutNote = result.outputWasCut ? "\n… (it printed more than \(ProcessKitScriptLauncher.maximumCapturedBytes / 1024) KB: the middle was left out)" : ""
-        let fullOutput = result.standardOutput.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Masked before the cut and the fence, so "[hidden]" never lands in the fence's own lines.
+        let hidePersonalNumbers: (String) -> String = { text in
+            hidesPersonalNumbers ? SensitiveIdentifierDetector.textHidingPersonalNumbers(text) : text
+        }
+        let fullOutput = hidePersonalNumbers(result.standardOutput.trimmingCharacters(in: .whitespacesAndNewlines))
+        let summary = hidePersonalNumbers(result.summary)
         let returnsData = command.kind == .page || !command.outputs.isEmpty
-        guard returnsData, !fullOutput.isEmpty, fullOutput != result.summary else {
+        guard returnsData, !fullOutput.isEmpty, fullOutput != summary else {
             // When the script printed nothing, the summary is elfhub's own "Done."; otherwise it is the script's last line.
-            let summaryText = fullOutput.isEmpty ? result.summary : UntrustedContentFence.fenced(result.summary, describedAs: "the command's output")
+            let summaryText = fullOutput.isEmpty ? summary : UntrustedContentFence.fenced(summary, describedAs: "the command's output")
             return summaryText + outputWasCutNote
         }
         guard fullOutput.count > maximumResultCharactersForModel else {
@@ -605,10 +619,20 @@ struct KitTool: ElfTool {
 
     /// What the Elf reads of a failed run: elfhub's own refusal (or a result whose summary is already safe) as it is, anything after a start fenced,
     /// because the script (or the page's code) wrote it, and elfhub can't tell its words from the script's.
-    static func failureReasonForModel(_ result: KitCommandResult) -> String {
-        result.wasRefusedBeforeStarting || result.summaryIsSafeToPassPlain
-            ? result.summary
-            : UntrustedContentFence.fenced(result.summary, describedAs: "why the command says it failed")
+    /// Personal numbers are hidden (the screenshot setting) before the fence goes on, as in `resultForModel`.
+    static func failureReasonForModel(
+        _ result: KitCommandResult,
+        hidesPersonalNumbers: Bool = ScreenshotSensitiveContentMasker.isEnabled
+    ) -> String {
+        let summary = hidesPersonalNumbers ? SensitiveIdentifierDetector.textHidingPersonalNumbers(result.summary) : result.summary
+        return result.wasRefusedBeforeStarting || result.summaryIsSafeToPassPlain
+            ? summary
+            : UntrustedContentFence.fenced(summary, describedAs: "why the command says it failed")
+    }
+
+    /// Hides personal numbers in `text`, reading the screenshot setting's switch at the moment of the call.
+    static func textHidingPersonalNumbersWhileSwitchedOn(_ text: String) -> String {
+        ScreenshotSensitiveContentMasker.isEnabled ? SensitiveIdentifierDetector.textHidingPersonalNumbers(text) : text
     }
 
     /// A kit that hasn't passed its check is listed by slugs only: its author's descriptions

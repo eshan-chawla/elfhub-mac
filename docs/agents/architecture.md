@@ -316,12 +316,14 @@
   (or one asking a question) is reported by `CompanionManager.reportBackgroundTask`: a sound and a pill line, a "Task" bubble in the chat it
   came from (`StoredChatMessage.kind = .taskReport`), and spoken by the main elf when the user is idle (`ElfTaskReportPlanner`; Settings ›
   Controls "Say when background work is done"), and, through `ElfNotificationPolicy` and `ElfNotificationPosting` (a macOS notification),
-  when
-  it came from a schedule (done or failed) or asks a question while elfhub isn't in front; the notification's body is the report redacted (`ErrorReportRedactor.redactedPrefix`) and cut to 400 characters with "…" (the chat and the task card keep the whole text); a click opens the chat or the Elf's Work tab
+  when it came from a schedule (done or failed) or asks a question while elfhub isn't in front; the notification's body is the report
+  redacted (`ErrorReportRedactor.redactedPrefix`) and cut to 400 characters with "…" (the chat and the task card keep the whole text);
+  a click opens the chat or the Elf's Work tab
   (`CompanionManager.openNotificationRoute`, `requestedElfWorkPage`); permission is asked only when the first schedule is saved.
   Elfs with the web on use `ElfWebTools` and, for folders the user granted, `ElfFolderTools`
-  Outside text in tool results (fetch_page, web_search, kit output, inspect_page, read_file except `skills/` and `soul.md`, read_user_file)
-  comes back inside `UntrustedContentFence`: a random `<content-xxxxxxxx>` fence, labelled content, not instructions; headers stay outside.
+  Outside text in tool results (fetch_page, web_search, kit output, inspect_page (with its title and address), read_file except
+  `skills/` and `soul.md`, read_user_file) comes back inside `UntrustedContentFence`: a random `<content-xxxxxxxx>` fence, labelled
+  content, not instructions; headers stay outside.
   Each tool that hands the model outside text also marks the turn's `ElfToolContext.influencedBy`: `.web` for fetch_page, web_search,
   the model's own search (`ElfAgentLoop`), a kit command's output, a kit's listing and a kit's failed check (`KitTool`) and an
   inspect_page outline; `.file` for the file and folder tools, `list_tasks`, `check_task` and `search_chats`; `.screen` for a look or a
@@ -886,7 +888,8 @@
     a role or name other than the map's — a page can copy `data-elfhub-id` —, or a document token other than the map's — ids
     restart with every document, so a same-template page or a reload on the same host would match — is "page changed"; not on top
     after scrolling → couldn't be scrolled into view). The frame
-    then goes through the same click path as Accessibility's (`ScreenActionCoordinator`); the extension never clicks.
+    then goes through the same click path as Accessibility's (`ScreenActionCoordinator`); the extension never clicks
+    a control for the Elf (its only presses are a page's own Show more buttons while loading).
   - The bridge: Chrome starts the native messaging host `com.elfhub.browser_bridge`, a script that `exec`s
     `/usr/bin/nc -U` on ~/Library/Application Support/elfhub/browser-bridge.sock; nc relays native messaging (4-byte little-endian
     length + JSON; elfhub reads at most 8 MB of one) to `BrowserExtensionBridge`, which listens there (0600) from launch to quit,
@@ -932,13 +935,16 @@
     anyway). "Set up" means the script plus at least one
     manifest pointing at it. The row's status: "Connected in …" (the bridge's browsers), "Set up — load it in your browser" or "Not
     set up"; Show folder writes everything again (a browser installed since gets its manifest) and Remove deletes only the manifests,
-    the script and the extension folder (going on past a failure, then throwing the first). Opening Settings writes the files again
-    when already set up (a refresh that works clears an earlier failure); showing the list tries to start the bridge when it isn't
-    listening, and in place of the steps says "Another elfhub is using the browser extension." (`socketInUseByAnotherApp`) or that elfhub
-    couldn't open
-    the extension's connection (`BrowserExtensionSetupStatus.bridgeProblemText`); the row's state and actions are
+    the script and the extension folder (going on past a failure, then throwing the first), closes the bridge's connections
+    (`closeAllConnections`: their requests fail, the socket keeps listening so a re-added extension can connect) and says under the list
+    that the user must also remove the extension on the browser's extensions page (`removedNote`; Show folder or Install clears it);
+    a Remove that throws does neither.
+    Opening Settings writes the files again when already set up (a refresh that works clears an earlier failure); showing the list tries
+    to start the bridge when it isn't listening, and in place of the steps says "Another elfhub is using the browser extension."
+    (`socketInUseByAnotherApp`) or that elfhub couldn't open the extension's connection
+    (`BrowserExtensionSetupStatus.bridgeProblemText`); the row's state and actions are
     `BrowserExtensionSettingsRowState` (tested). A connected extension whose
-    hello version isn't the embedded manifest's (1.10.0) gets "Reload the
+    hello version isn't the embedded manifest's (1.11.0) gets "Reload the
     extension
     in your browser to update it." The files on disk are refreshed at every launch (and before a reload), so a reload always loads
     the embedded version. Nothing is downloaded; a browser is opened only by Install or Manage.
@@ -1177,8 +1183,10 @@
     network isn't outlined, while the user's own tab in front is read wherever it is, as read_page reads it), then the extension's
     read-only "pageOutline" (`page_map.js` `readPageOutline`: one line per element, `tag#id.class` (3 classes of at most 40
     characters), role / aria-label / data-testid / name / type / placeholder / title / alt, a link's path, its own text up to 80
-    characters, "password field" but never a value; plain one-child wrappers folded; a run of siblings alike shown 3 times and "(N more
-    …)"; hidden elements and scripts left out; at most 1,500 lines or 40,000 characters; `within` a CSS selector for one part).
+    characters, "password field" but never a value, and never a text area's or an editor's own text, an editor's children, or a link,
+    heading, list or label inside an editor (the page facts skip what `isContentEditable` covers, and a heading or label that holds
+    an editor or a text area); plain one-child wrappers folded; a run of siblings alike shown 3 times and "(N more …)"; hidden
+    elements and scripts left out; at most 1,500 lines or 40,000 characters; `within` a CSS selector for one part).
     Page code also gets `elfhub.findAll(selector)`, `elfhub.text(element)`, and (1.6.0) `elfhub.loadAll(itemSelector, {total,
     moreButton, container, maxItems})`: it loads one list, not the page — its last item into view (what loads more on a page that loads
     as it scrolls) and the list's own "Show more" (within the list's container, the deepest element holding every item, or its parent; a kit's
@@ -1190,20 +1198,35 @@
     load is reported back as `lists`. `elfhub.scrollToEnd()` goes down the page a screen at a time, at most 12. The outline starts with
     facts (screens tall, what scrolls, buttons that load more, counts the page shows, and its lists: runs of 3+ siblings alike with the
     label before them); `load_all` loads the page first (`page_map.js` `loadWholePage`: a screen at a time, at most 12 screens or 15 s,
-    "show / load / view more" buttons pressed, never links; still growing at the end → an "endless" fact). Code that calls the loaders,
-    a whole-page run and an outline need 1.6.0; an older extension (or "unknown request type") gets "reload it: run
-    chrome/reload-extension or press Reload in Settings" (`KitPageCodeRules.isExtensionVersion`).
+    no 450 ms round started that the time left can't hold (checked after the end is looked for, so a page quiet at its end in the
+    last round is still complete), only a round that scrolled the page or an area (moved right after its
+    scroll calls or after its wait, so a page that snaps back still uses up its screens) or pressed a button counting as a screen —
+    rounds that only wait for a slow list's next batch don't —, "show / load / view more" buttons pressed, never links; it ends
+    `complete` at the end with nothing new for 1.5 s, `endless` at its 12th screen when the page grew during it (→ an "endless"
+    fact), else neither, `stillGrowing` when it grew during the last screen (neither but still growing → a "still loading" fact)).
+    Code that calls the loaders and a whole-page run need 1.6.0, and an outline 1.11.0 (`minimumExtensionVersionForCheckedPageCode`:
+    an older one may put a text area's or an editor's text into it); an older extension (or "unknown request type") gets
+    "reload it: run chrome/reload-extension or press Reload in Settings" (`KitPageCodeRules.isExtensionVersion`).
+  - **Personal numbers in what the model reads**: the same numbers are hidden in page outlines and page command results the model
+    reads. `InspectPageTool.hidesPersonalNumbers` (default: the screenshot setting) hides them in the outline and its title
+    (`SensitiveIdentifierDetector.textHidingPersonalNumbers`, before the fence goes on; a cut outline loses its partial last line first,
+    so a number split by the cut can't stay); `KitTool.resultForModel` and `failureReasonForModel` do the same for a run's output,
+    summary and failure (`standardOutput` itself stays whole for chains and counts). The activity record keeps the masked text, because
+    a record can later reach the model through chat history.
   - **Whole lists** (`KitCompletenessRules`): a run reports whether the page went on below what the code loaded, whether it
     loaded more, and how each `loadAll` ended; one that didn't finish (`KitPageCodeRules.listLoadingProblem`: "31 loaded of the 32 the
     page shows (out of time…)") makes the run incomplete and the code at fault, and a save is refused with it. A JSON list result (an
     array, or an object's longest array: `listedItemCount`; never text, a date or a "count") from such a page is
     `KitCommandResult.mayBeIncomplete`, and the `kit` tool adds a warning; not for code that passed the check below
-    (`KitCommandRunStats.completeListCodeSHA256`, the hash of the saved script, kept only when the second run was made and agreed
-    and the save was kept; other code has another hash), unless a list load didn't finish. Saving a page command (`SaveCommandTool`)
-    runs it a second time with `loadWholePageFirst` (the extension loads the whole page before the code), only when its code cannot
-    change the page
-    (`runsSecondTimeWithWholePageLoaded`; code that presses or types is never run twice and the result says so), and refuses it when
-    that returns more (`completenessChecked`: "9 as the page first loads, 32 after scrolling to its end … use elfhub.loadAll").
+    (`KitCommandRunStats.completeListCodeSHA256`, the hash of the saved script, kept only when the second run was made and agreed,
+    its whole-page load wasn't cut short or endless and the save was kept; other code has another hash), unless a list load didn't
+    finish. Saving a page command (`SaveCommandTool`) runs it a second time with `loadWholePageFirst` (the extension loads the whole
+    page before the code), only when its code cannot change the page (`runsSecondTimeWithWholePageLoaded`; code that presses or
+    types is never run twice and the result says so), and refuses it when that returns more (`completenessChecked`: "9 as the page
+    first loads, 32 after scrolling to its end … use elfhub.loadAll"). The second run's answer says how the load ended
+    (`wholePageLoad`, `KitCommandResult.wholePageLoad`: `KitWholePageLoad.complete`, `.endless`, or `.cutShort` when it ran out of
+    time or screens; nil from an extension too old to say, taken as complete): when the counts agree but the load was cut short or
+    endless, the command is kept with `SaveCommandTool.wholePageNotLoadedNote` and nothing is recorded.
   - **Repairs in the background** (`KitRepair.swift`): with learning on, a page command whose own code failed
     (`KitCommandResult.isTheCodesFault`: it threw, returned nothing or too much, timed out, or a list load didn't finish — never the
     browser not coming forward, the extension or the site in front) or that may be incomplete, and any
@@ -1289,21 +1312,30 @@
     loads (nothing resolves it first). `userScriptsAllowed` must be true (else the reason names chrome/allow-user-scripts). The kit
     card says "in a background tab", "in a small window of its own…", or why it ran in front. Then
     "runPageCode" (`BrowserExtensionBridge.request(_:fields:on:timeoutSeconds:)`) with the code, inputs, that host and the time left,
-    only to an extension at 1.10.0 or later (`KitPageCodeRules.minimumExtensionVersionForCheckedPageCode`; an older one gets the reload
+    only to an extension at 1.11.0 or later (`KitPageCodeRules.minimumExtensionVersionForCheckedPageCode`; an older one gets the reload
     notice and no code); the extension (`userScripts` permission) checks the window is focused (or the tab is one it opened) and the
     tab still on that host (refusing early), runs the code with
     `userScripts.execute` in the world `elfhub-kit-commands` (policy `script-src 'self'; object-src 'none'; connect-src 'none'`),
     wrapped in an async function given `elfhub` (`inputs`, `find`, `waitFor(selector, ms)`, `sleep`, `timeLeft`, all within the
-    command's time), and returns `{resultJSON, url}` (at most 64,000 characters; dropped when it holds a password or one-time-code
-    field's text, read before and after from its isolated world; an error holding it is dropped too, any other reported to 300
-    characters, and a list's reason leaves only as one of loadAll's own sentences, `LIST_LOAD_REASONS`, else "it stopped" — all in
-    `pageCodeAnswer`). The page is still on the host elfhub named, checked inside the
+    command's time), and returns `{resultJSON, url}` (at most 64,000 characters; dropped when it holds the text of a field page_map.js
+    counts as a password (`elfhubIsPasswordLike`: password, one-time-code or card fields, or one the page masks with CSS; every one,
+    with no cap; a masked contenteditable by its `textContent`, its `innerText` too when that differs and holds more than mask
+    characters, since the mask renders as bullets), read before and after from its isolated world in every frame
+    (`injectImmediately`, not waiting for subframes to load, after page_map.js went into the main frame alone and waited for its
+    document), though the code runs in the main frame only; a main frame whose fields can't be
+    read runs nothing before, or drops the answer after, never as the code's fault; an error holding it is dropped too, any other
+    reported to 300 characters, and a list's reason leaves only as one of loadAll's own sentences, `LIST_LOAD_REASONS`, else
+    "it stopped" — all in `pageCodeAnswer`). The page is still on the host elfhub named, checked inside the
     injected code (the wrapper's first statements compare `location.hostname`, a host it can't read counting as another one, and answer
     `wrongHost` before any of the code runs; the whole-page load of the completeness check, `elfhubLoadWholePage(ms, expectedHost)`,
     doesn't scroll a page on another host), and its address checked again by elfhub before the result is used: `url` is the page's
     own `location.href` at the end of the run, and a missing one, a private website, this Mac or its network, or a host off the kit's
     sites drops the result ("the page moved to <host> while <command> ran"), never as the code's fault. The result reads as its text,
-    "Done." for nothing, or JSON; Stop and cancellation end the wait (the code itself runs to its own time limit in the page).
+    "Done." for nothing, or JSON; Stop and cancellation end the wait (the code itself runs to its own time limit in the page). The
+    extension's own timeout (`handleRequest`) marks the request (`requestExpiry`), and `runPageCode` checks the mark after each wait
+    (`throwIfTheRequestExpired`: the tab, the whole-page load, the password read, setting up the world), as `pageOutline` does after
+    its tab and `runInTab` once page_map.js is in (before the whole-page load or the outline runs), so a late answer never loads
+    the page, reads its outline or runs the code after elfhub was told the request failed.
     `save_command` saves page code too (`kind: page`, with `page` or `site`). `elfhub act check browser-extension-user-scripts` waits
     until a ping says the extension may run it.
   - **Screen steps** (`elfhub act`): `ElfhubEntryPoint` runs the binary as `KitActCommandLine` when started as `elfhub act …` (before
