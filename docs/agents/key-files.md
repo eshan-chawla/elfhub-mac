@@ -166,10 +166,11 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   conversion.
 - **`ScreenGuidancePlacement.swift`** (~116 lines) — Places pointer/annotations on real screens with Accessibility refinement (element ring,
   highlight snapping).
-- **`AccessibilityElementLocator.swift`** (~905 lines) — AX hit-test/focused-element facts (off main thread, 50 ms timeout; web page host
+- **`AccessibilityElementLocator.swift`** (~950 lines) — AX hit-test/focused-element facts (off main thread, 50 ms timeout; web page host
   and web-content flag from the enclosing `AXWebArea`), `focusedTextFieldContext` for dictation (role, whether the caret can be set, ≤ 50
   characters before it, never from a secure field; 250 ms timeout), Type as I speak's field reading and one-step replace
-  (`liveTypingFieldReading`, `replaceText(inRange:of:with:)`), `fieldText` for the corrections watch (length checked first), pure
+  (`liveTypingFieldReading`, `replaceText(inRange:of:with:)`, which never leaves the words selected when it fails; its steps are a pure
+  `replaceText(inRange:with:…)` over the calls given), `fieldText` for the corrections watch (length checked first), pure
   `AccessibilitySnapping` rules, `AccessibilityElementActions` (`AXPress` for
   native buttons, verified text insertion for long plain text), CG↔AppKit global conversion.
 - **`ConsentPolicy.swift`** (~470 lines) — Pure consent decision per action (proceed / explicit confirmation / user's step): negation- and
@@ -243,8 +244,9 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   only), the last take for Copy, and the take's own latency timeline.
 - **`DictationTypingLedger.swift`** (~305 lines) — Pure: Type as I speak's bookkeeping — what's typed, what a new committed text adds,
   whether the field still matches (`LiveTypingFieldReading`), when to stop, and the swap to the cleaned text at key-up.
-- **`FocusedFieldLiveTyper.swift`** (~245 lines) — Types committed text into the field while the user speaks: checks the field before
-  each addition, waits while a modifier is held, and `finish(finalText:cleanedText:)` (`LiveTypingOutcome`) at key-up.
+- **`FocusedFieldLiveTyper.swift`** (~315 lines) — Types committed text into the field while the user speaks: checks the field before
+  each addition, waits while a modifier is held, and `finish(finalText:cleanedText:)` (`LiveTypingOutcome`) at key-up (after a failed
+  swap, the field read again before the rest goes in). `LiveTypingFieldAccess`: its reads and writes, `live` or a test's fake field.
 - **`DictationCorrectionLearner.swift`** (~330 lines) — Learn from my corrections (off by default): `DictationCorrectionLearner` (pure,
   from OpenWhispr's correctionLearner.js, MIT: the edited region, word substitutions, the checks), `DictationCorrectionWatch` (pure: 30 s
   watch, 0.5 s poll, 1.5 s settle) and `DictationCorrectionWatcher` (reads only that field, never a secure one, private website,

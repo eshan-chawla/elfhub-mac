@@ -33,7 +33,11 @@ One entry per test file, with what it covers.
   split, the pill's dictation states, a take typed as it was said still one action-log entry)
 - `DictationTypingLedgerTests` (Type as I speak: only newly committed words typed, spacing around commits, a revised earlier commit stops
   it, a moved caret or field and the hard lines stop it, keys wait while a modifier is held, line breaks as spaces, the rest at key-up,
-  the swap to the cleaned text only while untouched, when you let go by default)
+  the swap to the cleaned text only while untouched, after a failed swap the rest only while the words are exactly as typed, when you
+  let go by default)
+- `LiveTypingKeyUpReplacementTests` (a failed key-up swap on a fake field: refused or ignored, the selection collapses to the words'
+  end with nothing deleted; a swap that went in unseen keeps its caret and the rest isn't added again; words left selected get nothing
+  put in their place; the rest goes in once, even when its insert says it failed)
 - `CommittedTranscriptTests` (Scribe commits at each pause after speech when typing as you speak, never on silence alone or after a short
   word, not early otherwise; AssemblyAI's formatted turns once and in order)
 - `DictationCorrectionLearnerTests` (a fixed name learned, punctuation left off, known words, rewrites, short, unrelated and everyday

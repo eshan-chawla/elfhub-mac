@@ -22,7 +22,9 @@
 //  At key-up, with cleanup on, the typed words are replaced by the cleaned
 //  text in one Accessibility step — only while they're exactly as typed
 //  and the field takes such an insert (native, not a web page). Otherwise
-//  the raw rest is added. Nothing is ever deleted with Backspace.
+//  the raw rest is added; after a failed swap, only if the field read again
+//  still holds the words exactly as typed. Nothing is ever deleted with
+//  Backspace.
 //
 //  Pure, so every rule is tested without Accessibility
 //  (FocusedFieldLiveTyper does the reading and typing).
@@ -253,6 +255,23 @@ struct DictationTypingLedger: Equatable {
         let method: LiveTypingMethod = circumstances.takesAccessibilityInsert ? .accessibilityInsert : .typeCharacters
         let textToAdd = Self.spacedText(untypedRemainder, after: typedText, lastTextInsertedIntoSameField: nil)
         return .appendRemainder(text: Self.text(textToAdd, as: method), method: method)
+    }
+
+    /// What to do once the swap to the cleaned text failed, from the field
+    /// read again. The raw rest goes in only while the typed words are
+    /// exactly as typed, with the caret right after them and nothing
+    /// selected: the cleaned text may have gone in unseen (the rest would be
+    /// typed twice), or the words may still be selected (the rest would take
+    /// their place).
+    func keyUpPlanAfterFailedReplacement(
+        finalText: String,
+        circumstances: LiveTypingCircumstances,
+        textInTypedSpan: String?
+    ) -> LiveTypingKeyUpPlan {
+        let rawRestPlan = keyUpPlan(finalText: finalText, cleanedText: nil, circumstances: circumstances, textInTypedSpan: nil)
+        if case .cannotFinish = rawRestPlan { return rawRestPlan }
+        guard isTypedSpanIntact(textInSpan: textInTypedSpan) else { return .cannotFinish(.fieldChanged) }
+        return rawRestPlan
     }
 
     // MARK: Checks

@@ -686,9 +686,10 @@ extension AccessibilityElementLocator {
 
     /// Selects `range` in the element and puts `text` in its place in one
     /// step (no keys pressed), then checks the field now holds `text` there.
-    /// False — having changed nothing it could detect — otherwise. Only for
-    /// native text fields: web content can accept this without its page
-    /// noticing.
+    /// False otherwise — with nothing left selected, though `text` may have
+    /// gone in unseen, so the caller reads the field again before adding
+    /// anything. Only for native text fields: web content can accept this
+    /// without its page noticing.
     static func replaceText(
         inRange range: NSRange,
         of elementReference: AccessibilityElementReference,
@@ -703,14 +704,52 @@ extension AccessibilityElementLocator {
         guard AXIsProcessTrusted(),
               copyStringAttributeValue(kAXSubroleAttribute, of: element) != (kAXSecureTextFieldSubrole as String) else { return false }
         AXUIElementSetMessagingTimeout(element, focusedTextFieldMessagingTimeoutInSeconds)
-        var requestedRange = CFRange(location: range.location, length: range.length)
-        guard let requestedRangeValue = AXValueCreate(.cfRange, &requestedRange),
-              AXUIElementSetAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, requestedRangeValue) == .success,
-              AXUIElementSetAttributeValue(element, kAXSelectedTextAttribute as CFString, text as CFString) == .success else {
-            return false
-        }
+        return replaceText(
+            inRange: range,
+            with: text,
+            selectRange: { rangeToSelect in setSelectedTextRange(rangeToSelect, of: element) },
+            replaceSelection: { replacementText in
+                AXUIElementSetAttributeValue(element, kAXSelectedTextAttribute as CFString, replacementText as CFString) == .success
+            },
+            readSelectedRange: {
+                selectedTextRange(of: element).map { selectedRange in
+                    NSRange(location: selectedRange.location, length: selectedRange.length)
+                }
+            },
+            readText: { rangeToRead in readTextSynchronously(inRange: rangeToRead, of: element) }
+        )
+    }
+
+    /// The replacement's steps, made through the calls given: the live
+    /// Accessibility ones, or a fake field's in tests.
+    nonisolated static func replaceText(
+        inRange range: NSRange,
+        with text: String,
+        selectRange: (NSRange) -> Bool,
+        replaceSelection: (String) -> Bool,
+        readSelectedRange: () -> NSRange?,
+        readText: (NSRange) -> String?
+    ) -> Bool {
         let replacedRange = NSRange(location: range.location, length: (text as NSString).length)
-        return readTextSynchronously(inRange: replacedRange, of: element) == text
+        if selectRange(range), replaceSelection(text), readText(replacedRange) == text {
+            return true
+        }
+        // Words left selected would be replaced by whatever goes in next
+        // (the rest of the take, or the user's next key), so the selection
+        // collapses to the end of the span — also when it can't be read. A
+        // caret alone stays where it is: after new text that went in but
+        // couldn't be read back.
+        let isOnlyACaretLeft = readSelectedRange()?.length == 0
+        if !isOnlyACaretLeft {
+            _ = selectRange(NSRange(location: NSMaxRange(range), length: 0))
+        }
+        return false
+    }
+
+    nonisolated private static func setSelectedTextRange(_ range: NSRange, of element: AXUIElement) -> Bool {
+        var requestedRange = CFRange(location: range.location, length: range.length)
+        guard let requestedRangeValue = AXValueCreate(.cfRange, &requestedRange) else { return false }
+        return AXUIElementSetAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, requestedRangeValue) == .success
     }
 
     /// The element's whole text, for Learn from my corrections; nil for a

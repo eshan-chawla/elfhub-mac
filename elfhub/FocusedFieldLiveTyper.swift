@@ -7,8 +7,10 @@
 //  decides whether to add the new words, hold them back (typed keys wait
 //  while a modifier key is held) or stop for the take. At key-up it adds
 //  the rest — or, with cleanup, swaps the typed words for the cleaned text
-//  in one Accessibility step while they're untouched. All decisions are the
-//  ledger's; this class only reads the field and puts text in.
+//  in one Accessibility step while they're untouched; if the swap fails,
+//  the field is read again and the rest goes in once, only while the words
+//  are still exactly as typed. All decisions are the ledger's; this class
+//  only reads the field (through `LiveTypingFieldAccess`) and puts text in.
 //
 //  Commits that arrive while words are still going in wait: only the
 //  latest committed text matters (it holds everything so far).
@@ -28,12 +30,64 @@ enum LiveTypingOutcome: Equatable {
     case stoppedPartway(typedText: String, reason: LiveTypingStopReason)
 }
 
+/// The reads and writes a take makes on its field: Accessibility and typed
+/// keys in the app (`live`), a fake field in tests, so the unit-test host
+/// never calls live Accessibility.
+struct LiveTypingFieldAccess {
+    /// The typed-into field, read again and judged for the take; nil when
+    /// it can't be read.
+    var readCircumstances: (_ typedElementReference: AccessibilityElementReference, _ target: DictationTarget) async
+        -> LiveTypingCircumstances?
+    /// The field's text in `range` (UTF-16).
+    var readText: (_ range: NSRange, _ typedElementReference: AccessibilityElementReference) async -> String?
+    /// Swaps the text in `range` for `replacementText` in one Accessibility
+    /// step (`AccessibilityElementLocator.replaceText`).
+    var replaceText: (_ range: NSRange, _ typedElementReference: AccessibilityElementReference, _ replacementText: String) async
+        -> Bool
+    /// Puts `text` in at the caret.
+    var putText: (_ text: String, _ method: LiveTypingMethod, _ target: DictationTarget, _ shouldContinue: @escaping () -> Bool) async
+        -> Bool
+
+    static var live: LiveTypingFieldAccess {
+        LiveTypingFieldAccess(
+            readCircumstances: { typedElementReference, target in
+                guard let reading = await AccessibilityElementLocator.liveTypingFieldReading(
+                    comparedWith: typedElementReference,
+                    maximumCharactersBeforeCaret: FocusedFieldTextInserter.maximumCharactersBeforeCaret
+                ) else { return nil }
+                return FocusedFieldLiveTyper.circumstances(from: reading, target: target)
+            },
+            readText: { range, typedElementReference in
+                await AccessibilityElementLocator.text(inRange: range, of: typedElementReference)
+            },
+            replaceText: { range, typedElementReference, replacementText in
+                await AccessibilityElementLocator.replaceText(inRange: range, of: typedElementReference, with: replacementText)
+            },
+            putText: { text, method, target, shouldContinue in
+                switch method {
+                case .accessibilityInsert:
+                    return await AccessibilityElementActions.insertTextIntoFocusedElement(text)
+                case .typeCharacters:
+                    return await ScreenActionSynthesizer.typeText(
+                        text,
+                        shouldContinue: {
+                            shouldContinue()
+                                && NSWorkspace.shared.frontmostApplication?.processIdentifier == target.processIdentifier
+                        }
+                    )
+                }
+            }
+        )
+    }
+}
+
 @MainActor
 final class FocusedFieldLiveTyper {
     private let targetCaptureTask: Task<DictationTarget?, Never>?
     private let lastTextInsertedIntoSameField: (DictationTarget) -> String?
     /// False once the take is thrown away (Esc): typing stops between characters.
     private let shouldContinue: () -> Bool
+    private let fieldAccess: LiveTypingFieldAccess
 
     private var ledger: DictationTypingLedger
     private var target: DictationTarget?
@@ -47,13 +101,18 @@ final class FocusedFieldLiveTyper {
         lastTextInsertedIntoSameField: @escaping (DictationTarget) -> String?,
         shouldContinue: @escaping () -> Bool,
         initialLedger: DictationTypingLedger = DictationTypingLedger(),
-        initialTarget: DictationTarget? = nil
+        initialTarget: DictationTarget? = nil,
+        initialTypedElementReference: AccessibilityElementReference? = nil,
+        // Nil: the live field access (tests pass a fake field's).
+        fieldAccess: LiveTypingFieldAccess? = nil
     ) {
         self.ledger = initialLedger
         self.target = initialTarget
+        self.typedElementReference = initialTypedElementReference
         self.targetCaptureTask = targetCaptureTask
         self.lastTextInsertedIntoSameField = lastTextInsertedIntoSameField
         self.shouldContinue = shouldContinue
+        self.fieldAccess = fieldAccess ?? .live
     }
 
     var hasTypedAnything: Bool { ledger.hasTypedAnything }
@@ -83,16 +142,12 @@ final class FocusedFieldLiveTyper {
         guard ledger.hasTypedAnything, let target, let typedElementReference else {
             return .nothingTypedWhileSpeaking
         }
-        guard let reading = await AccessibilityElementLocator.liveTypingFieldReading(
-            comparedWith: typedElementReference,
-            maximumCharactersBeforeCaret: FocusedFieldTextInserter.maximumCharactersBeforeCaret
-        ) else {
+        guard let circumstances = await fieldAccess.readCircumstances(typedElementReference, target) else {
             return .stoppedPartway(typedText: ledger.typedText, reason: .fieldChanged)
         }
-        let circumstances = Self.circumstances(from: reading, target: target)
         var textInTypedSpan: String?
         if cleanedText != nil, circumstances.takesAccessibilityInsert, let typedSpanRange = ledger.typedSpanRange {
-            textInTypedSpan = await AccessibilityElementLocator.text(inRange: typedSpanRange, of: typedElementReference)
+            textInTypedSpan = await fieldAccess.readText(typedSpanRange, typedElementReference)
         }
 
         switch ledger.keyUpPlan(
@@ -105,11 +160,21 @@ final class FocusedFieldLiveTyper {
             return .finished(textInField: ledger.typedText)
 
         case let .replaceTypedSpan(range, replacementText):
-            if await AccessibilityElementLocator.replaceText(inRange: range, of: typedElementReference, with: replacementText) {
+            if await fieldAccess.replaceText(range, typedElementReference, replacementText) {
                 return .finished(textInField: replacementText)
             }
-            // The app didn't take the replacement: the raw rest goes in.
-            switch ledger.keyUpPlan(finalText: finalText, cleanedText: nil, circumstances: circumstances, textInTypedSpan: nil) {
+            // The app didn't take the replacement, or took it unseen. The
+            // field is read again, and the raw rest goes in — once — only
+            // while the typed words are exactly as typed.
+            guard let circumstancesAfterFailedReplacement = await fieldAccess.readCircumstances(typedElementReference, target) else {
+                return .stoppedPartway(typedText: ledger.typedText, reason: .fieldChanged)
+            }
+            let textInTypedSpanAfterFailedReplacement = await fieldAccess.readText(range, typedElementReference)
+            switch ledger.keyUpPlanAfterFailedReplacement(
+                finalText: finalText,
+                circumstances: circumstancesAfterFailedReplacement,
+                textInTypedSpan: textInTypedSpanAfterFailedReplacement
+            ) {
             case let .appendRemainder(remainderText, method):
                 return await appendRemainderAtKeyUp(remainderText, method: method, target: target)
             case .nothingLeft, .replaceTypedSpan:
@@ -197,22 +262,10 @@ final class FocusedFieldLiveTyper {
     // MARK: Reading and typing
 
     private func put(_ text: String, method: LiveTypingMethod, target: DictationTarget) async -> Bool {
-        switch method {
-        case .accessibilityInsert:
-            return await AccessibilityElementActions.insertTextIntoFocusedElement(text)
-        case .typeCharacters:
-            let shouldContinue = self.shouldContinue
-            return await ScreenActionSynthesizer.typeText(
-                text,
-                shouldContinue: {
-                    shouldContinue()
-                        && NSWorkspace.shared.frontmostApplication?.processIdentifier == target.processIdentifier
-                }
-            )
-        }
+        await fieldAccess.putText(text, method, target, shouldContinue)
     }
 
-    private static func circumstances(from reading: LiveTypingFieldReading, target: DictationTarget) -> LiveTypingCircumstances {
+    fileprivate static func circumstances(from reading: LiveTypingFieldReading, target: DictationTarget) -> LiveTypingCircumstances {
         let role = reading.elementFacts.role ?? ""
         let isSecure = reading.elementFacts.isSecureTextField
         let frontmostApplication = NSWorkspace.shared.frontmostApplication
