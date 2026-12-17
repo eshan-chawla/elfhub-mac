@@ -325,7 +325,8 @@ One entry per test file, with what it covers.
   loop
   and a look on wake, on throwaway folders with a fake clock and double)
 - `ElfScheduleDraftTests` (the Add form's `validated()`: empty name or words, a once in the past, a watched page with no host or on a
-  private address, a watched file by the file rules, hosts normalised, the 50 cap, each When option's recurrence; the edit draft adding typed hosts;
+  private address, a watched file by the file rules, hosts normalised, the 50 cap,
+  each When option's recurrence; the edit draft adding typed hosts;
   a valid draft saved through the runner with no model call and one permission request, on throwaway folders)
 - `ElfScheduleViewTextTests` (the Scheduled card's timing, next, last-run and lateness lines in en_GB with the Toronto zone, and the edit
   draft
