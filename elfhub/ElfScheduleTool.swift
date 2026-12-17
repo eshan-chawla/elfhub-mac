@@ -451,7 +451,7 @@ struct ScheduleTool: ElfTool {
             "day": ["type": "string"],
             "time": ["type": "string"],
             "in_minutes": ["type": "integer"],
-            "file": ["type": "string"],
+            "file": ["type": "string", "description": "the full path of a file in a folder the user shared"],
             "url": ["type": "string"],
             "notify": ["type": "string", "enum": ["changes", "every_check"]],
             "schedule": ["type": "string"],
@@ -461,7 +461,7 @@ struct ScheduleTool: ElfTool {
         }
         return LanguageModelToolDefinition(
             name: "schedule",
-            description: "Make or change the user's reminders and schedules, only when the user asks in their own words; use it, not assign_task, for anything later or repeating. kind reminder: text said and shown at the time, no work. task: you do the instruction in the background then. watch: at those times, check file (in a folder the user shared) or url (an address they gave) and do the instruction only when it changed. time: HH:MM, 24-hour, the user's; day: for once, today, tomorrow, a weekday or YYYY-MM-DD, for weekly the weekday; or in_minutes for once. No time given: daily at 09:00, and say so. list gives the ids (schedule) the other actions take. Say back when it runs.",
+            description: "Make or change the user's reminders and schedules, only when the user asks in their own words; use it, not assign_task, for anything later or repeating. kind reminder: text said and shown at the time, no work. task: you do the instruction in the background then. watch: at those times, check file or url (an address they gave) and do the instruction only when it changed. time: HH:MM, 24-hour, the user's; day: for once, today, tomorrow, a weekday or YYYY-MM-DD, for weekly the weekday; or in_minutes for once. No time given: daily at 09:00, and say so. list gives the ids (schedule) the other actions take. Say back when it runs.",
             inputSchema: ["type": "object", "properties": properties, "required": ["action"]]
         )
     }

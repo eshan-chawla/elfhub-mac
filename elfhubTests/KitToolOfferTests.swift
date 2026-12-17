@@ -61,7 +61,7 @@ struct KitToolOfferTests {
         let elfManager: ElfManager
         let scheduleRunner: ElfScheduleRunner
 
-        static let linkedInKit = Kit(
+        nonisolated static let linkedInKit = Kit(
             slug: "linkedin", name: "LinkedIn", description: "", applicationBundleIdentifiers: [], websiteHosts: ["www.linkedin.com"],
             version: "", author: "", source: .madeByElf, formatVersion: 1, notes: "",
             commands: [KitCommand(
@@ -304,11 +304,11 @@ struct KitToolOfferTests {
     @Test func theToolSetStaysTheSameAcrossRoundsOfOneTurn() async throws {
         let fixture = try Fixture()
         defer { fixture.cleanUp() }
-        // Learning off and nothing asked: no saving tools for this turn,
-        // even though learning is switched on while it runs.
-        var learnsCommandsAutomatically = false
-        var isActionModeEnabled = false
-        let kitsForTurn = fixture.kitsForTurn(learnsCommandsAutomatically: learnsCommandsAutomatically, isActionModeEnabled: isActionModeEnabled)
+        // The offer is decided once, from values read when the turn began
+        // (learning off, nothing asked), and the request is built from it
+        // once: this pins that ElfAgentLoop resends those same tools on
+        // every round, whatever the rounds call.
+        let kitsForTurn = fixture.kitsForTurn(learnsCommandsAutomatically: false, isActionModeEnabled: false)
         let offer = kitsForTurn.offer(for: .user(message: "list my kits"))
         let registry = ElfToolRegistry(tools: fixture.candidateTurnTools(kitsForTurn: kitsForTurn, offer: offer))
         let toolContext = ElfToolContext(
@@ -336,16 +336,107 @@ struct KitToolOfferTests {
             guidanceToolNames: GuidanceToolDefinitions.toolNames,
             maximumRounds: 5,
             onReplyTextDelta: { _ in },
-            onModelRoundEnded: { _ in
-                learnsCommandsAutomatically = true
-                isActionModeEnabled = true
-            }
+            onModelRoundEnded: { _ in }
         )
 
         let toolNamesPerRound = languageModelProvider.receivedRequests.map { $0.tools.map(\.name) }
         #expect(toolNamesPerRound.count == 3)
         #expect(Set(toolNamesPerRound).count == 1)
         #expect(!(toolNamesPerRound.first ?? []).contains("save_command"))
-        #expect(learnsCommandsAutomatically && isActionModeEnabled)
+    }
+
+    // MARK: hand_to_screen_agent's save_as
+
+    private static func screenWork(
+        screenAgentResponses: [LanguageModelResponse] = []
+    ) -> ScreenWorkForTurn {
+        ScreenWorkForTurn(
+            totalStepsForRequest: 15,
+            userWords: "turn on dark mode",
+            prepareScreenAgent: { _ in
+                .success(ScreenWorkForTurn.ScreenAgentSetup(
+                    languageModelProvider: ScriptedLanguageModelProvider(scriptedResponses: screenAgentResponses),
+                    screen: FakeComputerUseScreen(),
+                    firstCapture: FakeComputerUseScreen.capture(imageData: FakeComputerUseScreen.jpegData(withBoxAt: nil))
+                ))
+            }
+        )
+    }
+
+    private static func handToScreenAgentTool(
+        kitsForTurn: KitsForTurn,
+        asker: KitToolAsker,
+        screenWork: ScreenWorkForTurn? = nil
+    ) throws -> HandToScreenAgentTool {
+        let tools = CompanionTurnPipeline.handToScreenAgentTools(
+            screenWork: screenWork ?? Self.screenWork(), kitsForTurn: kitsForTurn, offer: kitsForTurn.offer(for: asker), reportKitActivity: nil
+        )
+        return try #require(tools.first as? HandToScreenAgentTool)
+    }
+
+    @Test func saveAsGetsTheSaverOnlyWhenTheSavingToolsAreOffered() throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanUp() }
+        let learningOff = fixture.kitsForTurn(learnsCommandsAutomatically: false)
+        let learningOn = fixture.kitsForTurn(learnsCommandsAutomatically: true)
+
+        let notAsked = try Self.handToScreenAgentTool(kitsForTurn: learningOff, asker: .user(message: "turn on dark mode"))
+        #expect(notAsked.commandSaver == nil)
+        #expect(notAsked.reasonSaveAsIsNotSaved?.contains("only when the user asks") == true)
+
+        let asked = try Self.handToScreenAgentTool(kitsForTurn: learningOff, asker: .user(message: "turn on dark mode and save it as a command"))
+        #expect(asked.commandSaver != nil)
+
+        let otherTask = try Self.handToScreenAgentTool(kitsForTurn: learningOn, asker: .backgroundTask(isKitRepair: false))
+        #expect(otherTask.commandSaver == nil)
+        #expect(otherTask.reasonSaveAsIsNotSaved?.contains("background task") == true)
+
+        let repair = try Self.handToScreenAgentTool(kitsForTurn: learningOff, asker: .backgroundTask(isKitRepair: true))
+        #expect(repair.commandSaver != nil)
+        #expect(repair.reasonSaveAsIsNotSaved == nil)
+    }
+
+    @Test func aSaveAsWithLearningOffAndNoAskIsNotSavedAndSaysWhy() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanUp() }
+        let clickRounds = (0..<2).map { index in
+            ScriptedLanguageModelProvider.toolCalls([LanguageModelToolCall(
+                toolCallIdentifier: "click-\(index)", toolName: "left_click",
+                argumentsJSON: "{\"coordinate\":[\(60 + index * 40),200]}", toolsetName: "computer"
+            )])
+        }
+        let reportBack = ScriptedLanguageModelProvider.toolCalls([
+            ScriptedLanguageModelProvider.toolCall("report_back", ["status": "done", "update": "dark mode is on"]),
+        ])
+        let tool = try Self.handToScreenAgentTool(
+            kitsForTurn: fixture.kitsForTurn(learnsCommandsAutomatically: false),
+            asker: .user(message: "turn on dark mode"),
+            screenWork: Self.screenWork(screenAgentResponses: clickRounds + [reportBack])
+        )
+        let toolContext = ElfToolContext(
+            elf: fixture.elfManager.mainElf,
+            changeLog: ElfChangeLog(home: fixture.elfManager.mainElf.home),
+            origin: .turn(conversationIdentifier: nil),
+            userUtterance: "turn on dark mode",
+            turnEffectLedger: ElfTurnEffectLedger()
+        )
+
+        let outcome = try await tool.run(
+            argumentsJSON: #"{"task":"turn on dark mode","save_as":{"command":"dark mode","description":"turns on dark mode"}}"#,
+            context: toolContext
+        )
+
+        #expect(outcome.resultText.hasSuffix(try #require(tool.reasonSaveAsIsNotSaved)))
+        #expect(fixture.library.readKitsInUse().isEmpty)
+    }
+
+    @Test func askingToSaveSomethingAsAKitCountsAsAsking() throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanUp() }
+        let offeredToolNames = fixture.offeredToolNames(
+            kitsForTurn: fixture.kitsForTurn(learnsCommandsAutomatically: false),
+            userMessage: "do that and save this as a kit"
+        )
+        #expect(offeredToolNames.contains("save_command"))
     }
 }

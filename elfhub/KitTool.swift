@@ -133,6 +133,8 @@ struct KitToolOffer: Equatable {
     /// with learning on or when the user's message asks to save, make, fix
     /// or correct a command; in the background only for a kit repair.
     var offersSavingTools: Bool
+    /// Why save_as doesn't save when the saving tools aren't offered.
+    var reasonSavingIsNotOffered: String? = nil
 
     static func decided(
         for asker: KitToolAsker,
@@ -142,19 +144,26 @@ struct KitToolOffer: Equatable {
         isExtensionConnected: Bool
     ) -> KitToolOffer {
         let offersSavingTools: Bool
+        let reasonSavingIsNotOffered: String
         switch asker {
         case let .user(message):
             offersSavingTools = learnsCommandsAutomatically
                 || KitCommandRequest.userAskedToSaveOrFixACommand(userMessage: message, kits: kits)
+            reasonSavingIsNotOffered = Self.notAskedReason
         case let .backgroundTask(isKitRepair):
             offersSavingTools = isKitRepair
+            reasonSavingIsNotOffered = Self.backgroundTaskReason
         }
         return KitToolOffer(
             offersKitTool: !kits.isEmpty,
             offersInspectPage: isActionModeEnabled && isExtensionConnected,
-            offersSavingTools: offersSavingTools
+            offersSavingTools: offersSavingTools,
+            reasonSavingIsNotOffered: offersSavingTools ? nil : reasonSavingIsNotOffered
         )
     }
+
+    static let notAskedReason = "Not saved as a kit command: kit commands are saved only when the user asks (learning is off in Settings › Kits)."
+    static let backgroundTaskReason = "Not saved as a kit command: a background task saves kit commands only when it is repairing one."
 
     static let savingToolNames: Set<String> = [SaveCommandTool.toolName, SaveScreenStepsTool.toolName, FixCommandTool.toolName]
 
@@ -171,11 +180,11 @@ struct KitToolOffer: Equatable {
 }
 
 /// Did the user's own message ask to save, make, fix or correct a kit
-/// command? A saving verb and "command" (or one of their commands' names)
+/// command? A saving verb and "command" or "kit" (or one of their commands' names)
 /// in the same clause, not negated. Never judged on the model's text.
 enum KitCommandRequest {
     static let savingOrFixingVerbs: Set<String> = ["save", "make", "create", "write", "fix", "correct", "repair"]
-    static let commandWords: Set<String> = ["command", "commands"]
+    static let commandWords: Set<String> = ["command", "commands", "kit", "kits"]
 
     static func userAskedToSaveOrFixACommand(userMessage: String, kits: [Kit]) -> Bool {
         // A command by its name ("list pending invitations") or its slug's words.
@@ -825,10 +834,10 @@ extension ElfPromptContext {
 
     /// Each kit on a line with its commands, within its budget.
     /// How Elfs make kits, said only when a tool that saves them is offered.
-    nonisolated static let kitMakingHint = "you learn as you work, without being asked (learning is on, so never tell the user they have to ask): when you do a job that could come back, maybe with other values, save it as a kit command that same turn — hand it to the screen agent with save_as, or call save_screen_steps after; save_command for shell or page code. skip one-offs. say a command was saved only when the tool said so. call fix_command only when the user says a command's answer was wrong. never show the user a command's code unless they ask (Settings › Kits, View code). next time, call the command instead of redoing it."
+    nonisolated static let kitMakingHint = "you learn as you work, without being asked (learning is on, so never tell the user they have to ask): when you do a job that could come back, maybe with other values, save it as a kit command that same turn — hand it to the screen agent with save_as, or call save_screen_steps after; save_command for shell or page code. skip one-offs. say a command was saved only when the tool said so. call fix_command only when the user says a command's answer was wrong. never show the user a command's code or selectors unless they ask (Settings › Kits, View code). next time, call the command."
 
     /// With learning off: commands only when the user asks.
-    nonisolated static let kitMakingOnRequestHint = "save kit commands only when the user asks you to (learning is off in Settings › Kits): hand_to_screen_agent's save_as or save_screen_steps for the screen agent's steps, save_command for shell or page code. call fix_command only when the user says a command's answer was wrong. never show a command's code unless the user asks (Settings › Kits has View code). call an existing command instead of doing its steps again."
+    nonisolated static let kitMakingOnRequestHint = "save kit commands only when the user asks you to (learning is off in Settings › Kits): hand_to_screen_agent's save_as or save_screen_steps for the screen agent's steps, save_command for shell or page code. call fix_command only when the user says a command's answer was wrong. never show a command's code or selectors unless the user asks (Settings › Kits has View code). call an existing command instead of doing its steps again."
 
     nonisolated var kitsSection: String? {
         let kitsWithCommands = kits.filter { !$0.commands.isEmpty }

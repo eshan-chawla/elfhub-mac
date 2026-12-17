@@ -615,12 +615,9 @@ final class CompanionTurnPipeline {
                 + (elfToolContextForTurn.map(outsideToolsProvider) ?? [])
                 + (elfToolContextForTurn.map(foregroundOnlyToolsProvider) ?? [])
                 + (offersLookAtScreen ? screenLook.map { [LookAtScreenTool(screenLook: $0)] } ?? [] : [])
-                + (screenWork.map { [HandToScreenAgentTool(
-                    screenWork: $0,
-                    commandSaver: kitsForTurn?.commandSaver,
-                    reportKitActivity: reportKitActivity,
-                    learnsCommandsAutomatically: kitsForTurn?.learnsCommandsAutomatically ?? false
-                )] } ?? [])
+                + Self.handToScreenAgentTools(
+                    screenWork: screenWork, kitsForTurn: kitsForTurn, offer: kitToolOffer, reportKitActivity: reportKitActivity
+                )
                 + Self.kitTools(kitsForTurn: kitsForTurn, offer: kitToolOffer, screenWork: screenWork, reportKitActivity: reportKitActivity)
         )
         var screenCaptures = capturedScreenCaptures
@@ -1302,6 +1299,24 @@ final class CompanionTurnPipeline {
             try await CompanionScreenCaptureUtility.captureCursorScreenAsJPEG(visionProfile: visionProfile)
         }
         return (heldCaptures, nil)
+    }
+
+    /// hand_to_screen_agent for a turn or a background run with screen work.
+    /// Its save_as saves only when the offer includes the saving tools.
+    static func handToScreenAgentTools(
+        screenWork: ScreenWorkForTurn?,
+        kitsForTurn: KitsForTurn?,
+        offer: KitToolOffer?,
+        reportKitActivity: ((SavedKitActivity) -> Void)?
+    ) -> [ElfTool] {
+        guard let screenWork else { return [] }
+        return [HandToScreenAgentTool(
+            screenWork: screenWork,
+            commandSaver: offer?.offersSavingTools == true ? kitsForTurn?.commandSaver : nil,
+            reasonSaveAsIsNotSaved: offer?.reasonSavingIsNotOffered,
+            reportKitActivity: reportKitActivity,
+            learnsCommandsAutomatically: kitsForTurn?.learnsCommandsAutomatically ?? false
+        )]
     }
 
     /// The kit tools a turn or a background run offers: save_screen_steps

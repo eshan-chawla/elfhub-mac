@@ -521,11 +521,9 @@ final class ElfTaskScheduler: ObservableObject {
         let workerToolRegistry = Self.workerToolRegistry(
             session: workerSession,
             outsideTools: outsideToolsForElf(workingElf)
-                + (screenAccess.map { [HandToScreenAgentTool(
-                    screenWork: $0.screenWork,
-                    commandSaver: kitsForTurn?.commandSaver,
-                    learnsCommandsAutomatically: kitsForTurn?.learnsCommandsAutomatically ?? false
-                )] } ?? [])
+                + CompanionTurnPipeline.handToScreenAgentTools(
+                    screenWork: screenAccess?.screenWork, kitsForTurn: kitsForTurn, offer: kitToolOffer, reportKitActivity: nil
+                )
                 // A background task keeps no reply to show kit runs under.
                 + CompanionTurnPipeline.kitTools(kitsForTurn: kitsForTurn, offer: kitToolOffer, screenWork: screenAccess?.screenWork, reportKitActivity: nil),
             // A repair reaches pages through its kit tools, which bring the

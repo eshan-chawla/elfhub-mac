@@ -1328,18 +1328,21 @@
     request that only grows). `kit`: at least one kit in use. `inspect_page`: action mode on and the extension connected
     (`KitPageCodeRunner.isExtensionConnected`), both read when the turn began. `save_command`, `save_screen_steps` and `fix_command`: in
     the foreground while "Learn kit commands" is on, or when the user's own message that started the turn asks to save, make, fix or
-    correct a command (`KitCommandRequest`: one of those verbs (or create, write, repair) with "command" or one of their commands'
-    names in one clause, not negated; never the model's text); in a background task only for a kit repair (`ElfTask.kitRepairCommand`).
+    correct a command (`KitCommandRequest`: one of those verbs (or create, write, repair) with "command", "kit" or one of their
+    commands' names in one clause, not negated; never the model's text); in a background task only for a kit repair
+    (`ElfTask.kitRepairCommand`). hand_to_screen_agent's save_as gets the saver only with them
+    (`CompanionTurnPipeline.handToScreenAgentTools`); otherwise it answers `KitToolOffer.reasonSavingIsNotOffered`
+    (learning off and not asked, or a background task that isn't a repair) and saves nothing.
     fix_command's own rule still holds when it is offered: only when the user said an answer was wrong, never for a list whose page was
     out of sight. `remember` and `forget` need notes on as well as the main Elf's foreground turn. `CompanionTurnPipeline.kitTools`
     applies the offer for a turn and for `ElfTaskScheduler`; `KitsForTurn.allKitTools` builds the candidates. A plain turn's tool
     definitions fit half their size at 83d3d6c (`KitToolOfferTests.plainTurnToolSizesAt83d3d6c`).
   - **The `kit` tool** (`KitTool`, group `.kits`): offered to Elfs whose model calls tools (and to background runs the user let use the
-    screen) when a kit is in use, with the kits listed in the prompt after the skills (`ElfPromptContext.kitsSection`, 4,000-character
-    index:
-    `kit (description): command(input, optional?)`; a kit whose check hasn't passed is listed by its slug and command signatures only,
-    `KitLibrary.readKitsForPromptIndex`). `kit(command: "kit/command", inputs)` runs it and returns "kit/command done: <its
-    last line>"; a kit's name alone lists its commands. Screen-acting kinds need action mode and Accessibility; a run marks the turn as
+    screen) when a kit is in use, with the kits listed in the prompt after the skills (`ElfPromptContext.kitsSection`,
+    4,000-character index: `kit (description): command(input, optional?)`; a kit whose check hasn't passed is listed by its slug
+    and command signatures only, `KitLibrary.readKitsForPromptIndex`). `kit(command: "kit/command", inputs)` runs it and returns
+    "kit/command done: <its last line>"; a kit's name alone lists its commands. Screen-acting kinds need action mode and
+    Accessibility; a run marks the turn as
     having acted on the screen and drops earlier pointing. By kind: terminal and screen run their script; an agent command's brief goes
     to the screen agent (`ScreenWorkForTurn.handOver` with the command's description, inputs, hints, kit notes and done-when; done only
     when the agent reports done); a chain runs its commands in order (at most 10, never another chain, each command's kit in use and
