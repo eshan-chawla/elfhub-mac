@@ -318,7 +318,10 @@ One entry per test file, with what it covers.
 - `ElfScheduleMissedTests` (the notifications-off notice for a denied permission and its clearing, no notice while not decided; a failed
   post keeps a reminder as missed, still spoken, until dismissed, across a relaunch, never for a delivered one, not forgotten after a
   week; a watch's first failed check posts once, a good check resets the streak, an offline retry doesn't count, a failed post is
-  kept as missed; an edit or pause clears the offline retry; the edit sheet's optional watch words; throwaway folders, fake clock)
+  kept as missed; an edit or pause clears the offline retry and the failed-check streak; a reminder is spoken before its post starts;
+  an unsaved notice
+  survives reloads until dismissed; a one-time watch's failure body; Run now's missed reminder; a delete mid-post leaves no file;
+  the edit sheet's optional watch words; throwaway folders, fake clock)
 - `ElfScheduleRunnerTests` (a wake look waits for a fake network up to the 60 s bound, then runs or goes anyway; a reminder and a look
   not after a wake never wait; an offline watch read keeps the watch due for tries 1-2 and advances on 3 and tries are 5 minutes apart,
   an online read resets the count; reminders act before a wake wait;

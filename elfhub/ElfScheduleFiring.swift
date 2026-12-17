@@ -117,8 +117,9 @@ final class LiveElfScheduleFiring: ElfScheduleFiring {
                     conversationStillExists: originConversationStillExists, locale: locale
                 )
             )
-            let postResult = await notificationPoster.post(announcement.notification)
+            // Spoken first: the spoken line and pill never wait on the notification daemon.
             presentReminder(announcement)
+            let postResult = await notificationPoster.post(announcement.notification)
             return postResult == .posted ? .reminderDelivered : .reminderShownWithoutNotification
         case .watch(let watch):
             return await fireWatch(schedule, watch: watch)

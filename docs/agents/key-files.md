@@ -522,7 +522,9 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   and
   `lastRunRecordByScheduleIdentifier`): the pure `plan` (fire the first missed time late, list the rest as skipped, skip while a run goes),
   `secondsUntilNextLook` (1…60 s), `lookNow` (guarded against running twice; next time saved before `fire`), add / update / pause / delete /
-  `runNow`, and `start()`/`stop()` (a launch wait, then look and sleep; looks on wake through an injected `NotificationCenter`). Also
+  `runNow`, the missed notice (`undeliveredNoticeByScheduleIdentifier`, dismiss; kept in memory across reloads if its file can't be
+  saved), `refreshNotificationPermission` and `notificationsAreOff`, and `start()`/`stop()` (a launch wait, then look and sleep; looks
+  on wake through an injected `NotificationCenter`). Also
   `ElfScheduleFiring` (what a due schedule does), `ElfScheduleFiringResult` and `ElfScheduleDecision`.
 - **`ElfScheduleTool.swift`** (~715 lines) — `ScheduleTool` (the `schedule` tool: create (reminder, task or watch on a `file` or `url`),
   list, pause, resume, delete, run_now; foreground turns
@@ -537,7 +539,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   with "Open at login…"), `ElfScheduleRow` (kind badge, On switch, next and last-run lines, Run now, Edit, Delete with confirmation, the
   last run's
   task), `ElfScheduleEditSheet`, and the pure `ElfScheduleRowText` (timing, next, last-run and lateness wording) and `ElfScheduleEditDraft`
-  (which also adds the hosts of addresses typed in the edit to `allowedAddressHosts`); the card's "Add…" button opens
+  (which also adds the hosts of addresses typed in the edit to `allowedAddressHosts`); the Missed line with Dismiss and the
+  notifications-off notice (read by `refreshNotificationPermission`); the card's "Add…" button opens
   `ElfScheduleAddSheet`.
 - **`ElfScheduleDraft.swift`** (~215 lines) — `ElfScheduleDraft` (the Add form as a value; `validated()` gives an `ElfSchedule` or an
   `ElfScheduleDraftError`), `ElfScheduleTypedAddresses` (hosts of the http(s) addresses typed in a form) and the draft's kind and
@@ -557,7 +560,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   so 8:00 stays 8:00 across daylight-saving changes; a skipped time runs after the gap, a repeated one once), run records
   (`ElfScheduleRunOutcome` incl. `checkedNoChange` and `checkFailed`, `ElfScheduleSkipReason`) and `ElfScheduleStore`
   (`.elfhub/schedules/<id>.json` plus `<id>.runs.jsonl`, newest 100
-  kept; never exported).
+  kept; and `<id>.missed.json`, an `ElfScheduleUndeliveredNotice`; never exported).
 - **`ElfTaskJournal.swift`** (~120 lines) — `ElfTaskJournal`: an append-only record of what each run of a background task did, as JSON Lines
   in `.elfhub/tasks/<id>.events.jsonl` (`ElfTaskJournalEvent`, `ElfTaskEffectKind`, `ElfTaskRunEndReason`); summaries are redacted with
   `ErrorReportRedactor` (no Keychain reads) and cut to 200 characters; undecodable lines are skipped; deleted with its task.

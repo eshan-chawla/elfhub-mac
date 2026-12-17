@@ -14,6 +14,7 @@ import AppKit
 import Combine
 import Foundation
 import Network
+import os
 
 /// What firing a schedule did, as the runner records it.
 nonisolated enum ElfScheduleFiringResult: Equatable, Sendable {
@@ -114,6 +115,9 @@ final class ElfScheduleRunner: ObservableObject {
 
     /// What the user was meant to be told but wasn't (a notification that couldn't be posted), until they dismiss it.
     @Published private(set) var undeliveredNoticeByScheduleIdentifier: [UUID: ElfScheduleUndeliveredNotice] = [:]
+    /// Notices whose file couldn't be written. `reload()` reads the disk, so these are merged back in and the notice
+    /// stays on the card for this session; a dismiss, or the schedule's deletion, clears it.
+    private var undeliveredNoticeNotSavedByScheduleIdentifier: [UUID: ElfScheduleUndeliveredNotice] = [:]
     /// What the user allows, as last read; nil until `refreshNotificationPermission` has run once.
     @Published private(set) var notificationPermission: ElfNotificationPermission?
 
@@ -290,6 +294,9 @@ final class ElfScheduleRunner: ObservableObject {
         schedules = loadedSchedules.sorted { $0.createdAt < $1.createdAt }
         lastRunRecordByScheduleIdentifier = lastRunRecords
         offlineRetryNotBeforeByScheduleIdentifier = offlineRetryDates
+        undeliveredNoticeNotSavedByScheduleIdentifier = undeliveredNoticeNotSavedByScheduleIdentifier
+            .filter { loadedScheduleIdentifiers.contains($0.key) }
+        undeliveredNotices.merge(undeliveredNoticeNotSavedByScheduleIdentifier) { _, notSavedNotice in notSavedNotice }
         undeliveredNoticeByScheduleIdentifier = undeliveredNotices
     }
 
@@ -307,6 +314,7 @@ final class ElfScheduleRunner: ObservableObject {
            let noticeElf = elfManager.elf(withIdentifier: noticeSchedule.elfIdentifier) {
             ElfScheduleStore(home: noticeElf.home).clearUndeliveredNotice(scheduleIdentifier: scheduleIdentifier)
         }
+        undeliveredNoticeNotSavedByScheduleIdentifier[scheduleIdentifier] = nil
         undeliveredNoticeByScheduleIdentifier[scheduleIdentifier] = nil
     }
 
@@ -318,7 +326,14 @@ final class ElfScheduleRunner: ObservableObject {
         // A schedule deleted while its notification was being posted must leave no file behind.
         guard elfScheduleStore.schedules().contains(where: { $0.id == schedule.id }) else { return }
         let undeliveredNotice = ElfScheduleUndeliveredNotice(kind: kind, dueAt: dueAt, recordedAt: now())
-        try? elfScheduleStore.saveUndeliveredNotice(undeliveredNotice, scheduleIdentifier: schedule.id)
+        do {
+            try elfScheduleStore.saveUndeliveredNotice(undeliveredNotice, scheduleIdentifier: schedule.id)
+            undeliveredNoticeNotSavedByScheduleIdentifier[schedule.id] = nil
+        } catch {
+            // By schedule id only, never the text. The notice is kept in memory so it isn't lost silently.
+            companionLogger.error("A missed notice couldn't be saved for schedule \(schedule.id.uuidString, privacy: .public): \(error.localizedDescription, privacy: .public)")
+            undeliveredNoticeNotSavedByScheduleIdentifier[schedule.id] = undeliveredNotice
+        }
         undeliveredNoticeByScheduleIdentifier[schedule.id] = undeliveredNotice
     }
 
@@ -608,7 +623,7 @@ final class ElfScheduleRunner: ObservableObject {
             scheduleIdentifiersBeingFired.insert(schedule.id)
             let firingResult = await firing.fire(schedule, dueAt: dueAt, secondsLate: secondsLate)
             scheduleIdentifiersBeingFired.remove(schedule.id)
-            let isFirstFailedCheckInARow = keepWatchDueOrAdvance(
+            let isFirstFailedCheckInARow = keepWatchDueOrAdvanceAndUpdateFailedCheckStreak(
                 schedule,
                 firingResult: firingResult,
                 plannedNextDueAt: nextDueAt,
@@ -639,7 +654,7 @@ final class ElfScheduleRunner: ObservableObject {
     /// advances the watch (not an offline read being retried) adds one, a good
     /// check clears it. Returns true for the first failure of a streak, which the
     /// caller tells the user about, so a watch that can't read never goes silent.
-    private func keepWatchDueOrAdvance(
+    private func keepWatchDueOrAdvanceAndUpdateFailedCheckStreak(
         _ firedSchedule: ElfSchedule,
         firingResult: ElfScheduleFiringResult,
         plannedNextDueAt: Date?,
@@ -700,12 +715,21 @@ final class ElfScheduleRunner: ObservableObject {
         let postResult = await notificationPoster.post(ElfNotification(
             identifier: "watch-failed-\(schedule.id.uuidString)-\(Int(now().timeIntervalSince1970))",
             title: "Couldn't check \(schedule.title)",
-            body: "elfhub couldn't read what this watch looks at. It will try again at the next check.",
+            body: Self.watchCheckFailedBody(for: schedule),
             route: .elfWork(elfIdentifier: schedule.elfIdentifier)
         ))
         if postResult == .notPosted {
             recordUndeliveredNotice(kind: .watchCheckFailed, schedule: schedule, dueAt: dueAt)
         }
+    }
+
+    /// What the first failed check says. A one-time watch has no next check, so it must not promise one.
+    nonisolated static func watchCheckFailedBody(for schedule: ElfSchedule) -> String {
+        let whatHappened = "elfhub couldn't read what this watch looks at."
+        if case .once = schedule.timing {
+            return whatHappened + " It was a one-time watch, so it won't check again."
+        }
+        return whatHappened + " It will try again at the next check."
     }
 
     private func makeRunRecord(

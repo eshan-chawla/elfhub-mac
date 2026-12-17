@@ -106,11 +106,13 @@ import Testing
 
     private func makeFixture(
         scriptedResponses: [LanguageModelResponse] = [],
-        pageFetcher: ElfWebPageFetcher = PagesByURLFetcher(),
+        pageFetcher pageFetcherOverride: ElfWebPageFetcher? = nil,
         isNetworkPathSatisfied: @escaping () -> Bool = { true },
         failOnRequestNumber: Int? = nil,
         rootDirectory: URL = FileManager.default.temporaryDirectory.appendingPathComponent("watchrun-\(UUID().uuidString)", isDirectory: true)
     ) throws -> Fixture {
+        // Made here, not as a default argument: its initializer is main-actor isolated.
+        let pageFetcher = pageFetcherOverride ?? PagesByURLFetcher()
         let elfsDirectory = rootDirectory.appendingPathComponent("elfs", isDirectory: true)
         let sharedFolder = rootDirectory.appendingPathComponent("shared", isDirectory: true)
         try FileManager.default.createDirectory(at: sharedFolder, withIntermediateDirectories: true)

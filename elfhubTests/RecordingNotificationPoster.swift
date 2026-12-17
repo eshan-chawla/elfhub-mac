@@ -32,7 +32,11 @@ final class RecordingNotificationPoster: ElfNotificationPosting {
         return permissionToReport
     }
 
+    /// Called as a post starts, before it answers: lets a test see what happens first or change things while it is in flight.
+    var onPostStarted: (() -> Void)?
+
     func post(_ notification: ElfNotification) async -> ElfNotificationPostResult {
+        onPostStarted?()
         attemptedNotifications.append(notification)
         if postResultToReturn == .posted { postedNotifications.append(notification) }
         return postResultToReturn

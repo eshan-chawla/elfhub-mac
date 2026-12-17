@@ -53,6 +53,7 @@ private final class FakeClock {
         let elfManager: ElfManager
         let elfTaskScheduler: ElfTaskScheduler
         let spokenReminderCount: () -> Int
+        let reminderCounter: ReminderCounter
         let cleanUp: () -> Void
 
         var store: ElfScheduleStore { ElfScheduleStore(home: elfManager.elf(withIdentifier: "juniper")!.home) }
@@ -75,6 +76,8 @@ private final class FakeClock {
 
     private final class ReminderCounter {
         var count = 0
+        /// "spoken" and "post started", in the order they happened.
+        var events: [String] = []
     }
 
     /// `usesRealFiring`: reminders go through `LiveElfScheduleFiring` and the poster; watches use the scripted double.
@@ -87,10 +90,14 @@ private final class FakeClock {
         let scriptedFiring = ScriptedWatchFiring()
         let clock = FakeClock(Self.dueTime.addingTimeInterval(5))
         let reminderCounter = ReminderCounter()
+        poster.onPostStarted = { reminderCounter.events.append("post started") }
         let firing: ElfScheduleFiring = usesRealFiring
             ? LiveElfScheduleFiring(
                 elfManager: elfManager, elfTaskScheduler: elfTaskScheduler, notificationPoster: poster,
-                presentReminder: { _ in reminderCounter.count += 1 }, now: { clock.currentDate }
+                presentReminder: { _ in
+                    reminderCounter.count += 1
+                    reminderCounter.events.append("spoken")
+                }, now: { clock.currentDate }
             )
             : scriptedFiring
         let runner = ElfScheduleRunner(
@@ -99,7 +106,7 @@ private final class FakeClock {
         )
         return Fixture(
             runner: runner, poster: poster, scriptedFiring: scriptedFiring, clock: clock, elfManager: elfManager,
-            elfTaskScheduler: elfTaskScheduler, spokenReminderCount: { reminderCounter.count },
+            elfTaskScheduler: elfTaskScheduler, spokenReminderCount: { reminderCounter.count }, reminderCounter: reminderCounter,
             cleanUp: { try? FileManager.default.removeItem(at: elfsDirectory) }
         )
     }
@@ -399,6 +406,145 @@ private final class FakeClock {
         let state = fixture.store.watchState(scheduleIdentifier: watch.id)
         #expect(state.consecutiveOfflineReadCount == nil)
         #expect(state.offlineRetryNotBefore == nil)
+    }
+
+    // MARK: X.S9 tidy-up
+
+    @Test func aReminderIsSpokenBeforeItsNotificationIsPosted() async throws {
+        let fixture = try makeFixture(usesRealFiring: true)
+        defer { fixture.cleanUp() }
+        try fixture.runner.add(Self.makeReminder())
+
+        await fixture.runner.lookNow()
+
+        #expect(fixture.reminderCounter.events == ["spoken", "post started"])
+    }
+
+    /// A folder where the notice's file should go: writing the notice over it throws, while the schedule itself still saves.
+    private func blockTheMissedNoticeFile(_ fixture: Fixture, scheduleIdentifier: UUID) throws {
+        let noticeFileURL = fixture.store.schedulesDirectory.appendingPathComponent("\(scheduleIdentifier.uuidString).missed.json")
+        try FileManager.default.createDirectory(at: noticeFileURL, withIntermediateDirectories: true)
+    }
+
+    @Test func aMissedNoticeThatCouldNotBeSavedStaysOnTheCardAfterEveryReloadUntilDismissed() async throws {
+        let fixture = try makeFixture(usesRealFiring: true)
+        let schedule = Self.makeReminder()
+        try fixture.runner.add(schedule)
+        defer { fixture.cleanUp() }
+        fixture.poster.postResultToReturn = .notPosted
+        try blockTheMissedNoticeFile(fixture, scheduleIdentifier: schedule.id)
+
+        await fixture.runner.lookNow()
+
+        // The look ends with a reload from disk; the unsaved notice must survive it.
+        #expect(fixture.runner.undeliveredNoticeByScheduleIdentifier[schedule.id]?.kind == .reminder)
+        fixture.runner.reload()
+        #expect(fixture.runner.undeliveredNoticeByScheduleIdentifier[schedule.id]?.kind == .reminder)
+
+        fixture.runner.dismissUndeliveredNotice(scheduleIdentifier: schedule.id)
+        #expect(fixture.runner.undeliveredNoticeByScheduleIdentifier[schedule.id] == nil)
+        fixture.runner.reload()
+        #expect(fixture.runner.undeliveredNoticeByScheduleIdentifier[schedule.id] == nil)
+    }
+
+    @Test func anUnsavedMissedNoticeIsDroppedWhenItsScheduleIsDeleted() async throws {
+        let fixture = try makeFixture(usesRealFiring: true)
+        let schedule = Self.makeReminder()
+        try fixture.runner.add(schedule)
+        defer { fixture.cleanUp() }
+        fixture.poster.postResultToReturn = .notPosted
+        try blockTheMissedNoticeFile(fixture, scheduleIdentifier: schedule.id)
+        await fixture.runner.lookNow()
+
+        fixture.runner.delete(scheduleIdentifier: schedule.id)
+
+        #expect(fixture.runner.undeliveredNoticeByScheduleIdentifier.isEmpty)
+    }
+
+    @Test func aWatchFailureNoticeSaysItWillTryAgainOnlyWhenThereIsANextCheck() {
+        let repeatingBody = ElfScheduleRunner.watchCheckFailedBody(for: Self.makeWatch())
+        #expect(repeatingBody == "elfhub couldn't read what this watch looks at. It will try again at the next check.")
+
+        var oneTimeWatch = Self.makeWatch()
+        oneTimeWatch.timing = .once(Self.dueTime)
+        let oneTimeBody = ElfScheduleRunner.watchCheckFailedBody(for: oneTimeWatch)
+        #expect(oneTimeBody == "elfhub couldn't read what this watch looks at. It was a one-time watch, so it won't check again.")
+    }
+
+    @Test func aFailedFirstCheckPostsTheBodyThatFitsItsTiming() async throws {
+        let fixture = try makeFixture(usesRealFiring: false)
+        defer { fixture.cleanUp() }
+        var oneTimeWatch = Self.makeWatch()
+        oneTimeWatch.timing = .once(Self.dueTime)
+        try fixture.runner.add(oneTimeWatch)
+        fixture.scriptedFiring.result = .checkFailed(reason: "the page gave 500")
+
+        await fixture.runner.lookNow()
+
+        let notification = try #require(fixture.poster.attemptedNotifications.first)
+        #expect(notification.body.contains("won't check again"))
+        #expect(!notification.body.contains("try again"))
+    }
+
+    @Test func editingAWatchClearsItsFailedCheckStreak() async throws {
+        let fixture = try makeFixture(usesRealFiring: false)
+        defer { fixture.cleanUp() }
+        let watch = Self.makeWatch()
+        try fixture.runner.add(watch)
+        fixture.scriptedFiring.result = .checkFailed(reason: "the page gave 500")
+        await fixture.runner.lookNow()
+        #expect(fixture.store.watchState(scheduleIdentifier: watch.id).consecutiveFailedCheckCount == 1)
+
+        var edited = try #require(fixture.runner.schedule(withIdentifier: watch.id))
+        edited.title = "Renamed"
+        try fixture.runner.update(edited)
+
+        #expect(fixture.store.watchState(scheduleIdentifier: watch.id).consecutiveFailedCheckCount == nil)
+    }
+
+    @Test func pausingAWatchClearsItsFailedCheckStreak() async throws {
+        let fixture = try makeFixture(usesRealFiring: false)
+        defer { fixture.cleanUp() }
+        let watch = Self.makeWatch()
+        try fixture.runner.add(watch)
+        fixture.scriptedFiring.result = .checkFailed(reason: "the page gave 500")
+        await fixture.runner.lookNow()
+        #expect(fixture.store.watchState(scheduleIdentifier: watch.id).consecutiveFailedCheckCount == 1)
+
+        try fixture.runner.setPaused(true, scheduleIdentifier: watch.id)
+
+        #expect(fixture.store.watchState(scheduleIdentifier: watch.id).consecutiveFailedCheckCount == nil)
+    }
+
+    @Test func aReminderRunNowWhoseNotificationFailsIsMissedWithNoDueTime() async throws {
+        let fixture = try makeFixture(usesRealFiring: true)
+        defer { fixture.cleanUp() }
+        let schedule = Self.makeReminder()
+        try fixture.runner.add(schedule)
+        fixture.poster.postResultToReturn = .notPosted
+
+        _ = await fixture.runner.runNow(scheduleIdentifier: schedule.id)
+
+        let notice = try #require(fixture.runner.undeliveredNoticeByScheduleIdentifier[schedule.id])
+        #expect(notice.kind == .reminder)
+        #expect(notice.dueAt == nil)
+        #expect(fixture.store.undeliveredNotice(scheduleIdentifier: schedule.id) == notice)
+        #expect(fixture.spokenReminderCount() == 1)
+    }
+
+    @Test func aScheduleDeletedWhileItsNotificationIsBeingPostedLeavesNoMissedFile() async throws {
+        let fixture = try makeFixture(usesRealFiring: true)
+        defer { fixture.cleanUp() }
+        let schedule = Self.makeReminder()
+        try fixture.runner.add(schedule)
+        fixture.poster.postResultToReturn = .notPosted
+        let runner = fixture.runner
+        fixture.poster.onPostStarted = { runner.delete(scheduleIdentifier: schedule.id) }
+
+        _ = await fixture.runner.runNow(scheduleIdentifier: schedule.id)
+
+        #expect(fixture.store.undeliveredNotice(scheduleIdentifier: schedule.id) == nil)
+        #expect(fixture.runner.undeliveredNoticeByScheduleIdentifier.isEmpty)
     }
 
     // MARK: The test host never starts a real network monitor

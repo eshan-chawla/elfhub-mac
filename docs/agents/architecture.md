@@ -483,10 +483,11 @@
   A notification that couldn't be posted (permission denied or not decided, or `add` threw: `ElfNotificationPostResult.notPosted`) never
   vanishes: a reminder's, or a watch's first failed check's, is kept in `<id>.missed.json` beside the schedule
   (`ElfScheduleUndeliveredNotice`; an older folder simply has none) and shows on its row as "Missed: <title>" with Dismiss, until
-  dismissed; a once reminder holding one isn't forgotten after a week. The reminder is still spoken and shown in the pill. The card reads
+  dismissed (if the file can't be written, the notice stays in memory for the session and is logged by schedule id only); a once reminder
+  holding one isn't forgotten after a week. The reminder is spoken and shown in the pill before its notification is posted. The card reads
   the permission (`getNotificationSettings` through the poster) when it appears and when elfhub becomes active; while it is denied it
   says "Notifications are off for elfhub" with an "Open System Settings" button (the Notifications pane). `add` logs its failure by
-  identifier, never the reminder's words.
+  identifier, never the reminder's words. A watch's failed-check notice says it will try again only when the watch repeats.
   An "Add…" button on the card opens `ElfScheduleAddSheet` (Kind: Reminder / Task / Watch of a web page or a file; Name; the words or
   the target; When: once at a day and time, every day, weekdays, or every week on a day). It is the model-free path (any language):
   `ElfScheduleDraft.validated()` refuses an empty name or words, a once in the past, a watched page with no http(s) site name (or a
