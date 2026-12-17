@@ -58,8 +58,8 @@ enum ServiceAccountProvider: String, Codable, CaseIterable, Identifiable {
     case brave
     case tavily
     case exa
-    /// A server not in this list ("Other endpoint…", a custom Whisper or
-    /// voice address, a self-hosted Firecrawl), told apart by its host.
+    /// A server not in this list (a custom URL in Add a model, a custom
+    /// Whisper or voice address, a self-hosted Firecrawl), told apart by its host.
     case customEndpoint
 
     var id: String { rawValue }
@@ -205,10 +205,11 @@ struct ServiceAccountKind: Hashable {
         return ServiceAccountKind(provider: .customEndpoint, customHost: host)
     }
 
-    /// The kind a language model takes its key from; nil when it needs no
-    /// key (the ChatGPT plan, a model server on this Mac).
+    /// The kind a language model takes its key from; nil when it takes no
+    /// key (the ChatGPT plan, a model server on this Mac). A server on the
+    /// user's network needs none but takes one saved for its host.
     static func forLanguageModel(_ configuration: ProviderConfiguration) -> ServiceAccountKind? {
-        guard configuration.requiresAPIKey else { return nil }
+        guard configuration.acceptsAPIKey else { return nil }
         if let provider = ServiceAccountProvider.provider(forLanguageModelPresetIdentifier: configuration.presetIdentifier),
            URL(string: configuration.baseURL)?.host?.lowercased() == URL(string: LanguageModelProviderCatalog.preset(withIdentifier: configuration.presetIdentifier)?.baseURL ?? "")?.host?.lowercased() {
             return ServiceAccountKind(provider: provider)

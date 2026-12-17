@@ -120,7 +120,13 @@ struct ProviderSettingsView: View {
             }
             return "\(modelText) · ChatGPT plan"
         }
-        return "\(modelText) · \(configuration.runsLocally ? "on this Mac" : "cloud")"
+        return "\(modelText) · \(Self.whereItRuns(configuration))"
+    }
+
+    private static func whereItRuns(_ configuration: ProviderConfiguration) -> String {
+        if configuration.runsLocally { return "on this Mac" }
+        if configuration.isOnPrivateNetwork { return "on your network" }
+        return "cloud"
     }
 
     private func configuredModelBadges(for configuration: ProviderConfiguration) -> [ModelProviderRowBadge] {

@@ -31,7 +31,7 @@ enum ModelProviderAddGroup: String, CaseIterable, Identifiable {
 
 // MARK: - Language model
 
-/// One tile in the language model's "Add a model" grid.
+/// One option in the language model's "Add a model" search.
 enum LanguageModelAddChoice: Identifiable, Equatable {
     /// Sign in with ChatGPT and use the plan instead of a key.
     case chatGPTPlan
