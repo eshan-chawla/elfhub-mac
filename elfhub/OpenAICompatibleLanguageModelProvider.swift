@@ -76,7 +76,7 @@ final class OpenAICompatibleLanguageModelProvider: LanguageModelProvider {
             requestsUsageInStream: requestsUsageInStream,
             usesMaxCompletionTokens: usesMaxCompletionTokens
         )
-        urlRequest.httpBody = try JSONSerialization.data(withJSONObject: body)
+        urlRequest.httpBody = try LanguageModelWireFormatSupport.requestBodyData(for: body)
 
         let byteStream = try await LanguageModelHTTPStreaming.openStream(urlRequest, using: session, providerName: displayName)
 
@@ -156,7 +156,7 @@ final class OpenAICompatibleLanguageModelProvider: LanguageModelProvider {
         var body: [String: Any] = [
             "model": model,
             "stream": true,
-            "messages": messages,
+            "messages": mergingConsecutiveTextMessagesOfOneRole(messages),
         ]
         body[usesMaxCompletionTokens ? "max_completion_tokens" : "max_tokens"] = request.maxOutputTokens
         if requestsUsageInStream {
@@ -175,6 +175,37 @@ final class OpenAICompatibleLanguageModelProvider: LanguageModelProvider {
             }
         }
         return body
+    }
+
+    /// Separates the words of two messages merged into one.
+    private static let mergedMessageSeparator = "\n\n"
+
+    /// Joins user or assistant messages in a row that hold only text into
+    /// one, in order: a round left out of the conversation (one that said
+    /// nothing) can leave two user messages in a row, which servers that
+    /// want the roles to alternate refuse. A message with tool calls, a tool
+    /// result or an image is never merged. The same messages always merge
+    /// the same way, so the bytes sent don't change between rounds.
+    private static func mergingConsecutiveTextMessagesOfOneRole(_ messages: [[String: Any]]) -> [[String: Any]] {
+        func textOnlyContent(of message: [String: Any]) -> String? {
+            let role = message["role"] as? String
+            guard role == "user" || role == "assistant", message["tool_calls"] == nil else { return nil }
+            return message["content"] as? String
+        }
+
+        var mergedMessages: [[String: Any]] = []
+        for message in messages {
+            if let previousMessage = mergedMessages.last,
+               previousMessage["role"] as? String == message["role"] as? String,
+               let previousText = textOnlyContent(of: previousMessage),
+               let text = textOnlyContent(of: message) {
+                let mergedText = [previousText, text].filter { !$0.isEmpty }.joined(separator: mergedMessageSeparator)
+                mergedMessages[mergedMessages.count - 1]["content"] = mergedText
+            } else {
+                mergedMessages.append(message)
+            }
+        }
+        return mergedMessages
     }
 
     /// A user message, plus one "tool" message per tool result (OpenAI puts

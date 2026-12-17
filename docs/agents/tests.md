@@ -185,6 +185,11 @@ One entry per test file, with what it covers.
   host's own folder, every response recorded with its kind, an Elf turn that can hand over screen work still counts as chat, formatting)
 - `ConversationHistoryBudgetTests` (short chats unchanged, long messages keep start and end, oldest dropped first within the total, the
   newest always kept, the pipeline's history within the budget)
+- `StableRequestBytesTests` (the same request is the same bytes with sorted keys on Claude, OpenAI-compatible, Gemini and the
+  Responses API; Claude keeps its own blank text block only when thinking follows it and sends a kept [thinking, empty text] round as
+  its thinking; each direct Claude request, cache breakpoints aside, starts with the bytes of the one before; a reasoning-only
+  Responses turn isn't replayed; Gemini leaves out whitespace-only text; OpenAI-compatible merges same-role text messages in a row,
+  never tool calls, results or images)
 - `EmptyReplyHistoryTests` (a turn that only pointed or annotated is remembered as "(pointed at the screen without speaking)", words
   spoken with pointing are kept as they are, a turn with no words, notepad, note or pointing is left out question and all, a
   note or notepad without words is kept, and the Claude request after a point-only turn has no empty text block and valid roles)

@@ -144,7 +144,7 @@ final class OpenAIResponsesLanguageModelProvider: LanguageModelProvider {
     ) async throws -> LanguageModelResponse {
         let startTime = Date()
         let body = Self.buildRequestBody(model: model, request: request, includeImages: capabilities.supportsVision)
-        let bodyData = try JSONSerialization.data(withJSONObject: body)
+        let bodyData = try LanguageModelWireFormatSupport.requestBodyData(for: body)
 
         let byteStream: URLSession.AsyncBytes
         do {
@@ -315,7 +315,12 @@ final class OpenAIResponsesLanguageModelProvider: LanguageModelProvider {
                 guard case let .openAIResponsesRawItem(rawItemJSON) = contentBlock else { return nil }
                 return try? JSONSerialization.jsonObject(with: Data(rawItemJSON.utf8)) as? [String: Any]
             }
-            if !rawItems.isEmpty { return rawItems }
+            if !rawItems.isEmpty {
+                // A turn that only reasoned said and did nothing (no message,
+                // no call), so it isn't replayed — the same way every time.
+                let onlyReasoned = rawItems.allSatisfy { rawItem in rawItem["type"] as? String == "reasoning" }
+                return onlyReasoned ? [] : rawItems
+            }
 
             var items: [[String: Any]] = []
             let assistantText = message.content.compactMap { contentBlock -> String? in
@@ -447,7 +452,7 @@ final class OpenAIResponsesStreamAccumulator {
         if itemType != "reasoning" {
             replayableItem.removeValue(forKey: "id")
         }
-        if let itemData = try? JSONSerialization.data(withJSONObject: replayableItem) {
+        if let itemData = try? JSONSerialization.data(withJSONObject: replayableItem, options: [.sortedKeys]) {
             rawOutputItems.append(String(decoding: itemData, as: UTF8.self))
         }
 
