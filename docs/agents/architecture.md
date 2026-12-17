@@ -224,6 +224,8 @@
   `ServiceAccountStoreError` (the editor, `AccountKeyPicker` and the model editor show it and stay open), a refused import is
   skipped and retried next launch. The Accounts page shows a refusal at the row the user acted on and clears it when the Add picker
   opens or the page appears again.
+  A model with no saved account (its migration mapping not stored yet) uses the account of its own service whose old names include
+  its own old key name (`account(forLanguageModel:)`), so two models on one service keep their own keys; never another service's.
   Check key (`ServiceAccountKeyCheck`, the user's own press; every service goes through one request function, so tests stub it and
   the unit-test host reaches no service) says what each service answered: OpenRouter is asked `GET /api/v1/key`
   (its model list is public, so it says nothing about the key; 401 is "didn't accept the key"); ElevenLabs `GET /v1/user/subscription`,

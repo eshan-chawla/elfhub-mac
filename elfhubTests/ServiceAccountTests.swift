@@ -249,6 +249,57 @@ struct ServiceAccountTests {
             try ServiceAccountStore.shared.removeAccount(withIdentifier: mistralAccount.id)
         }
     }
+
+    // MARK: - A migrated model keeps its own key
+
+    private func makeOpenRouterModel(named modelName: String) -> ProviderConfiguration {
+        var configuration = LanguageModelProviderCatalog.preset(withIdentifier: "openrouter")!.makeConfiguration()
+        configuration.model = modelName
+        configuration.accountIdentifier = nil
+        return configuration
+    }
+
+    @Test func twoModelsOnOneServiceWithDifferentOldKeysEachResolveTheirOwnKeyWithoutASavedMapping() {
+        let (store, _) = makeIsolatedStore()
+        let workModel = makeOpenRouterModel(named: "work-model")
+        let homeModel = makeOpenRouterModel(named: "home-model")
+        // The import ran on an earlier launch, but the model-to-account mapping was never saved on the models.
+        store.importLegacyKeys([
+            ServiceAccountLegacyKeyItem(legacyKeychainAccountName: KeychainSecretStore.account(forProviderID: workModel.id), key: "sk-or-work", kind: openRouterKind, use: .languageModel(configurationIdentifier: workModel.id)),
+            ServiceAccountLegacyKeyItem(legacyKeychainAccountName: KeychainSecretStore.account(forProviderID: homeModel.id), key: "sk-or-home", kind: openRouterKind, use: .languageModel(configurationIdentifier: homeModel.id)),
+        ])
+        #expect(store.accounts.count == 2)
+        #expect(store.key(forLanguageModel: workModel) == "sk-or-work")
+        #expect(store.key(forLanguageModel: homeModel) == "sk-or-home")
+    }
+
+    @Test func aModelWithAChosenAccountKeepsItEvenWhenAnotherAccountHoldsItsOldKeyName() {
+        let (store, _) = makeIsolatedStore()
+        var model = makeOpenRouterModel(named: "chosen-model")
+        store.importLegacyKeys([
+            ServiceAccountLegacyKeyItem(legacyKeychainAccountName: KeychainSecretStore.account(forProviderID: model.id), key: "sk-or-old", kind: openRouterKind, use: .languageModel(configurationIdentifier: model.id)),
+        ])
+        let chosenAccount = try! store.addAccount(kind: openRouterKind, key: "sk-or-chosen")
+        model.accountIdentifier = chosenAccount.id
+        #expect(store.key(forLanguageModel: model) == "sk-or-chosen")
+    }
+
+    @Test func aModelWithNoOldKeyNameInAnyAccountFallsBackToTheFirstAccountOfItsService() {
+        let (store, _) = makeIsolatedStore()
+        let firstAccount = try! store.addAccount(kind: openRouterKind, key: "sk-or-first")
+        _ = try! store.addAccount(kind: openRouterKind, key: "sk-or-second")
+        #expect(store.account(forLanguageModel: makeOpenRouterModel(named: "unknown-model"))?.id == firstAccount.id)
+    }
+
+    @Test func anOldKeyNameRecordedOnAnotherServicesAccountIsNeverUsed() {
+        let (store, _) = makeIsolatedStore()
+        let openRouterModel = makeOpenRouterModel(named: "router-model")
+        // An account of a different service that (wrongly) holds this model's old key name.
+        store.importLegacyKeys([
+            ServiceAccountLegacyKeyItem(legacyKeychainAccountName: KeychainSecretStore.account(forProviderID: openRouterModel.id), key: "sk-openai-other", kind: openAIKind, use: .languageModel(configurationIdentifier: openRouterModel.id)),
+        ])
+        #expect(store.account(forLanguageModel: openRouterModel) == nil)
+    }
 }
 
 // MARK: - A Keychain that refuses a key

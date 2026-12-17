@@ -602,6 +602,15 @@ final class ServiceAccountStore: ObservableObject {
 
     func account(forLanguageModel configuration: ProviderConfiguration) -> ServiceAccount? {
         guard let kind = ServiceAccountKind.forLanguageModel(configuration) else { return nil }
+        // A model migrated from 0.1.0 has no saved account until its mapping is stored (a launch where one stored model did not
+        // decode, or a quit before the save, leaves it unset). Its own old key's account is then the one made from that key, so a
+        // second model on the same service does not take the first model's key. Only an account of the same service counts.
+        if configuration.accountIdentifier == nil {
+            let legacyKeychainAccountName = KeychainSecretStore.account(forProviderID: configuration.id)
+            if let accountMadeFromOwnOldKey = accounts(of: kind).first(where: { $0.legacyKeychainAccountNames.contains(legacyKeychainAccountName) }) {
+                return accountMadeFromOwnOldKey
+            }
+        }
         return resolvedAccount(for: kind, chosenAccountIdentifier: configuration.accountIdentifier)
     }
 
