@@ -233,7 +233,10 @@ struct AddSpeechEndpointDraft: Equatable {
         isTypingModelIdentifier = detectedModelIdentifiers.isEmpty || isCurrentModelMissingFromList
     }
 
+    /// After a failed Continue: the model is typed. A list from an earlier address (editing's list on
+    /// opening, a Continue before Change) is dropped, so it is never offered for this one.
     mutating func skipToTypingModelIdentifier() {
+        detectedModelIdentifiers = []
         step = .pickModel
         isTypingModelIdentifier = true
     }

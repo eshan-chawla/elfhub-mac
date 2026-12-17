@@ -252,6 +252,18 @@ struct AddSpeechEndpointDraftTests {
         #expect(!draft.isTypingModelIdentifier, "a listed model is picked in the list")
     }
 
+    @Test func typingTheModelAfterAFailedContinueDropsTheEarlierAddressesList() {
+        var draft = AddSpeechEndpointDraft.editing(layer: .speechToText, savedBaseURL: WhisperTranscriptionEndpointPreset.groq.baseURL,
+            savedModelName: "whisper-large-v3-turbo", savedVoiceName: "", chosenAccountIdentifier: nil)
+        draft.applyDetectedModels(["whisper-large-v3-turbo", "whisper-large-v3"], workingBaseURL: WhisperTranscriptionEndpointPreset.groq.baseURL)
+        draft.returnToConnect()
+        draft.addressInput = "https://speech.example.com/v1"
+        draft.skipToTypingModelIdentifier()
+        #expect(draft.step == .pickModel && draft.isTypingModelIdentifier)
+        #expect(draft.detectedModelIdentifiers.isEmpty, "Groq's models are never offered for another server")
+        #expect(draft.modelIdentifier == "whisper-large-v3-turbo", "the model typed so far stays in the field")
+    }
+
     @Test func onlyAnAddressOnThisMacRunsLocally() {
         var draft = AddSpeechEndpointDraft.addingCustomAddress(for: .speechToText)
         draft.addressInput = "localhost:8000/v1"

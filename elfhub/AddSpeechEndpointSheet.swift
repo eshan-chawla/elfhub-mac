@@ -204,6 +204,8 @@ struct AddSpeechEndpointSheet: View {
         let addressToList = draft.cleanedAddress
         let apiKeyForRequests = draft.keyForRequests(in: serviceAccountStore)
         let userCancellation = self.userCancellation
+        // A newer request replaces the one before it, as Continue's does.
+        runningNetworkTask?.cancel()
         runningNetworkTask = Task { @MainActor in
             guard let modelIdentifiers = try? await LocalModelServerDiscovery.listModelIdentifiers(
                 baseURL: addressToList,

@@ -757,7 +757,8 @@ One entry per test file, with what it covers.
   the speech key rule and the "on your network" label; a Whisper server on the network is configured without a key; for the sheet: each
   layer's slot and titles, "Replaces <endpoint>." only when adding over a set-up slot, requests use the typed key else the listing
   account's, the note when a saved key hides a typed one, what Save writes (cleaned address, trimmed names), a model the list lacks stays
-  in the typed field, only this Mac runs locally, and a cancelled lookup asks no further address)
+  in the typed field, typing the model after a failed Continue drops an earlier address's list, only this Mac runs locally, and a
+  cancelled lookup asks no further address)
 - `AddLanguageModelSearchTests` (keys recognised by prefix, a Cursor / Grok Build key included; a one-line note for a subscription,
   matched as whole words, with the providers that work here before Custom URL; only chat models listed; Grok and Groq told apart; a
   pasted address or key offers to use it, and "x.ai" / "claude.ai" also list their provider or note; a generic `sk-` key asks for its
