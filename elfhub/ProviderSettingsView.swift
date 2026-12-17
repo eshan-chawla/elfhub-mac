@@ -254,7 +254,7 @@ struct ProviderSettingsView: View {
             if let accountKind = ServiceAccountKind.forLanguageModel(draft) {
                 AccountKeyPicker(
                     kind: accountKind,
-                    chosenAccountIdentifier: draft.accountIdentifier,
+                    chosenAccountIdentifier: ServiceAccountStore.shared.accountIdentifierShown(forLanguageModel: draft),
                     unsavedKeyInput: $editingKeyInput,
                     onChooseAccount: { chosenAccountIdentifier in editingDraft?.accountIdentifier = chosenAccountIdentifier }
                 )

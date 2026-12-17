@@ -273,6 +273,21 @@ struct ServiceAccountTests {
         #expect(store.key(forLanguageModel: homeModel) == "sk-or-home")
     }
 
+    @Test func theModelEditorIsGivenTheAccountOfTheModelsOwnOldKeyAndAnExplicitChoiceStaysAsPicked() throws {
+        let (store, _) = makeIsolatedStore()
+        let workModel = makeOpenRouterModel(named: "work-model")
+        let homeModel = makeOpenRouterModel(named: "home-model")
+        store.importLegacyKeys([
+            ServiceAccountLegacyKeyItem(legacyKeychainAccountName: KeychainSecretStore.account(forProviderID: workModel.id), key: "sk-or-work", kind: openRouterKind, use: .languageModel(configurationIdentifier: workModel.id)),
+            ServiceAccountLegacyKeyItem(legacyKeychainAccountName: KeychainSecretStore.account(forProviderID: homeModel.id), key: "sk-or-home", kind: openRouterKind, use: .languageModel(configurationIdentifier: homeModel.id)),
+        ])
+        let homeAccount = try #require(store.account(forLanguageModel: homeModel))
+        #expect(store.accountIdentifierShown(forLanguageModel: homeModel) == homeAccount.id)
+        var pickedModel = workModel
+        pickedModel.accountIdentifier = homeAccount.id
+        #expect(store.accountIdentifierShown(forLanguageModel: pickedModel) == homeAccount.id)
+    }
+
     @Test func aModelWithAChosenAccountKeepsItEvenWhenAnotherAccountHoldsItsOldKeyName() {
         let (store, _) = makeIsolatedStore()
         var model = makeOpenRouterModel(named: "chosen-model")

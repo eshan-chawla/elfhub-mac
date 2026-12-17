@@ -607,11 +607,19 @@ final class ServiceAccountStore: ObservableObject {
         // second model on the same service does not take the first model's key. Only an account of the same service counts.
         if configuration.accountIdentifier == nil {
             let legacyKeychainAccountName = KeychainSecretStore.account(forProviderID: configuration.id)
-            if let accountMadeFromOwnOldKey = accounts(of: kind).first(where: { $0.legacyKeychainAccountNames.contains(legacyKeychainAccountName) }) {
+            let accountMadeFromOwnOldKey = accounts(of: kind).first {
+                $0.legacyKeychainAccountNames.contains(legacyKeychainAccountName)
+            }
+            if let accountMadeFromOwnOldKey {
                 return accountMadeFromOwnOldKey
             }
         }
         return resolvedAccount(for: kind, chosenAccountIdentifier: configuration.accountIdentifier)
+    }
+
+    /// The account the model editor's key picker shows: the one requests use, so an unmapped migrated model shows its own key.
+    func accountIdentifierShown(forLanguageModel configuration: ProviderConfiguration) -> UUID? {
+        account(forLanguageModel: configuration)?.id ?? configuration.accountIdentifier
     }
 
     func key(forLanguageModel configuration: ProviderConfiguration) -> String? {
