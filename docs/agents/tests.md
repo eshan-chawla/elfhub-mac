@@ -766,4 +766,11 @@ One entry per test file, with what it covers.
   list, `/v1` among empty lists, a 404 last)
 - `ScriptedLanguageModelProvider` (a helper, not a test: a language model that answers each request with the next scripted response and
   keeps every request it was sent)
+- `SettingsTextLengthTests` (the Settings text check: `SettingsTextScanner` — a helper, not a test — reads the app's Swift sources and
+  finds the string literals in `SettingsToggleRow.detail`, `SettingsLabeledRow.detail`, `SettingsRowDetail.text`,
+  `SettingsSection.caption` and `ModelLayerCard.subtitle`, skipping comments and decoding multi-line, raw and interpolated literals; its own
+  cases (a toggle's detail and not its `info:`, multi-line/raw/`+`-joined literals with line numbers, interpolation as one word of twelve
+  characters, both ternary branches, look-alike names); over the real sources: the scan finds the pages, no file outside
+  `overLongTextCountsAwaitingRewrite` has an over-long text and that file's count never grows, and every long explanation in
+  `explanationsThatMustSurvive` is still a string literal of the app word for word)
 - `elfhubTests` (the Xcode template's placeholder test)

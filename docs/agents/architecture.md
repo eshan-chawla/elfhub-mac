@@ -42,6 +42,9 @@
   current choice; the ⓘ keeps every choice's sentence. (5) Rare rows go in a `SettingsMoreDisclosure` at the end of their section (closed on
   every visit; never a row that can show a warning or a setup step). (6) Warnings, button titles, editor panels, sheets, tooltips,
   onboarding and the Elf pages are exempt. (7) Custom rows show their detail through `SettingsRowDetail`.
+  `SettingsTextLengthTests` (with the test helper `SettingsTextScanner`) enforces 1 and 2 on the Swift sources (every `elfhub/*.swift` but
+  onboarding and the Elf pages); a per-file ratchet (`overLongTextCountsAwaitingRewrite`) lists files whose long texts a later task rewrites
+  — a file not on it must have none, and counts never grow — and `explanationsThatMustSurvive` pins every long explanation word for word.
 - **Framework**: SwiftUI (macOS native) with AppKit bridging for panels, overlay, and secondary windows
 - **Pattern**: MVVM with `@StateObject` / `@Published` state management
 - **Three Model Layers** (each configured independently in Settings › Models, and in onboarding step 2): speech-to-text

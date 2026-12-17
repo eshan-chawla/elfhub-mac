@@ -1,0 +1,141 @@
+//
+//  SettingsTextLengthTests.swift
+//  elfhubTests
+//
+//  The Settings text check: row details stay within 14 words and section
+//  captions and layer-card subtitles within 80 characters, read straight from
+//  the app's Swift sources by `SettingsTextScanner`. A ratchet pins the files
+//  whose long texts a later task still rewrites, and a survival list pins every
+//  long explanation word for word so none is lost while it moves behind an ⓘ.
+//
+
+import Foundation
+import Testing
+@testable import elfhub
+
+struct SettingsTextLengthTests {
+
+    // MARK: - The scanner itself
+
+    @Test func findsTheDetailOfAToggleRowAndNothingElse() {
+        let source = #"SettingsToggleRow(iconName: "bell", title: "A long title of many words here", detail: "Short detail.", info: "A very long explanation that is allowed to be long because it sits behind the button.", isOn: $isOn)"#
+        let scannedTexts = SettingsTextScanner.scannedTexts(inSource: source, fileName: "Sample.swift")
+        #expect(scannedTexts.map(\.text) == ["Short detail."])
+        #expect(scannedTexts.first?.argumentLabel == "detail")
+    }
+
+    @Test func readsMultiLineRawAndJoinedLiterals() {
+        let source = "SettingsSection(title: \"T\", caption: \"\"\"\n        First line \\\n        same line.\n        \"\"\") {}\n"
+            + "SettingsLabeledRow(title: \"T\", detail: #\"Raw \"quoted\" text\"# + \" and more\") { EmptyView() }"
+        let scannedTexts = SettingsTextScanner.scannedTexts(inSource: source, fileName: "Sample.swift")
+        #expect(scannedTexts.map(\.text) == ["First line same line.", "Raw \"quoted\" text and more"])
+        #expect(scannedTexts.map(\.lineNumber) == [1, 5])
+    }
+
+    @Test func countsEachInterpolationAsOneWordOfTwelveCharacters() throws {
+        let source = #"SettingsToggleRow(iconName: "x", title: "T", detail: "Up to \(limits.maximumSteps("a)")) steps", isOn: $isOn)"#
+        let scannedText = try #require(SettingsTextScanner.scannedTexts(inSource: source, fileName: "Sample.swift").first)
+        #expect(SettingsTextScanner.wordCount(of: scannedText.text) == 4)
+        #expect(SettingsTextScanner.characterCount(of: scannedText.text) == "Up to  steps".count + 12)
+    }
+
+    @Test func collectsBothBranchesOfATernaryAndSkipsComments() {
+        let source = """
+        // SettingsToggleRow(iconName: "x", title: "T", detail: "commented out", isOn: $isOn)
+        /* outer /* nested */ SettingsSection(title: "T", caption: "also commented") */
+        SettingsToggleRow(iconName: "x", title: "T", detail: isOn ? "On: types for you." : "Off: // not a comment", isOn: $isOn)
+        MySettingsToggleRow(detail: "a look-alike")
+        """
+        let scannedTexts = SettingsTextScanner.scannedTexts(inSource: source, fileName: "Sample.swift")
+        #expect(scannedTexts.map(\.text) == ["On: types for you.", "Off: // not a comment"])
+    }
+
+    @Test func measuresWordsAndCharactersByTheRules() {
+        #expect(SettingsTextScanner.wordCount(of: "Saves chats — only on this Mac.") == 6)
+        let overLongDetail = SettingsTextScanner.ScannedText(fileName: "F.swift", lineNumber: 1, componentName: "SettingsToggleRow",
+            argumentLabel: "detail", text: Array(repeating: "word", count: 15).joined(separator: " "))
+        #expect(SettingsTextScanner.isOverLimit(overLongDetail))
+        let caption = SettingsTextScanner.ScannedText(fileName: "F.swift", lineNumber: 1, componentName: "SettingsSection",
+            argumentLabel: "caption", text: String(repeating: "c", count: 80))
+        #expect(!SettingsTextScanner.isOverLimit(caption))
+    }
+
+    // MARK: - The app's own sources
+
+    /// Files whose over-long Settings texts a later task of phase 2 rewrites. Each task lowers its files'
+    /// counts; Task 10 deletes this list. Never raise a count. A file not listed here must have none.
+    static let overLongTextCountsAwaitingRewrite: [String: Int] = [
+        "DictationSettingsViews.swift": 4,
+        "KitsSettingsView.swift": 2,
+        "MainAppSettingsViews.swift": 17,
+        "OfficialKitsSettingsView.swift": 2,
+        "PrivateWebsiteList.swift": 1,
+    ]
+
+    /// Every explanation that was too long when this check landed. Each must stay, word for word, in some
+    /// string literal of the app (an `info:`, a `static` text) — several are privacy and network disclosures.
+    /// Interpolations are written as "\u{FFFC}". An entry may change only in the commit that must change its
+    /// wording, saying why.
+    static let explanationsThatMustSurvive: [String] = [
+        // The over-long texts the scanner reported when the check landed.
+        "Takes out ums and repeats and fixes punctuation before typing. Your words stay on this Mac.",
+        "Takes out ums and repeats and fixes punctuation before typing. Sends your words to your language model.",
+        "For apps that don't take typed text. Briefly uses the clipboard, then puts back what was there.",
+        "For 30 seconds after typing, elfhub reads that field. Names you fix go into Words to recognize. The field's text stays on this Mac and is never kept; password fields, private websites and blocked apps are never read.",
+        "On: when an Elf finishes a job that could come back (uploading a file, reading a page), it saves it as a kit command without being asked. When a command fails or misses part of a list, it's fixed in the background after your request is done (it may use your browser briefly), and the chat says when the kit was updated. Each one is checked before it's kept. Off: Elfs save and fix commands only when you ask.",
+        "Shared by every Elf. Elfs run a kit's commands without asking each time; ones that act on your screen need action mode on, and none ever types a password.",
+        "Go through every setup screen a new user sees, from the welcome, filled in with your current settings. Nothing is reset.",
+        "What thinks. Click a model to use it. Your ChatGPT plan, cloud APIs and models on this Mac are all under Add a model.",
+        "Your Elfs can work in your apps step by step, showing where they'll act first. Press Esc, or touch the mouse or keyboard, to stop at once.",
+        "When an Elf finishes a task (or has a question) and you're not busy, your main Elf says so. Off: a sound and a note in the chat, and it's mentioned in the next reply.",
+        "Once a day, elfhub asks GitHub whether a newer version exists. Only the app's version is sent.",
+        "Typed and spoken questions and their replies are stored only in your Library folder — never on a server.",
+        "Keeps the screenshot each question sent to the model and shows it in the chat. Screenshots can contain anything on your screen; apps on the privacy blocklist are never captured.",
+        "After a chat's first reply, its question and answer are sent once more to your language model to get a short title — fixing speech slips. Off: chats are named with the first thing you said.",
+        "Records each click, keypress, scroll and dictation elfhub takes or is stopped from taking — the control it landed on, why it asked or didn't, and who approved it. Kept only on this Mac; typed and dictated text is never written to it.",
+        "Before a screenshot leaves your Mac, card numbers, social security and social insurance numbers, health card numbers and anything labelled as a patient ID, medical record number or date of birth are blacked out. The text is read on this Mac.",
+        "While elfhub works on your screen step by step, you can say “stop”, “cancel”, “wait” or “hold on” instead of pressing Esc. The microphone is on only during those runs, and what it hears is recognized on this Mac and never sent anywhere. Bluetooth headsets may switch to their call microphone meanwhile.",
+        "Off: the Elf works quietly and only says how it went at the end. Approval requests still appear on screen, with a chime when sound cues are on.",
+        "Off: no pointer before each step and no drawing on the result. The status pill and approval cards still show.",
+        "Saves every step with a screenshot before and after it, on this Mac only, so you can replay the run.",
+        "When something unexpected goes wrong, elfhub offers to open a GitHub issue about it. You read and edit it first, with keys and personal details taken out, and nothing is sent unless you submit it on GitHub.",
+        "Shows what your Elf says in a panel at the top of the screen, word by word as it's spoken. When the voice is off, replies always show there.",
+        "Half an hour after a chat goes quiet, your main Elf sends it to your model once to update its notes about you (user.md), so later chats know what you've talked about. With a model on this Mac, it never leaves it. Every change is listed on your main Elf's page, with Undo.",
+        "Kits from elfhub's registry on GitHub (eshan-chawla/elfhub-kits), reviewed by elfhub's maintainer. They run without the check other kits get, and Elfs leave them as published.",
+        "On: once a day elfhub reads the registry on GitHub, adds the official kits you don't have and updates the ones you do. A command or file you changed or added stays as you have it; an update only adds new commands that aren't like one of yours. It doesn't add back a kit you deleted, or one named like a kit of your own. Off: only when you press a button here.",
+        "While a browser has one of these open (banks, patient portals, password vaults — and any site you add), its windows are left out of screenshots, elfhub doesn't read the page, and it won't click or type there. On by default.",
+        // Texts the scanner cannot see: the old page subtitles (`subtitleInfo`), the Tools page's two paragraphs, the
+        // "Steps per task" explanation, the browser-without-Accessibility note and the browser extension row.
+        "Speech-to-text, the language model and the voice. Requests go straight from this app to the services you pick — or stay on this Mac with local models. Keys are saved once, under Providers & keys.",
+        "Your keys and sign-ins. Each key is saved once and used wherever its service can help: models, speech recognition, voices and web search.",
+        "What your Elfs can do beyond the model: act on your screen, search the web, and use the web and your folders. Whatever you pick, the pages they open are fetched by this Mac.",
+        "Packaged commands every Elf can run on its own, like loading the extension into Chrome. A kit that doesn't come with elfhub is checked before its first use.",
+        "Elfs with the web switched on (your other Elfs by default; your main Elf only if you turn it on) send their search words to the web search you picked above (DuckDuckGo unless you change it; with “the model's own search”, to your model's company inside the model call), and open web pages they were led to — search results and their links, or addresses you give them. Pages are fetched by this app straight from those sites over https, never through an elfhub server, and addresses on your own Mac or home network are refused.",
+        "Elfs read and change only folders you grant them on their page (read only unless you allow changes), and every change they make is kept so you can undo it. What they read goes to your language model like the rest of the conversation.",
+        "Up to \u{FFFC} steps and \u{FFFC} of work on the screen per request, shared by every part an Elf hands over, plus up to \u{FFFC} minutes of waiting for things to load or finish (waiting uses no steps, and the model's thinking isn't counted). Press Esc to stop at any time. More steps can mean more model usage.",
+        "Without Accessibility, elfhub can't tell which site a browser shows, so browser windows are left out of what Elfs see. Turn on Accessibility in System Settings to include them.",
+        "Lets your Elf read the page in your browser straight from the page itself — faster and more complete than reading the screen. Clicks still ask as usual. Kits you add can also run their page commands on their own sites, in tabs the extension opens and closes.",
+    ]
+
+    @Test func theScanFindsTheSettingsPages() throws {
+        let scannedTexts = try SettingsTextScanner.scannedTextsInAppSources()
+        #expect(scannedTexts.count >= 30)
+        #expect(scannedTexts.contains { $0.fileName == "MainAppSettingsViews.swift" })
+        #expect(!scannedTexts.contains { SettingsTextScanner.exemptFileNames.contains($0.fileName) })
+    }
+
+    @Test func settingsTextsStayShort() throws {
+        let overLongTexts = try SettingsTextScanner.scannedTextsInAppSources().filter(SettingsTextScanner.isOverLimit)
+        let overLongCountsByFile = Dictionary(grouping: overLongTexts, by: \.fileName).mapValues(\.count)
+        #expect(overLongCountsByFile == Self.overLongTextCountsAwaitingRewrite,
+                "Over-long Settings texts:\n\(overLongTexts.map(\.reportLine).joined(separator: "\n"))")
+    }
+
+    @Test func everyLongExplanationStillExistsWordForWord() throws {
+        let allLiterals = try SettingsTextScanner.appSourceFileURLs()
+            .flatMap { SettingsTextScanner.allStringLiterals(inSource: try String(contentsOf: $0, encoding: .utf8)) }
+        for explanation in Self.explanationsThatMustSurvive {
+            #expect(allLiterals.contains { $0.contains(explanation) }, "Missing: \(explanation.prefix(60))…")
+        }
+    }
+}
