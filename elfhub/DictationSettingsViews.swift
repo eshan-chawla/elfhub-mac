@@ -64,7 +64,7 @@ struct DictationSettingsRows: View {
             SettingsToggleRow(
                 iconName: "character.book.closed",
                 title: "Learn from my corrections",
-                detail: "Reads the field for 30 seconds after typing; its text stays on this Mac.",
+                detail: "Reads the field after typing, never passwords; its text stays on this Mac.",
                 info: "For 30 seconds after typing, elfhub reads that field. Names you fix go into Words to recognize. The field's text stays on this Mac and is never kept; password fields, private websites and blocked apps are never read.",
                 isOn: Binding(
                     get: { focusedFieldDictationController.learnsFromCorrections },
@@ -379,15 +379,11 @@ struct DictationCleanupModelPicker: View {
             : detailTextForModelOnThisMac(ollamaModelName: ollamaModelName, localModelNamesReadThisSession: localModelNamesReadThisSession)
     }
 
-    /// Shown while the language model cleans up: what to do to keep the words on this Mac, with its full wording
-    /// behind an ⓘ when there is no Ollama model yet.
+    /// Shown while the language model cleans up: what to do to keep the words on this Mac. The line says it all, so no ⓘ.
     static func detailTextForYourLanguageModel(hasModelsOnThisMac: Bool) -> (shortText: String, fullText: String?) {
         hasModelsOnThisMac
             ? ("Or pick a model on this Mac: your words never leave it.", nil)
-            : (
-                "To keep words on this Mac, add an Ollama model in Settings › Models.",
-                "To keep your words on this Mac, add a model with Ollama in Settings › Models."
-            )
+            : ("To keep words on this Mac, add an Ollama model in Settings › Models.", nil)
     }
 
     private var detailTextAndInfo: (shortText: String, fullText: String?) {

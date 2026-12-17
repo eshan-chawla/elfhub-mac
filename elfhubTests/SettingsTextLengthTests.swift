@@ -117,7 +117,6 @@ struct SettingsTextLengthTests {
         "Finished words go in at each pause, and stop the moment you click elsewhere. In apps that only take typed keys, they wait while you hold the key.",
         "Through Ollama. It starts loading when you press the Dictate key, so it's ready when you let go.",
         "Your words are typed as heard until the list shows this model on this Mac.",
-        "To keep your words on this Mac, add a model with Ollama in Settings › Models.",
         "Say a phrase like “my address” while dictating, and the text you saved for it is typed instead. Saved on this Mac only.",
         "To share one of your kits, choose Publish… in its menu above. elfhub saves it as a .kit and opens the registry's upload page on GitHub, where you propose it. It's listed here once elfhub's maintainer has reviewed it and added it to the registry.",
         "Lets your Elf read the page in your browser straight from the page itself — faster and more complete than reading the screen. Clicks still ask as usual. Kits you add can also run their page commands on their own sites, in tabs the extension opens and closes.",

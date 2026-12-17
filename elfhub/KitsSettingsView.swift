@@ -125,7 +125,7 @@ struct KitsSettingsContent: View {
 
         SettingsSection(
             title: "Your kits",
-            caption: "Shared by every Elf. Commands run without asking each time.",
+            caption: "Commands run without asking; screen ones need action mode. None type passwords.",
             info: "Shared by every Elf. Elfs run a kit's commands without asking each time; ones that act on your screen need action mode on, and none ever types a password.",
             trailingAccessory: AnyView(
                 Button("Import a kit…") { chooseKitToImport() }

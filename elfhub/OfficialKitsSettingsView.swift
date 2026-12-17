@@ -82,7 +82,7 @@ struct OfficialKitsSection: View {
     var body: some View {
         SettingsSection(
             title: "Official kits",
-            caption: "From elfhub's registry on GitHub, reviewed by its maintainer.",
+            caption: "Reviewed by elfhub's maintainer; they run without the check other kits get.",
             info: "Kits from elfhub's registry on GitHub (eshan-chawla/elfhub-kits), reviewed by elfhub's maintainer. They run without the check other kits get, and Elfs leave them as published.",
             trailingAccessory: AnyView(browseButton)
         ) {
