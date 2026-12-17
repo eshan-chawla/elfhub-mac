@@ -131,6 +131,13 @@
 - **On-device models**: `OnDeviceModelAssistant` talks only to Ollama on localhost (`/api/version`, `/api/tags`, `/api/pull` NDJSON progress
   via `OllamaPullProgressAccumulator`, `/api/show` capabilities, `/api/delete`) to download recommended models (`OnDeviceModelCatalog`) and
   make one active; also pre-downloads Apple's SpeechTranscriber model (`AppleOnDeviceSpeechModelInstaller`, macOS 26+).
+  Cloud models Ollama lists in `/api/tags` (non-empty `remote_host` or `remote_model`, or a name ending in `-cloud` or `:cloud`, any case)
+  are left out of every "on this Mac" list (`OllamaWireFormat.parseInstalledModels`); a Dictate cleanup pick that is one is not used
+  (`DictationCleanupOnThisMac.providerConfigurationForSavedPick`). A saved cleanup pick is used, for cleanup and the key-down warm-up,
+  only when this session read `/api/tags` successfully (`OnDeviceModelAssistant.localModelNamesReadThisSession`; nil before a read and
+  after a failed one) and the pick is in that list; else the take is typed as heard ("no model on this Mac picked for cleanup"), and
+  the warm-up reads the list first if it hasn't been read, then sends nothing to a pick it can't clear. Settings says the
+  words are typed as heard until the list shows the pick (`DictationCleanupModelPicker.detailTextForModelOnThisMac`).
 - **Guidance Encoding**: models with tool calling get the `point_at` / `annotate` function tools
   (`GuidanceToolDefinitions.toolDefinitions()`, `ToolCallGuidanceDecoder`) — never an acting tool; with action mode on they also get
   `hand_to_screen_agent` (see Point · Annotate · Act); others use text tags (`TagGuidanceDecoder`) and only point and annotate. Models with
@@ -633,12 +640,16 @@
 - **Dictation (the Dictate key)**: a second shortcut on the same tap (`DictationSettings`: right Option by default, only the right-hand
   key, read from the event's side bit, `requiredSideSpecificFlagMask`; fn, any held-keys preset, or Off;
   `GlobalPushToTalkShortcutMonitor` reports `dictationShortcutEventPublisher`; `ShortcutPressArbiter`: whichever shortcut is pressed first
-  wins until both are let go, push-to-talk wins a tie; keys that contain each other conflict, `ShortcutOption.conflicts(with:)`, except
+  wins until both are let go, push-to-talk wins a tie (and when push-to-talk completes within 0.3 s of the Dictate key going down,
+  right Option then ctrl, the take is discarded and push-to-talk goes through);
+  keys that contain each other conflict, `ShortcutOption.conflicts(with:)`, except
   that right Option doesn't clash with a shortcut pressed with the left Option, like push-to-talk's ctrl + option; and each
   picker disables the other's) that types the user's own words into the field they're in, in any app — no Elf, no screenshot, no chat.
   `DictationKeyGesture` (pure): hold to talk (a press under 0.3 s is a slip), or tap to start and tap to stop (a quick tap goes
-  hands-free, a long hold still works as hold); another key while it's held (fn + arrow) throws the take away, as does Esc; 595 s
-  at most (under the 600 s recording cap). `FocusedFieldDictationController` (owned by `CompanionManager`): key-down only waits, and
+  hands-free, a long hold still works as hold); another key, a mouse press or a scroll while it's held (fn + arrow,
+  Option-drag) throws the take away (not a scroll still coasting after a flick, `scrollWheelEventMomentumPhase` non-zero; mouse and
+  scroll events skip the key work unless the key is held), as does Esc; 595 s at most
+  (under the 600 s recording cap). `FocusedFieldDictationController` (owned by `CompanionManager`): key-down only waits, and
   nothing below starts until the key has been held alone for 150 ms (`pillDelaySeconds`; another key, a release or Esc before then
   starts nothing, and a quick tap in tap mode begins the take on release); then it refuses while an Elf acts on the screen; stops the
   Elf's voice; notes the app in front and its focused field (`DictationTarget`, `AccessibilityElementLocator.focusedTextFieldContext`:
@@ -655,9 +666,29 @@
   privacy-blocked app (the field's owner or the app in front, as for Type as I speak), with the screen locked, or when another app is in
   front; elfhub's own window gets `NSTextView.insertText` directly; native text fields
   try the Accessibility insert (value checked to change), then paste if on (`ClipboardPasteInserter`), then typing
-  (`ScreenActionSynthesizer.typeText`, line breaks as spaces, after the modifiers are let go); web areas skip the Accessibility insert;
-  something that isn't a text field is only pasted into (with Paste on). `DictationSpacing` puts a space before the words after a letter
-  or punctuation. One action-log entry per take ("dictate", length only). The menu bar panel's `LastDictationRow` shows the last take
+  (`ScreenActionSynthesizer.typeText`, line breaks as spaces, after the modifiers are let go, or not at all); web areas skip the
+  Accessibility insert; something that isn't a text field is only pasted into (with Paste on).
+  Paste: no typing fallback once ⌘V was posted (unread after
+  1 s, the pill says it may still paste and the words wait for Copy; the log entry says so, length only); the clipboard answers every
+  read with the words for 3 s after ⌘V (a read, maybe a clipboard manager's, counts as pasted but ends nothing early), so a late ⌘V
+  never pastes the old clipboard, and comes back only then, unless something was copied meanwhile; while those 3 s are open another
+  paste never borrows the clipboard (no ⌘V; it goes on down the ladder: typed where typing is in the plan, else "copy it from the
+  menu bar", as a target that isn't a text field is paste-only); each paste has a generation, so an earlier paste's late deadline
+  never ends a later paste's wait. The hard lines hold while typing: Secure Event Input is checked between typed pieces (all three
+  `shouldContinue` closures of `FocusedFieldDictationController`; Secure Event Input turning on between ladder methods ends as
+  "secure typing is on", and partway through typed characters as "typing stopped", not a generic failure). Right before keys are
+  pressed, typed characters or ⌘V, the modifiers are waited out (up to 0.5 s), then the lines are judged again on a fresh read
+  (`FocusedFieldTextInserter.refusalRightBeforeKeys`): a hard line refuses, and so does a fresh plan that no longer holds that method
+  (an unreadable field or a non-text element plans paste only: `.noTextField`, said without "turn on Paste" when Paste is on), and so
+  does a modifier still held after the wait (`.modifierKeysHeld`: no keys and no ⌘V, no clipboard write; a paste held back this way
+  lets the ladder go on to typing when typing is in the plan, which waits and judges again, and ends refused when paste is the only
+  method), with nothing typed or pressed. A modifier pressed while characters are going in stops the typing between characters
+  (`FocusedFieldTextInserter.shouldContinueTyping`, `.modifierKeyHeldWhileTyping`), said as "typing stopped: a key was held". The live
+  typer's key-up addition does the same on a fresh read, with `.modifierKeysHeld` ("a key is still held, so typing stopped"): a hard
+  line, another field, a moved caret or a modifier still held stops it with nothing typed (while speaking a
+  modifier only pauses). `DictationSpacing` puts a space before the words after a letter
+  or punctuation. One action-log entry per take ("dictate", length only; a take discarded after "As you speak" typed words is logged too,
+  as stopped by the user; one that typed nothing logs nothing). The menu bar panel's `LastDictationRow` shows the last take
   (memory only) with Copy; Settings › Controls › "Dictate into any app" (`DictationSettingsRows`) has the key, hold or tap, the fn-key
   warning (`GlobeKeySystemSetting` reads macOS's "Press 🌐 key to"; elfhub never changes it), cleanup and Paste (both off by default).
   Before typing, a take that is only the expected words recited over silence is dropped and a recited last sentence cut
@@ -666,7 +697,9 @@
   the Ollama model on this Mac picked under "Clean up with" (`DictationCleanupModelChoice`, `DictationCleanupOnThisMac`: Ollama's
   OpenAI-compatible API on localhost, warmed at key-down with an empty generate and `keep_alive` at most every 30 s, 15 s + 1 s per 20
   words to answer), in one foreground request (counted as "Dictation" in Usage and cost, never from the unit-test host); a doubtful
-  answer types the words as heard with a note in the pill. "Words to recognize" (Settings › Models › Speech-to-text,
+  answer types the words as heard with a note in the pill (also refused as an answer: over 30% of its words of 3+ letters not said,
+  from 4 such words; or the words began with a question word and the answer does not begin with the same word). "Words to recognize"
+  (Settings › Models › Speech-to-text,
   `TranscriptionVocabularyStore`, on this Mac only) go first in every speech service's keyterms, for push-to-talk too. **Spoken
   snippets** (`DictationSnippetStore`, `dictation-snippets.json` beside the words, ≤ 100): a phrase said while dictating is typed as its
   saved text; the phrases follow the user's words in a Dictate take's keyterms; `DictationSnippetExpander` expands after cleanup (one
@@ -675,11 +708,25 @@
   that commit text while speaking (`canCommitTextWhileSpeaking`: Apple's SpeechAnalyzer, AssemblyAI, ElevenLabs Scribe committing at
   every pause, OpenAI live) report it through `TranscriptionSessionOptions.commitsTextWhileSpeaking`; `FocusedFieldLiveTyper` types each
   addition (`DictationTypingLedger`, pure: what's typed, what's new, when to stop) after checking the same app and field are in front
-  with the caret right after its own words (`AccessibilityElementLocator.liveTypingFieldReading`), waits while a modifier is held, and
-  at key-up swaps its words for the cleaned and expanded text in one Accessibility step while they're untouched (never Backspace).
+  with the caret right after its own words (`AccessibilityElementLocator.liveTypingFieldReading`), holds words back while a modifier
+  is held, and at key-up swaps its words for the cleaned and expanded text in one Accessibility step while they're untouched
+  (never Backspace). A modifier going down during an addition while speaking pauses it rather than stopping the take: what went in
+  is recorded (`putText` says how many characters, `DictationTypingLedger.recordPartialAppend`), later additions wait (holdBack), and
+  at key-up the rest goes in after its own wait and checks, so a stop tap (a modifier) finishes the take in full, once. A stop for
+  another reason (front app, Secure Event Input, the field) also records its prefix and is honoured at key-up with its own reason
+  (`keyUpPlan` reads `stopReason`; the pill says why; nothing more is typed).
+  After a failed swap nothing is put in the words' place: a selection it left collapses to its own end (a caret stays), the field is
+  read again, and the raw rest goes in once, only while the words are exactly as typed with the caret right after them and nothing
+  selected (`keyUpPlanAfterFailedReplacement`); a selection that couldn't be read stops the take (`TextSpanReplacementResult.unknown`),
+  so a failed swap never deletes or doubles words.
   **Learn from my corrections** (off by default, `DictationCorrectionWatcher`): for 30 s after a take is typed, that field is read every
   0.5 s (never elfhub, a privacy-blocked app, a secure field, a private website, a field over 10,240 characters or a locked screen;
-  `DictationPrivacyGate` judges both the field noted as the take began and the one found when the watch starts);
+  `DictationPrivacyGate` judges both the field noted as the take began and the typed field again when the watch starts); the watched
+  field is the element the words went into, kept at insert time (the inserter's or the live typer's own reference, never a fresh
+  "focused now" read, so tabbing on never moves the watch; no kept element, no watch); a new take, a push-to-talk press
+  (`stopWatchingCorrections`), any Elf turn starting (`turnStarted`, spoken or typed, main or side Elf), a computer-use run
+  starting, or a kit command of kind screen or page starting (`KitCommandRunner`) ends the watch, and none starts while an Elf
+  is using the pill or a run is active;
   `DictationCorrectionLearner` (ported from OpenWhispr's correctionLearner.js) finds the words the user fixed and adds them to Words to
   recognize, with a note in the pill when no Elf is using it.
 - **Point · Annotate · Act**: An Elf embeds `[POINT:...]` and annotation (`[HIGHLIGHT|CIRCLE|ARROW|UNDERLINE|NOTE:...]`) tags, or calls

@@ -10,8 +10,10 @@
 //  addition the field is read again: the same app and field must be in
 //  front, with the caret right after the typed words and nothing selected.
 //  Anything else — a click elsewhere, another app, a password field, Secure
-//  Event Input, a locked screen — stops typing for the take, and the rest
-//  goes in at key-up only if the field is back as it was.
+//  Event Input, a locked screen — stops typing for the take, and the stop
+//  holds at key-up with its own reason: nothing more is typed (the one
+//  exception is earlier words the service revised, which go in by words).
+//  A modifier going down mid-addition only pauses it (see below).
 //
 //  Keys: an Accessibility insert presses none, so it goes any time. Typed
 //  characters are only sent while no modifier key is held (a held
@@ -22,7 +24,9 @@
 //  At key-up, with cleanup on, the typed words are replaced by the cleaned
 //  text in one Accessibility step — only while they're exactly as typed
 //  and the field takes such an insert (native, not a web page). Otherwise
-//  the raw rest is added. Nothing is ever deleted with Backspace.
+//  the raw rest is added; after a failed swap, only if the field read again
+//  still holds the words exactly as typed. Nothing is ever deleted with
+//  Backspace.
 //
 //  Pure, so every rule is tested without Accessibility
 //  (FocusedFieldLiveTyper does the reading and typing).
@@ -88,6 +92,7 @@ enum LiveTypingStopReason: Equatable {
     case notATextField
     case revisedEarlierWords
     case insertFailed
+    case modifierKeysHeld
 
     /// The pill's words when typing stopped and the rest couldn't go in.
     var userFacingExplanation: String {
@@ -107,7 +112,10 @@ enum LiveTypingStopReason: Equatable {
         case .privacyBlockedApplication:
             return DictationInsertionRefusal.privacyBlockedApplication.userFacingExplanation
         case .notATextField:
-            return DictationInsertionRefusal.noTextField.userFacingExplanation
+            // Never "turn on Paste": the live typer doesn't paste the rest.
+            return "that's not a text field, so typing stopped. the rest is in the menu bar"
+        case .modifierKeysHeld:
+            return "a key is still held, so typing stopped. the rest is in the menu bar"
         }
     }
 }
@@ -143,6 +151,10 @@ struct DictationTypingLedger: Equatable {
     /// The committed text those words came from.
     private(set) var committedTextTyped = ""
     private(set) var stopReason: LiveTypingStopReason?
+    /// The last addition stopped partway (a modifier went down, or a stop):
+    /// what is left of the take continues from the middle of it, so no
+    /// space is put before it.
+    private(set) var endsMidAddition = false
 
     var hasTypedAnything: Bool { !typedText.isEmpty }
     var isStopped: Bool { stopReason != nil }
@@ -167,6 +179,31 @@ struct DictationTypingLedger: Equatable {
         }
         typedText += appendedText
         committedTextTyped = committedTextNowTyped
+        endsMidAddition = false
+    }
+
+    /// An addition that stopped partway: records exactly the characters that
+    /// went in (`typedPrefix`, the start of `addedText`), and the committed
+    /// words they came from, so the rest of the take is never typed twice.
+    mutating func recordPartialAppend(
+        _ typedPrefix: String,
+        addedText: String,
+        committedTextNowTyped: String,
+        caretLocationBeforeAppend: Int
+    ) {
+        guard !typedPrefix.isEmpty else { return }
+        if spanStartLocation == nil {
+            spanStartLocation = caretLocationBeforeAppend
+        }
+        // The addition starts with the space put before it, if any; the rest
+        // of it is the committed words, from after those already typed.
+        let separatorLength = addedText.prefix(while: { $0.isWhitespace }).count
+        let wordCharactersTyped = max(0, typedPrefix.count - separatorLength)
+        let committedPartNotYetTyped = String(committedTextNowTyped.dropFirst(committedTextTyped.count))
+        let skippedWhitespaceLength = committedPartNotYetTyped.prefix(while: { $0.isWhitespace || $0.isNewline }).count
+        typedText += typedPrefix
+        committedTextTyped += String(committedPartNotYetTyped.prefix(skippedWhitespaceLength + wordCharactersTyped))
+        endsMidAddition = true
     }
 
     /// What to do with the committed text so far (the whole of it).
@@ -195,7 +232,7 @@ struct DictationTypingLedger: Equatable {
             return .holdBack
         }
         let textBeforeNewPart = hasTypedAnything ? typedText : circumstances.textBeforeCaret
-        let textToAdd = Self.spacedText(
+        let textToAdd = continuedOrSpacedText(
             newCommittedPart,
             after: textBeforeNewPart,
             lastTextInsertedIntoSameField: hasTypedAnything ? nil : lastTextInsertedIntoSameField
@@ -231,6 +268,12 @@ struct DictationTypingLedger: Equatable {
         circumstances: LiveTypingCircumstances,
         textInTypedSpan: String?
     ) -> LiveTypingKeyUpPlan {
+        // A stop while speaking (the front app changed, Secure Event Input, ...)
+        // holds at key-up, with its own reason. Revised earlier words are the
+        // exception: the rest goes in at key-up, matched by words.
+        if let stopReason, stopReason != .revisedEarlierWords {
+            return .cannotFinish(stopReason)
+        }
         if let hardLineReason = Self.hardLineReason(in: circumstances) {
             return .cannotFinish(hardLineReason)
         }
@@ -251,14 +294,31 @@ struct DictationTypingLedger: Equatable {
         let untypedRemainder = untypedRemainder(ofFinalText: finalText)
         guard !untypedRemainder.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return .nothingLeft }
         let method: LiveTypingMethod = circumstances.takesAccessibilityInsert ? .accessibilityInsert : .typeCharacters
-        let textToAdd = Self.spacedText(untypedRemainder, after: typedText, lastTextInsertedIntoSameField: nil)
+        let textToAdd = continuedOrSpacedText(untypedRemainder, after: typedText, lastTextInsertedIntoSameField: nil)
         return .appendRemainder(text: Self.text(textToAdd, as: method), method: method)
+    }
+
+    /// What to do once the swap to the cleaned text failed, from the field
+    /// read again. The raw rest goes in only while the typed words are
+    /// exactly as typed, with the caret right after them and nothing
+    /// selected: the cleaned text may have gone in unseen (the rest would be
+    /// typed twice), or the words may still be selected (the rest would take
+    /// their place).
+    func keyUpPlanAfterFailedReplacement(
+        finalText: String,
+        circumstances: LiveTypingCircumstances,
+        textInTypedSpan: String?
+    ) -> LiveTypingKeyUpPlan {
+        let rawRestPlan = keyUpPlan(finalText: finalText, cleanedText: nil, circumstances: circumstances, textInTypedSpan: nil)
+        if case .cannotFinish = rawRestPlan { return rawRestPlan }
+        guard isTypedSpanIntact(textInSpan: textInTypedSpan) else { return .cannotFinish(.fieldChanged) }
+        return rawRestPlan
     }
 
     // MARK: Checks
 
     /// The lines dictation never crosses, whatever was typed.
-    private static func hardLineReason(in circumstances: LiveTypingCircumstances) -> LiveTypingStopReason? {
+    static func hardLineReason(in circumstances: LiveTypingCircumstances) -> LiveTypingStopReason? {
         if circumstances.isScreenLockedOrAway { return .screenLocked }
         if !circumstances.isTargetApplicationStillFrontmost { return .movedAway }
         if circumstances.isSecureEventInputEnabled { return .secureInput }
@@ -269,7 +329,7 @@ struct DictationTypingLedger: Equatable {
     }
 
     /// Whether the field is still as the last addition left it.
-    private func fieldChangeReason(in circumstances: LiveTypingCircumstances) -> LiveTypingStopReason? {
+    func fieldChangeReason(in circumstances: LiveTypingCircumstances) -> LiveTypingStopReason? {
         guard let caretLocation = circumstances.caretLocation else { return .caretUnknown }
         guard hasTypedAnything else { return nil }
         guard circumstances.isSameFocusedElement,
@@ -292,6 +352,15 @@ struct DictationTypingLedger: Equatable {
             textBeforeCaret: textBefore,
             lastTextInsertedIntoSameField: lastTextInsertedIntoSameField
         ) + textWithoutLeadingSpace
+    }
+
+    /// After an addition that stopped partway, words that carry on from the
+    /// middle of a word go in as they are; otherwise the usual spacing.
+    private func continuedOrSpacedText(_ newText: String, after textBefore: String?, lastTextInsertedIntoSameField: String?) -> String {
+        if endsMidAddition, let firstCharacter = newText.first, !firstCharacter.isWhitespace, !firstCharacter.isNewline {
+            return newText
+        }
+        return Self.spacedText(newText, after: textBefore, lastTextInsertedIntoSameField: lastTextInsertedIntoSameField)
     }
 
     /// Typed characters never include a line break (that would be Return).

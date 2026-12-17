@@ -69,7 +69,10 @@ struct KitCommandRunnerTests {
         let cleanUp: () -> Void
     }
 
-    private static func makeFixture(elfhubExtensionFolderPath: String = "/elfhub/BrowserExtension") -> Fixture {
+    private static func makeFixture(
+        elfhubExtensionFolderPath: String = "/elfhub/BrowserExtension",
+        onScreenOrPageCommandStarting: @escaping @MainActor () -> Void = {}
+    ) -> Fixture {
         let rootURL = FileManager.default.temporaryDirectory.appendingPathComponent("kit-runs-\(UUID().uuidString)", isDirectory: true)
         let library = KitLibrary(directory: rootURL.appendingPathComponent("Kits", isDirectory: true))
         let registry = FakeKitSessionRegistry()
@@ -82,7 +85,8 @@ struct KitCommandRunnerTests {
             hasAccessibilityPermission: { gates.hasAccessibility },
             scratchDirectory: rootURL.appendingPathComponent("Scratch", isDirectory: true),
             elfhubExtensionFolderPath: { elfhubExtensionFolderPath },
-            recordAuditEntry: { recordedEntries.append($0) }
+            recordAuditEntry: { recordedEntries.append($0) },
+            onScreenOrPageCommandStarting: onScreenOrPageCommandStarting
         )
         return Fixture(
             library: library, registry: registry, gates: gates, runner: runner,
@@ -142,6 +146,25 @@ struct KitCommandRunnerTests {
         guard (try? pgrepProcess.run()) != nil else { return false }
         pgrepProcess.waitUntilExit()
         return pgrepProcess.terminationStatus == 0
+    }
+
+    // MARK: Ending the correction watch
+
+    @Test func aScreenOrPageCommandStartingIsToldButATerminalCommandIsNot() async throws {
+        var startedCommandCount = 0
+        let fixture = Self.makeFixture(onScreenOrPageCommandStarting: { startedCommandCount += 1 })
+        defer { fixture.cleanUp() }
+        let terminalCommand = try Self.addCommand("plain", script: "echo ok\n", to: fixture.library)
+        _ = await fixture.runner.run(terminalCommand, inputs: [:], startedBy: Self.juniper)
+        #expect(startedCommandCount == 0)
+
+        let screenCommand = try Self.addCommand("clicker", kind: .screen, script: "echo ok\n", to: fixture.library)
+        _ = await fixture.runner.run(screenCommand, inputs: [:], startedBy: Self.juniper)
+        #expect(startedCommandCount == 1)
+
+        let pageCommand = try Self.addCommand("reader", kind: .page, script: "return 1\n", to: fixture.library)
+        _ = await fixture.runner.run(pageCommand, inputs: [:], startedBy: Self.juniper)
+        #expect(startedCommandCount == 2)
     }
 
     // MARK: Running

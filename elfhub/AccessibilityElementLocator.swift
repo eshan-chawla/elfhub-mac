@@ -482,6 +482,9 @@ struct FocusedTextFieldContext: Equatable, Sendable {
     /// Up to the requested number of characters before the caret; nil for a
     /// password field, or when the app doesn't say.
     let textBeforeCaret: String?
+    /// The focused element itself, so a later step (the correction watch) can
+    /// come back to this very field instead of whatever is focused then.
+    let elementReference: AccessibilityElementReference?
 }
 
 extension AccessibilityElementLocator {
@@ -527,7 +530,8 @@ extension AccessibilityElementLocator {
         return FocusedTextFieldContext(
             elementFacts: elementFacts,
             isSelectedTextRangeSettable: settableCheckResult == .success && isSelectedTextRangeSettable.boolValue,
-            textBeforeCaret: textBeforeCaret
+            textBeforeCaret: textBeforeCaret,
+            elementReference: AccessibilityElementReference(element: focusedElement)
         )
     }
 
@@ -571,11 +575,15 @@ extension AccessibilityElementLocator {
 /// A focused element kept between reads, so the next read can tell whether
 /// focus is still on the same one. Accessibility elements are thread-safe
 /// handles; this only carries one across tasks.
-final class AccessibilityElementReference: @unchecked Sendable {
+final class AccessibilityElementReference: @unchecked Sendable, Equatable {
     let element: AXUIElement
 
     init(element: AXUIElement) {
         self.element = element
+    }
+
+    static func == (first: AccessibilityElementReference, second: AccessibilityElementReference) -> Bool {
+        CFEqual(first.element, second.element)
     }
 }
 
@@ -591,6 +599,20 @@ struct LiveTypingFieldReading: Sendable {
     /// Up to the requested characters before the caret; nil for a
     /// password field, or when the app doesn't say.
     let textBeforeCaret: String?
+}
+
+/// How a one-step swap of a take's typed words ended.
+nonisolated enum TextSpanReplacementResult: Equatable, Sendable {
+    /// The new text is in the field: it was read back.
+    case replaced
+    /// It didn't go in, or went in unseen. The selection after it was read,
+    /// and words left selected were collapsed to their end: reading the
+    /// field again tells what may go in next.
+    case notReplaced
+    /// It failed and the selection after it couldn't be read, so the caret
+    /// was put at the span's end blind — inside the new text, if that went
+    /// in unseen. Nothing more may go in.
+    case unknown
 }
 
 extension AccessibilityElementLocator {
@@ -655,6 +677,14 @@ extension AccessibilityElementLocator {
         return selectedRange
     }
 
+    /// What is known of one element (not the focused one), for judging it
+    /// again before it is read. Nil when it can't be read.
+    static func elementFacts(of elementReference: AccessibilityElementReference) async -> AccessibilityElementFacts? {
+        await Task.detached(priority: .utility) {
+            AXIsProcessTrusted() ? makeElementFacts(for: elementReference.element) : nil
+        }.value
+    }
+
     /// The element's text in `range` (UTF-16), for checking that typed words
     /// are still exactly as typed. Nil for a password field.
     static func text(inRange range: NSRange, of elementReference: AccessibilityElementReference) async -> String? {
@@ -685,32 +715,81 @@ extension AccessibilityElementLocator {
     }
 
     /// Selects `range` in the element and puts `text` in its place in one
-    /// step (no keys pressed), then checks the field now holds `text` there.
-    /// False — having changed nothing it could detect — otherwise. Only for
-    /// native text fields: web content can accept this without its page
-    /// noticing.
+    /// step (no keys pressed), then checks the field now holds `text` there
+    /// (`TextSpanReplacementResult`). When it can't tell, `text` may have
+    /// gone in unseen, so the caller reads the field again before adding
+    /// anything. Only for native text fields: web content can accept this
+    /// without its page noticing.
     static func replaceText(
         inRange range: NSRange,
         of elementReference: AccessibilityElementReference,
         with text: String
-    ) async -> Bool {
+    ) async -> TextSpanReplacementResult {
         await Task.detached(priority: .userInitiated) {
             replaceTextSynchronously(inRange: range, of: elementReference.element, with: text)
         }.value
     }
 
-    nonisolated private static func replaceTextSynchronously(inRange range: NSRange, of element: AXUIElement, with text: String) -> Bool {
+    nonisolated private static func replaceTextSynchronously(
+        inRange range: NSRange, of element: AXUIElement, with text: String
+    ) -> TextSpanReplacementResult {
         guard AXIsProcessTrusted(),
-              copyStringAttributeValue(kAXSubroleAttribute, of: element) != (kAXSecureTextFieldSubrole as String) else { return false }
-        AXUIElementSetMessagingTimeout(element, focusedTextFieldMessagingTimeoutInSeconds)
-        var requestedRange = CFRange(location: range.location, length: range.length)
-        guard let requestedRangeValue = AXValueCreate(.cfRange, &requestedRange),
-              AXUIElementSetAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, requestedRangeValue) == .success,
-              AXUIElementSetAttributeValue(element, kAXSelectedTextAttribute as CFString, text as CFString) == .success else {
-            return false
+              copyStringAttributeValue(kAXSubroleAttribute, of: element) != (kAXSecureTextFieldSubrole as String) else {
+            return .notReplaced
         }
+        AXUIElementSetMessagingTimeout(element, focusedTextFieldMessagingTimeoutInSeconds)
+        return replaceText(
+            inRange: range,
+            with: text,
+            selectRange: { rangeToSelect in setSelectedTextRange(rangeToSelect, of: element) },
+            replaceSelection: { replacementText in
+                AXUIElementSetAttributeValue(element, kAXSelectedTextAttribute as CFString, replacementText as CFString) == .success
+            },
+            readSelectedRange: {
+                selectedTextRange(of: element).map { selectedRange in
+                    NSRange(location: selectedRange.location, length: selectedRange.length)
+                }
+            },
+            readText: { rangeToRead in readTextSynchronously(inRange: rangeToRead, of: element) }
+        )
+    }
+
+    /// The replacement's steps, made through the calls given: the live
+    /// Accessibility ones, or a fake field's in tests.
+    nonisolated static func replaceText(
+        inRange range: NSRange,
+        with text: String,
+        selectRange: (NSRange) -> Bool,
+        replaceSelection: (String) -> Bool,
+        readSelectedRange: () -> NSRange?,
+        readText: (NSRange) -> String?
+    ) -> TextSpanReplacementResult {
         let replacedRange = NSRange(location: range.location, length: (text as NSString).length)
-        return readTextSynchronously(inRange: replacedRange, of: element) == text
+        if selectRange(range), replaceSelection(text), readText(replacedRange) == text {
+            return .replaced
+        }
+        // Words left selected would be replaced by whatever goes in next
+        // (the rest of the take, or the user's next key), so a selection
+        // collapses to its own end: the span's end while the typed words are
+        // still selected, after the new text when the app left that
+        // selected. A caret alone stays where it is.
+        guard let selectionAfterFailure = readSelectedRange() else {
+            // Collapsed blind, the caret may land inside new text that went
+            // in unseen, right where the typed words used to end: the field
+            // would look untouched, so nothing more may go in.
+            _ = selectRange(NSRange(location: NSMaxRange(range), length: 0))
+            return .unknown
+        }
+        if selectionAfterFailure.length > 0 {
+            _ = selectRange(NSRange(location: NSMaxRange(selectionAfterFailure), length: 0))
+        }
+        return .notReplaced
+    }
+
+    nonisolated private static func setSelectedTextRange(_ range: NSRange, of element: AXUIElement) -> Bool {
+        var requestedRange = CFRange(location: range.location, length: range.length)
+        guard let requestedRangeValue = AXValueCreate(.cfRange, &requestedRange) else { return false }
+        return AXUIElementSetAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, requestedRangeValue) == .success
     }
 
     /// The element's whole text, for Learn from my corrections; nil for a

@@ -137,7 +137,8 @@ final class CompanionManager: ObservableObject {
         sessionRegistry: CompanionManager.isRunningUnitTests ? nil : KitActServer.shared,
         isActionModeEnabled: { [weak self] in self?.screenActionCoordinator.isActionModeEnabled ?? false },
         hasAccessibilityPermission: { [weak self] in self?.hasAccessibilityPermission ?? false },
-        pageCodeRunner: CompanionManager.isRunningUnitTests ? nil : KitPageCodeRunner(channel: LiveKitPageCodeChannel(bridge: .shared))
+        pageCodeRunner: CompanionManager.isRunningUnitTests ? nil : KitPageCodeRunner(channel: LiveKitPageCodeChannel(bridge: .shared)),
+        onScreenOrPageCommandStarting: { [weak self] in self?.focusedFieldDictationController.stopWatchingCorrections() }
     )
 
     /// Checks kits that aren't elfhub's own with the user's own language
@@ -2087,6 +2088,9 @@ final class CompanionManager: ObservableObject {
                 self.focusedFieldDictationController.handle(dictationKeyEvent)
             }
         wireFocusedFieldDictationController()
+        focusedFieldDictationController.endCorrectionWatchWhenAComputerUseRunStarts(
+            isRunActive: screenActionCoordinator.$isComputerUseRunActive.eraseToAnyPublisher()
+        )
     }
 
     /// What a Dictate take needs from the rest of elfhub: when it may start,
@@ -2137,8 +2141,12 @@ final class CompanionManager: ObservableObject {
             let runsOnThisMac = self.focusedFieldDictationController.cleanupModelChoice == .modelOnThisMac
             let cleanupConfiguration: ProviderConfiguration?
             if runsOnThisMac {
-                cleanupConfiguration = self.focusedFieldDictationController.cleanupOllamaModelName
-                    .map { DictationCleanupOnThisMac.providerConfiguration(ollamaModelName: $0) }
+                cleanupConfiguration = self.focusedFieldDictationController.cleanupOllamaModelName.flatMap {
+                    DictationCleanupOnThisMac.providerConfigurationForSavedPick(
+                        ollamaModelName: $0,
+                        localModelNamesReadThisSession: self.onDeviceModelAssistant.localModelNamesReadThisSession
+                    )
+                }
             } else {
                 cleanupConfiguration = self.providerConfigurationStore.configurationForNextTurn()
             }
@@ -2165,7 +2173,19 @@ final class CompanionManager: ObservableObject {
             guard let self, !Self.isRunningUnitTests,
                   self.focusedFieldDictationController.cleanupModelChoice == .modelOnThisMac,
                   let ollamaModelName = self.focusedFieldDictationController.cleanupOllamaModelName else { return }
-            DictationCleanupOnThisMac.warmUp(ollamaModelName: ollamaModelName)
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                // The pick is cleared only by this session's list from Ollama on
+                // this Mac, so read it now if it hasn't been (or the read failed).
+                if self.onDeviceModelAssistant.localModelNamesReadThisSession == nil {
+                    await self.onDeviceModelAssistant.refreshInstalledLanguageModels()
+                }
+                guard DictationCleanupOnThisMac.providerConfigurationForSavedPick(
+                    ollamaModelName: ollamaModelName,
+                    localModelNamesReadThisSession: self.onDeviceModelAssistant.localModelNamesReadThisSession
+                ) != nil else { return }
+                DictationCleanupOnThisMac.warmUp(ollamaModelName: ollamaModelName)
+            }
         }
     }
 
@@ -2267,6 +2287,9 @@ final class CompanionManager: ObservableObject {
             // an afterlife dictation session.
             guard interactionInputMode.isVoiceInputEnabled else { return }
             guard !buddyDictationManager.isDictationInProgress else { return }
+
+            // The last Dictate take's field is no longer watched for corrections.
+            focusedFieldDictationController.stopWatchingCorrections()
 
             // Dismiss the menu bar panel so it doesn't cover the screen
             NotificationCenter.default.post(name: .dismissCompanionPanel, object: nil)

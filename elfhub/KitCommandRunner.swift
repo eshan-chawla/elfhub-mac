@@ -384,6 +384,8 @@ final class KitCommandRunner {
     private let elfhubExtensionFolderPath: @MainActor () -> String
     private let recordAuditEntry: @MainActor (ComputerUseAuditEntry) -> Void
     private let currentDate: () -> Date
+    /// Told when a screen or page command is about to run.
+    private let onScreenOrPageCommandStarting: @MainActor () -> Void
     /// Where each run's own working folder is made (tests give a throwaway one).
     private let scratchDirectory: URL
 
@@ -400,8 +402,10 @@ final class KitCommandRunner {
         pageCodeRunner: KitPageCodeRunner? = nil,
         elfhubExtensionFolderPath: @escaping @MainActor () -> String = { BrowserExtensionSetup().extensionFolder.path },
         recordAuditEntry: @escaping @MainActor (ComputerUseAuditEntry) -> Void = { ComputerUseAuditLog.shared.record($0) },
-        currentDate: @escaping () -> Date = Date.init
+        currentDate: @escaping () -> Date = Date.init,
+        onScreenOrPageCommandStarting: @escaping @MainActor () -> Void = {}
     ) {
+        self.onScreenOrPageCommandStarting = onScreenOrPageCommandStarting
         self.library = library
         self.sessionRegistry = sessionRegistry
         self.isActionModeEnabled = isActionModeEnabled
@@ -436,6 +440,10 @@ final class KitCommandRunner {
                hasAccessibilityPermission: hasAccessibilityPermission()
            ) {
             return KitCommandResult(outcome: .failed, summary: reasonItMayNotStart, wasRefusedBeforeStarting: true)
+        }
+        // A screen or page command can edit the field a Dictate take typed into.
+        if let readCommand, readCommand.command.kind == .screen || readCommand.command.kind == .page {
+            onScreenOrPageCommandStarting()
         }
         let result = await runCommand(
             readCommand: readCommand,

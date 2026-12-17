@@ -16,8 +16,10 @@ One entry per test file, with what it covers.
 - `DictationShortcutTests` (right Option by default and matched only by the right-hand key, the fn preset, matching an explicit shortcut,
   which keys conflict (right Option not with ctrl + option), the Dictate key moving off push-to-talk's, held keys only with right Option
   then fn first, whichever shortcut is pressed first winning, the fn-key warning)
-- `DictationKeyGestureTests` (hold to talk, slips, tap to start and stop, a long hold in tap mode, another key while held, Esc, the
-  10-minute cap, a take ended elsewhere)
+- `DictationKeyGestureTests` (hold to talk, slips, tap to start and stop, a long hold in tap mode, another key, a mouse press or a
+  scroll while held, Esc, the 10-minute cap, a take ended elsewhere)
+- `DiscardedDictateTakeActionLogTests` (a Dictate take discarded after "As you speak" typed words logs one length-only entry, once; one that
+  typed nothing logs nothing)
 - `DictateKeyStartsOnlyWhenHeldAloneTests` (a Dictate key pressed with another key starts nothing and leaves the Elf's speech alone, a key
   held alone begins the take after the delay, a quick tap in tap mode, Esc during the wait, a press or tap while the previous take is
   finishing shows no pill and leaves no hands-free gesture, a tap held past the delay stays its own hands-free take; the delay is
@@ -27,17 +29,40 @@ One entry per test file, with what it covers.
   never read, `DictationPrivacyGate`'s table (the field's owner or the app in front blocked, a private or unreadable page, and with
   "Keep private websites private" off only the blocked app still counting), no text
   before the caret sent from a blocked app or a private website, a panel over another app judged by the field's owner (no read, no
-  typing, no corrections watch), no Return or Tab typed, spacing, the paste fallback's restore timing and change count, heard text
+  typing, no corrections watch), no Return or Tab typed, spacing, the paste fallback's deadline, 3 s and change count, heard text
   split, the pill's dictation states, a take typed as it was said still one action-log entry)
+- `DictationPasteFallbackTests` (Paste never pastes the old clipboard: nothing typed after an unread ⌘V, its own pill text and
+  length-only log entry, a clipboard that can't be borrowed presses no ⌘V and still falls back to typing, an early read (a clipboard
+  manager) and a later one both get the words and the clipboard comes back only after the 3 s, an unread paste's promise answers for
+  3 s, something copied meanwhile stays while the 3 s step still runs, a paste inside an earlier paste's 3 s makes no clipboard write
+  and lets typing follow, the earlier paste's late read still gets its own words, an earlier paste's late deadline never ends a later
+  paste's wait; a stand-in clipboard, a ⌘V counter and hand-released waits)
 - `DictationTypingLedgerTests` (Type as I speak: only newly committed words typed, spacing around commits, a revised earlier commit stops
   it, a moved caret or field and the hard lines stop it, keys wait while a modifier is held, line breaks as spaces, the rest at key-up,
-  the swap to the cleaned text only while untouched, when you let go by default)
+  the swap to the cleaned text only while untouched, after a failed swap the rest only while the words are exactly as typed, when you
+  let go by default)
+- `HardLinesHoldWhileTypingTests` (Secure Event Input turning on mid-typing stops the controller's `shouldContinue` closures; the
+  hard lines re-checked right before the typing method refuse with nothing typed, in the inserter's ladder and at the live typer's
+  key-up; the modifier wait covers typing and ⌘V, and a modifier still held after it sends no keys (a paste lets the ladder go on);
+  Secure Event Input partway through typing says typing stopped; a discarded take's refusal shows no pill and logs as stopped by the
+  user; the no-text-field pill leaves out "turn on Paste" when Paste is on, and the live typer's never does; Secure Event Input,
+  modifiers, their wait and the field are injected; a fake typist and field stand in for typed keys and reads (while speaking too), so a
+  stop tap during the first or a later addition types the take once, and another stop keeps its prefix and reason; a modifier going
+  down mid-typing stops both the finished take's and the live typer's typing at that character)
+- `LiveTypingKeyUpReplacementTests` (a failed key-up swap on a fake field: refused or ignored, the selection collapses to the words'
+  end with nothing deleted; a swap that went in unseen keeps its caret and the rest isn't added again; new text the app left selected
+  collapses to its end and gets nothing added after it; a selection that can't be read is reported unknown, so an unseen swap that
+  starts with the typed words is never doubled; words left selected get nothing put in their place; the rest goes in once, even when
+  its insert says it failed)
 - `CommittedTranscriptTests` (Scribe commits at each pause after speech when typing as you speak, never on silence alone or after a short
   word, not early otherwise; AssemblyAI's formatted turns once and in order)
+- `DictationCorrectionWatchTargetTests` (the watch reads only the element it was given, a finished take hands its typed element over, no
+  element means no watch, push-to-talk, an Elf turn and a computer-use run end it, none starts while an Elf uses the pill)
 - `DictationCorrectionLearnerTests` (a fixed name learned, punctuation left off, known words, rewrites, short, unrelated and everyday
   words left out, the same fix learned once, the edit found in a long field; the watch: settle, 30 s, unreadable or too-long fields;
   learned words saved in a throwaway folder; off by default)
-- `DictationCleanupOnThisMacTests` (the user's language model by default, Ollama on localhost without vision or tools, the warm-up
+- `DictationCleanupOnThisMacTests` (the picker's detail text says words are typed as heard until the list shows the pick;
+  the user's language model by default, Ollama on localhost without vision or tools, the warm-up
   request with `keep_alive`, at most once every 30 s per model, longer to answer on this Mac)
 - `DictationSnippetTests` (a phrase typed as its text in any case, punctuation between its words, whole words only, the longer phrase
   first, the text typed literally, after cleanup or the words as heard when cleanup lost a phrase, saving in a throwaway folder)
@@ -509,6 +534,7 @@ One entry per test file, with what it covers.
   parents up to the application and the 256-node cap; which AXURL values tell a page)
 - `KitCommandRunnerTests` (`aPageCommandsPersonalNumbersAreHiddenInWhatTheElfReadsButNotInTheResultItself`: output and summary hidden, the
   fence and `standardOutput` intact; `aFailedPageCommandsPersonalNumbersAreHiddenWhileTheSettingIsOn`: the failure reason, fenced;
+  `aScreenOrPageCommandStartingIsToldButATerminalCommandIsNot`: the start hook (06.B8) fires for screen and page commands only;
   `aKitsListingAndACommandsOutputCountAsWebContent`: a run and a kit's listing mark the turn `.web`, the
   tool's own refusal doesn't, a failed check's reason does;
   real `/bin/sh` scripts in a temp Kits folder: inputs in the environment and the last line as the result,

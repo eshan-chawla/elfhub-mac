@@ -175,4 +175,109 @@ struct DictationShortcutTests {
         #expect(GlobeKeySystemSetting.warning(forDictationShortcutOption: .shiftControl, globeKeyAction: .showEmojiAndSymbols) == nil)
         #expect(GlobeKeySystemSetting.warning(forDictationShortcutOption: nil, globeKeyAction: .showEmojiAndSymbols) == nil)
     }
+
+    // MARK: Mouse and scroll events on the tap
+
+    private let mouseAndScrollEventTypes: [CGEventType] = [
+        .leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel
+    ]
+
+    @Test func theTapWatchesMousePressesAndScrollsButNotMouseMovement() {
+        let monitoredEventTypes = GlobalPushToTalkShortcutMonitor.monitoredEventTypes
+        for eventType in mouseAndScrollEventTypes {
+            #expect(monitoredEventTypes.contains(eventType), "\(eventType.rawValue) is in the mask")
+        }
+        #expect(!monitoredEventTypes.contains(.mouseMoved), "movement would cost work on every event")
+        #expect(!monitoredEventTypes.contains(.leftMouseDragged))
+    }
+
+    @Test func aMousePressOrScrollWhileTheDictateKeyIsHeldIsReportedToTheGesture() {
+        for eventType in mouseAndScrollEventTypes {
+            #expect(GlobalPushToTalkShortcutMonitor.dictationGestureEvent(
+                forInterruptingEventType: eventType, isDictationShortcutHeld: true
+            ) == .mouseOrScrollWhileHeld)
+            #expect(GlobalPushToTalkShortcutMonitor.dictationGestureEvent(
+                forInterruptingEventType: eventType, isDictationShortcutHeld: false
+            ) == nil, "the user's own clicking is none of dictation's business")
+        }
+        #expect(GlobalPushToTalkShortcutMonitor.dictationGestureEvent(
+            forInterruptingEventType: .keyDown, isDictationShortcutHeld: true
+        ) == .otherKeyPressedWhileHeld)
+        #expect(GlobalPushToTalkShortcutMonitor.dictationGestureEvent(
+            forInterruptingEventType: .keyUp, isDictationShortcutHeld: true
+        ) == nil)
+    }
+
+    @Test func aMousePressOrScrollNeverChangesPushToTalk() {
+        for eventType in mouseAndScrollEventTypes {
+            for wasPressed in [false, true] {
+                let transition = BuddyPushToTalkShortcut.shortcutTransition(
+                    for: eventType, keyCode: 0, modifierFlagsRawValue: controlOptionFlags,
+                    wasShortcutPreviouslyPressed: wasPressed, shortcutOption: .controlOption
+                )
+                #expect(transition == .none, "push-to-talk keeps doing what it did")
+            }
+        }
+    }
+
+    @Test func pushToTalkCompletingOnAVeryYoungDictateTakeDiscardsTheTakeAndGoesThrough() {
+        // Right Option, then ctrl: the user meant ctrl + option push-to-talk.
+        let justUnderTheLimit = DictationKeyGesture.shortestHoldSeconds - 0.01
+        let resolved = ShortcutPressArbiter.resolve(
+            pushToTalkTransition: .pressed, dictationTransition: .none,
+            isPushToTalkPressed: false, isDictationPressed: true,
+            dictationKeyHeldSeconds: justUnderTheLimit
+        )
+        #expect(resolved.pushToTalkTransition == .pressed)
+        #expect(resolved.discardsDictationTake)
+    }
+
+    @Test func pushToTalkCompletingOnAnOlderDictateTakeStaysSuppressed() {
+        for heldSeconds in [DictationKeyGesture.shortestHoldSeconds, 1.0] {
+            let resolved = ShortcutPressArbiter.resolve(
+                pushToTalkTransition: .pressed, dictationTransition: .none,
+                isPushToTalkPressed: false, isDictationPressed: true,
+                dictationKeyHeldSeconds: heldSeconds
+            )
+            #expect(resolved.pushToTalkTransition == .none, "a deliberate take is not interrupted")
+            #expect(!resolved.discardsDictationTake)
+        }
+        let unknownAge = ShortcutPressArbiter.resolve(
+            pushToTalkTransition: .pressed, dictationTransition: .none,
+            isPushToTalkPressed: false, isDictationPressed: true
+        )
+        #expect(unknownAge.pushToTalkTransition == .none)
+        #expect(!unknownAge.discardsDictationTake)
+    }
+
+    @Test func aVeryYoungDictateTakeIsDiscardedWithoutTheKeyGesturesHelpNoLongerStartingAnything() {
+        var gesture = DictationKeyGesture()
+        #expect(gesture.handle(.pressed, atTime: 10, keyBehavior: .holdToTalk) == .startTake)
+        #expect(gesture.handle(.otherKeyPressedWhileHeld, atTime: 10.1, keyBehavior: .holdToTalk) == .discardTake)
+        #expect(gesture.handle(.released, atTime: 10.5, keyBehavior: .holdToTalk) == .none)
+    }
+
+    @Test func onlyAScrollTheUserIsMakingDiscardsATake() {
+        let freshScroll = GlobalPushToTalkShortcutMonitor.dictationGestureEvent(
+            forInterruptingEventType: .scrollWheel, isDictationShortcutHeld: true, scrollMomentumPhase: 0
+        )
+        #expect(freshScroll == .mouseOrScrollWhileHeld)
+        for momentumPhase in [1, 2, 3] as [Int64] {
+            #expect(GlobalPushToTalkShortcutMonitor.dictationGestureEvent(
+                forInterruptingEventType: .scrollWheel, isDictationShortcutHeld: true, scrollMomentumPhase: momentumPhase
+            ) == nil, "a flick still coasting was not made while the key was held")
+        }
+        #expect(GlobalPushToTalkShortcutMonitor.dictationGestureEvent(
+            forInterruptingEventType: .leftMouseDown, isDictationShortcutHeld: true, scrollMomentumPhase: 2
+        ) == .mouseOrScrollWhileHeld, "momentum only means something for a scroll")
+    }
+
+    @Test func mouseAndScrollEventsTakeTheCheapPath() {
+        for eventType in mouseAndScrollEventTypes {
+            #expect(GlobalPushToTalkShortcutMonitor.isMouseOrScrollEvent(eventType))
+        }
+        for eventType in [CGEventType.flagsChanged, .keyDown, .keyUp] {
+            #expect(!GlobalPushToTalkShortcutMonitor.isMouseOrScrollEvent(eventType))
+        }
+    }
 }

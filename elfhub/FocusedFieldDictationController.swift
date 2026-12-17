@@ -20,6 +20,7 @@
 //
 
 import AppKit
+import Carbon
 import Combine
 import Foundation
 
@@ -75,15 +76,19 @@ final class FocusedFieldDictationController: ObservableObject {
     private(set) var keyGesture = DictationKeyGesture()
     /// Identifies the take now running, so a late callback from an earlier
     /// take never ends this one.
-    private var currentTakeIdentifier = UUID()
+    private(set) var currentTakeIdentifier = UUID()
     private var pendingStartTask: Task<Void, Never>?
     private var deliveryTask: Task<Void, Never>?
-    private var targetCaptureTask: Task<DictationTarget?, Never>?
+    /// Internal so tests can stand in the app and field the take began in.
+    var targetCaptureTask: Task<DictationTarget?, Never>?
     /// Type as I speak, for the take now running; nil when it types when
     /// let go.
-    private var liveTyper: FocusedFieldLiveTyper?
+    /// Internal so tests can stand in a typer that already typed.
+    var liveTyper: FocusedFieldLiveTyper?
     /// Learn from my corrections: reads the last take's field for 30 s.
-    private let correctionWatcher = DictationCorrectionWatcher()
+    private let correctionWatcher: DictationCorrectionWatcher
+    private var computerUseRunStartCancellable: AnyCancellable?
+    private var elfTurnStartCancellable: AnyCancellable?
     /// Waits for the Dictate key to have been held alone, then begins the
     /// take. Tests await its value.
     private(set) var takeStartGateTask: Task<Void, Never>?
@@ -91,6 +96,12 @@ final class FocusedFieldDictationController: ObservableObject {
     private var hasShownPillForCurrentTake = false
     /// Esc, a chord, a slip or a mode change: type nothing, say nothing.
     private var wasCurrentTakeDiscarded = false
+    /// The take's one action-log entry was already recorded (so a discarded
+    /// take that typed words is never logged twice).
+    private var hasRecordedActionLogEntryForCurrentTake = false
+    /// Where the take's action-log entry goes. Tests replace it so the real
+    /// action log is never touched.
+    var recordActionLogEntry: (ComputerUseAuditEntry) -> Void = { ComputerUseAuditLog.shared.record($0) }
     /// The take was finished before the microphone was recording.
     private var wasFinishedBeforeRecordingStarted = false
     /// What elfhub last typed, and where: for spacing the next take.
@@ -120,23 +131,48 @@ final class FocusedFieldDictationController: ObservableObject {
     /// Tests set it so no microphone or other app is touched.
     var beginRecordingAndTargetCapture: ((_ takeIdentifier: UUID) -> Void)?
 
+    /// Whether Secure Event Input is on (a password field has focus
+    /// somewhere). Tests replace it, so no test depends on the Mac's state.
+    var isSecureEventInputEnabled: () -> Bool = { IsSecureEventInputEnabled() }
+
+    /// Checked between typed characters while words are typed as they are
+    /// said: the take must still be this one, not thrown away, and Secure
+    /// Event Input still off (a password field may have taken focus).
+    func shouldKeepTypingAsYouSpeak(takeIdentifier: UUID) -> Bool {
+        !wasCurrentTakeDiscarded && currentTakeIdentifier == takeIdentifier && !isSecureEventInputEnabled()
+    }
+
+    /// The same, for the words put in once the take is finished.
+    func shouldKeepInsertingFinishedTake() -> Bool {
+        !wasCurrentTakeDiscarded && !isSecureEventInputEnabled()
+    }
+
     /// `initialKeyBehavior` and `initialIsCleanupEnabled` default to the saved
     /// settings; tests pass their own so they never write shared stored state.
     init(
         buddyDictationManager: BuddyDictationManager,
         companionEventBus: CompanionEventBus,
         initialKeyBehavior: DictationKeyBehavior = DictationSettings.keyBehavior,
-        initialIsCleanupEnabled: Bool = DictationSettings.isCleanupEnabled
+        initialIsCleanupEnabled: Bool = DictationSettings.isCleanupEnabled,
+        initialLearnsFromCorrections: Bool = DictationSettings.learnsFromCorrections,
+        // Nil: the live watcher (tests pass one with a fake field).
+        correctionWatcher: DictationCorrectionWatcher? = nil
     ) {
+        self.correctionWatcher = correctionWatcher ?? DictationCorrectionWatcher()
         self.buddyDictationManager = buddyDictationManager
         self.companionEventBus = companionEventBus
         self.keyBehavior = initialKeyBehavior
         self.isCleanupEnabled = initialIsCleanupEnabled
-        correctionWatcher.onWordsLearned = { [weak self] addedWords in
+        self.learnsFromCorrections = initialLearnsFromCorrections
+        self.correctionWatcher.onWordsLearned = { [weak self] addedWords in
             // Said in the pill only while nothing else is using it.
             guard let self, !self.isTakeActive, !self.buddyDictationManager.isDictationInProgress,
                   !self.isElfUsingThePill() else { return }
             self.companionEventBus.emit(.hintRequested("added to words to recognize: \(addedWords.joined(separator: ", "))"))
+        }
+        // Any Elf turn, spoken or typed, main or side, may edit the field.
+        elfTurnStartCancellable = companionEventBus.events.sink { [weak self] event in
+            if case .turnStarted = event { self?.correctionWatcher.stopWatching() }
         }
     }
 
@@ -191,6 +227,20 @@ final class FocusedFieldDictationController: ObservableObject {
         if !isEnabled {
             correctionWatcher.stopWatching()
         }
+    }
+
+    /// A push-to-talk press ends the watch: the user has moved on.
+    func stopWatchingCorrections() {
+        correctionWatcher.stopWatching()
+    }
+
+    /// A screen run ends the watch: the screen agent's edits to the field
+    /// are not the user's corrections.
+    func endCorrectionWatchWhenAComputerUseRunStarts(isRunActive: AnyPublisher<Bool, Never>) {
+        computerUseRunStartCancellable = isRunActive
+            .removeDuplicates()
+            .filter { $0 }
+            .sink { [weak self] _ in self?.correctionWatcher.stopWatching() }
     }
 
     func setTypingTiming(_ newTypingTiming: DictationTypingTiming) {
@@ -328,6 +378,7 @@ final class FocusedFieldDictationController: ObservableObject {
         isTakeActive = true
         hasShownPillForCurrentTake = false
         wasCurrentTakeDiscarded = false
+        hasRecordedActionLogEntryForCurrentTake = false
         wasFinishedBeforeRecordingStarted = false
         dictationLatencyTimeline.startTurn(trigger: .dictateKeyPressed)
         prepareForTake()
@@ -378,8 +429,7 @@ final class FocusedFieldDictationController: ObservableObject {
                     self?.lastTextInsertedIntoSameField(as: target)
                 },
                 shouldContinue: { [weak self] in
-                    guard let self else { return false }
-                    return !self.wasCurrentTakeDiscarded && self.currentTakeIdentifier == takeIdentifier
+                    self?.shouldKeepTypingAsYouSpeak(takeIdentifier: takeIdentifier) ?? false
                 }
             )
             : nil
@@ -497,7 +547,8 @@ final class FocusedFieldDictationController: ObservableObject {
 
     // MARK: Delivering
 
-    private func deliver(_ transcript: String) async {
+    /// Internal so tests can deliver a finished take without a microphone.
+    func deliver(_ transcript: String) async {
         var target: DictationTarget?
         if let targetCaptureTask {
             target = await targetCaptureTask.value
@@ -534,18 +585,22 @@ final class FocusedFieldDictationController: ObservableObject {
         guard let target else {
             lastDictationWasNotTyped = true
             recordInActionLog(insertionOutcome: .refused(.noTextField), textToInsert: textToInsert, target: nil)
-            endTake(resultMessage: DictationInsertionRefusal.noTextField.userFacingExplanation)
+            endTake(resultMessage: DictationInsertionRefusal.noTextField.userFacingExplanation(isPasteFallbackEnabled: isPasteFallbackEnabled))
             return
         }
 
         companionEventBus.emit(.dictationWorking(label: "typing"))
         let insertionOutcome: DictationInsertionOutcome
+        // The element the words actually went into, kept from the insert
+        // itself: the correction watch never looks up the focused field.
+        var elementTypedInto: AccessibilityElementReference?
         if typedWhileSpeaking, let liveTyper {
             insertionOutcome = await finishTypingAsYouSpoke(
                 liveTyper: liveTyper,
                 transcript: transcript,
                 cleanedText: textToInsert == transcript ? nil : textToInsert,
-                target: target
+                target: target,
+                onElementTypedInto: { elementTypedInto = $0 }
             )
         } else {
             insertionOutcome = await FocusedFieldTextInserter.insert(
@@ -554,9 +609,9 @@ final class FocusedFieldDictationController: ObservableObject {
                 lastTextInsertedIntoSameField: lastTextInsertedIntoSameField(as: target),
                 isPasteFallbackEnabled: isPasteFallbackEnabled,
                 shouldContinue: { [weak self] in
-                    guard let self else { return false }
-                    return !self.wasCurrentTakeDiscarded
-                }
+                    self?.shouldKeepInsertingFinishedTake() ?? false
+                },
+                onElementTypedInto: { elementTypedInto = $0 }
             )
         }
 
@@ -569,19 +624,31 @@ final class FocusedFieldDictationController: ObservableObject {
             dictationLatencyTimeline.mark(.textInserted)
             lastInsertion = (target.processIdentifier, focusedRole, insertedText)
             lastDictationWasNotTyped = false
-            if learnsFromCorrections {
-                correctionWatcher.startWatching(insertedText: insertedText, target: target)
+            // Not while an Elf is talking or using the screen: it may be editing the field.
+            if learnsFromCorrections, !isElfUsingThePill() {
+                correctionWatcher.startWatching(
+                    insertedText: insertedText,
+                    target: target,
+                    typedElementReference: elementTypedInto
+                )
             }
             endTake(resultMessage: cleanupNote ?? typedIntoMessage)
         case let .refused(refusal):
             lastDictationWasNotTyped = true
-            endTake(resultMessage: refusal.userFacingExplanation)
+            endTake(resultMessage: Self.pillMessage(
+                forRefusal: refusal,
+                isPasteFallbackEnabled: isPasteFallbackEnabled,
+                wasTakeDiscarded: wasCurrentTakeDiscarded
+            ))
         case let .partlyTypedAsYouSpoke(_, stopReason):
             lastDictationWasNotTyped = true
             endTake(resultMessage: wasCurrentTakeDiscarded ? nil : stopReason.userFacingExplanation)
         case .failed:
             lastDictationWasNotTyped = true
             endTake(resultMessage: wasCurrentTakeDiscarded ? nil : "couldn't type here. copy it from the menu bar")
+        case .pastePressedButUnread:
+            lastDictationWasNotTyped = true
+            endTake(resultMessage: wasCurrentTakeDiscarded ? nil : DictationInsertionOutcome.unreadPastePillMessage)
         }
     }
 
@@ -592,10 +659,14 @@ final class FocusedFieldDictationController: ObservableObject {
         liveTyper: FocusedFieldLiveTyper,
         transcript: String,
         cleanedText: String?,
-        target: DictationTarget
+        target: DictationTarget,
+        onElementTypedInto: (AccessibilityElementReference) -> Void
     ) async -> DictationInsertionOutcome {
         switch await liveTyper.finish(finalText: transcript, cleanedText: cleanedText) {
         case let .finished(textInField):
+            if let elementTypedInto = liveTyper.elementTypedInto {
+                onElementTypedInto(elementTypedInto)
+            }
             return .typedAsYouSpoke(textInField: textInField)
         case let .stoppedPartway(typedText, reason):
             return .partlyTypedAsYouSpoke(typedText: typedText, stopReason: reason)
@@ -606,9 +677,9 @@ final class FocusedFieldDictationController: ObservableObject {
                 lastTextInsertedIntoSameField: lastTextInsertedIntoSameField(as: target),
                 isPasteFallbackEnabled: isPasteFallbackEnabled,
                 shouldContinue: { [weak self] in
-                    guard let self else { return false }
-                    return !self.wasCurrentTakeDiscarded
-                }
+                    self?.shouldKeepInsertingFinishedTake() ?? false
+                },
+                onElementTypedInto: onElementTypedInto
             )
         }
     }
@@ -625,6 +696,7 @@ final class FocusedFieldDictationController: ObservableObject {
     }
 
     private func endTake(resultMessage: String?) {
+        recordDiscardedTakeThatTypedWordsInActionLog()
         takeCapTimer?.invalidate()
         takeCapTimer = nil
         pendingStartTask = nil
@@ -638,11 +710,36 @@ final class FocusedFieldDictationController: ObservableObject {
     /// One action-log entry per take: where, how, and how long — never the
     /// words.
     private func recordInActionLog(insertionOutcome: DictationInsertionOutcome, textToInsert: String, target: DictationTarget?) {
-        ComputerUseAuditLog.shared.record(DictationActionLogEntry.make(
+        hasRecordedActionLogEntryForCurrentTake = true
+        recordActionLogEntry(DictationActionLogEntry.make(
             insertionOutcome: insertionOutcome,
             textToInsert: textToInsert,
             target: target,
             wasTakeDiscarded: wasCurrentTakeDiscarded,
+            isPasteFallbackEnabled: isPasteFallbackEnabled,
+            date: Date()
+        ))
+    }
+}
+
+extension FocusedFieldDictationController {
+    /// The pill after a refusal: none for a discarded take (as the other
+    /// outcomes), and Paste is only suggested while it is off.
+    static func pillMessage(forRefusal refusal: DictationInsertionRefusal, isPasteFallbackEnabled: Bool, wasTakeDiscarded: Bool) -> String? {
+        wasTakeDiscarded ? nil : refusal.userFacingExplanation(isPasteFallbackEnabled: isPasteFallbackEnabled)
+    }
+
+    /// A take thrown away (Esc, another key, a mouse press, a mode change, a
+    /// cancel during cleanup) after "As you speak" already typed words still
+    /// changed a field, so it gets its one entry. A discarded take that typed
+    /// nothing logs nothing, and a take already logged is never logged again.
+    fileprivate func recordDiscardedTakeThatTypedWordsInActionLog() {
+        guard wasCurrentTakeDiscarded, !hasRecordedActionLogEntryForCurrentTake,
+              let liveTyper, liveTyper.hasTypedAnything else { return }
+        hasRecordedActionLogEntryForCurrentTake = true
+        recordActionLogEntry(DictationActionLogEntry.makeForDiscardedTake(
+            typedCharacterCount: liveTyper.typedText.count,
+            target: liveTyper.targetTypedInto,
             date: Date()
         ))
     }
@@ -656,6 +753,7 @@ enum DictationActionLogEntry {
         textToInsert: String,
         target: DictationTarget?,
         wasTakeDiscarded: Bool,
+        isPasteFallbackEnabled: Bool = false,
         date: Date
     ) -> ComputerUseAuditEntry {
         let focusedElementFacts = target?.focusedTextFieldContext?.elementFacts
@@ -668,19 +766,26 @@ enum DictationActionLogEntry {
             auditOutcome = .performed
             decision = "proceed: the user's own words, on their Dictate key"
         case let .refused(refusal):
-            actionSummary = "dictated \(textToInsert.count) characters, not typed"
-            auditOutcome = .handedToUser
-            decision = "user's step: \(refusal.userFacingExplanation)"
+            // Typing that began and was stopped says so; the length only, never the words.
+            let wasStoppedPartway = refusal == .secureEventInputStoppedTyping || refusal == .modifierKeyHeldWhileTyping
+            actionSummary = "dictated \(textToInsert.count) characters, \(wasStoppedPartway ? "typing stopped partway" : "not typed")"
+            auditOutcome = wasTakeDiscarded ? .stoppedByUser : .handedToUser
+            decision = "user's step: \(refusal.userFacingExplanation(isPasteFallbackEnabled: isPasteFallbackEnabled))"
         case .failed:
             actionSummary = "dictated \(textToInsert.count) characters, not typed"
             auditOutcome = wasTakeDiscarded ? .stoppedByUser : .notPerformed
+            decision = "proceed: the user's own words, on their Dictate key"
+        case .pastePressedButUnread:
+            // The ⌘V was posted and may still paste within its 3 s.
+            actionSummary = "dictated \(textToInsert.count) characters, ⌘V pressed but not read yet (it may still paste)"
+            auditOutcome = wasTakeDiscarded ? .stoppedWhileFiring : .performed
             decision = "proceed: the user's own words, on their Dictate key"
         case let .typedAsYouSpoke(textInField):
             actionSummary = "dictated \(textInField.count) characters (as you spoke)"
             auditOutcome = .performed
             decision = "proceed: the user's own words, on their Dictate key"
         case let .partlyTypedAsYouSpoke(typedText, stopReason):
-            actionSummary = "dictated \(textToInsert.count) characters, \(typedText.count) typed as you spoke, the rest not typed"
+            actionSummary = "dictated \(textToInsert.count) characters, \(typedText.count) typed as you spoke, typing stopped partway"
             auditOutcome = .handedToUser
             decision = "user's step: \(stopReason.userFacingExplanation)"
         }
@@ -696,6 +801,29 @@ enum DictationActionLogEntry {
             consentDecision: decision,
             approvalProvenance: nil,
             outcome: auditOutcome
+        )
+    }
+
+    /// A take discarded after words were already typed as they were said:
+    /// the field changed, so it is logged — the length only, never the words.
+    static func makeForDiscardedTake(
+        typedCharacterCount: Int,
+        target: DictationTarget?,
+        date: Date
+    ) -> ComputerUseAuditEntry {
+        let focusedElementFacts = target?.focusedTextFieldContext?.elementFacts
+        return ComputerUseAuditEntry(
+            date: date,
+            actionKind: "dictate",
+            actionSummary: "dictated \(typedCharacterCount) characters (as you spoke), then the take was discarded",
+            targetRole: focusedElementFacts?.role,
+            targetTitle: nil,
+            targetApplicationBundleIdentifier: target?.bundleIdentifier,
+            webPageHost: focusedElementFacts?.webPageHost,
+            frontmostApplicationBundleIdentifier: target?.bundleIdentifier,
+            consentDecision: "proceed: the user's own words, on their Dictate key",
+            approvalProvenance: nil,
+            outcome: .stoppedByUser
         )
     }
 

@@ -12,6 +12,7 @@
 //
 
 import AppKit
+import ApplicationServices
 import Combine
 import Testing
 @testable import elfhub
@@ -41,7 +42,8 @@ struct FocusedFieldTextInserterTests {
             isFocusedElementSecure: isFocusedElementSecure,
             isFocusedElementInsideWebContent: isFocusedElementInsideWebContent,
             isSelectedTextRangeSettable: isSelectedTextRangeSettable,
-            isPasteFallbackEnabled: isPasteFallbackEnabled
+            isPasteFallbackEnabled: isPasteFallbackEnabled,
+            areModifierKeysHeld: false
         )
     }
 
@@ -132,7 +134,7 @@ struct FocusedFieldTextInserterTests {
         #expect(!DictationPrivacyGate.mayReadField(focusedElementFacts: bankPageFieldFacts, frontmostBundleIdentifier: "com.google.Chrome"),
                 "not even for spacing")
         let correctionWatcher = DictationCorrectionWatcher()
-        correctionWatcher.startWatching(insertedText: "hello", target: bankPageTarget)
+        correctionWatcher.startWatching(insertedText: "hello", target: bankPageTarget, typedElementReference: typedFieldReference)
         #expect(!correctionWatcher.isWatching, "Learn from my corrections doesn't read it either")
     }
 
@@ -142,6 +144,9 @@ struct FocusedFieldTextInserterTests {
     /// focused field — "Dear Sam," before the caret — belongs to
     /// `focusedFieldOwnerBundleIdentifier` (the app in front when nil), on
     /// the page at `webPageHost` when it has one.
+    /// A handle only; no Accessibility call is made on it.
+    private let typedFieldReference = AccessibilityElementReference(element: AXUIElementCreateApplication(4_242))
+
     private func dictationTarget(
         frontmostBundleIdentifier: String = "com.apple.Notes",
         focusedFieldOwnerBundleIdentifier: String? = nil,
@@ -167,7 +172,8 @@ struct FocusedFieldTextInserterTests {
             focusedTextFieldContext: FocusedTextFieldContext(
                 elementFacts: focusedElementFacts,
                 isSelectedTextRangeSettable: true,
-                textBeforeCaret: "Dear Sam,"
+                textBeforeCaret: "Dear Sam,",
+                elementReference: nil
             )
         )
     }
@@ -238,9 +244,9 @@ struct FocusedFieldTextInserterTests {
                 == .refuse(.privacyBlockedApplication))
 
         let correctionWatcher = DictationCorrectionWatcher()
-        correctionWatcher.startWatching(insertedText: "hunter2", target: panelTarget)
+        correctionWatcher.startWatching(insertedText: "hunter2", target: panelTarget, typedElementReference: typedFieldReference)
         #expect(!correctionWatcher.isWatching)
-        correctionWatcher.startWatching(insertedText: "hello", target: dictationTarget())
+        correctionWatcher.startWatching(insertedText: "hello", target: dictationTarget(), typedElementReference: typedFieldReference)
         #expect(correctionWatcher.isWatching, "Notes' own field is watched")
         correctionWatcher.stopWatching()
     }
@@ -273,11 +279,9 @@ struct FocusedFieldTextInserterTests {
 
     // MARK: Paste fallback timing
 
-    @Test func theClipboardComesBackSoonAfterTheAppReadsIt() {
-        #expect(ClipboardRestoreTiming.restoreDelayMilliseconds(afterReadTookMilliseconds: 20) == 430)
-        #expect(ClipboardRestoreTiming.restoreDelayMilliseconds(afterReadTookMilliseconds: 420) == 50)
-        #expect(ClipboardRestoreTiming.restoreDelayMilliseconds(afterReadTookMilliseconds: 900) == 50)
+    @Test func thePasteHasASecondToBeReadAndTheClipboardComesBackAfterThreeSeconds() {
         #expect(ClipboardRestoreTiming.pasteReadDeadlineMilliseconds == 1_000)
+        #expect(ClipboardRestoreTiming.promiseAnswersForMilliseconds == 3_000)
     }
 
     @Test func somethingCopiedMeanwhileIsNeverOverwritten() {
@@ -417,7 +421,7 @@ struct FocusedFieldTextInserterTests {
             wasTakeDiscarded: false,
             date: Date()
         )
-        #expect(stoppedEntry.actionSummary == "dictated 23 characters, 12 typed as you spoke, the rest not typed")
+        #expect(stoppedEntry.actionSummary == "dictated 23 characters, 12 typed as you spoke, typing stopped partway")
         #expect(stoppedEntry.outcome == .handedToUser)
         #expect(!stoppedEntry.actionSummary.contains("Hello"), "never the words")
     }

@@ -21,7 +21,8 @@
 //      focused text view, directly — never Accessibility on our own process.
 //   2. Accessibility insert into a native text field, checked to have
 //      changed the value.
-//   3. Paste (if on), checked by the app reading the clipboard.
+//   3. Paste (if on), checked by something reading the clipboard. Once ⌘V
+//      was pressed, nothing else is tried, read or not.
 //   4. Typing the characters, line breaks as spaces.
 //
 
@@ -44,6 +45,9 @@ struct DictationInsertionCircumstances: Equatable {
     var isFocusedElementInsideWebContent: Bool
     var isSelectedTextRangeSettable: Bool
     var isPasteFallbackEnabled: Bool
+    /// A modifier key (fn, ctrl, option, shift, command) is down, read after
+    /// the wait: typed keys and ⌘V go only while none is.
+    var areModifierKeysHeld: Bool
 }
 
 enum DictationInsertionMethod: Equatable {
@@ -61,9 +65,20 @@ enum DictationInsertionRefusal: Equatable {
     case passwordField
     case privacyBlockedApplication
     case noTextField
+    /// A modifier key was still down after the wait, so no keys were pressed.
+    case modifierKeysHeld
+    /// Secure Event Input turned on while the characters were being typed.
+    case secureEventInputStoppedTyping
+    /// A modifier key went down while the characters were being typed.
+    case modifierKeyHeldWhileTyping
 
-    /// The pill's words; the text then waits in the menu bar panel.
+    /// The pill's words (Paste off); the text then waits in the menu bar panel.
     var userFacingExplanation: String {
+        userFacingExplanation(isPasteFallbackEnabled: false)
+    }
+
+    /// The pill's words; "turn on Paste" is only suggested while it is off.
+    func userFacingExplanation(isPasteFallbackEnabled: Bool) -> String {
         switch self {
         case .nothingToInsert:
             return "didn't catch any words"
@@ -78,7 +93,15 @@ enum DictationInsertionRefusal: Equatable {
         case .privacyBlockedApplication:
             return "that app is private, so it wasn't typed. copy it from the menu bar"
         case .noTextField:
-            return "couldn't find a text field here. copy it from the menu bar, or turn on Paste in Settings"
+            return isPasteFallbackEnabled
+                ? "couldn't find a text field here. copy it from the menu bar"
+                : "couldn't find a text field here. copy it from the menu bar, or turn on Paste in Settings"
+        case .modifierKeysHeld:
+            return "a key is still held, so it wasn't typed. copy it from the menu bar"
+        case .secureEventInputStoppedTyping:
+            return "secure typing turned on, so typing stopped. copy it from the menu bar"
+        case .modifierKeyHeldWhileTyping:
+            return "typing stopped: a key was held. copy it from the menu bar"
         }
     }
 }
@@ -215,12 +238,31 @@ enum DictationInsertionOutcome: Equatable {
     case refused(DictationInsertionRefusal)
     /// Every method was tried and none worked (or typing was stopped).
     case failed
+    /// ⌘V was pressed and the app hadn't read the paste by the deadline: it
+    /// may still paste, and the words wait in the menu bar for Copy.
+    case pastePressedButUnread
     /// Typed as it was said (Type as I speak); `textInField` is everything
     /// the take put in the field.
     case typedAsYouSpoke(textInField: String)
     /// Part was typed as it was said, then typing stopped; the whole take
     /// waits in the menu bar for Copy.
     case partlyTypedAsYouSpoke(typedText: String, stopReason: LiveTypingStopReason)
+}
+
+extension DictationInsertionOutcome {
+    /// The pill's words after a ⌘V the app hasn't read yet.
+    static let unreadPastePillMessage = "it may still paste. if it doesn't, copy it from the menu bar"
+}
+
+/// How one method of the ladder went.
+enum DictationInsertionAttempt: Equatable {
+    case inserted
+    /// Nothing went in and nothing is left waiting: the next method may try.
+    case notInserted
+    /// ⌘V was pressed and the app hadn't read the paste by the deadline. It
+    /// may still handle the ⌘V late, so nothing else is tried: typing now
+    /// could put the words in twice.
+    case pastePressedButUnread
 }
 
 @MainActor
@@ -231,12 +273,15 @@ enum FocusedFieldTextInserter {
     /// the plan that works, with a space before it when it would otherwise
     /// run into the text before the caret. `shouldContinue` is checked
     /// between typed characters (Esc, or the user moved to another app).
+    /// `onElementTypedInto` is told the element the words went into: the
+    /// focused one of the read made last before the words went in.
     static func insert(
         _ text: String,
         into target: DictationTarget,
         lastTextInsertedIntoSameField: String?,
         isPasteFallbackEnabled: Bool,
-        shouldContinue: @escaping () -> Bool
+        shouldContinue: @escaping () -> Bool,
+        onElementTypedInto: (AccessibilityElementReference) -> Void = { _ in }
     ) async -> DictationInsertionOutcome {
         let currentFocusedTextFieldContext = target.isElfhubItself
             ? nil
@@ -256,7 +301,71 @@ enum FocusedFieldTextInserter {
             textBeforeCaret: textBeforeCaret,
             lastTextInsertedIntoSameField: lastTextInsertedIntoSameField
         ) + text
-        let circumstances = DictationInsertionCircumstances(
+        let circumstances = insertionCircumstances(
+            target: target,
+            focusedTextFieldContext: currentFocusedTextFieldContext,
+            frontmostApplication: frontmostApplication,
+            isPasteFallbackEnabled: isPasteFallbackEnabled
+        )
+
+        var elementReadMostRecently = currentFocusedTextFieldContext?.elementReference
+        var didModifierStopTyping = false
+        switch DictationInsertionPlanner.plan(text: text, circumstances: circumstances) {
+        case let .refuse(refusal):
+            return .refused(refusal)
+        case let .tryInOrder(methods):
+            let insertionOutcome = await insertByTheFirstMethodThatWorks(
+                methods,
+                insertedText: textWithSpacing,
+                attempt: { method in
+                    await perform(
+                        method,
+                        text: textWithSpacing,
+                        target: target,
+                        shouldContinue: shouldContinue,
+                        onModifierKeyHeld: { didModifierStopTyping = true }
+                    )
+                },
+                shouldContinue: shouldContinue,
+                isSecureEventInputEnabled: { IsSecureEventInputEnabled() },
+                didModifierStopTyping: { didModifierStopTyping },
+                refusalRightBeforeKeys: { method in
+                    await refusalRightBeforeKeys(
+                        method: method,
+                        text: text,
+                        waitForModifierKeysToBeReleased: { await waitForModifierKeysToBeReleased() },
+                        readCircumstances: {
+                            let freshFocusedTextFieldContext = await AccessibilityElementLocator.focusedTextFieldContext(
+                                maximumCharactersBeforeCaret: maximumCharactersBeforeCaret
+                            )
+                            elementReadMostRecently = freshFocusedTextFieldContext?.elementReference
+                            return insertionCircumstances(
+                                target: target,
+                                focusedTextFieldContext: freshFocusedTextFieldContext,
+                                frontmostApplication: NSWorkspace.shared.frontmostApplication,
+                                isPasteFallbackEnabled: isPasteFallbackEnabled
+                            )
+                        }
+                    )
+                }
+            )
+            if case .inserted = insertionOutcome, let elementReadMostRecently {
+                onElementTypedInto(elementReadMostRecently)
+            }
+            return insertionOutcome
+        }
+    }
+
+    /// What the insert ladder decides on, read now. Also used right before
+    /// typing, so both reads judge the same things.
+    private static func insertionCircumstances(
+        target: DictationTarget,
+        focusedTextFieldContext: FocusedTextFieldContext?,
+        frontmostApplication: NSRunningApplication?,
+        isPasteFallbackEnabled: Bool
+    ) -> DictationInsertionCircumstances {
+        let focusedElementFacts = focusedTextFieldContext?.elementFacts
+        return DictationInsertionCircumstances(
             isTargetElfhubItself: target.isElfhubItself,
             isTargetApplicationStillFrontmost: frontmostApplication?.processIdentifier == target.processIdentifier,
             isSecureEventInputEnabled: IsSecureEventInputEnabled(),
@@ -270,46 +379,146 @@ enum FocusedFieldTextInserter {
             focusedElementRole: focusedElementFacts?.role,
             isFocusedElementSecure: focusedElementFacts?.isSecureTextField ?? false,
             isFocusedElementInsideWebContent: focusedElementFacts?.isInsideWebContent ?? false,
-            isSelectedTextRangeSettable: currentFocusedTextFieldContext?.isSelectedTextRangeSettable ?? false,
-            isPasteFallbackEnabled: isPasteFallbackEnabled
+            isSelectedTextRangeSettable: focusedTextFieldContext?.isSelectedTextRangeSettable ?? false,
+            isPasteFallbackEnabled: isPasteFallbackEnabled,
+            // Read with the rest, after the wait: this is what the keys go on.
+            areModifierKeysHeld: FocusedFieldLiveTyper.areModifierKeysHeld()
         )
+    }
 
+    /// Whether the typed characters go on, asked before each one.
+    static func shouldContinueTyping(
+        whileTakeContinues: @escaping () -> Bool,
+        isTargetApplicationStillFrontmost: @escaping () -> Bool,
+        areModifierKeysHeld: @escaping () -> Bool,
+        onModifierKeyHeld: @escaping () -> Void = {}
+    ) -> () -> Bool {
+        // A modifier pressed after the first letters would turn the rest into
+        // shortcuts (⌘W, ⌘Q), so typing stops between characters. The stop
+        // is reported (not re-read after typing returns), so a quick tap that
+        // is already up still gets its pill.
+        {
+            guard whileTakeContinues(), isTargetApplicationStillFrontmost() else { return false }
+            if areModifierKeysHeld() {
+                onModifierKeyHeld()
+                return false
+            }
+            return true
+        }
+    }
+
+    /// The hard lines judged again on a fresh read, right before keys are
+    /// pressed (typed characters, or ⌘V): the plan's own refusals, so the
+    /// pill says the same things, and a plan that no longer holds `method`.
+    static func refusalRightBeforeKeys(
+        method: DictationInsertionMethod,
+        text: String,
+        circumstances: DictationInsertionCircumstances
+    ) -> DictationInsertionRefusal? {
         switch DictationInsertionPlanner.plan(text: text, circumstances: circumstances) {
         case let .refuse(refusal):
-            return .refused(refusal)
+            return refusal
         case let .tryInOrder(methods):
-            for method in methods {
-                if await perform(method, text: textWithSpacing, target: target, shouldContinue: shouldContinue) {
-                    return .inserted(method: method, insertedText: textWithSpacing)
-                }
-                guard shouldContinue() else { return .failed }
-            }
-            return .failed
+            // A fresh read that no longer plans this method (an unreadable or
+            // non-text field plans paste only) fails closed, whatever the
+            // Paste setting: no keys into something the planner wouldn't type into.
+            guard methods.contains(method) else { return .noTextField }
+            // Typed keys and ⌘V go only while no modifier key is held: with
+            // one down they would be shortcuts in the app. Said after the
+            // hard lines, so those pills win.
+            let pressesKeys = method == .typeCharacters || method == .paste
+            return pressesKeys && circumstances.areModifierKeysHeld ? .modifierKeysHeld : nil
         }
+    }
+
+    /// The same, after the Dictate key's modifiers are waited out (typing and
+    /// ⌘V), so what changed during the wait is seen, and a modifier still
+    /// down after it refuses (the fresh read carries it).
+    static func refusalRightBeforeKeys(
+        method: DictationInsertionMethod,
+        text: String,
+        waitForModifierKeysToBeReleased: () async -> Void,
+        readCircumstances: () async -> DictationInsertionCircumstances
+    ) async -> DictationInsertionRefusal? {
+        if method == .typeCharacters || method == .paste { await waitForModifierKeysToBeReleased() }
+        return refusalRightBeforeKeys(method: method, text: text, circumstances: await readCircumstances())
+    }
+
+    /// Tries the plan's methods in order until one puts the words in. A
+    /// pressed ⌘V the app hasn't read ends the ladder (the words wait in the
+    /// menu bar for Copy): the app may still paste them late.
+    static func insertByTheFirstMethodThatWorks(
+        _ methods: [DictationInsertionMethod],
+        insertedText: String,
+        attempt: (DictationInsertionMethod) async -> DictationInsertionAttempt,
+        shouldContinue: () -> Bool,
+        isSecureEventInputEnabled: () -> Bool = { false },
+        didModifierStopTyping: () -> Bool = { false },
+        refusalRightBeforeKeys: (DictationInsertionMethod) async -> DictationInsertionRefusal? = { _ in nil }
+    ) async -> DictationInsertionOutcome {
+        for method in methods {
+            if method == .typeCharacters || method == .paste, let refusal = await refusalRightBeforeKeys(method) {
+                // A held modifier stops only ⌘V: the ladder goes on to typing
+                // (which waits and judges again), and ends here when paste is last.
+                if method == .paste, refusal == .modifierKeysHeld, method != methods.last { continue }
+                return .refused(refusal)
+            }
+            switch await attempt(method) {
+            case .inserted:
+                return .inserted(method: method, insertedText: insertedText)
+            case .pastePressedButUnread:
+                return .pastePressedButUnread
+            case .notInserted:
+                // Typing that stopped between characters because a modifier went down.
+                if method == .typeCharacters, shouldContinue(), didModifierStopTyping() {
+                    return .refused(.modifierKeyHeldWhileTyping)
+                }
+                guard shouldContinue() else {
+                    // Secure Event Input stops the typing too: a hard line, said as one.
+                    // Typed characters already started, so for them it says typing stopped.
+                    guard isSecureEventInputEnabled() else { return .failed }
+                    return .refused(method == .typeCharacters ? .secureEventInputStoppedTyping : .secureEventInput)
+                }
+            }
+        }
+        return .failed
     }
 
     private static func perform(
         _ method: DictationInsertionMethod,
         text: String,
         target: DictationTarget,
-        shouldContinue: @escaping () -> Bool
-    ) async -> Bool {
+        shouldContinue: @escaping () -> Bool,
+        onModifierKeyHeld: @escaping () -> Void
+    ) async -> DictationInsertionAttempt {
         switch method {
         case .insertIntoElfhubTextView:
-            return insertIntoElfhubTextView(text)
+            return insertIntoElfhubTextView(text) ? .inserted : .notInserted
         case .accessibilityInsert:
-            return await AccessibilityElementActions.insertTextIntoFocusedElement(text)
+            return await AccessibilityElementActions.insertTextIntoFocusedElement(text) ? .inserted : .notInserted
         case .paste:
-            return await ClipboardPasteInserter.shared.paste(text)
+            switch await ClipboardPasteInserter.shared.paste(text) {
+            case .pasted:
+                return .inserted
+            case .commandVNotPressed:
+                return .notInserted
+            case .commandVPressedButUnread:
+                return .pastePressedButUnread
+            }
         case .typeCharacters:
-            await waitForModifierKeysToBeReleased()
-            return await ScreenActionSynthesizer.typeText(
+            // The modifiers were waited out by the check right before the keys.
+            let didTypeEverything = await ScreenActionSynthesizer.typeText(
                 DictationInsertionPlanner.textForTyping(text),
-                shouldContinue: {
-                    shouldContinue()
-                        && NSWorkspace.shared.frontmostApplication?.processIdentifier == target.processIdentifier
-                }
+                shouldContinue: shouldContinueTyping(
+                    whileTakeContinues: shouldContinue,
+                    isTargetApplicationStillFrontmost: {
+                        NSWorkspace.shared.frontmostApplication?.processIdentifier == target.processIdentifier
+                    },
+                    areModifierKeysHeld: { FocusedFieldLiveTyper.areModifierKeysHeld() },
+                    onModifierKeyHeld: onModifierKeyHeld
+                )
             )
+            return didTypeEverything ? .inserted : .notInserted
         }
     }
 
@@ -325,13 +534,13 @@ enum FocusedFieldTextInserter {
     }
 
     /// The user may still be letting go of the Dictate key's modifiers;
-    /// typed letters with a modifier held could become shortcuts in some
-    /// apps. Waits up to half a second.
+    /// typed letters or ⌘V with a modifier held could become shortcuts in
+    /// some apps. Waits up to half a second; the read after it
+    /// (`areModifierKeysHeld`) says whether one is still down, and then
+    /// no keys go.
     private static func waitForModifierKeysToBeReleased() async {
-        let modifierMask: CGEventFlags = [.maskCommand, .maskControl, .maskAlternate, .maskShift, .maskSecondaryFn]
         for _ in 0..<25 {
-            let heldFlags = CGEventSource.flagsState(.combinedSessionState)
-            if heldFlags.intersection(modifierMask).isEmpty { return }
+            if !FocusedFieldLiveTyper.areModifierKeysHeld() { return }
             try? await Task.sleep(nanoseconds: 20_000_000)
         }
     }

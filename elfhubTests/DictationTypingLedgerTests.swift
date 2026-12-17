@@ -223,6 +223,44 @@ struct DictationTypingLedgerTests {
                 "web fields can't be replaced in one step, and are never backspaced")
     }
 
+    @Test func afterAFailedReplacementTheRestGoesInOnlyWhileTheTypedWordsAreExactlyAsTyped() {
+        let ledger = ledgerAfterTypingHelloThere()
+        #expect(ledger.keyUpPlanAfterFailedReplacement(
+            finalText: "Hello there how are you",
+            circumstances: circumstances(caretLocation: 21),
+            textInTypedSpan: " Hello there"
+        ) == .appendRemainder(text: " how are you", method: .accessibilityInsert))
+        #expect(ledger.keyUpPlanAfterFailedReplacement(
+            finalText: "Hello there",
+            circumstances: circumstances(caretLocation: 21),
+            textInTypedSpan: " Hello there"
+        ) == .nothingLeft)
+
+        #expect(ledger.keyUpPlanAfterFailedReplacement(
+            finalText: "Hello there how are you",
+            circumstances: circumstances(caretLocation: 21),
+            textInTypedSpan: " Hello, there"
+        ) == .cannotFinish(.fieldChanged),
+                "the cleaned text may have gone in without being seen to: the rest would be typed twice")
+        #expect(ledger.keyUpPlanAfterFailedReplacement(
+            finalText: "Hello there how are you",
+            circumstances: circumstances(caretLocation: 21),
+            textInTypedSpan: nil
+        ) == .cannotFinish(.fieldChanged),
+                "typed words that can't be read again aren't known to be as typed")
+        #expect(ledger.keyUpPlanAfterFailedReplacement(
+            finalText: "Hello there how are you",
+            circumstances: circumstances(caretLocation: 9, selectionLength: 12),
+            textInTypedSpan: " Hello there"
+        ) == .cannotFinish(.fieldChanged),
+                "typed words still selected would be replaced by the rest")
+        #expect(ledger.keyUpPlanAfterFailedReplacement(
+            finalText: "Hello there how are you",
+            circumstances: circumstances(caretLocation: 21, isTargetApplicationStillFrontmost: false),
+            textInTypedSpan: " Hello there"
+        ) == .cannotFinish(.movedAway))
+    }
+
     @Test func typingWhenYouLetGoIsTheDefault() {
         #expect(DictationSettings.defaultTypingTiming == .whenYouLetGo)
         #expect(DictationTypingTiming.effectiveTiming(chosenTiming: .asYouSpeak, canCommitTextWhileSpeaking: false) == .whenYouLetGo,

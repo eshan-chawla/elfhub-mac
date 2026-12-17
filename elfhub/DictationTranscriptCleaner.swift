@@ -239,7 +239,46 @@ enum DictationTranscriptCleaner {
         if words(of: cleanedText).count > 8 && Double(cleanedText.count) > 1.5 * Double(rawTranscript.count) {
             return .failure(.answeredInsteadOfCleaning)
         }
+        if cleanedTextAnswersAQuestionInsteadOfCleaningIt(cleanedText: cleanedText, rawTranscript: rawTranscript) {
+            return .failure(.answeredInsteadOfCleaning)
+        }
         return .success(cleanedText)
+    }
+
+    /// Fewer cleaned words of three letters or more than this are too few for one changed word not to swing the new-word share.
+    static let minimumCleanedWordsForNewWordShareCheck = 4
+    /// A cleanup that is mostly rewording keeps almost every word; more new words than this share means it wrote its own text.
+    static let largestNewWordShare = 0.3
+    /// A transcript starting with one of these is a question, which a cleanup must keep as asked, never answer.
+    static let questionWords: Set<String> = [
+        "what", "who", "where", "when", "why", "how", "which", "is", "are", "can", "could", "do", "does", "did",
+        "should", "would", "will"
+    ]
+
+    /// True when the cleaned text looks like an answer: (a) too many of its words of three letters or more were never said, or
+    /// (b) the words began with a question word and the cleaned text does not begin with the same word.
+    private static func cleanedTextAnswersAQuestionInsteadOfCleaningIt(cleanedText: String, rawTranscript: String) -> Bool {
+        let rawWords = Set(comparableWords(of: rawTranscript))
+        let cleanedWordsOfThreeLettersOrMore = comparableWords(of: cleanedText).filter { $0.count >= 3 }
+        if cleanedWordsOfThreeLettersOrMore.count >= minimumCleanedWordsForNewWordShareCheck {
+            let newWordCount = cleanedWordsOfThreeLettersOrMore.filter { !rawWords.contains($0) }.count
+            let newWordShare = Double(newWordCount) / Double(cleanedWordsOfThreeLettersOrMore.count)
+            if newWordShare > largestNewWordShare { return true }
+        }
+        guard let rawFirstWord = firstWordBeforeAnyApostrophe(of: rawTranscript), questionWords.contains(rawFirstWord) else {
+            return false
+        }
+        return firstWordBeforeAnyApostrophe(of: cleanedText) != rawFirstWord
+    }
+
+    /// The first word, lowercased and cut at its first apostrophe ("what's" → "what"), without surrounding punctuation.
+    private static func firstWordBeforeAnyApostrophe(of text: String) -> String? {
+        guard let firstSpokenWord = words(of: text).first else { return nil }
+        let beforeApostrophe = firstSpokenWord.lowercased().split(
+            maxSplits: 1, omittingEmptySubsequences: false, whereSeparator: { $0 == "'" || $0 == "\u{2019}" || $0 == "\u{2018}" }
+        ).first.map(String.init) ?? ""
+        let lettersAndNumbersOnly = beforeApostrophe.filter { $0.isLetter || $0.isNumber }
+        return lettersAndNumbersOnly.isEmpty ? nil : lettersAndNumbersOnly
     }
 
     /// The pill's note when the words were typed as heard.
