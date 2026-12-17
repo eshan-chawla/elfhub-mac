@@ -29,7 +29,7 @@ elfhub is **desktop-first and bring-your-own-key**. There is no elfhub server, a
 
 ### See and show
 
-- **It sees what you see — when it needs to.** Your Elf asks for a look at the display under your mouse when your question is about the screen, and you can draw on the screen to show it something. Nothing is sent otherwise, except to a model that can't use tools, which gets a screenshot with each question.
+- **It sees what you see — when it needs to.** Your Elf asks for a look at the display under your mouse when your question is about the screen, and you can draw on the screen to show it something. Nothing is sent otherwise, except while it does a screen task for you and to a model that can't use tools, which gets a screenshot with each question.
 - **Points and annotates.** A pointer appears right on the element it means; highlights, circles, arrows, underlines and notes are drawn on screen in the Elf's orange, on any monitor.
 - **Writes it down.** Steps, commands and code go into a floating notepad, line by line as it talks — selectable, copyable as text or Markdown, and saved with the chat.
 
@@ -82,9 +82,9 @@ There's no elfhub server, account or analytics. This is everything that leaves y
 - **Replies read aloud** go as text to the voice you chose, when it's a cloud one (ElevenLabs or an OpenAI-compatible voice). Apple's voices and the voices you download stay on your Mac. A reminder you set is read aloud the same way.
 - **Dictation** (the Dictate key): your voice goes to the same speech service. With cleanup on, the words it heard go to the model you picked for cleanup (an Ollama model stays on your Mac). With ElevenLabs Scribe, up to 50 characters before the cursor go along with the audio, so names and capitals come out right — never from a password field, an app you've kept private (password managers are by default) or a private website.
 - **Screenshots** leave only when your Elf asks to look, when you draw on the screen, or while it does a screen task for you — and only if your model can see images (one that can't use tools gets a screenshot with each question). Password managers and private websites are left out, and card, insurance, health and ID numbers are blacked out first.
-- **Background requests to your model**, each of which you can switch off, pause or delete: a quiet chat's text, to build your main Elf's memory; a new chat's first exchange, to name it; the tasks you scheduled, at their times; and a watch, when the file or page it watches has changed.
+- **Background requests to your model**, each of which you can switch off, pause or delete: a quiet chat's text, to build your main Elf's memory; a new chat's first exchange, to name it; the tasks you scheduled, at their times; a watch, on its first check and whenever what it watches has changed; and, while "Learn kit commands as Elfs work" is on (the default; switch it off in Settings › Kits), an Elf's repair of a kit command in the background.
 - **Kits:** when you add a kit or press Check now, when an Elf saves a command, and when an Elf first uses a kit that hasn't been checked, the kit's files go to your model to be checked. Once a day, and when you press Update now, Browse, Add or Update, elfhub reads its list of official kits on GitHub and adds or updates them; switch the daily update off in Settings › Kits. Official kits are not signed: a kit is official because it is in the reviewed main branch of `eshan-chawla/elfhub-kits`, and elfhub checks each download against the size and SHA-256 in that repository's index.
-- **Web searches and pages** — only for Elfs you let use the web, and the pages you asked an Elf to watch, at the watch's times (if your Mac was offline, read again 5 minutes later, at most twice). Never anything on your own network.
+- **Web searches and pages** — only for Elfs you let use the web, and the pages you asked an Elf to watch, at the watch's times (if your Mac was offline, read again 5 minutes later, at most twice). Elfs never open a page on your own network.
 - **Model downloads** from Hugging Face — when you press Download, or when you leave "Download a natural voice" ticked during setup. No account.
 - **Balance checks** — when you press Check balances, OpenRouter, DeepSeek and ElevenLabs are asked what's left on your account, with your key.
 - **A daily update check** with GitHub (turn it off in Settings › General).
@@ -109,7 +109,7 @@ Setup takes eight short steps — name your Elf, pick a model, choose how it hea
 | **Microphone** | Push-to-talk (not needed if you only type) |
 | **Speech Recognition** | Apple's on-device speech-to-text, and saying "stop" during screen actions |
 | **Accessibility** | The global shortcut, reading on-screen controls, acting for you, and typing what you dictate |
-| **Screen Recording** | Screenshots when you ask (takes effect after a restart; setup has a Quit & reopen button) |
+| **Screen Recording** | Screenshots when your Elf looks or does a screen task (takes effect after a restart; setup has a Quit & reopen button) |
 | **Notifications** | Reminders and the results of scheduled tasks (asked when you save your first schedule) |
 
 ## Build from source

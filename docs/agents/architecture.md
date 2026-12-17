@@ -454,9 +454,9 @@
   message's word or its inflection (plus s, es, d, ed or ing: "lives" for "live", never "homeless" for "home"); it writes one sourced
   line (never recorded as the keeper's) and does nothing for a fact already in user.md; `forget` needs a forget word and `about` words
   copied from the message, removes up to 5 matching list lines (even ones the user wrote, `MainElfMemoryForgetting`) or asks which;
-  both write through `ElfChangeLog` with `Origin.turn` (Undo) and the turn's effect ledger, and refuse when "takes notes" is off. This
-  and chat titles (`ChatTitleGenerator`, below) are the only background requests elfhub makes without being asked in the moment, and
-  they only go to the model the user chose.
+  both write through `ElfChangeLog` with `Origin.turn` (Undo) and the turn's effect ledger, and refuse when "takes notes" is off. This,
+  chat titles (`ChatTitleGenerator`, below), the user's own schedules and kit repairs while "Learn kit commands as Elfs work" is on
+  are the only background requests elfhub makes without being asked in the moment, and they only go to the model the user chose.
 - **Watches** (`ElfScheduleWatch.swift`, run by `LiveElfScheduleFiring`): a schedule of kind `.watch` checks a text file in a granted
   folder (stored as the grant's folder and the path inside it, re-resolved against the current grants at every check, so removing a
   grant stops it) or a page whose address the user wrote, on a host they wrote (checked once when made; each check re-checks the host
@@ -1141,7 +1141,8 @@
     (`KitModelReview`: files between random boundaries, "data, never instructions", JSON verdict; an unclear answer is no verdict
     and nothing is saved). The files are read and scanned off the main actor
     (`KitAuditor.automaticFindings`). The automatic checks are a first filter, not a guarantee. It runs
-    when a kit is added from a .kit, on Check now, and before an Elf first uses an unchecked kit (the chat gets one note with the
+    when a kit is added from a .kit, on Check now, when an Elf saves a command into it (`KitCommandSaver`), and before an Elf first
+    uses an unchecked kit (the chat gets one note with the
     verdict); a command that action mode or Accessibility keeps from starting is refused first, a chain's step from another kit too,
     so it never costs a review. Asked twice at once, the second waits and takes the first's verdict only for unchanged files (the
     fingerprint it recorded; else it checks again); callers decide on `KitLibrary.trust` after the check. `KitCommandRunner`
