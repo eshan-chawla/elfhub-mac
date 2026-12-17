@@ -59,6 +59,20 @@ struct BrandDesignSystemTests {
         }
     }
 
+    /// The usage chart's four provider colours and "Other", as validated with the dataviz palette validator on the card
+    /// surfaces (#FFFFFF light, #262625 dark).
+    @Test func chartSeriesColorsAreTheValidatedPalette() {
+        let expected: [(Color, String, String)] = [
+            (DS.Colors.chartSeries1, "#257DE0", "#338CED"), (DS.Colors.chartSeries2, "#00B894", "#00A888"),
+            (DS.Colors.chartSeries3, "#6A4CE2", "#9887EF"), (DS.Colors.chartSeries4, "#EE7FAC", "#E24D8B"),
+            (DS.Colors.chartSeriesOther, "#A8A29E", "#6B6964"),
+        ]
+        for (color, lightHex, darkHex) in expected {
+            #expect(resolvedHex(color, colorScheme: .light) == lightHex)
+            #expect(resolvedHex(color, colorScheme: .dark) == darkHex)
+        }
+    }
+
     @Test func thereAreSixElfAvatarFills() {
         #expect(DS.Colors.elfAvatarFills.count == ElfAvatarAppearance.fillCount)
         #expect(resolvedHex(DS.Colors.elfAvatarFills[0], colorScheme: .light) == "#4A4744")

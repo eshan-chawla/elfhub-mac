@@ -111,7 +111,7 @@
   image's label (screen + coordinate space) next to the image; requests default to 8192 output tokens so thinking never truncates a reply.
   Every request body (and every raw block, item or tool input kept for replay) is serialized with sorted keys
   (`LanguageModelWireFormatSupport.requestBodyData(for:)`), so the same request is always the same bytes and the prompt cache reads it.
-  **Usage & limits** (the page's own name; the section is still "Usage and cost"): every provider reports `LanguageModelUsage` the same way
+  **Usage & limits** (Settings › Usage & limits): every provider reports `LanguageModelUsage` the same way
   (`inputTokens` = input neither read from nor written to the cache; Claude as reported, OpenAI-compatible — `stream_options.include_usage`
   asked only of `ProviderConfigurationStore.presetIdentifiersThatReportUsageWhenAsked`, usage read from any chunk that carries it,
   `prompt_tokens_details.cached_tokens` / DeepSeek's `prompt_cache_hit_tokens` and OpenRouter's `cost` —, the Responses API and Gemini's
@@ -163,10 +163,28 @@
   `NetworkSpeechAudioRequest.perform`'s `onAccepted`, which runs after the 2xx check and before the
   cancellation check (a sentence the service made is billed even if playback was stopped; a refused one is not); Apple's voice
   (`SystemSpeechSynthesisProvider.prepareSpeech`, "apple-on-device") and a downloaded voice model
-  (`OnDeviceVoiceModelLayers.makeSpeechProvider`, after each sentence is synthesized) report under "On this Mac", free. The Usage & limits
-  page shows the model ledger (`LanguageModelUsageSettingsSection`: Today / 7 days / 30 days / All time, estimated cost, tokens,
-  requests, new / cached / cache-write / output tokens and the cached share, by model with Set price…, by kind of work, the price list's
-  date, Reset usage…, which clears both ledgers). The add sheet's model lists and capability check aren't counted.
+  (`OnDeviceVoiceModelLayers.makeSpeechProvider`, after each sentence is synthesized) report under "On this Mac", free. **The Usage &
+  limits page** (`UsageAndLimitsPage`, `UsageAndLimitsViews.swift`) builds `UsagePageModel` once per render from both ledgers, the
+  limits and the user's prices, and reads `hasUnreadableUsage` once (never per card). From the top: this month against the total limit
+  ("December: $12.40 of $50.00" with a meter — ink below 80%, the warning colour with an icon and "N% used" from 80%
+  (`UsageLimitMeterState`, the gate's own thresholds), "Limit reached" at it — or "December: $12.40" with Set total limit…, the page's
+  one primary action); a banner while this month couldn't all be read ("Count from what's readable" → `acknowledgeUnreadableUsage`; its
+  ⓘ names the usage folder and the `.unreadable-<date>.json` copies and, while either ledger `isSavingSuspended`, says usage isn't being
+  saved this session and that Reset usage starts it again); the period (This month · Last month · 7 days · Today · All time,
+  `@AppStorage("usageAndLimitsSelectedPeriod")` in the store's defaults); the spend chart (`UsageSpendChart`, Swift Charts: each paid
+  provider's dollars stacked per day — per month for All time — in fixed colour order, slot 1 at the bottom and Other on top, a 2 pt
+  surface gap between segments, free providers and $0 use left out, a dollar axis, the legend below, a readout of the day's providers on
+  hover); one card per provider (`UsageProviderCardView`, the chart's table): the period's dollars (Free / Marked free, or "No price"
+  when nothing it used is priced), this month against its limit (Set limit… / "Limit $X · Change…", the same meter), Check balance
+  (OpenRouter, DeepSeek, ElevenLabs with a saved key; asked only on press), "Some use here has no price, so limits don't count it."
+  (this month's unpriced use on a provider a limit applies to, whichever period is shown), "N requests had no token counts, so they
+  aren't in the estimate.", Mark free / "Marked free · Count its cost" for a server on the user's network, and each model with its
+  units, cost or "No price" and Set price… (`LanguageModelPriceEditorSheet`, or `SpeechServicePriceEditorSheet` per hour of audio / per
+  million characters); "What used it" (closed: requests, tokens and dollars by kind of work); the footnote ("Estimates from the price
+  list. One request can go slightly over a limit.", its ⓘ on how the estimate is made); Reset usage…, which clears both ledgers ("…so
+  this month's spend limits count from zero again. Prices and limits you set stay."). A limit is set in `SpendLimitEditorSheet` (US
+  dollars a month, Remove limit), opened from the header, a card, or `CompanionManager.requestedSpendLimitScopeToEdit` (then cleared).
+  The add sheet's model lists and capability check aren't counted.
   **Spend limits, checked** (`SpendLimitGate`; model requests below, speech and voice in the next paragraph): `check(_:)` /
   `check(languageModel:)` return `.allowed` without adding anything up when no limit applies to the provider or the total. Otherwise `monthSpend()` adds this local
   calendar month from both ledgers' `spendItems` (user prices read from `SpendLimitStore.userDefaults`), leaves out always-free and
@@ -990,7 +1008,7 @@
   phrases, and a tone for the kind of app (`DictationToneCategory`) to the user's own chosen model, or the Ollama model on this Mac
   picked under "Clean up with" (`DictationCleanupModelChoice`, `DictationCleanupOnThisMac`: Ollama's OpenAI-compatible API on
   localhost, warmed at key-down with an empty generate and `keep_alive` at most every 30 s, 15 s + 1 s per 20 words to answer), in one
-  foreground request (counted as "Dictation" in Usage and cost, never from the unit-test host); a doubtful answer types the words as
+  foreground request (counted as "Dictation" in Usage & limits, never from the unit-test host); a doubtful answer types the words as
   heard with a note in the pill (also refused as an answer: over 30% of its words of 3+ letters not said, from 4 such words; or the
   words began with a question word and the answer does not begin with the same word). "Words to recognize" (Settings › Models ›
   Speech-to-text, `TranscriptionVocabularyStore`, on this Mac only) go first in every speech service's keyterms, for push-to-talk too.
@@ -1769,7 +1787,10 @@
   Claude's desktop app (warm greys, no blue chrome): the main action and the send button are plain ink (`DS.Colors.accent` = near-black in
   light, near-white in dark, `textOnAccent` the page color), still one per view; color is kept for meaning — status green/amber/red and the
   Elf's orange pen; native toggles and pickers use `DS.Colors.controlTint` (mid ink); Annotation Orange (`DS.Colors.annotate`) is only for
-  what an Elf draws on screen; `DS.Colors.contrastTint.opacity(…)` is the hover/selection wash that works in both appearances. Elfs are
+  what an Elf draws on screen; `DS.Colors.contrastTint.opacity(…)` is the hover/selection wash that works in both appearances; the
+  usage chart alone uses `DS.Colors.chartSeries1`–`chartSeries4` (blue, green, violet, pink) and `chartSeriesOther` (warm grey), a
+  palette validated for colour-vision deficiency on the light and dark card surfaces — 2 and 4 are low-contrast in light, so the chart
+  always has its legend, hover readout and the provider cards as its table. Elfs are
   drawn as `ElfAvatar`: the picture the user chose for it (`.elfhub/avatar.png`, any Elf, main included), else white initials on a rounded
   square — the main Elf always on Igloo Blue 600 (`DS.Colors.mainElfAvatarFill`, the icon's blue; its `avatarColorIndex` is ignored and it
   has no color picker), a side Elf on one of six fills (`ElfConfiguration.Identity.avatarColorIndex`, else picked from the id by

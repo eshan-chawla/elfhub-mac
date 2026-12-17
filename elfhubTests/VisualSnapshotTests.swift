@@ -457,13 +457,52 @@ struct VisualSnapshotTests {
                 size: NSSize(width: 760, height: 680),
                 appearanceName: appearanceName
             )
+            // Settings › Usage & limits on made-up usage, in the Settings column's width and button style.
             try await writeSnapshot(
-                of: LanguageModelUsageSettingsSection(usageLedger: Self.sampleUsageLedger())
-                    .padding(20)
-                    .frame(width: 640, alignment: .topLeading)
-                    .background(DS.Colors.surface1),
+                of: UsageAndLimitsPage(
+                    usageLedger: Self.sampleUsageLedger(),
+                    speechUsageLedger: Self.sampleSpeechUsageLedger(),
+                    spendLimitStore: Self.sampleSpendLimitStore()
+                )
+                .environment(\.usesSettingsListStyle, true)
+                .buttonStyle(DSButtonStyle(kind: .secondary, size: .small))
+                .tint(DS.Colors.controlTint)
+                .padding(28)
+                .frame(width: 720, alignment: .topLeading)
+                .frame(maxHeight: .infinity, alignment: .top)
+                .background(DS.Colors.background),
                 named: "usage-and-cost",
-                size: NSSize(width: 640, height: 560),
+                size: NSSize(width: 720, height: 1900),
+                appearanceName: appearanceName
+            )
+            // The chart's hover readout on yesterday's bar, which hover alone would show.
+            let sampleChartModel = try #require(UsagePageModel.build(
+                languageModelEntries: Self.sampleUsageLedger().entries,
+                speechEntries: Self.sampleSpeechUsageLedger().entries,
+                period: .thisMonth,
+                today: Date(),
+                calendar: .current,
+                limits: SpendLimits(dollarsByProviderStorageKey: [:], totalDollars: nil),
+                providerStorageKeysMarkedFree: [],
+                languageModelUserPrices: [:],
+                speechServiceUserPrices: [:],
+                isMonthSpendUnknown: false,
+                locale: .current
+            ).chart)
+            try await writeSnapshot(
+                of: UsageSpendChart(
+                    chartModel: sampleChartModel,
+                    periodDayRange: UsagePeriod.thisMonth.dayRange(today: Date(), calendar: .current),
+                    today: Date(),
+                    calendar: .current,
+                    initiallySelectedDate: Self.sampleDate(daysAgo: 1)
+                )
+                .dsCard()
+                .padding(28)
+                .frame(width: 720, alignment: .topLeading)
+                .background(DS.Colors.background),
+                named: "usage-chart-readout",
+                size: NSSize(width: 720, height: 340),
                 appearanceName: appearanceName
             )
             try await writeSnapshot(
@@ -703,7 +742,12 @@ struct VisualSnapshotTests {
         return try #require(bitmap.representation(using: .jpeg, properties: [.compressionFactor: 0.85]))
     }
 
-    /// A ledger with a month of made-up usage, for the Usage and cost card.
+    /// A day this many days before now, so the sample usage spreads over the chart's days.
+    private static func sampleDate(daysAgo: Int) -> Date {
+        Calendar.current.date(byAdding: .day, value: -daysAgo, to: Date()) ?? Date()
+    }
+
+    /// A ledger with a few weeks of made-up usage, for the Usage & limits page.
     private static func sampleUsageLedger() -> LanguageModelUsageLedger {
         let usageLedger = LanguageModelUsageLedger(
             storageDirectoryURL: FileManager.default.temporaryDirectory.appendingPathComponent("elfhub-snapshot-usage-\(UUID().uuidString)")
@@ -720,18 +764,69 @@ struct VisualSnapshotTests {
             kind: .openAICompatible, displayName: "Ollama", baseURL: "http://localhost:11434/v1", model: "qwen3-vl:8b",
             supportsVision: true, presetIdentifier: LocalModelServerPreset.ollama.rawValue
         )
-        for requestNumber in 0..<40 {
+        let openAIConfiguration = ProviderConfiguration(
+            kind: .openAICompatible, displayName: "OpenAI", baseURL: "https://api.openai.com/v1", model: "gpt-5.4",
+            supportsVision: true, presetIdentifier: "openai"
+        )
+        // A model behind a proxy on the user's network: no list price, so it can be given one or marked free.
+        let homeServerConfiguration = ProviderConfiguration(
+            kind: .openAICompatible, displayName: "Home server", baseURL: "http://192.168.1.20:8080/v1", model: "qwen3-32b",
+            supportsVision: false, presetIdentifier: nil
+        )
+        for requestNumber in 0..<120 {
             usageLedger.record(
                 usage: LanguageModelUsage(inputTokens: 1_800, outputTokens: 420, cacheReadInputTokens: 14_000, cacheCreationInputTokens: requestNumber % 5 == 0 ? 6_000 : 0),
                 webSearchCount: 0,
                 configuration: claudeConfiguration,
-                category: requestNumber % 4 == 0 ? .screenWork : .chat
+                category: requestNumber % 4 == 0 ? .screenWork : .chat,
+                date: sampleDate(daysAgo: requestNumber % 12)
+            )
+        }
+        for requestNumber in 0..<30 {
+            usageLedger.record(
+                usage: LanguageModelUsage(inputTokens: 12_000, outputTokens: 1_500),
+                webSearchCount: 0,
+                configuration: openAIConfiguration,
+                category: requestNumber % 3 == 0 ? .backgroundTask : .chat,
+                date: sampleDate(daysAgo: (requestNumber * 3) % 10)
             )
         }
         usageLedger.record(usage: LanguageModelUsage(inputTokens: 9_000, outputTokens: 2_200), webSearchCount: 2, configuration: claudeConfiguration, category: .backgroundTask)
         usageLedger.record(usage: LanguageModelUsage(inputTokens: 5_000, outputTokens: 900), webSearchCount: 0, configuration: claudeConfiguration, category: .memory)
-        usageLedger.record(usage: LanguageModelUsage(inputTokens: 3_200, outputTokens: 600), webSearchCount: 0, configuration: groqConfiguration, category: .chat)
+        usageLedger.record(usage: LanguageModelUsage(inputTokens: 3_200, outputTokens: 600), webSearchCount: 0, configuration: groqConfiguration, category: .chat, date: sampleDate(daysAgo: 4))
         usageLedger.record(usage: LanguageModelUsage(inputTokens: 2_400, outputTokens: 500), webSearchCount: 0, configuration: ollamaConfiguration, category: .chat)
+        // A stopped reply that sent no token counts, and a model with no price.
+        usageLedger.record(usage: nil, webSearchCount: 0, configuration: openAIConfiguration, category: .chat, date: sampleDate(daysAgo: 1))
+        usageLedger.record(usage: LanguageModelUsage(inputTokens: 40_000, outputTokens: 6_000), webSearchCount: 0, configuration: homeServerConfiguration, category: .chat, date: sampleDate(daysAgo: 2))
         return usageLedger
+    }
+
+    /// Speech-to-text and voice beside the models: OpenAI transcription and ElevenLabs' voice.
+    private static func sampleSpeechUsageLedger() -> SpeechServiceUsageLedger {
+        let speechUsageLedger = SpeechServiceUsageLedger(
+            storageDirectoryURL: FileManager.default.temporaryDirectory.appendingPathComponent("elfhub-snapshot-speech-usage-\(UUID().uuidString)")
+        )
+        let transcriptionTarget = SpeechServiceUsageTarget.speechToTextEndpoint(baseURL: "https://api.openai.com/v1", modelName: "gpt-transcribe")
+        let voiceTarget = SpeechServiceUsageTarget.voiceEndpoint(baseURL: "https://api.elevenlabs.io", modelName: "eleven_flash_v2_5")
+        // A voice the price list doesn't have, on the provider with a limit: its card says the limit can't count it.
+        if let unpricedVoiceTarget = SpeechServiceUsageTarget.voiceEndpoint(baseURL: "https://api.openai.com/v1", modelName: "gpt-4o-mini-tts") {
+            speechUsageLedger.record(unpricedVoiceTarget.report(characters: 12_000), date: sampleDate(daysAgo: 2))
+        }
+        for sendNumber in 0..<24 {
+            if let transcriptionTarget {
+                speechUsageLedger.record(transcriptionTarget.report(audioSeconds: 45), date: sampleDate(daysAgo: sendNumber % 8))
+            }
+            if let voiceTarget {
+                speechUsageLedger.record(voiceTarget.report(characters: 2_400), date: sampleDate(daysAgo: sendNumber % 6))
+            }
+        }
+        return speechUsageLedger
+    }
+
+    /// A store on a throwaway suite with one limit: OpenAI at $2 a month, past 80% by mid-month.
+    private static func sampleSpendLimitStore() -> SpendLimitStore {
+        let spendLimitStore = SpendLimitStore(userDefaults: UserDefaults(suiteName: "elfhub-tests-\(UUID().uuidString)") ?? UserDefaults())
+        spendLimitStore.setLimit(2, for: .provider(.service(.openAI)))
+        return spendLimitStore
     }
 }

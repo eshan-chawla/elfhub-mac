@@ -77,7 +77,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   layer that needs setup) and `ModelsSettingsContent`, the Models page: a segmented picker above one `ModelLayerCard`, set once on appear.
 - **`MainAppSettingsViews.swift`** (~1020 lines) — `SettingsCategory` (eight pages, in order: General — startup, sounds, error reports,
   updates, with Tutorial and setup (Replay the tutorial, Redo onboarding…) under More; Models (`ModelsSettingsContent`, ModelsSettingsView.swift); Providers & keys (`ProvidersAndKeysSettingsContent`);
-  Usage & limits (`UsageAndLimitsSettingsContent`, hosting the usage section);
+  Usage & limits (`UsageAndLimitsSettingsContent`, hosting `UsageAndLimitsPage` with `requestedSpendLimitScopeToEdit`);
   Tools & capabilities — acting on your screen (Take actions with only the chosen "Before acting" mode's short line (all three behind its ⓘ),
   the model for screen work (`ScreenAgentModelSettingsRow`), spoken stop, the browser extension (`BrowserExtensionSettingsRow`), the pending
   consent card; under More: steps per task, speak updates, show marks, "Record screen agent runs" (`RunTraceRecordingSettingsRow`)), web search and the Elfs' reach; Kits
@@ -1093,10 +1093,11 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`SpendLimitStore.swift`** (~120 lines) — `SpendLimitStore` (`@MainActor`, UserDefaults on this Mac): the monthly limits (per provider
   and total), private-network hosts marked free, limit notices already shown (this month's only) and the month whose unreadable usage the
   user accepted; `shared` uses a throwaway suite in the test host.
-- **`UsagePageModel.swift`** (~445 lines) — The pure data of Settings › Usage & limits: `UsagePeriod` (this month, last month, 7 days,
+- **`UsagePageModel.swift`** (~475 lines) — The pure data of Settings › Usage & limits: `UsagePeriod` (this month, last month, 7 days,
   today, all time and their day ranges), `UsagePageModel.build` (one pass over both ledgers' entries: `UsageMonthHeader`,
-  `UsageProviderCard` per provider with use or a limit, free ones last, its `UsageModelRow`s, month dollars as the gate adds them,
-  unpriced rows, requests without token counts, the not-counted warning, `kindsOfWork`), `UsageChartModel` (bars per day, per month for
+  `UsageProviderCard` per provider with use or a limit, free ones last (no limit), its `UsageModelRow`s, month dollars as the gate adds
+  them, unpriced rows, requests without token counts, the not-counted warning from this month's unpriced use, its `chartSeries`,
+  `kindsOfWork`), `UsageChartModel` (bars per day, per month for
   all time, none for today, free providers left out) and `UsageChartColorSlots` (the top four all-time spenders keep a colour slot).
 - **`SpeechLayerUsageIdentity.swift`** (~115 lines) — `SpeechLayerUsageIdentity`: the one function for the provider a speech-to-text
   choice is billed under and the two for the voice's (main mode, Elf choice) plus `paidVoice` (readiness included), the identities the speech senders record under;
@@ -1120,8 +1121,13 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   or a downloaded model, every property and session passed through, each buffer counted as free on this Mac).
 - **`SpeechServicePrices.json`** — dated speech-to-text (per hour) and voice (per million characters) prices with their sources; edit it
   to correct a price, not the code.
-- **`LanguageModelUsageViews.swift`** (~400 lines) — the Usage & limits page (`LanguageModelUsageSettingsSection`), the price
-  editor for a model without a price, number formatting.
+- **`LanguageModelUsageViews.swift`** (~225 lines) — The pieces of Usage & limits other screens share: number formatting
+  (`LanguageModelUsageFormatting`), `UsagePriceText`, and the price sheets for a model without a price (`LanguageModelPriceEditorSheet`
+  per million tokens; `SpeechServicePriceEditorSheet` per hour of audio or per million characters).
+- **`UsageAndLimitsViews.swift`** (~1385 lines) — Settings › Usage & limits: `UsageAndLimitsPage` (month header against the total
+  limit, unreadable-usage banner, period picker, Reset usage…, the page's words as statics), `UsageSpendChart` (Swift Charts stacked
+  bars in the chart colours, legend, hover readout), `UsageProviderCardView` (limit meter, Check balance on press, unpriced and
+  no-token-count lines, Mark free, model rows with Set price…), "What used it", `SpendLimitEditorSheet`, `UsageLimitMeterState`.
 - **`ServiceAccounts.swift`** (~910 lines) — Keys saved once: `ServiceAccountProvider` (what each service's key powers, key pages, hosts and
   presets), `ServiceAccountKind` (`forLanguageModel`: nil only when the model takes no key), `ServiceAccount`, `ServiceAccountSlot`,
   `ServiceAccountResolver` (pure), the secret storages (Keychain; in memory for tests), `ServiceAccountStore` (accounts, slots, keys per
@@ -1203,8 +1209,9 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   key-able non-activating floating panel on the target's screen, closed before an approved step fires), `ScreenActionApprovalPanelPlacement`
   (pure: bottom center, top center when the target is low) and `ScreenActionApprovalPopupView` (the asking Elf, what it wants to do, a
   warning for sends and deletes, Go ahead ↩ / Cancel esc, Return only after 0.6 s).
-- **`DesignSystem.swift`** (~1105 lines) — The brand as code: dynamic light/dark `DS.Colors` (palette roles, status, avatar fills,
-  annotate), `DS.Typography` (SF Pro for the interface via `interface(size:weight:)`) + `BrandFonts` (bundled Fraunces / JetBrains Mono,
+- **`DesignSystem.swift`** (~1120 lines) — The brand as code: dynamic light/dark `DS.Colors` (palette roles, status, avatar fills,
+  annotate, the usage chart's `chartSeries1`–`4` and `chartSeriesOther`),
+  `DS.Typography` (SF Pro for the interface via `interface(size:weight:)`) + `BrandFonts` (bundled Fraunces / JetBrains Mono,
   registered on first use), `DS.Spacing`, `DS.CornerRadius`, `DS.ShadowLevel`, `DS.Motion`, `DSButtonStyle` kinds, `DSIconButtonStyle`,
   `DSTooltipLabel`, `DSStatusBadge`, `dsCard()`, `dsLabelStyle()`, cursor and tooltip bridges. All UI references these tokens.
 - **`ElfAvatar.swift`** (~370 lines) — `ElfAvatarAppearance` (pure: the main Elf always on Igloo Blue, six side-Elf fills, stable fill from

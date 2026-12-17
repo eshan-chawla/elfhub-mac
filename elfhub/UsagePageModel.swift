@@ -84,6 +84,7 @@ struct UsageProviderCard: Equatable, Identifiable {
     var periodDollars: Double
     /// What the gate checks the provider's limit against, whatever the period shown.
     var monthDollars: Double
+    /// Nil for a free provider: the gate never limits it, so a limit stored for it is not shown.
     var monthLimitDollars: Double?
     var isAlwaysFree: Bool
     var isMarkedFree: Bool
@@ -93,8 +94,12 @@ struct UsageProviderCard: Equatable, Identifiable {
     /// Requests whose provider sent no token counts (a stopped reply can miss them); 0 for a free provider.
     var requestsWithoutTokenCounts: Int
     var unpricedRowCount: Int
-    /// Use with no price is left out of the dollars, and a limit applies, so the limit may be reached later than it should.
+    /// This month's use with no price is left out of the dollars, and a limit applies, so the limit may be reached later
+    /// than it should. Limits count the month, so this follows this month's use whichever period is shown.
     var showsNotCountedWarning: Bool
+    /// The provider's colour in the chart, so its card reads as the chart's table: its slot, Other for a paid provider
+    /// past the fourth, nil for a free provider or one that never cost anything (it is never charted).
+    var chartSeries: UsageChartSeries?
 
     var id: String { providerIdentity.storageKey }
     var isFree: Bool { isAlwaysFree || isMarkedFree }
@@ -240,15 +245,30 @@ struct UsagePageModel: Equatable {
             ))
         }
 
-        // One pass over everything: this month and all-time dollars of paid providers (free ones count $0, like the gate).
+        // One pass over everything: this month and all-time dollars of paid providers (free ones count $0, like the gate),
+        // and which paid providers have use without a price this month (what a limit can't see).
         var monthDollarsByProvider: [UsageProviderIdentity: Double] = [:]
         var allTimeDollarsByProvider: [UsageProviderIdentity: Double] = [:]
+        var providersWithUnpricedUseThisMonth: Set<UsageProviderIdentity> = []
         for use in allUse {
-            guard !isFree(use.providerIdentity), let costInDollars = use.costInDollars else { continue }
+            guard !isFree(use.providerIdentity) else { continue }
+            guard let costInDollars = use.costInDollars else {
+                if monthDayRange.contains(use.day) {
+                    providersWithUnpricedUseThisMonth.insert(use.providerIdentity)
+                }
+                continue
+            }
             allTimeDollarsByProvider[use.providerIdentity, default: 0] += costInDollars
             if monthDayRange.contains(use.day) {
                 monthDollarsByProvider[use.providerIdentity, default: 0] += costInDollars
             }
+        }
+        let slotsByProvider = UsageChartColorSlots.slots(allTimeDollarsByProvider: allTimeDollarsByProvider)
+        func chartSeries(of providerIdentity: UsageProviderIdentity) -> UsageChartSeries? {
+            if let colorSlot = slotsByProvider[providerIdentity] {
+                return .provider(providerIdentity, colorSlot: colorSlot)
+            }
+            return (allTimeDollarsByProvider[providerIdentity] ?? 0) > 0 ? .other : nil
         }
 
         let useInPeriod = allUse.filter { periodDayRange?.contains($0.day) ?? true }
@@ -265,7 +285,9 @@ struct UsagePageModel: Equatable {
                 use: useInPeriodByProvider[providerIdentity] ?? [],
                 monthDollars: monthDollarsByProvider[providerIdentity] ?? 0,
                 limits: limits,
-                isMarkedFree: providerStorageKeysMarkedFree.contains(providerIdentity.storageKey)
+                isMarkedFree: providerStorageKeysMarkedFree.contains(providerIdentity.storageKey),
+                hasUnpricedUseThisMonth: providersWithUnpricedUseThisMonth.contains(providerIdentity),
+                chartSeries: chartSeries(of: providerIdentity)
             )
         }.sorted { firstCard, secondCard in
             if firstCard.isFree != secondCard.isFree { return !firstCard.isFree }
@@ -290,7 +312,7 @@ struct UsagePageModel: Equatable {
             chart: makeChart(
                 period: period,
                 useInPeriod: useInPeriod,
-                slotsByProvider: UsageChartColorSlots.slots(allTimeDollarsByProvider: allTimeDollarsByProvider),
+                slotsByProvider: slotsByProvider,
                 isFree: isFree
             ),
             kindsOfWork: kindsOfWork
@@ -304,7 +326,9 @@ struct UsagePageModel: Equatable {
         use: [CostedUse],
         monthDollars: Double,
         limits: SpendLimits,
-        isMarkedFree: Bool
+        isMarkedFree: Bool,
+        hasUnpricedUseThisMonth: Bool,
+        chartSeries: UsageChartSeries?
     ) -> UsageProviderCard {
         let isAlwaysFree = providerIdentity.isAlwaysFree
         let isFree = isAlwaysFree || isMarkedFree
@@ -356,7 +380,8 @@ struct UsagePageModel: Equatable {
         }
 
         let unpricedRowCount = rows.filter(\.hasUnpricedUse).count
-        let providerLimitDollars = limits.dollarsByProviderStorageKey[providerIdentity.storageKey]
+        // The gate never limits a free provider, so a limit stored for one (set before it was marked free) isn't shown.
+        let providerLimitDollars = isFree ? nil : limits.dollarsByProviderStorageKey[providerIdentity.storageKey]
         let periodDollars = isFree ? 0 : rows.compactMap(\.costInDollars).reduce(0, +)
         return UsageProviderCard(
             providerIdentity: providerIdentity,
@@ -370,7 +395,8 @@ struct UsagePageModel: Equatable {
             rows: rows,
             requestsWithoutTokenCounts: isFree ? 0 : requestsWithoutTokenCounts,
             unpricedRowCount: unpricedRowCount,
-            showsNotCountedWarning: unpricedRowCount > 0 && (providerLimitDollars != nil || limits.totalDollars != nil)
+            showsNotCountedWarning: !isFree && hasUnpricedUseThisMonth && (providerLimitDollars != nil || limits.totalDollars != nil),
+            chartSeries: isFree ? nil : chartSeries
         )
     }
 
@@ -416,7 +442,8 @@ struct UsagePageModel: Equatable {
         }
         var dollarsByBar: [BarKey: Double] = [:]
         for use in useInPeriod {
-            guard !isFree(use.providerIdentity), let costInDollars = use.costInDollars else { continue }
+            // A use that cost nothing draws nothing, so a paid provider whose only spend is $0 adds no empty series.
+            guard !isFree(use.providerIdentity), let costInDollars = use.costInDollars, costInDollars > 0 else { continue }
             let bucketStartDay = bucket == .month ? String(use.day.prefix(7)) + "-01" : use.day
             let series: UsageChartSeries
             if let colorSlot = slotsByProvider[use.providerIdentity] {

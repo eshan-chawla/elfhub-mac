@@ -351,6 +351,107 @@ struct UsagePageModelTests {
         #expect(todayModel.chart == nil)
     }
 
+    @Test func barsStackSlotOneAtTheBottomAndOtherOnTop() throws {
+        let xAI = UsageProviderIdentity.service(.xAI)
+        let deepSeek = UsageProviderIdentity.service(.deepSeek)
+        let groq = UsageProviderIdentity.service(.groq)
+        let model = buildModel(languageModelEntries: [
+            languageModelEntry(provider: groq, model: "llama", dollars: 0.2),
+            languageModelEntry(provider: deepSeek, model: "deepseek", dollars: 0.5),
+            languageModelEntry(provider: xAI, model: "grok", dollars: 1),
+            languageModelEntry(provider: anthropic, model: "claude", dollars: 5),
+            languageModelEntry(provider: openAI, dollars: 10)
+        ])
+        let chart = try #require(model.chart)
+        let expectedOrder: [UsageChartSeries] = [
+            .provider(openAI, colorSlot: 1), .provider(anthropic, colorSlot: 2), .provider(xAI, colorSlot: 3),
+            .provider(deepSeek, colorSlot: 4), .other
+        ]
+        #expect(chart.bars.map(\.series) == expectedOrder)
+        #expect(chart.series == expectedOrder)
+    }
+
+    // MARK: Fixes carried from Task 8's review
+
+    /// Limits count the month, so use without a price this month is warned about whichever period the page shows.
+    @Test func theNotCountedWarningFollowsThisMonthsUnpricedUseWhicheverPeriodIsShown() throws {
+        let unpricedVoiceThisMonth = speechEntry(
+            day: "2026-12-10", layer: .voice, provider: openAI, model: "gpt-4o-mini-tts", pricingSource: .unknown, characters: 50_000
+        )
+        let pricedUseLastMonth = languageModelEntry(day: "2026-11-10", provider: openAI, dollars: 2)
+        for period in UsagePeriod.allCases {
+            let model = buildModel(
+                languageModelEntries: [pricedUseLastMonth],
+                speechEntries: [unpricedVoiceThisMonth],
+                period: period,
+                limits: limits([openAI.storageKey: 10])
+            )
+            let card = try #require(model.providerCards.first { $0.providerIdentity == openAI }, "\(period)")
+            #expect(card.showsNotCountedWarning, "\(period)")
+        }
+
+        // Unpriced use only last month: this month's limit sees all of this month's use, so nothing is warned about,
+        // though last month's row still says it has no price.
+        let unpricedVoiceLastMonth = speechEntry(
+            day: "2026-11-10", layer: .voice, provider: openAI, model: "gpt-4o-mini-tts", pricingSource: .unknown, characters: 50_000
+        )
+        let lastMonthModel = buildModel(speechEntries: [unpricedVoiceLastMonth], period: .lastMonth, limits: limits([openAI.storageKey: 10]))
+        let lastMonthCard = try #require(lastMonthModel.providerCards.first)
+        #expect(lastMonthCard.unpricedRowCount == 1)
+        #expect(!lastMonthCard.showsNotCountedWarning)
+    }
+
+    /// The gate never limits a host marked free, so its card shows no limit that could never trip.
+    @Test func aMarkedFreeCardCarriesNoLimit() throws {
+        let lanHost = UsageProviderIdentity.customHost("192.168.1.20")
+        let lanUse = languageModelEntry(provider: lanHost, model: "llama", pricingSource: .unknown, dollars: 0)
+        let limitsWithALANLimit = limits([lanHost.storageKey: 5])
+        let markedModel = buildModel(languageModelEntries: [lanUse], limits: limitsWithALANLimit, markedFree: [lanHost.storageKey])
+        #expect(try #require(markedModel.providerCards.first).monthLimitDollars == nil)
+        let unmarkedModel = buildModel(languageModelEntries: [lanUse], limits: limitsWithALANLimit)
+        #expect(try #require(unmarkedModel.providerCards.first).monthLimitDollars == 5)
+    }
+
+    @Test func aPaidProviderWhoseOnlySpendIsZeroAddsNoEmptyOther() {
+        let groq = UsageProviderIdentity.service(.groq)
+        let zeroDollarGroq = languageModelEntry(provider: groq, model: "llama", dollars: 0)
+        let model = buildModel(languageModelEntries: [languageModelEntry(provider: openAI, dollars: 2), zeroDollarGroq])
+        #expect(model.chart?.series == [.provider(openAI, colorSlot: 1)])
+        #expect(model.chart?.bars.contains { $0.series == .other } == false)
+        #expect(model.chart?.bars.count == 1)
+        #expect(buildModel(languageModelEntries: [zeroDollarGroq]).chart == nil)
+        #expect(model.providerCards.contains { $0.providerIdentity == groq })
+    }
+
+    /// A card wears its provider's chart colour, so the cards read as the chart's table.
+    @Test func eachCardCarriesItsChartSeries() {
+        let xAI = UsageProviderIdentity.service(.xAI)
+        let deepSeek = UsageProviderIdentity.service(.deepSeek)
+        let groq = UsageProviderIdentity.service(.groq)
+        let mistral = UsageProviderIdentity.service(.mistral)
+        let model = buildModel(
+            languageModelEntries: [
+                languageModelEntry(day: "2026-11-05", provider: openAI, dollars: 10),
+                languageModelEntry(provider: anthropic, model: "claude", dollars: 5),
+                languageModelEntry(provider: xAI, model: "grok", dollars: 1),
+                languageModelEntry(provider: deepSeek, model: "deepseek", dollars: 0.5),
+                languageModelEntry(provider: groq, model: "llama", dollars: 0.2),
+                languageModelEntry(provider: mistral, model: "mistral", dollars: 0),
+                languageModelEntry(provider: .onThisMac, model: "qwen", pricingSource: .onThisMac, dollars: 0)
+            ],
+            limits: limits([openAI.storageKey: 20])
+        )
+        func chartSeries(of providerIdentity: UsageProviderIdentity) -> UsageChartSeries? {
+            model.providerCards.first { $0.providerIdentity == providerIdentity }?.chartSeries
+        }
+        // OpenAI spent nothing this month and still keeps its colour.
+        #expect(chartSeries(of: openAI) == .provider(openAI, colorSlot: 1))
+        #expect(chartSeries(of: deepSeek) == .provider(deepSeek, colorSlot: 4))
+        #expect(chartSeries(of: groq) == .other)
+        #expect(chartSeries(of: mistral) == nil)
+        #expect(chartSeries(of: .onThisMac) == nil)
+    }
+
     // MARK: Header and kinds of work
 
     @Test func theMonthHeaderComparesSpendToTheTotalLimit() {
@@ -373,5 +474,49 @@ struct UsagePageModelTests {
         ])
         #expect(model.kindsOfWork.map(\.category) == [.chat, .memory])
         #expect(model.kindsOfWork.first?.totals.requests == 2)
+    }
+
+    // MARK: The page's words and states
+
+    @Test func theResetDialogSaysLimitsCountFromZero() {
+        #expect(UsageAndLimitsPage.resetConfirmationMessage.contains("spend limits count from zero again"))
+    }
+
+    @Test func theUnreadableBannerSaysWhereTheCopyIsAndWhenNothingIsSaved() {
+        let usageFolderPath = "~/Library/Application Support/elfhub/Usage"
+        let infoWhileSaving = UsageAndLimitsPage.unreadableUsageInfo(usageFolderPath: usageFolderPath, isSavingSuspended: false)
+        #expect(infoWhileSaving.contains(usageFolderPath))
+        #expect(!infoWhileSaving.contains("isn't being saved"))
+        let infoWhileSuspended = UsageAndLimitsPage.unreadableUsageInfo(usageFolderPath: usageFolderPath, isSavingSuspended: true)
+        #expect(infoWhileSuspended.contains(usageFolderPath))
+        #expect(infoWhileSuspended.contains("isn't being saved this session"))
+        #expect(infoWhileSuspended.contains("Reset usage starts saving again"))
+    }
+
+    @Test func aLimitMeterWarnsFromEightyPercentAndSaysWhenTheLimitIsReached() {
+        #expect(UsageLimitMeterState(spentDollars: 3.9, limitDollars: 5) == .underWay)
+        #expect(UsageLimitMeterState(spentDollars: 4, limitDollars: 5) == .approaching(percentUsed: 80))
+        #expect(UsageLimitMeterState(spentDollars: 4.999, limitDollars: 5) == .approaching(percentUsed: 99))
+        #expect(UsageLimitMeterState(spentDollars: 5, limitDollars: 5) == .reached)
+        #expect(UsageLimitMeterState(spentDollars: 7, limitDollars: 5) == .reached)
+        #expect(UsageLimitMeterState.underWay.statusText == nil)
+        #expect(UsageLimitMeterState.approaching(percentUsed: 83).statusText == "83% used")
+        #expect(UsageLimitMeterState.reached.statusText == "Limit reached")
+    }
+
+    @Test func requestsWithoutTokenCountsAreSaidInWords() {
+        #expect(UsageProviderCardView.requestsWithoutTokenCountsText(1) == "1 request had no token counts, so it isn't in the estimate.")
+        #expect(UsageProviderCardView.requestsWithoutTokenCountsText(3) == "3 requests had no token counts, so they aren't in the estimate.")
+    }
+
+    @Test func aLimitIsReadFromWhatTheUserTyped() {
+        #expect(SpendLimitEditorSheet.limitDollars(fromText: "12.50") == 12.5)
+        #expect(SpendLimitEditorSheet.limitDollars(fromText: " $20 ") == 20)
+        #expect(SpendLimitEditorSheet.limitDollars(fromText: "7,5") == 7.5)
+        #expect(SpendLimitEditorSheet.limitDollars(fromText: "1,000") == 1_000)
+        #expect(SpendLimitEditorSheet.limitDollars(fromText: "1.234,56") == 1_234.56)
+        #expect(SpendLimitEditorSheet.limitDollars(fromText: "0") == nil)
+        #expect(SpendLimitEditorSheet.limitDollars(fromText: "-3") == nil)
+        #expect(SpendLimitEditorSheet.limitDollars(fromText: "lots") == nil)
     }
 }

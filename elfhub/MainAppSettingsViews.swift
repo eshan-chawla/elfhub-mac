@@ -22,7 +22,8 @@ enum SettingsCategory: String, CaseIterable, Identifiable, Hashable {
     /// Every key elfhub holds, saved once and used by every layer of its
     /// service, and the ChatGPT sign-in.
     case providersAndKeys
-    /// Tokens and estimated cost of the model requests, kept on this Mac.
+    /// What each provider cost (models, speech-to-text and voice) and the
+    /// monthly spend limits, kept on this Mac.
     case usageAndLimits
     /// What Elfs can do beyond the model: act on your screen (computer use),
     /// search the web, and what they reach.
@@ -75,7 +76,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable, Hashable {
         case .providersAndKeys:
             return "Your keys and sign-ins, each saved once in your Keychain."
         case .usageAndLimits:
-            return "Tokens and estimated cost of your model requests, kept on this Mac."
+            return "What each provider cost, and monthly spend limits, kept on this Mac."
         case .tools:
             return "Act on your screen, search the web, and reach pages and folders."
         case .kits:
@@ -128,7 +129,7 @@ struct SettingsCategoryPage: View {
             case .providersAndKeys:
                 ProvidersAndKeysSettingsContent(companionManager: companionManager)
             case .usageAndLimits:
-                UsageAndLimitsSettingsContent()
+                UsageAndLimitsSettingsContent(companionManager: companionManager)
             case .tools:
                 ToolsAndCapabilitiesSettingsContent(companionManager: companionManager)
             case .kits:
@@ -198,10 +199,13 @@ private struct GeneralSettingsContent: View {
 
 // MARK: - Usage & limits
 
-/// Tokens and estimated cost of the model requests (`LanguageModelUsageViews.swift`).
+/// What each provider cost and the monthly spend limits (`UsageAndLimitsViews.swift`). A "Raise limit" button
+/// elsewhere opens a limit's editor here through `requestedSpendLimitScopeToEdit`.
 private struct UsageAndLimitsSettingsContent: View {
+    @ObservedObject var companionManager: CompanionManager
+
     var body: some View {
-        LanguageModelUsageSettingsSection(usageLedger: LanguageModelUsageLedger.shared)
+        UsageAndLimitsPage(requestedSpendLimitScopeToEdit: $companionManager.requestedSpendLimitScopeToEdit)
     }
 }
 

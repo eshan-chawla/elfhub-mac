@@ -102,7 +102,8 @@ One entry per test file, with what it covers.
   main Elf's page, a side Elf's Work view, the Elf settings sheet, the main window's pages (`MainAppView(…,
   showsPagesBeforeSetupForSnapshots:)`), the menu bar panel, the notepad and the status pill, the "Screen agent" card folded and open
   (with Replay), a run trace's replay on a click step and a drag step and Settings' list of replays (`computerUseRunReplay`, from a
-  throwaway store with drawn screens), in light and dark — only when `TEST_RUNNER_ELFHUB_SNAPSHOT_DIR` is set)
+  throwaway store with drawn screens), Usage & limits with sample usage and the chart's hover readout (`usage-and-cost`,
+  `usage-chart-readout`), in light and dark — only when `TEST_RUNNER_ELFHUB_SNAPSHOT_DIR` is set)
 - `MainElfMemoryTests` (only quiet, unfolded main chats, oldest first; an imported Elf's chat never
   folded, even after the Elf is deleted; transcript keeps text and notepads, drops errors; a quoted
   addition folded once through the change log with its source comment and undoable; a fact quoted only from the Elf never written; user.md
@@ -149,7 +150,7 @@ One entry per test file, with what it covers.
   rosters never move siblings; a side Elf's own user.md moved into its files once through the change log, an Undo staying undone, a
   starter-only one removed, an existing notes-about-you.md never overwritten, the main Elf's never moved)
 - `BrandDesignSystemTests` (palette roles in light and dark, the interface in the system font and Inter no longer bundled, bundled fonts
-  load, Fraunces axes, avatar initials and fills, older elf.json without an avatar color)
+  load, Fraunces axes, avatar initials and fills, older elf.json without an avatar color, the usage chart's validated colours)
 - `ElfAvatarPictureTests` (the main Elf always on Igloo Blue even with a saved color, side Elfs keep theirs, any picture becomes a small
   square without blowing small ones up, non-pictures refused, saved in `.elfhub/` out of the tools' reach, shown at once and removable, main
   can have one, a deleted Elf's folder never comes back)
@@ -215,7 +216,10 @@ One entry per test file, with what it covers.
 - `UsagePageModelTests` (the periods' days, a provider's models and speech added up, unpriced speech and voice warned only under a limit,
   a price the user set counting, a private-network host markable free and then $0, requests without token counts shown for paid
   providers only, other custom endpoints' own card, a limit with no use still a card, card order, month dollars agreeing with the spend
-  limit gate, chart colours staying with their provider across periods, all time by month, none for today, the month header)
+  limit gate, chart colours staying with their provider across periods, all time by month, none for today, the month header; slot 1
+  at the bottom of a stack and Other on top, the not-counted warning following this month whichever period is shown, a marked-free card
+  without a limit, a $0 paid provider adding no Other, each card's chart series; the page's words: Reset, the unreadable banner's ⓘ
+  with and without saving suspended, the limit meter from 80% and at the limit, requests without token counts, a typed limit read)
 - `SpeechLayerUsageIdentityTests` (also `SpeechLayerUsageIdentityWiringTests`: a voice not set up unchecked, every Scribe stream model and the
   OpenAI live resend counted where checked, a reminder read by the system voice at a limit; the speech-to-text and voice identities matching where the senders count, an Elf's own voice under its
   service, a paid speech service refused at its limit, on-device and localhost never refused, the pill lines)
