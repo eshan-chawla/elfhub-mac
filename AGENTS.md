@@ -60,7 +60,7 @@ These are spread through the reference files; they are collected here so they're
 - **Licenses**: AGPL-3.0. Keep the Clicky (MIT) and OpenWhispr (MIT) third-party sections in `NOTICE`, `LICENSES/clicky-MIT.txt`, `LICENSES/openwhispr-MIT.txt` and `elfhub/ThirdPartyNotices.txt`; the fonts' and Swift packages' licenses in `LICENSES/` and both notices — update them when a package is added or bumped, never remove them.
 - **App icon is not AGPL** (all rights reserved by Eshan Chawla, `brand/LICENSE.md`, top of `NOTICE`): never reuse it elsewhere or drop those notices; rebuild icon sizes only with `swift -O scripts/icon/make-app-icon.swift` from `brand/source/`, and the menu bar glyph only with `swift scripts/icon/make-menu-bar-icon.swift`.
 - **Updates**: only the published app (`com.elfhub.os`) runs Sparkle; Xcode and contributor builds never update.
-- **Editable data files**: change the ElevenLabs voice defaults in `elfhub/ElevenLabsVoicePresets.json` and model prices in `LanguageModelPrices.json` and speech-to-text and voice prices in `SpeechServicePrices.json`, not in code.
+- **Editable data files**: change the ElevenLabs voice defaults in `elfhub/ElevenLabsVoicePresets.json`, model prices in `LanguageModelPrices.json` and speech-to-text and voice prices in `SpeechServicePrices.json`, not in code.
 
 ## Interaction Modes
 

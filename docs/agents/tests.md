@@ -201,7 +201,10 @@ One entry per test file, with what it covers.
   per million characters, this Mac free and unlisted models unpriced, speech addresses grouped by host, sends added up per day and model, a
   price the user set for an unpriced service, speech prices kept apart from model prices, saving, reading back and reset, the test host's
   own folder, a provider's spend over the days asked across models, speech and voice, unpriced items adding nothing)
-  — also holds `CapturedSpeechUsageReports` and `temporarySpeechLedger()` for the speech and voice client tests
+  — also holds `CapturedSpeechUsageReports` and `temporarySpeechLedger()` for the speech and voice client tests, and
+  `VoiceUsageCountingTests` (voice services under their provider and priced per character, Apple's voice counted free, an ElevenLabs or
+  OpenAI-compatible sentence counted only when the service answers 2xx, one stopped after the answer still counted, a local server
+  "On this Mac"; every send through a canned sender, none to the network)
 - `SpeechToTextUsageCountingTests` (a stream's audio reported once it opened, once however its end races, from any thread, never for
   a connection that never opened or ended first; a connection billed for the time it stayed open; a buffer counted by its frames and
   rate; a failed Scribe stream's seconds counted beside its upload and only what reached the stream; a stream that never opened counting

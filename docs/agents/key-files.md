@@ -439,9 +439,10 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   window), `ChatConversationSidebarList` (the main window's sidebar), spoken-question markers and collapsible saved-screenshot rows with the
   in-app viewer sheet.
 - **`TextChatWindowManager.swift`** (~53 lines) — Owns the compact chat `NSWindow`, sharing the app's single `TextChatViewModel`.
-- **`SpeechSynthesisProvider.swift`** (~425 lines) — `SpeechOutputMode`, `ElfSpeechChoice` (an elf's own voice or main's),
+- **`SpeechSynthesisProvider.swift`** (~450 lines) — `SpeechOutputMode`, `ElfSpeechChoice` (an elf's own voice or main's),
   `SpeechSynthesisEndpointPreset`, `OpenAICompatibleSpeechSettings`, `SystemVoiceSettings`, prepare/play speech providers
-  (`NetworkAudioSpeechSynthesisProvider`, on-device `AVSpeechSynthesizer`), `CompanionEarcon`.
+  (`NetworkAudioSpeechSynthesisProvider`, on-device `AVSpeechSynthesizer`, which counts each sentence's characters as free usage),
+  `CompanionEarcon`.
 - **`SystemVoiceChooser.swift`** (~480 lines) — The Apple voice chooser: `SystemVoiceOption` / `SystemVoiceCatalog` (installed voices for
   the user's language, most natural → standard → novelty (hidden unless asked), one entry per name and region, search, selected voice always
   listed), `SystemVoicePreviewPlayer` (per-voice sample), and `SystemVoiceChooserSheet` (refreshes when voices finish downloading).
@@ -735,7 +736,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`OnDeviceVoiceModelStore.swift`** (~445 lines) — Downloads (anonymous, with progress, cancellable), installed list, delete, active model
   and voice per layer, repo check before downloading.
 - **`OnDeviceVoiceModelLayers.swift`** (~265 lines) — The downloaded models as layer choices: `OnDeviceVoiceModelLayers.shared` (store +
-  engine, readiness and what's missing, preloading, the voice provider), `OnDeviceModelTranscriptionProvider` and
+  engine, readiness and what's missing, preloading, the voice provider, which counts its sentences as free usage), `OnDeviceModelTranscriptionProvider` and
   `OnDeviceModelTranscriptionSession` (push-to-talk audio collected as 16 kHz 16-bit mono, transcribed when the user lets go: silent
   takes skipped, long ones in pieces cut at pauses, an empty answer tried once more).
 - **`OnDeviceTranscriptionGuards.swift`** (~115 lines) — Pure: `OnDeviceTranscriptGuards` (`[BLANK_AUDIO]` is no words) and
@@ -745,8 +746,9 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   voice picker, pasted Hugging Face repos, reveal in Finder.
 - **`OnDeviceVoiceModelRuntime.swift`** (~200 lines) — Actor running the downloaded models with MLX (load once, sentence → WAV, PCM →
   transcript) and `OnDeviceVoiceAudioConversion`.
-- **`ElevenLabsTTSClient.swift`** (~136 lines) — Per-sentence network TTS: ElevenLabs with the user's key and voice, and
-  `OpenAICompatibleSpeechClient` for `/audio/speech`.
+- **`ElevenLabsTTSClient.swift`** (~200 lines) — Per-sentence network TTS: ElevenLabs with the user's key and voice, and
+  `OpenAICompatibleSpeechClient` for `/audio/speech`; both report the characters of each sentence the service accepted
+  (`NetworkSpeechAudioRequest.perform`'s `onAccepted`, `SpeechServiceUsageTarget.elevenLabsVoice`) and take a test-only request sender.
 - **`ElevenLabsVoices.swift`** (~420 lines) — Choosing ElevenLabs voices: `ElevenLabsVoicePresetCatalog` (reads
   `ElevenLabsVoicePresets.json`, built-in fallback), `ElevenLabsAccountVoice` (the voice-list request and reading it),
   `ElevenLabsVoiceDirectory` (the account's voices, loaded when a picker appears), `ElevenLabsVoiceAssignment` (automatic main voice, a

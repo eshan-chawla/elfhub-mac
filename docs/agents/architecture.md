@@ -145,7 +145,12 @@
   named service its provider, any other address its own host), and a price the user sets for an unpriced model
   (`SpeechServiceUserPrices`, keyed `UsageModelKey.speech`, per hour or per million characters) applies when shown. Both ledgers give
   `[UsageSpendItem]` (day, provider, model key, cost or nil when unpriced; `spendItems`), which `UsageSpendTotals.dollarsByProvider`
-  adds up for the days asked — what phase 4's spend limits sum. The Usage & limits
+  adds up for the days asked — what phase 4's spend limits sum. **Voice characters** are counted where speech is made, so replies, side
+  Elfs' own voices, reminders and voice previews all count: `ElevenLabsTTSClient` and `OpenAICompatibleSpeechClient` report the
+  sentence's characters through `NetworkSpeechAudioRequest.perform`'s `onAccepted`, which runs after the 2xx check and before the
+  cancellation check (a sentence the service made is billed even if playback was stopped; a refused one is not); Apple's voice
+  (`SystemSpeechSynthesisProvider.prepareSpeech`, "apple-on-device") and a downloaded voice model
+  (`OnDeviceVoiceModelLayers.makeSpeechProvider`, after each sentence is synthesized) report under "On this Mac", free. The Usage & limits
   page shows the model ledger (`LanguageModelUsageSettingsSection`: Today / 7 days / 30 days / All time, estimated cost, tokens,
   requests, new / cached / cache-write / output tokens and the cached share, by model with Set price…, by kind of work, the price list's
   date, Reset usage…, which clears both ledgers). The add sheet's model lists and capability check aren't counted.

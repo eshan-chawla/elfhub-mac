@@ -204,3 +204,99 @@ struct SpeechServiceUsageTests {
         #expect(totals == [.service(.groq): 1.5])
     }
 }
+
+// MARK: - Voice characters
+
+/// Answers a voice client's request with a fixed status, so no test reaches a voice service.
+private final class CannedVoiceAnswers: @unchecked Sendable {
+    private let lock = NSLock()
+    private let statusCode: Int
+    private(set) var sentRequests: [URLRequest] = []
+
+    init(statusCode: Int) { self.statusCode = statusCode }
+
+    func send(_ request: URLRequest) async throws -> (Data, URLResponse) {
+        lock.lock()
+        sentRequests.append(request)
+        lock.unlock()
+        let response = HTTPURLResponse(url: request.url!, statusCode: statusCode, httpVersion: nil, headerFields: nil)!
+        return (Data([1, 2, 3]), response)
+    }
+}
+
+@MainActor
+struct VoiceUsageCountingTests {
+
+    @Test func voiceServicesReportUnderTheirProvider() throws {
+        #expect(SpeechServiceUsageTarget.elevenLabsVoice == SpeechServiceUsageTarget(layer: .voice, providerIdentity: .service(.elevenLabs), modelIdentifier: "eleven_flash_v2_5"))
+        let elevenLabsSentence = SpeechServicePricing.price(SpeechServiceUsageTarget.elevenLabsVoice.report(characters: "Hello there.".count), priceList: .bundled)
+        #expect(abs(elevenLabsSentence.costInDollars - 12 * 40 / 1_000_000) < 1e-12)
+        #expect(try #require(SpeechServiceUsageTarget.voiceEndpoint(baseURL: "https://api.openai.com/v1", modelName: "tts-1")).providerIdentity == .service(.openAI))
+        #expect(try #require(SpeechServiceUsageTarget.voiceEndpoint(baseURL: "http://localhost:8880/v1", modelName: "kokoro")).providerIdentity == .onThisMac)
+    }
+
+    @Test func appleVoiceCountsItsCharactersAsFree() async {
+        let reports = CapturedSpeechUsageReports()
+        let systemVoice = SystemSpeechSynthesisProvider(voiceIdentifierOverride: nil, usageReporter: reports.reporter)
+        _ = try? await systemVoice.prepareSpeech(for: "Hi there.")
+        #expect(reports.all == [SpeechServiceUsageTarget.onThisMac(.voice, modelIdentifier: "apple-on-device").report(characters: 9)])
+    }
+
+    @Test func anElevenLabsSentenceIsCountedOnlyWhenTheServiceAcceptsIt() async throws {
+        let reports = CapturedSpeechUsageReports()
+        let refusedAnswers = CannedVoiceAnswers(statusCode: 401)
+        let refusedClient = ElevenLabsTTSClient(apiKey: "test-key", voiceIdentifier: "voice", usageReporter: reports.reporter, replacementRequestSender: refusedAnswers.send)
+        await #expect(throws: Error.self) { _ = try await refusedClient.synthesizeSpeechAudio(for: "Hello there.") }
+        #expect(reports.all.isEmpty)
+
+        let acceptedAnswers = CannedVoiceAnswers(statusCode: 200)
+        let acceptedClient = ElevenLabsTTSClient(apiKey: "test-key", voiceIdentifier: "voice", usageReporter: reports.reporter, replacementRequestSender: acceptedAnswers.send)
+        let audio = try await acceptedClient.synthesizeSpeechAudio(for: "Hello there.")
+        #expect(audio == Data([1, 2, 3]))
+        #expect(acceptedAnswers.sentRequests.count == 1)
+        #expect(reports.all == [SpeechServiceUsageTarget.elevenLabsVoice.report(characters: 12)])
+    }
+
+    @Test func aSentenceStoppedAfterTheServiceAnsweredIsStillCounted() async {
+        let reports = CapturedSpeechUsageReports()
+        let acceptedAnswers = CannedVoiceAnswers(statusCode: 200)
+        let client = ElevenLabsTTSClient(apiKey: "test-key", voiceIdentifier: "voice", usageReporter: reports.reporter, replacementRequestSender: acceptedAnswers.send)
+        let stoppedTask = Task { () -> Data in
+            // Stopped while the request is in flight: the answer still arrives, cancellation is seen after it.
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await client.synthesizeSpeechAudio(for: "Hello there.")
+        }
+        _ = try? await stoppedTask.value
+        #expect(reports.all == [SpeechServiceUsageTarget.elevenLabsVoice.report(characters: 12)])
+    }
+
+    @Test func anOpenAICompatibleSentenceIsCountedUnderItsHost() async throws {
+        let reports = CapturedSpeechUsageReports()
+        let openAIAnswers = CannedVoiceAnswers(statusCode: 200)
+        let openAIClient = OpenAICompatibleSpeechClient(
+            baseURL: "https://api.openai.com/v1", apiKey: "test-key", modelName: "tts-1", voiceName: "alloy",
+            usageReporter: reports.reporter, replacementRequestSender: openAIAnswers.send
+        )
+        _ = try await openAIClient.synthesizeSpeechAudio(for: "Good morning.")
+        let localAnswers = CannedVoiceAnswers(statusCode: 200)
+        let localClient = OpenAICompatibleSpeechClient(
+            baseURL: "http://localhost:8880/v1", apiKey: nil, modelName: "kokoro", voiceName: "af",
+            usageReporter: reports.reporter, replacementRequestSender: localAnswers.send
+        )
+        _ = try await localClient.synthesizeSpeechAudio(for: "Hi.")
+        let refusedAnswers = CannedVoiceAnswers(statusCode: 500)
+        let refusedClient = OpenAICompatibleSpeechClient(
+            baseURL: "https://api.openai.com/v1", apiKey: "test-key", modelName: "tts-1", voiceName: "alloy",
+            usageReporter: reports.reporter, replacementRequestSender: refusedAnswers.send
+        )
+        _ = try? await refusedClient.synthesizeSpeechAudio(for: "Never counted.")
+
+        #expect(reports.all == [
+            SpeechServiceUsageTarget.voiceEndpoint(baseURL: "https://api.openai.com/v1", modelName: "tts-1")!.report(characters: 13),
+            SpeechServiceUsageTarget.voiceEndpoint(baseURL: "http://localhost:8880/v1", modelName: "kokoro")!.report(characters: 3),
+        ])
+        // The bytes sent are the request the client always built.
+        let sentOpenAIRequest = try #require(openAIAnswers.sentRequests.first)
+        #expect(sentOpenAIRequest.url?.absoluteString == "https://api.openai.com/v1/audio/speech")
+    }
+}
