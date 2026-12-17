@@ -65,7 +65,8 @@ struct InspectPageTool: ElfTool {
     static func outlineResultText(address: String, title: String, withinSelector: String, outlineText: String, wasCut: Bool) -> String {
         var resultText = "the page as an outline"
         if !withinSelector.isEmpty { resultText += " within \(withinSelector)" }
-        let titleLine = title.isEmpty ? "" : "title: \(title)\n"
+        let singleLineTitle = UntrustedContentFence.singleLineTitle(title)
+        let titleLine = singleLineTitle.isEmpty ? "" : "title: \(singleLineTitle)\n"
         let fencedText = "address: \(address)\n\(titleLine)\n" + outlineText
         resultText += ":\n" + UntrustedContentFence.fenced(fencedText, describedAs: "page outline, with the page's own address and title")
         if wasCut {

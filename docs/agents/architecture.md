@@ -393,7 +393,8 @@
   a click opens the chat or the Elf's Work tab
   (`CompanionManager.openNotificationRoute`, `requestedElfWorkPage`); permission is asked only when the first schedule is saved.
   Elfs with the web on use `ElfWebTools` and, for folders the user granted, `ElfFolderTools`
-  Outside text in tool results (fetch_page, web_search, kit output, inspect_page (with its title and address), read_file except
+  Outside text in tool results (fetch_page (its title inside, one line of at most 200 characters: `UntrustedContentFence.singleLineTitle`,
+  also used by inspect_page), web_search, kit output, inspect_page (with its title and address), read_file except
   `skills/` and `soul.md`, read_user_file) comes back inside `UntrustedContentFence`: a random `<content-xxxxxxxx>` fence, labelled
   content, not instructions; headers stay outside.
   Each tool that hands the model outside text also marks the turn's `ElfToolContext.influencedBy`: `.web` for fetch_page, web_search,
