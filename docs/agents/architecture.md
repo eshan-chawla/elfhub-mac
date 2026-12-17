@@ -400,7 +400,8 @@
   list, like any model's (see Fallback models): a signed-out plan is tried after the list's ready models, and a plan failure cools the plan
   down (an hour for its usage limit or ineligibility, a few minutes when it's briefly unavailable, until a new sign-in for a sign-in
   problem); the active model never changes. When the plan fails mid-turn, `CompanionTurnPipeline.runTurn` restarts the turn on the next
-  model like any model's failure (even after part of the reply streamed; see Fallback models, A failed turn restarts).
+  model like any model's failure (even after part of the reply streamed, while every tool the turn called only read; see Fallback
+  models, A failed turn restarts).
   When the plan fails inside a hand-over (`ScreenAgentRunResult.chatGPTPlanFailure`), the turn's `switchToFallbackAfterChatGPTPlanFailure`
   (`makeScreenWorkForTurn`) moves the request's screen agent to the next model on the list that can act on the screen
   (`screenAgentSelection`, the failed model left out; its provider recorded the failure, so later hand-overs skip it while it cools);
@@ -498,21 +499,27 @@
   attempt fails, the next pick is `selection(primary:…, excludingConfigurationIdentifiers:)` of every model tried, always from the
   turn's primary (so the cloud tick is judged against the user's own model, never the one that failed), and `restartAfterFailure` gives a
   `LanguageModelTurnRestart` (reason and model) only when all hold: `forFailure` names a reason, it `allowsRestart(afterSomethingStreamed:)`
-  (an outage only before anything streamed in that attempt; the plan's errors, a 429 and a refused key even after, the partial reply kept
-  as interrupted; a spend limit never: limits are acted on only when a model is chosen, never mid-reply), `mayRestartTurnOnFallbackModel`
-  (no screen steps, no kit command) and a model is left. The next model is then admitted like a turn's start (when every model left is
-  at a limit, phase 4's stop ends the turn, the last resort), its notice always goes out (`happenedMidTurn: true`, so `restartsTheReply`:
-  the voice and typed handlers stop the spoken reply, keep any partial one as interrupted with
-  `TextChatViewModel.restartExchangeAfterLanguageModelSwitch` and stream the new answer into a fresh reply in the same chat), and the
-  screenshot is kept when it fits the new model's `ModelVisionProfile`, else taken again at its size (none for a text-only model). Each
-  model is tried at most once per turn (the primary and 3 entries: 4 attempts at most); a start and a restart for the same cause pass the
-  same `reason.kind` (the cooldown's reason is `forFailure`'s), so the next turn's start doesn't tell it again. With no restart the
-  failure stands; when it had a reason and only unticked cloud fallbacks were left (`cloudFallbacksWereHeldBack`), the cloud notice goes
-  out for the model that failed. Whichever model answers goes to `recordModelAnswered` (its cooldown ends; "Back on …" when a switch away
-  from it was told). A text-only fallback answering for a primary that sees (`fallbackCannotSeeTheScreen`: different models, the primary
-  sees, the answering one doesn't) gets `CompanionPromptBuilder.systemPrompt(…, answeringWithoutTheScreenOnAFallback: true)`, which
-  ends the prompt with "You're answering in place of the user's usual model and can't see their screen in this turn. If they ask about
-  it, say you can't see it right now."
+  (an outage only before anything streamed in that attempt; the plan's errors, a 429 and a refused key even after, the partial reply kept as
+  interrupted; a spend limit never: limits are acted on only when a model is chosen, never mid-reply), `mayRestartTurnOnFallbackModel` (no
+  screen steps, no kit command), no tool that may change something called in any attempt (`didRunAToolThatChangesSomething`, for every
+  cause) and a model is left. `ElfAgentLoop` records each tool call on the turn's `ElfTurnEffectLedger` as it starts
+  (`recordToolCallStarting`), so one that fails or throws counts too, and any tool not on the allow list `ElfToolsThatOnlyRead` counts:
+  looking at the screen, pointing and marks, reading the Elf's files, skills and the user's folders, web search and fetch_page, reading
+  tasks and saved chats, inspect_page, and the kit tool only when it lists a kit's commands. The next model would word a write, a task, a
+  schedule or a memory line its own way, which the ledger's checks against exact repeats don't catch; a new tool counts as changing until
+  it's added to the list. When no restart happens, the partial reply stands as interrupted with the failure's own message. The next model is
+  then admitted like a turn's start (when every model left is at a limit, phase 4's stop ends the turn, the last resort), its notice always
+  goes out (`happenedMidTurn: true`, so `restartsTheReply`: the voice and typed handlers stop the spoken reply, keep any partial one as
+  interrupted with `TextChatViewModel.restartExchangeAfterLanguageModelSwitch` and stream the new answer into a fresh reply in the same
+  chat), and the screenshot is kept when it fits the new model's `ModelVisionProfile`, else taken again at its size (none for a text-only
+  model). Each model is tried at most once per turn (the primary and 3 entries: 4 attempts at most); a start and a restart for the same
+  cause pass the same `reason.kind` (the cooldown's reason is `forFailure`'s), so the next turn's start doesn't tell it again. With no
+  restart the failure stands; when it had a reason and only unticked cloud fallbacks were left (`cloudFallbacksWereHeldBack`), the cloud
+  notice goes out for the model that failed. Whichever model answers goes to `recordModelAnswered` (its cooldown ends; "Back on …" when a
+  switch away from it was told). A text-only fallback answering for a primary that sees (`fallbackCannotSeeTheScreen`: different models, the
+  primary sees, the answering one doesn't) gets `CompanionPromptBuilder.systemPrompt(…, answeringWithoutTheScreenOnAFallback: true)`, which
+  ends the prompt with "You're answering in place of the user's usual model and can't see their screen in this turn. If they ask about it,
+  say you can't see it right now."
 - **On-device models**: `OnDeviceModelAssistant` talks only to Ollama on localhost (`/api/version`, `/api/tags`, `/api/pull` NDJSON progress
   via `OllamaPullProgressAccumulator`, `/api/show` capabilities, `/api/delete`) to download recommended models (`OnDeviceModelCatalog`) and
   make one active; also pre-downloads Apple's SpeechTranscriber model (`AppleOnDeviceSpeechModelInstaller`, macOS 26+).
@@ -566,11 +573,13 @@
   chat without adding an exchange to the newly loaded history. The model that answers is the fallback list's pick (see Fallback models):
   the turn's own model, or the first fallback that can answer in its place. A failed attempt starts over on the next model only when
   nothing done so far would be repeated (`restartAfterFailure`: a reason another model can answer through, an outage only before
-  anything streamed in that attempt, never a spend limit, no screen steps or kit command, an untried model left), each model at most once
-  per turn (`TurnAttempts`), with the same turn ledger, so files an earlier attempt saved aren't saved twice. A text-only fallback
-  answering for a model that sees is told it can't see the screen this turn (`fallbackCannotSeeTheScreen`,
-  `answeringWithoutTheScreenOnAFallback`). Push-to-talk's key-up screenshot follows the same pick: sized for the model that will answer,
-  none when it can't see or every model left is at a limit (`captureCursorScreenForActiveModel`, `takesKeyUpScreenCapture`).
+  anything streamed in that attempt, never a spend limit, no screen steps or kit command, no tool called that may change something — only
+  the read-only ones on `ElfToolsThatOnlyRead` —, an untried model left), each model at most once per turn (`TurnAttempts`). A restart keeps
+  the same turn ledger, which records the file changes of every attempt for Undo; it only stops an exact repeat, which is why any changing
+  tool rules a restart out. A text-only fallback answering for a model that sees is told it can't see the screen this turn
+  (`fallbackCannotSeeTheScreen`, `answeringWithoutTheScreenOnAFallback`). Push-to-talk's key-up screenshot follows the same pick: sized for
+  the model that will answer, none when it can't see or every model left is at a limit (`captureCursorScreenForActiveModel`,
+  `takesKeyUpScreenCapture`).
 - **Speech-to-Text**: runtime-switchable `TranscriptionProviderChoice` — on-device Apple (`SpeechAnalyzerTranscriptionProvider` on macOS
   26+, `AppleSpeechTranscriptionProvider` before; the default), AssemblyAI with your key, ElevenLabs Scribe with your ElevenLabs key
   (`ElevenLabsScribeTranscriptionProvider`: the realtime websocket, `scribe_v2_realtime`, 16 kHz PCM in base64 chunks, manual commit when

@@ -512,16 +512,17 @@ One entry per test file, with what it covers.
 - `ElfAddressRouterTests` (vocative, hey, ask/tell, trailing, alone, mid-sentence, possessive, everyday-word names, longest match, aliases,
   accents, main's own name)
 - `ElfToolTagTests` (file / delete / skill tags, silent blocks never spoken, notes preloaded for tag models)
-- `ElfAgentLoopTests` (stop rules, results fed back, round cap, guidance merged, cancellation, restart without repeated writes, round flush,
-  history footnote, a run's conversation only ever grows (also after a sub-task runs out of steps and is reminded), a hand-over in the last
-  round doesn't start the screen agent, pointing before looking is answered "not shown: look first" and never drawn, a look in the last
-  round isn't taken, a foreground turn whose tool failed three rounds in a row answers in one more round told the note (the run's
-  history unchanged, its file change kept, that round its last, also when it is the round cap; one that says nothing says
-  `repeatedToolFailureFallbackReply`, after any earlier words, which a cap reached in silence doesn't) while the default still
-  throws `sameToolKeptFailing`, and only `CompanionTurnPipeline`'s one call passes `endsRunOnRepeatedToolFailure: false` (read from
-  the source: the pipeline has no test seam); a worker's round that said nothing isn't sent back before its reminder but one with
-  only its own search is, a paused turn that came back empty isn't sent as an empty message, and with an empty text block beside a
-  call each Claude body's messages are a byte prefix of the next — with `ScriptedLanguageModelProvider`)
+- `ElfAgentLoopTests` (stop rules, results fed back, round cap, guidance merged, cancellation, restart without repeated writes, a round that
+  only read leaving a rate-limited turn free to start over and a write not, a tool counted as changing as it starts so one that throws
+  counts, round flush, history footnote, a run's conversation only ever grows (also after a sub-task runs out of steps and is reminded), a
+  hand-over in the last round doesn't start the screen agent, pointing before looking is answered "not shown: look first" and never drawn, a
+  look in the last round isn't taken, a foreground turn whose tool failed three rounds in a row answers in one more round told the note (the
+  run's history unchanged, its file change kept, that round its last, also when it is the round cap; one that says nothing says
+  `repeatedToolFailureFallbackReply`, after any earlier words, which a cap reached in silence doesn't) while the default still throws
+  `sameToolKeptFailing`, and only `CompanionTurnPipeline`'s one call passes `endsRunOnRepeatedToolFailure: false` (read from the source: the
+  pipeline has no test seam); a worker's round that said nothing isn't sent back before its reminder but one with only its own search is, a
+  paused turn that came back empty isn't sent as an empty message, and with an empty text block beside a call each Claude body's messages
+  are a byte prefix of the next — with `ScriptedLanguageModelProvider`)
 - `ScreenLookToolTests` (the screen on request: no image with the message without ink, the inked screenshot always attached and counted
   as shown, models without tool calling still get it and their prompt is unchanged, the Elf's prompt says how to look (and to look before
   answering when the question needs the screen), background workers never look, the first look returns the held capture and later ones
@@ -573,9 +574,11 @@ One entry per test file, with what it covers.
   cause told mid-turn not told again at the next start, a cause first told at the start not told again at the next start while the same
   cause met mid-turn has the same kind and is always told, and each switch notice's "tried again" promise kept by its cooldown); also
   `LanguageModelFallbackSwitchTests`: a failed turn's restart (`restartAfterFailure`: the next model and why; the plan's errors, a 429 and a
-  refused key even after something streamed; never after screen steps, a kit command or a streamed outage, for a refusal, a bad request, a
-  stop or a spend limit, nor with no model left), `TurnAttempts` (each model once, streaming counted per attempt), a turn that keeps failing
-  trying the model and each fallback once and then stopping, a text-only fallback told it can't see the screen
+  refused key even after something streamed while every tool called only read (`ElfToolsThatOnlyRead`: looking, pointing, reading,
+  searching, inspect_page, a kit's listing); never, for any cause, after a tool that may change something (a write, a schedule, remember, a
+  task, a hand-over, a kit command, any tool not on the list), screen steps, a kit command or a streamed outage, for a refusal, a bad
+  request, a stop or a spend limit, nor with no model left), `TurnAttempts` (each model once, streaming counted per attempt), a turn that
+  keeps failing trying the model and each fallback once and then stopping, a text-only fallback told it can't see the screen
   (`fallbackCannotSeeTheScreen`; the prompt's last sentence), the plan's notices in today's words, each reason's sentence and when the
   original is tried again, "It can't see your screen" only when the original could, the pill lines, each cause's fix button, only a mid-turn
   switch restarting the reply, a switch's names and screen from its models, `LanguageModelSwitchAnnouncements` (told once per model,

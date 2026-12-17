@@ -180,6 +180,7 @@ struct SpendLimitEnforcementTests {
             somethingStreamedInAttempt: false,
             didActOnScreen: false,
             didRunKitCommand: false,
+            didRunAToolThatChangesSomething: false,
             nextSelection: selectForTest(
                 primary: fallbackTestGemini, entries: [fallbackEntry(fallbackTestClaude)], excluding: [fallbackTestGemini.id]
             )

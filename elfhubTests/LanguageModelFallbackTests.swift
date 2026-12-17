@@ -253,6 +253,7 @@ struct LanguageModelFallbackTests {
             somethingStreamedInAttempt: true,
             didActOnScreen: false,
             didRunKitCommand: false,
+            didRunAToolThatChangesSomething: false,
             nextSelection: selectForTest(
                 primary: fallbackTestGemini, entries: [fallbackEntry(fallbackTestClaude)], excluding: [fallbackTestGemini.id]
             )
@@ -379,13 +380,15 @@ struct LanguageModelFallbackSwitchTests {
         after failure: Error,
         somethingStreamedInAttempt: Bool = false,
         didActOnScreen: Bool = false,
-        didRunKitCommand: Bool = false
+        didRunKitCommand: Bool = false,
+        didRunAToolThatChangesSomething: Bool = false
     ) -> LanguageModelTurnRestart? {
         CompanionTurnPipeline.restartAfterFailure(
             failure,
             somethingStreamedInAttempt: somethingStreamedInAttempt,
             didActOnScreen: didActOnScreen,
             didRunKitCommand: didRunKitCommand,
+            didRunAToolThatChangesSomething: didRunAToolThatChangesSomething,
             nextSelection: selectForTest(
                 primary: fallbackTestGemini, entries: [fallbackEntry(fallbackTestClaude)], excluding: [fallbackTestGemini.id]
             )
@@ -395,8 +398,9 @@ struct LanguageModelFallbackSwitchTests {
     @Test @MainActor func aFailureMovesTheTurnToTheNextModelOnlyWhenItMay() {
         #expect(restartFromGeminiToClaude(after: httpError(429))
             == LanguageModelTurnRestart(reason: .rateLimited, configuration: fallbackTestClaude))
-        // The plan's limit, a rate limit and a refused key restart even after part of the reply streamed: the partial
-        // reply is kept as interrupted, and nothing was done that the next model would do again.
+        // The plan's limit, a rate limit and a refused key restart even after part of the reply streamed, while every
+        // tool the turn called only read: the partial reply is kept as interrupted, and nothing was done that the next
+        // model would do again.
         let afterThePlan = selectForTest(
             primary: fallbackTestPlan, entries: [fallbackEntry(fallbackTestClaude)], excluding: [fallbackTestPlan.id]
         )
@@ -405,6 +409,7 @@ struct LanguageModelFallbackSwitchTests {
             somethingStreamedInAttempt: true,
             didActOnScreen: false,
             didRunKitCommand: false,
+            didRunAToolThatChangesSomething: false,
             nextSelection: afterThePlan
         )?.configuration == fallbackTestClaude)
         #expect(restartFromGeminiToClaude(after: httpError(429), somethingStreamedInAttempt: true)?.reason == .rateLimited)
@@ -420,6 +425,98 @@ struct LanguageModelFallbackSwitchTests {
             == nil)
         #expect(restartFromGeminiToClaude(after: URLError(.timedOut))
             == LanguageModelTurnRestart(reason: .outage(.timedOut), configuration: fallbackTestClaude))
+    }
+
+    /// A turn's ledger after it called each of these tools, as the agent loop records them before they run.
+    @MainActor
+    private func ledgerAfterCalling(_ toolCalls: [(toolName: String, argumentsJSON: String)]) -> ElfTurnEffectLedger {
+        let turnEffectLedger = ElfTurnEffectLedger()
+        for toolCall in toolCalls {
+            turnEffectLedger.recordToolCallStarting(toolName: toolCall.toolName, argumentsJSON: toolCall.argumentsJSON)
+        }
+        return turnEffectLedger
+    }
+
+    @Test @MainActor func aRateLimitAfterAToolRoundThatOnlyReadRestartsTheTurn() {
+        let readOnlyRound = ledgerAfterCalling([
+            (LookAtScreenTool.toolName, "{}"),
+            (GuidanceToolDefinitions.pointToolName, #"{"x":10,"y":20,"label":"Save"}"#),
+            (GuidanceToolDefinitions.annotateToolName, "{}"),
+            ("list_files", "{}"),
+            ("read_file", #"{"path":"files/trip.md"}"#),
+            ("load_skill", #"{"name":"deploy"}"#),
+            ("list_user_folder", "{}"),
+            ("read_user_file", #"{"path":"notes.txt"}"#),
+            ("web_search", #"{"query":"lisbon trams"}"#),
+            ("fetch_page", #"{"url":"https://example.com"}"#),
+            ("list_tasks", "{}"),
+            ("check_task", #"{"id":"a1b2"}"#),
+            ("search_chats", #"{"query":"lisbon"}"#),
+            (InspectPageTool.toolName, "{}"),
+            // Given a kit's name, the kit tool only lists its commands.
+            (KitTool.toolName, #"{"command":"linkedin"}"#),
+        ])
+        #expect(!readOnlyRound.didRunAToolThatChangesSomething)
+        #expect(restartFromGeminiToClaude(
+            after: httpError(429),
+            somethingStreamedInAttempt: true,
+            didRunAToolThatChangesSomething: readOnlyRound.didRunAToolThatChangesSomething
+        ) == LanguageModelTurnRestart(reason: .rateLimited, configuration: fallbackTestClaude))
+    }
+
+    @Test @MainActor func aRateLimitAfterAWriteAScheduleOrRememberNeverRestartsTheTurn() {
+        // The next model would word the call its own way, so the turn's checks against exact repeats wouldn't catch it:
+        // the file saved again, a second schedule, a second line in user.md.
+        let toolCallsThatChangeSomething: [(toolName: String, argumentsJSON: String)] = [
+            ("write_file", #"{"path":"files/trip.md","content":"lisbon"}"#),
+            ("write_user_file", #"{"path":"notes.txt","content":"lisbon"}"#),
+            ("schedule", #"{"title":"water the plants"}"#),
+            ("remember", #"{"fact":"prefers metric"}"#),
+            ("forget", #"{"words":"metric"}"#),
+            ("delete_file", #"{"path":"files/trip.md"}"#),
+            ("rename_file", #"{"from":"files/a.md","to":"files/b.md"}"#),
+            ("save_skill", #"{"name":"deploy"}"#),
+            ("assign_task", #"{"elf":"researcher","instruction":"find flights"}"#),
+            ("cancel_task", #"{"id":"a1b2"}"#),
+            ("answer_task", #"{"id":"a1b2","answer":"yes"}"#),
+            (HandToScreenAgentTool.toolName, #"{"subtask":"open Settings"}"#),
+            (KitTool.toolName, #"{"command":"linkedin/accept-invitations"}"#),
+            (SaveCommandTool.toolName, "{}"),
+            (SaveScreenStepsTool.toolName, "{}"),
+            (FixCommandTool.toolName, "{}"),
+        ]
+        for toolCall in toolCallsThatChangeSomething {
+            let changingRound = ledgerAfterCalling([("read_file", #"{"path":"files/trip.md"}"#), toolCall])
+            #expect(changingRound.didRunAToolThatChangesSomething, "\(toolCall.toolName)")
+            #expect(restartFromGeminiToClaude(
+                after: httpError(429),
+                somethingStreamedInAttempt: true,
+                didRunAToolThatChangesSomething: changingRound.didRunAToolThatChangesSomething
+            ) == nil, "\(toolCall.toolName)")
+        }
+    }
+
+    @Test @MainActor func noCauseRestartsATurnThatCalledAToolThatChangesSomething() {
+        // Before anything streamed in the new attempt too: the change was made in an earlier round or attempt.
+        let failuresThatRestartAReadOnlyTurn: [Error] = [
+            httpError(429), httpError(401), ChatGPTPlanUsageError.usageLimitReached, URLError(.timedOut),
+        ]
+        for failure in failuresThatRestartAReadOnlyTurn {
+            #expect(restartFromGeminiToClaude(after: failure) != nil)
+            #expect(restartFromGeminiToClaude(after: failure, didRunAToolThatChangesSomething: true) == nil)
+        }
+    }
+
+    @Test @MainActor func aToolNobodyListedCountsAsChanging() {
+        // An allow list: a new tool, a misspelt one or one the model made up counts as changing until it's added.
+        for unlistedToolName in ["make_coffee", "Read_File", "read_files", ""] {
+            #expect(ElfToolsThatOnlyRead.mayChangeSomething(toolName: unlistedToolName, argumentsJSON: "{}"), "\(unlistedToolName)")
+        }
+        // The kit tool given nothing it can read as a kit's name counts as running a command.
+        for unreadableKitArguments in ["{}", #"{"command":"  "}"#, #"{"command":7}"#, "not json"] {
+            #expect(ElfToolsThatOnlyRead.mayChangeSomething(toolName: KitTool.toolName, argumentsJSON: unreadableKitArguments))
+        }
+        #expect(ledgerAfterCalling([("make_coffee", "{}")]).didRunAToolThatChangesSomething)
     }
 
     @Test @MainActor func refusalsBadRequestsAndStopsNeverRestart() {
@@ -445,7 +542,12 @@ struct LanguageModelFallbackSwitchTests {
         )
         #expect(nothingLeft.answering == nil)
         #expect(CompanionTurnPipeline.restartAfterFailure(
-            httpError(429), somethingStreamedInAttempt: false, didActOnScreen: false, didRunKitCommand: false, nextSelection: nothingLeft
+            httpError(429),
+            somethingStreamedInAttempt: false,
+            didActOnScreen: false,
+            didRunKitCommand: false,
+            didRunAToolThatChangesSomething: false,
+            nextSelection: nothingLeft
         ) == nil)
     }
 
@@ -475,6 +577,7 @@ struct LanguageModelFallbackSwitchTests {
                 somethingStreamedInAttempt: attempts.somethingStreamedInCurrentAttempt,
                 didActOnScreen: false,
                 didRunKitCommand: false,
+                didRunAToolThatChangesSomething: false,
                 nextSelection: selectForTest(
                     primary: fallbackTestGemini, entries: fallbackEntries, excluding: attempts.triedConfigurationIdentifiers
                 )

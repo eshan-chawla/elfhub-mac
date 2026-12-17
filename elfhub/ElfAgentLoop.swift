@@ -428,6 +428,13 @@ enum ElfAgentLoop {
                     await streamedRound.stopStartedSteps()
                     throw CancellationError()
                 }
+                // Counted before it runs, so a tool that fails or throws still
+                // keeps the turn from starting over on another model, which
+                // would call it again.
+                toolContext?.turnEffectLedger.recordToolCallStarting(
+                    toolName: toolCall.toolName,
+                    argumentsJSON: toolCall.argumentsJSON
+                )
                 let toolOutcome: ElfToolOutcome
                 let calledTool = toolRegistry.tool(named: toolCall.toolName)
                 if isFinalRound, calledTool != nil,

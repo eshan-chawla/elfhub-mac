@@ -80,6 +80,8 @@ enum LanguageModelFallbackReason: Equatable {
 
     /// Whether the turn may start again on the next model. Once part of a reply has streamed, only a failure that
     /// can't have cost the user anything (a limit or a rejected key) is safe to restart; an outage mid-reply is not.
+    /// Whatever the cause, a turn that already called a tool that may change something isn't restarted
+    /// (`CompanionTurnPipeline.restartAfterFailure`).
     func allowsRestart(afterSomethingStreamed: Bool) -> Bool {
         switch self {
         case .spendLimitReached, .notReady:

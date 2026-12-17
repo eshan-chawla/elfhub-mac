@@ -504,11 +504,13 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   (`ElfChangeLogEntry`: create / modify / delete / rename / revert, origin, what influenced it — screen, file, web) plus content-addressed
   backups in `.elfhub/change-backups/<sha256>`; `undo` (refused when the file changed since unless forced; an undo can be undone); `prune`
   (500 entries, 30 days, 20 MB, but never a change from the last day).
-- **`ElfToolRegistry.swift`** (~310 lines) — `ElfTool` (definition, group, whether its result feeds back, availability per role, `run` →
+- **`ElfToolRegistry.swift`** (~365 lines) — `ElfTool` (definition, group, whether its result feeds back, availability per role, `run` →
   `ElfToolOutcome`), `ElfToolContext` (elf, change log, origin, the user's words, what the elf has read this turn, whether an earlier turn
-  of the chat read outside content), `ElfTurnEffectLedger`
+  of the chat read outside content), `ElfToolsThatOnlyRead` (the allow list of tools a turn may call and still restart on the next model;
+  any other tool, and the kit tool running a command, counts as changing something), `ElfTurnEffectLedger`
   (every file change of the turn, reported as it happens so an Esc-stopped reply still shows it; a restarted turn doesn't repeat writes or
-  task assignments), `ElfToolRegistry` and `SkillSaveRequest` (did the user's own words ask to save a skill).
+  task assignments; whether the turn called a tool that may change something, recorded as each call starts),
+  `ElfToolRegistry` and `SkillSaveRequest` (did the user's own words ask to save a skill).
 - **`ElfFileTools.swift`** (~400 lines) — The elf's tools on its own folder: `list_files`, `read_file` (pages of 20,000 characters; marks
   the turn as file-influenced), `write_file` / `delete_file` / `rename_file` (only files/…, never user.md, which the file tools read only;
   through the change log), `load_skill`, `save_skill` (only when the user asked and it learns skills).

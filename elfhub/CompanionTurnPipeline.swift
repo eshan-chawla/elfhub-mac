@@ -521,6 +521,7 @@ final class CompanionTurnPipeline {
                     somethingStreamedInAttempt: turnAttempts.somethingStreamedInCurrentAttempt,
                     didActOnScreen: turnEffectLedger.didActOnScreen,
                     didRunKitCommand: turnEffectLedger.didRunKitCommand,
+                    didRunAToolThatChangesSomething: turnEffectLedger.didRunAToolThatChangesSomething,
                     nextSelection: nextSelection
                 ) else {
                     // The failure's own message stands. When another model
@@ -589,18 +590,21 @@ final class CompanionTurnPipeline {
     /// attempt put out (an outage only before anything streamed, a spend
     /// limit never: a turn's limits are acted on only when its model is
     /// chosen); nothing would be done twice (`mayRestartTurnOnFallbackModel`:
-    /// no screen steps, no kit command); and a model this turn hasn't tried
-    /// is left (`nextSelection` leaves out every one it tried).
+    /// no screen steps, no kit command; and every tool the turn called only
+    /// read, `ElfToolsThatOnlyRead`, whatever the cause); and a model this
+    /// turn hasn't tried is left (`nextSelection` leaves out every one it tried).
     static func restartAfterFailure(
         _ failure: Error,
         somethingStreamedInAttempt: Bool,
         didActOnScreen: Bool,
         didRunKitCommand: Bool,
+        didRunAToolThatChangesSomething: Bool,
         nextSelection: LanguageModelSelection
     ) -> LanguageModelTurnRestart? {
         guard let reason = LanguageModelFallbackReason.forFailure(failure),
               reason.allowsRestart(afterSomethingStreamed: somethingStreamedInAttempt),
               mayRestartTurnOnFallbackModel(didActOnScreen: didActOnScreen, didRunKitCommand: didRunKitCommand),
+              !didRunAToolThatChangesSomething,
               let nextConfiguration = nextSelection.answering else {
             return nil
         }
