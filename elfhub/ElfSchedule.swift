@@ -22,6 +22,11 @@ nonisolated enum ElfScheduleKind: Codable, Equatable, Sendable {
     case reminder(text: String)
     case task
     case watch(ElfScheduleWatch)
+
+    var isReminder: Bool {
+        if case .reminder = self { return true }
+        return false
+    }
 }
 
 nonisolated struct ElfSchedule: Codable, Equatable, Identifiable, Sendable {

@@ -35,6 +35,7 @@ nonisolated struct ElfScheduleWatchState: Codable, Equatable, Sendable {
     var pendingToken: String?
     var pendingText: String?
     var pendingTaskIdentifier: UUID?
+    var consecutiveOfflineReadCount: Int?
 }
 
 nonisolated enum ElfScheduleWatchProblem: Error, Equatable, Sendable {
@@ -44,6 +45,8 @@ nonisolated enum ElfScheduleWatchProblem: Error, Equatable, Sendable {
     case privateAddress
     case webIsOff
     case fetchFailed(String)
+    /// The Mac was offline (or lost its connection) while the page was read.
+    case offline(String)
 
     var modelText: String {
         switch self {
@@ -52,7 +55,7 @@ nonisolated enum ElfScheduleWatchProblem: Error, Equatable, Sendable {
         case .notGivenByTheUser: "you can only watch a page whose address the user gave you in this message."
         case .privateAddress: "that address is on the user's own Mac or network, which Elfs never open."
         case .webIsOff: "the web is switched off for you, so you can't watch a page."
-        case .fetchFailed(let reason): reason
+        case .fetchFailed(let reason), .offline(let reason): reason
         }
     }
 }
@@ -185,9 +188,18 @@ struct ElfScheduleWatchReader {
         } catch let readError as ElfWebPageReadError {
             return .failure(.fetchFailed(readError.message))
         } catch {
-            return .failure(.fetchFailed("couldn't open \(pageURL.absoluteString): \(error.localizedDescription)"))
+            let failureText = "couldn't open \(pageURL.absoluteString): \(error.localizedDescription)"
+            if let urlError = error as? URLError, Self.offlineURLErrorCodes.contains(urlError.code) {
+                return .failure(.offline(failureText))
+            }
+            return .failure(.fetchFailed(failureText))
         }
     }
+
+    /// The errors a page read gives when the Mac has no network, as opposed to a page that is gone or refuses.
+    nonisolated private static let offlineURLErrorCodes: Set<URLError.Code> = [
+        .notConnectedToInternet, .networkConnectionLost, .dataNotAllowed, .internationalRoamingOff, .dnsLookupFailed,
+    ]
 
     /// Redacted first, so a key never reaches disk, then cut. Only the start
     /// is redacted (twice what is kept): redaction slows down with the square

@@ -27,6 +27,10 @@ import Testing
         }
     }
 
+    private final class OfflineFetcher: ElfWebPageFetcher {
+        func fetch(_ url: URL) async throws -> ElfFetchedWebPage { throw URLError(.notConnectedToInternet) }
+    }
+
     /// Waits inside `fetch` until the test lets it go, so a schedule can be deleted mid-check.
     private final class GatedFetcher: ElfWebPageFetcher {
         private(set) var hasStarted = false
@@ -140,6 +144,18 @@ import Testing
 
     @MainActor
     private final class RunnerBox { weak var runner: ElfScheduleRunner? }
+
+    @Test func aPageReadThatFailsOfflineIsReportedAsOffline() async throws {
+        let fixture = try makeFixture(pageFetcher: OfflineFetcher())
+        defer { fixture.cleanUp() }
+        let schedule = try fixture.addPageWatch()
+        let result = await fixture.firing.fire(schedule, dueAt: nil, secondsLate: nil)
+        guard case .checkFailedOffline = result else {
+            Issue.record("expected checkFailedOffline, got \(result)")
+            return
+        }
+        #expect(fixture.provider.receivedRequests.isEmpty)
+    }
 
     // MARK: No change, no model call
 

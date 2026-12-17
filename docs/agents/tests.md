@@ -314,7 +314,9 @@ One entry per test file, with what it covers.
   only
   while elfhub isn't in front; the test host gets the silent poster)
 - `RecordingNotificationPoster` (test double, not a suite: keeps `postedNotifications` and `permissionRequestCount`)
-- `ElfScheduleRunnerTests` (what `plan` does after downtime, within 90 s, while a run goes, paused and future; the next look within a
+- `ElfScheduleRunnerTests` (a wake look waits for a fake network up to the 60 s bound, then runs or goes anyway; a reminder and a look
+  not after a wake never wait; an offline watch read keeps the watch due for tries 1-2 and advances on 3, an online read resets the count;
+  what `plan` does after downtime, within 90 s, while a run goes, paused and future; the next look within a
   minute; a
   once schedule forgotten after a week; a look fires once late and logs the missed ones with the next time saved first; two looks at once
   fire

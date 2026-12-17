@@ -442,7 +442,8 @@ final class CompanionManager: ObservableObject {
             // The same fetcher as fetch_page, so a watch gets its redirect and private-address checks.
             watchReader: ElfScheduleWatchReader(pageFetcher: webPageFetcher)
         ),
-        notificationPoster: notificationPoster
+        notificationPoster: notificationPoster,
+        waitForNetwork: { await ElfScheduleRunner.waitForSatisfiedNetworkPath() }
     )
 
     /// Fetches web pages for elfs (one shared ephemeral session).

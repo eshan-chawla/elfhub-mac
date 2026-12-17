@@ -514,7 +514,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `ElfNotification`, `ElfNotificationPosting`, `UserNotificationCenterPoster` (the only code on `UNUserNotificationCenter`, never in `init`;
   permission asked once, clicks to `onOpen`), `SilentNotificationPoster` (unit-test host) and `ElfNotificationPolicy` (a scheduled task's
   result; a question only while elfhub isn't in front).
-- **`ElfScheduleRunner.swift`** (~490 lines) — `noteTaskFinished` (moves a watch's pending reading to its baseline when its run ends done)
+- **`ElfScheduleRunner.swift`** (~655 lines) — `noteTaskFinished` (moves a watch's pending reading to its baseline when its run ends done)
   and the
   `.checkedNoChange` / `.checkFailed` run outcomes; `ElfScheduleRunner` (`@MainActor`, owned by `CompanionManager`; published `schedules`
   and

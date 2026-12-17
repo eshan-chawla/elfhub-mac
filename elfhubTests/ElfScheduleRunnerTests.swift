@@ -99,7 +99,8 @@ private final class FakeClock {
 
     private func makeFixture(
         now: Date,
-        sleeper: @escaping (TimeInterval) async -> Void = { _ in }
+        sleeper: @escaping (TimeInterval) async -> Void = { _ in },
+        networkWait: FakeNetworkWait? = nil
     ) throws -> Fixture {
         let elfsDirectory = FileManager.default.temporaryDirectory.appendingPathComponent("elfs-\(UUID().uuidString)", isDirectory: true)
         let elfManager = ElfManager(elfsDirectory: elfsDirectory, deletedFolderDisposal: .removePermanently)
@@ -108,6 +109,7 @@ private final class FakeClock {
         let elfTaskScheduler = ElfTaskScheduler(elfManager: elfManager, languageModelProviderForWorker: { _ in nil })
         let firing = RecordingScheduleFiring()
         let clock = FakeClock(now)
+        let networkWaitToUse = networkWait ?? FakeNetworkWait(networkIsAlreadyBack: true)
         let notificationCenter = NotificationCenter()
         let runner = ElfScheduleRunner(
             elfManager: elfManager,
@@ -116,7 +118,10 @@ private final class FakeClock {
             notificationPoster: RecordingNotificationPoster(),
             now: { clock.currentDate },
             sleeper: sleeper,
-            workspaceNotificationCenter: notificationCenter
+            workspaceNotificationCenter: notificationCenter,
+            // Without a fake the network is simply there, so a wake look never waits.
+            waitForNetwork: networkWaitToUse.waitForNetwork,
+            networkWaitTimeout: networkWaitToUse.networkWaitTimeout
         )
         return Fixture(
             runner: runner,
@@ -537,5 +542,162 @@ private final class FakeClock {
 
         #expect(fixture.firing.firedCalls.count == 1)
         fixture.runner.stop()
+    }
+
+    // MARK: waiting for the network after wake
+
+    private static let networkWakeNow = ElfScheduleRunnerTests.newYorkDate(2027, 3, 15, 9, 20)
+
+    /// A network that comes back only when the test says so, and a wait bound that ends only when the test says so.
+    /// Both end early (false / return) when cancelled, as the live ones do.
+    fileprivate struct FakeNetworkWait {
+        let waitForNetwork: @Sendable () async -> Bool
+        let networkWaitTimeout: @Sendable (TimeInterval) async -> Void
+        let waitStartedSignal: AsyncStream<Void>
+        let networkBack: AsyncStream<Void>.Continuation
+        let boundReached: AsyncStream<Void>.Continuation
+        let requestedBound: BoundBox
+
+        final class BoundBox: @unchecked Sendable {
+            private let lock = NSLock()
+            private var storedSeconds: TimeInterval?
+            private var storedAskedCount = 0
+            var seconds: TimeInterval? { lock.withLock { storedSeconds } }
+            var networkAskedCount: Int { lock.withLock { storedAskedCount } }
+            func recordBound(_ seconds: TimeInterval) { lock.withLock { storedSeconds = seconds } }
+            func recordNetworkAsked() { lock.withLock { storedAskedCount += 1 } }
+        }
+
+        /// With `networkIsAlreadyBack` the wait ends at once, as when Wi-Fi is up.
+        init(networkIsAlreadyBack: Bool = false) {
+            let (waitStartedSignal, waitStartedContinuation) = AsyncStream.makeStream(of: Void.self)
+            let (networkBackStream, networkBack) = AsyncStream.makeStream(of: Void.self)
+            let (boundReachedStream, boundReached) = AsyncStream.makeStream(of: Void.self)
+            let requestedBound = BoundBox()
+            self.waitStartedSignal = waitStartedSignal
+            self.networkBack = networkBack
+            self.boundReached = boundReached
+            self.requestedBound = requestedBound
+            self.waitForNetwork = {
+                requestedBound.recordNetworkAsked()
+                if networkIsAlreadyBack { return true }
+                waitStartedContinuation.yield()
+                for await _ in networkBackStream { return true }
+                return false
+            }
+            self.networkWaitTimeout = { seconds in
+                requestedBound.recordBound(seconds)
+                for await _ in boundReachedStream { return }
+            }
+        }
+    }
+
+    @Test func aLateTaskWaitsForTheNetworkAfterWakeThenRunsWhenItIsBack() async throws {
+        let fakeNetwork = FakeNetworkWait()
+        let fixture = try makeFixture(
+            now: Self.networkWakeNow, networkWait: fakeNetwork
+        )
+        defer { fixture.cleanUp() }
+        try fixture.runner.add(Self.makeSchedule(nextDueAt: Self.newYorkDate(2027, 3, 15, 9, 0)))
+
+        let wakeLook = Task { await fixture.runner.lookNow(afterWake: true) }
+        for await _ in fakeNetwork.waitStartedSignal { break }
+        #expect(fixture.firing.firedCalls.isEmpty)
+        #expect(fakeNetwork.requestedBound.seconds == 60)
+
+        fakeNetwork.networkBack.yield()
+        await wakeLook.value
+        #expect(fixture.firing.firedCalls.count == 1)
+        #expect(fixture.firing.firedCalls.first?.secondsLate == 1_200)
+    }
+
+    @Test func aTaskStillOfflineAfterTheBoundIsFiredAnywayAndRecordedLate() async throws {
+        let fakeNetwork = FakeNetworkWait()
+        let fixture = try makeFixture(
+            now: Self.networkWakeNow, networkWait: fakeNetwork
+        )
+        defer { fixture.cleanUp() }
+        let schedule = Self.makeSchedule(nextDueAt: Self.newYorkDate(2027, 3, 15, 9, 0))
+        try fixture.runner.add(schedule)
+
+        let wakeLook = Task { await fixture.runner.lookNow(afterWake: true) }
+        for await _ in fakeNetwork.waitStartedSignal { break }
+        fakeNetwork.boundReached.yield()
+        await wakeLook.value
+
+        #expect(fixture.firing.firedCalls.count == 1)
+        let runRecords = fixture.store().runRecords(scheduleIdentifier: schedule.id)
+        #expect(runRecords.map(\.outcome) == [.firedLate(secondsLate: 1_200)])
+    }
+
+    @Test func aReminderNeverWaitsForTheNetwork() async throws {
+        let fakeNetwork = FakeNetworkWait()
+        let fixture = try makeFixture(now: Self.networkWakeNow, networkWait: fakeNetwork)
+        defer { fixture.cleanUp() }
+        try fixture.runner.add(Self.makeSchedule(nextDueAt: Self.newYorkDate(2027, 3, 15, 9, 0), kind: .reminder(text: "stand up")))
+
+        await fixture.runner.lookNow(afterWake: true)
+
+        #expect(fixture.firing.firedCalls.count == 1)
+        #expect(fakeNetwork.requestedBound.networkAskedCount == 0)
+    }
+
+    @Test func aLookThatIsNotAfterWakeNeverWaitsForTheNetwork() async throws {
+        let fakeNetwork = FakeNetworkWait()
+        let fixture = try makeFixture(now: Self.networkWakeNow, networkWait: fakeNetwork)
+        defer { fixture.cleanUp() }
+        try fixture.runner.add(Self.makeSchedule(nextDueAt: Self.newYorkDate(2027, 3, 15, 9, 0)))
+
+        await fixture.runner.lookNow()
+
+        #expect(fixture.firing.firedCalls.count == 1)
+        #expect(fakeNetwork.requestedBound.networkAskedCount == 0)
+    }
+
+    // MARK: an offline watch read keeps the watch due
+
+    private static func makePageWatchSchedule(nextDueAt: Date) -> ElfSchedule {
+        makeSchedule(
+            nextDueAt: nextDueAt,
+            kind: .watch(ElfScheduleWatch(target: .page(url: URL(string: "https://example.com/status")!), notifiesOnlyWhenChanged: true))
+        )
+    }
+
+    @Test func anOfflineWatchReadKeepsTheWatchDueForTheFirstTwoTriesAndAdvancesOnTheThird() async throws {
+        let fixture = try makeFixture(now: Self.networkWakeNow)
+        defer { fixture.cleanUp() }
+        let originalDueAt = Self.newYorkDate(2027, 3, 15, 9, 0)
+        let schedule = Self.makePageWatchSchedule(nextDueAt: originalDueAt)
+        try fixture.runner.add(schedule)
+        fixture.firing.result = .checkFailedOffline(reason: "couldn't open the page: offline")
+
+        await fixture.runner.lookNow()
+        #expect(fixture.runner.schedule(withIdentifier: schedule.id)?.nextDueAt == originalDueAt)
+        #expect(fixture.store().watchState(scheduleIdentifier: schedule.id).consecutiveOfflineReadCount == 1)
+
+        await fixture.runner.lookNow()
+        #expect(fixture.runner.schedule(withIdentifier: schedule.id)?.nextDueAt == originalDueAt)
+        #expect(fixture.store().watchState(scheduleIdentifier: schedule.id).consecutiveOfflineReadCount == 2)
+
+        await fixture.runner.lookNow()
+        #expect(fixture.firing.firedCalls.count == 3)
+        #expect(fixture.runner.schedule(withIdentifier: schedule.id)?.nextDueAt == Self.newYorkDate(2027, 3, 16, 8, 0))
+        #expect(fixture.store().watchState(scheduleIdentifier: schedule.id).consecutiveOfflineReadCount == nil)
+    }
+
+    @Test func anOnlineReadResetsTheOfflineCount() async throws {
+        let fixture = try makeFixture(now: Self.networkWakeNow)
+        defer { fixture.cleanUp() }
+        let originalDueAt = Self.newYorkDate(2027, 3, 15, 9, 0)
+        let schedule = Self.makePageWatchSchedule(nextDueAt: originalDueAt)
+        try fixture.runner.add(schedule)
+        fixture.firing.result = .checkFailedOffline(reason: "offline")
+        await fixture.runner.lookNow()
+        #expect(fixture.store().watchState(scheduleIdentifier: schedule.id).consecutiveOfflineReadCount == 1)
+
+        fixture.firing.result = .checkedNoChange
+        await fixture.runner.lookNow()
+        #expect(fixture.store().watchState(scheduleIdentifier: schedule.id).consecutiveOfflineReadCount == nil)
+        #expect(fixture.runner.schedule(withIdentifier: schedule.id)?.nextDueAt == Self.newYorkDate(2027, 3, 16, 8, 0))
     }
 }

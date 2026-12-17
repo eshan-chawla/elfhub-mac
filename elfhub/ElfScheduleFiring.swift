@@ -149,6 +149,7 @@ final class LiveElfScheduleFiring: ElfScheduleFiring {
         let reading: ElfScheduleWatchReading
         switch await watchReader.read(watch.target, elf: watchElf) {
         case .success(let readReading): reading = readReading
+        case .failure(.offline(let reason)): return .checkFailedOffline(reason: reason)
         case .failure(let problem): return .checkFailed(reason: problem.modelText)
         }
 

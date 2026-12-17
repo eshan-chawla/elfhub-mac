@@ -13,6 +13,7 @@
 import AppKit
 import Combine
 import Foundation
+import Network
 
 /// What firing a schedule did, as the runner records it.
 nonisolated enum ElfScheduleFiringResult: Equatable, Sendable {
@@ -22,6 +23,9 @@ nonisolated enum ElfScheduleFiringResult: Equatable, Sendable {
     case checkedNoChange
     /// A watch couldn't read its file or page, so nothing ran.
     case checkFailed(reason: String)
+    /// A watch couldn't read its page because the Mac was offline, so nothing
+    /// ran. The runner keeps the watch due for a few tries rather than spend its time.
+    case checkFailedOffline(reason: String)
     case couldNotStart(reason: String)
 }
 
@@ -42,6 +46,39 @@ nonisolated enum ElfScheduleRunnerError: Error, Equatable {
     case unknownSchedule(UUID)
 }
 
+/// Hands the one answer of a network wait to its continuation exactly once,
+/// whether the path became satisfied or the wait was cancelled, and in either
+/// order relative to the continuation being installed.
+private nonisolated final class NetworkWaitResult: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<Bool, Never>?
+    private var finishedResult: Bool?
+    private var hasResumed = false
+
+    func install(_ continuationToResume: CheckedContinuation<Bool, Never>) {
+        lock.lock()
+        if let finishedResult, !hasResumed {
+            hasResumed = true
+            lock.unlock()
+            continuationToResume.resume(returning: finishedResult)
+        } else {
+            continuation = continuationToResume
+            lock.unlock()
+        }
+    }
+
+    func finish(with result: Bool) {
+        lock.lock()
+        guard finishedResult == nil else { lock.unlock(); return }
+        finishedResult = result
+        guard let continuationToResume = continuation, !hasResumed else { lock.unlock(); return }
+        hasResumed = true
+        continuation = nil
+        lock.unlock()
+        continuationToResume.resume(returning: result)
+    }
+}
+
 @MainActor
 final class ElfScheduleRunner: ObservableObject {
     /// The longest the runner sleeps between looks, so a clock change or a
@@ -57,6 +94,11 @@ final class ElfScheduleRunner: ObservableObject {
     /// Due times listed per schedule in one look; a schedule due every day
     /// can't be more than this far behind.
     private nonisolated static let mostDueDatesListedPerLook = 1_000
+    /// After a wake, how long a task or watch run waits for the network before it goes anyway.
+    nonisolated static let networkWaitLimitInSeconds: TimeInterval = 60
+    /// A watch that reads offline this many times in a row moves on to its next
+    /// time as it always did, so it is never stuck.
+    nonisolated static let mostOfflineWatchReadsInARow = 3
 
     @Published private(set) var schedules: [ElfSchedule] = []
     @Published private(set) var lastRunRecordByScheduleIdentifier: [UUID: ElfScheduleRunRecord] = [:]
@@ -72,6 +114,8 @@ final class ElfScheduleRunner: ObservableObject {
     private let now: () -> Date
     private let sleeper: (TimeInterval) async -> Void
     private let workspaceNotificationCenter: NotificationCenter
+    private let waitForNetwork: @Sendable () async -> Bool
+    private let networkWaitTimeout: @Sendable (TimeInterval) async -> Void
 
     private var loopTask: Task<Void, Never>?
     private var wakeObserver: NSObjectProtocol?
@@ -89,6 +133,28 @@ final class ElfScheduleRunner: ObservableObject {
         try? await Task.sleep(for: .seconds(seconds))
     }
 
+    /// Returns true once the Mac has a satisfied network path (at once if it
+    /// already has one) and false if cancelled first. Used only by the app;
+    /// tests inject their own.
+    nonisolated static func waitForSatisfiedNetworkPath() async -> Bool {
+        let pathMonitor = NWPathMonitor()
+        let waitResult = NetworkWaitResult()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
+                waitResult.install(continuation)
+                pathMonitor.pathUpdateHandler = { networkPath in
+                    guard networkPath.status == .satisfied else { return }
+                    pathMonitor.cancel()
+                    waitResult.finish(with: true)
+                }
+                pathMonitor.start(queue: DispatchQueue(label: "elfhub.schedule-network-wait"))
+            }
+        } onCancel: {
+            pathMonitor.cancel()
+            waitResult.finish(with: false)
+        }
+    }
+
     /// Registers no observer and starts no task; `start()` does.
     init(
         elfManager: ElfManager,
@@ -97,7 +163,10 @@ final class ElfScheduleRunner: ObservableObject {
         notificationPoster: ElfNotificationPosting,
         now: @escaping () -> Date = Date.init,
         sleeper: @escaping (TimeInterval) async -> Void = ElfScheduleRunner.sleepWithTaskSleep,
-        workspaceNotificationCenter: NotificationCenter = NSWorkspace.shared.notificationCenter
+        workspaceNotificationCenter: NotificationCenter = NSWorkspace.shared.notificationCenter,
+        // Tests never touch the real network state; the app passes `waitForSatisfiedNetworkPath`.
+        waitForNetwork: @escaping @Sendable () async -> Bool = { true },
+        networkWaitTimeout: @escaping @Sendable (TimeInterval) async -> Void = ElfScheduleRunner.sleepWithTaskSleep
     ) {
         self.elfManager = elfManager
         self.elfTaskScheduler = elfTaskScheduler
@@ -106,6 +175,8 @@ final class ElfScheduleRunner: ObservableObject {
         self.now = now
         self.sleeper = sleeper
         self.workspaceNotificationCenter = workspaceNotificationCenter
+        self.waitForNetwork = waitForNetwork
+        self.networkWaitTimeout = networkWaitTimeout
     }
 
     // MARK: Planning
@@ -352,7 +423,10 @@ final class ElfScheduleRunner: ObservableObject {
     /// Fires what is due. Never runs twice at once: a second call while one
     /// is going returns at once (the going one reads the clock when it starts,
     /// and a due time that came after is caught by the next look).
-    func lookNow() async {
+    /// `afterWake` is a look the Mac's waking started: task and watch runs wait
+    /// (once, up to `networkWaitLimitInSeconds`) for the network first, since
+    /// Wi-Fi often rejoins after the first look. Reminders never wait.
+    func lookNow(afterWake: Bool = false) async {
         guard !isLooking else { return }
         isLooking = true
         defer { isLooking = false }
@@ -374,7 +448,14 @@ final class ElfScheduleRunner: ObservableObject {
                 (firstSchedule.nextDueAt ?? .distantPast) < (secondSchedule.nextDueAt ?? .distantPast)
             }
             .map(\.id)
+        var hasWaitedForNetwork = false
         for scheduleIdentifier in scheduleIdentifiersToAct {
+            if afterWake, !hasWaitedForNetwork, let scheduleBeforeWait = schedule(withIdentifier: scheduleIdentifier),
+               !scheduleBeforeWait.kind.isReminder {
+                hasWaitedForNetwork = true
+                // Whether or not it came back: past the limit the run goes as it always did.
+                _ = await waitForNetworkWithinLimit()
+            }
             // An earlier schedule's firing suspended this look, and the user may
             // have deleted, paused or edited this one, or pressed Run now on it,
             // meanwhile. So it is read and planned again just before it acts,
@@ -388,6 +469,24 @@ final class ElfScheduleRunner: ObservableObject {
                   )[scheduleIdentifier]
             else { continue }
             await apply(freshDecision, to: freshSchedule, lookDate: lookDate)
+        }
+    }
+
+    /// True if the network came back before the limit ran out. The two waits
+    /// race and the loser is cancelled; both must end when cancelled.
+    private func waitForNetworkWithinLimit() async -> Bool {
+        let waitForNetwork = self.waitForNetwork
+        let networkWaitTimeout = self.networkWaitTimeout
+        let networkWaitLimitInSeconds = Self.networkWaitLimitInSeconds
+        return await withTaskGroup(of: Bool.self) { raceGroup in
+            raceGroup.addTask { await waitForNetwork() }
+            raceGroup.addTask {
+                await networkWaitTimeout(networkWaitLimitInSeconds)
+                return false
+            }
+            let firstResult = await raceGroup.next() ?? false
+            raceGroup.cancelAll()
+            return firstResult
         }
     }
 
@@ -416,12 +515,51 @@ final class ElfScheduleRunner: ObservableObject {
             scheduleIdentifiersBeingFired.insert(schedule.id)
             let firingResult = await firing.fire(schedule, dueAt: dueAt, secondsLate: secondsLate)
             scheduleIdentifiersBeingFired.remove(schedule.id)
+            keepWatchDueOrAdvance(
+                schedule,
+                firingResult: firingResult,
+                plannedNextDueAt: nextDueAt,
+                retryDueAt: skippedDueDates.last ?? dueAt
+            )
             let firedOutcome: ElfScheduleRunOutcome = secondsLate.map { .firedLate(secondsLate: Int($0)) } ?? .firedOnTime
             appendRunRecord(
                 makeFiredRunRecord(for: schedule, dueAt: dueAt, firedOutcome: firedOutcome, firingResult: firingResult), to: schedule
             )
         }
         reload()
+    }
+
+    /// A watch that read offline hasn't looked at anything, so its due time isn't
+    /// spent: it goes back to the time it fired for and the next look tries again,
+    /// up to `mostOfflineWatchReadsInARow` in a row, then it moves on as usual. The
+    /// count lives in the watch's state file. Any other result resets it. Nothing is
+    /// written for a schedule that was deleted, paused or edited meanwhile.
+    private func keepWatchDueOrAdvance(
+        _ firedSchedule: ElfSchedule,
+        firingResult: ElfScheduleFiringResult,
+        plannedNextDueAt: Date?,
+        retryDueAt: Date
+    ) {
+        guard case .watch = firedSchedule.kind, let scheduleElf = elfManager.elf(withIdentifier: firedSchedule.elfIdentifier) else { return }
+        let elfScheduleStore = ElfScheduleStore(home: scheduleElf.home)
+        guard let storedSchedule = elfScheduleStore.schedules().first(where: { $0.id == firedSchedule.id }) else { return }
+        var watchState = elfScheduleStore.watchState(scheduleIdentifier: firedSchedule.id)
+        let previousOfflineReadCount = watchState.consecutiveOfflineReadCount
+
+        var newOfflineReadCount: Int?
+        if case .checkFailedOffline = firingResult,
+           storedSchedule.revision == firedSchedule.revision, !storedSchedule.isPaused, storedSchedule.nextDueAt == plannedNextDueAt {
+            let offlineReadCount = (previousOfflineReadCount ?? 0) + 1
+            if offlineReadCount < Self.mostOfflineWatchReadsInARow {
+                newOfflineReadCount = offlineReadCount
+                var dueAgainSchedule = storedSchedule
+                dueAgainSchedule.nextDueAt = retryDueAt
+                guard (try? elfScheduleStore.save(dueAgainSchedule)) != nil else { return }
+            }
+        }
+        guard newOfflineReadCount != previousOfflineReadCount else { return }
+        watchState.consecutiveOfflineReadCount = newOfflineReadCount
+        try? elfScheduleStore.saveWatchState(watchState, scheduleIdentifier: firedSchedule.id)
     }
 
     private func makeRunRecord(
@@ -454,7 +592,7 @@ final class ElfScheduleRunner: ObservableObject {
             return makeRunRecord(for: schedule, dueAt: dueAt, outcome: firedOutcome, recordedAt: now(), taskIdentifier: taskIdentifier)
         case .checkedNoChange:
             return makeRunRecord(for: schedule, dueAt: dueAt, outcome: .checkedNoChange, recordedAt: now())
-        case .checkFailed(let reason):
+        case .checkFailed(let reason), .checkFailedOffline(let reason):
             return makeRunRecord(for: schedule, dueAt: dueAt, outcome: .checkFailed(reason: reason), recordedAt: now())
         case .couldNotStart(let reason):
             return makeRunRecord(for: schedule, dueAt: dueAt, outcome: .skipped(.couldNotStart(reason: reason)), recordedAt: now())
@@ -488,7 +626,7 @@ final class ElfScheduleRunner: ObservableObject {
         wakeObserver = workspaceNotificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
         ) { [weak self] _ in
-            Task { @MainActor in await self?.lookNow() }
+            Task { @MainActor in await self?.lookNow(afterWake: true) }
         }
         let sleeper = self.sleeper
         loopTask = Task { [weak self] in
