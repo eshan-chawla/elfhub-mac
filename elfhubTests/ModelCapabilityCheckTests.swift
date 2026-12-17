@@ -111,4 +111,15 @@ struct ModelCapabilityCheckTests {
 
         #expect(stages == [.answering, .usingTools, .seeingImages])
     }
+
+    @Test func aCancelledRequestEndsTheCheckInsteadOfCountingAsNo() async {
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [ScriptedLanguageModelProvider.reply("ok")])
+        provider.errorToThrowOnRequestNumber = (2, URLError(.cancelled))
+        let checker = makeChecker(provider: provider)
+
+        await #expect(throws: CancellationError.self) {
+            try await checker.check(LanguageModelProviderCatalog.customOpenAICompatibleConfiguration(), onStage: { _ in })
+        }
+        #expect(provider.receivedRequests.count == 2)
+    }
 }

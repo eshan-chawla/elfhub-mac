@@ -80,9 +80,19 @@ struct ModelCapabilityChecker {
 
     // MARK: - Probes
 
+    /// A cancel during a request usually surfaces as URLError(.cancelled),
+    /// not CancellationError; either must stop the check instead of
+    /// counting as "the model can't".
+    private static func rethrowIfCancelled(_ error: Error) throws {
+        if error is CancellationError { throw CancellationError() }
+        if let urlError = error as? URLError, urlError.code == .cancelled { throw CancellationError() }
+        try Task.checkCancellation()
+    }
+
     private func probeToolCalling(_ configuration: ProviderConfiguration) async throws -> Bool {
-        // The provider sends tools whenever the request has them, but only
-        // the configuration's flag says it may.
+        // Providers that read the flag need it set to offer tools, and it
+        // matches what will be saved; the OpenAI-compatible provider sends
+        // tools whenever the request has them.
         var toolConfiguration = configuration
         toolConfiguration.supportsToolCalling = true
         let readyTool = LanguageModelToolDefinition(
@@ -106,9 +116,8 @@ struct ModelCapabilityChecker {
                 onStreamEvent: { _ in }
             )
             return response.toolCalls.contains { $0.toolName == Self.probeToolName }
-        } catch is CancellationError {
-            throw CancellationError()
         } catch {
+            try Self.rethrowIfCancelled(error)
             return false
         }
     }
@@ -130,9 +139,8 @@ struct ModelCapabilityChecker {
                 onStreamEvent: { _ in }
             )
             return Self.seesImage(inReply: response.text)
-        } catch is CancellationError {
-            throw CancellationError()
         } catch {
+            try Self.rethrowIfCancelled(error)
             return false
         }
     }
