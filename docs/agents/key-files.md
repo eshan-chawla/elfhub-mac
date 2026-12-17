@@ -877,7 +877,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   4-byte little-endian length + JSON, `IncrementalDecoder`, a declared length over 8 MB refused), `ChromiumBrowserList` (the
   Chromium browsers in one place: `knownBrowsers` bundle id + app name + Application Support profile folder for Setup, Edge's
   Beta, Dev and Canary included; `bundleIdentifierPrefixes` derived from
-  `AccessibilityElementLocator`'s list without Safari, Firefox, Zen and Kagi), `BridgePeerFacts` / `BrowserExtensionBridgePeerRules`
+  `AccessibilityElementLocator`'s list without the non-Chromium browsers (Safari, the Firefox family, Zen, Kagi, DuckDuckGo) or
+  Comet and Atlas, which the bridge doesn't accept), `BridgePeerFacts` / `BrowserExtensionBridgePeerRules`
   (pure `acceptance(for:)`: same uid, `/usr/bin/nc`, parent a running Chromium app; `facts(forConnectedSocket:)` via getpeereid,
   LOCAL_PEERPID, proc_pidpath, proc_pidinfo), `BrowserExtensionBridge` (`@MainActor` `ObservableObject`, `shared`,
   `productionSocketPath` = ~/Library/Application Support/elfhub/browser-bridge.sock, injectable socket path and peer validator;

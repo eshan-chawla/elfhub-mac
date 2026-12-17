@@ -209,7 +209,8 @@ One entry per test file, with what it covers.
   personal numbers hidden through a long text, cards with checksum, SSN/SIN/health card, labelled values, everyday numbers left alone,
   box conversion, a card number blacked out through real text recognition)
 - `PrivateWebsiteTests` (sites and subdomains, look-alikes, patient portals by name, acting there is the user's step, HTTP(S) page hosts,
-  incomplete browser scans, and the screenshot label only where an unchecked browser has a window)
+  incomplete browser scans, the screenshot label only where an unchecked browser has a window, and each browser's id added for
+  DuckDuckGo, Firefox Nightly, Tor Browser, LibreWolf, Waterfox, Comet and Atlas)
 - `UntrustedContentFenceTests` (matching markers, an 8-hex random marker, text that can't close the fence, `textForPeople` showing each
   fenced text once and keeping a look-alike closing tag as content, staying quick on a 40,000-character line with no fence)
 - `AccessibilitySnapshotTests` (rows in the model's coordinates, fenced screen text, no password values, only this screen and useful roles,
