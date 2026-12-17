@@ -749,6 +749,140 @@ struct LanguageModelFallbackSwitchTests {
         }
     }
 
+    /// The final review's M3: while this Mac is offline a cloud model can't be reached either, so only a model that keeps
+    /// its requests off the internet is worth a restart.
+    @Test @MainActor func offlineATurnRestartsOnlyOnAModelThatKeepsItsRequestsOffTheInternet() {
+        func restart(
+            after failure: Error,
+            primary: ProviderConfiguration,
+            entries: [LanguageModelFallbackEntry]
+        ) -> (restart: LanguageModelTurnRestart?, nextSelection: LanguageModelSelection) {
+            let leftOutConfigurationIdentifiers = CompanionTurnPipeline.configurationIdentifiersARestartLeavesOut(
+                after: failure,
+                configurations: fallbackTestConfigurations,
+                activeCooldown: { _ in nil }
+            )
+            let nextSelection = selectForTest(
+                primary: primary, entries: entries, excluding: leftOutConfigurationIdentifiers.union([primary.id])
+            )
+            let turnRestart = CompanionTurnPipeline.restartAfterFailure(
+                failure,
+                somethingStreamedInAttempt: false,
+                didActOnScreen: false,
+                didRunKitCommand: false,
+                didRunAToolThatChangesSomething: false,
+                nextSelection: nextSelection
+            )
+            return (turnRestart, nextSelection)
+        }
+        let claudeThenLlama = [fallbackEntry(fallbackTestClaude), fallbackEntry(fallbackTestLlamaOnThisMac)]
+        // Claude comes first in the list, but it needs the internet: the model on this Mac answers.
+        for offlineFailure in [URLError(.notConnectedToInternet), URLError(.networkConnectionLost)] {
+            #expect(restart(after: offlineFailure, primary: fallbackTestGemini, entries: claudeThenLlama).restart
+                == LanguageModelTurnRestart(reason: .outage(.offline), configuration: fallbackTestLlamaOnThisMac))
+        }
+        // The home server on the user's network keeps its requests off the internet too.
+        #expect(restart(
+            after: URLError(.notConnectedToInternet),
+            primary: fallbackTestGemini,
+            entries: [fallbackEntry(fallbackTestClaude), fallbackEntry(fallbackTestModelOnTheNetwork)]
+        ).restart?.configuration == fallbackTestModelOnTheNetwork)
+        // Any other outage still tries the list in order.
+        #expect(restart(after: httpError(503), primary: fallbackTestGemini, entries: claudeThenLlama).restart?.configuration
+            == fallbackTestClaude)
+        // Only cloud models left: no restart, so the failure stands, and no notice asks to allow cloud fallbacks for a
+        // private model when they couldn't be reached anyway.
+        let onlyCloudLeft = restart(
+            after: URLError(.networkConnectionLost),
+            primary: fallbackTestModelOnTheNetwork,
+            entries: [fallbackEntry(fallbackTestClaude), fallbackEntry(fallbackTestOllamaCloudModel, allowsCloud: true)]
+        )
+        #expect(onlyCloudLeft.restart == nil)
+        #expect(onlyCloudLeft.nextSelection.answering == nil)
+        #expect(!onlyCloudLeft.nextSelection.cloudFallbacksWereHeldBack)
+    }
+
+    /// The final review's M4: a problem with the ChatGPT plan cools every plan model (one plan, one sign-in), so a
+    /// restart never asks another plan model, as the screen agent's rerun never takes a cooling model.
+    @Test @MainActor func aTurnRestartNeverTakesAChatGPTPlanModelCoolingAfterThePlanFailed() {
+        let failedAt = Date(timeIntervalSince1970: 1_000_000)
+        func cooldowns(afterFailing failedConfiguration: ProviderConfiguration, with reason: LanguageModelFallbackReason)
+            -> [UUID: LanguageModelCooldown] {
+            var cooldownBook = LanguageModelCooldownBook()
+            cooldownBook.record(
+                reason, forFailedConfiguration: failedConfiguration, amongConfigurations: fallbackTestConfigurations, now: failedAt
+            )
+            var activeCooldownsByConfigurationIdentifier: [UUID: LanguageModelCooldown] = [:]
+            for configuration in fallbackTestConfigurations {
+                activeCooldownsByConfigurationIdentifier[configuration.id] = cooldownBook.activeCooldown(
+                    forConfigurationIdentifier: configuration.id, now: failedAt
+                )
+            }
+            return activeCooldownsByConfigurationIdentifier
+        }
+        func nextModel(
+            after failure: Error,
+            primary: ProviderConfiguration,
+            entries: [LanguageModelFallbackEntry],
+            cooling: [UUID: LanguageModelCooldown]
+        ) -> ProviderConfiguration? {
+            let leftOutConfigurationIdentifiers = CompanionTurnPipeline.configurationIdentifiersARestartLeavesOut(
+                after: failure,
+                configurations: fallbackTestConfigurations,
+                activeCooldown: { configuration in cooling[configuration.id] }
+            )
+            return CompanionTurnPipeline.restartAfterFailure(
+                failure,
+                somethingStreamedInAttempt: false,
+                didActOnScreen: false,
+                didRunKitCommand: false,
+                didRunAToolThatChangesSomething: false,
+                nextSelection: selectForTest(
+                    primary: primary,
+                    entries: entries,
+                    excluding: leftOutConfigurationIdentifiers.union([primary.id]),
+                    cooling: cooling
+                )
+            )?.configuration
+        }
+
+        for planFailure in [ChatGPTPlanUsageError.usageLimitReached, .credentialRejected, .usageTemporarilyUnavailable] {
+            let coolingAfterThePlanFailed = cooldowns(afterFailing: fallbackTestPlan, with: .chatGPTPlanUnavailable(planFailure))
+            #expect(coolingAfterThePlanFailed[fallbackTestSecondPlanModel.id] != nil)
+            // The chain alone would ask the cooling plan model last, when it's the only one left.
+            #expect(selectForTest(
+                primary: fallbackTestPlan,
+                entries: [fallbackEntry(fallbackTestSecondPlanModel)],
+                excluding: [fallbackTestPlan.id],
+                cooling: coolingAfterThePlanFailed
+            ).answering == fallbackTestSecondPlanModel)
+            // A restart leaves it out: the plan's own failure stands…
+            #expect(nextModel(
+                after: planFailure,
+                primary: fallbackTestPlan,
+                entries: [fallbackEntry(fallbackTestSecondPlanModel)],
+                cooling: coolingAfterThePlanFailed
+            ) == nil, "\(planFailure)")
+            // …or the next model that isn't on the plan answers.
+            #expect(nextModel(
+                after: planFailure,
+                primary: fallbackTestPlan,
+                entries: [fallbackEntry(fallbackTestSecondPlanModel), fallbackEntry(fallbackTestGemini)],
+                cooling: coolingAfterThePlanFailed
+            ) == fallbackTestGemini, "\(planFailure)")
+        }
+        // The plan cooling from an earlier turn isn't asked when another model's failure restarts a turn either.
+        let planCooling = cooldowns(afterFailing: fallbackTestPlan, with: .chatGPTPlanUnavailable(.usageLimitReached))
+        #expect(nextModel(
+            after: httpError(429), primary: fallbackTestClaude, entries: [fallbackEntry(fallbackTestPlan)], cooling: planCooling
+        ) == nil)
+        // A model cooling for its own reason (too many requests minutes ago) is still tried last, as at a turn's start.
+        let geminiCooling = cooldowns(afterFailing: fallbackTestGemini, with: .rateLimited)
+        #expect(nextModel(
+            after: httpError(503), primary: fallbackTestClaude, entries: [fallbackEntry(fallbackTestGemini)], cooling: geminiCooling
+        ) == fallbackTestGemini)
+    }
+
     @Test @MainActor func eachModelIsTriedAtMostOncePerTurnAndStreamingIsCountedPerAttempt() {
         let attempts = CompanionTurnPipeline.TurnAttempts()
         attempts.start(on: fallbackTestGemini)

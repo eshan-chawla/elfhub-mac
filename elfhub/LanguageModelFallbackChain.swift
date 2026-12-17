@@ -77,7 +77,8 @@ enum LanguageModelPassOverReason: Equatable {
     case cannotDoTheWork
     /// A cloud fallback without the tick, for a model on this Mac or the user's network.
     case cloudNotAllowedForPrivateModel
-    /// This turn already ran on it and it failed.
+    /// Left out by the caller: this turn already ran on it and it failed, or a restart could only meet the same failure
+    /// on it (`CompanionTurnPipeline.configurationIdentifiersARestartLeavesOut`).
     case alreadyTriedThisTurn
 }
 

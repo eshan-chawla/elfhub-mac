@@ -518,11 +518,18 @@ final class CompanionTurnPipeline {
             } catch {
                 // The failure itself was recorded by its provider, so later
                 // turns and hand-overs skip the model while it cools down. The
-                // next pick leaves out every model this turn already tried.
+                // next pick leaves out every model this turn already tried, and
+                // those the failure says would only fail the same way.
                 let nextSelection = providerConfigurationStore.selection(
                     primary: turnPrimaryConfiguration,
                     requirement: .answersTurn,
-                    excludingConfigurationIdentifiers: turnAttempts.triedConfigurationIdentifiers
+                    excludingConfigurationIdentifiers: turnAttempts.triedConfigurationIdentifiers.union(
+                        Self.configurationIdentifiersARestartLeavesOut(
+                            after: error,
+                            configurations: providerConfigurationStore.configurations,
+                            activeCooldown: providerConfigurationStore.activeCooldown(for:)
+                        )
+                    )
                 )
                 guard let turnRestart = Self.restartAfterFailure(
                     error,
@@ -610,13 +617,13 @@ final class CompanionTurnPipeline {
     /// chosen); nothing would be done twice (`mayRestartTurnOnFallbackModel`:
     /// no screen steps, no kit command; and every tool the turn called only
     /// read, `ElfToolsThatOnlyRead`, whatever the cause); a model this turn
-    /// hasn't tried is left (`nextSelection` leaves out every one it tried);
-    /// and it is under its spend limit. When every model left is at a limit
-    /// the chain hands back the first with its stop, which at a turn's start
-    /// is phase 4's last resort; here the message already went to the model
-    /// that failed, so a stop saying nothing was sent would be wrong and
-    /// would hide the real failure (a refused key, every turn): that failure
-    /// stands instead.
+    /// hasn't tried is left (`nextSelection` leaves out every one it tried,
+    /// and `configurationIdentifiersARestartLeavesOut`); and it is under its
+    /// spend limit. When every model left is at a limit the chain hands back
+    /// the first with its stop, which at a turn's start is phase 4's last
+    /// resort; here the message already went to the model that failed, so a
+    /// stop saying nothing was sent would be wrong and would hide the real
+    /// failure (a refused key, every turn): that failure stands instead.
     static func restartAfterFailure(
         _ failure: Error,
         somethingStreamedInAttempt: Bool,
@@ -634,6 +641,33 @@ final class CompanionTurnPipeline {
             return nil
         }
         return LanguageModelTurnRestart(reason: reason, configuration: nextConfiguration)
+    }
+
+    /// Models a restart after `failure` leaves out besides those the turn
+    /// already ran on, because they would only fail the same way: while this
+    /// Mac is offline, every model whose requests go over the internet (one
+    /// on this Mac or the user's network may still answer,
+    /// `keepsRequestsOffTheInternet`); and a model cooling down after a
+    /// problem with the ChatGPT plan, which every plan model shares (one plan,
+    /// one sign-in), as the screen agent's rerun never takes a cooling model
+    /// (`ScreenWorkForTurn.selectionForNextSubtaskAfterModelFailure`). Other
+    /// cooling models are still tried last, as at a turn's start.
+    static func configurationIdentifiersARestartLeavesOut(
+        after failure: Error,
+        configurations: [ProviderConfiguration],
+        activeCooldown: (ProviderConfiguration) -> LanguageModelCooldown?
+    ) -> Set<UUID> {
+        let thisMacIsOffline = LanguageModelFallbackReason.forFailure(failure) == .outage(.offline)
+        var leftOutConfigurationIdentifiers: Set<UUID> = []
+        for configuration in configurations {
+            if thisMacIsOffline && !configuration.keepsRequestsOffTheInternet {
+                leftOutConfigurationIdentifiers.insert(configuration.id)
+            }
+            if case .chatGPTPlanUnavailable = activeCooldown(configuration)?.reason {
+                leftOutConfigurationIdentifiers.insert(configuration.id)
+            }
+        }
+        return leftOutConfigurationIdentifiers
     }
 
     /// Admits the model a failed turn starts over on, like a turn's start,

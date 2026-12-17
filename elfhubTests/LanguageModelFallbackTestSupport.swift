@@ -22,6 +22,14 @@ func httpError(_ statusCode: Int, body: String = "") -> LanguageModelProviderErr
     return configuration
 }()
 
+/// A second model on the same ChatGPT plan: one sign-in and one usage limit with `fallbackTestPlan`.
+@MainActor let fallbackTestSecondPlanModel: ProviderConfiguration = {
+    var configuration = ProviderConfiguration.chatGPTPlan(model: "gpt-test-mini")
+    configuration.supportsVision = true
+    configuration.supportsToolCalling = true
+    return configuration
+}()
+
 @MainActor let fallbackTestGemini = ProviderConfiguration(
     kind: .gemini,
     displayName: "Gemini",
@@ -61,6 +69,12 @@ func httpError(_ statusCode: Int, body: String = "") -> LanguageModelProviderErr
     supportsToolCalling: true
 )
 
+/// Every fixture above: the models set up on the Mac the chain picks from.
+@MainActor let fallbackTestConfigurations: [ProviderConfiguration] = [
+    fallbackTestClaude, fallbackTestPlan, fallbackTestSecondPlanModel, fallbackTestGemini, fallbackTestLlamaOnThisMac,
+    fallbackTestModelOnTheNetwork, fallbackTestOllamaCloudModel,
+]
+
 /// Anthropic at $10.00 of its $10.00 limit.
 func sampleAnthropicSpendLimitReachedError() -> SpendLimitReachedError {
     SpendLimitReachedError(stopReason: .limitReached(SpendLimitStanding(
@@ -86,10 +100,7 @@ func selectForTest(
     LanguageModelFallbackChain.select(
         primary: primary,
         fallbackEntries: entries,
-        configurations: [
-            fallbackTestClaude, fallbackTestPlan, fallbackTestGemini, fallbackTestLlamaOnThisMac, fallbackTestModelOnTheNetwork,
-            fallbackTestOllamaCloudModel
-        ],
+        configurations: fallbackTestConfigurations,
         requirement: requirement,
         excludingConfigurationIdentifiers: excluding,
         privacyOriginConfiguration: privacyOrigin,
