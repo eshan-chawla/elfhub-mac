@@ -507,11 +507,14 @@
   looking at the screen, pointing and marks, reading the Elf's files, skills and the user's folders, web search and fetch_page, reading
   tasks and saved chats, inspect_page, and the kit tool only when it lists a kit's commands. The next model would word a write, a task, a
   schedule or a memory line its own way, which the ledger's checks against exact repeats don't catch; a new tool counts as changing until
-  it's added to the list. When no restart happens, the partial reply stands as interrupted with the failure's own message. The next model is
-  then admitted like a turn's start (when every model left is at a limit, phase 4's stop ends the turn, the last resort), its notice always
-  goes out (`happenedMidTurn: true`, so `restartsTheReply`: the voice and typed handlers stop the spoken reply, keep any partial one as
-  interrupted with `TextChatViewModel.restartExchangeAfterLanguageModelSwitch` and stream the new answer into a fresh reply in the same
-  chat), and the screenshot is kept when it fits the new model's `ModelVisionProfile`, else taken again at its size (none for a text-only
+  it's added to the list. When no restart happens, the turn fails like any other, typed or spoken: `TextChatViewModel.failExchange` replaces
+  the words streamed so far with the failure's message, marked as an error, and a voice turn also plays the failure sound and says
+  `spokenErrorUtterance` in the on-device voice (a partial reply an earlier attempt left before a restart stays as interrupted). The next
+  model is then admitted like a turn's start (when every model left is at a limit, phase 4's stop ends the turn, the last resort), its
+  notice always goes out (`happenedMidTurn: true`, so `restartsTheReply`: the voice and typed handlers stop the spoken reply, keep any
+  partial one as interrupted with `TextChatViewModel.restartExchangeAfterLanguageModelSwitch` and stream the new answer into a fresh reply
+  in the same chat), and the screenshot is kept when it fits the new model's `ModelVisionProfile`, else taken again at its size (none for a
+  text-only
   model). Each model is tried at most once per turn (the primary and 3 entries: 4 attempts at most); a start and a restart for the same
   cause pass the same `reason.kind` (the cooldown's reason is `forFailure`'s), so the next turn's start doesn't tell it again. With no
   restart the failure stands; when it had a reason and only unticked cloud fallbacks were left (`cloudFallbacksWereHeldBack`), the cloud

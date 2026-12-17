@@ -168,12 +168,13 @@ what the user already saw; before anything streamed it costs nothing. A rate lim
 before it is answered, so those restart even after something streamed, the partial reply kept as interrupted — but only while every tool the
 turn has called is read-only (`ElfToolsThatOnlyRead`), whatever the cause. The next model replays the turn and words its tool calls its own
 way, and the turn's ledger only catches an exact repeat (the same text to the same file, the same task instruction), so after a write, a
-task, a schedule or reminder, a memory line or a hand-over a restart would do it twice; the partial reply then stands as interrupted with
-the failure's own message. The list is an allow list so that a new tool counts as changing something until someone adds it, and a call
-counts from the moment it starts, so one that threw still counts. Each model is tried at most once per turn (the primary and 3 entries), so
-a turn ends. A spend limit is acted on only when a model is chosen — at a turn's start and when a restart is admitted — never as a restart
-mid-reply: phase 4 checks a foreground turn once and lets an admitted turn finish (a half-done answer is worse than a bounded overrun), so
-`allowsRestart` is false for a spend limit and the limit moves only the next turn or the next restart.
+task, a schedule or reminder, a memory line or a hand-over a restart would do it twice; the turn then fails as any turn does, the failure's
+message replacing the words streamed so far (`failExchange`) and, in a voice turn, spoken in the on-device voice. The list is an allow list
+so that a new tool counts as changing something until someone adds it, and a call counts from the moment it starts, so one that threw still
+counts. Each model is tried at most once per turn (the primary and 3 entries), so a turn ends. A spend limit is acted on only when a model
+is chosen — at a turn's start and when a restart is admitted — never as a restart mid-reply: phase 4 checks a foreground turn once and lets
+an admitted turn finish (a half-done answer is worse than a bounded overrun), so `allowsRestart` is false for a spend limit and the limit
+moves only the next turn or the next restart.
 
 **Screen Action Consent**: screen actions only execute through `ScreenActionCoordinator`'s per-turn consent gate — context alone is never
 consent; the user's own words must ask elfhub to *do* something (the screen agent's steps are judged against them, never the sub-task an Elf
