@@ -51,6 +51,13 @@
   the browser extension row `BrowserExtensionDescriptions.settingsRowShort` (ⓘ: `settingsRow`), the screen-agent-model row
   `ScreenAgentSettings.screenAgentShortExplanationDetail` (ⓘ: `screenAgentExplanationDetail`; its warnings stay in full), "What your Elfs
   reach" one line with both paragraphs in its ⓘ; Steps per task, Speak updates, Show marks and Record runs are under More there.
+  Controls, Dictate and Kits follow it too: "Say when background work is done", "Clean up before typing" (only the chosen cleanup model's
+  sentence), "Learn from my corrections", "Keep official kits up to date" and "Learn kit commands as Elfs work" (only the chosen state's
+  line) show one short line with the full disclosure word for word in their ⓘ; the Dictate pickers' texts come from static
+  `DictationKeyBehaviorPicker.detailText(for:)`, `DictationTypingTimingPicker.detailText(for:canTypeAsYouSpeakWithCurrentSpeechService:)`,
+  `DictationCleanupModelPicker.shortDetailTextForModelOnThisMac` / `detailTextForYourLanguageModel` (the full static
+  `detailTextForModelOnThisMac` stays; a model not listed shows it in full, a problem message) and `DictationSnippetsRow.emptySummaryShortText`;
+  the Your kits and Official kits captions and the Publish note keep their full wording behind an ⓘ.
 - **Framework**: SwiftUI (macOS native) with AppKit bridging for panels, overlay, and secondary windows
 - **Pattern**: MVVM with `@StateObject` / `@Published` state management
 - **Three Model Layers** (each configured independently in Settings › Models, and in onboarding step 2): speech-to-text

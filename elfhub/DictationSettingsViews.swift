@@ -32,8 +32,10 @@ struct DictationSettingsRows: View {
                 iconName: "wand.and.stars",
                 title: "Clean up before typing",
                 detail: focusedFieldDictationController.cleanupModelChoice == .modelOnThisMac
-                    ? "Takes out ums and repeats and fixes punctuation before typing. Your words stay on this Mac."
-                    : "Takes out ums and repeats and fixes punctuation before typing. Sends your words to your language model.",
+                    ? "Removes ums and fixes punctuation. Your words stay on this Mac."
+                    : "Removes ums and fixes punctuation. Sends your words to your language model.",
+                info: "With a model on this Mac: Takes out ums and repeats and fixes punctuation before typing. Your words stay on this Mac.\n\n"
+                    + "With your language model: Takes out ums and repeats and fixes punctuation before typing. Sends your words to your language model.",
                 isOn: Binding(
                     get: { focusedFieldDictationController.isCleanupEnabled },
                     set: { focusedFieldDictationController.setCleanupEnabled($0) }
@@ -51,7 +53,8 @@ struct DictationSettingsRows: View {
             SettingsToggleRow(
                 iconName: "doc.on.clipboard",
                 title: "Paste when it can't type directly",
-                detail: "For apps that don't take typed text. Briefly uses the clipboard, then puts back what was there.",
+                detail: "For apps that don't take typed text. Briefly uses the clipboard.",
+                info: "For apps that don't take typed text. Briefly uses the clipboard, then puts back what was there.",
                 isOn: Binding(
                     get: { focusedFieldDictationController.isPasteFallbackEnabled },
                     set: { focusedFieldDictationController.setPasteFallbackEnabled($0) }
@@ -61,7 +64,8 @@ struct DictationSettingsRows: View {
             SettingsToggleRow(
                 iconName: "character.book.closed",
                 title: "Learn from my corrections",
-                detail: "For 30 seconds after typing, elfhub reads that field. Names you fix go into Words to recognize. The field's text stays on this Mac and is never kept; password fields, private websites and blocked apps are never read.",
+                detail: "Reads the field for 30 seconds after typing; its text stays on this Mac.",
+                info: "For 30 seconds after typing, elfhub reads that field. Names you fix go into Words to recognize. The field's text stays on this Mac and is never kept; password fields, private websites and blocked apps are never read.",
                 isOn: Binding(
                     get: { focusedFieldDictationController.learnsFromCorrections },
                     set: { focusedFieldDictationController.setLearnsFromCorrections($0) }
@@ -83,11 +87,13 @@ struct DictationSnippetsRow: View {
 
     @Environment(\.usesSettingsListStyle) private var usesSettingsListStyle
 
+    /// The line shown while no snippet is saved yet; its full wording sits behind the ⓘ.
+    static let emptySummaryShortText = "Say a phrase while dictating to type the text you saved for it."
+    static let emptySummaryFullText = "Say a phrase like “my address” while dictating, and the text you saved for it is typed instead. Saved on this Mac only."
+
     private var summaryText: String {
         let triggers = dictationSnippetStore.triggers
-        guard !triggers.isEmpty else {
-            return "Say a phrase like “my address” while dictating, and the text you saved for it is typed instead. Saved on this Mac only."
-        }
+        guard !triggers.isEmpty else { return Self.emptySummaryShortText }
         let shownTriggers = triggers.prefix(4).map { "“\($0)”" }.joined(separator: ", ")
         return triggers.count > 4 ? "\(shownTriggers) and \(triggers.count - 4) more" : shownTriggers
     }
@@ -101,10 +107,10 @@ struct DictationSnippetsRow: View {
                         Text("Spoken snippets")
                             .font(SettingsRowMetrics.titleFont(usesSettingsListStyle: usesSettingsListStyle))
                             .foregroundColor(SettingsRowMetrics.titleColor(usesSettingsListStyle: usesSettingsListStyle))
-                        Text(summaryText)
-                            .font(SettingsRowMetrics.detailFont(usesSettingsListStyle: usesSettingsListStyle))
-                            .foregroundColor(SettingsRowMetrics.detailColor(usesSettingsListStyle: usesSettingsListStyle))
-                            .fixedSize(horizontal: false, vertical: true)
+                        // The ⓘ always carries the full wording, which says the snippets are saved on this Mac only.
+                        SettingsInfoLine(info: Self.emptySummaryFullText) {
+                            SettingsRowDetail(text: summaryText)
+                        }
                     }
                 }
 
@@ -260,12 +266,16 @@ struct DictationKeyBehaviorPicker: View {
 
     @Environment(\.usesSettingsListStyle) private var usesSettingsListStyle
 
-    private var detailText: String {
-        switch focusedFieldDictationController.keyBehavior {
+    /// The short line for a behavior, and its full wording behind an ⓘ when the line drops something.
+    static func detailText(for keyBehavior: DictationKeyBehavior) -> (shortText: String, fullText: String?) {
+        switch keyBehavior {
         case .holdToTalk:
-            return "Hold the key while you talk; let go to type it."
+            return ("Hold the key while you talk; let go to type it.", nil)
         case .tapToStartAndStop:
-            return "Tap the key, talk as long as you like, tap again to type it. Holding it still works too."
+            return (
+                "Tap to start, talk, tap again to type. Holding it still works.",
+                "Tap the key, talk as long as you like, tap again to type it. Holding it still works too."
+            )
         }
     }
 
@@ -277,10 +287,10 @@ struct DictationKeyBehaviorPicker: View {
                     Text("Key")
                         .font(SettingsRowMetrics.titleFont(usesSettingsListStyle: usesSettingsListStyle))
                         .foregroundColor(SettingsRowMetrics.titleColor(usesSettingsListStyle: usesSettingsListStyle))
-                    Text(detailText)
-                        .font(SettingsRowMetrics.detailFont(usesSettingsListStyle: usesSettingsListStyle))
-                        .foregroundColor(SettingsRowMetrics.detailColor(usesSettingsListStyle: usesSettingsListStyle))
-                        .fixedSize(horizontal: false, vertical: true)
+                    let keyBehaviorDetail = Self.detailText(for: focusedFieldDictationController.keyBehavior)
+                    SettingsInfoLine(info: keyBehaviorDetail.fullText) {
+                        SettingsRowDetail(text: keyBehaviorDetail.shortText)
+                    }
                 }
             }
 
@@ -357,17 +367,44 @@ struct DictationCleanupModelPicker: View {
             : "Your words are typed as heard until the list shows this model on this Mac."
     }
 
-    private var detailText: String {
+    /// The same as `detailTextForModelOnThisMac`, shortened for the row; the full text goes behind an ⓘ while the
+    /// pick is listed. The other case says the words are typed as heard: a problem message, kept in full.
+    static func shortDetailTextForModelOnThisMac(ollamaModelName: String, localModelNamesReadThisSession: [String]?) -> String {
+        let isPickListedOnThisMac = DictationCleanupOnThisMac.providerConfigurationForSavedPick(
+            ollamaModelName: ollamaModelName,
+            localModelNamesReadThisSession: localModelNamesReadThisSession
+        ) != nil
+        return isPickListedOnThisMac
+            ? "Through Ollama, loaded when you press the Dictate key."
+            : detailTextForModelOnThisMac(ollamaModelName: ollamaModelName, localModelNamesReadThisSession: localModelNamesReadThisSession)
+    }
+
+    /// Shown while the language model cleans up: what to do to keep the words on this Mac, with its full wording
+    /// behind an ⓘ when there is no Ollama model yet.
+    static func detailTextForYourLanguageModel(hasModelsOnThisMac: Bool) -> (shortText: String, fullText: String?) {
+        hasModelsOnThisMac
+            ? ("Or pick a model on this Mac: your words never leave it.", nil)
+            : (
+                "To keep words on this Mac, add an Ollama model in Settings › Models.",
+                "To keep your words on this Mac, add a model with Ollama in Settings › Models."
+            )
+    }
+
+    private var detailTextAndInfo: (shortText: String, fullText: String?) {
         switch currentSelection {
         case .yourLanguageModel:
-            return ollamaModelNames.isEmpty
-                ? "To keep your words on this Mac, add a model with Ollama in Settings › Models."
-                : "Or pick a model on this Mac: your words never leave it."
+            return Self.detailTextForYourLanguageModel(hasModelsOnThisMac: !ollamaModelNames.isEmpty)
         case let .modelOnThisMac(ollamaModelName):
-            return Self.detailTextForModelOnThisMac(
+            let localModelNamesReadThisSession = onDeviceModelAssistant.localModelNamesReadThisSession
+            let shortText = Self.shortDetailTextForModelOnThisMac(
                 ollamaModelName: ollamaModelName,
-                localModelNamesReadThisSession: onDeviceModelAssistant.localModelNamesReadThisSession
+                localModelNamesReadThisSession: localModelNamesReadThisSession
             )
+            let fullText = Self.detailTextForModelOnThisMac(
+                ollamaModelName: ollamaModelName,
+                localModelNamesReadThisSession: localModelNamesReadThisSession
+            )
+            return (shortText, shortText == fullText ? nil : fullText)
         }
     }
 
@@ -379,10 +416,9 @@ struct DictationCleanupModelPicker: View {
                     Text("Clean up with")
                         .font(SettingsRowMetrics.titleFont(usesSettingsListStyle: usesSettingsListStyle))
                         .foregroundColor(SettingsRowMetrics.titleColor(usesSettingsListStyle: usesSettingsListStyle))
-                    Text(detailText)
-                        .font(SettingsRowMetrics.detailFont(usesSettingsListStyle: usesSettingsListStyle))
-                        .foregroundColor(SettingsRowMetrics.detailColor(usesSettingsListStyle: usesSettingsListStyle))
-                        .fixedSize(horizontal: false, vertical: true)
+                    SettingsInfoLine(info: detailTextAndInfo.fullText) {
+                        SettingsRowDetail(text: detailTextAndInfo.shortText)
+                    }
                 }
             }
 
@@ -423,15 +459,25 @@ struct DictationTypingTimingPicker: View {
 
     @Environment(\.usesSettingsListStyle) private var usesSettingsListStyle
 
-    private var detailText: String {
-        switch focusedFieldDictationController.typingTiming {
+    /// The short line for a timing, and its full wording behind an ⓘ when the line drops something.
+    static func detailText(
+        for typingTiming: DictationTypingTiming,
+        canTypeAsYouSpeakWithCurrentSpeechService: Bool
+    ) -> (shortText: String, fullText: String?) {
+        switch typingTiming {
         case .whenYouLetGo:
-            return "All at once when the take ends. Works with every speech-to-text."
+            return ("All at once when the take ends. Works with every speech-to-text.", nil)
         case .asYouSpeak:
-            guard focusedFieldDictationController.canTypeAsYouSpeakWithCurrentSpeechService else {
-                return "Your speech-to-text only finishes words when you let go, so it types then. Apple's on-device recognition (macOS 26), AssemblyAI, ElevenLabs Scribe and OpenAI live can type as you speak."
+            guard canTypeAsYouSpeakWithCurrentSpeechService else {
+                return (
+                    "Your speech-to-text finishes words only when you let go, so it types then.",
+                    "Your speech-to-text only finishes words when you let go, so it types then. Apple's on-device recognition (macOS 26), AssemblyAI, ElevenLabs Scribe and OpenAI live can type as you speak."
+                )
             }
-            return "Finished words go in at each pause, and stop the moment you click elsewhere. In apps that only take typed keys, they wait while you hold the key."
+            return (
+                "Finished words go in at each pause, and stop if you click elsewhere.",
+                "Finished words go in at each pause, and stop the moment you click elsewhere. In apps that only take typed keys, they wait while you hold the key."
+            )
         }
     }
 
@@ -443,10 +489,13 @@ struct DictationTypingTimingPicker: View {
                     Text("When to type")
                         .font(SettingsRowMetrics.titleFont(usesSettingsListStyle: usesSettingsListStyle))
                         .foregroundColor(SettingsRowMetrics.titleColor(usesSettingsListStyle: usesSettingsListStyle))
-                    Text(detailText)
-                        .font(SettingsRowMetrics.detailFont(usesSettingsListStyle: usesSettingsListStyle))
-                        .foregroundColor(SettingsRowMetrics.detailColor(usesSettingsListStyle: usesSettingsListStyle))
-                        .fixedSize(horizontal: false, vertical: true)
+                    let typingTimingDetail = Self.detailText(
+                        for: focusedFieldDictationController.typingTiming,
+                        canTypeAsYouSpeakWithCurrentSpeechService: focusedFieldDictationController.canTypeAsYouSpeakWithCurrentSpeechService
+                    )
+                    SettingsInfoLine(info: typingTimingDetail.fullText) {
+                        SettingsRowDetail(text: typingTimingDetail.shortText)
+                    }
                 }
             }
 

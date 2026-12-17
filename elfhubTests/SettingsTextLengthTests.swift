@@ -65,10 +65,7 @@ struct SettingsTextLengthTests {
     /// Files whose over-long Settings texts a later task of phase 2 rewrites. Each task lowers its files'
     /// counts; Task 10 deletes this list. Never raise a count. A file not listed here must have none.
     static let overLongTextCountsAwaitingRewrite: [String: Int] = [
-        "DictationSettingsViews.swift": 4,
-        "KitsSettingsView.swift": 2,
-        "MainAppSettingsViews.swift": 8,
-        "OfficialKitsSettingsView.swift": 2,
+        "MainAppSettingsViews.swift": 6,
         "PrivateWebsiteList.swift": 1,
     ]
 
@@ -114,6 +111,15 @@ struct SettingsTextLengthTests {
         "Elfs read and change only folders you grant them on their page (read only unless you allow changes), and every change they make is kept so you can undo it. What they read goes to your language model like the rest of the conversation.",
         "Up to \u{FFFC} steps and \u{FFFC} of work on the screen per request, shared by every part an Elf hands over, plus up to \u{FFFC} minutes of waiting for things to load or finish (waiting uses no steps, and the model's thinking isn't counted). Press Esc to stop at any time. More steps can mean more model usage.",
         "Without Accessibility, elfhub can't tell which site a browser shows, so browser windows are left out of what Elfs see. Turn on Accessibility in System Settings to include them.",
+        // Dictate and Kits: the full texts behind the ⓘ of rows whose line was shortened (Task 9).
+        "Tap the key, talk as long as you like, tap again to type it. Holding it still works too.",
+        "Your speech-to-text only finishes words when you let go, so it types then. Apple's on-device recognition (macOS 26), AssemblyAI, ElevenLabs Scribe and OpenAI live can type as you speak.",
+        "Finished words go in at each pause, and stop the moment you click elsewhere. In apps that only take typed keys, they wait while you hold the key.",
+        "Through Ollama. It starts loading when you press the Dictate key, so it's ready when you let go.",
+        "Your words are typed as heard until the list shows this model on this Mac.",
+        "To keep your words on this Mac, add a model with Ollama in Settings › Models.",
+        "Say a phrase like “my address” while dictating, and the text you saved for it is typed instead. Saved on this Mac only.",
+        "To share one of your kits, choose Publish… in its menu above. elfhub saves it as a .kit and opens the registry's upload page on GitHub, where you propose it. It's listed here once elfhub's maintainer has reviewed it and added it to the registry.",
         "Lets your Elf read the page in your browser straight from the page itself — faster and more complete than reading the screen. Clicks still ask as usual. Kits you add can also run their page commands on their own sites, in tabs the extension opens and closes.",
     ]
 
@@ -138,6 +144,30 @@ struct SettingsTextLengthTests {
         }
         #expect(SettingsTextScanner.wordCount(of: BrowserExtensionDescriptions.settingsRowShort) <= 14)
         #expect(SettingsTextScanner.wordCount(of: ScreenAgentSettings.screenAgentShortExplanationDetail) <= 14)
+    }
+
+    @Test func controlsAndKitsComputedTextsStayShort() {
+        for keyBehavior in DictationKeyBehavior.allCases {
+            let keyBehaviorDetail = DictationKeyBehaviorPicker.detailText(for: keyBehavior)
+            #expect(SettingsTextScanner.wordCount(of: keyBehaviorDetail.shortText) <= 14, "\(keyBehavior)")
+        }
+        for typingTiming in DictationTypingTiming.allCases {
+            for canTypeAsYouSpeak in [false, true] {
+                let typingTimingDetail = DictationTypingTimingPicker.detailText(
+                    for: typingTiming,
+                    canTypeAsYouSpeakWithCurrentSpeechService: canTypeAsYouSpeak
+                )
+                #expect(SettingsTextScanner.wordCount(of: typingTimingDetail.shortText) <= 14, "\(typingTimingDetail.shortText)")
+            }
+        }
+        for hasModelsOnThisMac in [false, true] {
+            let languageModelDetail = DictationCleanupModelPicker.detailTextForYourLanguageModel(hasModelsOnThisMac: hasModelsOnThisMac)
+            #expect(SettingsTextScanner.wordCount(of: languageModelDetail.shortText) <= 14, "\(languageModelDetail.shortText)")
+        }
+        // A model listed this session gets the short line; an unlisted one gets the full problem message.
+        #expect(SettingsTextScanner.wordCount(of: DictationCleanupModelPicker.shortDetailTextForModelOnThisMac(
+            ollamaModelName: "llama3.2:3b", localModelNamesReadThisSession: ["llama3.2:3b"])) <= 14)
+        #expect(SettingsTextScanner.wordCount(of: DictationSnippetsRow.emptySummaryShortText) <= 14)
     }
 
     @Test func theScanFindsTheSettingsPages() throws {

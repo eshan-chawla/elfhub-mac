@@ -294,7 +294,10 @@ private struct ControlsSettingsContent: View {
             SettingsToggleRow(
                 iconName: "checklist",
                 title: "Say when background work is done",
-                detail: "When an Elf finishes a task (or has a question) and you're not busy, your main Elf says so. Off: a sound and a note in the chat, and it's mentioned in the next reply.",
+                detail: companionManager.speaksTaskReports
+                    ? "Your main Elf says when a task finishes or needs an answer."
+                    : "A sound and a note in the chat, mentioned in your next reply.",
+                info: "When an Elf finishes a task (or has a question) and you're not busy, your main Elf says so. Off: a sound and a note in the chat, and it's mentioned in the next reply.",
                 isOn: Binding(
                     get: { companionManager.speaksTaskReports },
                     set: { companionManager.speaksTaskReports = $0 }
@@ -978,7 +981,8 @@ struct LiveCaptionsSettingsRow: View {
         SettingsToggleRow(
             iconName: "captions.bubble",
             title: "Show live captions",
-            detail: "Shows what your Elf says in a panel at the top of the screen, word by word as it's spoken. When the voice is off, replies always show there.",
+            detail: "Shows what your Elf says at the top of the screen, word by word.",
+            info: "Shows what your Elf says in a panel at the top of the screen, word by word as it's spoken. When the voice is off, replies always show there.",
             isOn: $showsLiveCaptions
         )
     }
