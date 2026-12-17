@@ -104,3 +104,37 @@ func selectForTest(
 func fallbackEntry(_ configuration: ProviderConfiguration, allowsCloud: Bool = false) -> LanguageModelFallbackEntry {
     LanguageModelFallbackEntry(configurationIdentifier: configuration.id, answersForModelsOnThisMacOrNetwork: allowsCloud)
 }
+
+/// The same identifier every time for the same model name, so a switch built twice is the same switch. The name's
+/// first 16 bytes are the identifier's bytes.
+func fallbackSwitchTestIdentifier(forModelName modelName: String) -> UUID {
+    var identifierBytes = [UInt8](repeating: 0, count: 16)
+    for (byteIndex, nameByte) in modelName.utf8.prefix(16).enumerated() {
+        identifierBytes[byteIndex] = nameByte
+    }
+    return NSUUID(uuidBytes: identifierBytes) as UUID
+}
+
+/// A switch between two models named in the notice, each with its fixed identifier.
+@MainActor
+func makeSwitch(
+    original originalModelName: String,
+    fallback fallbackModelName: String,
+    reason: LanguageModelFallbackReason,
+    originalSeesScreen: Bool = true,
+    fallbackSeesScreen: Bool = true,
+    happenedMidTurn: Bool = false,
+    originalIsChatGPTPlan: Bool = false
+) -> LanguageModelFallbackSwitch {
+    LanguageModelFallbackSwitch(
+        originalConfigurationIdentifier: fallbackSwitchTestIdentifier(forModelName: originalModelName),
+        fallbackConfigurationIdentifier: fallbackSwitchTestIdentifier(forModelName: fallbackModelName),
+        originalModelName: originalModelName,
+        originalIsChatGPTPlan: originalIsChatGPTPlan,
+        fallbackModelName: fallbackModelName,
+        originalSeesScreen: originalSeesScreen,
+        fallbackSeesScreen: fallbackSeesScreen,
+        reason: reason,
+        happenedMidTurn: happenedMidTurn
+    )
+}

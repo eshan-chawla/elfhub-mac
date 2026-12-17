@@ -19,7 +19,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `CompanionTurnPipeline`; sets up a background task's screen work (`screenAccessForBackgroundTask`: the worker hands it to the screen
   agent, the run begins on its first hand-over). Spend limits: the gate's notices and limit changes (`bindSpendLimitNotices`), a stopped
   turn's banner and pill line (`elfIdentifierAnsweringOnItsOwnModel` for a side Elf's own model), taking a stop down when a turn is let
-  through, the banner's buttons (`openSettingsPage(for:)`, `requestedSpendLimitScopeToEdit`, `requestedElfSettings`).
+  through, the banner's buttons (`openSettingsPage(for:)`, `requestedSpendLimitScopeToEdit`, `requestedElfSettings`). The model switch
+  banner's button (`openPage(for:)`).
 - **`MenuBarPanelManager.swift`** (~233 lines) — NSStatusItem + custom NSPanel lifecycle. Creates the menu bar icon (igloo template image
   from the `MenuBarIcon` asset), hosts `CompanionPanelView` via `NSHostingView`, manages the floating panel (show/hide/position), installs
   click-outside-to-dismiss monitor.
@@ -340,8 +341,11 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   sign-in callback; callbacks on the main queue.
 - **`OpenAIResponsesLanguageModelProvider.swift`** (~450 lines) — Responses API provider for the ChatGPT plan (body rules, namespace tools,
   raw-item replay, 401 → renew once), `ChatGPTPlanUsageError`, `OpenAIResponsesStreamAccumulator`.
-- **`LanguageModelFallbackPolicy.swift`** (~70 lines) — `LanguageModelTurnRouting` (an elf's own model when it has a ready one, else the
-  active model; then which model answers the next turn when the ChatGPT plan is active) and `LanguageModelSwitchNotice`.
+- **`LanguageModelFallbackPolicy.swift`** (~365 lines) — `LanguageModelTurnRouting` (an elf's own model when it has a ready one, else the
+  active model; then which model answers the next turn when the ChatGPT plan is active) and the switch notices:
+  `LanguageModelFallbackSwitch`, `LanguageModelSwitchNotice` (banner sentence, pill line, fix button, `restartsTheReply`),
+  `LanguageModelSwitchNoticeAction`, `LanguageModelSwitchAnnouncements` (each switch told once until the original answers) and
+  `LanguageModelSwitchChatNotice`.
 - **`LanguageModelFallbackReason.swift`** (~190 lines) — `LanguageModelFallbackReason.forFailure` (which failures let a fallback answer),
   `allowsRestart(afterSomethingStreamed:)`, `LanguageModelFallbackReasonKind`, `LanguageModelOutageKind`, `LanguageModelCooldown` and the
   in-memory `LanguageModelCooldownBook` (5 minutes, an hour, or until the setup changes).
@@ -447,8 +451,9 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`SavedScreenGuidance.swift`** (~160 lines) — A reply's pointer and marks (`SavedScreenGuidance`) and the user's own drawing
   (`SavedUserInk`) saved as display-local vector data — never a second image — and rebuilt for the overlay's views.
 - **`TextChatView.swift`** (~2175 lines) — `TextChatViewModel` (active conversation, exchange recording for typed and voice turns,
-  open/new/delete via `ChatConversationStore`, the spend-limit notice and when it's replaced or taken down), the chat UI (recent-chats
-  menu in the compact window, model-setup banner in the main window, `SpendLimitNoticeBanner` above any open chat),
+  open/new/delete via `ChatConversationStore`, the spend-limit notice and when it's replaced or taken down, the model switch notice and
+  its button), the chat UI (recent-chats menu in the compact window, model-setup banner in the main window,
+  `LanguageModelSwitchNoticeBanner` above the chat whose turn switched, `SpendLimitNoticeBanner` above any open chat),
   `ChatConversationSidebarList` (the main window's sidebar), spoken-question markers and collapsible saved-screenshot rows with the in-app
   viewer sheet.
 - **`TextChatWindowManager.swift`** (~53 lines) — Owns the compact chat `NSWindow`, sharing the app's single `TextChatViewModel`.

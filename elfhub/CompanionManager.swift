@@ -1070,6 +1070,33 @@ final class CompanionManager: ObservableObject {
         return speakingElfIdentifier
     }
 
+    // MARK: - Model Switch Notices
+
+    /// The switch banner's button opens the place that fixes why the turn moved to a fallback.
+    private func bindLanguageModelSwitchNoticeActions() {
+        textChatViewModel.onLanguageModelSwitchNoticeAction = { [weak self] languageModelSwitchNoticeAction in
+            self?.openPage(for: languageModelSwitchNoticeAction)
+        }
+    }
+
+    /// Where a switch banner's button leads.
+    func openPage(for languageModelSwitchNoticeAction: LanguageModelSwitchNoticeAction) {
+        switch languageModelSwitchNoticeAction {
+        case .manageChatGPTUsage:
+            NSWorkspace.shared.open(ChatGPTPlanOAuthConstants.manageUsageURL)
+        case .fixKey:
+            showMainWindow(section: .settings(.providersAndKeys))
+        case .signInToChatGPT:
+            // Set before the page appears, so the Models page opens on the plan's panel.
+            requestedLanguageModelPanel = .chatGPTPlan
+            showMainWindow(section: .settings(.models))
+        case .spendLimit(let spendLimitNoticeAction):
+            openSettingsPage(for: spendLimitNoticeAction)
+        case .openModelSettings:
+            showMainWindow(section: .settings(.models))
+        }
+    }
+
     /// One chat for the whole app (main window and the standalone chat
     /// window), backed by the on-device conversation store.
     lazy var textChatViewModel = TextChatViewModel(
@@ -1872,6 +1899,7 @@ final class CompanionManager: ObservableObject {
         bindEscapeStop()
         bindElfNamesForDictation()
         bindSpendLimitNotices()
+        bindLanguageModelSwitchNoticeActions()
         // Unit tests run inside the app: never pick up (and run, or fail)
         // the user's real background tasks there.
         if !Self.isRunningUnitTests {
@@ -2838,12 +2866,12 @@ final class CompanionManager: ObservableObject {
                     onLanguageModelSwitched: { [weak self] switchNotice in
                         guard let self else { return }
                         languageModelSwitchNotice = switchNotice
-                        self.companionEventBus.emit(.hintRequested(switchNotice.message))
+                        self.companionEventBus.emit(.hintRequested(switchNotice.pillText))
                         self.textChatViewModel.showLanguageModelSwitchNotice(
                             switchNotice,
                             inConversationWithIdentifier: recordedVoiceExchange.conversationIdentifier
                         )
-                        guard case .switchedToFallback = switchNotice else { return }
+                        guard switchNotice.restartsTheReply else { return }
                         // The fallback answers from the start: stop what was
                         // being said, keep any partial reply as interrupted,
                         // and stream the new answer into a fresh reply.
@@ -2913,7 +2941,7 @@ final class CompanionManager: ObservableObject {
                    Self.shouldShowLanguageModelSwitchHintAfterTurn(
                        isRunningScreenActions: screenActionCoordinator.isRunningActions
                    ) {
-                    companionEventBus.emit(.hintRequested(languageModelSwitchNotice.message))
+                    companionEventBus.emit(.hintRequested(languageModelSwitchNotice.pillText))
                 }
             }
             if inFlightResponseIdentifier == responseIdentifier {
@@ -2927,9 +2955,9 @@ final class CompanionManager: ObservableObject {
     /// Runs the same screenshot + guidance + actions pipeline, and speaks per
     /// the current voice setting.
     /// - Parameter onLanguageModelSwitched: the turn moved between the
-    ///   ChatGPT plan and the fallback model. On `.switchedToFallback` the
-    ///   fallback starts over, so the chat keeps what streamed so far as an
-    ///   interrupted reply.
+    ///   model the user chose and a fallback. When the notice
+    ///   `restartsTheReply`, the fallback starts over, so the chat keeps what
+    ///   streamed so far as an interrupted reply.
     func respondToChatMessage(
         _ userText: String,
         chosenElfIdentifier: String? = nil,
@@ -3001,8 +3029,8 @@ final class CompanionManager: ObservableObject {
                 onScreenAgentProgress: onScreenAgentProgress,
                 onLanguageModelSwitched: { [weak self] switchNotice in
                     guard let self else { return }
-                    self.companionEventBus.emit(.hintRequested(switchNotice.message))
-                    if case .switchedToFallback = switchNotice {
+                    self.companionEventBus.emit(.hintRequested(switchNotice.pillText))
+                    if switchNotice.restartsTheReply {
                         streamingReplyPresenter.abandon()
                         streamingReplyPresenter = StreamingReplyPresenter(
                             companionEventBus: self.companionEventBus,

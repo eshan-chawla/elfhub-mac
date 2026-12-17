@@ -247,7 +247,8 @@ One entry per test file, with what it covers.
   screenshot when the main model is at a limit, a heads-up never hiding a stop, a stop taken down by a turn let through on its provider or
   a paid one for the total, a notice taken down when its limit's value changes, the store's wrapping on the shared gate before every
   request, a side Elf's long request refused with the limit only when its background model is stopped and its turn's model isn't,
-  `CompanionManager.longRequestHandOffAtSpendLimit`)
+  `CompanionManager.longRequestHandOffAtSpendLimit`, a switch away from a model at its limit taking down that limit's banner (matched by
+  the limit, not the whole error) and no other, the switch banner's button passing its action and closing it)
 - `SpeechServiceUsageTests` (the bundled speech prices and only known services, Groq's 10-second minimum, speech priced per hour and voice
   per million characters, this Mac free and unlisted models unpriced, speech addresses grouped by host, sends added up per day and model, a
   price the user set for an unpriced service, speech prices kept apart from model prices, saving, reading back and reset, the test host's
@@ -564,7 +565,13 @@ One entry per test file, with what it covers.
   temporary refresh errors, sign-out, loopback listener; the shared account is in memory under tests)
 - `ChatGPTPlanResponsesTests` (plan body rules, namespace tools, raw-item replay, stream events, plan errors, no retry on the limit, model
   list)
-- `LanguageModelFallbackTests` (next-turn routing, the hour rule, switch decision, notices, screenshot fit)
+- `LanguageModelFallbackTests` (next-turn routing, the hour rule, switch decision, screenshot fit); also
+  `LanguageModelFallbackSwitchTests`: the plan's notices in today's words, each reason's sentence and when the original is tried again,
+  "It can't see your screen" only when the original could, the pill lines, each cause's fix button, only a mid-turn switch restarting
+  the reply, a switch's names and screen from its models, `LanguageModelSwitchAnnouncements` (told once per model, fallback and kind of
+  cause until the original answers, then "Back on" once; a mid-turn switch always told and not again at the next start; a model not
+  set up passed over quietly; the cloud notice once per model); helpers `makeSwitch` and `fallbackSwitchTestIdentifier` in
+  `LanguageModelFallbackTestSupport`
 - `LanguageModelFallbackTriggerTests` (failure → trigger table, every 5xx an outage, no fallback for refusals and bad requests, restart
   rule, cooldown lengths and clearing; helper `httpError` in `LanguageModelFallbackTestSupport`)
 - `LanguageModelFallbackChainTests` (the primary first, the list in order past models at their spend limit, the first stop standing

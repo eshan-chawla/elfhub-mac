@@ -244,6 +244,74 @@ struct SpendLimitEnforcementTests {
         #expect(textChatViewModel.spendLimitNotice == nil)
     }
 
+    // MARK: - A switch to a fallback at a limit
+
+    @Test func aSwitchNoticeForASpendLimitReplacesThatLimitsBanner() {
+        let (textChatViewModel, cleanUp) = makeIsolatedTextChatViewModel()
+        defer { cleanUp() }
+        let conversationIdentifier = textChatViewModel.activeConversation.id
+        let openAIStoppedNotice = SpendLimitNotice(stoppedBy: sampleSpendLimitReachedError())
+
+        // The switch says the same thing and offers Raise limit, so the stop's banner goes.
+        textChatViewModel.showSpendLimitNotice(openAIStoppedNotice)
+        textChatViewModel.showLanguageModelSwitchNotice(
+            .switchedToFallback(makeSwitch(
+                original: "OpenAI", fallback: "Claude", reason: .spendLimitReached(sampleSpendLimitReachedError())
+            )),
+            inConversationWithIdentifier: conversationIdentifier
+        )
+        #expect(textChatViewModel.spendLimitNotice == nil)
+
+        // Matched by the limit, not the whole error: the stop the chain makes names the model it stopped.
+        textChatViewModel.showSpendLimitNotice(openAIStoppedNotice)
+        var openAIStopNamingItsModel = sampleSpendLimitReachedError()
+        openAIStopNamingItsModel.stoppedConfigurationIdentifier = UUID()
+        textChatViewModel.showLanguageModelSwitchNotice(
+            .switchedToFallback(makeSwitch(original: "OpenAI", fallback: "Claude", reason: .spendLimitReached(openAIStopNamingItsModel))),
+            inConversationWithIdentifier: conversationIdentifier
+        )
+        #expect(textChatViewModel.spendLimitNotice == nil)
+
+        // Another cause, or another limit, says nothing about this one.
+        textChatViewModel.showSpendLimitNotice(openAIStoppedNotice)
+        textChatViewModel.showLanguageModelSwitchNotice(
+            .switchedToFallback(makeSwitch(original: "OpenAI", fallback: "Claude", reason: .rateLimited)),
+            inConversationWithIdentifier: conversationIdentifier
+        )
+        #expect(textChatViewModel.spendLimitNotice == openAIStoppedNotice)
+        textChatViewModel.showLanguageModelSwitchNotice(
+            .switchedToFallback(makeSwitch(
+                original: "Claude", fallback: "OpenAI", reason: .spendLimitReached(sampleAnthropicSpendLimitReachedError())
+            )),
+            inConversationWithIdentifier: conversationIdentifier
+        )
+        #expect(textChatViewModel.spendLimitNotice == openAIStoppedNotice)
+    }
+
+    @MainActor final class LanguageModelSwitchNoticeActionCollector {
+        var takenActions: [LanguageModelSwitchNoticeAction] = []
+    }
+
+    @Test func theSwitchBannersButtonPassesItsAction() {
+        let (textChatViewModel, cleanUp) = makeIsolatedTextChatViewModel()
+        defer { cleanUp() }
+        let actionCollector = LanguageModelSwitchNoticeActionCollector()
+        textChatViewModel.onLanguageModelSwitchNoticeAction = { actionCollector.takenActions.append($0) }
+
+        // No banner, no button.
+        textChatViewModel.takeLanguageModelSwitchNoticeAction()
+        #expect(actionCollector.takenActions.isEmpty)
+
+        textChatViewModel.showLanguageModelSwitchNotice(
+            .switchedToFallback(makeSwitch(original: "Gemini", fallback: "Claude", reason: .keyRejected)),
+            inConversationWithIdentifier: textChatViewModel.activeConversation.id
+        )
+        textChatViewModel.takeLanguageModelSwitchNoticeAction()
+        #expect(actionCollector.takenActions == [.fixKey])
+        // The banner closes: the user went to fix it.
+        #expect(textChatViewModel.visibleLanguageModelSwitchNotice == nil)
+    }
+
     // MARK: - Switch model leads to where the stopped model is chosen
 
     @Test func aStoppedSideElfsSwitchModelLeadsToItsOwnModelAndMainsToModels() {

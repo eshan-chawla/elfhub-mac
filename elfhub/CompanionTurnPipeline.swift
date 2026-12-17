@@ -432,7 +432,7 @@ final class CompanionTurnPipeline {
             )
             if turnConfiguration.kind == .chatGPTPlan, providerConfigurationStore.chatGPTPlanUnavailableSince != nil {
                 providerConfigurationStore.clearChatGPTPlanUnavailable()
-                onLanguageModelSwitched(.returnedToChatGPTPlan)
+                onLanguageModelSwitched(.returnedToOriginal(modelName: turnConfiguration.displayName, isChatGPTPlan: true))
             }
             return turnResult
         } catch {
@@ -465,10 +465,12 @@ final class CompanionTurnPipeline {
                 check: spendLimitGate.check(languageModel:)
             )
             onTurnAdmittedUnderSpendLimits(fallbackConfigurationForThisTurn)
-            onLanguageModelSwitched(.switchedToFallback(
-                fallbackModelName: fallbackConfigurationForThisTurn.displayName,
-                reason: planUsageError
-            ))
+            onLanguageModelSwitched(.switchedToFallback(LanguageModelFallbackSwitch(
+                original: turnConfiguration,
+                fallback: fallbackConfigurationForThisTurn,
+                reason: .chatGPTPlanUnavailable(planUsageError),
+                happenedMidTurn: true
+            )))
 
             // Same screenshot when it's within the fallback's image limits;
             // otherwise a new one sized for it (an oversized image would be

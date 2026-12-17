@@ -392,7 +392,7 @@
   fits the fallback's `ModelVisionProfile`, else a new one), `CompanionManager` stops the spoken reply,
   `TextChatViewModel.restartExchangeAfterLanguageModelSwitch` keeps any partial reply as interrupted, and a `LanguageModelSwitchNotice`
   shows as a pill hint (not repeated over running actions) and a dismissible notice in the chat whose turn switched
-  (`LanguageModelSwitchChatNotice`; after the usage limit it has a Manage usage button); the fallback's answer goes into that same chat.
+  (`LanguageModelSwitchChatNotice`; its button offers the fix, see Fallback models); the fallback's answer goes into that same chat.
   When the plan fails inside a hand-over (`ScreenAgentRunResult.chatGPTPlanFailure`), the turn's `switchToFallbackAfterChatGPTPlanFailure`
   (`makeScreenWorkForTurn`) pauses it the same way and moves the request's screen agent to the fallback when that can act on the screen;
   a sub-task that had done nothing yet runs once more there (`ScreenWorkForTurn.handOver`: a new record, a fresh conversation from a fresh
@@ -427,8 +427,22 @@
   left gives `answering` nil (`cloudFallbacksWereHeldBack` when an unticked cloud entry was all there was). Quiet checks
   (`SpendLimitGate.check(languageModel:raisingNotices: false)`) neither raise nor record a notice, so a model passed over gets no stale
   "reached" notice; `SpendLimitRouting.admitTurn` then makes the one notifying check on the chosen model (its heads-up near the limit
-  still shows) and throws its stop with `stoppedConfigurationIdentifier`, so Switch model leads to the stopped model; with no model left
-  it asks for one in Models.
+  still shows) and throws its stop with `stoppedConfigurationIdentifier`, so Switch model leads to the stopped model; with no model left it
+  asks for one in Models. Notices (`LanguageModelSwitchNotice`, from a `LanguageModelFallbackSwitch` with both models' display names): the
+  banner says why ("Gemini has had too many requests for now — answering with Claude."), then "It can't see your screen." when the original
+  could and the fallback can't, then when the original is tried again (in a few minutes; in about an hour for the plan's usage limit or
+  eligibility, in today's words; on the next message when this Mac is offline; after a sign-in; when the limit is raised or the month ends);
+  the pill line says the same in lowercase with no full stop. A cause the user can fix gets one plain secondary button (`action`,
+  `actionTitle`): Manage usage (the plan's usage limit; ChatGPT's page in the browser), Sign in (the plan's sign-in; Models on the plan's
+  panel), Fix key (Providers & keys), Raise limit or Open Usage & limits (the spend-limit banner's own action), Open Models
+  (`cloudFallbacksNotAllowed`: only unticked cloud fallbacks were left for a private model); pressing it opens that place
+  (`CompanionManager.openPage(for:)`) and closes the banner. Only a mid-turn switch `restartsTheReply` (the voice and typed handlers then
+  start a fresh reply). `LanguageModelSwitchAnnouncements` (memory only) tells a switch once per (original, fallback, `reason.kind`) until
+  the original answers again, then "Back on X." once, only if a switch away from it was told; a mid-turn switch is always told, and
+  recorded; passing over a model that isn't set up (`notReady`) is quiet; the cloud notice is told once per model until it answers. A switch
+  away from a model at a spend limit takes down that limit's banner (`showLanguageModelSwitchNotice`, matched by
+  `SpendLimitNotice(stoppedBy:).scope`, never the whole error), since it says the same and offers Raise limit. So far only the ChatGPT
+  plan's mid-turn switch and its return are emitted (`CompanionTurnPipeline.runTurn`).
 - **On-device models**: `OnDeviceModelAssistant` talks only to Ollama on localhost (`/api/version`, `/api/tags`, `/api/pull` NDJSON progress
   via `OllamaPullProgressAccumulator`, `/api/show` capabilities, `/api/delete`) to download recommended models (`OnDeviceModelCatalog`) and
   make one active; also pre-downloads Apple's SpeechTranscriber model (`AppleOnDeviceSpeechModelInstaller`, macOS 26+).
