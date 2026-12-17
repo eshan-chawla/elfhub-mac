@@ -545,17 +545,18 @@ One entry per test file, with what it covers.
 - `KitScreenActionExecutorTests` (a fake screen: page elements clicked with the real pointer at their centre, never AXPress; covered
   ones scrolled and checked again; native controls pressed; every hard line — another app in front, locked screen, no Accessibility,
   private app, private website — stops a click before anything; never typing into a password field or under Secure Input; a private
-  website never opened; Stop and the run's time; unknown keys; waits ending on appearing, being gone or the limit, and cut short by
-  Stop; toggles read; the extension's connection waited for, and whether it may run page code; progress lines; open-app bringing an app
-  forward unless it's private; acting steps counted for a repair (a click or open-url that worked; not a failed click, a check or
-  open-app); double, right and held-key clicks always the pointer, even on native controls; hover and drag; a window spot for an
-  unnamed control; in a browser nothing acts when the page can't be told; an element on a private page never clicked, hovered or
-  dragged to or from whatever the window's first page is, nor once read again after scrolling; a frame that isn't private inside a
-  private page refused for keys, text and clicks, and by the element's own pages alone; an element the page search found whose walk
-  reads no page never pressed and refused in a browser; keys refused with the focus in a side panel while the tab is private, and going
-  on with the folder picker open; a page that can't be told around an element or the focus refused in a browser only; a drag by an
-  offset judged by its drop point; `check page-address` reading the tab's own page; on a made-up tree, every web area among a node's
-  parents up to the application and the 256-node cap; which AXURL values tell a page)
+  website never opened, nor an address on this Mac or its network, file: or any other scheme but the built-in kit's two pages; Stop and
+  the run's time; unknown keys; waits ending on appearing, being gone or the limit, and cut short by Stop; toggles read; the extension's
+  connection waited for, and whether it may run page code; progress lines; open-app bringing an app forward unless it's private; acting
+  steps counted for a repair (a click or open-url that worked; not a failed click, a check or open-app); double, right and held-key
+  clicks always the pointer, even on native controls; hover and drag; a window spot for an unnamed control; in a browser nothing acts
+  when the page can't be told; an element on a private page never clicked, hovered or dragged to or from whatever the window's first
+  page is, nor once read again after scrolling; a frame that isn't private inside a private page refused for keys, text and clicks, and
+  by the element's own pages alone; an element the page search found whose walk reads no page never pressed and refused in a browser;
+  keys refused with the focus in a side panel while the tab is private, and going on with the folder picker open; a page that can't be
+  told around an element or the focus refused in a browser only; a drag by an offset judged by its drop point; `check page-address`
+  reading the tab's own page; on a made-up tree, every web area among a node's parents up to the application and the 256-node cap; which
+  AXURL values tell a page)
 - `KitCommandRunnerTests` (`aPageCommandsPersonalNumbersAreHiddenInWhatTheElfReadsButNotInTheResultItself`: output and summary hidden, the
   fence and `standardOutput` intact; `aFailedPageCommandsPersonalNumbersAreHiddenWhileTheSettingIsOn`: the failure reason, fenced;
   `aScreenOrPageCommandStartingIsToldButATerminalCommandIsNot`: the start hook (06.B8) fires for screen and page commands only;

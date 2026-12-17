@@ -341,6 +341,33 @@ struct KitScreenActionExecutorTests {
         #expect(fakeScreen.actions.isEmpty)
     }
 
+    @Test func anAddressOnThisMacOrItsNetworkIsNeverOpened() async throws {
+        let fakeScreen = FakeKitScreen()
+        let localhostResponse = try await Self.perform(["open-url", "--app", Self.chrome, "http://localhost:8080/admin"], on: fakeScreen)
+        #expect(localhostResponse == .failure(KitPageCodeRules.privateNetworkRefusal(host: "localhost")))
+        let routerResponse = try await Self.perform(["open-url", "--app", Self.chrome, "http://192.168.1.1/"], on: fakeScreen)
+        #expect(routerResponse == .failure(KitPageCodeRules.privateNetworkRefusal(host: "192.168.1.1")))
+        #expect(fakeScreen.actions.isEmpty)
+    }
+
+    @Test func aFileAddressOrAnyOtherSchemeIsNeverOpened() async throws {
+        let fakeScreen = FakeKitScreen()
+        for address in ["file:///etc/passwd", "chrome://settings/passwords", "chrome://extensions/../settings",
+                        "javascript:alert(1)", "ftp://example.com/", "not an address"] {
+            #expect(try await !Self.perform(["open-url", "--app", Self.chrome, address], on: fakeScreen).ok, "\(address)")
+        }
+        #expect(fakeScreen.actions.isEmpty)
+    }
+
+    @Test func aPublicWebAddressAndTheBuiltInKitsPagesAreOpened() async throws {
+        let fakeScreen = FakeKitScreen()
+        for address in ["https://www.example.com/news", "chrome://extensions", KitPageCodeRules.extensionDetailsAddress] {
+            #expect(try await Self.perform(["open-url", "--app", Self.chrome, address], on: fakeScreen).ok, "\(address)")
+        }
+        #expect(fakeScreen.actions == ["open https://www.example.com/news", "open chrome://extensions",
+                                       "open \(KitPageCodeRules.extensionDetailsAddress)"])
+    }
+
     @Test func inABrowserNothingActsWhenThePageCantBeTold() async throws {
         let fakeScreen = FakeKitScreen()
         fakeScreen.currentPageAddress = nil

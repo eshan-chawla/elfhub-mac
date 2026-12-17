@@ -1480,6 +1480,9 @@
     24 points of `--near`, else none; without it the first), `--open-panel`, `--go-to-folder-field`) to `KitActServer`
     (~/Library/Application Support/elfhub/kit-act.sock; the wrapper is KitRuntime/elfhub-act). It accepts only this user's process
     running elfhub's own binary (`KitActPeerRules`) with a live run's token; started at launch, never in the unit-test host.
+    open-url opens only an http or https address not on this Mac or its network (`KitPageCodeRules.isOnThisMacOrItsNetwork`) or the
+    built-in Chrome kit's own two pages (chrome://extensions and elfhub's extension's details), matched whole; file: and every other
+    scheme are refused.
     `KitScreenActionExecutor` performs each step behind `KitScreenControlling` (real one: `AccessibilityKitScreenController`; elements
     found by DOM id, else role and title, page first then window — `AccessibilityElementMatching`): before each, the run hasn't been
     stopped, hasn't ended and is within its time — asked again right before the action and before every typed character —,
