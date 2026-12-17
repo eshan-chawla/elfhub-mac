@@ -88,8 +88,8 @@ One entry per test file, with what it covers.
   while an incomplete answer to it keeps its words; each live session (also AssemblyAI) closes its socket when refused and gives up
   on a service not ready in 8 s, failing once; a take cancelled before its stream opens never makes a socket, and freeing an upload
   session doesn't crash; Scribe's batch request, answers and refused keyterms, and which takes use it) — its `FallbackHarness`,
-  `ControlledStreamingSession` (which keeps the seconds it was sent) and `LiveSessionUnderTest` take a usage tally for
-  `SpeechToTextUsageCountingTests`
+  `ControlledStreamingSession` (which keeps the seconds it was sent), `LiveSessionUnderTest` and `LiveStreamFallbackHarness` (also
+  Scribe's commit at every pause) take a usage tally for `SpeechToTextUsageCountingTests`
 - `OnDeviceTranscriptionGuardTests` (`[BLANK_AUDIO]` is no words, a short take whole, long takes cut inside their pauses or at the limit,
   a silent take never decoded, an empty answer tried once more and a second believed)
 - `AppUpdateTests` (which builds update, feed override, shipped Sparkle settings)
@@ -205,8 +205,10 @@ One entry per test file, with what it covers.
 - `SpeechToTextUsageCountingTests` (a stream's audio reported once it opened, once however its end races, from any thread, never for
   a connection that never opened or ended first; a connection billed for the time it stayed open; a buffer counted by its frames and
   rate; a failed Scribe stream's seconds counted beside its upload and only what reached the stream; a stream that never opened counting
-  nothing; an answered stream counting what it was sent; AssemblyAI billed from "Begin" to cancel, and not at all when refused; a
-  silent take neither uploaded nor counted (OpenAI-compatible and Scribe batch); each service's provider and model, all on the price
+  nothing; an answered stream counting what it was sent; Scribe's 0.35 s commit silence counted at key-up and at a commit along the
+  way, over the fake socket; AssemblyAI billed from "Begin" to cancel, and not at all when refused; a Scribe batch send counted only
+  when accepted (its refused-keyterms send not); a silent take neither uploaded nor counted (OpenAI-compatible, and Scribe batch
+  through a request stand-in that can't send); each service's provider and model, all on the price
   list; Apple's recognition and downloaded models counted as free on this Mac, ending at the answer, an error or the cancel, and the
   wrapper passing the provider's properties through) — also holds `SettableClock`
 - `UsageProviderIdentityTests` (each model setup's provider — services, custom hosts, on this Mac, ChatGPT plan —, saved as one string

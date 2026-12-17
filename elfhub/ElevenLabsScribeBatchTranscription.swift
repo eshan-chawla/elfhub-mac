@@ -156,12 +156,20 @@ final class ElevenLabsScribeBatchTranscriber: NSObject, URLSessionTaskDelegate {
     /// Where each accepted send is counted, read once here: the sends run off the main actor.
     private let usageTarget: SpeechServiceUsageTarget
     private let usageReporter: SpeechServiceUsageReporter
+    /// Sends the request in place of this object's own URL session. Nil in
+    /// the app; tests give one that never reaches the network.
+    private let replacementRequestSender: ((URLRequest) async throws -> (Data, URLResponse))?
 
     @MainActor
-    init(apiKey: String, usageReporter: @escaping SpeechServiceUsageReporter = SpeechServiceUsageLedger.reportToSharedLedger) {
+    init(
+        apiKey: String,
+        usageReporter: @escaping SpeechServiceUsageReporter = SpeechServiceUsageLedger.reportToSharedLedger,
+        replacementRequestSender: ((URLRequest) async throws -> (Data, URLResponse))? = nil
+    ) {
         self.apiKey = apiKey
         self.usageTarget = .elevenLabsScribeBatch
         self.usageReporter = usageReporter
+        self.replacementRequestSender = replacementRequestSender
     }
 
     /// The words in 16 kHz 16-bit mono audio; "" for silence.
@@ -221,11 +229,7 @@ final class ElevenLabsScribeBatchTranscriber: NSObject, URLSessionTaskDelegate {
             audioFile: audioFile
         )
 
-        // A session of its own, so this object can refuse redirects; it's
-        // let go once the answer is in.
-        let urlSession = URLSession(configuration: .ephemeral, delegate: self, delegateQueue: nil)
-        defer { urlSession.finishTasksAndInvalidate() }
-        let (responseData, response) = try await urlSession.data(for: request)
+        let (responseData, response) = try await sendRequest(request)
         guard let httpResponse = response as? HTTPURLResponse else {
             throw ElevenLabsScribeBatchError(message: "ElevenLabs Scribe returned an invalid response.")
         }
@@ -238,6 +242,17 @@ final class ElevenLabsScribeBatchTranscriber: NSObject, URLSessionTaskDelegate {
             responseData: responseData,
             sentKeyterms: !ElevenLabsScribeBatch.selectedKeyterms(from: keyterms).isEmpty
         )
+    }
+
+    private func sendRequest(_ request: URLRequest) async throws -> (Data, URLResponse) {
+        if let replacementRequestSender {
+            return try await replacementRequestSender(request)
+        }
+        // A session of its own, so this object can refuse redirects; it's
+        // let go once the answer is in.
+        let urlSession = URLSession(configuration: .ephemeral, delegate: self, delegateQueue: nil)
+        defer { urlSession.finishTasksAndInvalidate() }
+        return try await urlSession.data(for: request)
     }
 
     /// Never follows a redirect: the key and the audio stay with ElevenLabs.

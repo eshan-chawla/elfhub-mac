@@ -4,12 +4,15 @@
 //
 //  Speech-to-text seconds counted where the audio is sent: a live stream's
 //  audio only once it opened (and reported once, however its end races), a
-//  stream that never opened counting nothing, AssemblyAI billed for the time
+//  stream that never opened counting nothing, Scribe's commit silence at
+//  key-up and at each commit along the way, AssemblyAI billed for the time
 //  it stayed connected, a take's recording sent again counted beside its
-//  stream, a silent take neither sent nor counted, Apple's and downloaded
-//  models counted as free on this Mac, and the service and model each send
-//  is counted under. Reports go to a capturing reporter, never the shared
-//  ledger, and every session runs over fakes: nothing reaches the network.
+//  stream, a Scribe batch send counted only when accepted, a silent take
+//  neither sent nor counted, Apple's and downloaded models counted as free
+//  on this Mac, and the service and model each send is counted under.
+//  Reports go to a capturing reporter, never the shared ledger, and every
+//  session runs over fakes (sockets, a stand-in for the batch upload's
+//  requests): nothing reaches the network.
 //
 
 import AVFoundation
@@ -94,6 +97,44 @@ private func testAudioBuffer(seconds: Double, amplitude: Double = 0.3) -> AVAudi
 /// `seconds` of silent 16 kHz 16-bit mono audio, as a take's recording.
 private func silentPCM16Audio(seconds: Double) -> Data {
     Data(count: Int(seconds * Double(TakeRecording.sampleRate)) * 2)
+}
+
+/// `seconds` of 16 kHz 16-bit mono audio with a 220 Hz tone, as a take's recording.
+private func audiblePCM16Audio(seconds: Double) -> Data {
+    let sampleCount = Int(seconds * Double(TakeRecording.sampleRate))
+    var audioData = Data(capacity: sampleCount * 2)
+    for sampleIndex in 0..<sampleCount {
+        let sampleValue = Int16(0.3 * Double(Int16.max) * sin(Double(sampleIndex) * 2 * .pi * 220 / Double(TakeRecording.sampleRate)))
+        withUnsafeBytes(of: sampleValue.littleEndian) { sampleBytes in audioData.append(contentsOf: sampleBytes) }
+    }
+    return audioData
+}
+
+/// Stands in for the network under the Scribe batch upload: records each
+/// request and answers it with the next canned answer, or fails when none
+/// is left, so nothing is ever sent.
+private final class CannedUploadAnswers: @unchecked Sendable {
+    private let lock = NSLock()
+    private var answersLeft: [(statusCode: Int, responseBody: String)]
+    private var requestsSent: [URLRequest] = []
+
+    init(_ answers: [(statusCode: Int, responseBody: String)]) {
+        answersLeft = answers
+    }
+
+    var sentRequestCount: Int { lock.withLock { requestsSent.count } }
+
+    func send(_ request: URLRequest) async throws -> (Data, URLResponse) {
+        let nextAnswer: (statusCode: Int, responseBody: String)? = lock.withLock {
+            requestsSent.append(request)
+            return answersLeft.isEmpty ? nil : answersLeft.removeFirst()
+        }
+        guard let nextAnswer, let requestURL = request.url,
+              let response = HTTPURLResponse(url: requestURL, statusCode: nextAnswer.statusCode, httpVersion: nil, headerFields: nil) else {
+            throw URLError(.notConnectedToInternet)
+        }
+        return (Data(nextAnswer.responseBody.utf8), response)
+    }
 }
 
 @MainActor
@@ -260,6 +301,71 @@ private func silentPCM16Audio(seconds: Double) -> Data {
         #expect(harness.recordingTranscriptionCount == 0)
     }
 
+    // MARK: Scribe's commit silence
+
+    /// A Scribe take over the fake socket whose stream has opened and heard
+    /// `feedAudio`'s audio, let go and answered with `committedSegments`.
+    /// Returns the take's usage reports once it has ended.
+    private func scribeTakeAnswered(
+        commitsAtEveryPause: Bool,
+        committedSegments: [String],
+        feedAudio: (RecordingFallbackTranscriptionSession) -> Void
+    ) async -> [SpeechServiceUsageReport] {
+        let reports = CapturedSpeechUsageReports()
+        let streamTally = SpeechToTextSessionTally(
+            target: .elevenLabsScribeStream(model: .scribeV3Live),
+            billing: .audioSent,
+            reporter: reports.reporter
+        )
+        let harness = LiveStreamFallbackHarness(
+            service: .elevenLabsScribe,
+            recordingTranscription: .success("never sent"),
+            streamUsageTally: streamTally,
+            scribeCommitsAtEveryPause: commitsAtEveryPause
+        )
+        let session = await harness.start()
+        feedAudio(session)
+        // A partial answer: the stream is open and has the audio.
+        harness.serviceSends(#"{"message_type":"partial_transcript","text":"hello"}"#)
+        #expect(await harness.waitForTranscriptUpdate("hello"))
+        session.requestFinalTranscript()
+        // The key-up commit is sent (its deadline is set after), so the
+        // committed answers below answer every commit.
+        #expect(await harness.handFiredDeadline.waitUntilScheduled())
+        for committedSegment in committedSegments {
+            harness.serviceSends(#"{"message_type":"committed_transcript","text":"\#(committedSegment)"}"#)
+        }
+        #expect(await harness.waitForOutcome() == .transcript(committedSegments.joined(separator: " ")))
+        #expect(harness.recordingTranscriptionCount == 0)
+        session.cancel()
+        waitUntilTheTakesQueuedWorkHasRun(session)
+        return await waitForReports(reports, count: 1)
+    }
+
+    @Test func scribesKeyUpCommitSilenceIsCountedWithTheTakesAudio() async throws {
+        let usageReports = await scribeTakeAnswered(commitsAtEveryPause: false, committedSegments: ["hello there"]) { session in
+            session.appendAudioBuffer(testAudioBuffer(seconds: 2))
+        }
+        #expect(usageReports.count == 1)
+        // 2 s fed, plus the 0.35 s of silence the committing chunk carries.
+        #expect(abs((usageReports.first?.audioSeconds ?? 0) - 2.35) < 0.001)
+        #expect(usageReports.first?.target == .elevenLabsScribeStream(model: .scribeV3Live))
+    }
+
+    @Test func eachScribeCommitAlongTheWayAddsItsSilenceToo() async throws {
+        let usageReports = await scribeTakeAnswered(commitsAtEveryPause: true, committedSegments: ["hello", "there"]) { session in
+            session.appendAudioBuffer(testAudioBuffer(seconds: 1.2))
+            // A pause after speech commits while typing as you speak. Fed
+            // in tenths, so the pause is heard whatever the converter holds back.
+            for _ in 0..<12 {
+                session.appendAudioBuffer(testAudioBuffer(seconds: 0.1, amplitude: 0))
+            }
+        }
+        #expect(usageReports.count == 1)
+        // 2.4 s fed, plus 0.35 s at the pause and 0.35 s at key-up.
+        #expect(abs((usageReports.first?.audioSeconds ?? 0) - 3.1) < 0.001)
+    }
+
     @Test func anAssemblyAISessionIsBilledFromReadyToClose() async throws {
         let clock = SettableClock(start: Date(timeIntervalSince1970: 1_000))
         let reports = CapturedSpeechUsageReports()
@@ -322,11 +428,38 @@ private func silentPCM16Audio(seconds: Double) -> Data {
         #expect(await transcriptDelivered.waitForFirst() == "")
         uploadSession.cancel()
 
-        let batchTranscriber = ElevenLabsScribeBatchTranscriber(apiKey: "test-key", usageReporter: reports.reporter)
+        // The upload goes to a stand-in that fails: nothing could be sent.
+        let noUploadAnswers = CannedUploadAnswers([])
+        let batchTranscriber = ElevenLabsScribeBatchTranscriber(
+            apiKey: "test-key",
+            usageReporter: reports.reporter,
+            replacementRequestSender: noUploadAnswers.send
+        )
         let batchTranscript = try await batchTranscriber.transcribe(pcm16AudioData: silentPCM16Audio(seconds: 2), keyterms: [], languageCode: nil)
         #expect(batchTranscript == "")
+        #expect(noUploadAnswers.sentRequestCount == 0)
 
         #expect(reports.all.isEmpty)
+    }
+
+    @Test func aScribeBatchSendIsCountedOnlyWhenElevenLabsAcceptsIt() async throws {
+        let reports = CapturedSpeechUsageReports()
+        // The keyterms are refused (not billed), then the send without them is taken.
+        let cannedAnswers = CannedUploadAnswers([
+            (statusCode: 400, responseBody: #"{"detail":{"status":"invalid_keyterms","message":"A keyterm is too long"}}"#),
+            (statusCode: 200, responseBody: #"{"text":"hello there"}"#),
+        ])
+        let batchTranscriber = ElevenLabsScribeBatchTranscriber(
+            apiKey: "test-key",
+            usageReporter: reports.reporter,
+            replacementRequestSender: cannedAnswers.send
+        )
+        let batchTranscript = try await batchTranscriber.transcribe(pcm16AudioData: audiblePCM16Audio(seconds: 2), keyterms: ["Pip"], languageCode: nil)
+
+        #expect(batchTranscript == "hello there")
+        #expect(cannedAnswers.sentRequestCount == 2)
+        #expect(reports.all.map(\.audioSeconds) == [2])
+        #expect(reports.all.first?.target == .elevenLabsScribeBatch)
     }
 
     @Test func eachSpeechServiceReportsUnderItsProvider() {

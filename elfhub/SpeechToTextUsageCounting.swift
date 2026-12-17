@@ -38,6 +38,9 @@ nonisolated final class SpeechToTextSessionTally: @unchecked Sendable {
     private let target: SpeechServiceUsageTarget
     private let billing: Billing
     private let reporter: SpeechServiceUsageReporter
+    /// A clock for the connection's open time. The default is monotonic
+    /// (time since the Mac started), so a change to the wall clock while a
+    /// connection is open can't stretch, shrink or drop its count.
     private let now: @Sendable () -> Date
 
     private let lock = NSLock()
@@ -50,7 +53,7 @@ nonisolated final class SpeechToTextSessionTally: @unchecked Sendable {
         target: SpeechServiceUsageTarget,
         billing: Billing,
         reporter: @escaping SpeechServiceUsageReporter,
-        now: @escaping @Sendable () -> Date = { Date() }
+        now: @escaping @Sendable () -> Date = { Date(timeIntervalSinceReferenceDate: ProcessInfo.processInfo.systemUptime) }
     ) {
         self.target = target
         self.billing = billing
@@ -59,7 +62,8 @@ nonisolated final class SpeechToTextSessionTally: @unchecked Sendable {
     }
 
     /// Audio that went to the service. Audio that waited for a connection
-    /// and went once it opened counts the same as audio sent after.
+    /// and went once it opened counts the same as audio sent after. Audio
+    /// counted after the session ended is never reported: the report has gone.
     func countAudioSent(seconds: Double) {
         lock.lock()
         audioSecondsSent += seconds
@@ -76,16 +80,20 @@ nonisolated final class SpeechToTextSessionTally: @unchecked Sendable {
     /// Only the first call counts, and none after the session ended (a late
     /// "ready" for a session already cancelled or given up on).
     func connectionOpened() {
+        // Read before taking the lock, so the lock never waits on the clock.
+        let openedDate = now()
         lock.lock()
         defer { lock.unlock() }
         guard !hasEnded, connectionOpenedDate == nil else { return }
-        connectionOpenedDate = now()
+        connectionOpenedDate = openedDate
     }
 
     /// Reports the session's billed seconds, once however many times and
     /// from wherever it's called (a cancel can race the answer or a
     /// failure). Nothing for a connection that never opened, or no seconds.
     func sessionEnded() {
+        // Read before taking the lock, like `connectionOpened()`.
+        let endedDate = now()
         let reportToSend: SpeechServiceUsageReport? = lock.withLock {
             guard !hasEnded else { return nil }
             hasEnded = true
@@ -95,7 +103,7 @@ nonisolated final class SpeechToTextSessionTally: @unchecked Sendable {
             case .audioSent:
                 billedSeconds = audioSecondsSent
             case .connectionOpenTime:
-                billedSeconds = now().timeIntervalSince(connectionOpenedDate)
+                billedSeconds = endedDate.timeIntervalSince(connectionOpenedDate)
             }
             guard billedSeconds > 0 else { return nil }
             return SpeechServiceUsageReport(target: target, audioSeconds: billedSeconds, characters: 0)

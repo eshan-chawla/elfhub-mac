@@ -1075,8 +1075,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `Reporter`, `SpeechServicePriceList` (the bundled `SpeechServicePrices.json`), `SpeechServicePricing` (billed seconds, minimum per send),
   `SpeechServiceUserPrices`, `SpeechServiceUsageTotals` / `Entry` and `SpeechServiceUsageLedger` (`speech-usage.json`, `spendItems`).
 - **`SpeechToTextUsageCounting.swift`** (~255 lines) — Speech-to-text seconds counted where the audio is sent:
-  `SpeechToTextSessionTally` (locked, any thread: audio sent, or connection time for AssemblyAI; reports once when the session ends,
-  only if the connection opened), the services' usage targets (`.assemblyAIStream`, `.openAILiveStream`,
+  `SpeechToTextSessionTally` (locked, any thread: audio sent, or connection time for AssemblyAI by a monotonic clock; reports once
+  when the session ends, only if the connection opened), the services' usage targets (`.assemblyAIStream`, `.openAILiveStream`,
   `.elevenLabsScribeStream(model:)`, `.elevenLabsScribeBatch`) and `OnThisMacTranscriptionUsageCountingProvider` (Apple's recognition
   or a downloaded model, every property and session passed through, each buffer counted as free on this Mac).
 - **`SpeechServicePrices.json`** — dated speech-to-text (per hour) and voice (per million characters) prices with their sources; edit it
@@ -1100,12 +1100,12 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   (gives up on a service not ready in 8 s; closes its socket when it fails), whose answer at key-up waits for every commit sent (one
   given at the grace deadline or after the socket broke says it is incomplete); the provider wraps it in
   `RecordingFallbackTranscriptionSession`, with batch scribe_v3 behind it, and counts the audio the socket is sent under the take's
-  model (`.elevenLabsScribeStream(model:)`).
+  model (`.elevenLabsScribeStream(model:)`), on one tally the session also adds each commit's 0.35 s of silence to.
 - **`ElevenLabsScribeBatchTranscription.swift`** (~265 lines) — Scribe's batch endpoint (`POST /v1/speech-to-text`, scribe_v3):
   `ElevenLabsScribeBatch` (pure: the "Dictate with Scribe v3" setting, which takes use it, the multipart body without audio events or
   timestamps, keyterms within the batch limits and ≤ 5 words, and the answer: `[pause]` and audio too short are no words, refused
   keyterms retried once without them) and `ElevenLabsScribeBatchTranscriber` (silence gate, M4A, redirects refused; each send answered
-  2xx counted under `.elevenLabsScribeBatch`, so a refused-keyterms send isn't and its resend is).
+  2xx counted under `.elevenLabsScribeBatch`, so a refused-keyterms send isn't and its resend is; tests replace its request sender).
 - **`RecordingFallbackTranscription.swift`** (~530 lines) — `TakeRecording` (pure: the take's 16 kHz audio and its audible seconds,
   ≤ 10 minutes), `RecordingFallbackDecision` (pure) and `RecordingFallbackTranscriptionSession`: wraps a stream
   (`LiveTranscriptionStream`, made at once and opened in a task of its own while the take records from the first buffer; audio waits

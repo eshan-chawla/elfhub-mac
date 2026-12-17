@@ -323,12 +323,14 @@
   region, else the Mac's language); AssemblyAI and downloaded speech models pick their own.
   **Usage** (`SpeechToTextUsageCounting.swift`): seconds are counted where the audio is sent and reported to the speech usage ledger,
   without changing what is sent. A live stream (Scribe, OpenAI live) counts the audio as it reaches the stream, including what waited
-  while it opened, and reports it once when the take ends, only if the stream opened (`SpeechToTextSessionTally`, the recording
-  fallback's `streamUsageTally`), so a stream that never opened counts nothing. AssemblyAI bills connection time, so its sessions
-  count from the service's "Begin" to their cancel or failure. Each upload the service answered 2xx counts the take's seconds:
-  OpenAI-compatible endpoints under the address's provider and model (Groq's 10 s minimum is applied when priced), Scribe's batch
-  under `scribe_v3` (a send refused for its keyterms isn't counted, its resend is). A take sent again from its recording therefore
-  counts twice, its streamed seconds and its upload, as both are billed; a silent take is neither sent nor counted. Apple's
+  while it opened, and reports it once when the take ends, only if the stream opened (`SpeechToTextSessionTally`, the recording fallback's
+  `streamUsageTally`), so a stream that never opened counts nothing. Scribe's session adds to the same tally the 0.35 s of silence each
+  committing chunk carries (at key-up and at each commit along the way, such as every pause when typing as you speak), since it's sent and
+  billed too; OpenAI live sends none. AssemblyAI bills connection time, so its sessions count from the service's "Begin" to their cancel
+  or failure, by a monotonic clock (a change to the Mac's clock can't skew a count). Each upload the service answered 2xx counts the
+  take's seconds: OpenAI-compatible endpoints under the address's provider and model (Groq's 10 s minimum is applied when priced),
+  Scribe's batch under `scribe_v3` (a send refused for its keyterms isn't counted, its resend is). A take sent again from its recording
+  therefore counts twice, its streamed seconds and its upload, as both are billed; a silent take is neither sent nor counted. Apple's
   recognition and downloaded models count as free on this Mac (`OnThisMacTranscriptionUsageCountingProvider`, from the factory).
 - **Providers & keys (keys saved once)**: every API key is a `ServiceAccount` of its service (`ServiceAccountProvider`: Anthropic, OpenAI,
   Gemini, OpenRouter, Mistral, xAI, Groq, DeepSeek, Together, ElevenLabs, AssemblyAI, Firecrawl, Brave, Tavily, Exa, or a custom

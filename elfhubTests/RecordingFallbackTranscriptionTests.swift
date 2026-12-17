@@ -789,6 +789,11 @@ final class LiveStreamFallbackHarness: @unchecked Sendable {
     private let maximumRecordingSeconds: Double
     /// False for a service that never answers the connection.
     private let serviceSaysItIsReady: Bool
+    /// The take's usage tally, given to the take and (for Scribe, which adds
+    /// its commit silence) to the live session, as the provider does.
+    private let streamUsageTally: SpeechToTextSessionTally?
+    /// Scribe commits at each pause after speech (Type as I speak).
+    private let scribeCommitsAtEveryPause: Bool
     private let reportedErrors = ReportedErrors()
     private let lock = NSLock()
     private var finalTranscript: String?
@@ -801,11 +806,19 @@ final class LiveStreamFallbackHarness: @unchecked Sendable {
     private weak var madeStreamSession: AnyObject?
 
     init(service: Service, recordingTranscription: Result<String, Error>,
-         maximumRecordingSeconds: Double = TakeRecording.defaultMaximumSeconds, serviceSaysItIsReady: Bool = true) {
+         maximumRecordingSeconds: Double = TakeRecording.defaultMaximumSeconds, serviceSaysItIsReady: Bool = true,
+         streamUsageTally: SpeechToTextSessionTally? = nil, scribeCommitsAtEveryPause: Bool = false) {
         self.service = service
         self.recordingTranscription = recordingTranscription
         self.maximumRecordingSeconds = maximumRecordingSeconds
         self.serviceSaysItIsReady = serviceSaysItIsReady
+        self.streamUsageTally = streamUsageTally
+        self.scribeCommitsAtEveryPause = scribeCommitsAtEveryPause
+    }
+
+    /// A message from the service over the fake socket.
+    func serviceSends(_ messageText: String) {
+        fakeSocket.serverSends(messageText)
     }
 
     var recordingTranscriptionCount: Int { lock.withLock { recordingTranscriptions } }
@@ -849,6 +862,8 @@ final class LiveStreamFallbackHarness: @unchecked Sendable {
         let fakeSocket = self.fakeSocket
         let handFiredDeadline = self.handFiredDeadline
         let handFiredOpenDeadline = self.handFiredOpenDeadline
+        let streamUsageTally = self.streamUsageTally
+        let scribeCommitsAtEveryPause = self.scribeCommitsAtEveryPause
         return RecordingFallbackTranscriptionSession.start(
             serviceName: "Test",
             startsStream: true,
@@ -875,9 +890,10 @@ final class LiveStreamFallbackHarness: @unchecked Sendable {
                         keyterms: [],
                         languageCode: nil,
                         model: ElevenLabsScribeProtocol.defaultModel,
-                        commitsAtEveryPause: false,
+                        commitsAtEveryPause: scribeCommitsAtEveryPause,
                         scheduleStreamOpenDeadline: handFiredOpenDeadline.schedule,
                         scheduleFinalTranscriptDeadline: handFiredDeadline.schedule,
+                        usageTally: streamUsageTally,
                         onTranscriptUpdate: streamCallbacks.onTranscriptUpdate,
                         onCommittedTextUpdate: streamCallbacks.onCommittedTextUpdate,
                         onFinalTranscriptReady: streamCallbacks.onFinalTranscriptReady,
@@ -893,6 +909,7 @@ final class LiveStreamFallbackHarness: @unchecked Sendable {
             },
             recordingWaitSeconds: { _ in 5 },
             maximumRecordingSeconds: maximumRecordingSeconds,
+            streamUsageTally: streamUsageTally,
             callbacks: TranscriptionStreamCallbacks(
                 onTranscriptUpdate: { [self] transcriptText in lock.withLock { latestTranscriptUpdate = transcriptText } },
                 onCommittedTextUpdate: { _ in },
