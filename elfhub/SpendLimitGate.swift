@@ -7,8 +7,9 @@ import Foundation
 /// here, so chat, pill, voice and Dictate say the same thing.
 struct SpendLimitReachedError: LocalizedError, Equatable {
     let stopReason: SpendLimitStopReason
-    /// The model a turn's stop is for, so Switch model leads to where that model is chosen. Only
-    /// `SpendLimitRouting.admitTurn` sets it; the gate never does, since it checks a provider, not a model.
+    /// The model a stop is for, so Switch model leads to where that model is chosen. Only `SpendLimitRouting.admitTurn`
+    /// and `ProviderConfigurationStore.spendLimitCheckTellingTheUserAtAStop` set it; the gate never does, since it checks
+    /// a provider, not a model.
     var stoppedConfigurationIdentifier: UUID? = nil
 
     /// The provider's name for a provider limit; nil for the total or an unreadable month with no provider limit.
@@ -444,18 +445,6 @@ enum SpendLimitRouting {
         case .stopped(var spendLimitReachedError):
             spendLimitReachedError.stoppedConfigurationIdentifier = answeringConfiguration.id
             throw spendLimitReachedError
-        }
-    }
-
-    /// Returns the chosen setup, or throws the error that says its limit stopped it.
-    /// Phase 5 tries the user's fallback list here, in order, before stopping.
-    static func configurationForTurn(
-        chosen chosenConfiguration: ProviderConfiguration,
-        check: (ProviderConfiguration) -> SpendLimitCheck
-    ) throws -> ProviderConfiguration {
-        switch check(chosenConfiguration) {
-        case .allowed: return chosenConfiguration
-        case .stopped(let spendLimitReachedError): throw spendLimitReachedError
         }
     }
 }

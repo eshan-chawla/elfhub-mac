@@ -262,13 +262,6 @@ struct SpendLimitGateTests {
         #expect(unknownError.spokenText == "I couldn't check your spend limits, so I didn't send that.")
     }
 
-    @Test func aTurnStopsBeforeAnythingIsSentWhenItsModelIsAtItsLimit() throws {
-        #expect(throws: SpendLimitReachedError.self) {
-            try SpendLimitRouting.configurationForTurn(chosen: gpt54Configuration, check: { _ in .stopped(sampleSpendLimitReachedError()) })
-        }
-        #expect(try SpendLimitRouting.configurationForTurn(chosen: gpt54Configuration, check: { _ in .allowed }) == gpt54Configuration)
-    }
-
     @MainActor final class GateClock {
         var now: Date
         var calendar: Calendar

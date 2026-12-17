@@ -13,14 +13,14 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   Updates… (`CheckForUpdatesMenuItem`, published app only); `@NSApplicationDelegateAdaptor` with `CompanionAppDelegate` creates
   `MenuBarPanelManager` and starts `CompanionManager`. `MainWindowPresenter` brings the main window forward from AppKit.
   `LaunchAtLoginSetting` handles opt-in launch at login (`SMAppService`).
-- **`CompanionManager.swift`** (~3060 lines) — Central state machine and router. Owns dictation, the push-to-talk shortcut setting, overlay
+- **`CompanionManager.swift`** (~3115 lines) — Central state machine and router. Owns dictation, the push-to-talk shortcut setting, overlay
   mounting, the event bus, the model store, chat store + shared `TextChatViewModel`, `OnDeviceModelAssistant`, `GuidedTutorialController`,
   speech output (`StreamingSpeechPlayer`), the speech-recognition choice, and onboarding completion; delegates each turn to
   `CompanionTurnPipeline`; sets up a background task's screen work (`screenAccessForBackgroundTask`: the worker hands it to the screen
   agent, the run begins on its first hand-over). Spend limits: the gate's notices and limit changes (`bindSpendLimitNotices`), a stopped
-  turn's banner and pill line (`elfIdentifierAnsweringOnItsOwnModel` for a side Elf's own model), taking a stop down when a turn is let
-  through, the banner's buttons (`openSettingsPage(for:)`, `requestedSpendLimitScopeToEdit`, `requestedElfSettings`). The model switch
-  banner's button (`openPage(for:)`).
+  turn's banner and pill line (`elfIdentifierAnsweringOnItsOwnModel`: a side Elf's own model, read from the stop's
+  `stoppedConfigurationIdentifier`), taking a stop down when a turn is let through, the banner's buttons (`openSettingsPage(for:)`,
+  `requestedSpendLimitScopeToEdit`, `requestedElfSettings`). The model switch banner's button (`openPage(for:)`).
 - **`MenuBarPanelManager.swift`** (~233 lines) — NSStatusItem + custom NSPanel lifecycle. Creates the menu bar icon (igloo template image
   from the `MenuBarIcon` asset), hosts `CompanionPanelView` via `NSHostingView`, manages the floating panel (show/hide/position), installs
   click-outside-to-dismiss monitor.
@@ -131,19 +131,23 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`OverlayWindow.swift`** (~410 lines) — `OverlayWindow` (click-through, per screen), `OverlayWindowManager` (mount/unmount, rebuild on
   display changes), `ScreenGuidanceOverlayView`, and `PointerAtTargetView` (pointer appears at its target with a pulse, element ring and
   label).
-- **`CompanionTurnPipeline.swift`** (~1795 lines) — One turn shared by voice and chat (capture → model w/ tools or tags → decode →
-  normalize → placement → history) + `CompanionPromptBuilder`; the spend-limit check once at a turn's start (and before the ChatGPT plan's
-  fallback restart), before the turn takes or sends a screenshot, and `takesKeyUpScreenCapture` (no key-up capture at a limit); the Elf
-  only points and annotates — with action mode on it hands screen work to the screen agent (`handsScreenWorkToScreenAgent`; the screen
-  agent's model resolved once per turn with `screenAgentConfiguration(elfTurnConfiguration:)`; one `ScreenWorkForTurn` and one
-  `ComputerUseRunApproval` per turn, `HandToScreenAgentTool` in the Elf's registry, `screenAgentHandoverInstructions`; each sub-task's
-  `prepareScreenAgent` makes that model's provider, captures the turn's display at its size and builds a `ComputerUseLiveScreen` given
-  only the user's words); the Elf's request has no computer toolset, controls list or executor. The screen on request: one
-  `ScreenLookForTurn` per turn whose model sees images; `LookAtScreenTool` in the registry when `offersLookAtScreen` (plus one model
-  round); `screenCapturesAttachedToFirstMessage` (the inked screenshot, or every message for a model without tool calling);
-  `guidanceCaptures(latestCaptureShownToElf:)`; `savedTurnScreenshots` (the question's and the reply's own screenshot for chat);
-  `turnMayGoWithoutAHeldCapture` / `heldScreenCaptures` (a failed held capture doesn't fail a turn whose Elf looks on request);
-  `turnToolContext` (the turn's `ElfToolContext`, with `chatHasReadOutsideContent` from its chat; a turn that reads any marks its chat).
+- **`CompanionTurnPipeline.swift`** (~1890 lines) — One turn shared by voice and chat (capture → model w/ tools or tags → decode → normalize
+  → placement → history) + `CompanionPromptBuilder`; the turn's model picked through the fallback list and admitted
+  (`SpendLimitRouting.admitTurn`, the one notifying spend-limit check) at its start, before the turn takes or sends a screenshot, and again
+  before each restart: a failed attempt starts over on the next model only when nothing would be repeated (`restartAfterFailure`,
+  `LanguageModelTurnRestart`), each model at most once (`TurnAttempts`); a text-only fallback told it can't see the screen
+  (`fallbackCannotSeeTheScreen`, `systemPrompt`'s `answeringWithoutTheScreenOnAFallback`); `takesKeyUpScreenCapture` (the key-up capture
+  follows the model that will answer; none when it can't see or every model left is at a limit); the Elf only points and annotates — with
+  action mode on it hands screen work to the screen agent (`handsScreenWorkToScreenAgent`; the screen agent's model resolved once per turn
+  with `screenAgentConfiguration(elfTurnConfiguration:)`; one `ScreenWorkForTurn` and one `ComputerUseRunApproval` per turn,
+  `HandToScreenAgentTool` in the Elf's registry, `screenAgentHandoverInstructions`; each sub-task's `prepareScreenAgent` makes that model's
+  provider, captures the turn's display at its size and builds a `ComputerUseLiveScreen` given only the user's words); the Elf's request has
+  no computer toolset, controls list or executor. The screen on request: one `ScreenLookForTurn` per turn whose model sees images;
+  `LookAtScreenTool` in the registry when `offersLookAtScreen` (plus one model round); `screenCapturesAttachedToFirstMessage` (the inked
+  screenshot, or every message for a model without tool calling); `guidanceCaptures(latestCaptureShownToElf:)`; `savedTurnScreenshots` (the
+  question's and the reply's own screenshot for chat); `turnMayGoWithoutAHeldCapture` / `heldScreenCaptures` (a failed held capture doesn't
+  fail a turn whose Elf looks on request); `turnToolContext` (the turn's `ElfToolContext`, with `chatHasReadOutsideContent` from its chat; a
+  turn that reads any marks its chat).
 - **`StreamingSpeechPlayer.swift`** (~540 lines) — Sentence-queue speech player with next-sentence prefetch, on-device fallback, follow-up
   utterances and per-sentence start actions; `StreamingReplyPresenter` (live captions + speech + notepad lines while streaming; holds
   speech around hand-overs with spoken updates off) and `NotepadItemRevealer`.
@@ -328,11 +332,12 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   entry a newer build wrote is kept exactly as stored and nothing is written back until the user changes a model, so a downgrade never
   erases setups); the fallback list through its `LanguageModelFallbackListStore` (`fallbackEntries`, `fallbackEntryChoices`; re-published; a
   removed model leaves the list); every model pick (`primaryConfiguration`, `selection(primary:requirement:…)`, `configurationForNextTurn`,
-  quiet spend-limit checks; `spendLimitCheckTellingTheUserAtAStop`); the in-memory `cooldownBook` (`recordModelFailure` from each provider
-  it builds, `recordModelAnswered`, cleared by a changed setup, key or sign-in) and the switch announcements (`noticeForSwitch`,
-  `noticeWhenOnlyCloudFallbacksWereLeft`); builds providers (OpenAI's own API gets `max_completion_tokens`, `usesMaxCompletionTokens`;
-  `makeProvider(for:spendLimitEnforcement:)` counts usage, checks spend limits and records failures through the static
-  `usageRecordingProvider`); `LocalModelServerDiscovery` (per-kind model detection incl. Anthropic and Gemini).
+  quiet spend-limit checks; `spendLimitCheckTellingTheUserAtAStop`, whose stop names its model); the in-memory `cooldownBook`
+  (`recordModelFailure` from each provider it builds, `recordModelAnswered`, cleared by a changed setup, key or sign-in) and the switch
+  announcements (`noticeForSwitch`, `noticeWhenOnlyCloudFallbacksWereLeft`); builds providers (OpenAI's own API gets
+  `max_completion_tokens`, `usesMaxCompletionTokens`; `makeProvider(for:spendLimitEnforcement:)` counts usage, checks spend limits and
+  records failures through the static `usageRecordingProvider`); `LocalModelServerDiscovery` (per-kind model detection incl. Anthropic and
+  Gemini).
 - **`KeychainSecretStore.swift`** (~195 lines) — Keychain wrapper for account keys (`account(forServiceAccountIdentifier:)`), the ChatGPT
   sign-in and the items older builds kept keys in (`account(forProviderID:)`, `ServiceSecretAccount`), with a lock-protected in-memory cache
   (only elfhub writes these items; a failed read is never cached).
@@ -1138,10 +1143,10 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   page reads too) and `check(_:)` / `check(languageModel:)` decide with `SpendLimitPolicy` (nothing added up
   without a limit), raising each `SpendLimitNotice` once per month and limit value through `onNotice` (`raisingNotices: false` is the
   fallback chain's quiet check: nothing raised or recorded); `SpendLimitReachedError` (every chat, pill, spoken, speech-to-text, Dictate
-  and voice line for a stop; `stoppedConfigurationIdentifier`, set only by `admitTurn`),
+  and voice line for a stop; `stoppedConfigurationIdentifier`, set by `admitTurn` and the store's `spendLimitCheckTellingTheUserAtAStop`),
   `SpendLimitNotice(stoppedBy:elfIdentifierAnsweringOnItsOwnModel:)` (a stopped turn's banner) and when a notice no longer holds,
   `countsTowardSpendLimits`, `SpendLimitCheck` and `SpendLimitRouting` (`admitTurn`: the one notifying check on the chain's choice, and
-  phase 4's stop as the last resort; `configurationForTurn` until the pipeline moves to `admitTurn`).
+  phase 4's stop as the last resort; the turn pipeline calls it at a turn's start and before each restart).
 - **`SpeechServiceUsage.swift`** (~440 lines) — Speech and voice usage (an entry's `costApplyingUserPrice`, shared with the Usage
   page): `SpeechUsageLayer`, `SpeechServiceUsageTarget` / `Report` /
   `Reporter`, `SpeechServicePriceList` (the bundled `SpeechServicePrices.json`), `SpeechServicePricing` (billed seconds, minimum per send),

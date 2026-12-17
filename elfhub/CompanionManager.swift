@@ -1040,31 +1040,32 @@ final class CompanionManager: ObservableObject {
         guard let spendLimitReachedError = turnError as? SpendLimitReachedError else { return }
         let stoppedTurnNotice = SpendLimitNotice(
             stoppedBy: spendLimitReachedError,
-            elfIdentifierAnsweringOnItsOwnModel: elfIdentifierAnsweringOnItsOwnModel(speakingElf)
+            elfIdentifierAnsweringOnItsOwnModel: elfIdentifierAnsweringOnItsOwnModel(speakingElf, stoppedBy: spendLimitReachedError)
         )
         textChatViewModel.showSpendLimitNotice(stoppedTurnNotice)
         showTaskReportHintWhenIdle(stoppedTurnNotice.pillText)
     }
 
-    /// The side Elf whose own model answers its turns now, read the way the
-    /// turn chose it (`configurationForNextTurn(preferredConfigurationIdentifier:)`).
-    private func elfIdentifierAnsweringOnItsOwnModel(_ speakingElf: Elf?) -> String? {
+    /// The side Elf whose own model the stop is for, read from the stop
+    /// itself (`stoppedConfigurationIdentifier`, the model the turn's pick
+    /// stopped), never picked again: the list may choose another model by now.
+    private func elfIdentifierAnsweringOnItsOwnModel(
+        _ speakingElf: Elf?,
+        stoppedBy spendLimitReachedError: SpendLimitReachedError
+    ) -> String? {
         guard let speakingElf, speakingElf.id != ElfManager.mainElfIdentifier else { return nil }
-        let elfOwnModelConfigurationIdentifier = speakingElf.home.readLocalSettings().languageModelConfigurationIdentifier
         return Self.elfIdentifierAnsweringOnItsOwnModel(
             speakingElfIdentifier: speakingElf.id,
-            elfOwnModelConfigurationIdentifier: elfOwnModelConfigurationIdentifier,
-            turnConfigurationIdentifier: providerConfigurationStore.configurationForNextTurn(
-                preferredConfigurationIdentifier: elfOwnModelConfigurationIdentifier
-            )?.id
+            elfOwnModelConfigurationIdentifier: speakingElf.home.readLocalSettings().languageModelConfigurationIdentifier,
+            turnConfigurationIdentifier: spendLimitReachedError.stoppedConfigurationIdentifier
         )
     }
 
     /// The side Elf whose own model answered (and so stopped) its turn, so
     /// "Switch model" leads to its settings, the only place that model is
     /// chosen. Nil leads to Settings › Models: the main Elf, a side Elf with
-    /// no model of its own, or one whose own model wasn't ready, so the main
-    /// model answered.
+    /// no model of its own, or a stop on another model (its own model wasn't
+    /// ready, so the main model answered, or a fallback was stopped).
     static func elfIdentifierAnsweringOnItsOwnModel(
         speakingElfIdentifier: String?,
         elfOwnModelConfigurationIdentifier: UUID?,

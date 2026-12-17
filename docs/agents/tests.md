@@ -217,11 +217,10 @@ One entry per test file, with what it covers.
   shared store never on standard defaults)
 - `SpendLimitGateTests` (this month's spend from models and speech, last month left out, the third request stopping at the limit, the
   approaching notice once a month per limit value and again after a raise, the reached notice with its two actions, always-free and
-  marked-free providers left out of the total, an unreadable month stopping only limited providers until accepted, the unknown notice,
-  the exact chat, pill and spoken copy, a turn stopping before anything is sent, nothing added up without limits, the month following
-  a time-zone change while the app runs and rolling over at local midnight, a quiet check (`raisingNotices: false`) raising and
-  recording no reached, approaching or unknown notice so the next notifying check still raises it); support in
-  `SpendLimitTestSupport.swift`
+  marked-free providers left out of the total, an unreadable month stopping only limited providers until accepted, the unknown notice, the
+  exact chat, pill and spoken copy, nothing added up without limits, the month following a time-zone change while the app runs and rolling
+  over at local midnight, a quiet check (`raisingNotices: false`) raising and recording no reached, approaching or unknown notice so the
+  next notifying check still raises it); support in `SpendLimitTestSupport.swift`
 - `UsagePageModelTests` (the periods' days, a provider's models and speech added up, unpriced speech and voice warned only under a limit,
   a price the user set counting, a private-network host markable free and then $0, requests without token counts shown for paid
   providers only, other custom endpoints' own card, a limit with no use still a card, card order, month dollars agreeing with the spend
@@ -242,15 +241,16 @@ One entry per test file, with what it covers.
   service, a paid speech service refused at its limit, on-device and localhost never refused, the pill lines)
 - `SpendLimitEnforcementTests` (a request checked before sending never reaching its provider, a turn admitted under the limit finishing
   every round, a burst crossing the limit only by what was already admitted and the next turn and background request stopping, a wrapper
-  without a gate checking nothing, no error report for a spend limit, the spoken line naming the limit, a stop never taken for the
-  user's own stop or a move to the fallback list, a stopped turn's banner text and buttons, the chat's notice shown in any chat
-  until closed or a button is pressed, Switch model leading to a side Elf's own model only when that model answered, no key-up
-  screenshot when the main model is at a limit, a heads-up never hiding a stop, a stop taken down by a turn let through on its provider or
-  a paid one for the total, a notice taken down when its limit's value changes, the store's wrapping on the shared gate before every
-  request, a side Elf's long request refused with the limit only when its background model is stopped and its turn's model isn't,
-  `CompanionManager.longRequestHandOffAtSpendLimit`, a long request handed to the background on a fallback that uses tools when the Elf's
-  model is at its limit, a switch away from a model at its limit taking down that limit's banner (matched by the limit, not the whole
-  error) and no other, the switch banner's button passing its action and closing it)
+  without a gate checking nothing, no error report for a spend limit, the spoken line naming the limit, a stop never taken for the user's
+  own stop nor restarting a turn mid-reply (`restartAfterFailure`), a stopped turn's banner text and buttons, the chat's notice shown in any
+  chat until closed or a button is pressed, Switch model leading to a side Elf's own model only when that model answered (a stop naming no
+  model leading to Models), no key-up screenshot when the model that will answer is at a limit or can't see, the key-up screenshot following
+  the fallback that will answer (`takesKeyUpScreenCapture` with the selection's quiet check), a heads-up never hiding a stop, a stop taken
+  down by a turn let through on its provider or a paid one for the total, a notice taken down when its limit's value changes, the store's
+  wrapping on the shared gate before every request, a side Elf's long request refused with the limit only when its background model is
+  stopped and its turn's model isn't, `CompanionManager.longRequestHandOffAtSpendLimit`, a long request handed to the background on a
+  fallback that uses tools when the Elf's model is at its limit, a switch away from a model at its limit taking down that limit's banner
+  (matched by the limit, not the whole error) and no other, the switch banner's button passing its action and closing it)
 - `SpeechServiceUsageTests` (the bundled speech prices and only known services, Groq's 10-second minimum, speech priced per hour and voice
   per million characters, this Mac free and unlisted models unpriced, speech addresses grouped by host, sends added up per day and model, a
   price the user set for an unpriced service, speech prices kept apart from model prices, saving, reading back and reset, the test host's
@@ -567,16 +567,20 @@ One entry per test file, with what it covers.
   temporary refresh errors, sign-out, loopback listener; the shared account is in memory under tests)
 - `ChatGPTPlanResponsesTests` (plan body rules, namespace tools, raw-item replay, stream events, plan errors, no retry on the limit, model
   list)
-- `LanguageModelFallbackTests` (a side Elf on the plan keeping it while the list has a ready model, the mid-turn switch decision,
-  screenshot fit; on a model store with its own throwaway list and spend gate: a new sign-in ending the plan's cooldowns, a changed key
-  ending a refused key's, no cooldown for a stop or a refusal, choosing a model quiet and only a stop telling the user, the return told
-  once, a cause told mid-turn not told again at the next start, and each switch notice's "tried again" promise kept by its cooldown);
-  also
-  `LanguageModelFallbackSwitchTests`: the plan's notices in today's words, each reason's sentence and when the original is tried again,
-  "It can't see your screen" only when the original could, the pill lines, each cause's fix button, only a mid-turn switch restarting
-  the reply, a switch's names and screen from its models, `LanguageModelSwitchAnnouncements` (told once per model, fallback and kind of
-  cause until the original answers, then "Back on" once; a mid-turn switch always told and not again at the next start; a model not
-  set up passed over quietly; the cloud notice once per model); helpers `makeSwitch` and `fallbackSwitchTestIdentifier` in
+- `LanguageModelFallbackTests` (a side Elf on the plan keeping it while the list has a ready model, screenshot fit; on a model store with
+  its own throwaway list and spend gate: a new sign-in ending the plan's cooldowns, a changed key ending a refused key's, no cooldown for a
+  stop or a refusal, choosing a model quiet and only a stop telling the user (its stop naming the stopped model), the return told once, a
+  cause told mid-turn not told again at the next start, a cause first told at the start not told again at the next start while the same
+  cause met mid-turn has the same kind and is always told, and each switch notice's "tried again" promise kept by its cooldown); also
+  `LanguageModelFallbackSwitchTests`: a failed turn's restart (`restartAfterFailure`: the next model and why; the plan's errors, a 429 and a
+  refused key even after something streamed; never after screen steps, a kit command or a streamed outage, for a refusal, a bad request, a
+  stop or a spend limit, nor with no model left), `TurnAttempts` (each model once, streaming counted per attempt), a turn that keeps failing
+  trying the model and each fallback once and then stopping, a text-only fallback told it can't see the screen
+  (`fallbackCannotSeeTheScreen`; the prompt's last sentence), the plan's notices in today's words, each reason's sentence and when the
+  original is tried again, "It can't see your screen" only when the original could, the pill lines, each cause's fix button, only a mid-turn
+  switch restarting the reply, a switch's names and screen from its models, `LanguageModelSwitchAnnouncements` (told once per model,
+  fallback and kind of cause until the original answers, then "Back on" once; a mid-turn switch always told and not again at the next start;
+  a model not set up passed over quietly; the cloud notice once per model); helpers `makeSwitch` and `fallbackSwitchTestIdentifier` in
   `LanguageModelFallbackTestSupport`
 - `LanguageModelFallbackTriggerTests` (failure → trigger table, every 5xx an outage, no fallback for refusals and bad requests, restart
   rule, cooldown lengths and clearing; helper `httpError` in `LanguageModelFallbackTestSupport`)

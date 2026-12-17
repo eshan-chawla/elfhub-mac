@@ -161,13 +161,16 @@ struct LanguageModelFallbackTests {
 
         // At the limit: still quiet to choose; telling the user is the stop's job, once.
         fixture.store.setLimit(2.5, for: openAIScope)
-        let reachedStop = SpendLimitCheck.stopped(SpendLimitReachedError(stopReason: .limitReached(
+        let reachedError = SpendLimitReachedError(stopReason: .limitReached(
             SpendLimitStanding(scope: openAIScope, spentDollars: 2.5, limitDollars: 2.5)
-        )))
+        ))
         let atTheLimitSelection = store.selection(primary: gpt54Configuration, requirement: .answersTurn)
-        #expect(atTheLimitSelection.answeringSpendLimitCheck == reachedStop)
+        #expect(atTheLimitSelection.answeringSpendLimitCheck == .stopped(reachedError))
         #expect(noticeCollector.notices.isEmpty)
-        #expect(store.spendLimitCheckTellingTheUserAtAStop(for: atTheLimitSelection) == reachedStop)
+        // The stop names the model it stopped, so Switch model leads to where that model is chosen.
+        var reachedErrorNamingItsModel = reachedError
+        reachedErrorNamingItsModel.stoppedConfigurationIdentifier = gpt54Configuration.id
+        #expect(store.spendLimitCheckTellingTheUserAtAStop(for: atTheLimitSelection) == .stopped(reachedErrorNamingItsModel))
         #expect(noticeCollector.notices.count == 1)
     }
 
@@ -219,6 +222,46 @@ struct LanguageModelFallbackTests {
         #expect(store.noticeForSwitch(LanguageModelFallbackSwitch(
             original: fallbackTestPlan, fallback: fallbackTestClaude, reason: startOfTurnReason!, happenedMidTurn: false
         )) == nil)
+    }
+
+    @Test @MainActor func aCauseFirstToldAtTheStartIsNotToldAgainAtTheNextTurnsStart() throws {
+        let isolated = makeIsolatedModelStore()
+        defer { isolated.cleanUp() }
+        let store = isolated.modelStore
+        // Gemini had too many requests (its provider recorded it), so turns start on Claude while it cools down.
+        store.recordModelFailure(httpError(429), of: fallbackTestGemini)
+        let geminiCooldown = try #require(store.activeCooldown(for: fallbackTestGemini))
+        func startOfTurnSwitch() throws -> LanguageModelFallbackSwitch {
+            let turnSelection = selectForTest(
+                primary: fallbackTestGemini, entries: [fallbackEntry(fallbackTestClaude)], cooling: [fallbackTestGemini.id: geminiCooldown]
+            )
+            #expect(turnSelection.isOnFallback)
+            return LanguageModelFallbackSwitch(
+                original: fallbackTestGemini,
+                fallback: try #require(turnSelection.answering),
+                reason: try #require(turnSelection.reasonPrimaryWasPassedOver),
+                happenedMidTurn: false
+            )
+        }
+        let firstTurnSwitch = try startOfTurnSwitch()
+        #expect(store.noticeForSwitch(firstTurnSwitch) == .switchedToFallback(firstTurnSwitch))
+        #expect(store.noticeForSwitch(try startOfTurnSwitch()) == nil)
+
+        // The same cause met partway through a turn is the same kind of cause, and a reply that restarts is always told.
+        let midTurnRestart = try #require(CompanionTurnPipeline.restartAfterFailure(
+            httpError(429),
+            somethingStreamedInAttempt: true,
+            didActOnScreen: false,
+            didRunKitCommand: false,
+            nextSelection: selectForTest(
+                primary: fallbackTestGemini, entries: [fallbackEntry(fallbackTestClaude)], excluding: [fallbackTestGemini.id]
+            )
+        ))
+        #expect(midTurnRestart.reason.kind == firstTurnSwitch.reason.kind)
+        let midTurnSwitch = LanguageModelFallbackSwitch(
+            original: fallbackTestGemini, fallback: midTurnRestart.configuration, reason: midTurnRestart.reason, happenedMidTurn: true
+        )
+        #expect(store.noticeForSwitch(midTurnSwitch) == .switchedToFallback(midTurnSwitch))
     }
 
     @MainActor final class TestClock {
@@ -328,45 +371,145 @@ struct LanguageModelFallbackTests {
 
 struct LanguageModelFallbackSwitchTests {
 
-    private let chatGPTPlanConfiguration = ProviderConfiguration.chatGPTPlan(model: "gpt-test")
-    private let claudeConfiguration = ProviderConfiguration.directAnthropic()
+    // MARK: - Restarting a failed turn on the next model
 
-    @Test func planLimitSwitchesToAReadyFallback() {
-        let fallback = CompanionTurnPipeline.fallbackConfiguration(
-            afterFailure: ChatGPTPlanUsageError.usageLimitReached,
-            of: chatGPTPlanConfiguration,
-            fallbackConfiguration: claudeConfiguration,
-            isFallbackReady: true
+    /// The turn's restart after `failure` in an attempt on Gemini, with Claude left to try.
+    @MainActor
+    private func restartFromGeminiToClaude(
+        after failure: Error,
+        somethingStreamedInAttempt: Bool = false,
+        didActOnScreen: Bool = false,
+        didRunKitCommand: Bool = false
+    ) -> LanguageModelTurnRestart? {
+        CompanionTurnPipeline.restartAfterFailure(
+            failure,
+            somethingStreamedInAttempt: somethingStreamedInAttempt,
+            didActOnScreen: didActOnScreen,
+            didRunKitCommand: didRunKitCommand,
+            nextSelection: selectForTest(
+                primary: fallbackTestGemini, entries: [fallbackEntry(fallbackTestClaude)], excluding: [fallbackTestGemini.id]
+            )
         )
-        #expect(fallback == claudeConfiguration)
     }
 
-    @Test func otherFailuresNeverSwitch() {
-        for failure in [
-            ChatGPTPlanUsageError.unsupportedCapability(parameter: "x") as Error,
-            LanguageModelProviderError.streamFailed("overloaded"),
-            CancellationError(),
-        ] {
-            #expect(CompanionTurnPipeline.fallbackConfiguration(
-                afterFailure: failure, of: chatGPTPlanConfiguration,
-                fallbackConfiguration: claudeConfiguration, isFallbackReady: true
-            ) == nil)
+    @Test @MainActor func aFailureMovesTheTurnToTheNextModelOnlyWhenItMay() {
+        #expect(restartFromGeminiToClaude(after: httpError(429))
+            == LanguageModelTurnRestart(reason: .rateLimited, configuration: fallbackTestClaude))
+        // The plan's limit, a rate limit and a refused key restart even after part of the reply streamed: the partial
+        // reply is kept as interrupted, and nothing was done that the next model would do again.
+        let afterThePlan = selectForTest(
+            primary: fallbackTestPlan, entries: [fallbackEntry(fallbackTestClaude)], excluding: [fallbackTestPlan.id]
+        )
+        #expect(CompanionTurnPipeline.restartAfterFailure(
+            ChatGPTPlanUsageError.usageLimitReached,
+            somethingStreamedInAttempt: true,
+            didActOnScreen: false,
+            didRunKitCommand: false,
+            nextSelection: afterThePlan
+        )?.configuration == fallbackTestClaude)
+        #expect(restartFromGeminiToClaude(after: httpError(429), somethingStreamedInAttempt: true)?.reason == .rateLimited)
+        #expect(restartFromGeminiToClaude(after: httpError(401), somethingStreamedInAttempt: true)?.reason == .keyRejected)
+    }
+
+    @Test @MainActor func noRestartAfterScreenStepsKitCommandsOrAStreamedOutage() {
+        // Steps on the screen would be taken again from the first screenshot, and a kit command may have sent something.
+        #expect(restartFromGeminiToClaude(after: httpError(429), didActOnScreen: true) == nil)
+        #expect(restartFromGeminiToClaude(after: httpError(429), didRunKitCommand: true) == nil)
+        // An outage partway through a reply may have cost the user something; before anything streamed it costs nothing.
+        #expect(restartFromGeminiToClaude(after: LanguageModelProviderError.streamFailed("overloaded"), somethingStreamedInAttempt: true)
+            == nil)
+        #expect(restartFromGeminiToClaude(after: URLError(.timedOut))
+            == LanguageModelTurnRestart(reason: .outage(.timedOut), configuration: fallbackTestClaude))
+    }
+
+    @Test @MainActor func refusalsBadRequestsAndStopsNeverRestart() {
+        let failuresAnotherModelWouldOnlyMeetAgain: [Error] = [
+            LanguageModelProviderError.declined(providerName: "Anthropic"), ClaudeAPIError.refused, httpError(400),
+            CancellationError(), URLError(.cancelled),
+        ]
+        for failure in failuresAnotherModelWouldOnlyMeetAgain {
+            #expect(restartFromGeminiToClaude(after: failure) == nil)
         }
     }
 
-    @Test func noSwitchWithoutAReadyFallbackOrFromANonPlanModel() {
-        #expect(CompanionTurnPipeline.fallbackConfiguration(
-            afterFailure: ChatGPTPlanUsageError.usageLimitReached, of: chatGPTPlanConfiguration,
-            fallbackConfiguration: claudeConfiguration, isFallbackReady: false
+    @Test @MainActor func aSpendLimitMetMidTurnNeverRestartsIt() {
+        // A turn is checked once, at its start, and never mid-reply: a model at its limit gives way only when one is chosen.
+        #expect(restartFromGeminiToClaude(after: sampleSpendLimitReachedError()) == nil)
+    }
+
+    @Test @MainActor func whenNoModelIsLeftTheFailureStands() {
+        let nothingLeft = selectForTest(
+            primary: fallbackTestGemini,
+            entries: [fallbackEntry(fallbackTestClaude)],
+            excluding: [fallbackTestGemini.id, fallbackTestClaude.id]
+        )
+        #expect(nothingLeft.answering == nil)
+        #expect(CompanionTurnPipeline.restartAfterFailure(
+            httpError(429), somethingStreamedInAttempt: false, didActOnScreen: false, didRunKitCommand: false, nextSelection: nothingLeft
         ) == nil)
-        #expect(CompanionTurnPipeline.fallbackConfiguration(
-            afterFailure: ChatGPTPlanUsageError.usageLimitReached, of: chatGPTPlanConfiguration,
-            fallbackConfiguration: nil, isFallbackReady: true
-        ) == nil)
-        #expect(CompanionTurnPipeline.fallbackConfiguration(
-            afterFailure: ChatGPTPlanUsageError.usageLimitReached, of: claudeConfiguration,
-            fallbackConfiguration: chatGPTPlanConfiguration, isFallbackReady: true
-        ) == nil)
+    }
+
+    @Test @MainActor func eachModelIsTriedAtMostOncePerTurnAndStreamingIsCountedPerAttempt() {
+        let attempts = CompanionTurnPipeline.TurnAttempts()
+        attempts.start(on: fallbackTestGemini)
+        #expect(!attempts.somethingStreamedInCurrentAttempt)
+        attempts.noteOutput()
+        #expect(attempts.somethingStreamedInCurrentAttempt)
+        attempts.start(on: fallbackTestClaude)
+        #expect(!attempts.somethingStreamedInCurrentAttempt)
+        #expect(attempts.triedConfigurationIdentifiers == [fallbackTestGemini.id, fallbackTestClaude.id])
+    }
+
+    @Test @MainActor func aTurnThatKeepsFailingTriesTheModelAndEachFallbackOnceAndThenStops() {
+        let fallbackEntries = [
+            fallbackEntry(fallbackTestClaude), fallbackEntry(fallbackTestPlan), fallbackEntry(fallbackTestModelOnTheNetwork),
+        ]
+        let attempts = CompanionTurnPipeline.TurnAttempts()
+        var modelsTriedInOrder: [ProviderConfiguration] = []
+        var nextModel: ProviderConfiguration? = fallbackTestGemini
+        while let modelForThisAttempt = nextModel, modelsTriedInOrder.count <= fallbackEntries.count + 1 {
+            attempts.start(on: modelForThisAttempt)
+            modelsTriedInOrder.append(modelForThisAttempt)
+            nextModel = CompanionTurnPipeline.restartAfterFailure(
+                httpError(503),
+                somethingStreamedInAttempt: attempts.somethingStreamedInCurrentAttempt,
+                didActOnScreen: false,
+                didRunKitCommand: false,
+                nextSelection: selectForTest(
+                    primary: fallbackTestGemini, entries: fallbackEntries, excluding: attempts.triedConfigurationIdentifiers
+                )
+            )?.configuration
+        }
+        #expect(modelsTriedInOrder == [fallbackTestGemini, fallbackTestClaude, fallbackTestPlan, fallbackTestModelOnTheNetwork])
+        #expect(nextModel == nil)
+    }
+
+    @Test @MainActor func aTextOnlyFallbackIsToldItCantSeeTheScreen() {
+        #expect(CompanionTurnPipeline.fallbackCannotSeeTheScreen(primary: fallbackTestClaude, answering: fallbackTestLlamaOnThisMac))
+        // The user's own model couldn't see it either, the fallback sees it, or the user's own model answers.
+        #expect(!CompanionTurnPipeline.fallbackCannotSeeTheScreen(
+            primary: fallbackTestLlamaOnThisMac, answering: fallbackTestModelOnTheNetwork
+        ))
+        #expect(!CompanionTurnPipeline.fallbackCannotSeeTheScreen(primary: fallbackTestClaude, answering: fallbackTestGemini))
+        #expect(!CompanionTurnPipeline.fallbackCannotSeeTheScreen(primary: fallbackTestClaude, answering: fallbackTestClaude))
+
+        let textOnlyFallbackSentence = "You're answering in place of the user's usual model and can't see their screen in this turn."
+            + " If they ask about it, say you can't see it right now."
+        for guidanceEncoding in [CompanionPromptBuilder.GuidanceEncoding.nativeTools, .textTags] {
+            let textOnlyFallbackPrompt = CompanionPromptBuilder.systemPrompt(
+                coordinateConvention: .imagePixels,
+                guidanceEncoding: guidanceEncoding,
+                handsScreenWorkToScreenAgent: false,
+                answeringWithoutTheScreenOnAFallback: true
+            )
+            #expect(textOnlyFallbackPrompt.contains("can't see their screen in this turn"))
+            #expect(textOnlyFallbackPrompt.hasSuffix(textOnlyFallbackSentence))
+            #expect(!CompanionPromptBuilder.systemPrompt(
+                coordinateConvention: .imagePixels,
+                guidanceEncoding: guidanceEncoding,
+                handsScreenWorkToScreenAgent: false
+            ).contains("can't see their screen in this turn"))
+        }
     }
 
     @Test func spokenErrorForTheUsageLimitPointsToChatGPTSettings() {

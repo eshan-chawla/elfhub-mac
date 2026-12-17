@@ -275,12 +275,19 @@ final class ProviderConfigurationStore: ObservableObject {
     }
 
     /// The spend-limit check for work about to start on `selection.answering`: `.allowed` when the quiet check allowed
-    /// it; when every model left was at a limit, the check that tells the user (its notice is raised once a month).
+    /// it; when every model left was at a limit, the check that tells the user (its notice is raised once a month),
+    /// whose stop names the model it stopped, so Switch model leads to where that model is chosen.
     func spendLimitCheckTellingTheUserAtAStop(for selection: LanguageModelSelection) -> SpendLimitCheck {
         guard let answeringConfiguration = selection.answering, selection.answeringSpendLimitCheck != .allowed else {
             return .allowed
         }
-        return spendLimitGate.check(languageModel: answeringConfiguration)
+        switch spendLimitGate.check(languageModel: answeringConfiguration) {
+        case .allowed:
+            return .allowed
+        case .stopped(var spendLimitReachedError):
+            spendLimitReachedError.stoppedConfigurationIdentifier = answeringConfiguration.id
+            return .stopped(spendLimitReachedError)
+        }
     }
 
     // MARK: - Cooldowns and what the user is told

@@ -20,6 +20,13 @@
 import AppKit
 import Foundation
 
+/// A failed attempt at a turn starting over on another model: why the first
+/// one gave way, and the model that answers now.
+struct LanguageModelTurnRestart: Equatable {
+    let reason: LanguageModelFallbackReason
+    let configuration: ProviderConfiguration
+}
+
 @MainActor
 final class CompanionTurnPipeline {
 
@@ -191,11 +198,12 @@ final class CompanionTurnPipeline {
     private let conversationHasReadOutsideContent: (UUID) -> Bool
     /// A turn of the chat read outside content, so later ones count it too.
     private let onConversationReadOutsideContent: (UUID) -> Void
-    /// Checks the turn's model against the spend limits once, at the turn's start.
+    /// Checks the turn's model against the spend limits when it's chosen: at
+    /// the turn's start, and before a restart on the next model.
     private let spendLimitGate: SpendLimitGate
     /// A turn's model passed its spend-limit check (at the start, or the
-    /// ChatGPT plan's fallback before the restart), so a stop the chat still
-    /// shows for it can be taken down.
+    /// next model's before a restart), so a stop the chat still shows for it
+    /// can be taken down.
     private let onTurnAdmittedUnderSpendLimits: (ProviderConfiguration) -> Void
 
     init(
@@ -283,17 +291,20 @@ final class CompanionTurnPipeline {
     }
 
     /// Captures the display the cursor is on at the size the model that will
-    /// answer wants (the ChatGPT plan's fallback while the plan can't).
-    /// Called when push-to-talk is released — the end of the request — so
-    /// the screenshot is ready while the speech is still being transcribed.
-    /// It's held for the turn and sent only if the Elf looks, the user drew,
-    /// or the model can't ask for it. Nothing is taken when the main model
-    /// can't take one or is at a spend limit (`takesKeyUpScreenCapture`).
+    /// answer wants: the main model, or the fallback the list picks while it
+    /// can't answer. Called when push-to-talk is released — the end of the
+    /// request — so the screenshot is ready while the speech is still being
+    /// transcribed. It's held for the turn and sent only if the Elf looks,
+    /// the user drew, or the model can't ask for it. Nothing is taken when
+    /// the model that will answer can't see or is at a spend limit
+    /// (`takesKeyUpScreenCapture`). The pick is quiet: the turn's own start
+    /// tells the user about a limit.
     func captureCursorScreenForActiveModel() async throws -> [CompanionScreenCapture] {
-        let nextTurnConfiguration = providerConfigurationStore.configurationForNextTurn()
+        let nextTurnSelection = providerConfigurationStore.selection(preferredConfigurationIdentifier: nil, requirement: .answersTurn)
+        let nextTurnConfiguration = nextTurnSelection?.answering
         guard Self.takesKeyUpScreenCapture(
             nextTurnConfiguration: nextTurnConfiguration,
-            spendLimitCheck: spendLimitGate.check(languageModel:)
+            spendLimitCheck: nextTurnSelection?.answeringSpendLimitCheck ?? .allowed
         ) else {
             return []
         }
@@ -303,28 +314,37 @@ final class CompanionTurnPipeline {
 
     /// Whether push-to-talk's key-up takes the turn's screenshot. Not for a
     /// text-only model, which never gets one, nor for a model at a spend
-    /// limit, whose turn stops before it takes or sends a screenshot. At
-    /// key-up the transcript hasn't said which Elf answers yet: a side Elf on
-    /// its own model gets nothing held, and its turn takes a screenshot when
-    /// it needs one (`pendingHeldCaptureUse` captures again, and its first
-    /// look takes a fresh one).
+    /// limit, whose turn stops before it takes or sends a screenshot.
+    /// `spendLimitCheck` is the fallback chain's quiet check of that model,
+    /// stopped only when every model left is at a limit. At key-up the
+    /// transcript hasn't said which Elf answers yet: a side Elf on its own
+    /// model gets nothing held, and its turn takes a screenshot when it
+    /// needs one (`pendingHeldCaptureUse` captures again, and its first look
+    /// takes a fresh one).
     static func takesKeyUpScreenCapture(
         nextTurnConfiguration: ProviderConfiguration?,
-        spendLimitCheck: (ProviderConfiguration) -> SpendLimitCheck
+        spendLimitCheck: SpendLimitCheck
     ) -> Bool {
         guard let nextTurnConfiguration else { return true }
         guard nextTurnConfiguration.supportsVision else { return false }
-        return spendLimitCheck(nextTurnConfiguration) == .allowed
+        return spendLimitCheck == .allowed
     }
 
     // MARK: - Turn
 
-    /// - Parameter onLanguageModelSwitched: called when the ChatGPT plan
-    ///   can't answer and the turn starts over on the fallback model (the
-    ///   caller drops what streamed so far), and when the plan answers again
-    ///   after a stretch on the fallback.
+    /// The turn is answered by the model the fallback list picks: the turn's
+    /// own model (a side Elf's, or the main one), or the first of the user's
+    /// fallbacks that can answer while it can't. A failed attempt starts over
+    /// on the next model only when nothing done so far would be repeated
+    /// (`restartAfterFailure`), and each model is tried at most once.
+    /// - Parameter onLanguageModelSwitched: called when a fallback answers
+    ///   from the start (once per cause), when a failed attempt starts over
+    ///   on the next model (always: the caller drops what streamed so far),
+    ///   when the model that answered had been switched away from ("Back
+    ///   on …"), and when only cloud fallbacks a private model may not use
+    ///   were left.
     /// - Parameter onSpeechHeldForScreenWorkDecided: called before the
-    ///   model's first round (again for the fallback's) with whether the
+    ///   model's first round (again for each restart's) with whether the
     ///   reply's speech is held for screen work this turn — spoken updates
     ///   are off and the Elf may hand screen work over (see
     ///   StreamingReplyPresenter.holdsSpeechForScreenWork).
@@ -349,7 +369,7 @@ final class CompanionTurnPipeline {
         let mainElf = elfForToolsProvider()
         let elfTurnSetup = Self.elfTurnSetup(speakingElf: speakingElf, mainElf: mainElf)
         let elfForTools = elfTurnSetup.elf
-        // Kept across the fallback restart below, so a file the first try
+        // Kept across the restarts below, so a file an earlier attempt
         // already saved isn't saved twice and still shows under the reply.
         // Each change is reported as it's made, so a reply stopped with Esc
         // still shows what it saved.
@@ -366,205 +386,245 @@ final class CompanionTurnPipeline {
         let sideElfPreferredConfigurationIdentifier = elfTurnSetup.role == .sideElfForeground
             ? elfForTools?.home.readLocalSettings().languageModelConfigurationIdentifier
             : nil
-        guard let chosenTurnConfiguration = providerConfigurationStore.configurationForNextTurn(
+        // The model the turn's fallback list starts from (a side Elf's own, or
+        // the main model), even when it's cooling and a fallback answers. Every
+        // pick this turn starts from it, so a cloud fallback's tick is always
+        // judged against the user's own model, never one that just failed.
+        guard let turnPrimaryConfiguration = providerConfigurationStore.primaryConfiguration(
             preferredConfigurationIdentifier: sideElfPreferredConfigurationIdentifier
         ) else {
             throw LanguageModelProviderError.missingConfiguration("add a model in Settings, under Models")
         }
-        // The model the turn's fallback list starts from (a side Elf's own, or
-        // the main model), even when it's cooling and a fallback answers.
-        let turnPrimaryConfiguration = providerConfigurationStore.primaryConfiguration(
-            preferredConfigurationIdentifier: sideElfPreferredConfigurationIdentifier
-        ) ?? chosenTurnConfiguration
-        // Checked once, here, before any screenshot: a turn at a spend limit
-        // ends with the error that names the limit. An admitted turn is never
+        // Spend limits are acted on only when a model is chosen: here, before
+        // any screenshot, and when a restart below is admitted. The pick
+        // checks them quietly and `admitTurn` makes the one check that may
+        // tell the user; a turn whose every model is at a limit ends with the
+        // error that names the first of them. An admitted attempt is never
         // stopped mid-reply, so its provider doesn't check again.
-        let turnConfiguration = try SpendLimitRouting.configurationForTurn(
-            chosen: chosenTurnConfiguration,
-            check: spendLimitGate.check(languageModel:)
+        let turnSelection = providerConfigurationStore.selection(primary: turnPrimaryConfiguration, requirement: .answersTurn)
+        var turnConfiguration = try SpendLimitRouting.admitTurn(
+            turnSelection,
+            notifyingCheck: spendLimitGate.check(languageModel:)
         )
         onTurnAdmittedUnderSpendLimits(turnConfiguration)
+        // A fallback answers from the start: told once per cause until the
+        // turn's own model answers again; a model not set up is passed over
+        // quietly.
+        if turnSelection.isOnFallback,
+           let reasonPrimaryWasPassedOver = turnSelection.reasonPrimaryWasPassedOver,
+           let switchNotice = providerConfigurationStore.noticeForSwitch(LanguageModelFallbackSwitch(
+               original: turnPrimaryConfiguration,
+               fallback: turnConfiguration,
+               reason: reasonPrimaryWasPassedOver,
+               happenedMidTurn: false
+           )) {
+            onLanguageModelSwitched(switchNotice)
+        }
 
-        var screenCaptures: [CompanionScreenCapture]
+        let turnAttempts = TurnAttempts()
+        // Reply text and a finished model round both count as something put
+        // out in the attempt: an outage after either never restarts the turn.
+        let onReplyTextDeltaNotingOutput: @MainActor @Sendable (String) -> Void = { replyTextDelta in
+            turnAttempts.noteOutput()
+            onReplyTextDelta(replyTextDelta)
+        }
+        let onModelRoundEndedNotingOutput: @MainActor (_ calledToolNames: [String]) -> Void = { calledToolNames in
+            turnAttempts.noteOutput()
+            onModelRoundEnded(calledToolNames)
+        }
+
         // A voice turn's key-up screenshot is held, not sent: the Elf gets it
         // when it looks (see ScreenLookForTurn), so the turn doesn't wait for
         // it unless it needs it now. One sized for another model (a side
         // elf's with smaller image limits) is taken again at this one's size.
-        var pendingHeldCaptureForFirstLook: PendingHeldScreenCapture?
-        if !turnConfiguration.supportsVision {
-            // Text-only models still talk and chat: no screenshot is taken,
-            // so a missing Screen Recording permission can't fail the turn.
-            screenCaptures = []
-        } else {
-            (screenCaptures, pendingHeldCaptureForFirstLook) = try await Self.screenCapturesStartingTheTurn(
-                pendingHeldScreenCapture: pendingHeldScreenCapture,
-                turnMayGoWithoutOne: Self.turnMayGoWithoutAHeldCapture(
-                    modelSupportsVision: turnConfiguration.supportsVision,
-                    modelSupportsToolCalling: turnConfiguration.supportsToolCalling,
-                    answeringElfHasTools: elfForTools != nil,
-                    userDrewOnScreen: !userInkStrokes.isEmpty
-                ),
-                visionProfile: turnConfiguration.visionProfile
-            )
-        }
-        try Task.checkCancellation()
+        var screenCaptures: [CompanionScreenCapture] = []
+        var pendingHeldCaptureForFirstLook: PendingHeldScreenCapture? = pendingHeldScreenCapture
 
-        do {
-            let turnResult = try await runModelPartOfTurn(
-                turnConfiguration: turnConfiguration,
-                turnPrimaryConfiguration: turnPrimaryConfiguration,
-                languageModelProvider: try providerConfigurationStore.makeProvider(
-                    for: turnConfiguration,
-                    spendLimitEnforcement: .checkedOnceByCaller
-                ),
-                userText: userText,
-                screenCaptures: screenCaptures,
-                pendingHeldCaptureForFirstLook: pendingHeldCaptureForFirstLook,
-                userInkStrokes: userInkStrokes,
-                isSpokenTurn: isSpokenTurn,
-                screenActionTurnToken: screenActionTurnToken,
-                showsMarksWhileActingForThisTurn: showsMarksWhileActingForThisTurn,
-                speaksUpdatesWhileActingForThisTurn: speaksUpdatesWhileActingForThisTurn,
-                elfToolContextForTurn: elfForTools,
-                elfTurnSetup: elfTurnSetup,
-                mainElfName: mainElf?.configuration.identity.name ?? ElfConfiguration.Identity().name,
-                turnEffectLedger: turnEffectLedger,
-                conversationIdentifier: conversationIdentifier,
-                mainConversationHistoryForTurn: mainConversationHistoryForTurn,
-                onReplyTextDelta: onReplyTextDelta,
-                onModelRoundEnded: onModelRoundEnded,
-                onSpeechHeldForScreenWorkDecided: onSpeechHeldForScreenWorkDecided,
-                onScreenAgentProgress: onScreenAgentProgress
-            )
-            // It answered: it's no longer skipped, and the user hears they're
-            // back on it when a turn had moved off it.
-            if let returnedNotice = providerConfigurationStore.recordModelAnswered(turnConfiguration) {
-                onLanguageModelSwitched(returnedNotice)
-            }
-            return turnResult
-        } catch {
-            // The next model the list offers besides the one that failed. The
-            // failure itself was recorded by its provider, so later turns and
-            // hand-overs skip the plan while it cools down.
-            let nextFallbackConfiguration = providerConfigurationStore.selection(
-                primary: turnPrimaryConfiguration,
-                requirement: .answersTurn,
-                excludingConfigurationIdentifiers: [turnConfiguration.id]
-            ).answering
-            // Steps already taken on the screen aren't taken again by
-            // another model from the first screenshot.
-            guard Self.mayRestartTurnOnFallbackModel(
-                didActOnScreen: turnEffectLedger.didActOnScreen,
-                didRunKitCommand: turnEffectLedger.didRunKitCommand
-            ),
-                  let chosenFallbackConfigurationForThisTurn = Self.fallbackConfiguration(
-                afterFailure: error,
-                of: turnConfiguration,
-                fallbackConfiguration: nextFallbackConfiguration,
-                isFallbackReady: true
-            ), let planUsageError = error as? ChatGPTPlanUsageError else {
-                throw error
-            }
-            try Task.checkCancellation()
-            // The fallback may be paid where the plan isn't, so it's checked
-            // like a turn's start, before the switch is announced or a
-            // screenshot retaken. At a limit, that error ends the turn.
-            let fallbackConfigurationForThisTurn = try SpendLimitRouting.configurationForTurn(
-                chosen: chosenFallbackConfigurationForThisTurn,
-                check: spendLimitGate.check(languageModel:)
-            )
-            onTurnAdmittedUnderSpendLimits(fallbackConfigurationForThisTurn)
-            // Always told (the reply starts again), under the same kind of cause
-            // the plan's cooldown gives later turns, so those don't tell it twice.
-            if let switchNotice = providerConfigurationStore.noticeForSwitch(LanguageModelFallbackSwitch(
-                original: turnConfiguration,
-                fallback: fallbackConfigurationForThisTurn,
-                reason: .chatGPTPlanUnavailable(planUsageError),
-                happenedMidTurn: true
-            )) {
-                onLanguageModelSwitched(switchNotice)
-            }
-
-            // Same screenshot when it's within the fallback's image limits;
-            // otherwise a new one sized for it (an oversized image would be
-            // shrunk by the provider and the coordinates would drift).
-            // A key-up screenshot still left for the first look is left
-            // again, or awaited now if the fallback needs it at once.
-            let fallbackVisionProfile = fallbackConfigurationForThisTurn.visionProfile
-            if !fallbackConfigurationForThisTurn.supportsVision {
+        // One attempt per model, at most: the turn's model and each fallback.
+        while true {
+            turnAttempts.start(on: turnConfiguration)
+            if !turnConfiguration.supportsVision {
+                // Text-only models still talk and chat: no screenshot is
+                // taken, so a missing Screen Recording permission can't fail
+                // the turn.
                 screenCaptures = []
                 pendingHeldCaptureForFirstLook = nil
-            } else if screenCaptures.isEmpty || !Self.screenCaptures(screenCaptures, fit: fallbackVisionProfile) {
+            } else if screenCaptures.isEmpty || !Self.screenCaptures(screenCaptures, fit: turnConfiguration.visionProfile) {
+                // After a restart the same screenshot is kept when it's within
+                // the next model's image limits; otherwise a new one is sized
+                // for it (an oversized image would be shrunk by the provider
+                // and the coordinates would drift). A key-up screenshot still
+                // left for the first look is left again, or awaited now if
+                // this model needs it at once.
                 (screenCaptures, pendingHeldCaptureForFirstLook) = try await Self.screenCapturesStartingTheTurn(
                     pendingHeldScreenCapture: pendingHeldCaptureForFirstLook,
                     turnMayGoWithoutOne: Self.turnMayGoWithoutAHeldCapture(
-                        modelSupportsVision: fallbackConfigurationForThisTurn.supportsVision,
-                        modelSupportsToolCalling: fallbackConfigurationForThisTurn.supportsToolCalling,
+                        modelSupportsVision: turnConfiguration.supportsVision,
+                        modelSupportsToolCalling: turnConfiguration.supportsToolCalling,
                         answeringElfHasTools: elfForTools != nil,
                         userDrewOnScreen: !userInkStrokes.isEmpty
                     ),
-                    visionProfile: fallbackVisionProfile
+                    visionProfile: turnConfiguration.visionProfile
                 )
-                try Task.checkCancellation()
             }
-            return try await runModelPartOfTurn(
-                turnConfiguration: fallbackConfigurationForThisTurn,
-                turnPrimaryConfiguration: turnPrimaryConfiguration,
-                languageModelProvider: try providerConfigurationStore.makeProvider(
-                    for: fallbackConfigurationForThisTurn,
-                    spendLimitEnforcement: .checkedOnceByCaller
-                ),
-                userText: userText,
-                screenCaptures: screenCaptures,
-                pendingHeldCaptureForFirstLook: pendingHeldCaptureForFirstLook,
-                userInkStrokes: userInkStrokes,
-                isSpokenTurn: isSpokenTurn,
-                screenActionTurnToken: screenActionTurnToken,
-                showsMarksWhileActingForThisTurn: showsMarksWhileActingForThisTurn,
-                speaksUpdatesWhileActingForThisTurn: speaksUpdatesWhileActingForThisTurn,
-                elfToolContextForTurn: elfForTools,
-                elfTurnSetup: elfTurnSetup,
-                mainElfName: mainElf?.configuration.identity.name ?? ElfConfiguration.Identity().name,
-                turnEffectLedger: turnEffectLedger,
-                conversationIdentifier: conversationIdentifier,
-                mainConversationHistoryForTurn: mainConversationHistoryForTurn,
-                onReplyTextDelta: onReplyTextDelta,
-                onModelRoundEnded: onModelRoundEnded,
-                onSpeechHeldForScreenWorkDecided: onSpeechHeldForScreenWorkDecided,
-                onScreenAgentProgress: onScreenAgentProgress
-            )
+            try Task.checkCancellation()
+
+            do {
+                let turnResult = try await runModelPartOfTurn(
+                    turnConfiguration: turnConfiguration,
+                    turnPrimaryConfiguration: turnPrimaryConfiguration,
+                    answeringWithoutTheScreenOnAFallback: Self.fallbackCannotSeeTheScreen(
+                        primary: turnPrimaryConfiguration,
+                        answering: turnConfiguration
+                    ),
+                    languageModelProvider: try providerConfigurationStore.makeProvider(
+                        for: turnConfiguration,
+                        spendLimitEnforcement: .checkedOnceByCaller
+                    ),
+                    userText: userText,
+                    screenCaptures: screenCaptures,
+                    pendingHeldCaptureForFirstLook: pendingHeldCaptureForFirstLook,
+                    userInkStrokes: userInkStrokes,
+                    isSpokenTurn: isSpokenTurn,
+                    screenActionTurnToken: screenActionTurnToken,
+                    showsMarksWhileActingForThisTurn: showsMarksWhileActingForThisTurn,
+                    speaksUpdatesWhileActingForThisTurn: speaksUpdatesWhileActingForThisTurn,
+                    elfToolContextForTurn: elfForTools,
+                    elfTurnSetup: elfTurnSetup,
+                    mainElfName: mainElf?.configuration.identity.name ?? ElfConfiguration.Identity().name,
+                    turnEffectLedger: turnEffectLedger,
+                    conversationIdentifier: conversationIdentifier,
+                    mainConversationHistoryForTurn: mainConversationHistoryForTurn,
+                    onReplyTextDelta: onReplyTextDeltaNotingOutput,
+                    onModelRoundEnded: onModelRoundEndedNotingOutput,
+                    onSpeechHeldForScreenWorkDecided: onSpeechHeldForScreenWorkDecided,
+                    onScreenAgentProgress: onScreenAgentProgress
+                )
+                // It answered (the turn's own model, or a fallback after any
+                // restart): it's no longer skipped, and the user hears they're
+                // back on it when a turn had moved off it.
+                if let returnedNotice = providerConfigurationStore.recordModelAnswered(turnConfiguration) {
+                    onLanguageModelSwitched(returnedNotice)
+                }
+                return turnResult
+            } catch {
+                // The failure itself was recorded by its provider, so later
+                // turns and hand-overs skip the model while it cools down. The
+                // next pick leaves out every model this turn already tried.
+                let nextSelection = providerConfigurationStore.selection(
+                    primary: turnPrimaryConfiguration,
+                    requirement: .answersTurn,
+                    excludingConfigurationIdentifiers: turnAttempts.triedConfigurationIdentifiers
+                )
+                guard let turnRestart = Self.restartAfterFailure(
+                    error,
+                    somethingStreamedInAttempt: turnAttempts.somethingStreamedInCurrentAttempt,
+                    didActOnScreen: turnEffectLedger.didActOnScreen,
+                    didRunKitCommand: turnEffectLedger.didRunKitCommand,
+                    nextSelection: nextSelection
+                ) else {
+                    // The failure's own message stands. When another model
+                    // could have taken the turn but only cloud fallbacks the
+                    // private model may not use were left, the user hears
+                    // where to allow them — not for a turn they stopped.
+                    if !Task.isCancelled,
+                       LanguageModelFallbackReason.forFailure(error) != nil,
+                       nextSelection.cloudFallbacksWereHeldBack,
+                       let cloudFallbacksNotice = providerConfigurationStore.noticeWhenOnlyCloudFallbacksWereLeft(
+                           original: turnConfiguration
+                       ) {
+                        onLanguageModelSwitched(cloudFallbacksNotice)
+                    }
+                    throw error
+                }
+                try Task.checkCancellation()
+                // The next model may be paid where the failed one isn't, so
+                // it's admitted like a turn's start, before the switch is
+                // announced or a screenshot retaken. When every model left is
+                // at a limit, that stop ends the turn.
+                let failedConfiguration = turnConfiguration
+                turnConfiguration = try SpendLimitRouting.admitTurn(
+                    nextSelection,
+                    notifyingCheck: spendLimitGate.check(languageModel:)
+                )
+                onTurnAdmittedUnderSpendLimits(turnConfiguration)
+                // Always told (the reply starts again), under the same kind of
+                // cause the failed model's cooldown gives later turns, so those
+                // don't tell it twice.
+                if let switchNotice = providerConfigurationStore.noticeForSwitch(LanguageModelFallbackSwitch(
+                    original: failedConfiguration,
+                    fallback: turnConfiguration,
+                    reason: turnRestart.reason,
+                    happenedMidTurn: true
+                )) {
+                    onLanguageModelSwitched(switchNotice)
+                }
+            }
         }
     }
 
-    /// The model that should answer this turn after `failure`, or nil to let
-    /// the failure stand. Only a ChatGPT-plan problem (its usage limit,
-    /// eligibility, availability or sign-in) moves the turn, and only to a
-    /// ready fallback that isn't the plan itself.
-    nonisolated static func fallbackConfiguration(
-        afterFailure failure: Error,
-        of failedConfiguration: ProviderConfiguration,
-        fallbackConfiguration: ProviderConfiguration?,
-        isFallbackReady: Bool
-    ) -> ProviderConfiguration? {
-        guard failedConfiguration.kind == .chatGPTPlan,
-              let planUsageError = failure as? ChatGPTPlanUsageError,
-              planUsageError.switchesToFallbackModel,
-              let fallbackConfiguration,
-              isFallbackReady,
-              fallbackConfiguration.kind != .chatGPTPlan else {
+    /// What one turn has tried: every model it ran on, so none is tried
+    /// twice, and whether the attempt under way has put anything out yet
+    /// (reply text or a finished model round), which an outage may not
+    /// restart after.
+    @MainActor
+    final class TurnAttempts {
+        private(set) var triedConfigurationIdentifiers: Set<UUID> = []
+        private(set) var somethingStreamedInCurrentAttempt = false
+
+        func start(on configuration: ProviderConfiguration) {
+            triedConfigurationIdentifiers.insert(configuration.id)
+            somethingStreamedInCurrentAttempt = false
+        }
+
+        func noteOutput() {
+            somethingStreamedInCurrentAttempt = true
+        }
+    }
+
+    /// The model a failed attempt starts over on, and why, or nil to let the
+    /// failure stand. All of these must hold: another model could answer
+    /// what failed (`LanguageModelFallbackReason.forFailure`: never a refusal,
+    /// a bad request or a stop); the cause allows a restart after what this
+    /// attempt put out (an outage only before anything streamed, a spend
+    /// limit never: a turn's limits are acted on only when its model is
+    /// chosen); nothing would be done twice (`mayRestartTurnOnFallbackModel`:
+    /// no screen steps, no kit command); and a model this turn hasn't tried
+    /// is left (`nextSelection` leaves out every one it tried).
+    static func restartAfterFailure(
+        _ failure: Error,
+        somethingStreamedInAttempt: Bool,
+        didActOnScreen: Bool,
+        didRunKitCommand: Bool,
+        nextSelection: LanguageModelSelection
+    ) -> LanguageModelTurnRestart? {
+        guard let reason = LanguageModelFallbackReason.forFailure(failure),
+              reason.allowsRestart(afterSomethingStreamed: somethingStreamedInAttempt),
+              mayRestartTurnOnFallbackModel(didActOnScreen: didActOnScreen, didRunKitCommand: didRunKitCommand),
+              let nextConfiguration = nextSelection.answering else {
             return nil
         }
-        return fallbackConfiguration
+        return LanguageModelTurnRestart(reason: reason, configuration: nextConfiguration)
+    }
+
+    /// Whether a fallback answers without the screen the user's own model
+    /// would have seen, so the Elf is told it can't see it this turn. Nothing
+    /// is said when the user's own model answers or couldn't see either.
+    static func fallbackCannotSeeTheScreen(primary: ProviderConfiguration, answering: ProviderConfiguration) -> Bool {
+        primary.id != answering.id && primary.supportsVision && !answering.supportsVision
     }
 
     /// Everything after the screenshot: ink, prompt, model, guidance,
-    /// actions and history. Runs once, or twice when the ChatGPT plan hands
-    /// the turn to the fallback model.
+    /// actions and history. Runs once per attempt: again on the next model
+    /// when a failed attempt starts over (`runTurn`).
     private func runModelPartOfTurn(
         turnConfiguration: ProviderConfiguration,
         /// The user's own model for the turn, which `turnConfiguration` may be
         /// a fallback for: the screen agent's cloud tick is judged against it.
         turnPrimaryConfiguration: ProviderConfiguration,
+        /// A text-only fallback answers for a model that sees the screen:
+        /// the Elf is told it can't see it this turn (`fallbackCannotSeeTheScreen`).
+        answeringWithoutTheScreenOnAFallback: Bool,
         languageModelProvider: LanguageModelProvider,
         userText: String,
         screenCaptures capturedScreenCaptures: [CompanionScreenCapture],
@@ -642,8 +702,8 @@ final class CompanionTurnPipeline {
                 elfPrimaryConfiguration: turnPrimaryConfiguration,
                 userText: userText,
                 requestedDisplayID: heldCaptureDisplayID,
-                // This call's model, so a ChatGPT-plan fallback gets
-                // screenshots at its own size — and none when it can't see.
+                // This attempt's model, so a fallback gets screenshots at
+                // its own size — and none when it can't see.
                 elfVisionProfile: capabilities.supportsVision ? capabilities.visionProfile : nil,
                 screenActionTurnToken: screenActionTurnToken,
                 onScreenAgentReady: { [screenActionCoordinator] in
@@ -782,7 +842,8 @@ final class CompanionTurnPipeline {
             includesTaskTags: usesElfFileTags && elfTurnSetup.role == .mainForeground && !mainElfManagerToolsProvider().isEmpty,
             looksAtScreenOnRequest: offersLookAtScreen,
             showsMarksWhileActing: showsMarksWhileActingForThisTurn,
-            speaksUpdatesWhileActing: speaksUpdatesWhileActingForThisTurn
+            speaksUpdatesWhileActing: speaksUpdatesWhileActingForThisTurn,
+            answeringWithoutTheScreenOnAFallback: answeringWithoutTheScreenOnAFallback
         )
 
         let initialRequest = LanguageModelRequest(
@@ -827,7 +888,7 @@ final class CompanionTurnPipeline {
             : 1
         defer {
             // Runs on a throw too: a turn whose screen agent already acted
-            // is never replayed on the ChatGPT plan's fallback model.
+            // is never replayed on another model.
             if let screenWork {
                 if screenWork.didTryToAct {
                     turnEffectLedger.didActOnScreen = true
@@ -971,8 +1032,8 @@ final class CompanionTurnPipeline {
 
         // The notepad window isn't in screenshots, so the model remembers
         // what it wrote there through its history.
-        // Every change this turn made, including any the try before a
-        // fallback restart made.
+        // Every change this turn made, including any an attempt before a
+        // restart made.
         let turnFileChanges = turnEffectLedger.recordedFileChanges
         let assistantTextForHistory = Self.assistantTextForHistory(
             spokenText: spokenText,
@@ -1124,20 +1185,15 @@ final class CompanionTurnPipeline {
             // skip the plan while it cools down), and the screen agent moves to
             // the next model on the list that can act on the screen.
             switchToFallbackAfterChatGPTPlanFailure: { planUsageError in
-                let nextScreenAgentConfiguration = providerConfigurationStore.screenAgentSelection(
-                    elfTurnConfiguration: elfTurnConfiguration,
-                    elfPrimaryConfiguration: elfPrimaryConfiguration,
-                    excludingConfigurationIdentifiers: [screenAgentConfigurationInUse.id]
-                )?.answering
-                guard let fallbackConfigurationForScreenAgent = Self.fallbackConfiguration(
-                    afterFailure: planUsageError,
-                    of: screenAgentConfigurationInUse,
-                    fallbackConfiguration: nextScreenAgentConfiguration,
-                    isFallbackReady: true
-                ) else {
-                    return false
-                }
-                guard ScreenAgentSettings.canActOnScreen(fallbackConfigurationForScreenAgent) else {
+                // Only a plan problem another model can answer through (its
+                // limit, eligibility, availability or sign-in) moves it.
+                guard planUsageError.switchesToFallbackModel,
+                      let fallbackConfigurationForScreenAgent = providerConfigurationStore.screenAgentSelection(
+                          elfTurnConfiguration: elfTurnConfiguration,
+                          elfPrimaryConfiguration: elfPrimaryConfiguration,
+                          excludingConfigurationIdentifiers: [screenAgentConfigurationInUse.id]
+                      )?.answering,
+                      ScreenAgentSettings.canActOnScreen(fallbackConfigurationForScreenAgent) else {
                     return false
                 }
                 screenAgentConfigurationInUse = fallbackConfigurationForScreenAgent
@@ -1636,7 +1692,10 @@ enum CompanionPromptBuilder {
         /// Off: after a hand-over the Elf is told not to point or annotate.
         showsMarksWhileActing: Bool = true,
         /// Off: the Elf is told to hand over without announcing it.
-        speaksUpdatesWhileActing: Bool = true
+        speaksUpdatesWhileActing: Bool = true,
+        /// A fallback that can't see answers for the user's model that can:
+        /// the Elf is told so, so it doesn't answer about the screen blind.
+        answeringWithoutTheScreenOnAFallback: Bool = false
     ) -> String {
         // Who the elf is (its name, soul.md, settings, user.md, skills)
         // comes first; the mechanics below are the app's and stay fixed.
@@ -1669,8 +1728,15 @@ enum CompanionPromptBuilder {
             }
         }
         promptSections.append(notepadInstructions)
+        if answeringWithoutTheScreenOnAFallback {
+            promptSections.append(answeringWithoutTheScreenOnAFallbackInstruction)
+        }
         return promptSections.joined(separator: "\n\n")
     }
+
+    /// Said only to a text-only fallback answering for a model that sees the screen (`fallbackCannotSeeTheScreen`).
+    static let answeringWithoutTheScreenOnAFallbackInstruction = "You're answering in place of the user's usual model and can't see"
+        + " their screen in this turn. If they ask about it, say you can't see it right now."
 
     private static let whenToPointAndAnnotate = """
     pointing: you can point at things on screen — a pointer appears right on the element with a short label. point whenever it genuinely helps — if they're asking how to do something, looking for a menu, trying to find a button, or need help navigating an app. err on the side of pointing when there's a specific relevant element; don't point for general knowledge questions or at something obvious they're already looking at.

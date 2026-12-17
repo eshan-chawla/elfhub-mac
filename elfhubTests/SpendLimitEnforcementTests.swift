@@ -171,16 +171,18 @@ struct SpendLimitEnforcementTests {
             == "OpenAI is at its monthly spend limit, so I didn't send that.")
     }
 
-    @Test func aSpendLimitStopIsAFailureNeverAStopByTheUserOrAMoveToTheFallbackModel() {
+    @Test func aSpendLimitStopIsAFailureNeverAStopByTheUserNorARestartMidTurn() {
         #expect(!ReplyStopDetection.isStoppedByUser(sampleSpendLimitReachedError(), taskIsCancelled: false))
-        let chatGPTPlanConfiguration = ProviderConfiguration(
-            kind: .chatGPTPlan, displayName: "ChatGPT plan", baseURL: "", model: "gpt-5.4", supportsVision: false
-        )
-        #expect(CompanionTurnPipeline.fallbackConfiguration(
-            afterFailure: sampleSpendLimitReachedError(),
-            of: chatGPTPlanConfiguration,
-            fallbackConfiguration: gpt54Configuration,
-            isFallbackReady: true
+        // A fallback is ready, yet a limit met partway through a turn never moves it: limits are acted on only when a
+        // model is chosen.
+        #expect(CompanionTurnPipeline.restartAfterFailure(
+            sampleSpendLimitReachedError(),
+            somethingStreamedInAttempt: false,
+            didActOnScreen: false,
+            didRunKitCommand: false,
+            nextSelection: selectForTest(
+                primary: fallbackTestGemini, entries: [fallbackEntry(fallbackTestClaude)], excluding: [fallbackTestGemini.id]
+            )
         ) == nil)
     }
 
@@ -360,6 +362,12 @@ struct SpendLimitEnforcementTests {
             elfOwnModelConfigurationIdentifier: nil,
             turnConfigurationIdentifier: juniperModelIdentifier
         ) == nil)
+        // A stop that doesn't name the model it stopped leads to Settings › Models.
+        #expect(CompanionManager.elfIdentifierAnsweringOnItsOwnModel(
+            speakingElfIdentifier: "juniper",
+            elfOwnModelConfigurationIdentifier: juniperModelIdentifier,
+            turnConfigurationIdentifier: sampleSpendLimitReachedError().stoppedConfigurationIdentifier
+        ) == nil)
     }
 
     // MARK: - A long request to a side Elf at a limit
@@ -439,21 +447,41 @@ struct SpendLimitEnforcementTests {
         )
         #expect(CompanionTurnPipeline.takesKeyUpScreenCapture(
             nextTurnConfiguration: visionConfiguration,
-            spendLimitCheck: { _ in .allowed }
+            spendLimitCheck: .allowed
         ))
         #expect(!CompanionTurnPipeline.takesKeyUpScreenCapture(
             nextTurnConfiguration: visionConfiguration,
-            spendLimitCheck: { _ in .stopped(sampleSpendLimitReachedError()) }
+            spendLimitCheck: .stopped(sampleSpendLimitReachedError())
         ))
         // A text-only model never gets one.
         #expect(!CompanionTurnPipeline.takesKeyUpScreenCapture(
             nextTurnConfiguration: gpt54Configuration,
-            spendLimitCheck: { _ in .allowed }
+            spendLimitCheck: .allowed
         ))
         // No model chosen yet: taken at the generic size, as before.
         #expect(CompanionTurnPipeline.takesKeyUpScreenCapture(
             nextTurnConfiguration: nil,
-            spendLimitCheck: { _ in .stopped(sampleSpendLimitReachedError()) }
+            spendLimitCheck: .stopped(sampleSpendLimitReachedError())
+        ))
+    }
+
+    @Test func theKeyUpScreenshotFollowsTheModelThatWillAnswer() {
+        let stopped = [fallbackTestGemini.id: sampleSpendLimitReachedError()]
+        // The main model is at its limit and a fallback that sees answers: the screenshot is taken, at its size.
+        let toSeeingFallback = selectForTest(primary: fallbackTestGemini, entries: [fallbackEntry(fallbackTestClaude)], stopped: stopped)
+        #expect(toSeeingFallback.answering == fallbackTestClaude)
+        #expect(CompanionTurnPipeline.takesKeyUpScreenCapture(
+            nextTurnConfiguration: toSeeingFallback.answering,
+            spendLimitCheck: toSeeingFallback.answeringSpendLimitCheck
+        ))
+        // A text-only fallback answers: nothing is taken, as for a text-only main model.
+        let toTextOnlyFallback = selectForTest(
+            primary: fallbackTestGemini, entries: [fallbackEntry(fallbackTestModelOnTheNetwork)], stopped: stopped
+        )
+        #expect(toTextOnlyFallback.answering == fallbackTestModelOnTheNetwork)
+        #expect(!CompanionTurnPipeline.takesKeyUpScreenCapture(
+            nextTurnConfiguration: toTextOnlyFallback.answering,
+            spendLimitCheck: toTextOnlyFallback.answeringSpendLimitCheck
         ))
     }
 
