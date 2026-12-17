@@ -174,7 +174,14 @@ so that a new tool counts as changing something until someone adds it, and a cal
 counts. Each model is tried at most once per turn (the primary and 3 entries), so a turn ends. A spend limit is acted on only when a model
 is chosen — at a turn's start and when a restart is admitted — never as a restart mid-reply: phase 4 checks a foreground turn once and lets
 an admitted turn finish (a half-done answer is worse than a bounded overrun), so `allowsRestart` is false for a spend limit and the limit
-moves only the next turn or the next restart.
+moves only the next turn or the next restart. A restart never goes to a model at its limit, though: the message already went to the model
+that failed, so phase 4's stop, which says nothing was sent, would be wrong there and would hide the real failure (a refused key, on every
+turn while the only fallback is at its limit). The failure the turn met stands, and that stop stays the last resort only at a turn's start.
+A restart also leaves out a model that could only fail the same way: one that needs the internet while this Mac is offline, and another
+ChatGPT plan model while the plan cools (one plan, one sign-in), as the screen agent's rerun does; other cooling models stay last, not
+never, since their cause may be theirs alone. Switches are told under the model the turn started from, so "Back on …" only ever names the
+user's own model: a fallback answering is the switch itself, not a return, and announcing it would replace the notice that explains the
+switch, with its fix button, while that switch still holds.
 
 **Screen Action Consent**: screen actions only execute through `ScreenActionCoordinator`'s per-turn consent gate — context alone is never
 consent; the user's own words must ask elfhub to *do* something (the screen agent's steps are judged against them, never the sub-task an Elf

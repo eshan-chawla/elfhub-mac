@@ -396,7 +396,9 @@
   system prompt as `instructions`, no `max_output_tokens`/`temperature`, tools in one `elfhub_screen` namespace, `include:
   reasoning.encrypted_content`; output items are kept verbatim (`.openAIResponsesRawItem`, ids stripped except reasoning) for the tool
   follow-up; a reply counts only on `response.completed`; plan errors (`ChatGPTPlanUsageError`: usage limit, unavailable, not eligible,
-  unsupported capability, …) come from HTTP bodies or `response.failed`, and the usage limit is never retried. Fallback: the user's fallback
+  unsupported capability, …) come from HTTP bodies or `response.failed`, and the usage limit is never retried. A body that names no plan
+  error goes by its status (`ChatGPTPlanUsageError.from`): 401 `credentialRejected`; 503, and a 403 (a proxy, a firewall or Cloudflare's
+  check in front of the plan, never a key, which the plan doesn't have), `usageTemporarilyUnavailable`. Fallback: the user's fallback
   list, like any model's (see Fallback models): a signed-out plan is tried after the list's ready models, and a plan failure cools the plan
   down (an hour for its usage limit or ineligibility, a few minutes when it's briefly unavailable, until a new sign-in for a sign-in
   problem); the active model never changes. When the plan fails mid-turn, `CompanionTurnPipeline.runTurn` restarts the turn on the next
@@ -474,15 +476,15 @@
   (`clearKeyRejectedCooldowns`, `clearChatGPTPlanCooldowns`, `clear`) for a rejected key or sign-in; nothing for offline, a spend limit or
   `notReady`. `LanguageModelFallbackChain.select` (pure; readiness, cooldowns and spend limits come in as closures) picks the model that
   answers: the primary, then the list's `LanguageModelFallbackEntry`s in order (up to 3; a missing model, a repeat or the primary again
-  skipped). The first matching rule places each model: tried this turn (`alreadyTriedThisTurn`); a fallback that can't do the work
-  (`LanguageModelWorkRequirement`: background tasks need tools, the screen agent `canActOnScreen`; the primary is never judged on it); a
-  cloud fallback for a primary (or `privacyOriginConfiguration`, the user's own model behind it) whose requests stay off the internet
-  (`keepsRequestsOffTheInternet`: on this Mac or the user's network, never an Ollama "-cloud" or ":cloud" model, which Ollama sends to its
-  cloud) without its tick `answersForModelsOnThisMacOrNetwork` (off by default; cloud to local needs none); a fallback that isn't ready
-  (never used); then the last tier for a signed-out ChatGPT plan primary and cooling models, the first tier for the rest (a non-plan primary
-  without a key stays there, so its missing-key error says what to add). The first model, first tier then last, whose quiet spend-limit
-  check allows it answers; one stopped on the way is passed
-  over at its limit; when every model left is stopped, the first of them is chosen with its stop (phase 4's, the last resort); nothing
+  skipped). The first matching rule places each model: tried this turn or left out by a restart (`alreadyTriedThisTurn`); a fallback that
+  can't do the work (`LanguageModelWorkRequirement`: background tasks need tools, the screen agent `canActOnScreen`; the primary is never
+  judged on it); a cloud fallback for a primary (or `privacyOriginConfiguration`, the user's own model behind it) whose requests stay off
+  the internet (`keepsRequestsOffTheInternet`: on this Mac or the user's network, never an Ollama "-cloud" or ":cloud" model, which Ollama
+  sends to its cloud) without its tick `answersForModelsOnThisMacOrNetwork` (off by default; cloud to local needs none); a fallback that
+  isn't ready (never used); then the last tier for a signed-out ChatGPT plan primary and cooling models, the first tier for the rest (a
+  non-plan primary without a key stays there, so its missing-key error says what to add). The first model, first tier then last, whose quiet
+  spend-limit check allows it answers; one stopped on the way is passed over at its limit; when every model left is stopped, the first of
+  them is chosen with its stop (phase 4's, the last resort); nothing
   left gives `answering` nil (`cloudFallbacksWereHeldBack` when an unticked cloud entry was all there was). Quiet checks
   (`SpendLimitGate.check(languageModel:raisingNotices: false)`) neither raise nor record a notice, so a model passed over gets no stale
   "reached" notice; `SpendLimitRouting.admitTurn` then makes the one notifying check on the chosen model (its heads-up near the limit
@@ -497,9 +499,13 @@
   panel), Fix key (Providers & keys), Raise limit or Open Usage & limits (the spend-limit banner's own action), Open Models
   (`cloudFallbacksNotAllowed`: only unticked cloud fallbacks were left for a private model); pressing it opens that place
   (`CompanionManager.openPage(for:)`) and closes the banner. Only a mid-turn switch `restartsTheReply` (the voice and typed handlers then
-  start a fresh reply). `LanguageModelSwitchAnnouncements` (memory only) tells a switch once per (original, fallback, `reason.kind`) until
-  the original answers again, then "Back on X." once, only if a switch away from it was told; a mid-turn switch is always told, and
-  recorded; passing over a model that isn't set up (`notReady`) is quiet; the cloud notice is told once per model until it answers. A switch
+  start a fresh reply). `LanguageModelSwitchAnnouncements` (memory only) tells a switch once per (the turn's primary, fallback,
+  `reason.kind`) until that primary answers a turn of its own again, then "Back on X." once (`noticeWhenTurnAnswered`), only if a switch
+  away from it was told and that turn didn't restart onto it (the restart's notice, and its button, stays up); a fallback answering, even
+  one a turn once moved off, is never "back" and clears nothing but its cooldown; a mid-turn switch is always told, and recorded under the
+  turn's primary even when the model that failed was a fallback itself (`LanguageModelFallbackSwitch.turnPrimaryConfigurationIdentifier`;
+  the words name the model that failed); passing over a model that isn't set up (`notReady`) is quiet; the cloud notice is told once per
+  turn primary until it answers. A switch
   away from a model at a spend limit takes down that limit's banner (`showLanguageModelSwitchNotice`, matched by
   `SpendLimitNotice(stoppedBy:).scope`, never the whole error), since it says the same and offers Raise limit. The store keeps the
   announcements (`noticeForSwitch`, `recordModelAnswered`, `noticeWhenOnlyCloudFallbacksWereLeft`). **A failed turn restarts**
@@ -508,29 +514,38 @@
   when a fallback answers from the start (`isOnFallback`, `reasonPrimaryWasPassedOver`) its switch notice goes out (`happenedMidTurn:
   false`, told once per cause). `TurnAttempts` keeps the models the turn ran on (`triedConfigurationIdentifiers`) and whether the attempt
   under way put anything out (`somethingStreamedInCurrentAttempt`: a reply text delta or a finished model round, `noteOutput`). When an
-  attempt fails, the next pick is `selection(primary:…, excludingConfigurationIdentifiers:)` of every model tried, always from the
+  attempt fails, the next pick is `selection(primary:…, excludingConfigurationIdentifiers:)` of every model tried and those
+  `configurationIdentifiersARestartLeavesOut` names (while this Mac is offline, every model that needs the internet, so only one on this
+  Mac or the user's network takes the restart; any model cooling after a ChatGPT plan problem, which every plan model shares, as the
+  screen agent's rerun never takes a cooling model; other cooling models are still tried last), always from the
   turn's primary (so the cloud tick is judged against the user's own model, never the one that failed), and `restartAfterFailure` gives a
   `LanguageModelTurnRestart` (reason and model) only when all hold: `forFailure` names a reason, it `allowsRestart(afterSomethingStreamed:)`
   (an outage only before anything streamed in that attempt; the plan's errors, a 429 and a refused key even after, the partial reply kept as
   interrupted; a spend limit never: limits are acted on only when a model is chosen, never mid-reply), `mayRestartTurnOnFallbackModel` (no
   screen steps, no kit command), no tool that may change something called in any attempt (`didRunAToolThatChangesSomething`, for every
-  cause) and a model is left. `ElfAgentLoop` records each tool call on the turn's `ElfTurnEffectLedger` as it starts
+  cause) and a model is left under its spend limit (`answeringSpendLimitCheck == .allowed`). `ElfAgentLoop` records each tool call on
+  the turn's `ElfTurnEffectLedger` as it starts
   (`recordToolCallStarting`), so one that fails or throws counts too, and any tool not on the allow list `ElfToolsThatOnlyRead` counts:
   looking at the screen, pointing and marks, reading the Elf's files, skills and the user's folders, web search and fetch_page, reading
   tasks and saved chats, inspect_page, and the kit tool only when it lists a kit's commands. The next model would word a write, a task, a
   schedule or a memory line its own way, which the ledger's checks against exact repeats don't catch; a new tool counts as changing until
   it's added to the list. When no restart happens, the turn fails like any other, typed or spoken: `TextChatViewModel.failExchange` replaces
   the words streamed so far with the failure's message, marked as an error, and a voice turn also plays the failure sound and says
-  `spokenErrorUtterance` in the on-device voice (a partial reply an earlier attempt left before a restart stays as interrupted). The next
-  model is then admitted like a turn's start (when every model left is at a limit, phase 4's stop ends the turn, the last resort), its
+  `spokenErrorUtterance` in the on-device voice (a partial reply an earlier attempt left before a restart stays as interrupted). When
+  every model left is at a limit, no restart happens and the failure the turn met stands, its message and its own handling: the message
+  already went to the model that failed, so phase 4's stop ("didn't send this") is the last resort only at a turn's start. The next
+  model is then admitted like a turn's start (`admitRestart`: `admitTurn`'s notifying check; a stop it finds only now, after a request
+  landed since the quiet pick, gives back the failure the turn met), its
   notice always goes out (`happenedMidTurn: true`, so `restartsTheReply`: the voice and typed handlers stop the spoken reply, keep any
   partial one as interrupted with `TextChatViewModel.restartExchangeAfterLanguageModelSwitch` and stream the new answer into a fresh reply
   in the same chat), and the screenshot is kept when it fits the new model's `ModelVisionProfile`, else taken again at its size (none for
   a text-only model). Each model is tried at most once per turn (the primary and 3 entries: 4 attempts at most); a start and a restart for
   the same cause pass the same `reason.kind` (the cooldown's reason is `forFailure`'s), so the next turn's start doesn't tell it again. With
   no restart the failure stands; when it had a reason and only unticked cloud fallbacks were left (`cloudFallbacksWereHeldBack`), the cloud
-  notice goes out for the model that failed. Whichever model answers goes to `recordModelAnswered` (its cooldown ends; "Back on …" when a
-  switch away from it was told). A text-only fallback answering for a primary that sees (`fallbackCannotSeeTheScreen`: different models, the
+  notice goes out for the turn's primary, the model the tick is judged against. Whichever model answers goes to
+  `recordModelAnswered(_:turnPrimary:turnRestartedAfterAFailure:)` (its cooldown ends; "Back on …" only when it is the turn's primary, a
+  switch away from it was told and the turn didn't restart, `TurnAttempts.hasRestartedOnAnotherModel`). A text-only fallback answering
+  for a primary that sees (`fallbackCannotSeeTheScreen`: different models, the
   primary sees, the answering one doesn't) gets `CompanionPromptBuilder.systemPrompt(…, answeringWithoutTheScreenOnAFallback: true)`, which
   ends the prompt with "You're answering in place of the user's usual model and can't see their screen in this turn. If they ask about it,
   say you can't see it right now."

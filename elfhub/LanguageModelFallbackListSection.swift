@@ -67,7 +67,7 @@ struct LanguageModelFallbackListSection: View {
         SettingsSection(
             title: "If it can't answer, use…",
             caption: "Tried in order when a model can't answer. Up to 3.",
-            info: "When the model answering hits its spend limit, has had too many requests, isn't answering, reaches the ChatGPT plan's limit or has its key refused, elfhub tries these in order and tells you. Never after a refusal, a bad request or Stop, nor once it acted on your screen or ran a kit command. Side Elfs and background work use the same list; the screen agent switches only between sub-tasks. A model on this Mac or your network uses a cloud fallback only when you allow it. The first model is tried again after a few minutes, an hour for the ChatGPT plan's limit, or when you raise a spend limit or the month ends."
+            info: "When the model answering hits its spend limit, has had too many requests, isn't answering, reaches the ChatGPT plan's limit or has its key refused, elfhub tries these in order and tells you. Never after a refusal, a bad request or Stop, nor once it acted on your screen, ran a kit command or used a tool that changed something (a file, a task, a reminder, a memory), nor after an outage once it started answering. Side Elfs and background work use the same list; the screen agent switches only between sub-tasks. A model on this Mac or your network uses a cloud fallback only when you allow it. The first model is tried again after a few minutes, an hour for the ChatGPT plan's limit, after you fix the key or sign in, or when you raise a spend limit or the month ends."
         ) {
             let currentListedFallbacks = listedFallbacks
             if currentListedFallbacks.isEmpty {

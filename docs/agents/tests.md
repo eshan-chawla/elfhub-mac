@@ -568,24 +568,30 @@ One entry per test file, with what it covers.
 - `ChatGPTPlanSignInTests` (PKCE, authorize URL, callback checks, token bodies, credentials, ID-token validation)
 - `ChatGPTPlanAccountTests` (full sign-in through a simulated browser, consent re-prompt, renewal once for two callers, terminal vs
   temporary refresh errors, sign-out, loopback listener; the shared account is in memory under tests)
-- `ChatGPTPlanResponsesTests` (plan body rules, namespace tools, raw-item replay, stream events, plan errors, no retry on the limit, model
-  list)
+- `ChatGPTPlanResponsesTests` (plan body rules, namespace tools, raw-item replay, stream events, plan errors, a 403 naming no plan error
+  the plan briefly unavailable and never a refused key, no retry on the limit, model list)
 - `LanguageModelFallbackTests` (a side Elf on the plan keeping it while the list has a ready model, screenshot fit; on a model store with
   its own throwaway list and spend gate: a new sign-in ending the plan's cooldowns, a changed key ending a refused key's, no cooldown for a
   stop or a refusal, choosing a model quiet and only a stop telling the user (its stop naming the stopped model), the return told once, a
   cause told mid-turn not told again at the next start, a cause first told at the start not told again at the next start while the same
-  cause met mid-turn has the same kind and is always told, and each switch notice's "tried again" promise kept by its cooldown); also
+  cause met mid-turn has the same kind and is always told, each switch notice's "tried again" promise kept by its cooldown, "Back on …"
+  only for the model the turn started from (the final review's offline Gemini → home server → Ollama turn, then the home server answering
+  for Gemini; a side Elf's own model answering for the main model; nothing said when a turn restarted onto its own model)); also
   `LanguageModelFallbackSwitchTests`: a failed turn's restart (`restartAfterFailure`: the next model and why; the plan's errors, a 429 and a
   refused key even after something streamed while every tool called only read (`ElfToolsThatOnlyRead`: looking, pointing, reading,
   searching, inspect_page, a kit's listing); never, for any cause, after a tool that may change something (a write, a schedule, remember, a
   task, a hand-over, a kit command, any tool not on the list), screen steps, a kit command or a streamed outage, for a refusal, a bad
-  request, a stop or a spend limit, nor with no model left), `TurnAttempts` (each model once, streaming counted per attempt), a turn that
+  request, a stop or a spend limit, nor with no model left), no restart into a model at its spend limit (the failure stands; a stop found
+  only at the restart's admission gives back the failure, `admitRestart`; at a turn's start the stop is still the last resort), offline
+  restarting only on a model that keeps its requests off the internet, never on a ChatGPT plan model cooling after the plan failed
+  (`configurationIdentifiersARestartLeavesOut`), `TurnAttempts` (each model once, streaming counted per attempt), a turn that
   keeps failing trying the model and each fallback once and then stopping, a text-only fallback told it can't see the screen
   (`fallbackCannotSeeTheScreen`; the prompt's last sentence), the plan's notices in today's words, each reason's sentence and when the
   original is tried again, "It can't see your screen" only when the original could, the pill lines, each cause's fix button, only a mid-turn
-  switch restarting the reply, a switch's names and screen from its models, `LanguageModelSwitchAnnouncements` (told once per model,
-  fallback and kind of cause until the original answers, then "Back on" once; a mid-turn switch always told and not again at the next start;
-  a model not set up passed over quietly; the cloud notice once per model); helpers `makeSwitch` and `fallbackSwitchTestIdentifier` in
+  switch restarting the reply, a switch's names and screen from its models, `LanguageModelSwitchAnnouncements` (told once per turn
+  primary, fallback and kind of cause until that primary answers, then "Back on" once; a fallback answering says nothing; a hop from a
+  failed fallback told under the turn's own model; a mid-turn switch always told and not again at the next start; a model not set up
+  passed over quietly; the cloud notice once per turn primary); helpers `makeSwitch` and `fallbackSwitchTestIdentifier` in
   `LanguageModelFallbackTestSupport`
 - `LanguageModelFallbackTriggerTests` (failure → trigger table, every 5xx an outage, no fallback for refusals and bad requests, restart
   rule, cooldown lengths and clearing, a plan problem cooling every ChatGPT plan model and any other failure only its own; helper
@@ -597,7 +603,8 @@ One entry per test file, with what it covers.
   cloud fallback (cooling or failed) while a cloud Elf's still can and a chosen screen model on this Mac counts as the user's own
   (`screenAgentSelectionForTest`), models tried this turn and repeats skipped, an entry without a tick decoding as off,
   `SpendLimitRouting.admitTurn`'s one notifying check, its stop naming the stopped model and its error with no model left); fixtures
-  (`fallbackTestClaude`, `…Plan`, `…Gemini`, `…LlamaOnThisMac`, `…ModelOnTheNetwork`, `…OllamaCloudModel`), `selectForTest` and
+  (`fallbackTestClaude`, `…Plan`, `…SecondPlanModel`, `…Gemini`, `…LlamaOnThisMac`, `…ModelOnTheNetwork`, `…OllamaCloudModel`, all in
+  `fallbackTestConfigurations`), `selectForTest` and
   `fallbackEntry` in `LanguageModelFallbackTestSupport`
 - `LanguageModelFallbackListStoreTests` (each on its own throwaway suite: the ChatGPT plan's fallback becoming entry 1 once and an
   emptied list staying empty, entry 1 mirrored to the older build's key, at most three and each model once, moving within the list, the

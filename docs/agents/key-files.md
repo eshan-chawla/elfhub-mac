@@ -131,11 +131,13 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`OverlayWindow.swift`** (~410 lines) — `OverlayWindow` (click-through, per screen), `OverlayWindowManager` (mount/unmount, rebuild on
   display changes), `ScreenGuidanceOverlayView`, and `PointerAtTargetView` (pointer appears at its target with a pulse, element ring and
   label).
-- **`CompanionTurnPipeline.swift`** (~1915 lines) — One turn shared by voice and chat (capture → model w/ tools or tags → decode → normalize
+- **`CompanionTurnPipeline.swift`** (~1995 lines) — One turn shared by voice and chat (capture → model w/ tools or tags → decode → normalize
   → placement → history) + `CompanionPromptBuilder`; the turn's model picked through the fallback list and admitted
   (`SpendLimitRouting.admitTurn`, the one notifying spend-limit check) at its start, before the turn takes or sends a screenshot, and again
-  before each restart: a failed attempt starts over on the next model only when nothing would be repeated (`restartAfterFailure`,
-  `LanguageModelTurnRestart`), each model at most once (`TurnAttempts`); a text-only fallback told it can't see the screen
+  before each restart (`admitRestart`: a stop found then gives back the failure): a failed attempt starts over on the next model only when
+  nothing would be repeated and that model is under its limit (`restartAfterFailure`, `LanguageModelTurnRestart`; offline only on a model
+  off the internet, never a cooling ChatGPT plan model, `configurationIdentifiersARestartLeavesOut`), each model at most once
+  (`TurnAttempts`); "Back on …" only for the turn's own model; a text-only fallback told it can't see the screen
   (`fallbackCannotSeeTheScreen`, `systemPrompt`'s `answeringWithoutTheScreenOnAFallback`); `takesKeyUpScreenCapture` (the key-up capture
   follows the model that will answer; none when it can't see or every model left is at a limit); the Elf only points and annotates — with
   action mode on it hands screen work to the screen agent (`handsScreenWorkToScreenAgent`, when
@@ -352,12 +354,14 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   injectable for tests), single-flight token renewal, sign-out with revocation, model list (`ChatGPTPlanModel`), first-sign-in welcome flag.
 - **`LoopbackOAuthCallbackListener.swift`** (~195 lines) — One-shot HTTP listener on `127.0.0.1` (port 1455, else any free port) for the
   sign-in callback; callbacks on the main queue.
-- **`OpenAIResponsesLanguageModelProvider.swift`** (~450 lines) — Responses API provider for the ChatGPT plan (body rules, namespace tools,
-  raw-item replay, 401 → renew once), `ChatGPTPlanUsageError`, `OpenAIResponsesStreamAccumulator`.
+- **`OpenAIResponsesLanguageModelProvider.swift`** (~500 lines) — Responses API provider for the ChatGPT plan (body rules, namespace tools,
+  raw-item replay, 401 → renew once), `ChatGPTPlanUsageError` (a 403 naming no plan error is the plan briefly unavailable, never a refused
+  key), `OpenAIResponsesStreamAccumulator`.
 - **`LanguageModelFallbackPolicy.swift`** (~330 lines) — `LanguageModelTurnRouting` (an elf's own model when it has a ready one, else the
   active model; a side Elf on the ChatGPT plan keeps it while the fallback list has a ready model for it) and the switch notices:
   `LanguageModelFallbackSwitch`, `LanguageModelSwitchNotice` (banner sentence, pill line, fix button, `restartsTheReply`),
-  `LanguageModelSwitchNoticeAction`, `LanguageModelSwitchAnnouncements` (each switch told once until the original answers) and
+  `LanguageModelSwitchNoticeAction`, `LanguageModelSwitchAnnouncements` (each switch told once, under the model the turn started from,
+  until that model answers a turn again; "Back on …" only for it) and
   `LanguageModelSwitchChatNotice`.
 - **`LanguageModelFallbackReason.swift`** (~190 lines) — `LanguageModelFallbackReason.forFailure` (which failures let a fallback answer),
   `allowsRestart(afterSomethingStreamed:)`, `LanguageModelFallbackReasonKind`, `LanguageModelOutageKind`, `LanguageModelCooldown` and the
