@@ -29,7 +29,7 @@ elfhub is **desktop-first and bring-your-own-key**. There is no elfhub server, a
 
 ### See and show
 
-- **It sees what you see — when you ask.** A screenshot of the display under your mouse is taken only when you talk or send a message.
+- **It sees what you see — when it needs to.** Your Elf asks for a look at the display under your mouse when your question is about the screen, and you can draw on the screen to show it something. Nothing is sent otherwise, except while it does a screen task for you and to a model that can't use tools, which gets a screenshot with each question.
 - **Points and annotates.** A pointer appears right on the element it means; highlights, circles, arrows, underlines and notes are drawn on screen in the Elf's orange, on any monitor.
 - **Writes it down.** Steps, commands and code go into a floating notepad, line by line as it talks — selectable, copyable as text or Markdown, and saved with the chat.
 
@@ -48,6 +48,14 @@ elfhub is **desktop-first and bring-your-own-key**. There is no elfhub server, a
 - **Web search** for Elfs you allow: DuckDuckGo by default, or Brave, Tavily, Exa, Firecrawl, your own SearXNG — or Claude's own web search.
 - **Share an Elf** as a `.elf` file: its personality, skills and files — never your keys or folder access.
 
+### Dictate, kits and schedules
+
+- **Dictate into any app.** Hold the Dictate key and your own words — cleaned up, if you like — are typed into the app that was in front when you started. Never into password fields, secure input, apps you've kept private or a locked screen.
+- **Kits.** Saved commands — a script, a web page job or steps on screen — that your Elfs run without asking you each time. A kit that isn't elfhub's own runs only after it passes a check, and official kits come from elfhub's registry on GitHub.
+- **Browser extension.** elfhub's Chrome extension reads pages for your Elf and runs a kit's page commands, only on that kit's own sites. elfhub never asks it for a private website, and on its own it never types into a page or goes online.
+- **Schedules.** Reminders, scheduled tasks and watches on a file or page, made only from your own words or by hand, and run only while elfhub is open and your Mac is awake. A reminder never calls a model, and a scheduled run sees the screen only if you say yes.
+- **Accounts.** Each key is saved once, in your Keychain, and picked wherever it's needed. **Check balances** asks OpenRouter, DeepSeek and ElevenLabs what's left on your account.
+
 ### Chat, history and costs
 
 - **Every chat saved on your Mac**, searchable, renamable, named for you after the first reply (optional), with a fresh chat after a quiet half hour.
@@ -59,7 +67,7 @@ elfhub is **desktop-first and bring-your-own-key**. There is no elfhub server, a
 
 | Layer | Options |
 |-------|---------|
-| **Speech-to-text** | Apple on-device recognition (default), on-device models you download (Whisper, Parakeet and more, run with MLX), AssemblyAI, or any OpenAI-compatible endpoint (OpenAI, Groq, a local faster-whisper server) |
+| **Speech-to-text** | Apple on-device recognition (default), on-device models you download (Whisper, Parakeet and more, run with MLX), AssemblyAI, ElevenLabs Scribe, OpenAI's live transcription, or any OpenAI-compatible endpoint (OpenAI, Groq, a local faster-whisper server) |
 | **Language model** | **Continue with ChatGPT** (uses your ChatGPT plan, no key — with a fallback model for when the plan's limit is reached) · Anthropic, OpenAI, Google Gemini, OpenRouter, Mistral, xAI, Groq, DeepSeek, Together AI with your key · Ollama, LM Studio or llama.cpp on your Mac · any OpenAI-compatible endpoint |
 | **Voice** | Apple voices (default), natural voices that run on your Mac (Kokoro and more), ElevenLabs, any OpenAI-compatible speech endpoint, or off |
 
@@ -67,14 +75,20 @@ A model that can see images looks at your screen, points and acts; a text-only m
 
 ## Privacy
 
-There's no elfhub server, account or analytics. What leaves your Mac:
+There's no elfhub server, account or analytics. This is everything that leaves your Mac:
 
 - **Your questions** go only to the language model you chose — straight from the app, with your key from the Keychain or your ChatGPT sign-in.
-- **Screenshots** leave only when you ask something, and only if your model can see images. Password managers and private websites are left out, and card, insurance, health and ID numbers are blacked out before a screenshot is sent.
-- **Two small background requests** go to that same model, both switchable in Settings › Privacy & permissions: a quiet chat's text, to build your main Elf's memory, and a new chat's first exchange, to name it.
-- **Web searches and pages** — only for Elfs you let use the web, never anything on your own network.
-- **Model downloads** from Hugging Face — only when you press Download, without an account.
+- **Your voice** goes to the speech-to-text service you chose, when it's a cloud one (AssemblyAI, ElevenLabs Scribe, OpenAI or another endpoint you set). Apple's recognition and the models you download stay on your Mac.
+- **Replies read aloud** go as text to the voice you chose, when it's a cloud one (ElevenLabs or an OpenAI-compatible voice). Apple's voices and the voices you download stay on your Mac. A reminder you set is read aloud the same way.
+- **Dictation** (the Dictate key): your voice goes to the same speech service. With cleanup on, the words it heard go to the model you picked for cleanup (an Ollama model stays on your Mac). With ElevenLabs Scribe, up to 50 characters before the cursor go along with the audio, so names and capitals come out right — never from a password field, an app you've kept private (password managers are by default) or a private website.
+- **Screenshots** leave only when your Elf asks to look, when you draw on the screen, or while it does a screen task for you — and only if your model can see images (one that can't use tools gets a screenshot with each question). Password managers and private websites are left out, and card, insurance, health and ID numbers are blacked out first.
+- **Background requests to your model**, each of which you can switch off, pause or delete: a quiet chat's text, to build your main Elf's memory; a new chat's first exchange, to name it; the tasks you scheduled, at their times; a watch, on its first check and whenever what it watches has changed; and, while "Learn kit commands as Elfs work" is on (the default; switch it off in Settings › Kits), an Elf's repair of a kit command in the background.
+- **Kits:** when you add a kit or press Check now, when an Elf saves a command, and when an Elf first uses a kit that hasn't been checked, the kit's files go to your model to be checked. Once a day, and when you press Update now, Browse, Add or Update, elfhub reads its list of official kits on GitHub and adds or updates them; switch the daily update off in Settings › Kits. Official kits are not signed: a kit is official because it is in the reviewed main branch of `eshan-chawla/elfhub-kits`, and elfhub checks each download against the size and SHA-256 in that repository's index.
+- **Web searches and pages** — only for Elfs you let use the web, and the pages you asked an Elf to watch, at the watch's times (if your Mac was offline, read again 5 minutes later, at most twice). Elfs never open a page on your own network.
+- **Model downloads** from Hugging Face — when you press Download, or when you leave "Download a natural voice" ticked during setup. No account.
+- **Balance checks** — when you press Check balances, OpenRouter, DeepSeek and ElevenLabs are asked what's left on your account, with your key.
 - **A daily update check** with GitHub (turn it off in Settings › General).
+- **ChatGPT sign-in** goes to OpenAI when you choose Continue with ChatGPT.
 
 Keys and sign-ins live in your Keychain. Chats, memory, files and the action log stay in your Library folder. When something unexpected breaks, elfhub can draft a GitHub issue for you, with keys and personal details taken out — nothing is sent unless you submit it yourself.
 
@@ -84,7 +98,7 @@ Keys and sign-ins live in your Keychain. Chats, memory, files and the action log
 2. Open it and drag **elfhub** into **Applications**.
 3. Open elfhub. It's signed and notarized, so macOS only asks you to confirm opening an app from the internet.
 
-Setup takes six short steps — name your Elf, pick a model, choose how it hears and sounds, set the shortcut and permissions, and decide what stays on your Mac — then an optional hands-on tutorial.
+Setup takes eight short steps — name your Elf, pick a model, choose how it hears and sounds, set the shortcut and permissions, try the Dictate key, connect your browser if you like, and decide what stays on your Mac — then an optional hands-on tutorial.
 
 **Updates:** once a day elfhub checks GitHub Releases and shows what's new with Install, Remind me later and Skip. Updates are signed, so only real elfhub releases install. Your settings, keys, chats and Elfs carry over.
 
@@ -94,8 +108,9 @@ Setup takes six short steps — name your Elf, pick a model, choose how it hears
 |---|---|
 | **Microphone** | Push-to-talk (not needed if you only type) |
 | **Speech Recognition** | Apple's on-device speech-to-text, and saying "stop" during screen actions |
-| **Accessibility** | The global shortcut, reading on-screen controls, and acting for you |
-| **Screen Recording** | Screenshots when you ask (takes effect after a restart; setup has a Quit & reopen button) |
+| **Accessibility** | The global shortcut, reading on-screen controls, acting for you, and typing what you dictate |
+| **Screen Recording** | Screenshots when your Elf looks or does a screen task (takes effect after a restart; setup has a Quit & reopen button) |
+| **Notifications** | Reminders and the results of scheduled tasks (asked when you save your first schedule) |
 
 ## Build from source
 
@@ -105,7 +120,7 @@ You need an Apple silicon Mac with macOS 14.2+, and Xcode 26+ with its Metal Too
 2. Copy `Config/Local.xcconfig.example` to `Config/Local.xcconfig` and set `DEVELOPMENT_TEAM` and `ELFHUB_BUNDLE_IDENTIFIER` (a free Personal Team works).
 3. Select the `elfhub` scheme and press **⌘R**.
 
-Build from Xcode rather than `xcodebuild` in a terminal — terminal builds reset macOS privacy permissions (Screen Recording, Accessibility, …). The unit tests (`elfhubTests/`, around 970 of them) run with the `elfhub-OnlyUnitTest` scheme.
+Build from Xcode rather than `xcodebuild` in a terminal — terminal builds reset macOS privacy permissions (Screen Recording, Accessibility, …). The unit tests (`elfhubTests/`, about 2,600 of them) run with the `elfhub-OnlyUnitTest` scheme. Every pull request runs them in CI.
 
 ### How it fits together
 
@@ -114,12 +129,16 @@ A native SwiftUI app with AppKit where it needs it: a chat-first main window (yo
 The full technical map — every file, decision and convention — is in [`AGENTS.md`](AGENTS.md) (also `CLAUDE.md`), written so a coding agent can work on elfhub from day one.
 
 ```
-elfhub/          Swift source (flat; see the Key Files table in AGENTS.md)
+elfhub/          Swift source (flat; see `docs/agents/key-files.md`)
 elfhubTests/     Unit tests
 brand/           App icon artwork (all rights reserved, not AGPL — see brand/LICENSE.md)
 evals/           Computer-use evaluation tasks
 scripts/         Release, DMG, appcast and icon scripts
 release-notes/   Notes for each release
+browser-extension/  The Chrome extension (a copy is embedded in the app)
+docs/agents/     The full technical reference
+Config/          Build settings
+LICENSES/        Third-party licences
 ```
 
 ## Feedback and contributing
@@ -129,6 +148,8 @@ elfhub is in public beta, so tell us what breaks:
 - **[Discord](https://discord.gg/ZGVzhv4ggS)** — the quickest way in for questions and help.
 - **[GitHub issues](https://github.com/eshan-chawla/elfhub-mac/issues)** — bug reports and feature requests (or use **Support** at the bottom of the app's sidebar).
 - **Security issues** — please report privately, as described in [SECURITY.md](SECURITY.md).
+
+To send a change, read [CONTRIBUTING.md](CONTRIBUTING.md) first.
 
 elfhub is licensed under the [GNU AGPL v3.0](LICENSE) — fork it, hack on it, build your own version. Pull requests are welcome. Parts of the code began in [Clicky](https://github.com/farzaa/clicky) (MIT); see [NOTICE](NOTICE).
 
