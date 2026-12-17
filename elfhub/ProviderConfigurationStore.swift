@@ -270,7 +270,7 @@ final class ProviderConfigurationStore: ObservableObject {
         LocalModelServerPreset.ollama.rawValue, LocalModelServerPreset.lmStudio.rawValue,
     ]
 
-    /// Builds a provider for any configuration (also used by "Test connection").
+    /// Builds a provider for any configuration (also used by the add sheet's capability check).
     static func makeProvider(for configuration: ProviderConfiguration, apiKey: String?) throws -> LanguageModelProvider {
         let capabilities = configuration.languageModelCapabilities
 
@@ -508,18 +508,5 @@ enum LocalModelServerDiscovery {
             return []
         }
         return modelEntries.compactMap { $0["id"] as? String }.sorted()
-    }
-
-    /// Sends a tiny text-only request through the real provider to confirm the
-    /// endpoint, key and model all work. Returns the model's reply.
-    static func testConnection(configuration: ProviderConfiguration, apiKey: String?) async throws -> String {
-        let provider = try ProviderConfigurationStore.makeProvider(for: configuration, apiKey: apiKey)
-        let testRequest = LanguageModelRequest(
-            systemPrompt: "Reply with exactly: ok",
-            userText: "connection test",
-            maxOutputTokens: 512
-        )
-        let testResponse = try await provider.streamResponse(testRequest, onStreamEvent: { _ in })
-        return testResponse.text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }

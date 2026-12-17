@@ -458,12 +458,12 @@ struct AddLanguageModelSheet: View {
         }
     }
 
-    /// A key typed here becomes the service's account now; new models become
-    /// the one in use. False, with the Keychain's reason shown, when the key
-    /// couldn't be saved.
+    /// A key typed here becomes the service's account now (none for a server
+    /// on this Mac); new models become the one in use. False, with the
+    /// Keychain's reason shown, when the key couldn't be saved.
     private func saveDraft() -> Bool {
         do {
-            try store.upsert(draft.configuration, apiKey: draft.keyInput)
+            try store.upsert(draft.configuration, apiKey: draft.addressIsOnThisMac ? "" : draft.keyInput)
         } catch {
             keychainErrorMessage = error.localizedDescription
             return false
@@ -533,8 +533,10 @@ struct AddLanguageModelSheet: View {
     }
 
     /// What the sheet's own requests send: the key typed here, else the saved
-    /// one this model would use. Never logged or shown beyond its ending.
+    /// one this model would use; none for a server on this Mac, as in chats.
+    /// Never logged or shown beyond its ending.
     private var keyForRequests: String? {
+        guard !draft.addressIsOnThisMac else { return nil }
         let trimmedKeyInput = draft.keyInput.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmedKeyInput.isEmpty {
             return trimmedKeyInput
@@ -555,6 +557,12 @@ fileprivate extension AddLanguageModelDraft {
     /// this Mac (which may run on another port) can be typed.
     var showsAddressField: Bool {
         connectedCatalogPreset?.category != .cloudAPI
+    }
+
+    /// Chats never send a key to a server on this Mac (`requiresAPIKey` is
+    /// false there), so the sheet neither asks for one nor sends or saves one.
+    var addressIsOnThisMac: Bool {
+        LocalModelServerPreset.isLocalBaseURL(configuration.baseURL)
     }
 }
 
@@ -709,15 +717,18 @@ private struct AddLanguageModelConnectStepFields: View {
                 AddLanguageModelLabeledField(label: "Address") {
                     AddLanguageModelAddressField(draft: $draft, onFieldEdited: onFieldEdited)
                 }
-                // The key sits right under the address, never behind another step.
-                keyFieldForTypedAddress
-                if draft.isCustomAddress {
-                    Text("Leave empty if the server needs none.")
-                        .font(DS.Typography.interface(size: 11))
-                        .foregroundColor(DS.Colors.textTertiary)
+                // The key sits right under the address, never behind another
+                // step; a server on this Mac gets none, so none is asked for.
+                if !draft.addressIsOnThisMac {
+                    keyFieldForTypedAddress
+                    if draft.isCustomAddress {
+                        Text("Leave empty if the server needs none.")
+                            .font(DS.Typography.interface(size: 11))
+                            .foregroundColor(DS.Colors.textTertiary)
+                    }
                 }
             } else if let accountKind = keyPickerAccountKind {
-                accountKeyPicker(for: accountKind, isKeyOptional: false)
+                accountKeyPicker(for: accountKind)
             }
 
             typedKeyBehindSavedKeyNote
@@ -727,7 +738,7 @@ private struct AddLanguageModelConnectStepFields: View {
     @ViewBuilder
     private var keyFieldForTypedAddress: some View {
         if let accountKind = keyPickerAccountKind {
-            accountKeyPicker(for: accountKind, isKeyOptional: LocalModelServerPreset.isLocalBaseURL(draft.configuration.baseURL))
+            accountKeyPicker(for: accountKind)
         } else {
             // Before the address has a host there's no service to file a key
             // under; what's typed here moves into the key picker once it does.
@@ -738,20 +749,23 @@ private struct AddLanguageModelConnectStepFields: View {
         }
     }
 
-    /// The accounts the key picker offers: the address's service or host for a
-    /// typed address, else the provider's.
+    /// The accounts the key picker offers: the provider's, or the typed
+    /// address's service or host; none for a server on this Mac.
     private var keyPickerAccountKind: ServiceAccountKind? {
-        draft.showsAddressField
-            ? ServiceAccountKind.forBaseURL(draft.configuration.baseURL)
-            : ServiceAccountKind.forLanguageModel(draft.configuration)
+        if !draft.showsAddressField {
+            return ServiceAccountKind.forLanguageModel(draft.configuration)
+        }
+        if draft.addressIsOnThisMac {
+            return nil
+        }
+        return ServiceAccountKind.forBaseURL(draft.configuration.baseURL)
     }
 
-    private func accountKeyPicker(for accountKind: ServiceAccountKind, isKeyOptional: Bool) -> some View {
+    private func accountKeyPicker(for accountKind: ServiceAccountKind) -> some View {
         AccountKeyPicker(
             kind: accountKind,
             // The account requests would use, so a model saved before accounts shows its own key.
             chosenAccountIdentifier: serviceAccountStore.accountIdentifierShown(forLanguageModel: draft.configuration),
-            isKeyOptional: isKeyOptional,
             unsavedKeyInput: $draft.keyInput,
             onChooseAccount: { chosenAccountIdentifier in draft.configuration.accountIdentifier = chosenAccountIdentifier }
         )

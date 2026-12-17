@@ -55,15 +55,6 @@ enum LanguageModelAddChoice: Identifiable, Equatable {
         }
     }
 
-    var subtitle: String? {
-        switch self {
-        case .chatGPTPlan: return "Sign in · no API key"
-        case let .preset(preset) where preset.id == LocalModelServerPreset.ollama.rawValue:
-            return "Download a model"
-        default: return nil
-        }
-    }
-
     /// One line under the title in the "Add a model" search results.
     var summary: String {
         switch self {

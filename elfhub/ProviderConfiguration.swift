@@ -30,16 +30,6 @@ enum LanguageModelProviderKind: String, Codable, CaseIterable, Identifiable {
         }
     }
 
-    /// Placeholder base URL shown in the settings form to guide the user.
-    var exampleBaseURL: String {
-        switch self {
-        case .anthropic: return "https://api.anthropic.com"
-        case .openAICompatible: return "https://openrouter.ai/api/v1  (or http://localhost:11434/v1)"
-        case .gemini: return "https://generativelanguage.googleapis.com/v1beta"
-        case .chatGPTPlan: return ChatGPTPlanOAuthConstants.resource
-        }
-    }
-
     /// Whether guidance should use native tool calls by default. Cloud APIs
     /// support it reliably; local servers vary by model, so it's opt-in there.
     var defaultSupportsToolCalling: Bool {

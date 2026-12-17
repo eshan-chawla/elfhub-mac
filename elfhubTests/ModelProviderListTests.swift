@@ -33,7 +33,7 @@ struct ModelProviderListTests {
         let ollamaChoice = groups[2].choices.first { $0.id == LocalModelServerPreset.ollama.rawValue }
         #expect(ollamaChoice?.opensOnDeviceModelDownloads == true, "Ollama's tile opens the download helper")
         #expect(groups[2].choices.filter(\.opensOnDeviceModelDownloads).count == 1)
-        #expect(LanguageModelAddChoice.chatGPTPlan.subtitle?.contains("no API key") == true)
+        #expect(LanguageModelAddChoice.chatGPTPlan.summary.contains("no API key"))
     }
 
     @Test func theChatGPTPlanRowWarnsOnlyWhileItsUsageLimitPauseLasts() {
