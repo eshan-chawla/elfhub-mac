@@ -313,7 +313,12 @@ One entry per test file, with what it covers.
 - `ElfNotificationTests` (a route round trip through `userInfo`; a scheduled result posted, an ordinary or cancelled one not; a question
   only
   while elfhub isn't in front; the test host gets the silent poster)
-- `RecordingNotificationPoster` (test double, not a suite: keeps `postedNotifications` and `permissionRequestCount`)
+- `RecordingNotificationPoster` (test double, not a suite: keeps `postedNotifications` (what went through), `attemptedNotifications`,
+  `permissionRequestCount` and `permissionReadCount`; `permissionToReport` and `postResultToReturn` make a denied or failed post)
+- `ElfScheduleMissedTests` (the notifications-off notice for a denied permission and its clearing, no notice while not decided; a failed
+  post keeps a reminder as missed, still spoken, until dismissed, across a relaunch, never for a delivered one, not forgotten after a
+  week; a watch's first failed check posts once, a good check resets the streak, an offline retry doesn't count, a failed post is
+  kept as missed; an edit or pause clears the offline retry; the edit sheet's optional watch words; throwaway folders, fake clock)
 - `ElfScheduleRunnerTests` (a wake look waits for a fake network up to the 60 s bound, then runs or goes anyway; a reminder and a look
   not after a wake never wait; an offline watch read keeps the watch due for tries 1-2 and advances on 3 and tries are 5 minutes apart,
   an online read resets the count; reminders act before a wake wait;
@@ -326,7 +331,8 @@ One entry per test file, with what it covers.
   and a look on wake, on throwaway folders with a fake clock and double)
 - `ElfScheduleDraftTests` (the Add form's `validated()`: empty name or words, a once in the past, a watched page with no host or on a
   private address, a watched file by the file rules, hosts normalised, the 50 cap,
-  each When option's recurrence; the edit draft adding typed hosts;
+  each When option's recurrence, the kind switch (only the shown kind's words are saved), the secret check, wording for people,
+  other address schemes, the next-hour default and a time-only edit; the edit draft adding newly typed hosts;
   a valid draft saved through the runner with no model call and one permission request, on throwaway folders)
 - `ElfScheduleViewTextTests` (the Scheduled card's timing, next, last-run and lateness lines in en_GB with the Toronto zone, and the edit
   draft

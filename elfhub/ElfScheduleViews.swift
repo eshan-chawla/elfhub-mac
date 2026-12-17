@@ -120,6 +120,14 @@ nonisolated enum ElfScheduleRowText {
         }
     }
 
+    /// What stays on the card when the user wasn't told: the reminder's name, or that a watch couldn't check.
+    static func undeliveredLine(for schedule: ElfSchedule, notice: ElfScheduleUndeliveredNotice) -> String {
+        switch notice.kind {
+        case .reminder: "Missed: \(schedule.title)"
+        case .watchCheckFailed: "Missed: couldn't check \(schedule.title)"
+        }
+    }
+
     static func lateness(secondsLate: Int) -> String {
         let totalMinutes = max(1, Int((Double(secondsLate) / 60).rounded()))
         if totalMinutes < 60 {
@@ -135,6 +143,20 @@ nonisolated enum ElfScheduleRowText {
     }
 }
 
+/// The card's notice for when the user has turned notifications off for elfhub.
+nonisolated enum ElfScheduleNotificationsOffNotice {
+    static let message = "Notifications are off for elfhub"
+    static let explanation = "A reminder is still spoken, but no banner shows. Turn them on to be told when you're away."
+    static let buttonTitle = "Open System Settings"
+
+    /// The Notifications pane, on elfhub's own entry when the app's bundle id is known.
+    static func settingsURL(bundleIdentifier: String?) -> URL {
+        let notificationsPaneAddress = "x-apple.systempreferences:com.apple.Notifications-Settings.extension"
+        guard let bundleIdentifier, !bundleIdentifier.isEmpty else { return URL(string: notificationsPaneAddress)! }
+        return URL(string: "\(notificationsPaneAddress)?id=\(bundleIdentifier)") ?? URL(string: notificationsPaneAddress)!
+    }
+}
+
 // MARK: - Edit draft
 
 nonisolated enum ElfScheduleRepeatChoice: String, CaseIterable, Identifiable, Equatable {
@@ -147,7 +169,7 @@ nonisolated enum ElfScheduleRepeatChoice: String, CaseIterable, Identifiable, Eq
 }
 
 /// What the edit sheet changes. The id and the revision stay as they were; the
-/// hosts the user gave stay, with the hosts of addresses typed in the edit added.
+/// hosts the user gave stay, with the hosts of addresses newly typed in the edit added.
 /// `ElfScheduleRunner.update` raises the revision.
 nonisolated struct ElfScheduleEditDraft: Equatable {
     var title: String
@@ -178,6 +200,9 @@ nonisolated struct ElfScheduleEditDraft: Equatable {
         isReminder = { if case .reminder = schedule.kind { return true } else { return false } }()
         if case .reminder(let reminderText) = schedule.kind {
             text = reminderText
+        } else if isWatch, schedule.instruction == ElfScheduleDraft.defaultWatchInstruction {
+            // The default is the model's wording, never shown: an empty field means "use the default".
+            text = ""
         } else {
             text = schedule.instruction
         }
@@ -218,9 +243,10 @@ nonisolated struct ElfScheduleEditDraft: Equatable {
         [title, text].contains(where: ElfScheduleTextCheck.holdsASecretOrPersonalNumber)
     }
 
+    /// A watch's words are optional (empty saves the default instruction), as in the Add form.
     var isComplete: Bool {
         !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && (isWatch || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
     }
 
     func applied(to schedule: ElfSchedule, now: Date) -> Result<ElfSchedule, ElfScheduleTimingProblem> {
@@ -246,7 +272,7 @@ nonisolated struct ElfScheduleEditDraft: Equatable {
         var editedSchedule = schedule
         editedSchedule.title = title.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedText = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        editedSchedule.instruction = trimmedText
+        editedSchedule.instruction = isWatch && trimmedText.isEmpty ? ElfScheduleDraft.defaultWatchInstruction : trimmedText
         // Only addresses the user added in this edit are their own words; those already in the stored
         // instruction (an Elf wrote it, maybe after reading a page) stay as locked as before.
         let hostsInTheOpeningText = Set(ElfScheduleTypedAddresses.hosts(in: [textTheSheetOpenedWith]))
@@ -315,6 +341,9 @@ struct ElfSchedulesSection: View {
                     .foregroundColor(DS.Colors.textTertiary)
                     .padding(.vertical, 4)
             }
+            if elfScheduleRunner.notificationsAreOff {
+                notificationsOffNotice
+            }
             ForEach(ownSchedules) { schedule in
                 ElfScheduleRow(
                     schedule: schedule,
@@ -332,6 +361,11 @@ struct ElfSchedulesSection: View {
             }
             .padding(.top, 4)
         }
+        .task { await elfScheduleRunner.refreshNotificationPermission() }
+        // The user may have turned notifications on in System Settings and come back.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            Task { await elfScheduleRunner.refreshNotificationPermission() }
+        }
         .onDisappear { elfScheduleRunner.clearChangeMark(ofElfIdentifier: elfIdentifier) }
         .sheet(isPresented: $isShowingAddSheet) {
             ElfScheduleAddSheet(
@@ -341,6 +375,29 @@ struct ElfSchedulesSection: View {
                 elfScheduleRunner: elfScheduleRunner
             )
         }
+    }
+}
+
+extension ElfSchedulesSection {
+    private var notificationsOffNotice: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(ElfScheduleNotificationsOffNotice.message)
+                .font(DS.Typography.interface(size: 12, weight: .medium))
+                .foregroundColor(DS.Colors.warning)
+            Text(ElfScheduleNotificationsOffNotice.explanation)
+                .font(DS.Typography.interface(size: 11))
+                .foregroundColor(DS.Colors.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Button(ElfScheduleNotificationsOffNotice.buttonTitle) {
+                NSWorkspace.shared.open(ElfScheduleNotificationsOffNotice.settingsURL(bundleIdentifier: Bundle.main.bundleIdentifier))
+            }
+            .dsSecondaryButtonStyle(size: .small)
+        }
+        .padding(DS.Spacing.sm)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: DS.CornerRadius.medium, style: .continuous).fill(DS.Colors.warningSoft)
+        )
     }
 }
 
@@ -382,8 +439,25 @@ struct ElfScheduleRow: View {
         return ElfScheduleRowText.nextLine(for: schedule, isRunning: isRunning, locale: .current)
     }
 
+    private var undeliveredNotice: ElfScheduleUndeliveredNotice? {
+        elfScheduleRunner.undeliveredNoticeByScheduleIdentifier[schedule.id]
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
+            if let undeliveredNotice {
+                HStack(spacing: 8) {
+                    Text(ElfScheduleRowText.undeliveredLine(for: schedule, notice: undeliveredNotice))
+                        .font(DS.Typography.interface(size: 12, weight: .medium))
+                        .foregroundColor(DS.Colors.warning)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    Button("Dismiss") {
+                        elfScheduleRunner.dismissUndeliveredNotice(scheduleIdentifier: schedule.id)
+                    }
+                    .dsGhostButtonStyle(size: .small)
+                }
+            }
             HStack(spacing: 8) {
                 Text(schedule.title)
                     .font(DS.Typography.interface(size: 13, weight: .medium))
@@ -520,6 +594,12 @@ struct ElfScheduleEditSheet: View {
         )
     }
 
+    /// The same words the Add form uses for each kind.
+    private var wordsFieldLabel: String {
+        if draft.isReminder { return "Reminder" }
+        return draft.isWatch ? "What to do when it changes (optional)" : "What to do"
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Edit schedule")
@@ -532,8 +612,8 @@ struct ElfScheduleEditSheet: View {
                     .textFieldStyle(.roundedBorder)
             }
             VStack(alignment: .leading, spacing: 6) {
-                LayerFieldLabel(text: draft.isReminder ? "Reminder" : "What to do")
-                TextField(draft.isReminder ? "Reminder" : "What to do", text: $draft.text, axis: .vertical)
+                LayerFieldLabel(text: wordsFieldLabel)
+                TextField(wordsFieldLabel, text: $draft.text, axis: .vertical)
                     .lineLimit(2...5)
                     .textFieldStyle(.roundedBorder)
             }

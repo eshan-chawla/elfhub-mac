@@ -510,11 +510,13 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   cancelled), `ElfTaskOrigin` (`.chat`, or `.schedule(identifier:revision:)` for a run a schedule queued; `ElfTask.origin` loads as `.chat`
   when
   missing or unreadable), `ElfTaskStore` (`.elfhub/tasks/<id>.json`, never exported; running tasks requeued at launch).
-- **`ElfNotifications.swift`** (~150 lines) — `ElfNotificationRoute` (chat or an Elf's Work tab, round-tripped through `userInfo`),
-  `ElfNotification`, `ElfNotificationPosting`, `UserNotificationCenterPoster` (the only code on `UNUserNotificationCenter`, never in `init`;
-  permission asked once, clicks to `onOpen`), `SilentNotificationPoster` (unit-test host) and `ElfNotificationPolicy` (a scheduled task's
+- **`ElfNotifications.swift`** (~205 lines) — `ElfNotificationRoute` (chat or an Elf's Work tab, round-tripped through `userInfo`),
+  `ElfNotification`, `ElfNotificationPermission` and `ElfNotificationPostResult`, `ElfNotificationPosting` (`currentPermission()` reads
+  `getNotificationSettings`; `post` answers `.posted` or `.notPosted`), `UserNotificationCenterPoster` (the only code on
+  `UNUserNotificationCenter`, never in `init`; permission asked once; logs a failed `add` by identifier only; clicks to `onOpen`),
+  `SilentNotificationPoster` (unit-test host) and `ElfNotificationPolicy` (a scheduled task's
   result; a question only while elfhub isn't in front).
-- **`ElfScheduleRunner.swift`** (~655 lines) — `noteTaskFinished` (moves a watch's pending reading to its baseline when its run ends done)
+- **`ElfScheduleRunner.swift`** (~805 lines) — `noteTaskFinished` (moves a watch's pending reading to its baseline when its run ends done)
   and the
   `.checkedNoChange` / `.checkFailed` run outcomes; `ElfScheduleRunner` (`@MainActor`, owned by `CompanionManager`; published `schedules`
   and
@@ -530,7 +532,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `ElfScheduleTimingProblem` (day, time, in_minutes resolved in code), `ElfScheduleDescription` (fixed en_US_POSIX wording),
   `ElfScheduleTextCheck` (refuses secrets and card, health, insurance numbers), `ElfScheduleAddressCheck` (only addresses on hosts the
   user wrote) and `ElfScheduleChangeNotice` (the pill's "Scheduled: …", "Paused: …", "Deleted: …").
-- **`ElfScheduleViews.swift`** (~620 lines) — The Scheduled card on an Elf's page: `ElfSchedulesSection` (only that Elf's own schedules;
+- **`ElfScheduleViews.swift`** (~710 lines) — The Scheduled card on an Elf's page: `ElfSchedulesSection` (only that Elf's own schedules;
   footer
   with "Open at login…"), `ElfScheduleRow` (kind badge, On switch, next and last-run lines, Run now, Edit, Delete with confirmation, the
   last run's
@@ -548,7 +550,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   with no model, or a task whose `scheduledRunNote` holds the fenced texts and whose pending reading is saved), `ElfReminderAnnouncement`
   and `ElfReminderText` (the spoken line and
   notification, with " (it was due at 15:00)" when late).
-- **`ElfSchedule.swift`** (~291 lines) — Schedules: `ElfScheduleTiming` (once, daily, weekdays, weekly), `ElfScheduleKind` (reminder, task,
+- **`ElfSchedule.swift`** (~345 lines) — Schedules: `ElfScheduleTiming` (once, daily, weekdays, weekly), `ElfScheduleKind` (reminder, task,
   watch),
   `ElfSchedule` (older files load with `isPaused` false, `revision` 1), `ElfSchedulePlanner.nextDueDate` (walks days in the schedule's time
   zone,

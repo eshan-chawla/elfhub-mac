@@ -38,6 +38,9 @@ nonisolated struct ElfScheduleWatchState: Codable, Equatable, Sendable {
     var pendingTaskIdentifier: UUID?
     var consecutiveOfflineReadCount: Int?
     var offlineRetryNotBefore: Date?
+    /// Checks in a row that failed (an offline read being retried doesn't count). The first one of a streak
+    /// notifies; a good check clears the streak.
+    var consecutiveFailedCheckCount: Int?
 }
 
 nonisolated enum ElfScheduleWatchProblem: Error, Equatable, Sendable {
@@ -125,12 +128,19 @@ nonisolated struct ElfScheduleWatchReading: Equatable, Sendable {
 /// failed read can ask whether it failed offline. Used only by the app; tests
 /// give the reader a fake check.
 nonisolated final class ElfNetworkPathStatus: @unchecked Sendable {
-    private let pathMonitor = NWPathMonitor()
+    private let pathMonitor: NWPathMonitor?
     private let lock = NSLock()
     /// Satisfied until the monitor says otherwise, so a read is never called offline before the first update.
     private var pathIsSatisfied = true
 
-    init() {
+    /// The unit-test host passes false: no real monitor starts there, and the path always answers "satisfied".
+    init(startsMonitoring: Bool = true) {
+        guard startsMonitoring else {
+            pathMonitor = nil
+            return
+        }
+        let pathMonitor = NWPathMonitor()
+        self.pathMonitor = pathMonitor
         pathMonitor.pathUpdateHandler = { [weak self] networkPath in
             guard let self else { return }
             self.lock.withLock { self.pathIsSatisfied = networkPath.status == .satisfied }
@@ -138,7 +148,7 @@ nonisolated final class ElfNetworkPathStatus: @unchecked Sendable {
         pathMonitor.start(queue: DispatchQueue(label: "elfhub.schedule-network-path"))
     }
 
-    deinit { pathMonitor.cancel() }
+    deinit { pathMonitor?.cancel() }
 
     var isSatisfied: Bool { lock.withLock { pathIsSatisfied } }
 }

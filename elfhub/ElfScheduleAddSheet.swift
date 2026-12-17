@@ -29,7 +29,6 @@ struct ElfScheduleAddSheet: View {
         _draft = State(initialValue: ElfScheduleDraft(
             elfIdentifier: elfIdentifier,
             existingScheduleCount: ownScheduleCount,
-            isWebOn: Self.isWebOn(of: elfHome, elfIdentifier: elfIdentifier),
             fileTargetResolver: { typedPath in
                 ElfScheduleWatchTargets.fileTarget(forPath: typedPath, grants: elfHome.readFolderGrants(), elfHome: elfHome)
             }

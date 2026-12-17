@@ -446,7 +446,9 @@
   <time>, no change" (with the date when not today in the schedule's zone) or "Couldn't check <date>, <time>: <reason>". The edit sheet's
   "Notify me" (only for watches: "Only when it changes" / "After every check") sets `notifiesOnlyWhenChanged`, never the target; with
   "After every check" a no-change check posts one notification (title: the schedule's, body "Checked: no change.", route `.elfWork`, an
-  identifier unique per check); a failed check posts nothing.
+  identifier unique per check). A watch's first failed check in a row posts one notification (title "Couldn't check <watch>", no page
+  words; `consecutiveFailedCheckCount` in the state file; later failures of the streak stay quiet, a good check resets it; an offline read
+  being retried doesn't count until its retries are spent). Editing or pausing a watch clears its offline retry and failure streak.
 - **Schedules and reminders** (`ElfSchedule.swift`, `ElfScheduleRunner.swift`): an Elf's schedules live in `.elfhub/schedules/`
   (`ElfScheduleStore`,
   never exported) and are run by `ElfScheduleRunner`, which looks at launch (after `secondsAfterLaunch`), whenever the Mac wakes
@@ -478,6 +480,13 @@
   paused, disabled only while a run of that schedule is going), Edit (a sheet; Save calls `ElfScheduleRunner.update`) and Delete
   (confirmed).
   "Open at login…" opens Settings › General. Views read the runner's published `schedules` and last run records.
+  A notification that couldn't be posted (permission denied or not decided, or `add` threw: `ElfNotificationPostResult.notPosted`) never
+  vanishes: a reminder's, or a watch's first failed check's, is kept in `<id>.missed.json` beside the schedule
+  (`ElfScheduleUndeliveredNotice`; an older folder simply has none) and shows on its row as "Missed: <title>" with Dismiss, until
+  dismissed; a once reminder holding one isn't forgotten after a week. The reminder is still spoken and shown in the pill. The card reads
+  the permission (`getNotificationSettings` through the poster) when it appears and when elfhub becomes active; while it is denied it
+  says "Notifications are off for elfhub" with an "Open System Settings" button (the Notifications pane). `add` logs its failure by
+  identifier, never the reminder's words.
   An "Add…" button on the card opens `ElfScheduleAddSheet` (Kind: Reminder / Task / Watch of a web page or a file; Name; the words or
   the target; When: once at a day and time, every day, weekdays, or every week on a day). It is the model-free path (any language):
   `ElfScheduleDraft.validated()` refuses an empty name or words, a once in the past, a watched page with no http(s) site name (or a

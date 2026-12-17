@@ -87,7 +87,8 @@ nonisolated struct ElfScheduleDraft {
     var now: Date
     /// How many schedules this Elf already has, for the per-Elf cap.
     var existingScheduleCount: Int
-    /// Whether this Elf may use the web; a watched page needs it.
+    /// Whether this Elf may use the web; a watched page needs it. The form reads it from the Elf's settings
+    /// when Add is pressed, so it starts false.
     var isWebOn: Bool
     /// Accepts a typed file path by the rules every watch follows (inside a
     /// folder shared with the Elf, a readable text file). Nil: no folder is shared.
@@ -119,7 +120,7 @@ nonisolated struct ElfScheduleDraft {
         timeZone: TimeZone = .current,
         now: Date = Date(),
         existingScheduleCount: Int,
-        isWebOn: Bool,
+        isWebOn: Bool = false,
         fileTargetResolver: ((String) -> Result<ElfScheduleWatch.Target, ElfScheduleWatchProblem>)?
     ) {
         self.elfIdentifier = elfIdentifier

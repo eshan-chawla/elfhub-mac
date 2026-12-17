@@ -18,6 +18,8 @@ import Network
 /// What firing a schedule did, as the runner records it.
 nonisolated enum ElfScheduleFiringResult: Equatable, Sendable {
     case reminderDelivered
+    /// The reminder was spoken and shown in the pill, but its notification couldn't be posted.
+    case reminderShownWithoutNotification
     case taskStarted(taskIdentifier: UUID)
     /// A watch's file or page is as it was, so nothing ran.
     case checkedNoChange
@@ -110,6 +112,11 @@ final class ElfScheduleRunner: ObservableObject {
     /// card is closed.
     @Published private(set) var scheduleIdentifierLastChangedByAnElf: UUID?
 
+    /// What the user was meant to be told but wasn't (a notification that couldn't be posted), until they dismiss it.
+    @Published private(set) var undeliveredNoticeByScheduleIdentifier: [UUID: ElfScheduleUndeliveredNotice] = [:]
+    /// What the user allows, as last read; nil until `refreshNotificationPermission` has run once.
+    @Published private(set) var notificationPermission: ElfNotificationPermission?
+
     private let elfManager: ElfManager
     private let elfTaskScheduler: ElfTaskScheduler
     private let firing: ElfScheduleFiring
@@ -148,14 +155,17 @@ final class ElfScheduleRunner: ObservableObject {
             await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
                 // Cancelled before it began: the monitor is never started.
                 guard !waitResult.install(continuation) else { return }
-                pathMonitor.pathUpdateHandler = { networkPath in
+                // Weak, and cleared on every end: a handler holding its own monitor would keep it alive after the wait.
+                pathMonitor.pathUpdateHandler = { [weak pathMonitor] networkPath in
                     guard networkPath.status == .satisfied else { return }
-                    pathMonitor.cancel()
+                    pathMonitor?.pathUpdateHandler = nil
+                    pathMonitor?.cancel()
                     waitResult.finish(with: true)
                 }
                 pathMonitor.start(queue: DispatchQueue(label: "elfhub.schedule-network-wait"))
             }
         } onCancel: {
+            pathMonitor.pathUpdateHandler = nil
             pathMonitor.cancel()
             waitResult.finish(with: false)
         }
@@ -258,6 +268,7 @@ final class ElfScheduleRunner: ObservableObject {
         var loadedScheduleIdentifiers: Set<UUID> = []
         var lastRunRecords: [UUID: ElfScheduleRunRecord] = [:]
         var offlineRetryDates: [UUID: Date] = [:]
+        var undeliveredNotices: [UUID: ElfScheduleUndeliveredNotice] = [:]
         for elf in elfManager.elfs {
             let elfScheduleStore = ElfScheduleStore(home: elf.home)
             for storedSchedule in elfScheduleStore.schedules()
@@ -268,6 +279,9 @@ final class ElfScheduleRunner: ObservableObject {
                    let offlineRetryNotBefore = elfScheduleStore.watchState(scheduleIdentifier: storedSchedule.id).offlineRetryNotBefore {
                     offlineRetryDates[storedSchedule.id] = offlineRetryNotBefore
                 }
+                if let undeliveredNotice = elfScheduleStore.undeliveredNotice(scheduleIdentifier: storedSchedule.id) {
+                    undeliveredNotices[storedSchedule.id] = undeliveredNotice
+                }
                 if let lastRunRecord = elfScheduleStore.runRecords(scheduleIdentifier: storedSchedule.id).last {
                     lastRunRecords[storedSchedule.id] = lastRunRecord
                 }
@@ -276,6 +290,36 @@ final class ElfScheduleRunner: ObservableObject {
         schedules = loadedSchedules.sorted { $0.createdAt < $1.createdAt }
         lastRunRecordByScheduleIdentifier = lastRunRecords
         offlineRetryNotBeforeByScheduleIdentifier = offlineRetryDates
+        undeliveredNoticeByScheduleIdentifier = undeliveredNotices
+    }
+
+    /// True once the user has denied notifications for elfhub, so the card can say so.
+    var notificationsAreOff: Bool { notificationPermission == .denied }
+
+    /// Read when the Scheduled card appears and when elfhub becomes active, so the notice clears after the user turns notifications on.
+    func refreshNotificationPermission() async {
+        notificationPermission = await notificationPoster.currentPermission()
+    }
+
+    /// The user has seen what was missed; it leaves the card and the disk.
+    func dismissUndeliveredNotice(scheduleIdentifier: UUID) {
+        if let noticeSchedule = schedule(withIdentifier: scheduleIdentifier),
+           let noticeElf = elfManager.elf(withIdentifier: noticeSchedule.elfIdentifier) {
+            ElfScheduleStore(home: noticeElf.home).clearUndeliveredNotice(scheduleIdentifier: scheduleIdentifier)
+        }
+        undeliveredNoticeByScheduleIdentifier[scheduleIdentifier] = nil
+    }
+
+    /// Keeps something the user was meant to be told on the card until they dismiss it. Stored with the schedule,
+    /// so it survives a relaunch; the newest one replaces an older one.
+    private func recordUndeliveredNotice(kind: ElfScheduleUndeliveredNotice.Kind, schedule: ElfSchedule, dueAt: Date?) {
+        guard let scheduleElf = elfManager.elf(withIdentifier: schedule.elfIdentifier) else { return }
+        let elfScheduleStore = ElfScheduleStore(home: scheduleElf.home)
+        // A schedule deleted while its notification was being posted must leave no file behind.
+        guard elfScheduleStore.schedules().contains(where: { $0.id == schedule.id }) else { return }
+        let undeliveredNotice = ElfScheduleUndeliveredNotice(kind: kind, dueAt: dueAt, recordedAt: now())
+        try? elfScheduleStore.saveUndeliveredNotice(undeliveredNotice, scheduleIdentifier: schedule.id)
+        undeliveredNoticeByScheduleIdentifier[schedule.id] = undeliveredNotice
     }
 
     func schedule(withIdentifier scheduleIdentifier: UUID) -> ElfSchedule? {
@@ -324,6 +368,7 @@ final class ElfScheduleRunner: ObservableObject {
             ? nil
             : ElfSchedulePlanner.nextDueDate(after: now(), timing: updatedSchedule.timing, timeZone: updatedSchedule.timeZone)
         try save(updatedSchedule)
+        clearWatchRetryAndFailureState(ofSchedule: updatedSchedule)
         cancelQueuedRuns(ofScheduleIdentifier: updatedSchedule.id, recordingReason: .scheduleChangedBeforeStart)
         reload()
     }
@@ -338,10 +383,25 @@ final class ElfScheduleRunner: ObservableObject {
             ? nil
             : ElfSchedulePlanner.nextDueDate(after: now(), timing: changedSchedule.timing, timeZone: changedSchedule.timeZone)
         try save(changedSchedule)
+        clearWatchRetryAndFailureState(ofSchedule: changedSchedule)
         if isPaused {
             cancelQueuedRuns(ofScheduleIdentifier: scheduleIdentifier, recordingReason: .pausedBeforeStart)
         }
         reload()
+    }
+
+    /// An edited or paused watch starts over: it keeps no old retry time, offline count or failure streak.
+    private func clearWatchRetryAndFailureState(ofSchedule schedule: ElfSchedule) {
+        guard case .watch = schedule.kind, let scheduleElf = elfManager.elf(withIdentifier: schedule.elfIdentifier) else { return }
+        let elfScheduleStore = ElfScheduleStore(home: scheduleElf.home)
+        var watchState = elfScheduleStore.watchState(scheduleIdentifier: schedule.id)
+        guard watchState.consecutiveOfflineReadCount != nil || watchState.offlineRetryNotBefore != nil
+                || watchState.consecutiveFailedCheckCount != nil
+        else { return }
+        watchState.consecutiveOfflineReadCount = nil
+        watchState.offlineRetryNotBefore = nil
+        watchState.consecutiveFailedCheckCount = nil
+        try? elfScheduleStore.saveWatchState(watchState, scheduleIdentifier: schedule.id)
     }
 
     func delete(scheduleIdentifier: UUID) {
@@ -452,7 +512,9 @@ final class ElfScheduleRunner: ObservableObject {
 
         reload()
         let lookDate = now()
-        for finishedSchedule in Self.finishedOnceSchedulesToForget(among: schedules, now: lookDate) {
+        // A reminder that never reached the user stays until they dismiss it.
+        let schedulesWithoutMissedNotices = schedules.filter { undeliveredNoticeByScheduleIdentifier[$0.id] == nil }
+        for finishedSchedule in Self.finishedOnceSchedulesToForget(among: schedulesWithoutMissedNotices, now: lookDate) {
             delete(scheduleIdentifier: finishedSchedule.id)
         }
 
@@ -546,12 +608,18 @@ final class ElfScheduleRunner: ObservableObject {
             scheduleIdentifiersBeingFired.insert(schedule.id)
             let firingResult = await firing.fire(schedule, dueAt: dueAt, secondsLate: secondsLate)
             scheduleIdentifiersBeingFired.remove(schedule.id)
-            keepWatchDueOrAdvance(
+            let isFirstFailedCheckInARow = keepWatchDueOrAdvance(
                 schedule,
                 firingResult: firingResult,
                 plannedNextDueAt: nextDueAt,
                 retryDueAt: skippedDueDates.last ?? dueAt
             )
+            if firingResult == .reminderShownWithoutNotification {
+                recordUndeliveredNotice(kind: .reminder, schedule: schedule, dueAt: dueAt)
+            }
+            if isFirstFailedCheckInARow {
+                await notifyOfFirstFailedCheck(of: schedule, dueAt: dueAt)
+            }
             let firedOutcome: ElfScheduleRunOutcome = secondsLate.map { .firedLate(secondsLate: Int($0)) } ?? .firedOnTime
             appendRunRecord(
                 makeFiredRunRecord(for: schedule, dueAt: dueAt, firedOutcome: firedOutcome, firingResult: firingResult), to: schedule
@@ -566,24 +634,30 @@ final class ElfScheduleRunner: ObservableObject {
     /// count lives in the watch's state file. Any other result resets it. Nothing is
     /// written for a schedule that was deleted, paused or edited meanwhile. The
     /// tries are `offlineWatchRetryDelayInSeconds` apart (`offlineRetryNotBefore`).
+    ///
+    /// The same state keeps the streak of failed checks: a check that failed and
+    /// advances the watch (not an offline read being retried) adds one, a good
+    /// check clears it. Returns true for the first failure of a streak, which the
+    /// caller tells the user about, so a watch that can't read never goes silent.
     private func keepWatchDueOrAdvance(
         _ firedSchedule: ElfSchedule,
         firingResult: ElfScheduleFiringResult,
         plannedNextDueAt: Date?,
         retryDueAt: Date
-    ) {
-        guard case .watch = firedSchedule.kind, let scheduleElf = elfManager.elf(withIdentifier: firedSchedule.elfIdentifier) else { return }
+    ) -> Bool {
+        guard case .watch = firedSchedule.kind, let scheduleElf = elfManager.elf(withIdentifier: firedSchedule.elfIdentifier) else { return false }
         let elfScheduleStore = ElfScheduleStore(home: scheduleElf.home)
-        guard let storedSchedule = elfScheduleStore.schedules().first(where: { $0.id == firedSchedule.id }) else { return }
+        guard let storedSchedule = elfScheduleStore.schedules().first(where: { $0.id == firedSchedule.id }) else { return false }
         var watchState = elfScheduleStore.watchState(scheduleIdentifier: firedSchedule.id)
         let previousOfflineReadCount = watchState.consecutiveOfflineReadCount
-
         let previousRetryNotBefore = watchState.offlineRetryNotBefore
+        let previousFailedCheckCount = watchState.consecutiveFailedCheckCount
+        let isStillTheSameSchedule = storedSchedule.revision == firedSchedule.revision && !storedSchedule.isPaused
 
         var newOfflineReadCount: Int?
         var newRetryNotBefore: Date?
-        if case .checkFailedOffline = firingResult,
-           storedSchedule.revision == firedSchedule.revision, !storedSchedule.isPaused, storedSchedule.nextDueAt == plannedNextDueAt {
+        var isRetryingAnOfflineRead = false
+        if case .checkFailedOffline = firingResult, isStillTheSameSchedule, storedSchedule.nextDueAt == plannedNextDueAt {
             let offlineReadCount = (previousOfflineReadCount ?? 0) + 1
             if offlineReadCount < Self.mostOfflineWatchReadsInARow {
                 newOfflineReadCount = offlineReadCount
@@ -591,13 +665,47 @@ final class ElfScheduleRunner: ObservableObject {
                 newRetryNotBefore = now().addingTimeInterval(Self.offlineWatchRetryDelayInSeconds)
                 var dueAgainSchedule = storedSchedule
                 dueAgainSchedule.nextDueAt = retryDueAt
-                guard (try? elfScheduleStore.save(dueAgainSchedule)) != nil else { return }
+                guard (try? elfScheduleStore.save(dueAgainSchedule)) != nil else { return false }
+                isRetryingAnOfflineRead = true
             }
         }
-        guard newOfflineReadCount != previousOfflineReadCount || newRetryNotBefore != previousRetryNotBefore else { return }
+
+        var newFailedCheckCount = previousFailedCheckCount
+        var isFirstFailedCheckInARow = false
+        switch firingResult {
+        case .checkFailed, .checkFailedOffline:
+            if !isRetryingAnOfflineRead, isStillTheSameSchedule {
+                isFirstFailedCheckInARow = (previousFailedCheckCount ?? 0) == 0
+                newFailedCheckCount = (previousFailedCheckCount ?? 0) + 1
+            }
+        case .checkedNoChange, .taskStarted:
+            newFailedCheckCount = nil
+        case .reminderDelivered, .reminderShownWithoutNotification, .couldNotStart:
+            break
+        }
+
+        guard newOfflineReadCount != previousOfflineReadCount || newRetryNotBefore != previousRetryNotBefore
+                || newFailedCheckCount != previousFailedCheckCount
+        else { return isFirstFailedCheckInARow }
         watchState.consecutiveOfflineReadCount = newOfflineReadCount
         watchState.offlineRetryNotBefore = newRetryNotBefore
+        watchState.consecutiveFailedCheckCount = newFailedCheckCount
         try? elfScheduleStore.saveWatchState(watchState, scheduleIdentifier: firedSchedule.id)
+        return isFirstFailedCheckInARow
+    }
+
+    /// The watch couldn't read what it looks at. Silence would read as "no change", so this says so once per
+    /// streak. It names the watch, never the page's or file's words. If it can't be posted it stays on the card.
+    private func notifyOfFirstFailedCheck(of schedule: ElfSchedule, dueAt: Date) async {
+        let postResult = await notificationPoster.post(ElfNotification(
+            identifier: "watch-failed-\(schedule.id.uuidString)-\(Int(now().timeIntervalSince1970))",
+            title: "Couldn't check \(schedule.title)",
+            body: "elfhub couldn't read what this watch looks at. It will try again at the next check.",
+            route: .elfWork(elfIdentifier: schedule.elfIdentifier)
+        ))
+        if postResult == .notPosted {
+            recordUndeliveredNotice(kind: .watchCheckFailed, schedule: schedule, dueAt: dueAt)
+        }
     }
 
     private func makeRunRecord(
@@ -624,7 +732,7 @@ final class ElfScheduleRunner: ObservableObject {
         firingResult: ElfScheduleFiringResult
     ) -> ElfScheduleRunRecord {
         switch firingResult {
-        case .reminderDelivered:
+        case .reminderDelivered, .reminderShownWithoutNotification:
             return makeRunRecord(for: schedule, dueAt: dueAt, outcome: firedOutcome, recordedAt: now())
         case .taskStarted(let taskIdentifier):
             return makeRunRecord(for: schedule, dueAt: dueAt, outcome: firedOutcome, recordedAt: now(), taskIdentifier: taskIdentifier)
@@ -651,6 +759,9 @@ final class ElfScheduleRunner: ObservableObject {
         if case .taskStarted(let taskIdentifier) = firingResult,
            elfTaskScheduler.task(withIdentifier: taskIdentifier)?.status == .queued {
             runNowTaskIdentifiersNotYetStarted.insert(taskIdentifier)
+        }
+        if firingResult == .reminderShownWithoutNotification {
+            recordUndeliveredNotice(kind: .reminder, schedule: schedule, dueAt: nil)
         }
         let runRecord = makeFiredRunRecord(for: schedule, dueAt: nil, firedOutcome: .ranNow, firingResult: firingResult)
         appendRunRecord(runRecord, to: schedule)

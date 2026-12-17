@@ -193,9 +193,24 @@ nonisolated struct ElfScheduleRunRecord: Codable, Equatable, Identifiable, Senda
     var taskIdentifier: UUID?
 }
 
+/// Something the user was meant to be told that never reached them: a reminder's notification, or the
+/// notification of a watch's first failed check, couldn't be posted. It stays on the Scheduled card until dismissed.
+nonisolated struct ElfScheduleUndeliveredNotice: Codable, Equatable, Sendable {
+    enum Kind: String, Codable, Sendable {
+        case reminder
+        case watchCheckFailed
+    }
+
+    let kind: Kind
+    /// When the reminder was due or the check was made; the newest one if several went undelivered.
+    let dueAt: Date?
+    let recordedAt: Date
+}
+
 /// An elf's schedules on disk, in .elfhub/schedules/ — which elf tools can't
 /// reach and exports never include. Each schedule is `<id>.json`; its run log
-/// is `<id>.runs.jsonl` beside it and a watch's baseline `<id>.watch.json`;
+/// is `<id>.runs.jsonl` beside it, a watch's baseline `<id>.watch.json` and a notice
+/// that never reached the user `<id>.missed.json`;
 /// neither matches the exact `<uuid>.json` name check.
 nonisolated struct ElfScheduleStore {
     let home: ElfHome
@@ -264,6 +279,25 @@ nonisolated struct ElfScheduleStore {
         return watchState
     }
 
+    private func undeliveredNoticeURL(scheduleIdentifier: UUID) -> URL {
+        schedulesDirectory.appendingPathComponent("\(scheduleIdentifier.uuidString).missed.json")
+    }
+
+    /// Nil when nothing is waiting to be dismissed, which is also how a file from an older build reads.
+    func undeliveredNotice(scheduleIdentifier: UUID) -> ElfScheduleUndeliveredNotice? {
+        guard let noticeData = try? Data(contentsOf: undeliveredNoticeURL(scheduleIdentifier: scheduleIdentifier)) else { return nil }
+        return try? Self.jsonDecoder.decode(ElfScheduleUndeliveredNotice.self, from: noticeData)
+    }
+
+    func saveUndeliveredNotice(_ undeliveredNotice: ElfScheduleUndeliveredNotice, scheduleIdentifier: UUID) throws {
+        try FileManager.default.createDirectory(at: schedulesDirectory, withIntermediateDirectories: true)
+        try Self.jsonEncoder.encode(undeliveredNotice).write(to: undeliveredNoticeURL(scheduleIdentifier: scheduleIdentifier), options: .atomic)
+    }
+
+    func clearUndeliveredNotice(scheduleIdentifier: UUID) {
+        try? FileManager.default.removeItem(at: undeliveredNoticeURL(scheduleIdentifier: scheduleIdentifier))
+    }
+
     func saveWatchState(_ watchState: ElfScheduleWatchState, scheduleIdentifier: UUID) throws {
         try FileManager.default.createDirectory(at: schedulesDirectory, withIntermediateDirectories: true)
         try Self.jsonEncoder.encode(watchState).write(to: watchStateURL(scheduleIdentifier: scheduleIdentifier), options: .atomic)
@@ -280,6 +314,7 @@ nonisolated struct ElfScheduleStore {
         try? FileManager.default.removeItem(at: scheduleFileURL(scheduleIdentifier: scheduleIdentifier))
         try? FileManager.default.removeItem(at: runLogURL(scheduleIdentifier: scheduleIdentifier))
         try? FileManager.default.removeItem(at: watchStateURL(scheduleIdentifier: scheduleIdentifier))
+        clearUndeliveredNotice(scheduleIdentifier: scheduleIdentifier)
     }
 
     func appendRunRecord(_ runRecord: ElfScheduleRunRecord, scheduleIdentifier: UUID) throws {
