@@ -7,8 +7,8 @@
 //  URLs and wire formats. Each preset fills in a ProviderConfiguration; the
 //  user can still change every field under "Advanced".
 //
-//  Model ids change often, so most presets leave the model empty and the
-//  settings screen lists what the account actually has ("Detect models").
+//  Model ids change often, so most presets leave the model empty and
+//  "Add a model" lists what the account actually has.
 //
 
 import Foundation
@@ -94,7 +94,7 @@ enum LanguageModelProviderCatalog {
             supportsVisionByDefault: true,
             supportsToolCallingByDefault: true,
             coordinateConvention: nil,
-            setupHint: "Paste your key, then detect models and pick one that accepts images.",
+            setupHint: "Paste your key, then pick a model.",
             summary: "GPT models, with an OpenAI API key",
             searchAliases: ["gpt"]
         ),
@@ -169,7 +169,7 @@ enum LanguageModelProviderCatalog {
             supportsVisionByDefault: false,
             supportsToolCallingByDefault: true,
             coordinateConvention: nil,
-            setupHint: "Very fast. Most Groq models are text-only — turn on \"can see images\" only for a vision model.",
+            setupHint: "Very fast. Most Groq models are text-only.",
             summary: "Fast open models: Llama, Qwen, gpt-oss (not Grok)",
             searchAliases: ["llama", "qwen", "gpt-oss"]
         ),
@@ -199,7 +199,7 @@ enum LanguageModelProviderCatalog {
             supportsVisionByDefault: false,
             supportsToolCallingByDefault: false,
             coordinateConvention: nil,
-            setupHint: "Open models in the cloud. Turn on \"can see images\" only for a vision model.",
+            setupHint: "Open models in the cloud.",
             summary: "Open models in the cloud",
             searchAliases: ["llama", "qwen"]
         ),
@@ -214,7 +214,7 @@ enum LanguageModelProviderCatalog {
             supportsVisionByDefault: true,
             supportsToolCallingByDefault: false,
             coordinateConvention: nil,
-            setupHint: "Download a model with the on-device model assistant, or detect ones you already have.",
+            setupHint: "Start Ollama, then pick a model you already have.",
             summary: "Download open models that run on this Mac",
             searchAliases: ["local", "offline"]
         ),
@@ -229,7 +229,7 @@ enum LanguageModelProviderCatalog {
             supportsVisionByDefault: true,
             supportsToolCallingByDefault: false,
             coordinateConvention: nil,
-            setupHint: "Start the local server in LM Studio (Developer tab), then detect its models.",
+            setupHint: "Start the local server in LM Studio (Developer tab) first.",
             summary: "LM Studio's local server",
             searchAliases: ["local"]
         ),
@@ -244,7 +244,7 @@ enum LanguageModelProviderCatalog {
             supportsVisionByDefault: true,
             supportsToolCallingByDefault: false,
             coordinateConvention: nil,
-            setupHint: "Run llama-server with a vision model and its --mmproj file, then detect its model.",
+            setupHint: "Run llama-server first, with its --mmproj file for a vision model.",
             summary: "A llama-server on this Mac",
             searchAliases: ["local", "gguf"]
         ),
