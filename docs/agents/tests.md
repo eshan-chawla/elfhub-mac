@@ -137,7 +137,8 @@ One entry per test file, with what it covers.
 - `LiveCaptionTests` (off by default, word-aligned timing for both progress kinds, the transcript grows and keeps the newest text, the pill
   never carries text, captions clear on a new turn, Esc or acting, reading time)
 - `ElfsFolderMigrationTests` (Elves/ moved to Elfs/ with everything inside, both folders kept apart, the roster moves before it reads, test
-  rosters never move siblings)
+  rosters never move siblings; a side Elf's own user.md moved into its files once through the change log, an Undo staying undone, a
+  starter-only one removed, an existing notes-about-you.md never overwritten, the main Elf's never moved)
 - `BrandDesignSystemTests` (palette roles in light and dark, the interface in the system font and Inter no longer bundled, bundled fonts
   load, Fraunces axes, avatar initials and fills, older elf.json without an avatar color)
 - `ElfAvatarPictureTests` (the main Elf always on Igloo Blue even with a saved color, side Elfs keep theirs, any picture becomes a small

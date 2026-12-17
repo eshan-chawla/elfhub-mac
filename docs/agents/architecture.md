@@ -286,7 +286,9 @@
   tools write it (`ElfFileTools.writablePath`). Side Elfs read the main Elf's (`ElfHome.mainElfHomeBesideThis`,
   `ElfPromptContext.reading(…, isMainElf: false)`; `read_file user.md` reads main's), get none when created or imported
   (`createIfNeeded(createsUserNotes: false)`), and their page shows `SharedUserNotesNotice` instead of an editor; an older side Elf's own
-  user.md is left on disk unused),
+  user.md moves once into its files (`ElfManager.moveSideElfUserNotesIntoFilesOnce`, at the roster load): a starter-only one is removed,
+  any other goes through `ElfChangeLog.recordRename` (origin `.hub`, so Undo puts it back and it stays) to `files/notes-about-you.md`
+  (or `-2` … `-99`, never overwriting a file); `.elfhub/side-elf-user-notes-moved` ends it and the notice names the new path),
   `skills/<slug>/SKILL.md` (`ElfSkill`, the agentskills.io / Hermes layout: YAML frontmatter `name`, `description`, other keys kept
   verbatim, then a markdown body — working knowledge; Hermes skill folders can be dropped in; the phase-1 single-file `skills/*.md` are
   moved into folders once per elf by `migrateLegacySkillFilesIfNeeded`, marked done in `.elfhub/legacy-skills-migrated`), `files/` (its own
