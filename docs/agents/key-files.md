@@ -1087,6 +1087,12 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`SpendLimitStore.swift`** (~120 lines) — `SpendLimitStore` (`@MainActor`, UserDefaults on this Mac): the monthly limits (per provider
   and total), private-network hosts marked free, limit notices already shown (this month's only) and the month whose unreadable usage the
   user accepted; `shared` uses a throwaway suite in the test host.
+- **`SpendLimitGate.swift`** (~290 lines) — `SpendLimitGate` (`@MainActor`; `shared` on the shared store and ledgers): `monthSpend()` adds this
+  month's spend from both ledgers (always-free and marked-free providers left out, unpriced items adding nothing, unknown while a ledger holds
+  unreadable usage the user hasn't accepted) and `check(_:)` / `check(languageModel:)` decide with `SpendLimitPolicy` (nothing added up
+  without a limit), raising each `SpendLimitNotice` once per month and limit value through `onNotice`; `SpendLimitReachedError` (every
+  chat, pill, spoken, speech-to-text, Dictate and voice line for a stop), `SpendLimitCheck` and `SpendLimitRouting` (the turn's seam where
+  phase 5 tries the fallback list).
 - **`SpeechServiceUsage.swift`** (~435 lines) — Speech and voice usage: `SpeechUsageLayer`, `SpeechServiceUsageTarget` / `Report` /
   `Reporter`, `SpeechServicePriceList` (the bundled `SpeechServicePrices.json`), `SpeechServicePricing` (billed seconds, minimum per send),
   `SpeechServiceUserPrices`, `SpeechServiceUsageTotals` / `Entry` and `SpeechServiceUsageLedger` (`speech-usage.json`, `spendItems`;

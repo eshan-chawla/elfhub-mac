@@ -204,6 +204,11 @@ One entry per test file, with what it covers.
 - `SpendLimitStoreTests` (limits and the total surviving a relaunch, a limit of zero, less, nothing or infinity removing it, only a
   private-network host being markable free, notices kept for the current month only, the acknowledged unreadable month remembered, the
   shared store never on standard defaults)
+- `SpendLimitGateTests` (this month's spend from models and speech, last month left out, the third request stopping at the limit, the
+  approaching notice once a month per limit value and again after a raise, the reached notice with its two actions, always-free and
+  marked-free providers left out of the total, an unreadable month stopping only limited providers until accepted, the unknown notice,
+  the exact chat, pill and spoken copy, a turn stopping before anything is sent, nothing added up without limits); support in
+  `SpendLimitTestSupport.swift`
 - `SpeechServiceUsageTests` (the bundled speech prices and only known services, Groq's 10-second minimum, speech priced per hour and voice
   per million characters, this Mac free and unlisted models unpriced, speech addresses grouped by host, sends added up per day and model, a
   price the user set for an unpriced service, speech prices kept apart from model prices, saving, reading back and reset, the test host's

@@ -167,6 +167,17 @@
   page shows the model ledger (`LanguageModelUsageSettingsSection`: Today / 7 days / 30 days / All time, estimated cost, tokens,
   requests, new / cached / cache-write / output tokens and the cached share, by model with Set price…, by kind of work, the price list's
   date, Reset usage…, which clears both ledgers). The add sheet's model lists and capability check aren't counted.
+  **Spend limits, checked** (`SpendLimitGate`, not yet wired into the request sites): `check(_:)` / `check(languageModel:)` return
+  `.allowed` without adding anything up when no limit applies to the provider or the total. Otherwise `monthSpend()` adds this local
+  calendar month from both ledgers' `spendItems` (user prices read from `SpendLimitStore.userDefaults`), leaves out always-free and
+  marked-free providers and unpriced items, and is unknown while either ledger `hasUnreadableUsage(inMonthKey:)` unless the user
+  accepted that month; `SpendLimitPolicy` decides (stop at the limit, approaching from 80%). Spend is what the ledgers hold in memory,
+  with no reservation, so a request in flight can cross a limit slightly, and speech reports reach the ledger on a main-actor hop, so a
+  check can miss the last send by one run-loop turn (checks are at key-down or reply start, never mid-reply). A stop is a
+  `SpendLimitReachedError` carrying every line for chat, pill, voice, speech-to-text and Dictate. Each notice (approaching, reached,
+  unknown month) is raised once per key `<yyyy-MM>|<kind>|<scope>|<limit with 2 decimals>`, so raising a limit re-arms it, through
+  `onNotice`. `SpendLimitRouting.configurationForTurn` is the turn's seam: it returns the chosen setup or throws; phase 5's fallback
+  list goes there.
 - **Adding a language model** (`AddLanguageModelSheet` over the pure `AddLanguageModelDraft`, from "Add a model" and "Custom URL…" on the
   language model layer, in Settings and onboarding): Choose → Connect → Pick a model. Choose is one search box ("Search, or paste a URL or
   key", `LanguageModelAddSearch`): Custom URL pinned first, then Your ChatGPT plan / Cloud (your key) / On this Mac, with one-line summaries

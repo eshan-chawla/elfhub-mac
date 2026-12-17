@@ -1,0 +1,311 @@
+import Foundation
+
+// Checks this month's spend before a paid request is sent and says, in the user's words, which limit stopped it.
+// The decision itself is `SpendLimitPolicy`; this file adds up the spend, raises the notices and holds the copy.
+
+/// The refusal for a request a spend limit stopped (or couldn't check). Every line the user can see or hear for it lives
+/// here, so chat, pill, voice and Dictate say the same thing.
+struct SpendLimitReachedError: LocalizedError, Equatable {
+    let stopReason: SpendLimitStopReason
+
+    /// The provider's name for a provider limit; nil for the total or an unreadable month with no provider limit.
+    private var providerName: String? {
+        switch stopReason {
+        case .limitReached(let standing): return Self.providerName(for: standing.scope)
+        case .monthSpendUnknown(let scope): return Self.providerName(for: scope)
+        }
+    }
+
+    private static func providerName(for scope: SpendLimitScope) -> String? {
+        switch scope {
+        case .total: return nil
+        case .provider(let providerIdentity): return providerIdentity.displayName
+        }
+    }
+
+    /// The chat text.
+    var errorDescription: String? {
+        switch stopReason {
+        case .limitReached(let standing):
+            return Self.reachedChatText(for: standing) + ", so elfhub didn't send this. Raise the limit or switch model."
+        case .monthSpendUnknown:
+            return Self.unknownChatText
+        }
+    }
+
+    /// "OpenAI is at its monthly spend limit ($5.00 of $5.00)" with nothing after it; the notice reuses it.
+    static func reachedChatText(for standing: SpendLimitStanding) -> String {
+        let spent = LanguageModelUsageFormatting.dollars(standing.spentDollars)
+        let limit = LanguageModelUsageFormatting.dollars(standing.limitDollars)
+        switch providerName(for: standing.scope) {
+        case let name?: return "\(name) is at its monthly spend limit (\(spent) of \(limit))"
+        case nil: return "Your monthly spend limit is reached (\(spent) of \(limit))"
+        }
+    }
+
+    static let unknownChatText = "elfhub couldn't read all of this month's usage, so it can't check your spend limits. Open Usage & limits to choose."
+
+    /// Finishes "elfhub didn't …" sentences such as "…because \(shortReason)".
+    var shortReason: String {
+        switch (stopReason, providerName) {
+        case (.limitReached, let name?): return "\(name)'s monthly spend limit is reached"
+        case (.limitReached, nil): return "your monthly spend limit is reached"
+        case (.monthSpendUnknown, _): return "this month's usage couldn't all be read, so spend limits can't be checked"
+        }
+    }
+
+    var pillText: String {
+        switch (stopReason, providerName) {
+        case (.limitReached, let name?): return "\(name) is at its spend limit. raise it in Settings"
+        case (.limitReached, nil): return "your monthly spend limit is reached. raise it in Settings"
+        case (.monthSpendUnknown, _): return "this month's usage couldn't be read. open Usage & limits in Settings"
+        }
+    }
+
+    var spokenText: String {
+        switch (stopReason, providerName) {
+        case (.limitReached, let name?): return "\(name) is at its monthly spend limit, so I didn't send that."
+        case (.limitReached, nil): return "Your monthly spend limit is reached, so I didn't send that."
+        case (.monthSpendUnknown, _): return "I couldn't check your spend limits, so I didn't send that."
+        }
+    }
+
+    /// A provider's limit names it. The total and an unreadable month have no provider to name, so they say what stopped it.
+    var speechToTextRefusal: String {
+        switch (stopReason, providerName) {
+        case (.limitReached, let name?): return "\(name) is at its spend limit, so speech-to-text is off. raise it in Settings"
+        case (.limitReached, nil): return "your monthly spend limit is reached, so speech-to-text is off. raise it in Settings"
+        case (.monthSpendUnknown, _): return "this month's usage couldn't be read, so speech-to-text is off. open Usage & limits in Settings"
+        }
+    }
+
+    var dictationCleanupNote: String {
+        switch (stopReason, providerName) {
+        case (.limitReached, let name?): return "\(name)'s spend limit is reached. typed as heard"
+        case (.limitReached, nil): return "your monthly spend limit is reached. typed as heard"
+        case (.monthSpendUnknown, _): return "this month's usage couldn't be read. typed as heard"
+        }
+    }
+
+    var voiceSkippedPillText: String {
+        switch (stopReason, providerName) {
+        case (.limitReached, let name?): return "not spoken: \(name) is at its spend limit"
+        case (.limitReached, nil): return "not spoken: your monthly spend limit is reached"
+        case (.monthSpendUnknown, _): return "not spoken: this month's usage couldn't be read"
+        }
+    }
+}
+
+enum SpendLimitCheck: Equatable {
+    case allowed
+    case stopped(SpendLimitReachedError)
+}
+
+/// A heads-up shown once a month per limit and limit value: close to the limit, at it, or this month unreadable.
+struct SpendLimitNotice: Equatable, Identifiable {
+    enum Kind: Equatable {
+        case approaching(SpendLimitStanding)
+        case reached(SpendLimitStanding)
+        case monthSpendUnknown(scope: SpendLimitScope)
+    }
+
+    enum Action: Equatable {
+        case raiseLimit(SpendLimitScope)
+        case switchModel
+        case openUsageAndLimits
+    }
+
+    let kind: Kind
+    /// "<yyyy-MM>|approaching|<scope key>|<limit, 2 decimals>", `…|reached|…`, or `<yyyy-MM>|unknown`: raising a limit
+    /// changes the key, so the notice can come again at the new value.
+    let id: String
+
+    /// Whole percent, nearest: $2.50 of $3 reads 83 and $2.50 of $3.10 reads 81. Never 100 before the limit is reached.
+    static func percentUsed(of standing: SpendLimitStanding) -> Int {
+        min(99, Int((standing.fractionUsed * 100).rounded()))
+    }
+
+    private static func providerName(for scope: SpendLimitScope) -> String? {
+        switch scope {
+        case .total: return nil
+        case .provider(let providerIdentity): return providerIdentity.displayName
+        }
+    }
+
+    var chatMessage: String {
+        switch kind {
+        case .approaching(let standing):
+            let percent = Self.percentUsed(of: standing)
+            let limit = LanguageModelUsageFormatting.dollars(standing.limitDollars)
+            switch Self.providerName(for: standing.scope) {
+            case let name?: return "\(name) has used \(percent)% of its \(limit) monthly limit."
+            case nil: return "You've used \(percent)% of your \(limit) monthly limit."
+            }
+        case .reached(let standing):
+            return SpendLimitReachedError.reachedChatText(for: standing) + "."
+        case .monthSpendUnknown:
+            return SpendLimitReachedError.unknownChatText
+        }
+    }
+
+    var pillText: String {
+        switch kind {
+        case .approaching(let standing):
+            let percent = Self.percentUsed(of: standing)
+            switch Self.providerName(for: standing.scope) {
+            case let name?: return "\(name) has used \(percent)% of its monthly spend limit"
+            case nil: return "you've used \(percent)% of your monthly spend limit"
+            }
+        case .reached(let standing):
+            return SpendLimitReachedError(stopReason: .limitReached(standing)).pillText
+        case .monthSpendUnknown(let scope):
+            return SpendLimitReachedError(stopReason: .monthSpendUnknown(scope: scope)).pillText
+        }
+    }
+
+    var actions: [Action] {
+        switch kind {
+        case .approaching(let standing): return [.raiseLimit(standing.scope)]
+        case .reached(let standing): return [.raiseLimit(standing.scope), .switchModel]
+        case .monthSpendUnknown: return [.openUsageAndLimits]
+        }
+    }
+}
+
+/// Adds up this calendar month's spend from both usage ledgers and decides, before a paid request, whether it may go.
+///
+/// Spend is what the ledgers have recorded in memory (a model request is recorded when its response or error returns; the
+/// disk save is later and irrelevant), with no reservation: a request already in flight can take a limit slightly over.
+/// Speech and voice reports reach the speech ledger on an asynchronous main-actor hop, so a check can miss the last send
+/// by one run-loop turn. That is accepted because checks happen at key-down or the start of a reply, never mid-reply.
+@MainActor
+final class SpendLimitGate {
+    static let shared = SpendLimitGate(
+        spendLimitStore: .shared,
+        languageModelUsageLedger: .shared,
+        speechServiceUsageLedger: .shared
+    )
+
+    /// Called when a notice is raised for the first time this month at this limit value.
+    var onNotice: ((SpendLimitNotice) -> Void)?
+
+    private let spendLimitStore: SpendLimitStore
+    private let languageModelUsageLedger: LanguageModelUsageLedger
+    private let speechServiceUsageLedger: SpeechServiceUsageLedger
+    private let now: () -> Date
+    private let calendar: Calendar
+
+    init(
+        spendLimitStore: SpendLimitStore,
+        languageModelUsageLedger: LanguageModelUsageLedger,
+        speechServiceUsageLedger: SpeechServiceUsageLedger,
+        now: @escaping () -> Date = Date.init,
+        calendar: Calendar = .current
+    ) {
+        self.spendLimitStore = spendLimitStore
+        self.languageModelUsageLedger = languageModelUsageLedger
+        self.speechServiceUsageLedger = speechServiceUsageLedger
+        self.now = now
+        self.calendar = calendar
+    }
+
+    /// This month's paid spend. Providers that are always free or that the user marked free are left out of the map and
+    /// the total; an item with no known price adds nothing. Unknown while a ledger holds usage this build couldn't read,
+    /// until the user chose to count from what's readable.
+    func monthSpend() -> MonthSpend {
+        let currentDate = now()
+        let monthKey = SpendLimitMonth.monthKey(for: currentDate, calendar: calendar)
+        let monthDayRange = SpendLimitMonth.dayRange(ofMonthContaining: currentDate, calendar: calendar)
+
+        let spendItems = languageModelUsageLedger.spendItems(
+            userPricesByModelKey: LanguageModelUserPrices.all(in: spendLimitStore.userDefaults)
+        ) + speechServiceUsageLedger.spendItems(
+            userPricesByModelKey: SpeechServiceUserPrices.all(in: spendLimitStore.userDefaults)
+        )
+        let allDollarsByProvider = UsageSpendTotals.dollarsByProvider(
+            spendItems,
+            fromDay: monthDayRange.firstDay,
+            throughDay: monthDayRange.lastDay
+        )
+        let paidDollarsByProvider = allDollarsByProvider.filter { providerIdentity, _ in
+            !providerIdentity.isAlwaysFree && !spendLimitStore.providerStorageKeysMarkedFree.contains(providerIdentity.storageKey)
+        }
+
+        let hasUnreadableUsage = languageModelUsageLedger.hasUnreadableUsage(inMonthKey: monthKey)
+            || speechServiceUsageLedger.hasUnreadableUsage(inMonthKey: monthKey)
+        let userAcceptedThisMonth = spendLimitStore.unreadableUsageAcknowledgedMonthKey == monthKey
+        return MonthSpend(
+            dollarsByProvider: paidDollarsByProvider,
+            totalDollars: paidDollarsByProvider.values.reduce(0, +),
+            isUnknown: hasUnreadableUsage && !userAcceptedThisMonth
+        )
+    }
+
+    func check(languageModel configuration: ProviderConfiguration) -> SpendLimitCheck {
+        check(UsageProviderIdentity.forLanguageModel(configuration))
+    }
+
+    func check(_ providerIdentity: UsageProviderIdentity) -> SpendLimitCheck {
+        let limits = spendLimitStore.limits
+        // Nothing is added up (and no usage folder listed) when no limit could apply to this provider.
+        let isLimitedByProviderOrTotal = limits.limitDollars(for: .provider(providerIdentity)) != nil || limits.totalDollars != nil
+        guard isLimitedByProviderOrTotal else { return .allowed }
+
+        let monthKey = SpendLimitMonth.monthKey(for: now(), calendar: calendar)
+        let decision = SpendLimitPolicy.decision(
+            for: providerIdentity,
+            limits: limits,
+            monthSpend: monthSpend(),
+            providerStorageKeysMarkedFree: spendLimitStore.providerStorageKeysMarkedFree
+        )
+        switch decision {
+        case .allow:
+            return .allowed
+        case .approaching(let standing):
+            raiseNoticeOnce(SpendLimitNotice(
+                kind: .approaching(standing),
+                id: Self.noticeKey(monthKey: monthKey, kindName: "approaching", standing: standing)
+            ), monthKey: monthKey)
+            return .allowed
+        case .stop(let stopReason):
+            switch stopReason {
+            case .limitReached(let standing):
+                raiseNoticeOnce(SpendLimitNotice(
+                    kind: .reached(standing),
+                    id: Self.noticeKey(monthKey: monthKey, kindName: "reached", standing: standing)
+                ), monthKey: monthKey)
+            case .monthSpendUnknown(let scope):
+                raiseNoticeOnce(SpendLimitNotice(
+                    kind: .monthSpendUnknown(scope: scope),
+                    id: "\(monthKey)|unknown"
+                ), monthKey: monthKey)
+            }
+            return .stopped(SpendLimitReachedError(stopReason: stopReason))
+        }
+    }
+
+    private static func noticeKey(monthKey: String, kindName: String, standing: SpendLimitStanding) -> String {
+        monthKey + "|" + kindName + "|" + standing.scope.storageKey + "|" + String(format: "%.2f", standing.limitDollars)
+    }
+
+    private func raiseNoticeOnce(_ notice: SpendLimitNotice, monthKey: String) {
+        guard !spendLimitStore.hasShownNotice(withKey: notice.id) else { return }
+        spendLimitStore.recordNoticeShown(withKey: notice.id, monthKey: monthKey)
+        onNotice?(notice)
+    }
+}
+
+/// Where a turn picks the model it will be sent to.
+enum SpendLimitRouting {
+    /// Returns the chosen setup, or throws the error that says its limit stopped it.
+    /// Phase 5 tries the user's fallback list here, in order, before stopping.
+    static func configurationForTurn(
+        chosen chosenConfiguration: ProviderConfiguration,
+        check: (ProviderConfiguration) -> SpendLimitCheck
+    ) throws -> ProviderConfiguration {
+        switch check(chosenConfiguration) {
+        case .allowed: return chosenConfiguration
+        case .stopped(let spendLimitReachedError): throw spendLimitReachedError
+        }
+    }
+}
