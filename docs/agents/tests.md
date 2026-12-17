@@ -212,6 +212,10 @@ One entry per test file, with what it covers.
   marked-free providers left out of the total, an unreadable month stopping only limited providers until accepted, the unknown notice,
   the exact chat, pill and spoken copy, a turn stopping before anything is sent, nothing added up without limits); support in
   `SpendLimitTestSupport.swift`
+- `UsagePageModelTests` (the periods' days, a provider's models and speech added up, unpriced speech and voice warned only under a limit,
+  a price the user set counting, a private-network host markable free and then $0, requests without token counts shown for paid
+  providers only, other custom endpoints' own card, a limit with no use still a card, card order, month dollars agreeing with the spend
+  limit gate, chart colours staying with their provider across periods, all time by month, none for today, the month header)
 - `SpeechLayerUsageIdentityTests` (also `SpeechLayerUsageIdentityWiringTests`: a voice not set up unchecked, every Scribe stream model and the
   OpenAI live resend counted where checked, a reminder read by the system voice at a limit; the speech-to-text and voice identities matching where the senders count, an Elf's own voice under its
   service, a paid speech service refused at its limit, on-device and localhost never refused, the pill lines)

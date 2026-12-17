@@ -1093,6 +1093,11 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`SpendLimitStore.swift`** (~120 lines) — `SpendLimitStore` (`@MainActor`, UserDefaults on this Mac): the monthly limits (per provider
   and total), private-network hosts marked free, limit notices already shown (this month's only) and the month whose unreadable usage the
   user accepted; `shared` uses a throwaway suite in the test host.
+- **`UsagePageModel.swift`** (~445 lines) — The pure data of Settings › Usage & limits: `UsagePeriod` (this month, last month, 7 days,
+  today, all time and their day ranges), `UsagePageModel.build` (one pass over both ledgers' entries: `UsageMonthHeader`,
+  `UsageProviderCard` per provider with use or a limit, free ones last, its `UsageModelRow`s, month dollars as the gate adds them,
+  unpriced rows, requests without token counts, the not-counted warning, `kindsOfWork`), `UsageChartModel` (bars per day, per month for
+  all time, none for today, free providers left out) and `UsageChartColorSlots` (the top four all-time spenders keep a colour slot).
 - **`SpeechLayerUsageIdentity.swift`** (~115 lines) — `SpeechLayerUsageIdentity`: the one function for the provider a speech-to-text
   choice is billed under and the two for the voice's (main mode, Elf choice) plus `paidVoice` (readiness included), the identities the speech senders record under;
   `SpendLimitGate.checkSpeechToText` / `checkVoice` and `SpendLimitCheck`'s `speechToTextRefusalPillText` / `voiceSkippedPillText`.
@@ -1103,7 +1108,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   chat, pill, spoken, speech-to-text, Dictate and voice line for a stop), `SpendLimitNotice(stoppedBy:elfIdentifierAnsweringOnItsOwnModel:)`
   (a stopped turn's banner) and when a notice no longer holds, `countsTowardSpendLimits`,
   `SpendLimitCheck` and `SpendLimitRouting` (the turn's seam where phase 5 tries the fallback list).
-- **`SpeechServiceUsage.swift`** (~435 lines) — Speech and voice usage: `SpeechUsageLayer`, `SpeechServiceUsageTarget` / `Report` /
+- **`SpeechServiceUsage.swift`** (~440 lines) — Speech and voice usage (an entry's `costApplyingUserPrice`, shared with the Usage
+  page): `SpeechUsageLayer`, `SpeechServiceUsageTarget` / `Report` /
   `Reporter`, `SpeechServicePriceList` (the bundled `SpeechServicePrices.json`), `SpeechServicePricing` (billed seconds, minimum per send),
   `SpeechServiceUserPrices`, `SpeechServiceUsageTotals` / `Entry` and `SpeechServiceUsageLedger` (`speech-usage.json`, `spendItems`;
   unreadable entries kept, an unreadable file set aside, `hasUnreadableUsage(inMonthKey:)`).

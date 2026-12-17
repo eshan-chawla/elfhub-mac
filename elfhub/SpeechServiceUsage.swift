@@ -239,6 +239,20 @@ struct SpeechServiceUsageEntry: Codable, Equatable {
     var modelKey: String {
         UsageModelKey.speech(layer: layer, providerIdentity: providerIdentity, modelIdentifier: modelIdentifier)
     }
+
+    /// What this entry cost in dollars, or nil when it has no price. An entry the price list couldn't price takes the price
+    /// the user set for its model (per hour of audio, or per million characters). The one place a speech entry's cost is
+    /// decided, shared by the spend limits and the Usage page so they never disagree.
+    func costApplyingUserPrice(_ userPricesByModelKey: [String: Double]) -> Double? {
+        guard pricingSource == .unknown else { return totals.costInDollars }
+        guard let userPrice = userPricesByModelKey[modelKey] else { return nil }
+        let secondsPerHour = 3600.0
+        let charactersPerPriceUnit = 1_000_000.0
+        switch layer {
+        case .speechToText: return totals.audioSeconds / secondsPerHour * userPrice
+        case .voice: return Double(totals.characters) / charactersPerPriceUnit * userPrice
+        }
+    }
 }
 
 // MARK: - The ledger
@@ -366,21 +380,11 @@ final class SpeechServiceUsageLedger: ObservableObject {
     /// takes the price the user set for its model: per hour of audio, or per million characters.
     func spendItems(userPricesByModelKey: [String: Double]) -> [UsageSpendItem] {
         entries.map { entry in
-            var costInDollars: Double? = entry.totals.costInDollars
-            if entry.pricingSource == .unknown {
-                let secondsPerHour = 3600.0
-                let charactersPerPriceUnit = 1_000_000.0
-                switch (userPricesByModelKey[entry.modelKey], entry.layer) {
-                case (nil, _): costInDollars = nil
-                case let (price?, .speechToText): costInDollars = entry.totals.audioSeconds / secondsPerHour * price
-                case let (price?, .voice): costInDollars = Double(entry.totals.characters) / charactersPerPriceUnit * price
-                }
-            }
-            return UsageSpendItem(
+            UsageSpendItem(
                 day: entry.day,
                 providerIdentity: entry.providerIdentity,
                 modelKey: entry.modelKey,
-                costInDollars: costInDollars
+                costInDollars: entry.costApplyingUserPrice(userPricesByModelKey)
             )
         }
     }
