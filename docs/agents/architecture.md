@@ -131,6 +131,9 @@
 - **On-device models**: `OnDeviceModelAssistant` talks only to Ollama on localhost (`/api/version`, `/api/tags`, `/api/pull` NDJSON progress
   via `OllamaPullProgressAccumulator`, `/api/show` capabilities, `/api/delete`) to download recommended models (`OnDeviceModelCatalog`) and
   make one active; also pre-downloads Apple's SpeechTranscriber model (`AppleOnDeviceSpeechModelInstaller`, macOS 26+).
+  Cloud models Ollama lists in `/api/tags` (non-empty `remote_host` or `remote_model`, or a name ending in `-cloud` or `:cloud`, any case)
+  are left out of every "on this Mac" list (`OllamaWireFormat.parseInstalledModels`); a Dictate cleanup pick that is one is not used
+  (`DictationCleanupOnThisMac.providerConfigurationForSavedPick`: typed as heard, "no model on this Mac picked for cleanup").
 - **Guidance Encoding**: models with tool calling get the `point_at` / `annotate` function tools
   (`GuidanceToolDefinitions.toolDefinitions()`, `ToolCallGuidanceDecoder`) — never an acting tool; with action mode on they also get
   `hand_to_screen_agent` (see Point · Annotate · Act); others use text tags (`TagGuidanceDecoder`) and only point and annotate. Models with

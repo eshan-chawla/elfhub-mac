@@ -18,6 +18,49 @@ struct DictationCleanupOnThisMacTests {
         #expect(DictationCleanupModelChoice(rawValue: "modelOnThisMac") == .modelOnThisMac)
     }
 
+    private static let tagsResponseWithCloudEntries = """
+    {"models":[
+      {"name":"llama3.2:3b","size":2000000000,"details":{"parameter_size":"3.2B"}},
+      {"name":"gemma3:4b","size":3338801804},
+      {"name":"gpt-oss:120b","remote_host":"https://ollama.com:443","remote_model":"gpt-oss:120b"},
+      {"name":"hosted-a","remote_host":"https://ollama.com:443"},
+      {"name":"hosted-b","remote_model":"hosted-b"},
+      {"name":"qwen3-coder:480b-cloud"},
+      {"name":"Kimi-K2:Cloud"},
+      {"name":"deepseek-v3.1:CLOUD"},
+      {"name":"mixed-Name-CLOUD"},
+      {"name":"local-with-empty-remote","remote_host":"","remote_model":""}
+    ]}
+    """
+
+    @Test func cloudEntriesAreLeftOutOfTheOnThisMacList() {
+        let installedModels = OllamaWireFormat.parseInstalledModels(fromTagsResponse: Data(Self.tagsResponseWithCloudEntries.utf8))
+        #expect(installedModels.map(\.name) == ["gemma3:4b", "llama3.2:3b", "local-with-empty-remote"])
+    }
+
+    @Test func cloudEntriesAreRecognisedByHostModelOrNameInAnyCase() {
+        let cloudModelNames = OllamaWireFormat.parseCloudModelNames(fromTagsResponse: Data(Self.tagsResponseWithCloudEntries.utf8))
+        #expect(Set(cloudModelNames) == [
+            "gpt-oss:120b", "hosted-a", "hosted-b", "qwen3-coder:480b-cloud",
+            "Kimi-K2:Cloud", "deepseek-v3.1:CLOUD", "mixed-Name-CLOUD",
+        ])
+        #expect(OllamaWireFormat.isCloudModelName("anything:cloud"))
+        #expect(OllamaWireFormat.isCloudModelName("anything-Cloud"))
+        #expect(!OllamaWireFormat.isCloudModelName("cloudy:7b"))
+        #expect(!OllamaWireFormat.isCloudModelName("llama3.2:3b"))
+    }
+
+    @Test func aSavedCloudPickIsNotUsedForCleanup() {
+        let cloudModelNames = OllamaWireFormat.parseCloudModelNames(fromTagsResponse: Data(Self.tagsResponseWithCloudEntries.utf8))
+        // Marked by the tags list only.
+        #expect(DictationCleanupOnThisMac.providerConfigurationForSavedPick(ollamaModelName: "hosted-a", cloudModelNames: cloudModelNames) == nil)
+        #expect(DictationCleanupOnThisMac.providerConfigurationForSavedPick(ollamaModelName: "hosted-a:latest", cloudModelNames: ["hosted-a"]) == nil)
+        // Marked by its name alone, with no list at all.
+        #expect(DictationCleanupOnThisMac.providerConfigurationForSavedPick(ollamaModelName: "Kimi-K2:CLOUD", cloudModelNames: []) == nil)
+        // An ordinary local model still gets its configuration.
+        #expect(DictationCleanupOnThisMac.providerConfigurationForSavedPick(ollamaModelName: "llama3.2:3b", cloudModelNames: cloudModelNames)?.model == "llama3.2:3b")
+    }
+
     @Test func aModelOnThisMacIsReachedThroughOllamaOnLocalhost() {
         let configuration = DictationCleanupOnThisMac.providerConfiguration(ollamaModelName: "llama3.2:3b")
         #expect(configuration.kind == .openAICompatible)

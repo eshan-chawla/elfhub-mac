@@ -43,6 +43,20 @@ enum DictationCleanupOnThisMac {
         )
     }
 
+    /// Whether a saved pick is a cloud model, by its name or by Ollama's own
+    /// listing of cloud entries: its words would leave the Mac.
+    static func isCloudModel(ollamaModelName: String, cloudModelNames: [String]) -> Bool {
+        OllamaWireFormat.isCloudModelName(ollamaModelName)
+            || cloudModelNames.contains { OllamaWireFormat.modelNamesMatch($0, ollamaModelName) }
+    }
+
+    /// The configuration for a model the user picked earlier, or nil for a
+    /// cloud model: then cleanup behaves as if no model on this Mac was picked.
+    static func providerConfigurationForSavedPick(ollamaModelName: String, cloudModelNames: [String]) -> ProviderConfiguration? {
+        guard !isCloudModel(ollamaModelName: ollamaModelName, cloudModelNames: cloudModelNames) else { return nil }
+        return providerConfiguration(ollamaModelName: ollamaModelName)
+    }
+
     /// Ollama loads a model when asked to generate from an empty prompt.
     static func warmUpRequest(ollamaModelName: String) -> URLRequest {
         var request = URLRequest(url: URL(string: ollamaBaseURLString + "/api/generate")!)

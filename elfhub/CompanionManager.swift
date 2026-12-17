@@ -2141,8 +2141,12 @@ final class CompanionManager: ObservableObject {
             let runsOnThisMac = self.focusedFieldDictationController.cleanupModelChoice == .modelOnThisMac
             let cleanupConfiguration: ProviderConfiguration?
             if runsOnThisMac {
-                cleanupConfiguration = self.focusedFieldDictationController.cleanupOllamaModelName
-                    .map { DictationCleanupOnThisMac.providerConfiguration(ollamaModelName: $0) }
+                cleanupConfiguration = self.focusedFieldDictationController.cleanupOllamaModelName.flatMap {
+                    DictationCleanupOnThisMac.providerConfigurationForSavedPick(
+                        ollamaModelName: $0,
+                        cloudModelNames: self.onDeviceModelAssistant.cloudLanguageModelNames
+                    )
+                }
             } else {
                 cleanupConfiguration = self.providerConfigurationStore.configurationForNextTurn()
             }
@@ -2168,7 +2172,11 @@ final class CompanionManager: ObservableObject {
         focusedFieldDictationController.warmUpCleanupModel = { [weak self] in
             guard let self, !Self.isRunningUnitTests,
                   self.focusedFieldDictationController.cleanupModelChoice == .modelOnThisMac,
-                  let ollamaModelName = self.focusedFieldDictationController.cleanupOllamaModelName else { return }
+                  let ollamaModelName = self.focusedFieldDictationController.cleanupOllamaModelName,
+                  !DictationCleanupOnThisMac.isCloudModel(
+                      ollamaModelName: ollamaModelName,
+                      cloudModelNames: self.onDeviceModelAssistant.cloudLanguageModelNames
+                  ) else { return }
             DictationCleanupOnThisMac.warmUp(ollamaModelName: ollamaModelName)
         }
     }
