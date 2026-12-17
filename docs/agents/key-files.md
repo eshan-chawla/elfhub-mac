@@ -530,11 +530,18 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `ElfScheduleTimingProblem` (day, time, in_minutes resolved in code), `ElfScheduleDescription` (fixed en_US_POSIX wording),
   `ElfScheduleTextCheck` (refuses secrets and card, health, insurance numbers), `ElfScheduleAddressCheck` (only addresses on hosts the
   user wrote) and `ElfScheduleChangeNotice` (the pill's "Scheduled: …", "Paused: …", "Deleted: …").
-- **`ElfScheduleViews.swift`** (~581 lines) — The Scheduled card on an Elf's page: `ElfSchedulesSection` (only that Elf's own schedules;
+- **`ElfScheduleViews.swift`** (~620 lines) — The Scheduled card on an Elf's page: `ElfSchedulesSection` (only that Elf's own schedules;
   footer
   with "Open at login…"), `ElfScheduleRow` (kind badge, On switch, next and last-run lines, Run now, Edit, Delete with confirmation, the
   last run's
-  task), `ElfScheduleEditSheet`, and the pure `ElfScheduleRowText` (timing, next, last-run and lateness wording) and `ElfScheduleEditDraft`.
+  task), `ElfScheduleEditSheet`, and the pure `ElfScheduleRowText` (timing, next, last-run and lateness wording) and `ElfScheduleEditDraft`
+  (which also adds the hosts of addresses typed in the edit to `allowedAddressHosts`); the card's "Add…" button opens
+  `ElfScheduleAddSheet`.
+- **`ElfScheduleDraft.swift`** (~215 lines) — `ElfScheduleDraft` (the Add form as a value; `validated()` gives an `ElfSchedule` or an
+  `ElfScheduleDraftError`), `ElfScheduleTypedAddresses` (hosts of the http(s) addresses typed in a form) and the draft's kind and
+  target choices.
+- **`ElfScheduleAddSheet.swift`** (~200 lines) — The Add form's sheet: kind, name, words or watch target, When; saves through
+  `ElfScheduleRunner.add` for the Elf whose card it is on.
 - **`ElfScheduleFiring.swift`** (~200 lines) — `LiveElfScheduleFiring` (a reminder: notification plus `presentReminder`, never a model; a
   task:
   `ElfTaskScheduler.enqueue` with the schedule's origin and revision; a watch: reads its target, then `.checkedNoChange` / `.checkFailed`

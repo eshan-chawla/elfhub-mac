@@ -324,6 +324,9 @@ One entry per test file, with what it covers.
   once; Run now leaves the next time alone and does nothing while active; edits, pausing and deleting; a copied Elf folder's schedules; the
   loop
   and a look on wake, on throwaway folders with a fake clock and double)
+- `ElfScheduleDraftTests` (the Add form's `validated()`: empty name or words, a once in the past, a watched page with no host or on a
+  private address, a watched file by the file rules, hosts normalised, the 50 cap, each When option's recurrence; the edit draft adding typed hosts;
+  a valid draft saved through the runner with no model call and one permission request, on throwaway folders)
 - `ElfScheduleViewTextTests` (the Scheduled card's timing, next, last-run and lateness lines in en_GB with the Toronto zone, and the edit
   draft
   keeping a schedule's identity and allowed hosts, replanning, and refusing a once in the past; a watch's timing line, "Checked … no

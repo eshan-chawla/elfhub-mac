@@ -45,7 +45,8 @@ nonisolated struct ElfSchedule: Codable, Equatable, Identifiable, Sendable {
     /// wrote when it was made (as `FetchPageURLPolicy.comparableHost` gives
     /// them). Its runs open addresses from the instruction only on these.
     /// Empty for a schedule saved before they were kept, so it opens none.
-    let allowedAddressHosts: [String]
+    /// An edit adds the hosts of the addresses the user typed in the edit sheet.
+    var allowedAddressHosts: [String]
     let createdAt: Date
     var nextDueAt: Date?
     var originConversationIdentifier: UUID?

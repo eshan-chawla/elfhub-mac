@@ -146,8 +146,9 @@ nonisolated enum ElfScheduleRepeatChoice: String, CaseIterable, Identifiable, Eq
     var id: String { rawValue }
 }
 
-/// What the edit sheet changes. The id, the hosts the user gave and the
-/// revision stay as they were; `ElfScheduleRunner.update` raises the revision.
+/// What the edit sheet changes. The id and the revision stay as they were; the
+/// hosts the user gave stay, with the hosts of addresses typed in the edit added.
+/// `ElfScheduleRunner.update` raises the revision.
 nonisolated struct ElfScheduleEditDraft: Equatable {
     var title: String
     var text: String
@@ -238,6 +239,9 @@ nonisolated struct ElfScheduleEditDraft: Equatable {
         editedSchedule.title = title.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedText = text.trimmingCharacters(in: .whitespacesAndNewlines)
         editedSchedule.instruction = trimmedText
+        // Addresses typed here are the user's own words, so their hosts are allowed too.
+        let hostsTypedInTheEdit = ElfScheduleTypedAddresses.hosts(in: [trimmedText])
+        editedSchedule.allowedAddressHosts = Set(schedule.allowedAddressHosts + hostsTypedInTheEdit).sorted()
         if isReminder {
             editedSchedule.kind = .reminder(text: trimmedText)
         }
@@ -255,19 +259,27 @@ nonisolated struct ElfScheduleEditDraft: Equatable {
 struct ElfSchedulesSection: View {
     let elfIdentifier: String
     let elfName: String
+    let elfHome: ElfHome
+    let isWebOn: Bool
     @ObservedObject var elfScheduleRunner: ElfScheduleRunner
     @ObservedObject var elfTaskScheduler: ElfTaskScheduler
     let onOpenGeneralSettings: () -> Void
 
+    @State private var isShowingAddSheet = false
+
     init(
         elfIdentifier: String,
         elfName: String,
+        elfHome: ElfHome,
+        isWebOn: Bool,
         elfScheduleRunner: ElfScheduleRunner,
         elfTaskScheduler: ElfTaskScheduler,
         onOpenGeneralSettings: @escaping () -> Void
     ) {
         self.elfIdentifier = elfIdentifier
         self.elfName = elfName
+        self.elfHome = elfHome
+        self.isWebOn = isWebOn
         self.elfScheduleRunner = elfScheduleRunner
         self.elfTaskScheduler = elfTaskScheduler
         self.onOpenGeneralSettings = onOpenGeneralSettings
@@ -280,8 +292,13 @@ struct ElfSchedulesSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            LayerFieldLabel(text: "Scheduled")
-            Text("Reminders and repeating work you asked \(elfName) for. Ask in your own words — “every weekday at 8, …” — to add one.")
+            HStack {
+                LayerFieldLabel(text: "Scheduled")
+                Spacer()
+                Button("Add…") { isShowingAddSheet = true }
+                    .dsSecondaryButtonStyle(size: .small)
+            }
+            Text("Reminders and repeating work for \(elfName). Press Add, or ask in your own words — “every weekday at 8, …”.")
                 .font(DS.Typography.interface(size: 11))
                 .foregroundColor(DS.Colors.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -309,6 +326,15 @@ struct ElfSchedulesSection: View {
             .padding(.top, 4)
         }
         .onDisappear { elfScheduleRunner.clearChangeMark(ofElfIdentifier: elfIdentifier) }
+        .sheet(isPresented: $isShowingAddSheet) {
+            ElfScheduleAddSheet(
+                elfIdentifier: elfIdentifier,
+                elfName: elfName,
+                elfHome: elfHome,
+                isWebOn: isWebOn,
+                elfScheduleRunner: elfScheduleRunner
+            )
+        }
     }
 }
 

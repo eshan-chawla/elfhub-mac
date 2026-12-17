@@ -467,6 +467,8 @@ struct ElfHubPage: View {
                     ElfSchedulesSection(
                         elfIdentifier: elfEditor.elf.id,
                         elfName: elfEditor.elf.configuration.identity.name,
+                        elfHome: elfEditor.elf.home,
+                        isWebOn: elfEditor.elf.configuration.capabilities.isWebEnabled(isMainElf: elfEditor.elf.id == ElfManager.mainElfIdentifier),
                         elfScheduleRunner: companionManager.elfScheduleRunner,
                         elfTaskScheduler: companionManager.elfTaskScheduler,
                         onOpenGeneralSettings: { companionManager.showMainWindow(section: .settings(.general)) }
