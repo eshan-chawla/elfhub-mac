@@ -38,12 +38,7 @@ struct DictationCleanupOnThisMacTests {
         #expect(installedModels.map(\.name) == ["gemma3:4b", "llama3.2:3b", "local-with-empty-remote"])
     }
 
-    @Test func cloudEntriesAreRecognisedByHostModelOrNameInAnyCase() {
-        let cloudModelNames = OllamaWireFormat.parseCloudModelNames(fromTagsResponse: Data(Self.tagsResponseWithCloudEntries.utf8))
-        #expect(Set(cloudModelNames) == [
-            "gpt-oss:120b", "hosted-a", "hosted-b", "qwen3-coder:480b-cloud",
-            "Kimi-K2:Cloud", "deepseek-v3.1:CLOUD", "mixed-Name-CLOUD",
-        ])
+    @Test func cloudModelNamesAreRecognisedInAnyCase() {
         #expect(OllamaWireFormat.isCloudModelName("anything:cloud"))
         #expect(OllamaWireFormat.isCloudModelName("anything-Cloud"))
         #expect(!OllamaWireFormat.isCloudModelName("cloudy:7b"))
@@ -92,7 +87,6 @@ struct DictationCleanupOnThisMacTests {
     @Test func anEntryWhoseModelKeyEndsInCloudIsCloudEvenIfItsNameIsPlain() {
         let tagsJSON = #"{"models":[{"name":"plain","model":"plain:cloud"},{"name":"fine","model":"fine:latest"}]}"#
         #expect(Self.localNamesRead(fromTags: tagsJSON) == ["fine"])
-        #expect(OllamaWireFormat.parseCloudModelNames(fromTagsResponse: Data(tagsJSON.utf8)) == ["plain"])
     }
 
     @Test func aModelOnThisMacIsReachedThroughOllamaOnLocalhost() {
@@ -137,5 +131,23 @@ struct DictationCleanupOnThisMacTests {
         let hundredWords = Array(repeating: "word", count: 100).joined(separator: " ")
         #expect(DictationTranscriptCleaner.timeoutSeconds(forRawTranscript: hundredWords, runsOnThisMac: false) == 6)
         #expect(DictationTranscriptCleaner.timeoutSeconds(forRawTranscript: hundredWords, runsOnThisMac: true) == 20)
+    }
+
+    // MARK: The picker's detail text
+
+    @MainActor @Test func aSavedPickNotInThisSessionsListSaysCleanupIsTypedAsHeard() {
+        let asHeardText = "Your words are typed as heard until the list shows this model on this Mac."
+        #expect(DictationCleanupModelPicker.detailTextForModelOnThisMac(
+            ollamaModelName: "llama3.2:3b", localModelNamesReadThisSession: nil) == asHeardText)
+        #expect(DictationCleanupModelPicker.detailTextForModelOnThisMac(
+            ollamaModelName: "llama3.2:3b", localModelNamesReadThisSession: ["gemma3:4b"]) == asHeardText)
+        #expect(DictationCleanupModelPicker.detailTextForModelOnThisMac(
+            ollamaModelName: "llama3.2:3b", localModelNamesReadThisSession: []) == asHeardText)
+    }
+
+    @MainActor @Test func aSavedPickInThisSessionsListKeepsTheOllamaDetailText() {
+        #expect(DictationCleanupModelPicker.detailTextForModelOnThisMac(
+            ollamaModelName: "llama3.2:3b", localModelNamesReadThisSession: ["llama3.2:3b"])
+            == "Through Ollama. It starts loading when you press the Dictate key, so it's ready when you let go.")
     }
 }

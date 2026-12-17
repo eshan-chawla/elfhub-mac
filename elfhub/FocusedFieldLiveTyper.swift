@@ -296,6 +296,11 @@ final class FocusedFieldLiveTyper {
         if let fieldChangeReason = ledger.fieldChangeReason(in: circumstancesRightBeforeTyping) {
             return .stoppedPartway(typedText: ledger.typedText, reason: fieldChangeReason)
         }
+        // The wait gives up after half a second: a modifier still down then
+        // would turn the typed letters into shortcuts, so no keys go.
+        if method == .typeCharacters && circumstancesRightBeforeTyping.areModifierKeysHeld {
+            return .stoppedPartway(typedText: ledger.typedText, reason: .modifierKeysHeld)
+        }
         guard await put(remainderText, method: method, target: target) else {
             return .stoppedPartway(typedText: ledger.typedText, reason: .insertFailed)
         }
@@ -342,7 +347,7 @@ final class FocusedFieldLiveTyper {
 
     private static let modifierKeyMask: CGEventFlags = [.maskCommand, .maskControl, .maskAlternate, .maskShift, .maskSecondaryFn]
 
-    private static func areModifierKeysHeld() -> Bool {
+    static func areModifierKeysHeld() -> Bool {
         !CGEventSource.flagsState(.combinedSessionState).intersection(modifierKeyMask).isEmpty
     }
 

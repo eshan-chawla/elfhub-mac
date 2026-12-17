@@ -65,7 +65,8 @@ struct HardLinesHoldWhileTypingTests {
         isFocusedElementSecure: Bool = false,
         focusedElementRole: String? = "AXTextField",
         isSelectedTextRangeSettable: Bool = true,
-        isPasteFallbackEnabled: Bool = false
+        isPasteFallbackEnabled: Bool = false,
+        areModifierKeysHeld: Bool = false
     ) -> DictationInsertionCircumstances {
         DictationInsertionCircumstances(
             isTargetElfhubItself: false,
@@ -77,7 +78,8 @@ struct HardLinesHoldWhileTypingTests {
             isFocusedElementSecure: isFocusedElementSecure,
             isFocusedElementInsideWebContent: true,
             isSelectedTextRangeSettable: isSelectedTextRangeSettable,
-            isPasteFallbackEnabled: isPasteFallbackEnabled
+            isPasteFallbackEnabled: isPasteFallbackEnabled,
+            areModifierKeysHeld: areModifierKeysHeld
         )
     }
 
@@ -133,7 +135,6 @@ struct HardLinesHoldWhileTypingTests {
         #expect(attemptedMethods == [.accessibilityInsert, .typeCharacters])
     }
 
-
     // MARK: The fresh plan must still type (or paste)
 
     @Test func withPasteOnAnUnreadableFieldIsRefusedBeforeTypingNotTypedInto() {
@@ -178,7 +179,7 @@ struct HardLinesHoldWhileTypingTests {
         #expect(steps == ["wait", "read"])
     }
 
-    @Test func pastingDoesNotWaitForModifiersButIsStillChecked() async {
+    @Test func pastingWaitsForModifiersAndIsStillChecked() async {
         var steps: [String] = []
         let refusal = await FocusedFieldTextInserter.refusalRightBeforeKeys(
             method: .paste,
@@ -190,7 +191,111 @@ struct HardLinesHoldWhileTypingTests {
             }
         )
         #expect(refusal == .passwordField)
+        #expect(steps == ["wait", "read"])
+    }
+
+    @Test func anInsertThatPressesNoKeysDoesNotWaitForModifiers() async {
+        var steps: [String] = []
+        let refusal = await FocusedFieldTextInserter.refusalRightBeforeKeys(
+            method: .accessibilityInsert,
+            text: "hello",
+            waitForModifierKeysToBeReleased: { steps.append("wait") },
+            readCircumstances: {
+                steps.append("read")
+                return Self.circumstances(areModifierKeysHeld: true)
+            }
+        )
+        #expect(refusal != .modifierKeysHeld, "an Accessibility insert presses no keys")
         #expect(steps == ["read"])
+    }
+
+    // MARK: A modifier still held after the wait
+
+    @Test func typingIsRefusedWhileAModifierIsStillHeldAfterTheWait() async {
+        var steps: [String] = []
+        let refusal = await FocusedFieldTextInserter.refusalRightBeforeKeys(
+            method: .typeCharacters,
+            text: "hello",
+            waitForModifierKeysToBeReleased: { steps.append("wait") },
+            readCircumstances: {
+                steps.append("read")
+                return Self.circumstances(areModifierKeysHeld: true)
+            }
+        )
+        #expect(refusal == .modifierKeysHeld)
+        #expect(steps == ["wait", "read"])
+    }
+
+    @Test func commandVIsRefusedWhileAModifierIsStillHeldAfterTheWait() async {
+        let refusal = await FocusedFieldTextInserter.refusalRightBeforeKeys(
+            method: .paste,
+            text: "hello",
+            waitForModifierKeysToBeReleased: {},
+            readCircumstances: { Self.circumstances(isPasteFallbackEnabled: true, areModifierKeysHeld: true) }
+        )
+        #expect(refusal == .modifierKeysHeld)
+    }
+
+    @Test func aHardLineIsSaidBeforeAHeldModifier() {
+        #expect(FocusedFieldTextInserter.refusalRightBeforeKeys(
+            method: .typeCharacters,
+            text: "hello",
+            circumstances: Self.circumstances(isSecureEventInputEnabled: true, areModifierKeysHeld: true)) == .secureEventInput)
+    }
+
+    @Test func aPasteBlockedByAHeldModifierPressesNothingAndLetsTheLadderGoOn() async {
+        var attemptedMethods: [DictationInsertionMethod] = []
+        let outcome = await FocusedFieldTextInserter.insertByTheFirstMethodThatWorks(
+            [.paste, .typeCharacters],
+            insertedText: "hello",
+            attempt: { method in
+                attemptedMethods.append(method)
+                return .inserted
+            },
+            shouldContinue: { true },
+            refusalRightBeforeKeys: { method in method == .paste ? .modifierKeysHeld : nil }
+        )
+        #expect(attemptedMethods == [.typeCharacters], "no clipboard write and no ⌘V; typing was next")
+        #expect(outcome == .inserted(method: .typeCharacters, insertedText: "hello"))
+    }
+
+    @Test func aPasteOnlyLadderBlockedByAHeldModifierEndsAsRefusedWithNothingAttempted() async {
+        var attemptedMethods: [DictationInsertionMethod] = []
+        let outcome = await FocusedFieldTextInserter.insertByTheFirstMethodThatWorks(
+            [.paste],
+            insertedText: "hello",
+            attempt: { method in
+                attemptedMethods.append(method)
+                return .inserted
+            },
+            shouldContinue: { true },
+            refusalRightBeforeKeys: { _ in .modifierKeysHeld }
+        )
+        #expect(outcome == .refused(.modifierKeysHeld))
+        #expect(attemptedMethods.isEmpty)
+    }
+
+    @Test func typingBlockedByAHeldModifierTypesNothingAndRefuses() async {
+        var attemptedMethods: [DictationInsertionMethod] = []
+        let outcome = await FocusedFieldTextInserter.insertByTheFirstMethodThatWorks(
+            [.accessibilityInsert, .typeCharacters],
+            insertedText: "hello",
+            attempt: { method in
+                attemptedMethods.append(method)
+                return .notInserted
+            },
+            shouldContinue: { true },
+            refusalRightBeforeKeys: { _ in .modifierKeysHeld }
+        )
+        #expect(outcome == .refused(.modifierKeysHeld))
+        #expect(attemptedMethods == [.accessibilityInsert])
+    }
+
+    @Test func theHeldModifierPillsSayWhatWasNotTyped() {
+        #expect(DictationInsertionRefusal.modifierKeysHeld.userFacingExplanation
+            == "a key is still held, so it wasn't typed. copy it from the menu bar")
+        #expect(LiveTypingStopReason.modifierKeysHeld.userFacingExplanation
+            == "a key is still held, so typing stopped. the rest is in the menu bar")
     }
 
     @Test func aHardLineFailingRightBeforeCommandVPressesNothingAndTouchesNoClipboard() async {
@@ -222,6 +327,23 @@ struct HardLinesHoldWhileTypingTests {
             isSecureEventInputEnabled: { isSecureEventInputOn }
         )
         #expect(outcome == .refused(.secureEventInput))
+    }
+
+    @Test func secureEventInputCuttingTypingPartwayIsSaidAsTypingStoppedNotAsNotTyped() async {
+        var isSecureEventInputOn = false
+        let outcome = await FocusedFieldTextInserter.insertByTheFirstMethodThatWorks(
+            [.typeCharacters],
+            insertedText: "hello",
+            attempt: { _ in
+                isSecureEventInputOn = true
+                return .notInserted
+            },
+            shouldContinue: { !isSecureEventInputOn },
+            isSecureEventInputEnabled: { isSecureEventInputOn }
+        )
+        #expect(outcome == .refused(.secureEventInputStoppedTyping))
+        #expect(DictationInsertionRefusal.secureEventInputStoppedTyping.userFacingExplanation
+            == "secure typing turned on, so typing stopped. copy it from the menu bar")
     }
 
     @Test func aTakeDiscardedWithSecureEventInputOffStillEndsAsFailed() async {
@@ -347,5 +469,69 @@ struct HardLinesHoldWhileTypingTests {
 
         #expect(textsPut.isEmpty)
         #expect(outcome == .stoppedPartway(typedText: " hi", reason: .fieldChanged))
+    }
+
+    @Test func aModifierStillHeldAtTheFreshKeyUpReadTypesNothingAndStopsTheTake() async {
+        var readCount = 0
+        var textsPut: [String] = []
+        let fieldAccess = LiveTypingFieldAccess(
+            readCircumstances: { _, _ in
+                readCount += 1
+                var circumstances = Self.circumstancesAfterTypedWords(breaking: nil)
+                // The first read is before the wait; the one after it still finds a key down.
+                circumstances.areModifierKeysHeld = readCount > 1
+                // Only typed keys need the modifiers up: a web field is typed, not inserted.
+                circumstances.takesAccessibilityInsert = false
+                return circumstances
+            },
+            readText: { _, _ in nil },
+            replaceText: { _, _, _ in .notReplaced },
+            putText: { text, _, _, _ in
+                textsPut.append(text)
+                return true
+            }
+        )
+        var ledger = DictationTypingLedger()
+        ledger.recordAppend(" hi", committedTextNowTyped: "hi", caretLocationBeforeAppend: 5)
+        let liveTyper = FocusedFieldLiveTyper(
+            targetCaptureTask: nil,
+            lastTextInsertedIntoSameField: { _ in nil },
+            shouldContinue: { true },
+            initialLedger: ledger,
+            initialTarget: Self.target,
+            initialTypedElementReference: AccessibilityElementReference(element: AXUIElementCreateApplication(4242)),
+            fieldAccess: fieldAccess
+        )
+
+        let outcome = await liveTyper.finish(finalText: "hi there", cleanedText: nil)
+
+        #expect(textsPut.isEmpty, "no keys while a modifier is held")
+        #expect(outcome == .stoppedPartway(typedText: " hi", reason: .modifierKeysHeld))
+    }
+
+    // MARK: What the controller shows for a refusal
+
+    @Test func aDiscardedTakesRefusalShowsNoPillAndIsLoggedAsStoppedByTheUser() {
+        #expect(FocusedFieldDictationController.pillMessage(
+            forRefusal: .passwordField, isPasteFallbackEnabled: false, wasTakeDiscarded: true) == nil)
+        #expect(FocusedFieldDictationController.pillMessage(
+            forRefusal: .passwordField, isPasteFallbackEnabled: false, wasTakeDiscarded: false)
+            == "that's a password field, so it wasn't typed")
+        let discardedEntry = DictationActionLogEntry.make(
+            insertionOutcome: .refused(.passwordField), textToInsert: "hello", target: nil, wasTakeDiscarded: true, date: Date())
+        let keptEntry = DictationActionLogEntry.make(
+            insertionOutcome: .refused(.passwordField), textToInsert: "hello", target: nil, wasTakeDiscarded: false, date: Date())
+        #expect(discardedEntry.outcome == .stoppedByUser)
+        #expect(keptEntry.outcome == .handedToUser)
+    }
+
+    @Test func theNoTextFieldPillOnlySuggestsPasteWhenPasteIsOff() {
+        #expect(DictationInsertionRefusal.noTextField.userFacingExplanation(isPasteFallbackEnabled: false)
+            == "couldn't find a text field here. copy it from the menu bar, or turn on Paste in Settings")
+        #expect(DictationInsertionRefusal.noTextField.userFacingExplanation(isPasteFallbackEnabled: true)
+            == "couldn't find a text field here. copy it from the menu bar")
+        #expect(FocusedFieldDictationController.pillMessage(
+            forRefusal: .noTextField, isPasteFallbackEnabled: true, wasTakeDiscarded: false)
+            == "couldn't find a text field here. copy it from the menu bar")
     }
 }

@@ -43,7 +43,9 @@ One entry per test file, with what it covers.
   let go by default)
 - `HardLinesHoldWhileTypingTests` (Secure Event Input turning on mid-typing stops the controller's `shouldContinue` closures; the
   hard lines re-checked right before the typing method refuse with nothing typed, in the inserter's ladder and at the live typer's
-  key-up; Secure Event Input and the field are injected)
+  key-up; the modifier wait covers typing and ⌘V, and a modifier still held after it sends no keys (a paste lets the ladder go on);
+  Secure Event Input partway through typing says typing stopped; a discarded take's refusal shows no pill and logs as stopped by the
+  user; the no-text-field pill leaves out "turn on Paste" when Paste is on; Secure Event Input, modifiers and the field are injected)
 - `LiveTypingKeyUpReplacementTests` (a failed key-up swap on a fake field: refused or ignored, the selection collapses to the words'
   end with nothing deleted; a swap that went in unseen keeps its caret and the rest isn't added again; new text the app left selected
   collapses to its end and gets nothing added after it; a selection that can't be read is reported unknown, so an unseen swap that
@@ -56,7 +58,8 @@ One entry per test file, with what it covers.
 - `DictationCorrectionLearnerTests` (a fixed name learned, punctuation left off, known words, rewrites, short, unrelated and everyday
   words left out, the same fix learned once, the edit found in a long field; the watch: settle, 30 s, unreadable or too-long fields;
   learned words saved in a throwaway folder; off by default)
-- `DictationCleanupOnThisMacTests` (the user's language model by default, Ollama on localhost without vision or tools, the warm-up
+- `DictationCleanupOnThisMacTests` (the picker's detail text says words are typed as heard until the list shows the pick;
+  the user's language model by default, Ollama on localhost without vision or tools, the warm-up
   request with `keep_alive`, at most once every 30 s per model, longer to answer on this Mac)
 - `DictationSnippetTests` (a phrase typed as its text in any case, punctuation between its words, whole words only, the longer phrase
   first, the text typed literally, after cleanup or the words as heard when cleanup lost a phrase, saving in a throwaway folder)
@@ -528,6 +531,7 @@ One entry per test file, with what it covers.
   parents up to the application and the 256-node cap; which AXURL values tell a page)
 - `KitCommandRunnerTests` (`aPageCommandsPersonalNumbersAreHiddenInWhatTheElfReadsButNotInTheResultItself`: output and summary hidden, the
   fence and `standardOutput` intact; `aFailedPageCommandsPersonalNumbersAreHiddenWhileTheSettingIsOn`: the failure reason, fenced;
+  `aScreenOrPageCommandStartingIsToldButATerminalCommandIsNot`: the start hook (06.B8) fires for screen and page commands only;
   `aKitsListingAndACommandsOutputCountAsWebContent`: a run and a kit's listing mark the turn `.web`, the
   tool's own refusal doesn't, a failed check's reason does;
   real `/bin/sh` scripts in a temp Kits folder: inputs in the environment and the last line as the result,

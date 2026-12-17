@@ -344,14 +344,30 @@ struct DictationCleanupModelPicker: View {
         return .yourLanguageModel
     }
 
+    /// The detail under a model picked on this Mac. Cleanup uses the pick only
+    /// once this session's list shows it (`DictationCleanupOnThisMac`), so
+    /// until then the words are typed as heard and the text says so.
+    static func detailTextForModelOnThisMac(ollamaModelName: String, localModelNamesReadThisSession: [String]?) -> String {
+        let isPickListedOnThisMac = DictationCleanupOnThisMac.providerConfigurationForSavedPick(
+            ollamaModelName: ollamaModelName,
+            localModelNamesReadThisSession: localModelNamesReadThisSession
+        ) != nil
+        return isPickListedOnThisMac
+            ? "Through Ollama. It starts loading when you press the Dictate key, so it's ready when you let go."
+            : "Your words are typed as heard until the list shows this model on this Mac."
+    }
+
     private var detailText: String {
         switch currentSelection {
         case .yourLanguageModel:
             return ollamaModelNames.isEmpty
                 ? "To keep your words on this Mac, add a model with Ollama in Settings › Models."
                 : "Or pick a model on this Mac: your words never leave it."
-        case .modelOnThisMac:
-            return "Through Ollama. It starts loading when you press the Dictate key, so it's ready when you let go."
+        case let .modelOnThisMac(ollamaModelName):
+            return Self.detailTextForModelOnThisMac(
+                ollamaModelName: ollamaModelName,
+                localModelNamesReadThisSession: onDeviceModelAssistant.localModelNamesReadThisSession
+            )
         }
     }
 

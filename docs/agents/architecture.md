@@ -136,7 +136,8 @@
   (`DictationCleanupOnThisMac.providerConfigurationForSavedPick`). A saved cleanup pick is used, for cleanup and the key-down warm-up,
   only when this session read `/api/tags` successfully (`OnDeviceModelAssistant.localModelNamesReadThisSession`; nil before a read and
   after a failed one) and the pick is in that list; else the take is typed as heard ("no model on this Mac picked for cleanup"), and
-  the warm-up reads the list first if it hasn't been read, then sends nothing to a pick it can't clear.
+  the warm-up reads the list first if it hasn't been read, then sends nothing to a pick it can't clear. Settings says the
+  words are typed as heard until the list shows the pick (`DictationCleanupModelPicker.detailTextForModelOnThisMac`).
 - **Guidance Encoding**: models with tool calling get the `point_at` / `annotate` function tools
   (`GuidanceToolDefinitions.toolDefinitions()`, `ToolCallGuidanceDecoder`) — never an acting tool; with action mode on they also get
   `hand_to_screen_agent` (see Point · Annotate · Act); others use text tags (`TagGuidanceDecoder`) and only point and annotate. Models with
@@ -665,7 +666,8 @@
   privacy-blocked app (the field's owner or the app in front, as for Type as I speak), with the screen locked, or when another app is in
   front; elfhub's own window gets `NSTextView.insertText` directly; native text fields
   try the Accessibility insert (value checked to change), then paste if on (`ClipboardPasteInserter`), then typing
-  (`ScreenActionSynthesizer.typeText`, line breaks as spaces, after the modifiers are let go); web areas skip the Accessibility insert;
+  (`ScreenActionSynthesizer.typeText`, line breaks as spaces, after the modifiers are let go, or not at all); web areas skip the
+  Accessibility insert;
   something that isn't a text field is only pasted into (with Paste on). Paste: no typing fallback once ⌘V was posted (unread after
   1 s, the pill says it may still paste and the words wait for Copy; the log entry says so, length only); the clipboard answers every
   read with the words for 3 s after ⌘V (a read, maybe a clipboard manager's, counts as pasted but ends nothing early), so a late ⌘V
@@ -674,11 +676,14 @@
   menu bar", as a target that isn't a text field is paste-only); each paste has a generation, so an earlier paste's late deadline
   never ends a later paste's wait. The hard lines hold while typing: Secure Event Input is checked between typed pieces (all three
   `shouldContinue` closures of `FocusedFieldDictationController`; Secure Event Input turning on between ladder methods ends as
-  "secure typing is on", not a generic failure). Right before keys are pressed, typed characters or ⌘V, and after the modifiers are
-  waited out, the lines are judged again on a fresh read (`FocusedFieldTextInserter.refusalRightBeforeKeys`): a hard line refuses, and
-  so does a fresh plan that no longer holds that method (an unreadable field or a non-text element plans paste only: `.noTextField`,
-  whatever the Paste setting), with nothing typed or pressed. The live typer's key-up addition does the same on a fresh read: a hard
-  line, another field, or a moved caret stops it with nothing typed. `DictationSpacing` puts a space before the words after a letter
+  "secure typing is on", and partway through typed characters as "typing stopped", not a generic failure). Right before keys are
+  pressed, typed characters or ⌘V, the modifiers are waited out (up to 0.5 s), then the lines are judged again on a fresh read
+  (`FocusedFieldTextInserter.refusalRightBeforeKeys`): a hard line refuses, and so does a fresh plan that no longer holds that method
+  (an unreadable field or a non-text element plans paste only: `.noTextField`, said without "turn on Paste" when Paste is on), and so
+  does a modifier still held after the wait (`.modifierKeysHeld`: no keys and no ⌘V, no clipboard write; a paste held back this way
+  lets the ladder go on to typing, which waits and judges again), with nothing typed or pressed. The live typer's key-up addition
+  does the same on a fresh read: a hard line, another field, a moved caret or a modifier still held stops it with nothing typed.
+  `DictationSpacing` puts a space before the words after a letter
   or punctuation. One action-log entry per take ("dictate", length only; a take discarded after "As you speak" typed words is logged too,
   as stopped by the user; one that typed nothing logs nothing). The menu bar panel's `LastDictationRow` shows the last take
   (memory only) with Copy; Settings › Controls › "Dictate into any app" (`DictationSettingsRows`) has the key, hold or tap, the fn-key
@@ -700,7 +705,8 @@
   that commit text while speaking (`canCommitTextWhileSpeaking`: Apple's SpeechAnalyzer, AssemblyAI, ElevenLabs Scribe committing at
   every pause, OpenAI live) report it through `TranscriptionSessionOptions.commitsTextWhileSpeaking`; `FocusedFieldLiveTyper` types each
   addition (`DictationTypingLedger`, pure: what's typed, what's new, when to stop) after checking the same app and field are in front
-  with the caret right after its own words (`AccessibilityElementLocator.liveTypingFieldReading`), waits while a modifier is held, and
+  with the caret right after its own words (`AccessibilityElementLocator.liveTypingFieldReading`), holds words back while a modifier
+  is held, and
   at key-up swaps its words for the cleaned and expanded text in one Accessibility step while they're untouched (never Backspace).
   After a failed swap nothing is put in the words' place: a selection it left collapses to its own end (a caret stays), the field is
   read again, and the raw rest goes in once, only while the words are exactly as typed with the caret right after them and nothing

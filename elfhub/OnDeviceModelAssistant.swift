@@ -200,18 +200,6 @@ enum OllamaWireFormat {
         return lowercasedModelName.hasSuffix("-cloud") || lowercasedModelName.hasSuffix(":cloud")
     }
 
-    /// Names of the cloud entries in GET /api/tags, so a saved pick can be recognised.
-    static func parseCloudModelNames(fromTagsResponse responseData: Data) -> [String] {
-        guard let json = try? JSONSerialization.jsonObject(with: responseData) as? [String: Any],
-              let modelEntries = json["models"] as? [[String: Any]] else {
-            return []
-        }
-        return modelEntries.compactMap { modelEntry in
-            guard isCloudModelEntry(modelEntry) else { return nil }
-            return (modelEntry["name"] as? String) ?? (modelEntry["model"] as? String)
-        }
-    }
-
     /// The local model names in a GET /api/tags answer, or nil when the answer
     /// is missing or isn't a tags list: a failed read never counts as read.
     static func localModelNamesIfRead(fromTagsResponse responseData: Data?) -> [String]? {

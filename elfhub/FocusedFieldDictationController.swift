@@ -585,7 +585,7 @@ final class FocusedFieldDictationController: ObservableObject {
         guard let target else {
             lastDictationWasNotTyped = true
             recordInActionLog(insertionOutcome: .refused(.noTextField), textToInsert: textToInsert, target: nil)
-            endTake(resultMessage: DictationInsertionRefusal.noTextField.userFacingExplanation)
+            endTake(resultMessage: DictationInsertionRefusal.noTextField.userFacingExplanation(isPasteFallbackEnabled: isPasteFallbackEnabled))
             return
         }
 
@@ -635,7 +635,11 @@ final class FocusedFieldDictationController: ObservableObject {
             endTake(resultMessage: cleanupNote ?? typedIntoMessage)
         case let .refused(refusal):
             lastDictationWasNotTyped = true
-            endTake(resultMessage: refusal.userFacingExplanation)
+            endTake(resultMessage: Self.pillMessage(
+                forRefusal: refusal,
+                isPasteFallbackEnabled: isPasteFallbackEnabled,
+                wasTakeDiscarded: wasCurrentTakeDiscarded
+            ))
         case let .partlyTypedAsYouSpoke(_, stopReason):
             lastDictationWasNotTyped = true
             endTake(resultMessage: wasCurrentTakeDiscarded ? nil : stopReason.userFacingExplanation)
@@ -718,6 +722,12 @@ final class FocusedFieldDictationController: ObservableObject {
 }
 
 extension FocusedFieldDictationController {
+    /// The pill after a refusal: none for a discarded take (as the other
+    /// outcomes), and Paste is only suggested while it is off.
+    static func pillMessage(forRefusal refusal: DictationInsertionRefusal, isPasteFallbackEnabled: Bool, wasTakeDiscarded: Bool) -> String? {
+        wasTakeDiscarded ? nil : refusal.userFacingExplanation(isPasteFallbackEnabled: isPasteFallbackEnabled)
+    }
+
     /// A take thrown away (Esc, another key, a mouse press, a mode change, a
     /// cancel during cleanup) after "As you speak" already typed words still
     /// changed a field, so it gets its one entry. A discarded take that typed
@@ -755,7 +765,7 @@ enum DictationActionLogEntry {
             decision = "proceed: the user's own words, on their Dictate key"
         case let .refused(refusal):
             actionSummary = "dictated \(textToInsert.count) characters, not typed"
-            auditOutcome = .handedToUser
+            auditOutcome = wasTakeDiscarded ? .stoppedByUser : .handedToUser
             decision = "user's step: \(refusal.userFacingExplanation)"
         case .failed:
             actionSummary = "dictated \(textToInsert.count) characters, not typed"

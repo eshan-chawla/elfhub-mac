@@ -45,6 +45,9 @@ struct DictationInsertionCircumstances: Equatable {
     var isFocusedElementInsideWebContent: Bool
     var isSelectedTextRangeSettable: Bool
     var isPasteFallbackEnabled: Bool
+    /// A modifier key (fn, ctrl, option, shift, command) is down, read after
+    /// the wait: typed keys and ⌘V go only while none is.
+    var areModifierKeysHeld: Bool = false
 }
 
 enum DictationInsertionMethod: Equatable {
@@ -62,9 +65,18 @@ enum DictationInsertionRefusal: Equatable {
     case passwordField
     case privacyBlockedApplication
     case noTextField
+    /// A modifier key was still down after the wait, so no keys were pressed.
+    case modifierKeysHeld
+    /// Secure Event Input turned on while the characters were being typed.
+    case secureEventInputStoppedTyping
 
-    /// The pill's words; the text then waits in the menu bar panel.
+    /// The pill's words (Paste off); the text then waits in the menu bar panel.
     var userFacingExplanation: String {
+        userFacingExplanation(isPasteFallbackEnabled: false)
+    }
+
+    /// The pill's words; "turn on Paste" is only suggested while it is off.
+    func userFacingExplanation(isPasteFallbackEnabled: Bool) -> String {
         switch self {
         case .nothingToInsert:
             return "didn't catch any words"
@@ -79,7 +91,13 @@ enum DictationInsertionRefusal: Equatable {
         case .privacyBlockedApplication:
             return "that app is private, so it wasn't typed. copy it from the menu bar"
         case .noTextField:
-            return "couldn't find a text field here. copy it from the menu bar, or turn on Paste in Settings"
+            return isPasteFallbackEnabled
+                ? "couldn't find a text field here. copy it from the menu bar"
+                : "couldn't find a text field here. copy it from the menu bar, or turn on Paste in Settings"
+        case .modifierKeysHeld:
+            return "a key is still held, so it wasn't typed. copy it from the menu bar"
+        case .secureEventInputStoppedTyping:
+            return "secure typing turned on, so typing stopped. copy it from the menu bar"
         }
     }
 }
@@ -350,7 +368,9 @@ enum FocusedFieldTextInserter {
             isFocusedElementSecure: focusedElementFacts?.isSecureTextField ?? false,
             isFocusedElementInsideWebContent: focusedElementFacts?.isInsideWebContent ?? false,
             isSelectedTextRangeSettable: focusedTextFieldContext?.isSelectedTextRangeSettable ?? false,
-            isPasteFallbackEnabled: isPasteFallbackEnabled
+            isPasteFallbackEnabled: isPasteFallbackEnabled,
+            // Read with the rest, after the wait: this is what the keys go on.
+            areModifierKeysHeld: FocusedFieldLiveTyper.areModifierKeysHeld()
         )
     }
 
@@ -369,19 +389,25 @@ enum FocusedFieldTextInserter {
             // A fresh read that no longer plans this method (an unreadable or
             // non-text field plans paste only) fails closed, whatever the
             // Paste setting: no keys into something the planner wouldn't type into.
-            return methods.contains(method) ? nil : .noTextField
+            guard methods.contains(method) else { return .noTextField }
+            // Typed keys and ⌘V go only while no modifier key is held: with
+            // one down they would be shortcuts in the app. Said after the
+            // hard lines, so those pills win.
+            let pressesKeys = method == .typeCharacters || method == .paste
+            return pressesKeys && circumstances.areModifierKeysHeld ? .modifierKeysHeld : nil
         }
     }
 
-    /// The same, after the Dictate key's modifiers are waited out (typing
-    /// only), so what changed during the wait is seen.
+    /// The same, after the Dictate key's modifiers are waited out (typing and
+    /// ⌘V), so what changed during the wait is seen, and a modifier still
+    /// down after it refuses (the fresh read carries it).
     static func refusalRightBeforeKeys(
         method: DictationInsertionMethod,
         text: String,
         waitForModifierKeysToBeReleased: () async -> Void,
         readCircumstances: () async -> DictationInsertionCircumstances
     ) async -> DictationInsertionRefusal? {
-        if method == .typeCharacters { await waitForModifierKeysToBeReleased() }
+        if method == .typeCharacters || method == .paste { await waitForModifierKeysToBeReleased() }
         return refusalRightBeforeKeys(method: method, text: text, circumstances: await readCircumstances())
     }
 
@@ -398,6 +424,9 @@ enum FocusedFieldTextInserter {
     ) async -> DictationInsertionOutcome {
         for method in methods {
             if method == .typeCharacters || method == .paste, let refusal = await refusalRightBeforeKeys(method) {
+                // A held modifier stops only ⌘V: the ladder goes on to typing
+                // (which waits and judges again), and ends here when paste is last.
+                if method == .paste, refusal == .modifierKeysHeld, method != methods.last { continue }
                 return .refused(refusal)
             }
             switch await attempt(method) {
@@ -408,7 +437,9 @@ enum FocusedFieldTextInserter {
             case .notInserted:
                 guard shouldContinue() else {
                     // Secure Event Input stops the typing too: a hard line, said as one.
-                    return isSecureEventInputEnabled() ? .refused(.secureEventInput) : .failed
+                    // Typed characters already started, so for them it says typing stopped.
+                    guard isSecureEventInputEnabled() else { return .failed }
+                    return .refused(method == .typeCharacters ? .secureEventInputStoppedTyping : .secureEventInput)
                 }
             }
         }
@@ -460,13 +491,13 @@ enum FocusedFieldTextInserter {
     }
 
     /// The user may still be letting go of the Dictate key's modifiers;
-    /// typed letters with a modifier held could become shortcuts in some
-    /// apps. Waits up to half a second.
+    /// typed letters or ⌘V with a modifier held could become shortcuts in
+    /// some apps. Waits up to half a second; the read after it
+    /// (`areModifierKeysHeld`) says whether one is still down, and then
+    /// no keys go.
     private static func waitForModifierKeysToBeReleased() async {
-        let modifierMask: CGEventFlags = [.maskCommand, .maskControl, .maskAlternate, .maskShift, .maskSecondaryFn]
         for _ in 0..<25 {
-            let heldFlags = CGEventSource.flagsState(.combinedSessionState)
-            if heldFlags.intersection(modifierMask).isEmpty { return }
+            if !FocusedFieldLiveTyper.areModifierKeysHeld() { return }
             try? await Task.sleep(nanoseconds: 20_000_000)
         }
     }

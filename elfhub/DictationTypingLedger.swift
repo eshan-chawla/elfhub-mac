@@ -90,6 +90,7 @@ enum LiveTypingStopReason: Equatable {
     case notATextField
     case revisedEarlierWords
     case insertFailed
+    case modifierKeysHeld
 
     /// The pill's words when typing stopped and the rest couldn't go in.
     var userFacingExplanation: String {
@@ -110,6 +111,8 @@ enum LiveTypingStopReason: Equatable {
             return DictationInsertionRefusal.privacyBlockedApplication.userFacingExplanation
         case .notATextField:
             return DictationInsertionRefusal.noTextField.userFacingExplanation
+        case .modifierKeysHeld:
+            return "a key is still held, so typing stopped. the rest is in the menu bar"
         }
     }
 }

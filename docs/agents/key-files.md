@@ -238,7 +238,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   macOS's "Press 🌐 key to", only to warn).
 - **`DictationKeyGesture.swift`** (~140 lines) — Pure: the Dictate key's presses → start, finish or throw away a take (slips under 0.3 s,
   hands-free after a tap, another key while held, Esc, the 10-minute cap).
-- **`FocusedFieldDictationController.swift`** (~700 lines) — Runs a Dictate take: the held-alone wait before anything starts, refusals,
+- **`FocusedFieldDictationController.swift`** (~840 lines) — Runs a Dictate take: the held-alone wait before anything starts, refusals,
   quieting the Elf, noting the target app and field (its text before the caret goes to speech recognition as context, as
   `DictationPrivacyGate` allows), the pill, the recited-words filter, warming a cleanup model on this Mac, cleanup, spoken snippets,
   inserting or finishing what was typed as it was said (`FocusedFieldLiveTyper`), the corrections watch, the action-log entry (length
@@ -266,7 +266,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   restated), the request (low effort, `usageCategory .dictation`, ≥ 1,024 output tokens, 5 s + 1 s per 100 words, on this Mac 15 s +
   1 s per 20 words, no retry), and
   `checkedCleanText` (pure: cut off, blank, said twice, speech dropped or much longer → typed as heard, with a note).
-- **`FocusedFieldTextInserter.swift`** (~380 lines) — `DictationInsertionPlanner` (pure: the hard lines and the insert → paste → type
+- **`FocusedFieldTextInserter.swift`** (~500 lines) — `DictationInsertionPlanner` (pure: the hard lines and the insert → paste → type
   order), `DictationSpacing`, `DictationTarget`, and the inserter (elfhub's own text view, Accessibility insert, paste, typing with line
   breaks as spaces; `insertByTheFirstMethodThatWorks` stops at an unread ⌘V, `DictationInsertionAttempt`, the unread paste's pill text).
 - **`DictationPrivacyGate.swift`** (~115 lines) — What the Dictate key may read from a field and whether it may type there, judged by
