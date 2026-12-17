@@ -200,7 +200,10 @@ nonisolated struct ElfPromptContext: Equatable, Sendable {
     }
 
     var profileSection: String? {
-        let trimmedProfile = Self.textWithoutTitle(Self.textWithoutTitle(profileText, title: "# user"), title: "# profile")
+        // The keeper's source comments only matter to the memory card, so every turn stops paying for them.
+        let trimmedProfile = MainElfMemoryEditor.textWithoutSourceComments(
+            Self.textWithoutTitle(Self.textWithoutTitle(profileText, title: "# user"), title: "# profile")
+        )
         // Only headings (a fresh user.md) means nothing is known yet.
         let hasNotes = trimmedProfile.split(separator: "\n").contains { line in
             let trimmedLine = line.trimmingCharacters(in: .whitespaces)

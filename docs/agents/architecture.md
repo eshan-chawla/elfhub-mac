@@ -402,7 +402,9 @@
   (`MainElfMemoryEditor.isFull`, `MainElfMemoryKeeper.isMemoryFull`): no model call, the chat stays unfolded, a batch stops there, the
   card shows "Memory full" and "Update memory now" is disabled. Undo restores user.md, but a restored keeper line no longer counts as
   the keeper's. It skips the write when
-  `user.md` changed while the model answered. The memory card (`UserNotesSections` → `UserNotesLine`) hides a trailing source comment and
+  `user.md` changed while the model answered. The prompt carries the notes without the keeper's source comments
+  (`MainElfMemoryEditor.textWithoutSourceComments`; a comment the user wrote stays), while `read_file user.md`, the card and the
+  keeper still see them. The memory card (`UserNotesSections` → `UserNotesLine`) hides a trailing source comment and
   shows
   it as a tooltip on the line (`MainElfCaptainPage.hoverText`): with the keeper's record (found by `MainElfMemoryEditor.lineHash` of the
   line as

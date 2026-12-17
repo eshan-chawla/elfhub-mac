@@ -519,6 +519,23 @@ nonisolated enum MainElfMemoryEditor {
         return text.trimmingCharacters(in: .whitespaces)
     }
 
+    /// The notes as the prompt carries them: the keeper's own trailing source comments
+    /// (`<!-- from “Title”, date -->` and `<!-- from a chat, date -->`) are left out, because
+    /// only the memory card reads them. A comment the user wrote stays.
+    static func textWithoutSourceComments(_ userNotes: String) -> String {
+        // Spaces and tabs only before the comment, so a comment alone on its own line never joins the line above.
+        let keeperSourceCommentAtLineEnd = #"[ \t]*<!-- from (?:a chat|\x{201C}[^\n]*?\x{201D}), \d{4}-\d{2}-\d{2} -->[ \t]*$"#
+        guard let sourceCommentPattern = try? NSRegularExpression(
+            pattern: keeperSourceCommentAtLineEnd,
+            options: [.anchorsMatchLines]
+        ) else { return userNotes }
+        return sourceCommentPattern.stringByReplacingMatches(
+            in: userNotes,
+            range: NSRange(userNotes.startIndex..., in: userNotes),
+            withTemplate: ""
+        )
+    }
+
     private static func headingIndex(of heading: String, in noteLines: [String]) -> Int? {
         noteLines.firstIndex { $0.trimmingCharacters(in: .whitespaces) == heading }
     }

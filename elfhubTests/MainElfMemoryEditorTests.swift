@@ -48,6 +48,11 @@ struct MainElfMemoryEditorTests {
         MainElfMemoryLineRecord(conversationTitle: nil, date: Self.chatDate, quote: quote)
     }
 
+    @Test func sourceCommentsAreLeftOutButTheUsersOwnCommentsStay() {
+        let notes = "## About you\n- likes trains <!-- from \u{201C}Trip plans\u{201D}, 2026-12-11 -->\n- tea <!-- from a chat, 2026-12-12 -->\n- mine <!-- my own remark -->\n"
+        #expect(MainElfMemoryEditor.textWithoutSourceComments(notes) == "## About you\n- likes trains\n- tea\n- mine <!-- my own remark -->\n")
+    }
+
     @Test func anAdditionIsWrittenWithItsSourceComment() throws {
         let result = try #require(apply(addition(.aboutYou, "prefers aisle seats"), to: ElfHome.starterUserNotes))
         let expectedLine = "- prefers aisle seats <!-- from \u{201C}Trip plans\u{201D}, 2026-12-12 -->"
