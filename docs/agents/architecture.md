@@ -294,9 +294,10 @@
   `ServiceAccountRemovalFallback`). The page shows one row per provider (`ProviderKeyRows`: provider order, custom hosts last by
   host; `ProvidersAndKeysSettingsContent`): each key with what uses it, rename / replace / check / remove, Add another key, and
   "Check balance" on OpenRouter, DeepSeek and ElevenLabs rows, which asks only that row's keys and only when pressed (never on
-  appear; the old page-wide button is gone). Its foot has Add a key and "Add custom endpoint", a menu that opens the language-model
-  sheet or the speech-to-text / voice sheet at the custom-address step (the model sheet's ChatGPT plan and Ollama choices close it
-  and go to Settings › Models). A web-search key shows "Web search" as used exactly when its search is the selected one
+  appear). Its foot has Add a key and "Add custom endpoint", a menu that opens the language-model
+  sheet or the speech-to-text / voice sheet at the custom-address step (the model sheet's ChatGPT plan and Ollama choices close it, set
+  `CompanionManager.requestedLanguageModelPanel` and go to Settings › Models, which opens on the language model tab and has
+  `ProviderSettingsView` open that panel once and clear the request). A web-search key shows "Web search" as used exactly when its search is the selected one
   (`usages(of:)` reads `WebSearchSettings.selectedPreset`, not set-up). Keys older builds saved per model, per speech slot and per web
   search service are imported at every launch (`ServiceAccountMigration`, from `ProviderConfigurationStore.init`, never in the
   unit-test host): the same key for the same service becomes one account, the old items are kept for a downgrade
@@ -310,7 +311,7 @@
   tests stub it and the unit-test host reaches no service) says what each service answered: OpenRouter is asked `GET /api/v1/key` (its
   model list is public, so it says nothing about the key; 401 is "didn't accept the key"); ElevenLabs `GET /v1/user/subscription`,
   where 401 with `detail.status == "missing_permissions"` (or 403) is "works for speech but can't read your account (it lacks the
-  user_read permission)", also in Check balances; Gemini's model list answers an unknown key with 400 and `API_KEY_INVALID` in
+  user_read permission)", also in Check balance; Gemini's model list answers an unknown key with 400 and `API_KEY_INVALID` in
   `error.details`, which is "didn't accept the key". A success whose body isn't the service's shape is
   "Couldn't check", never "works": a model list counts only with its `data` (`models` for Gemini) array, an empty one included. The key
   goes only in the service's header. `AccountKeyPicker` is the one key control (model, speech, voice and web search editors): a key

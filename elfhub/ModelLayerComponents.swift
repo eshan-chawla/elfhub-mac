@@ -661,7 +661,8 @@ struct LanguageModelLayerSection: View {
         VStack(alignment: .leading, spacing: 12) {
             ProviderSettingsView(
                 store: providerConfigurationStore,
-                onDeviceModelAssistant: companionManager.onDeviceModelAssistant
+                onDeviceModelAssistant: companionManager.onDeviceModelAssistant,
+                companionManager: companionManager
             )
 
             if providerConfigurationStore.isActiveConfigurationReady && !companionManager.activeLanguageModelSeesScreen {

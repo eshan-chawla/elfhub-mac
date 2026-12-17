@@ -7,6 +7,13 @@
 
 import SwiftUI
 
+/// A language-model panel another page (the Add custom endpoint sheet's Back step) asked the Models
+/// page to open; ProviderSettingsView opens it once and clears the request.
+enum LanguageModelPanelRequest: Equatable {
+    case chatGPTPlan
+    case ollamaDownloads
+}
+
 /// The Models page's tabs, in the order the layers run: what thinks, what
 /// hears, what speaks.
 enum ModelsSettingsTab: String, CaseIterable, Identifiable {
@@ -25,12 +32,15 @@ enum ModelsSettingsTab: String, CaseIterable, Identifiable {
     }
 
     /// The first layer, in tab order, that still needs setup; the language
-    /// model when everything is ready.
+    /// model when everything is ready, or when another page asked for one of
+    /// its panels (the ChatGPT plan or Ollama downloads).
     static func initialTab(
         isLanguageModelReady: Bool,
         isSpeechToTextReady: Bool,
-        isVoiceReady: Bool
+        isVoiceReady: Bool,
+        requestedLanguageModelPanel: LanguageModelPanelRequest? = nil
     ) -> ModelsSettingsTab {
+        if requestedLanguageModelPanel != nil { return .languageModel }
         if !isLanguageModelReady { return .languageModel }
         if !isSpeechToTextReady { return .speechToText }
         if !isVoiceReady { return .voice }
@@ -110,7 +120,8 @@ struct ModelsSettingsContent: View {
             selectedTab = ModelsSettingsTab.initialTab(
                 isLanguageModelReady: providerConfigurationStore.isActiveConfigurationReady,
                 isSpeechToTextReady: isSpeechToTextReady,
-                isVoiceReady: companionManager.speechOutputUnavailableExplanation == nil
+                isVoiceReady: companionManager.speechOutputUnavailableExplanation == nil,
+                requestedLanguageModelPanel: companionManager.requestedLanguageModelPanel
             )
         }
     }

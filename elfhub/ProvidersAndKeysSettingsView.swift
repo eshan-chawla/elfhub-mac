@@ -4,7 +4,7 @@
 //
 //  Settings › Providers & keys — one row per provider with its keys, what uses
 //  each, a balance check for that row only (on press) and Add another key;
-//  "Add key" and "Add custom endpoint" sit at the foot. The key editor and the
+//  "Add a key" and "Add custom endpoint" sit at the foot. The key editor and the
 //  removal flow are the ones the page always had; `AccountKeyPicker`,
 //  `AccountAddGroup` and `ServiceAccountRemovalFallback` stay in
 //  ServiceAccountViews.swift.
@@ -143,10 +143,12 @@ struct ProvidersAndKeysSettingsContent: View {
                 // The ChatGPT plan and Ollama are set up under Models, so the sheet closes and the page follows.
                 onChooseChatGPTPlan: {
                     addModelSheetRequest = nil
+                    companionManager.requestedLanguageModelPanel = .chatGPTPlan
                     companionManager.requestedMainAppSection = .settings(.models)
                 },
                 onChooseOllamaDownloads: {
                     addModelSheetRequest = nil
+                    companionManager.requestedLanguageModelPanel = .ollamaDownloads
                     companionManager.requestedMainAppSection = .settings(.models)
                 },
                 onClose: { addModelSheetRequest = nil }
@@ -222,6 +224,13 @@ struct ProvidersAndKeysSettingsContent: View {
             }
             ModelProviderAddButton(title: "Add another key") { startAdding(providerKeyRow.kind) }
         }
+        // One card per provider, its key lines inside it.
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(DS.Colors.contrastTint.opacity(0.03))
+        )
     }
 
     private func accountRow(_ account: ServiceAccount) -> some View {
@@ -254,11 +263,7 @@ struct ProvidersAndKeysSettingsContent: View {
             .help("Remove the key from your Keychain")
             .pointerCursor()
         }
-        .padding(10)
-        .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(DS.Colors.contrastTint.opacity(0.03))
-        )
+        .padding(.vertical, 4)
     }
 
     // MARK: Add custom endpoint

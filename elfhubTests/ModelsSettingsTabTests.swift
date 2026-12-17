@@ -22,3 +22,12 @@ struct ModelsSettingsTabTests {
         #expect(ModelsSettingsTab.initialTab(isLanguageModelReady: true, isSpeechToTextReady: true, isVoiceReady: false) == .voice)
     }
 }
+
+extension ModelsSettingsTabTests {
+    @Test func aRequestedLanguageModelPanelOpensTheLanguageModelTabEvenWhenAnotherLayerNeedsSetup() {
+        for requestedLanguageModelPanel in [LanguageModelPanelRequest.chatGPTPlan, .ollamaDownloads] {
+            #expect(ModelsSettingsTab.initialTab(isLanguageModelReady: true, isSpeechToTextReady: false, isVoiceReady: false, requestedLanguageModelPanel: requestedLanguageModelPanel) == .languageModel)
+        }
+        #expect(ModelsSettingsTab.initialTab(isLanguageModelReady: true, isSpeechToTextReady: false, isVoiceReady: false, requestedLanguageModelPanel: nil) == .speechToText)
+    }
+}

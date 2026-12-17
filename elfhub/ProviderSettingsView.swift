@@ -21,6 +21,8 @@ struct ProviderSettingsView: View {
     @ObservedObject var store: ProviderConfigurationStore
     /// Runs the Ollama download helper behind the sheet's "Ollama" row.
     @ObservedObject var onDeviceModelAssistant: OnDeviceModelAssistant
+    /// Where another page's request to open the ChatGPT plan or Ollama panel is left.
+    let companionManager: CompanionManager
     /// Observed so a row's "needs key" badge clears as soon as a key is saved.
     @ObservedObject private var serviceAccountStore: ServiceAccountStore = .shared
 
@@ -43,6 +45,16 @@ struct ProviderSettingsView: View {
                 configuredModelList
                 addModelButtons
             }
+        }
+        .onAppear {
+            guard let requestedLanguageModelPanel = companionManager.requestedLanguageModelPanel else { return }
+            switch requestedLanguageModelPanel {
+            case .chatGPTPlan: isShowingChatGPTPlanEditor = true
+            case .ollamaDownloads: isShowingOnDeviceModelDownloads = true
+            }
+            // Cleared on the next turn of the run loop, so the Models page's own
+            // onAppear (which picks the tab from the same request) still sees it.
+            Task { @MainActor in companionManager.requestedLanguageModelPanel = nil }
         }
         .sheet(item: $addModelSheetRequest) { openedSheetRequest in
             AddLanguageModelSheet(

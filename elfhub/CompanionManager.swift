@@ -785,6 +785,10 @@ final class CompanionManager: ObservableObject {
     /// asked to show; MainAppView switches to it and clears the request.
     @Published var requestedMainAppSection: MainAppSection?
 
+    /// A language-model panel (ChatGPT plan, Ollama downloads) another page asked the Models page
+    /// to open; ProviderSettingsView opens it once and clears the request.
+    @Published var requestedLanguageModelPanel: LanguageModelPanelRequest?
+
     /// An Elf whose page, on its Work tab, a notification click asked for;
     /// MainAppView opens it and clears the request.
     @Published var requestedElfWorkPage: String?
