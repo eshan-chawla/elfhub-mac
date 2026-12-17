@@ -1,0 +1,101 @@
+//
+//  SpeakableMarkdown.swift
+//  elfhub
+//
+//  Turns the markdown the chat shows into the words a person would read
+//  aloud. The voice and the live captions get this text; the chat keeps
+//  the markdown.
+//
+
+import Foundation
+
+/// Removes markdown marks from one reply, one sentence at a time. It is
+/// stateful because a fenced code block can span many sentences: make a new
+/// filter for each reply so an unclosed fence never carries over.
+struct SpeakableMarkdownFilter {
+
+    static let codeBlockAnnouncement = "(the code is in the chat)"
+
+    /// The fence mark (``` or ~~~) that opened the code block we are inside, if any.
+    private var openFenceMark: String?
+
+    /// Marks that open a line and are not spoken: headings, quotes, bullets, numbered items.
+    private static let lineLeadingMarkPattern = #"^\s*(?:#{1,6}\s+|(?:>\s?)+|[-*+]\s+|\d+[.)]\s+)"#
+
+    /// Ordered rules for marks inside a line. Emphasis marks only count at a
+    /// word edge, so snake_case and 2*3 are left alone.
+    private static let inlineRules: [(pattern: String, replacement: String)] = [
+        (#"!?\[([^\]]*)\]\([^)]*\)"#, "$1"),
+        (#"`([^`]*)`"#, "$1"),
+        (#"(\*\*|__)(?=\S)(.+?)(?<=\S)\1"#, "$2"),
+        (#"(?<![\w*])\*(?=[^\s*])(.+?)(?<=[^\s*])\*(?![\w*])"#, "$1"),
+        (#"(?<![\w_])_(?=[^\s_])(.+?)(?<=[^\s_])_(?![\w_])"#, "$1"),
+    ]
+
+    /// The text to speak and caption for `sentence`; empty when nothing is
+    /// left to say (a table separator, the inside of a code block).
+    mutating func speakableText(fromMarkdown sentence: String) -> String {
+        var speakableLines: [String] = []
+        for line in sentence.components(separatedBy: "\n") {
+            if let speakableLine = speakableLine(fromMarkdownLine: line) {
+                speakableLines.append(speakableLine)
+            }
+        }
+        return speakableLines.joined(separator: "\n")
+    }
+
+    /// Nil when the line says nothing aloud.
+    private mutating func speakableLine(fromMarkdownLine line: String) -> String? {
+        let trimmedLine = line.trimmingCharacters(in: .whitespaces)
+
+        if let fenceMark = Self.fenceMark(startingLine: trimmedLine) {
+            if let openFenceMark {
+                if fenceMark == openFenceMark { self.openFenceMark = nil }
+                return nil
+            }
+            openFenceMark = fenceMark
+            return Self.codeBlockAnnouncement
+        }
+        if openFenceMark != nil { return nil }
+
+        if trimmedLine.hasPrefix("|") {
+            return Self.speakableTableRow(trimmedLine)
+        }
+
+        let lineWithoutLeadingMark = Self.replacing(Self.lineLeadingMarkPattern, in: line, with: "")
+        return Self.removingInlineMarks(from: lineWithoutLeadingMark)
+    }
+
+    private static func fenceMark(startingLine trimmedLine: String) -> String? {
+        if trimmedLine.hasPrefix("```") { return "```" }
+        if trimmedLine.hasPrefix("~~~") { return "~~~" }
+        return nil
+    }
+
+    /// Cells joined with ", "; nil for the separator row under a header.
+    private static func speakableTableRow(_ trimmedRow: String) -> String? {
+        let cellTexts = trimmedRow
+            .split(separator: "|", omittingEmptySubsequences: true)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+        let isSeparatorRow = cellTexts.allSatisfy { cellText in
+            cellText.isEmpty || cellText.range(of: #"^:?-+:?$"#, options: .regularExpression) != nil
+        }
+        if isSeparatorRow { return nil }
+        let spokenCells = cellTexts
+            .filter { !$0.isEmpty }
+            .map { removingInlineMarks(from: $0) }
+        return spokenCells.joined(separator: ", ")
+    }
+
+    private static func removingInlineMarks(from text: String) -> String {
+        var cleanedText = text
+        for inlineRule in inlineRules {
+            cleanedText = replacing(inlineRule.pattern, in: cleanedText, with: inlineRule.replacement)
+        }
+        return cleanedText
+    }
+
+    private static func replacing(_ pattern: String, in text: String, with replacement: String) -> String {
+        text.replacingOccurrences(of: pattern, with: replacement, options: .regularExpression)
+    }
+}

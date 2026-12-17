@@ -347,6 +347,9 @@ final class StreamingReplyPresenter {
     private let speaksReply: Bool
     private let notepadItemRevealer: NotepadItemRevealer
     private var sentenceSegmenter = SpokenSentenceSegmenter()
+    /// One per presenter, so each reply starts outside any code fence. Speech
+    /// and the player's live captions both read the sentences it returns.
+    private var speakableMarkdownFilter = SpeakableMarkdownFilter()
     private var rawReplyText = ""
 
     /// On when spoken updates are off and the Elf may hand screen work over
@@ -387,8 +390,9 @@ final class StreamingReplyPresenter {
         // Spoken replies are captioned by the player as they're said, so the
         // text never runs ahead of the voice; unspoken ones show as written.
         if !speaksReply {
-            let unspokenCaption = SpokenSentenceSegmenter.speakableText(fromPartialResponse: rawReplyText)
-                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let unspokenCaption = Self.captionWithoutMarkdownMarks(
+                SpokenSentenceSegmenter.speakableText(fromPartialResponse: rawReplyText)
+            )
             if !unspokenCaption.isEmpty {
                 companionEventBus.emit(.unspokenCaptionAvailable(unspokenCaption))
             }
@@ -423,7 +427,7 @@ final class StreamingReplyPresenter {
         if speaksReply {
             streamingSpeechPlayer.finishUtterance()
         }
-        let finalCaption = finalSpokenText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let finalCaption = Self.captionWithoutMarkdownMarks(finalSpokenText)
         if !speaksReply && !finalCaption.isEmpty {
             companionEventBus.emit(.unspokenCaptionAvailable(finalCaption))
         }
@@ -484,8 +488,24 @@ final class StreamingReplyPresenter {
         }
     }
 
+    /// A caption shown as written: its markdown marks removed with a filter
+    /// of its own, since the whole text so far is filtered again each time.
+    private static func captionWithoutMarkdownMarks(_ caption: String) -> String {
+        var captionFilter = SpeakableMarkdownFilter()
+        return captionFilter.speakableText(fromMarkdown: caption)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     private func present(_ spokenSentenceSegments: [SpokenSentenceSegment]) {
-        for spokenSentenceSegment in spokenSentenceSegments {
+        for segmentWithMarkdown in spokenSentenceSegments {
+            // Filtered here, in reply order, before a sentence can be held, so
+            // the fence state follows the reply and held sentences are already clean.
+            let spokenSentenceSegment = speaksReply
+                ? SpokenSentenceSegment(
+                    text: speakableMarkdownFilter.speakableText(fromMarkdown: segmentWithMarkdown.text),
+                    notepadItemsToShowFirst: segmentWithMarkdown.notepadItemsToShowFirst
+                )
+                : segmentWithMarkdown
             let notepadItems = spokenSentenceSegment.notepadItemsToShowFirst
             if speaksReply && holdsSpeechForScreenWork {
                 heldSpokenSentenceSegments.append(spokenSentenceSegment)

@@ -243,7 +243,9 @@
   OpenAI key (…a1b2)" with Change ▾ when it has one, a picker when it has several; Add grids say "key saved" on those services' tiles. The
   unit-test host's `ServiceAccountStore.shared` keeps keys in memory.
 - **Text-to-Speech**: streaming and sentence-by-sentence — `StreamingReplyPresenter` feeds `SpokenSentenceSegmenter` (strips guidance tags,
-  holds back half-written ones) into `StreamingSpeechPlayer`, which prepares the next sentence while the current one plays and falls back to
+  holds back half-written ones) and then `SpeakableMarkdownFilter` (markdown marks removed, fenced code skipped and said once as "(the
+  code is in the chat)", a fresh filter per reply; captions get the same text, the chat keeps its markdown) into `StreamingSpeechPlayer`,
+  which prepares the next sentence while the current one plays and falls back to
   the on-device voice on failure. With "Speak updates while acting" off and `hand_to_screen_agent` offered this turn
   (`CompanionTurnPipeline.holdsSpeechForScreenWork`, reported through `runTurn`'s `onSpeechHeldForScreenWorkDecided` before the first
   round and kept for the ChatGPT-plan fallback's presenter), the presenter's `holdsSpeechForScreenWork` holds each round's sentences:
