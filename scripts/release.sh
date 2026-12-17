@@ -241,11 +241,17 @@ fi
 
 # Release notes go on the GitHub Release and into the app's update window, so
 # every run needs them — a --local build's appcast is what gets published too.
+# A file of only spaces and blank lines counts as missing.
 RELEASE_NOTES_SOURCE="${ELFHUB_RELEASE_NOTES_FILE:-${PROJECT_DIR}/release-notes/v${MARKETING_VERSION}.md}"
-if [ ! -s "${RELEASE_NOTES_SOURCE}" ]; then
+if [ ! -s "${RELEASE_NOTES_SOURCE}" ] || ! grep -q '[^[:space:]]' "${RELEASE_NOTES_SOURCE}"; then
     echo "❌ No release notes at ${RELEASE_NOTES_SOURCE}. They become the GitHub Release text and the app's update window."
     exit 1
 fi
+# The notes are copied now, so moving or deleting the source during the long
+# build and notarization can't fail the run after the DMG is made.
+RELEASE_NOTES_SNAPSHOT="$(mktemp -t elfhub-release-notes)"
+trap 'rm -f "${RELEASE_NOTES_SNAPSHOT}"' EXIT
+cp "${RELEASE_NOTES_SOURCE}" "${RELEASE_NOTES_SNAPSHOT}"
 
 # Sparkle's tools come from the Sparkle package, checked out into
 # ${SOURCE_PACKAGES_DIR}; resolving is quick once it's there.
@@ -466,7 +472,7 @@ while [ "$(echo "${APP_MINIMUM_SYSTEM_VERSION}" | tr -cd '.' | wc -c | tr -d ' '
 done
 
 RELEASE_NOTES_PATH="${RELEASES_DIR}/release-notes.md"
-cp "${RELEASE_NOTES_SOURCE}" "${RELEASE_NOTES_PATH}"
+cp "${RELEASE_NOTES_SNAPSHOT}" "${RELEASE_NOTES_PATH}"
 
 APPCAST_PATH="${RELEASES_DIR}/${APPCAST_FILENAME}"
 swift "${MAKE_APPCAST_SCRIPT}" \

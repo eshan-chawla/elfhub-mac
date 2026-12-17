@@ -32,14 +32,13 @@ Install / Remind me later / Skip) and `SUVerifyUpdateBeforeExtraction`. Every up
 `AppUpdateController` (owned by `CompanionManager`) wraps `SPUStandardUpdaterController` for the app menu's "Check for Updates…" and the
 Updates card in Settings › General; the defaults key `ElfhubUpdateFeedURL` points it at a local test feed. `scripts/release.sh` signs the
 stapled DMG with `sign_update` (private key in the maintainer's login Keychain; it stops if that key doesn't match `SUPublicEDKey`), writes
-`appcast.xml` with `scripts/sparkle/make-appcast.swift` (one item, markdown notes from
-`release-notes/v<version>.md` or `ELFHUB_RELEASE_NOTES_FILE`; it stops without them) and uploads both; build
-numbers come from the previous appcast so they only go up. The DMG window (app, arrow, Applications) is built with dmgbuild
-(`scripts/dmg/dmg-settings.py`, pinned in `scripts/dmg/requirements.txt`), which writes Finder's window settings itself; create-dmg relied
-on Finder through AppleScript, and Finder on macOS 26+ silently dropped the background. `scripts/dmg/check-dmg-layout.py` stops a release
-whose DMG wouldn't open to that window. The app is Apple-silicon only, so each appcast item carries
-`sparkle:hardwareRequirements arm64` and an Intel Mac is never offered it. "Get a key" / "Get Ollama" links open in the user's browser; the
-app never fetches them.
+`appcast.xml` with `scripts/sparkle/make-appcast.swift` (one item, markdown notes from `release-notes/v<version>.md` or
+`ELFHUB_RELEASE_NOTES_FILE`; it stops without them) and uploads both; build numbers come from the previous appcast so they only go up. The
+DMG window (app, arrow, Applications) is built with dmgbuild (`scripts/dmg/dmg-settings.py`, pinned in `scripts/dmg/requirements.txt`),
+which writes Finder's window settings itself; create-dmg relied on Finder through AppleScript, and Finder on macOS 26+ silently dropped the
+background. `scripts/dmg/check-dmg-layout.py` stops a release whose DMG wouldn't open to that window. The app is Apple-silicon only, so
+each appcast item carries `sparkle:hardwareRequirements arm64` and an Intel Mac is never offered it. "Get a key" / "Get Ollama" links open
+in the user's browser; the app never fetches them.
 
 **Menu Bar Panel Pattern**: The companion panel uses `NSStatusItem` for the menu bar icon (the igloo glyph, `MenuBarIcon` in the asset
 catalog — a vector SVG template image built by `scripts/icon/make-menu-bar-icon.swift`, matching the app icon) and a custom borderless
