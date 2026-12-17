@@ -45,7 +45,9 @@ One entry per test file, with what it covers.
   hard lines re-checked right before the typing method refuse with nothing typed, in the inserter's ladder and at the live typer's
   key-up; the modifier wait covers typing and ⌘V, and a modifier still held after it sends no keys (a paste lets the ladder go on);
   Secure Event Input partway through typing says typing stopped; a discarded take's refusal shows no pill and logs as stopped by the
-  user; the no-text-field pill leaves out "turn on Paste" when Paste is on; Secure Event Input, modifiers and the field are injected)
+  user; the no-text-field pill leaves out "turn on Paste" when Paste is on, and the live typer's never does; Secure Event Input,
+  modifiers, their wait and the field are injected; a fake typist stands in for typed keys; a modifier going down mid-typing
+  stops both the finished take's and the live typer's typing at that character)
 - `LiveTypingKeyUpReplacementTests` (a failed key-up swap on a fake field: refused or ignored, the selection collapses to the words'
   end with nothing deleted; a swap that went in unseen keeps its caret and the rest isn't added again; new text the app left selected
   collapses to its end and gets nothing added after it; a selection that can't be read is reported unknown, so an unseen swap that

@@ -110,7 +110,8 @@ enum LiveTypingStopReason: Equatable {
         case .privacyBlockedApplication:
             return DictationInsertionRefusal.privacyBlockedApplication.userFacingExplanation
         case .notATextField:
-            return DictationInsertionRefusal.noTextField.userFacingExplanation
+            // Never "turn on Paste": the live typer doesn't paste the rest.
+            return "that's not a text field, so typing stopped. the rest is in the menu bar"
         case .modifierKeysHeld:
             return "a key is still held, so typing stopped. the rest is in the menu bar"
         }

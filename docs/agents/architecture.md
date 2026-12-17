@@ -681,9 +681,11 @@
   (`FocusedFieldTextInserter.refusalRightBeforeKeys`): a hard line refuses, and so does a fresh plan that no longer holds that method
   (an unreadable field or a non-text element plans paste only: `.noTextField`, said without "turn on Paste" when Paste is on), and so
   does a modifier still held after the wait (`.modifierKeysHeld`: no keys and no ⌘V, no clipboard write; a paste held back this way
-  lets the ladder go on to typing, which waits and judges again), with nothing typed or pressed. The live typer's key-up addition
-  does the same on a fresh read: a hard line, another field, a moved caret or a modifier still held stops it with nothing typed.
-  `DictationSpacing` puts a space before the words after a letter
+  lets the ladder go on to typing when typing is in the plan, which waits and judges again, and ends refused when paste is the only
+  method), with nothing typed or pressed. A modifier pressed while characters are going in stops the typing between characters
+  (`FocusedFieldTextInserter.shouldContinueTyping`, `.modifierKeyHeldWhileTyping`; the live typer's `.modifierKeysHeld`), said as
+  "typing stopped: a key was held". The live typer's key-up addition does the same on a fresh read: a hard line, another field, a
+  moved caret or a modifier still held stops it with nothing typed. `DictationSpacing` puts a space before the words after a letter
   or punctuation. One action-log entry per take ("dictate", length only; a take discarded after "As you speak" typed words is logged too,
   as stopped by the user; one that typed nothing logs nothing). The menu bar panel's `LastDictationRow` shows the last take
   (memory only) with Copy; Settings › Controls › "Dictate into any app" (`DictationSettingsRows`) has the key, hold or tap, the fn-key
@@ -706,8 +708,8 @@
   every pause, OpenAI live) report it through `TranscriptionSessionOptions.commitsTextWhileSpeaking`; `FocusedFieldLiveTyper` types each
   addition (`DictationTypingLedger`, pure: what's typed, what's new, when to stop) after checking the same app and field are in front
   with the caret right after its own words (`AccessibilityElementLocator.liveTypingFieldReading`), holds words back while a modifier
-  is held, and
-  at key-up swaps its words for the cleaned and expanded text in one Accessibility step while they're untouched (never Backspace).
+  is held, and at key-up swaps its words for the cleaned and expanded text in one Accessibility step while they're untouched
+  (never Backspace).
   After a failed swap nothing is put in the words' place: a selection it left collapses to its own end (a caret stays), the field is
   read again, and the raw rest goes in once, only while the words are exactly as typed with the caret right after them and nothing
   selected (`keyUpPlanAfterFailedReplacement`); a selection that couldn't be read stops the take (`TextSpanReplacementResult.unknown`),

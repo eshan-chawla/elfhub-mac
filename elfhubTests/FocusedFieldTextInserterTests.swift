@@ -42,7 +42,8 @@ struct FocusedFieldTextInserterTests {
             isFocusedElementSecure: isFocusedElementSecure,
             isFocusedElementInsideWebContent: isFocusedElementInsideWebContent,
             isSelectedTextRangeSettable: isSelectedTextRangeSettable,
-            isPasteFallbackEnabled: isPasteFallbackEnabled
+            isPasteFallbackEnabled: isPasteFallbackEnabled,
+            areModifierKeysHeld: false
         )
     }
 

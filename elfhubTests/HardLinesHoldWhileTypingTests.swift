@@ -63,6 +63,7 @@ struct HardLinesHoldWhileTypingTests {
         isScreenLockedOrAway: Bool = false,
         isTargetApplicationPrivacyBlocked: Bool = false,
         isFocusedElementSecure: Bool = false,
+        isFocusedElementInsideWebContent: Bool = true,
         focusedElementRole: String? = "AXTextField",
         isSelectedTextRangeSettable: Bool = true,
         isPasteFallbackEnabled: Bool = false,
@@ -76,7 +77,7 @@ struct HardLinesHoldWhileTypingTests {
             isTargetApplicationPrivacyBlocked: isTargetApplicationPrivacyBlocked,
             focusedElementRole: focusedElementRole,
             isFocusedElementSecure: isFocusedElementSecure,
-            isFocusedElementInsideWebContent: true,
+            isFocusedElementInsideWebContent: isFocusedElementInsideWebContent,
             isSelectedTextRangeSettable: isSelectedTextRangeSettable,
             isPasteFallbackEnabled: isPasteFallbackEnabled,
             areModifierKeysHeld: areModifierKeysHeld
@@ -202,11 +203,11 @@ struct HardLinesHoldWhileTypingTests {
             waitForModifierKeysToBeReleased: { steps.append("wait") },
             readCircumstances: {
                 steps.append("read")
-                return Self.circumstances(areModifierKeysHeld: true)
+                return Self.circumstances(isFocusedElementInsideWebContent: false, areModifierKeysHeld: true)
             }
         )
-        #expect(refusal != .modifierKeysHeld, "an Accessibility insert presses no keys")
-        #expect(steps == ["read"])
+        #expect(refusal == nil, "a native field plans the Accessibility insert, which presses no keys")
+        #expect(steps == ["read"], "no wait")
     }
 
     // MARK: A modifier still held after the wait
@@ -413,7 +414,9 @@ struct HardLinesHoldWhileTypingTests {
             putText: { text, _, _, _ in
                 textsPut.append(text)
                 return true
-            }
+            },
+            areModifierKeysHeld: { false },
+            waitForModifierKeysToBeReleased: {}
         )
         var ledger = DictationTypingLedger()
         ledger.recordAppend(" hi", committedTextNowTyped: "hi", caretLocationBeforeAppend: 5)
@@ -451,7 +454,9 @@ struct HardLinesHoldWhileTypingTests {
             putText: { text, _, _, _ in
                 textsPut.append(text)
                 return true
-            }
+            },
+            areModifierKeysHeld: { false },
+            waitForModifierKeysToBeReleased: {}
         )
         var ledger = DictationTypingLedger()
         ledger.recordAppend(" hi", committedTextNowTyped: "hi", caretLocationBeforeAppend: 5)
@@ -472,6 +477,7 @@ struct HardLinesHoldWhileTypingTests {
     }
 
     @Test func aModifierStillHeldAtTheFreshKeyUpReadTypesNothingAndStopsTheTake() async {
+        var didWait = false
         var readCount = 0
         var textsPut: [String] = []
         let fieldAccess = LiveTypingFieldAccess(
@@ -489,7 +495,9 @@ struct HardLinesHoldWhileTypingTests {
             putText: { text, _, _, _ in
                 textsPut.append(text)
                 return true
-            }
+            },
+            areModifierKeysHeld: { true },
+            waitForModifierKeysToBeReleased: { didWait = true }
         )
         var ledger = DictationTypingLedger()
         ledger.recordAppend(" hi", committedTextNowTyped: "hi", caretLocationBeforeAppend: 5)
@@ -505,6 +513,7 @@ struct HardLinesHoldWhileTypingTests {
 
         let outcome = await liveTyper.finish(finalText: "hi there", cleanedText: nil)
 
+        #expect(didWait, "the injected wait ran, not the real modifier state")
         #expect(textsPut.isEmpty, "no keys while a modifier is held")
         #expect(outcome == .stoppedPartway(typedText: " hi", reason: .modifierKeysHeld))
     }
@@ -533,5 +542,106 @@ struct HardLinesHoldWhileTypingTests {
         #expect(FocusedFieldDictationController.pillMessage(
             forRefusal: .noTextField, isPasteFallbackEnabled: true, wasTakeDiscarded: false)
             == "couldn't find a text field here. copy it from the menu bar")
+    }
+
+    // MARK: A modifier going down while characters are being typed
+
+    @Test func theLiveTyperStopsAtTheCharacterWhereAModifierGoesDown() async {
+        var readCount = 0
+        var modifierChecks = 0
+        var charactersTyped = 0
+        let fieldAccess = LiveTypingFieldAccess(
+            readCircumstances: { _, _ in
+                readCount += 1
+                var circumstances = Self.circumstancesAfterTypedWords(breaking: nil)
+                circumstances.takesAccessibilityInsert = false
+                return circumstances
+            },
+            readText: { _, _ in nil },
+            replaceText: { _, _, _ in .notReplaced },
+            putText: { text, _, _, shouldContinue in
+                // A fake typist: asks before each character, as typeText does.
+                for _ in text {
+                    guard shouldContinue() else { return false }
+                    charactersTyped += 1
+                }
+                return true
+            },
+            areModifierKeysHeld: {
+                modifierChecks += 1
+                return modifierChecks > 3
+            },
+            waitForModifierKeysToBeReleased: {}
+        )
+        var ledger = DictationTypingLedger()
+        ledger.recordAppend(" hi", committedTextNowTyped: "hi", caretLocationBeforeAppend: 5)
+        let liveTyper = FocusedFieldLiveTyper(
+            targetCaptureTask: nil,
+            lastTextInsertedIntoSameField: { _ in nil },
+            shouldContinue: { true },
+            initialLedger: ledger,
+            initialTarget: Self.target,
+            initialTypedElementReference: AccessibilityElementReference(element: AXUIElementCreateApplication(4242)),
+            fieldAccess: fieldAccess
+        )
+
+        let outcome = await liveTyper.finish(finalText: "hi there friend", cleanedText: nil)
+
+        #expect(charactersTyped == 3, "the fourth character was not typed once a modifier was down")
+        #expect(outcome == .stoppedPartway(typedText: " hi", reason: .modifierKeysHeld))
+    }
+
+    @Test func typingTheFinishedTakeStopsAtTheCharacterWhereAModifierGoesDown() {
+        var characterChecks = 0
+        let shouldContinueTyping = FocusedFieldTextInserter.shouldContinueTyping(
+            whileTakeContinues: { true },
+            isTargetApplicationStillFrontmost: { true },
+            areModifierKeysHeld: {
+                characterChecks += 1
+                return characterChecks > 4
+            }
+        )
+        var charactersTyped = 0
+        for _ in "hello world" {
+            guard shouldContinueTyping() else { break }
+            charactersTyped += 1
+        }
+        #expect(charactersTyped == 4)
+    }
+
+    @Test func aModifierGoingDownMidTypingEndsTheFinishedTakeAsTypingStoppedForAHeldKey() async {
+        let outcome = await FocusedFieldTextInserter.insertByTheFirstMethodThatWorks(
+            [.typeCharacters],
+            insertedText: "hello",
+            attempt: { _ in .notInserted },
+            shouldContinue: { true },
+            areModifierKeysHeld: { true }
+        )
+        #expect(outcome == .refused(.modifierKeyHeldWhileTyping))
+        #expect(DictationInsertionRefusal.modifierKeyHeldWhileTyping.userFacingExplanation
+            == "typing stopped: a key was held. copy it from the menu bar")
+    }
+
+    @Test func aDiscardedTakeWithAModifierDownStillEndsAsFailedNotAsAHeldKey() async {
+        let outcome = await FocusedFieldTextInserter.insertByTheFirstMethodThatWorks(
+            [.typeCharacters],
+            insertedText: "hello",
+            attempt: { _ in .notInserted },
+            shouldContinue: { false },
+            areModifierKeysHeld: { true }
+        )
+        #expect(outcome == .failed)
+    }
+
+    // MARK: The live typer never pastes
+
+    @Test func theLiveTypersNotATextFieldPillNeverSuggestsPaste() {
+        let pill = LiveTypingStopReason.notATextField.userFacingExplanation
+        #expect(!pill.contains("Paste"))
+        #expect(pill == "that's not a text field, so typing stopped. the rest is in the menu bar")
+        let entry = DictationActionLogEntry.make(
+            insertionOutcome: .partlyTypedAsYouSpoke(typedText: "hi", stopReason: .notATextField),
+            textToInsert: "hi there", target: nil, wasTakeDiscarded: false, date: Date())
+        #expect(!entry.consentDecision.contains("Paste"))
     }
 }

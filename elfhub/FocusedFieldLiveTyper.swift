@@ -53,6 +53,10 @@ struct LiveTypingFieldAccess {
     /// Puts `text` in at the caret.
     var putText: (_ text: String, _ method: LiveTypingMethod, _ target: DictationTarget, _ shouldContinue: @escaping () -> Bool) async
         -> Bool
+    /// Whether a modifier key (fn, ctrl, option, shift, command) is down now.
+    var areModifierKeysHeld: () -> Bool
+    /// Waits up to half a second for the Dictate key's modifiers to come up.
+    var waitForModifierKeysToBeReleased: () async -> Void
 
     static var live: LiveTypingFieldAccess {
         LiveTypingFieldAccess(
@@ -82,7 +86,9 @@ struct LiveTypingFieldAccess {
                         }
                     )
                 }
-            }
+            },
+            areModifierKeysHeld: { FocusedFieldLiveTyper.areModifierKeysHeld() },
+            waitForModifierKeysToBeReleased: { await FocusedFieldLiveTyper.waitForModifierKeysToBeReleased() }
         )
     }
 }
@@ -101,6 +107,7 @@ final class FocusedFieldLiveTyper {
     private var typedElementReference: AccessibilityElementReference?
     private var latestCommittedText = ""
     private var typingTask: Task<Void, Never>?
+    private var didAModifierStopTheLastPut = false
 
     init(
         targetCaptureTask: Task<DictationTarget?, Never>?,
@@ -255,7 +262,7 @@ final class FocusedFieldLiveTyper {
                 return
             case let .append(textToAdd, method):
                 guard await put(textToAdd, method: method, target: target) else {
-                    ledger.stop(.insertFailed)
+                    ledger.stop(reasonTheLastPutFailed)
                     return
                 }
                 if typedElementReference == nil {
@@ -280,7 +287,7 @@ final class FocusedFieldLiveTyper {
         typedElementReference: AccessibilityElementReference
     ) async -> LiveTypingOutcome {
         if method == .typeCharacters {
-            await Self.waitForModifierKeysToBeReleased()
+            await fieldAccess.waitForModifierKeysToBeReleased()
         }
         // The plan was made on a read from before the wait (and before any
         // failed swap): the hard lines are judged again right before the
@@ -302,7 +309,7 @@ final class FocusedFieldLiveTyper {
             return .stoppedPartway(typedText: ledger.typedText, reason: .modifierKeysHeld)
         }
         guard await put(remainderText, method: method, target: target) else {
-            return .stoppedPartway(typedText: ledger.typedText, reason: .insertFailed)
+            return .stoppedPartway(typedText: ledger.typedText, reason: reasonTheLastPutFailed)
         }
         return .finished(textInField: ledger.typedText + remainderText)
     }
@@ -310,7 +317,23 @@ final class FocusedFieldLiveTyper {
     // MARK: Reading and typing
 
     private func put(_ text: String, method: LiveTypingMethod, target: DictationTarget) async -> Bool {
-        await fieldAccess.putText(text, method, target, shouldContinue)
+        didAModifierStopTheLastPut = false
+        // A modifier pressed after the first letters would turn the rest into
+        // shortcuts (⌘W, ⌘Q), so typing stops between characters.
+        let shouldContinueWhileNoModifierIsHeld: () -> Bool = { [fieldAccess, shouldContinue] in
+            guard shouldContinue() else { return false }
+            if fieldAccess.areModifierKeysHeld() {
+                self.didAModifierStopTheLastPut = true
+                return false
+            }
+            return true
+        }
+        return await fieldAccess.putText(text, method, target, shouldContinueWhileNoModifierIsHeld)
+    }
+
+    /// Why the last put failed: a modifier going down mid-typing, else the put itself.
+    private var reasonTheLastPutFailed: LiveTypingStopReason {
+        didAModifierStopTheLastPut ? .modifierKeysHeld : .insertFailed
     }
 
     fileprivate static func circumstances(from reading: LiveTypingFieldReading, target: DictationTarget) -> LiveTypingCircumstances {
@@ -353,7 +376,7 @@ final class FocusedFieldLiveTyper {
 
     /// The Dictate key may still be coming up; typed letters with a modifier
     /// held could be shortcuts. Waits up to half a second.
-    private static func waitForModifierKeysToBeReleased() async {
+    fileprivate static func waitForModifierKeysToBeReleased() async {
         for _ in 0..<25 {
             if !areModifierKeysHeld() { return }
             try? await Task.sleep(nanoseconds: 20_000_000)

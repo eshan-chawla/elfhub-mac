@@ -47,7 +47,7 @@ struct DictationInsertionCircumstances: Equatable {
     var isPasteFallbackEnabled: Bool
     /// A modifier key (fn, ctrl, option, shift, command) is down, read after
     /// the wait: typed keys and ⌘V go only while none is.
-    var areModifierKeysHeld: Bool = false
+    var areModifierKeysHeld: Bool
 }
 
 enum DictationInsertionMethod: Equatable {
@@ -69,6 +69,8 @@ enum DictationInsertionRefusal: Equatable {
     case modifierKeysHeld
     /// Secure Event Input turned on while the characters were being typed.
     case secureEventInputStoppedTyping
+    /// A modifier key went down while the characters were being typed.
+    case modifierKeyHeldWhileTyping
 
     /// The pill's words (Paste off); the text then waits in the menu bar panel.
     var userFacingExplanation: String {
@@ -98,6 +100,8 @@ enum DictationInsertionRefusal: Equatable {
             return "a key is still held, so it wasn't typed. copy it from the menu bar"
         case .secureEventInputStoppedTyping:
             return "secure typing turned on, so typing stopped. copy it from the menu bar"
+        case .modifierKeyHeldWhileTyping:
+            return "typing stopped: a key was held. copy it from the menu bar"
         }
     }
 }
@@ -317,6 +321,7 @@ enum FocusedFieldTextInserter {
                 },
                 shouldContinue: shouldContinue,
                 isSecureEventInputEnabled: { IsSecureEventInputEnabled() },
+                areModifierKeysHeld: { FocusedFieldLiveTyper.areModifierKeysHeld() },
                 refusalRightBeforeKeys: { method in
                     await refusalRightBeforeKeys(
                         method: method,
@@ -374,6 +379,17 @@ enum FocusedFieldTextInserter {
         )
     }
 
+    /// Whether the typed characters go on, asked before each one.
+    static func shouldContinueTyping(
+        whileTakeContinues: @escaping () -> Bool,
+        isTargetApplicationStillFrontmost: @escaping () -> Bool,
+        areModifierKeysHeld: @escaping () -> Bool
+    ) -> () -> Bool {
+        // A modifier pressed after the first letters would turn the rest into
+        // shortcuts (⌘W, ⌘Q), so typing stops between characters.
+        { whileTakeContinues() && isTargetApplicationStillFrontmost() && !areModifierKeysHeld() }
+    }
+
     /// The hard lines judged again on a fresh read, right before keys are
     /// pressed (typed characters, or ⌘V): the plan's own refusals, so the
     /// pill says the same things, and a plan that no longer holds `method`.
@@ -420,6 +436,7 @@ enum FocusedFieldTextInserter {
         attempt: (DictationInsertionMethod) async -> DictationInsertionAttempt,
         shouldContinue: () -> Bool,
         isSecureEventInputEnabled: () -> Bool = { false },
+        areModifierKeysHeld: () -> Bool = { false },
         refusalRightBeforeKeys: (DictationInsertionMethod) async -> DictationInsertionRefusal? = { _ in nil }
     ) async -> DictationInsertionOutcome {
         for method in methods {
@@ -435,6 +452,10 @@ enum FocusedFieldTextInserter {
             case .pastePressedButUnread:
                 return .pastePressedButUnread
             case .notInserted:
+                // Typing that stopped between characters because a modifier went down.
+                if method == .typeCharacters, shouldContinue(), areModifierKeysHeld() {
+                    return .refused(.modifierKeyHeldWhileTyping)
+                }
                 guard shouldContinue() else {
                     // Secure Event Input stops the typing too: a hard line, said as one.
                     // Typed characters already started, so for them it says typing stopped.
@@ -470,10 +491,13 @@ enum FocusedFieldTextInserter {
             // The modifiers were waited out by the check right before the keys.
             let didTypeEverything = await ScreenActionSynthesizer.typeText(
                 DictationInsertionPlanner.textForTyping(text),
-                shouldContinue: {
-                    shouldContinue()
-                        && NSWorkspace.shared.frontmostApplication?.processIdentifier == target.processIdentifier
-                }
+                shouldContinue: shouldContinueTyping(
+                    whileTakeContinues: shouldContinue,
+                    isTargetApplicationStillFrontmost: {
+                        NSWorkspace.shared.frontmostApplication?.processIdentifier == target.processIdentifier
+                    },
+                    areModifierKeysHeld: { FocusedFieldLiveTyper.areModifierKeysHeld() }
+                )
             )
             return didTypeEverything ? .inserted : .notInserted
         }
