@@ -135,4 +135,18 @@ struct MainAppNavigationTests {
         #expect(SettingsCategory.allCases.first == .general)
         #expect(!SettingsCategory.allCases.map(\.rawValue).contains("elf"))
     }
+
+    @Test func everyPageSubtitleFitsOneLine() {
+        for category in SettingsCategory.allCases {
+            #expect(category.subtitle.count <= 80, "\(category.displayTitle): \(category.subtitle.count) characters")
+        }
+    }
+
+    @Test func shortenedSubtitlesKeepTheirWholeTextBehindTheInfoButton() {
+        #expect(SettingsCategory.tools.subtitleInfo == "What your Elfs can do beyond the model: act on your screen, search the web, and use the web and your folders. Whatever you pick, the pages they open are fetched by this Mac.")
+        #expect(SettingsCategory.providersAndKeys.subtitleInfo == "Your keys and sign-ins. Each key is saved once and used wherever its service can help: models, speech recognition, voices and web search.")
+        #expect(SettingsCategory.models.subtitleInfo?.hasSuffix("Keys are saved once, under Providers & keys.") == true)
+        #expect(SettingsCategory.kits.subtitleInfo?.hasPrefix("Packaged commands every Elf can run on its own") == true)
+        #expect(SettingsCategory.general.subtitleInfo == nil)
+    }
 }

@@ -84,11 +84,14 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   apart at the right edge, `dsDestructiveSecondaryButtonStyle`) and `SettingsCategoryPage` (sets `usesSettingsListStyle`; one
   `*SettingsContent` view per page), reusing the model-layer, modes, permission and privacy components; `ChatHistorySettingsSection`;
   `ComputerUseAuditLogSettingsSection`; the General page's Updates section (`AppUpdatesSettingsSection`).
-- **`SettingsListComponents.swift`** (~150 lines) — The Settings pages' look, like Claude's settings: no boxes — `SettingsSection` (heading,
+- **`SettingsListComponents.swift`** (~280 lines) — The Settings pages' look, like Claude's settings: no boxes — `SettingsSection` (heading,
   optional caption, rows), `SettingsRowDivider` (hairline between rows), `SettingsLabeledRow` (title, grey description, a button or picker
   on the right), and the `usesSettingsListStyle` environment flag with `SettingsRowMetrics` / `SettingsRowIcon`, so shared rows
   (`SettingsToggleRow`, `PermissionRow`, `InputModePicker`, the push-to-talk and Esc rows, `ScreenActionModeControls`, …) drop their icon
-  and use list typography only on Settings pages, keeping their compact look in onboarding, the menu bar panel and Elf pages.
+  and use list typography only on Settings pages, keeping their compact look in onboarding, the menu bar panel and Elf pages. Also
+  `SettingsInfoButton` (ⓘ with a popover holding a line's full explanation), `SettingsInfoLine` (a line plus its ⓘ), `SettingsRowDetail`
+  (a custom row's grey detail) and `SettingsMoreDisclosure` (rare rows behind a "More" row, closed on every visit); `info:` on
+  `SettingsSection`, `SettingsLabeledRow`, `SettingsToggleRow`, `ModelLayerCard` and `subtitleInfo:` on `MainAppPage`.
 - **`CompanionPanelView.swift`** (~240 lines) — Compact floating-panel content hosted by the menu bar `NSPanel`: wordmark and close (no
   status label), how to talk (and dictate), input mode, screen actions, the last dictation with Copy, and a footer with Chat (the main
   window's chat) and Settings (Settings › General)

@@ -716,13 +716,21 @@ private struct SidebarBackButton: View {
 struct MainAppPage<Content: View>: View {
     let title: String?
     let subtitle: String?
+    /// The subtitle's full explanation, behind an ⓘ at the end of the line.
+    let subtitleInfo: String?
     let content: Content
 
     private let readingColumnMaximumWidth: CGFloat = 720
 
-    init(title: String? = nil, subtitle: String? = nil, @ViewBuilder content: () -> Content) {
+    init(
+        title: String? = nil,
+        subtitle: String? = nil,
+        subtitleInfo: String? = nil,
+        @ViewBuilder content: () -> Content
+    ) {
         self.title = title
         self.subtitle = subtitle
+        self.subtitleInfo = subtitleInfo
         self.content = content()
     }
 
@@ -737,10 +745,11 @@ struct MainAppPage<Content: View>: View {
                                 .foregroundColor(DS.Colors.textPrimary)
                         }
                         if let subtitle {
-                            Text(subtitle)
-                                .font(DS.Typography.body)
-                                .foregroundColor(DS.Colors.textSecondary)
-                                .fixedSize(horizontal: false, vertical: true)
+                            SettingsInfoLine(info: subtitleInfo) {
+                                Text(subtitle)
+                                    .font(DS.Typography.body)
+                                    .foregroundColor(DS.Colors.textSecondary)
+                            }
                         }
                     }
                 }

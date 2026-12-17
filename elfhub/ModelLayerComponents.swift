@@ -26,6 +26,8 @@ import SwiftUI
 struct ModelLayerCard<Content: View>: View {
     let title: String
     let subtitle: String
+    /// The subtitle's full explanation when the subtitle itself is kept short.
+    var info: String? = nil
     let isReady: Bool
     @ViewBuilder let content: () -> Content
 
@@ -36,10 +38,11 @@ struct ModelLayerCard<Content: View>: View {
                     Text(title)
                         .font(DS.Typography.headingSmall)
                         .foregroundColor(DS.Colors.textPrimary)
-                    Text(subtitle)
-                        .font(DS.Typography.interface(size: 12))
-                        .foregroundColor(DS.Colors.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                    SettingsInfoLine(info: info) {
+                        Text(subtitle)
+                            .font(DS.Typography.interface(size: 12))
+                            .foregroundColor(DS.Colors.textSecondary)
+                    }
                 }
 
                 Spacer()

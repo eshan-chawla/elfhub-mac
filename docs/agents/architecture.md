@@ -35,6 +35,13 @@
   AND a menu bar status item whose floating panel hosts the compact `CompanionPanelView`. The main window is the management surface
   (and where onboarding happens); the menu bar panel is the quick-access surface. Both share row-level components from
   `CompanionPanelComponents.swift` and `ModelLayerComponents.swift`.
+- **Settings text**: Settings lines stay short and nothing is dropped. (1) Page subtitles, section captions and layer-card subtitles are at
+  most 80 characters. (2) Row details (`SettingsToggleRow.detail`, `SettingsLabeledRow.detail`, `SettingsRowDetail`) are at most 14 words.
+  (3) What a short line drops goes word for word into `info:` — an ⓘ (`SettingsInfoButton`, a 320 pt popover) at the end of the line it
+  expands (`SettingsInfoLine`); `SettingsCategory.subtitleInfo` holds the old page subtitles. (4) Text for one choice shows only for the
+  current choice; the ⓘ keeps every choice's sentence. (5) Rare rows go in a `SettingsMoreDisclosure` at the end of their section (closed on
+  every visit; never a row that can show a warning or a setup step). (6) Warnings, button titles, editor panels, sheets, tooltips,
+  onboarding and the Elf pages are exempt. (7) Custom rows show their detail through `SettingsRowDetail`.
 - **Framework**: SwiftUI (macOS native) with AppKit bridging for panels, overlay, and secondary windows
 - **Pattern**: MVVM with `@StateObject` / `@Published` state management
 - **Three Model Layers** (each configured independently in Settings › Models, and in onboarding step 2): speech-to-text

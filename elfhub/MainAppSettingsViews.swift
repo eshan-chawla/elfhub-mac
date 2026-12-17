@@ -64,24 +64,44 @@ enum SettingsCategory: String, CaseIterable, Identifiable, Hashable {
         }
     }
 
+    /// One line under the page title (at most 80 characters); the longer
+    /// explanation, where there is one, sits behind the ⓘ (`subtitleInfo`).
     var subtitle: String {
         switch self {
         case .general:
             return "Startup, sounds, updates, and the tutorial and setup."
         case .models:
+            return "The language model, speech-to-text and the voice."
+        case .providersAndKeys:
+            return "Your keys and sign-ins, each saved once in your Keychain."
+        case .usageAndLimits:
+            return "Tokens and estimated cost of your model requests, kept on this Mac."
+        case .tools:
+            return "Act on your screen, search the web, and reach pages and folders."
+        case .kits:
+            return "Packaged commands every Elf can run, like loading the extension into Chrome."
+        case .controls:
+            return "How you talk to elfhub, how to stop it, and how it reports back."
+        case .privacy:
+            return "Permissions, chats, screenshots, and what's never captured or acted on."
+        }
+    }
+
+    /// The page's earlier, longer subtitle, word for word, shown in the ⓘ
+    /// popover so shortening the line drops nothing. Nil where the subtitle
+    /// already says it all.
+    var subtitleInfo: String? {
+        switch self {
+        case .models:
             return "Speech-to-text, the language model and the voice. Requests go straight from this app to the services you pick — or stay on this Mac with local models. Keys are saved once, under Providers & keys."
         case .providersAndKeys:
             return "Your keys and sign-ins. Each key is saved once and used wherever its service can help: models, speech recognition, voices and web search."
-        case .usageAndLimits:
-            return "Tokens and estimated cost of your model requests, kept on this Mac."
         case .tools:
             return "What your Elfs can do beyond the model: act on your screen, search the web, and use the web and your folders. Whatever you pick, the pages they open are fetched by this Mac."
         case .kits:
             return "Packaged commands every Elf can run on its own, like loading the extension into Chrome. A kit that doesn't come with elfhub is checked before its first use."
-        case .controls:
-            return "How you talk to elfhub and how to stop it, and how replies and background work report back."
-        case .privacy:
-            return "What macOS allows elfhub to do, chat history and screenshots, and what's never captured or acted on."
+        case .general, .usageAndLimits, .controls, .privacy:
+            return nil
         }
     }
 }
@@ -95,7 +115,11 @@ struct SettingsCategoryPage: View {
     let settingsCategory: SettingsCategory
 
     var body: some View {
-        MainAppPage(title: settingsCategory.displayTitle, subtitle: settingsCategory.subtitle) {
+        MainAppPage(
+            title: settingsCategory.displayTitle,
+            subtitle: settingsCategory.subtitle,
+            subtitleInfo: settingsCategory.subtitleInfo
+        ) {
             switch settingsCategory {
             case .general:
                 GeneralSettingsContent(companionManager: companionManager)

@@ -79,6 +79,8 @@ struct SettingsRowIcon: View {
 struct SettingsSection<Content: View>: View {
     let title: String
     var caption: String? = nil
+    /// The caption's full explanation when the caption itself is kept short.
+    var info: String? = nil
     var trailingAccessory: AnyView? = nil
     @ViewBuilder let content: () -> Content
 
@@ -94,11 +96,12 @@ struct SettingsSection<Content: View>: View {
                 }
             }
             if let caption {
-                Text(caption)
-                    .font(DS.Typography.interface(size: 12))
-                    .foregroundColor(DS.Colors.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 4)
+                SettingsInfoLine(info: info) {
+                    Text(caption)
+                        .font(DS.Typography.interface(size: 12))
+                        .foregroundColor(DS.Colors.textSecondary)
+                }
+                .padding(.top, 4)
             }
             VStack(alignment: .leading, spacing: 0) {
                 content()
@@ -127,24 +130,154 @@ struct SettingsRowDivider: View {
 struct SettingsLabeledRow<Control: View>: View {
     let title: String
     var detail: String? = nil
+    /// The row's full explanation; the ⓘ sits at the end of the detail line,
+    /// or after the title when the row has no detail.
+    var info: String? = nil
     @ViewBuilder let control: () -> Control
 
     var body: some View {
         HStack(alignment: .center, spacing: 16) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(title)
-                    .font(SettingsRowMetrics.titleFont(usesSettingsListStyle: true))
-                    .foregroundColor(SettingsRowMetrics.titleColor(usesSettingsListStyle: true))
+                SettingsInfoLine(info: detail == nil ? info : nil) {
+                    Text(title)
+                        .font(SettingsRowMetrics.titleFont(usesSettingsListStyle: true))
+                        .foregroundColor(SettingsRowMetrics.titleColor(usesSettingsListStyle: true))
+                }
                 if let detail {
-                    Text(detail)
-                        .font(SettingsRowMetrics.detailFont(usesSettingsListStyle: true))
-                        .foregroundColor(SettingsRowMetrics.detailColor(usesSettingsListStyle: true))
-                        .fixedSize(horizontal: false, vertical: true)
+                    SettingsInfoLine(info: info) {
+                        Text(detail)
+                            .font(SettingsRowMetrics.detailFont(usesSettingsListStyle: true))
+                            .foregroundColor(SettingsRowMetrics.detailColor(usesSettingsListStyle: true))
+                    }
                 }
             }
             Spacer(minLength: 8)
             control()
         }
         .padding(.vertical, SettingsRowMetrics.verticalPadding(usesSettingsListStyle: true))
+    }
+}
+
+// MARK: - Info button
+
+/// A small ⓘ whose popover holds a line's full explanation word for word, so
+/// the visible line can stay short without losing anything (privacy and
+/// network disclosures included).
+struct SettingsInfoButton: View {
+    let explanation: String
+
+    @State private var isExplanationShown = false
+    @State private var isHovering = false
+
+    var body: some View {
+        Button {
+            isExplanationShown.toggle()
+        } label: {
+            Image(systemName: "info.circle")
+                .font(DS.Typography.interface(size: 12))
+                .foregroundColor(isHovering ? DS.Colors.textSecondary : DS.Colors.textTertiary)
+        }
+        .buttonStyle(.plain)
+        .pointerCursor()
+        .onHover { isHovering = $0 }
+        .accessibilityLabel("More information")
+        .help("More information")
+        .popover(isPresented: $isExplanationShown, arrowEdge: .bottom) {
+            // Paragraph breaks (\n\n) in an explanation render as they are.
+            Text(explanation)
+                .font(DS.Typography.body)
+                .foregroundColor(DS.Colors.textPrimary)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(width: 320, alignment: .leading)
+                .padding(14)
+        }
+    }
+}
+
+/// A line of text with its ⓘ at the end. The ⓘ is a separate trailing view
+/// (not text) so it stays clickable and keeps its own hover.
+struct SettingsInfoLine<Line: View>: View {
+    let info: String?
+    @ViewBuilder let line: () -> Line
+
+    var body: some View {
+        if let info {
+            HStack(alignment: .firstTextBaseline, spacing: 5) {
+                line()
+                    .fixedSize(horizontal: false, vertical: true)
+                SettingsInfoButton(explanation: info)
+                Spacer(minLength: 0)
+            }
+        } else {
+            line()
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+// MARK: - Row detail
+
+/// The grey line under a custom row's title, in the same type as the shared
+/// rows' details. Custom rows use this so the Settings text check can see
+/// their wording.
+struct SettingsRowDetail: View {
+    let text: String
+
+    @Environment(\.usesSettingsListStyle) private var usesSettingsListStyle
+
+    var body: some View {
+        Text(text)
+            .font(SettingsRowMetrics.detailFont(usesSettingsListStyle: usesSettingsListStyle))
+            .foregroundColor(SettingsRowMetrics.detailColor(usesSettingsListStyle: usesSettingsListStyle))
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+// MARK: - More disclosure
+
+/// Holds a section's rare rows behind a "More" row. It starts closed on every
+/// visit (the state is not remembered) so the page opens short.
+struct SettingsMoreDisclosure<Content: View>: View {
+    let title: String
+    @ViewBuilder let content: () -> Content
+
+    @State private var isOpen = false
+    @State private var isHovering = false
+
+    init(title: String = "More", @ViewBuilder content: @escaping () -> Content) {
+        self.title = title
+        self.content = content
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                isOpen.toggle()
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: isOpen ? "chevron.down" : "chevron.right")
+                        .font(DS.Typography.interface(size: 10, weight: .semibold))
+                        .frame(width: 12)
+                    Text(title)
+                        .font(SettingsRowMetrics.titleFont(usesSettingsListStyle: true))
+                    Spacer(minLength: 0)
+                }
+                .foregroundColor(isHovering ? DS.Colors.textPrimary : DS.Colors.textSecondary)
+                .padding(.vertical, SettingsRowMetrics.verticalPadding(usesSettingsListStyle: true))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .pointerCursor()
+            .onHover { isHovering = $0 }
+            .accessibilityLabel(title)
+            .accessibilityValue(isOpen ? "expanded" : "collapsed")
+
+            if isOpen {
+                VStack(alignment: .leading, spacing: 0) {
+                    content()
+                }
+            }
+        }
     }
 }

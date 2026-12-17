@@ -444,7 +444,7 @@ One entry per test file, with what it covers.
   `aChatThatReadOutsideContentKeepsSayingSoAcrossSavesAndRelaunches`: `hasReadOutsideContent` false for older files, kept when an
   older copy is saved again and across a relaunch, only on the chat marked)
 - `UserScreenInkTests` (stroke recording, ink into screenshot pixels and image, mark description, modifier safety net)
-- `MainAppNavigationTests` (Settings and Back, the eight pages in order, no text naming a page by its old name, the Back row naming where it returns, elf pages and falling back to main when an elf is gone)
+- `MainAppNavigationTests` (Settings and Back, the eight pages in order, no text naming a page by its old name, the Back row naming where it returns, elf pages and falling back to main when an elf is gone, page subtitles of at most 80 characters with their longer text behind `subtitleInfo`)
 - `ChatTitleTests` (when a chat gets a generated title, never over a renamed one, old chats load, the small request, cleaning answers,
   rename keeps the chat's place, date groups, search, which chats the sidebar lists: Recents, All chats, none when folded)
 - `NotepadTests` (notepad tags, blocks, copies, replies as markdown and safe links, lines in step with speech, prompt, chat history)
