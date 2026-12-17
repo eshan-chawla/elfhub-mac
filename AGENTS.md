@@ -77,6 +77,8 @@ open elfhub.xcodeproj
 
 # Known non-blocking warnings: Swift 6 concurrency warnings,
 # deprecated onChange warning in TextChatView.swift. Do NOT attempt to fix these.
+
+# CI: .github/workflows/unit-tests.yml runs the unit tests on every pull request.
 ```
 
 **Do NOT run `xcodebuild` from the terminal** — it invalidates TCC (Transparency, Consent, and Control) permissions and the app will need to re-request screen recording, accessibility, etc.
