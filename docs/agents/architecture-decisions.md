@@ -13,7 +13,7 @@ web search tool (`web_search_20260209`, run by Anthropic, `ElfAgentLoop.provider
 plan's and Gemini's own search aren't wired yet) — and fetch the pages they were led to (`FetchPageURLPolicy`; hosts resolved and checked so
 nothing on the user's network is reached). The main Elf's memory and chat titles send chat text to that same chosen model in the background
 (both switchable in Settings › Privacy & permissions). Nothing else is contacted — no account or analytics — except the update check below,
-the balance check the user presses in Settings › Accounts (OpenRouter, DeepSeek, ElevenLabs, with the key already saved for them),
+the balance check the user presses in Settings › Providers & keys (OpenRouter, DeepSeek, ElevenLabs, with the key already saved for them),
 Hugging Face when the user presses Download on an on-device speech or voice model (anonymously: `OnDeviceVoiceModelStore` never sends a
 Hugging Face token), and the official kit registry on GitHub (once a day while "Keep official kits up to date" is on, the default, and when
 the user presses Browse, Add or Update in Settings › Kits). "Get a key" / "Get Ollama" links open in the user's browser; the app never

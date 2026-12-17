@@ -3,7 +3,7 @@
 //  elfhub
 //
 //  Live speech recognition with OpenAI's gpt-live-transcribe, using the
-//  user's OpenAI key (Settings › Accounts). The socket is OpenAI's Realtime
+//  user's OpenAI key (Settings › Providers & keys). The socket is OpenAI's Realtime
 //  API in transcription mode (`wss://api.openai.com/v1/realtime?intent=
 //  transcription`, the key as a Bearer header). The first message asks for
 //  a transcription session: 24 kHz 16-bit PCM, the Elfs' names and the
@@ -272,7 +272,7 @@ final class OpenAILiveTranscriptionProvider: BuddyTranscriptionProvider {
     }
 
     var unavailableExplanation: String? {
-        isConfigured ? nil : "Add your OpenAI key in Settings › Accounts to use OpenAI live speech recognition."
+        isConfigured ? nil : "Add your OpenAI key in Settings › Providers & keys to use OpenAI live speech recognition."
     }
 
     /// One long-lived URLSession shared by every session (a session per

@@ -71,8 +71,9 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `ElfAvatarColorPicker`, `NaturalVoiceDownloadStatusRow`.
 - **`ElfNamingPrompt.swift`** (~40 lines) — When to offer the one-time "Name your elf" card (`ElfNamingPrompt`) and the voice preview
   sentence in the elf's name (`ElfVoicePreview`).
-- **`MainAppSettingsViews.swift`** (~980 lines) — `SettingsCategory` (seven pages, in order: General — startup, sounds, error reports, usage
-  and cost, updates, then Tutorial and setup last (Replay the tutorial, Redo onboarding…); Accounts (`AccountsSettingsContent`); Models;
+- **`MainAppSettingsViews.swift`** (~980 lines) — `SettingsCategory` (eight pages, in order: General — startup, sounds, error reports,
+  updates, then Tutorial and setup last (Replay the tutorial, Redo onboarding…); Models; Providers & keys (`AccountsSettingsContent`);
+  Usage & limits (`UsageAndLimitsSettingsContent`, hosting the usage section);
   Tools & capabilities — acting on your screen (Take actions, every "Before acting" mode explained, `explainsEveryMode`, steps per task, the
   model for screen work (`ScreenAgentModelSettingsRow`), spoken stop, "Record screen agent runs" (`RunTraceRecordingSettingsRow`), the
   browser extension (`BrowserExtensionSettingsRow`), the pending consent card), web search and the Elfs' reach; Kits
@@ -1036,13 +1037,13 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `LanguageModelPrices.json`, model matching), `LanguageModelPricing` (price list, reported cost, on this Mac, ChatGPT plan, unknown),
   `LanguageModelUserPrices`, `LanguageModelUsageTotals` / `Entry` / `Period` / `Summary`, `LanguageModelUsageLedger` (daily totals saved on
   this Mac) and `UsageRecordingLanguageModelProvider`.
-- **`LanguageModelUsageViews.swift`** (~390 lines) — Settings › General › Usage and cost (`LanguageModelUsageSettingsSection`), the price
+- **`LanguageModelUsageViews.swift`** (~390 lines) — the Usage & limits page (`LanguageModelUsageSettingsSection`), the price
   editor for a model without a price, number formatting.
 - **`ServiceAccounts.swift`** (~860 lines) — Keys saved once: `ServiceAccountProvider` (what each service's key powers, key pages, hosts and
   presets), `ServiceAccountKind` (`forLanguageModel`: nil only when the model takes no key), `ServiceAccount`, `ServiceAccountSlot`,
   `ServiceAccountResolver` (pure), the secret storages (Keychain; in memory for tests), `ServiceAccountStore` (accounts, slots, keys per
   use, usages, importing older builds' keys), `ServiceAccountMigration` and `ServiceAccountKeyCheck` ("Check key").
-- **`ServiceAccountViews.swift`** (~675 lines) — `AccountKeyPicker` (the key control every editor uses) and Settings › Accounts
+- **`ServiceAccountViews.swift`** (~675 lines) — `AccountKeyPicker` (the key control every editor uses) and Settings › Providers & keys
   (`AccountsSettingsContent`: the ChatGPT sign-in, each key with what uses it, Add a key grouped Models / Speech and voice / Web search,
   rename / replace / check / remove, balances per key), `AccountAddGroup`, `ServiceAccountRemovalFallback`.
 - **`ElevenLabsScribeTranscriptionProvider.swift`** (~695 lines) — ElevenLabs Scribe realtime speech recognition:
@@ -1074,7 +1075,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ProviderAccountBalance.swift`** (~420 lines) — What's left on the user's accounts, for providers whose API reports it with an ordinary
   key: `ProviderAccountBalanceService` (OpenRouter `GET /api/v1/key` — the key's limit or spend; DeepSeek `GET /user/balance`; ElevenLabs
   `GET /v1/user/subscription` — characters left; matched by preset or address), `ProviderAccountBalanceParsing` (pure),
-  `ProviderAccountBalanceAccounts` (one per saved key of those services, listing what uses it; shown on Settings › Accounts) and
+  `ProviderAccountBalanceAccounts` (one per saved key of those services, listing what uses it; shown on Settings › Providers & keys) and
   `ProviderAccountBalanceChecker` (asks only when the user presses Check, never in the unit-test host). Anthropic, OpenAI and Gemini need
   admin keys for this, and OpenRouter's account credits a management key, so they aren't asked.
 - **`LanguageModelPrices.json`** (~80 lines) — Prices per million tokens (input, cache write, cache read, output, long-prompt cards) and web

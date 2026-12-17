@@ -100,7 +100,7 @@ final class CompanionManager: ObservableObject {
     /// Models UI can read/edit it.
     let providerConfigurationStore = ProviderConfigurationStore()
     private var providerConfigurationStoreCancellable: AnyCancellable?
-    /// Rebuilds speech recognition when a saved key changes (Settings › Accounts).
+    /// Rebuilds speech recognition when a saved key changes (Settings › Providers & keys).
     private var serviceAccountStoreCancellable: AnyCancellable?
 
     /// Text chats, saved only on this Mac.

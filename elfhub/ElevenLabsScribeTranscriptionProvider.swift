@@ -3,7 +3,7 @@
 //  elfhub
 //
 //  Streaming speech recognition with ElevenLabs Scribe (realtime), using the
-//  same ElevenLabs key as the voice (Settings › Accounts). While the
+//  same ElevenLabs key as the voice (Settings › Providers & keys). While the
 //  push-to-talk keys are held, microphone audio goes to Scribe as 16 kHz
 //  16-bit PCM in base64 chunks of at least 100 ms (ElevenLabs asks for
 //  0.1–1 s; one message per tap buffer was too many); partial transcripts
@@ -276,7 +276,7 @@ final class ElevenLabsScribeTranscriptionProvider: BuddyTranscriptionProvider {
     }
 
     var unavailableExplanation: String? {
-        isConfigured ? nil : "Add your ElevenLabs key in Settings › Accounts to use ElevenLabs Scribe."
+        isConfigured ? nil : "Add your ElevenLabs key in Settings › Providers & keys to use ElevenLabs Scribe."
     }
 
     /// One long-lived URLSession shared by every session (a session per

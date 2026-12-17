@@ -54,13 +54,13 @@ elfhub is **desktop-first and bring-your-own-key**. There is no elfhub server, a
 - **Kits.** Saved commands — a script, a web page job or steps on screen — that your Elfs run without asking you each time. A kit that isn't elfhub's own runs only after it passes a check, and official kits come from elfhub's registry on GitHub.
 - **Browser extension.** elfhub's Chrome extension reads pages for your Elf and runs a kit's page commands, only on that kit's own sites. elfhub never asks it for a private website, and on its own it never types into a page or goes online.
 - **Schedules.** Reminders, scheduled tasks and watches on a file or page, made only from your own words or by hand, and run only while elfhub is open and your Mac is awake. A reminder never calls a model, and a scheduled run sees the screen only if you say yes.
-- **Accounts.** Each key is saved once, in your Keychain, and picked wherever it's needed. **Check balances** asks OpenRouter, DeepSeek and ElevenLabs what's left on your account.
+- **Providers & keys.** Each key is saved once, in your Keychain, and picked wherever it's needed. **Check balances** asks OpenRouter, DeepSeek and ElevenLabs what's left on your account.
 
 ### Chat, history and costs
 
 - **Every chat saved on your Mac**, searchable, renamable, named for you after the first reply (optional), with a fresh chat after a quiet half hour.
 - **Screenshots in context** (optional): see the screenshot each question sent, with a Before / After switch for your drawing and the Elf's marks.
-- **Usage and cost**: tokens and an estimated cost per model and kind of work, kept only on your Mac.
+- **Usage & limits**: tokens and an estimated cost per model and kind of work, kept only on your Mac.
 - **Built to stay affordable on long sessions**: prompt caching, a trimmed history, and only the newest screenshots of a long screen run are sent.
 
 ## Your models, your choice

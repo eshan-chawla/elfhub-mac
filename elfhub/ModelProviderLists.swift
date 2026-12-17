@@ -114,7 +114,7 @@ struct TextToSpeechSetupState: Equatable {
     /// say for Scribe, doesn't add the row).
     var isElevenLabsSetUp: Bool
     var openAICompatibleBaseURL: String
-    /// A key is saved for the endpoint's service (Settings › Accounts).
+    /// A key is saved for the endpoint's service (Settings › Providers & keys).
     var hasOpenAICompatibleKey: Bool
     /// True once an endpoint was saved: an OpenAI key saved for a model
     /// doesn't make an OpenAI voice by itself.
@@ -201,7 +201,7 @@ enum TextToSpeechProviderList {
     }
 
     /// A tile's second line: the voice it would replace, else "key saved"
-    /// when its service's key is already in Accounts.
+    /// when its service's key is already in Providers & keys.
     static func tileSubtitle(for addChoice: TextToSpeechAddChoice, setupState: TextToSpeechSetupState) -> String? {
         if let replacedEndpointTitle = endpointReplacedByAdding(addChoice, setupState: setupState) {
             return "replaces \(replacedEndpointTitle)"
@@ -257,7 +257,7 @@ struct SpeechToTextSetupState: Equatable {
     var activeChoice: TranscriptionProviderChoice
     var isAssemblyAISetUp: Bool
     var whisperBaseURL: String
-    /// A key is saved for the endpoint's service (Settings › Accounts).
+    /// A key is saved for the endpoint's service (Settings › Providers & keys).
     var hasWhisperKey: Bool
     /// True once an endpoint was saved: an OpenAI key saved for a model
     /// doesn't make OpenAI speech recognition by itself.
@@ -361,7 +361,7 @@ enum SpeechToTextProviderList {
     }
 
     /// A tile's second line: the endpoint it would replace, else "key
-    /// saved" when its service's key is already in Accounts.
+    /// saved" when its service's key is already in Providers & keys.
     static func tileSubtitle(for addChoice: SpeechToTextAddChoice, setupState: SpeechToTextSetupState) -> String? {
         if let replacedEndpointTitle = endpointReplacedByAdding(addChoice, setupState: setupState) {
             return "replaces \(replacedEndpointTitle)"

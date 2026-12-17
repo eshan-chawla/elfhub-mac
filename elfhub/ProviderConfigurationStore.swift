@@ -35,7 +35,7 @@ final class ProviderConfigurationStore: ObservableObject {
     /// watch this store also refresh when the sign-in changes.
     private var chatGPTPlanAccountChangeSubscription: AnyCancellable?
     private var chatGPTPlanSignInCompletedSubscription: AnyCancellable?
-    /// Readiness depends on the saved keys too (Settings › Accounts).
+    /// Readiness depends on the saved keys too (Settings › Providers & keys).
     private var serviceAccountChangeSubscription: AnyCancellable?
 
     /// Saved entries this build couldn't read (say, a kind added by a newer
@@ -151,7 +151,7 @@ final class ProviderConfigurationStore: ObservableObject {
         persist()
     }
 
-    /// Removes a model. Its key stays in Settings › Accounts for other
+    /// Removes a model. Its key stays in Settings › Providers & keys for other
     /// models and layers; only removing the account deletes it.
     func delete(id: UUID) {
         configurations.removeAll { $0.id == id }
@@ -246,8 +246,8 @@ final class ProviderConfigurationStore: ObservableObject {
     // MARK: - Building the live provider
 
     /// Builds a provider for one of the stored configurations, with its key.
-    /// Every request it makes is counted in Settings › General › Usage and
-    /// cost (`UsageRecordingLanguageModelProvider`).
+    /// Every request it makes is counted in Settings › Usage & limits
+    /// (`UsageRecordingLanguageModelProvider`).
     func makeProvider(for configuration: ProviderConfiguration) throws -> LanguageModelProvider {
         UsageRecordingLanguageModelProvider(
             wrapping: try Self.makeProvider(for: configuration, apiKey: ServiceAccountStore.shared.key(forLanguageModel: configuration)),
@@ -404,7 +404,7 @@ final class ProviderConfigurationStore: ObservableObject {
 // MARK: - Local server discovery
 
 /// Talks to providers outside a chat turn: listing models (Add a model's
-/// Continue, and "Check key" in Settings › Accounts).
+/// Continue, and "Check key" in Settings › Providers & keys).
 enum LocalModelServerDiscovery {
 
     /// The model-list request for a kind (its own route and auth header); nil

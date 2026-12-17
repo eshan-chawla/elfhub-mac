@@ -75,7 +75,8 @@ struct VisualSnapshotTests {
             ("chat", .chat),
             ("elf-main", .elf(ElfManager.mainElfIdentifier)),
             ("settings-general", .settings(.general)),
-            ("settings-accounts", .settings(.accounts)),
+            ("settings-providers-and-keys", .settings(.providersAndKeys)),
+            ("settings-usage-and-limits", .settings(.usageAndLimits)),
             ("settings-models", .settings(.models)),
             ("settings-tools", .settings(.tools)),
             ("settings-controls", .settings(.controls)),
@@ -111,8 +112,8 @@ struct VisualSnapshotTests {
         }
         for appearanceName in [NSAppearance.Name.aqua, .darkAqua] {
             try await writeSnapshot(
-                of: MainAppView(companionManager: CompanionManager.shared, initialSection: .settings(.accounts), showsPagesBeforeSetupForSnapshots: true),
-                named: "main-settings-accounts-with-keys",
+                of: MainAppView(companionManager: CompanionManager.shared, initialSection: .settings(.providersAndKeys), showsPagesBeforeSetupForSnapshots: true),
+                named: "main-settings-providers-and-keys-with-keys",
                 size: NSSize(width: 1100, height: 760),
                 appearanceName: appearanceName
             )

@@ -9,7 +9,7 @@
 //  save), "Custom URL…" straight at the address. A row's pencil opens the
 //  same sheet on the model step. The ChatGPT plan keeps its own sign-in
 //  panel, and Ollama its download helper, both inline here. Keys come from
-//  Settings › Accounts (`AccountKeyPicker`): saved once per service, used
+//  Settings › Providers & keys (`AccountKeyPicker`): saved once per service, used
 //  by every model of it, and never shown back. Embedded in onboarding and
 //  in Settings › Models.
 //
@@ -30,7 +30,7 @@ struct ProviderSettingsView: View {
     @State private var isShowingChatGPTPlanEditor = false
     /// The Ollama download helper is open.
     @State private var isShowingOnDeviceModelDownloads = false
-    /// The model waiting for "Remove" to be confirmed (its key stays in Accounts).
+    /// The model waiting for "Remove" to be confirmed (its key stays in Providers & keys).
     @State private var configurationPendingRemoval: ProviderConfiguration?
 
     var body: some View {
@@ -75,8 +75,8 @@ struct ProviderSettingsView: View {
             }
         } message: {
             Text(configurationPendingRemoval?.id == store.activeConfigurationID
-                 ? "Your Elf switches to another model. Its key stays in Settings › Accounts."
-                 : "Its key stays in Settings › Accounts.")
+                 ? "Your Elf switches to another model. Its key stays in Settings › Providers & keys."
+                 : "Its key stays in Settings › Providers & keys.")
         }
     }
 

@@ -2,7 +2,7 @@
 //  LanguageModelUsageViews.swift
 //  elfhub
 //
-//  Settings › General › Usage and cost: the tokens elfhub's model requests
+//  Settings › Usage & limits: the tokens elfhub's model requests
 //  used and their estimated cost, for today, the last 7 or 30 days or all
 //  time — in all, per model and per kind of work — from the counts in
 //  `LanguageModelUsageLedger`. A model the price list doesn't know can be

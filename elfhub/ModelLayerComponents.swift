@@ -304,7 +304,7 @@ struct SpeechToTextLayerSection: View {
     @ObservedObject var companionManager: CompanionManager
     @ObservedObject var onDeviceModelAssistant: OnDeviceModelAssistant
     @ObservedObject private var onDeviceVoiceModelStore = OnDeviceVoiceModelLayers.shared.store
-    /// Keys are saved once per service (Settings › Accounts).
+    /// Keys are saved once per service (Settings › Providers & keys).
     @ObservedObject private var serviceAccountStore: ServiceAccountStore = .shared
 
     @State private var whisperBaseURLInput = WhisperTranscriptionSettings.baseURL
@@ -315,7 +315,7 @@ struct SpeechToTextLayerSection: View {
     /// one push-to-talk uses.
     @State private var isAddingNewChoice = false
     @State private var isShowingAddPicker = false
-    /// The provider waiting for "Remove" to be confirmed (its key stays in Accounts).
+    /// The provider waiting for "Remove" to be confirmed (its key stays in Providers & keys).
     @State private var choicePendingRemoval: TranscriptionProviderChoice?
 
     var body: some View {
@@ -361,8 +361,8 @@ struct SpeechToTextLayerSection: View {
             }
         } message: {
             Text(choicePendingRemoval == companionManager.transcriptionProviderChoice
-                 ? "Push-to-talk switches to Apple's speech recognition. Its key stays in Settings › Accounts."
-                 : "Its key stays in Settings › Accounts.")
+                 ? "Push-to-talk switches to Apple's speech recognition. Its key stays in Settings › Providers & keys."
+                 : "Its key stays in Settings › Providers & keys.")
         }
     }
 
@@ -571,7 +571,7 @@ struct SpeechToTextLayerSection: View {
         isAddingNewChoice = false
     }
 
-    /// Takes the row out of this layer; its key stays in Settings › Accounts.
+    /// Takes the row out of this layer; its key stays in Settings › Providers & keys.
     private func remove(_ transcriptionProviderChoice: TranscriptionProviderChoice) {
         switch transcriptionProviderChoice {
         case .assemblyAI:
@@ -1001,7 +1001,7 @@ struct OnDeviceLanguageModelAssistantView: View {
 struct TextToSpeechLayerSection: View {
     @ObservedObject var companionManager: CompanionManager
     @ObservedObject private var onDeviceVoiceModelStore = OnDeviceVoiceModelLayers.shared.store
-    /// Keys are saved once per service (Settings › Accounts).
+    /// Keys are saved once per service (Settings › Providers & keys).
     @ObservedObject private var serviceAccountStore: ServiceAccountStore = .shared
 
     @State private var speechBaseURLInput = OpenAICompatibleSpeechSettings.baseURL
@@ -1015,7 +1015,7 @@ struct TextToSpeechLayerSection: View {
     /// voice in use.
     @State private var isAddingNewMode = false
     @State private var isShowingAddPicker = false
-    /// The voice waiting for "Remove" to be confirmed (its key stays in Accounts).
+    /// The voice waiting for "Remove" to be confirmed (its key stays in Providers & keys).
     @State private var modePendingRemoval: SpeechOutputMode?
 
     var body: some View {
@@ -1069,8 +1069,8 @@ struct TextToSpeechLayerSection: View {
             }
         } message: {
             Text(modePendingRemoval == companionManager.speechOutputMode
-                 ? "Your Elf switches to Apple's voices. Its key stays in Settings › Accounts."
-                 : "Its key stays in Settings › Accounts.")
+                 ? "Your Elf switches to Apple's voices. Its key stays in Settings › Providers & keys."
+                 : "Its key stays in Settings › Providers & keys.")
         }
     }
 
@@ -1251,7 +1251,7 @@ struct TextToSpeechLayerSection: View {
         }
     }
 
-    /// Takes the voice out of this layer; its key stays in Settings › Accounts.
+    /// Takes the voice out of this layer; its key stays in Settings › Providers & keys.
     private func remove(_ speechOutputMode: SpeechOutputMode) {
         switch speechOutputMode {
         case .elevenLabs:

@@ -21,9 +21,9 @@
   bug report, a feature request or a question (`SupportRequestKind`, each its own issue title, label and template), then email the
   developers and the website's report form, each opened in the user's browser or mail app, links in `SupportLinks.published`, rows
   without a link hidden); no home page; Settings (the sidebar row, or ⌘, / the app menu's "Settings…" — `OpenSettingsMenuItem` in
-  `elfhubApp.swift`, replacing the empty SwiftUI Settings scene's item) swaps the sidebar to its categories (General, Accounts, Models,
-  Tools & capabilities, Kits, Controls, Privacy & permissions — the sidebar's Settings row and ⌘, open General; model-setup links open
-  Models) with a full-width "Back to chat / <Elf> / the tutorial" row (`MainAppNavigation.settingsBackTitle`), Esc and ⌘[ going back
+  `elfhubApp.swift`, replacing the empty SwiftUI Settings scene's item) swaps the sidebar to its categories (General, Models, Providers & keys,
+  Usage & limits, Tools & capabilities, Kits, Controls, Privacy & permissions — the sidebar's Settings row and ⌘, open General;
+  model-setup links open Models) with a full-width "Back to chat / <Elf> / the tutorial" row (`MainAppNavigation.settingsBackTitle`), Esc and ⌘[ going back
   too; the title bar is part of the content (`MainWindowChrome.swift`, `MainWindowPresenter.applyContentTitleBar`:
   `.fullSizeContentView`, hidden title, transparent title bar, no separator, an empty unified toolbar so the band is 52 pt with the
   window buttons centered, `safeAreaRegions = []` so nothing stretches into it; the sidebar's band holds the window buttons then the
@@ -78,7 +78,7 @@
   image's label (screen + coordinate space) next to the image; requests default to 8192 output tokens so thinking never truncates a reply.
   Every request body (and every raw block, item or tool input kept for replay) is serialized with sorted keys
   (`LanguageModelWireFormatSupport.requestBodyData(for:)`), so the same request is always the same bytes and the prompt cache reads it.
-  **Usage and cost**: every provider reports `LanguageModelUsage` the same way (`inputTokens` = input neither read from nor written to the
+  **Usage & limits** (the page's own name; the section is still "Usage and cost"): every provider reports `LanguageModelUsage` the same way (`inputTokens` = input neither read from nor written to the
   cache; Claude as reported, OpenAI-compatible — `stream_options.include_usage` asked only of
   `ProviderConfigurationStore.presetIdentifiersThatReportUsageWhenAsked`, usage read from any chunk that carries it,
   `prompt_tokens_details.cached_tokens` / DeepSeek's `prompt_cache_hit_tokens` and OpenRouter's `cost` —, the Responses API and Gemini's
@@ -89,8 +89,8 @@
   a burst, a throwaway folder in the test host), priced when recorded by `LanguageModelPricing`: the bundled, dated
   `LanguageModelPrices.json` (Anthropic direct only, OpenAI, Gemini; cache-write and cache-read rates, long-prompt rate cards, Claude's web
   search per thousand; exact or dated/suffixed model ids, longest match), OpenRouter's reported cost, free on this Mac, nothing extra on the
-  ChatGPT plan, else unknown — a price the user sets for such a model (`LanguageModelUserPrices`) applies when shown. Settings › General
-  shows it (`LanguageModelUsageSettingsSection`: Today / 7 days / 30 days / All time, estimated cost, tokens, requests, new / cached /
+  ChatGPT plan, else unknown — a price the user sets for such a model (`LanguageModelUserPrices`) applies when shown. The Usage & limits
+  page shows it (`LanguageModelUsageSettingsSection`: Today / 7 days / 30 days / All time, estimated cost, tokens, requests, new / cached /
   cache-write / output tokens and the cached share, by model with Set price…, by kind of work, the price list's date, Reset usage…). The
   add sheet's model lists and capability check aren't counted.
 - **Adding a language model** (`AddLanguageModelSheet` over the pure `AddLanguageModelDraft`, from "Add a model" and "Custom URL…" on the
@@ -243,7 +243,7 @@
   639-1 language, read at each recording's start) fixes the language for Scribe (`language_code`), Whisper endpoints (`language`;
   Automatic sends none, so they detect it) and Apple's recognition (the chosen language's locale in the user's region, else its main
   region, else the Mac's language); AssemblyAI and downloaded speech models pick their own.
-- **Accounts (keys saved once)**: every API key is a `ServiceAccount` of its service (`ServiceAccountProvider`: Anthropic, OpenAI,
+- **Providers & keys (keys saved once)**: every API key is a `ServiceAccount` of its service (`ServiceAccountProvider`: Anthropic, OpenAI,
   Gemini, OpenRouter, Mistral, xAI, Groq, DeepSeek, Together, ElevenLabs, AssemblyAI, Firecrawl, Brave, Tavily, Exa, or a custom
   endpoint by host), with a name ("OpenRouter · Work"); the key is only in the Keychain (`service-account-<uuid>`), the rest in
   UserDefaults (`serviceAccounts.v1`). Every layer the service can power uses it: a model through
@@ -256,7 +256,7 @@
   that it's set up and which account it picked (`ServiceAccountStore.slotSelections`); `ServiceAccountResolver` picks the chosen
   account, else the service's first, never another service's. A saved key alone never adds a row to a layer: Whisper and the
   OpenAI-compatible voice show once their endpoint is saved, the others once set up. Removing a model or a layer row keeps the key;
-  only removing the account in Settings › Accounts deletes it (speech recognition and a voice left without a key go back to Apple's,
+  only removing the account in Settings › Providers & keys deletes it (speech recognition and a voice left without a key go back to Apple's,
   `ServiceAccountRemovalFallback`). A web-search key shows "Web search" as used exactly when its search is the selected one
   (`usages(of:)` reads `WebSearchSettings.selectedPreset`, not set-up). Keys older builds saved per model, per speech slot and per web
   search service are imported at every launch (`ServiceAccountMigration`, from `ProviderConfigurationStore.init`, never in the
@@ -264,7 +264,7 @@
   (`legacyKeychainAccountNames`: replacing the key updates them, removing the account deletes them) and items already imported are
   skipped. A Keychain that refuses a key (locked, access denied) is told and changes nothing: adding, replacing and removing throw
   `ServiceAccountStoreError` (the editor, `AccountKeyPicker` and the model editor show it and stay open), a refused import is skipped
-  and retried next launch. The Accounts page shows a refusal at the row the user acted on and clears it when the Add picker opens or
+  and retried next launch. The Providers & keys page shows a refusal at the row the user acted on and clears it when the Add picker opens or
   the page appears again. A model with no saved account (its migration mapping not stored yet) uses the account of its own service
   whose old names include its own old key name (`account(forLanguageModel:)`), so two models on one service keep their own keys; never
   another service's. Check key (`ServiceAccountKeyCheck`, the user's own press; every service goes through one request function, so

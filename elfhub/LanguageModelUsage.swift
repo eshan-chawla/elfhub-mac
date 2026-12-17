@@ -3,7 +3,7 @@
 //  elfhub
 //
 //  How many tokens elfhub's model requests used, and about what they cost,
-//  for Settings › General › Usage and cost.
+//  for Settings › Usage & limits.
 //
 //  Every provider the app builds (`ProviderConfigurationStore.makeProvider`)
 //  is wrapped in `UsageRecordingLanguageModelProvider`, so chats, screen

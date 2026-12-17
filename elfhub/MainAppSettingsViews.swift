@@ -15,13 +15,15 @@ import SwiftUI
 // MARK: - Categories
 
 enum SettingsCategory: String, CaseIterable, Identifiable, Hashable {
-    /// Startup, sounds, usage and cost, updates, then the tutorial and setup.
+    /// Startup, sounds, updates, then the tutorial and setup.
     /// First, so Settings opens here.
     case general
+    case models
     /// Every key elfhub holds, saved once and used by every layer of its
     /// service, and the ChatGPT sign-in.
-    case accounts
-    case models
+    case providersAndKeys
+    /// Tokens and estimated cost of the model requests, kept on this Mac.
+    case usageAndLimits
     /// What Elfs can do beyond the model: act on your screen (computer use),
     /// search the web, and what they reach.
     case tools
@@ -39,8 +41,9 @@ enum SettingsCategory: String, CaseIterable, Identifiable, Hashable {
     var displayTitle: String {
         switch self {
         case .general: return "General"
-        case .accounts: return "Accounts"
         case .models: return "Models"
+        case .providersAndKeys: return "Providers & keys"
+        case .usageAndLimits: return "Usage & limits"
         case .tools: return "Tools & capabilities"
         case .kits: return "Kits"
         case .controls: return "Controls"
@@ -51,8 +54,9 @@ enum SettingsCategory: String, CaseIterable, Identifiable, Hashable {
     var systemImageName: String {
         switch self {
         case .general: return "gearshape"
-        case .accounts: return "key"
         case .models: return "cpu"
+        case .providersAndKeys: return "key"
+        case .usageAndLimits: return "chart.bar"
         case .tools: return "wrench.and.screwdriver"
         case .kits: return "shippingbox"
         case .controls: return "slider.horizontal.3"
@@ -63,11 +67,13 @@ enum SettingsCategory: String, CaseIterable, Identifiable, Hashable {
     var subtitle: String {
         switch self {
         case .general:
-            return "Startup, sounds, usage and cost, updates, and the tutorial and setup."
-        case .accounts:
-            return "Your keys and sign-ins. Each key is saved once and used wherever its service can help: models, speech recognition, voices and web search."
+            return "Startup, sounds, updates, and the tutorial and setup."
         case .models:
-            return "Speech-to-text, the language model and the voice. Requests go straight from this app to the services you pick — or stay on this Mac with local models. Keys are saved once, under Accounts."
+            return "Speech-to-text, the language model and the voice. Requests go straight from this app to the services you pick — or stay on this Mac with local models. Keys are saved once, under Providers & keys."
+        case .providersAndKeys:
+            return "Your keys and sign-ins. Each key is saved once and used wherever its service can help: models, speech recognition, voices and web search."
+        case .usageAndLimits:
+            return "Tokens and estimated cost of your model requests, kept on this Mac."
         case .tools:
             return "What your Elfs can do beyond the model: act on your screen, search the web, and use the web and your folders. Whatever you pick, the pages they open are fetched by this Mac."
         case .kits:
@@ -93,10 +99,12 @@ struct SettingsCategoryPage: View {
             switch settingsCategory {
             case .general:
                 GeneralSettingsContent(companionManager: companionManager)
-            case .accounts:
-                AccountsSettingsContent(companionManager: companionManager)
             case .models:
                 ModelsSettingsContent(companionManager: companionManager)
+            case .providersAndKeys:
+                AccountsSettingsContent(companionManager: companionManager)
+            case .usageAndLimits:
+                UsageAndLimitsSettingsContent()
             case .tools:
                 ToolsAndCapabilitiesSettingsContent(companionManager: companionManager)
             case .kits:
@@ -130,9 +138,6 @@ private struct GeneralSettingsContent: View {
             ErrorReportSettingsRow()
         }
 
-        LanguageModelUsageSettingsSection(usageLedger: LanguageModelUsageLedger.shared)
-            .padding(.top, 12)
-
         SettingsSection(title: "Updates") {
             AppUpdatesSettingsSection(appUpdateController: companionManager.appUpdateController)
         }
@@ -161,6 +166,15 @@ private struct GeneralSettingsContent: View {
         } message: {
             Text("elfhub shows setup from the first screen until you press Finish. Your Elfs, models, voices, chats and settings stay as they are, and each screen opens with them filled in.")
         }
+    }
+}
+
+// MARK: - Usage & limits
+
+/// Tokens and estimated cost of the model requests (`LanguageModelUsageViews.swift`).
+private struct UsageAndLimitsSettingsContent: View {
+    var body: some View {
+        LanguageModelUsageSettingsSection(usageLedger: LanguageModelUsageLedger.shared)
     }
 }
 
@@ -629,7 +643,7 @@ struct RunTraceStorageSettingsSection: View {
 /// the user's key, their own SearXNG or Firecrawl server — or off.
 private struct WebSearchSettingsCard: View {
     @State private var selectedPreset = WebSearchSettings.selectedPreset
-    /// The key is a saved account (Settings › Accounts).
+    /// The key is a saved account (Settings › Providers & keys).
     @ObservedObject private var serviceAccountStore: ServiceAccountStore = .shared
     @State private var savedKeyRevision = 0
     @State private var searxngBaseURLDraft = WebSearchSettings.searxngBaseURL

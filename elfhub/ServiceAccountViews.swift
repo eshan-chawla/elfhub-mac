@@ -2,7 +2,7 @@
 //  ServiceAccountViews.swift
 //  elfhub
 //
-//  Settings › Accounts — every key elfhub holds, once each, with what uses
+//  Settings › Providers & keys — every key elfhub holds, once each, with what uses
 //  it — and `AccountKeyPicker`, the one key control every model, speech,
 //  voice and web search editor uses: a key field when the service has no
 //  key yet, "Uses your OpenAI key (…a1b2)" when it has one, and a picker
@@ -96,8 +96,8 @@ struct AccountKeyPicker: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             Text(kind.provider.capabilities.count > 1
-                 ? "Saved once in your Keychain (Settings › Accounts) and used for \(kind.provider.capabilitiesSummary)."
-                 : "Saved once in your Keychain (Settings › Accounts).")
+                 ? "Saved once in your Keychain (Settings › Providers & keys) and used for \(kind.provider.capabilitiesSummary)."
+                 : "Saved once in your Keychain (Settings › Providers & keys).")
                 .font(DS.Typography.interface(size: 10))
                 .foregroundColor(DS.Colors.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -132,8 +132,8 @@ struct AccountKeyPicker: View {
             Spacer(minLength: 4)
             Menu("Change") {
                 Button("Add another \(kind.displayName) key…") { isAddingAnotherKey = true }
-                Button("Manage keys in Accounts…") {
-                    CompanionManager.shared.showMainWindow(section: .settings(.accounts))
+                Button("Manage keys in Providers & keys…") {
+                    CompanionManager.shared.showMainWindow(section: .settings(.providersAndKeys))
                 }
             }
             .menuStyle(.borderlessButton)
@@ -160,7 +160,7 @@ struct AccountKeyPicker: View {
     }
 }
 
-// MARK: - Settings › Accounts
+// MARK: - Settings › Providers & keys
 
 struct AccountsSettingsContent: View {
     @ObservedObject var companionManager: CompanionManager

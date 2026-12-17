@@ -2,7 +2,7 @@
 //  ProviderAccountBalanceTests.swift
 //  elfhubTests
 //
-//  Settings › General › Balance left: which accounts can be checked, the
+//  Settings › Providers & keys: which accounts can be checked, the
 //  requests sent, and how each provider's answer reads.
 //
 
