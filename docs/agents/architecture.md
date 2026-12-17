@@ -457,29 +457,28 @@
   chat titles (`ChatTitleGenerator`, below), the user's own schedules and kit repairs while "Learn kit commands as Elfs work" is on
   are the only background requests elfhub makes without being asked in the moment, and they only go to the model the user chose.
 - **Watches** (`ElfScheduleWatch.swift`, run by `LiveElfScheduleFiring`): a schedule of kind `.watch` checks a text file in a granted
-  folder (stored as the grant's folder and the path inside it, re-resolved against the current grants at every check, so removing a
-  grant stops it) or a page whose address the user wrote, on a host they wrote (checked once when made; each check re-checks the host
-  and reads through `ElfWebPageReader`, shared with `fetch_page`). The change token is the SHA-256 of the file's bytes or the page's
-  text; the kept text is redacted, then cut to 20,000 characters. Baseline and pending state live in
-  `.elfhub/schedules/<id>.watch.json`, deleted with the schedule. At each check the firing reads the target first; if the token equals
-  the baseline and the last run that queued a task didn't end `.failed` or `.cancelled`, nothing is queued, posted or sent to a model
-  (the run log says "checked, nothing changed"; a target that can't be read is `.checkFailed`, also with no model call). Otherwise a
+  folder (stored as the grant's folder and the path inside it, re-resolved against the current grants at every check, so removing a grant
+  stops it) or a page whose address the user wrote, on a host they wrote (checked once when made; each check re-checks the host and reads
+  through `ElfWebPageReader`, shared with `fetch_page`). The change token is the SHA-256 of the file's bytes or the page's text; the kept
+  text is redacted, then cut to 20,000 characters. Baseline and pending state live in `.elfhub/schedules/<id>.watch.json`, deleted with
+  the schedule. At each check the firing reads the target first; if there is a baseline (the first check, with none yet, always goes on),
+  the token equals it and the last run that queued a task didn't end `.failed` or `.cancelled`, nothing is queued, posted or sent to a
+  model (the run log says "checked, nothing changed"; a target that can't be read is `.checkFailed`, also with no model call). Otherwise a
   background task starts whose `scheduledRunNote` holds the old and new text, each fenced as content; the watched text never goes into
   `instruction`, which would unlock its links for fetch_page. The pending reading becomes the baseline only when that task ends `.done`
-  (`ElfScheduleRunner.noteTaskFinished`, called from `onTaskFinished`); nothing is saved for a schedule that was deleted, even
-  mid-check. A page read that fails because the Mac is offline (`ElfScheduleWatchProblem.offline`, `.checkFailedOffline`: the network
-  path is unsatisfied when it fails, `ElfNetworkPathStatus`, or the error is a known offline URLError) doesn't spend the due time: the
-  runner puts `nextDueAt` back, and the next look, at least 5 minutes later (`offlineRetryNotBefore` in the state file), tries again,
-  up to `ElfScheduleRunner.mostOfflineWatchReadsInARow` (3) reads in a row, then the watch moves on as always. The count is
-  `consecutiveOfflineReadCount` in the watch's state file (an optional field, so a 0.1.x file loads); any other result resets it. On
-  the Scheduled card a watch has a "Watch" badge and a timing line that starts "Checks <file name or host> · "; its last run reads
-  "Checked <time>, no change" (with the date when not today in the schedule's zone) or "Couldn't check <date>, <time>: <reason>". The
-  edit sheet's "Notify me" (only for watches: "Only when it changes" / "After every check") sets `notifiesOnlyWhenChanged`, never the
-  target; with "After every check" a no-change check posts one notification (title: the schedule's, body "Checked: no change.", route
-  `.elfWork`, an identifier unique per check). A watch's first failed check in a row posts one notification (title "Couldn't check
-  <watch>", no page words; `consecutiveFailedCheckCount` in the state file; later failures of the streak stay quiet, a good check
-  resets it; an offline read being retried doesn't count until its retries are spent). Editing or pausing a watch clears its offline
-  retry and failure streak.
+  (`ElfScheduleRunner.noteTaskFinished`, called from `onTaskFinished`); nothing is saved for a schedule that was deleted, even mid-check.
+  A page read that fails because the Mac is offline (`ElfScheduleWatchProblem.offline`, `.checkFailedOffline`: the network path is
+  unsatisfied when it fails, `ElfNetworkPathStatus`, or the error is a known offline URLError) doesn't spend the due time: the runner puts
+  `nextDueAt` back, and the next look, at least 5 minutes later (`offlineRetryNotBefore` in the state file), tries again, up to
+  `ElfScheduleRunner.mostOfflineWatchReadsInARow` (3) reads in a row, then the watch moves on as always. The count is
+  `consecutiveOfflineReadCount` in the watch's state file (an optional field, so a 0.1.x file loads); any other result resets it. On the
+  Scheduled card a watch has a "Watch" badge and a timing line that starts "Checks <file name or host> · "; its last run reads "Checked
+  <time>, no change" (with the date when not today in the schedule's zone) or "Couldn't check <date>, <time>: <reason>". The edit sheet's
+  "Notify me" (only for watches: "Only when it changes" / "After every check") sets `notifiesOnlyWhenChanged`, never the target; with
+  "After every check" a no-change check posts one notification (title: the schedule's, body "Checked: no change.", route `.elfWork`, an
+  identifier unique per check). A watch's first failed check in a row posts one notification (title "Couldn't check <watch>", no page
+  words; `consecutiveFailedCheckCount` in the state file; later failures of the streak stay quiet, a good check resets it; an offline read
+  being retried doesn't count until its retries are spent). Editing or pausing a watch clears its offline retry and failure streak.
 - **Schedules and reminders** (`ElfSchedule.swift`, `ElfScheduleRunner.swift`): an Elf's schedules live in `.elfhub/schedules/`
   (`ElfScheduleStore`, never exported) and are run by `ElfScheduleRunner`, which looks at launch (after `secondsAfterLaunch`), whenever
   the Mac wakes (`NSWorkspace.didWakeNotification`) and each time the soonest one is due, never sleeping more than 60 s. A look reloads
