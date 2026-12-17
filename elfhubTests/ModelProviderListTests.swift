@@ -27,7 +27,8 @@ struct ModelProviderListTests {
         let everyCloudPresetIdentifier = LanguageModelProviderCatalog.presets(in: .cloudAPI).map(\.id)
         #expect(Array(cloudChoiceIdentifiers.prefix(everyCloudPresetIdentifier.count)) == everyCloudPresetIdentifier,
                 "nothing is held back behind a 'More providers' step")
-        #expect(cloudChoiceIdentifiers.last == LanguageModelAddChoice.customEndpoint.id)
+        #expect(!groups.flatMap(\.choices).contains(.customEndpoint))
+        #expect(LanguageModelAddChoices.customEndpointChoice == .customEndpoint)
 
         let ollamaChoice = groups[2].choices.first { $0.id == LocalModelServerPreset.ollama.rawValue }
         #expect(ollamaChoice?.opensOnDeviceModelDownloads == true, "Ollama's tile opens the download helper")

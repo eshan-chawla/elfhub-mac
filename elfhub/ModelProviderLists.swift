@@ -51,7 +51,7 @@ enum LanguageModelAddChoice: Identifiable, Equatable {
         switch self {
         case .chatGPTPlan: return "ChatGPT plan"
         case let .preset(preset): return preset.displayName
-        case .customEndpoint: return "Other endpoint…"
+        case .customEndpoint: return "Custom URL"
         }
     }
 
@@ -61,6 +61,25 @@ enum LanguageModelAddChoice: Identifiable, Equatable {
         case let .preset(preset) where preset.id == LocalModelServerPreset.ollama.rawValue:
             return "Download a model"
         default: return nil
+        }
+    }
+
+    /// One line under the title in the "Add a model" search results.
+    var summary: String {
+        switch self {
+        case .chatGPTPlan: return "Sign in · no API key"
+        case let .preset(preset): return preset.summary
+        case .customEndpoint: return "Any OpenAI-compatible address, with its key"
+        }
+    }
+
+    /// Extra words that find this choice in the search (lowercase).
+    var searchAliases: [String] {
+        switch self {
+        case .chatGPTPlan: return ["chatgpt", "plus", "pro", "subscription"]
+        case let .preset(preset): return preset.searchAliases
+        case .customEndpoint:
+            return ["custom", "url", "endpoint", "other", "vllm", "gateway", "proxy", "openai-compatible", "self-hosted"]
         }
     }
 
@@ -74,12 +93,15 @@ enum LanguageModelAddChoice: Identifiable, Equatable {
 }
 
 enum LanguageModelAddChoices {
-    /// Every option, always: the ChatGPT plan, then cloud APIs (and any other
-    /// endpoint), then servers on this Mac.
+    /// The "Custom URL" option, listed first by the search rather than in a group.
+    static let customEndpointChoice: LanguageModelAddChoice = .customEndpoint
+
+    /// Every option except Custom URL: the ChatGPT plan, then cloud APIs,
+    /// then servers on this Mac.
     static var groups: [(group: ModelProviderAddGroup, choices: [LanguageModelAddChoice])] {
         [
             (.chatGPTPlan, [.chatGPTPlan]),
-            (.cloud, LanguageModelProviderCatalog.presets(in: .cloudAPI).map { .preset($0) } + [.customEndpoint]),
+            (.cloud, LanguageModelProviderCatalog.presets(in: .cloudAPI).map { .preset($0) }),
             (.onThisMac, LanguageModelProviderCatalog.presets(in: .onThisMac).map { .preset($0) }),
         ]
     }
