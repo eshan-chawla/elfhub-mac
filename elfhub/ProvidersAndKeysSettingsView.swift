@@ -228,7 +228,7 @@ struct ProvidersAndKeysSettingsContent: View {
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
+            RoundedRectangle(cornerRadius: DS.CornerRadius.medium, style: .continuous)
                 .fill(DS.Colors.contrastTint.opacity(0.03))
         )
     }
@@ -550,7 +550,7 @@ struct ProvidersAndKeysSettingsContent: View {
         if otherAccountOfService {
             return "It's deleted from your Keychain. \(accountUsages.joined(separator: ", ")) will use your other \(account.kind.displayName) key."
         }
-        return "It's deleted from your Keychain. \(accountUsages.joined(separator: ", ")) will need a key; speech recognition and the voice go back to Apple's if they used it."
+        return "It's deleted from your Keychain. \(accountUsages.joined(separator: ", ")) will need a key. If speech recognition or the voice used it, it goes back to Apple's, unless its endpoint is on this Mac or your network, which works without a key."
     }
 
     private func remove(_ account: ServiceAccount) {

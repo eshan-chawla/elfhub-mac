@@ -292,7 +292,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   either; the promise answers every read until 3 s after ⌘V and only then is the clipboard put back (`ClipboardRestoreTiming`, pure);
   no borrowing while those 3 s are open; a generation per paste; the clipboard behind `PasteFallbackClipboard`
   (`SystemPasteFallbackClipboard`), ⌘V and the waits injected for tests.
-- **`DictationSettingsViews.swift`** (~540 lines) — Settings › Controls › "Dictate into any app" rows (with "When to type", "Clean up
+- **`DictationSettingsViews.swift`** (~600 lines) — Settings › Controls › "Dictate into any app" rows (with "When to type", "Clean up
   with" `DictationCleanupModelPicker`, and `DictationSnippetsRow`), onboarding's Dictate controls, the fn-key warning row, and the menu
   bar panel's `LastDictationRow`.
 - **`ClaudeAPI.swift`** (~630 lines) — Claude Messages client (direct with the user's key), SSE streaming, prompt-cache breakpoints, effort,
@@ -1062,7 +1062,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   this Mac) and `UsageRecordingLanguageModelProvider`.
 - **`LanguageModelUsageViews.swift`** (~390 lines) — the Usage & limits page (`LanguageModelUsageSettingsSection`), the price
   editor for a model without a price, number formatting.
-- **`ServiceAccounts.swift`** (~860 lines) — Keys saved once: `ServiceAccountProvider` (what each service's key powers, key pages, hosts and
+- **`ServiceAccounts.swift`** (~910 lines) — Keys saved once: `ServiceAccountProvider` (what each service's key powers, key pages, hosts and
   presets), `ServiceAccountKind` (`forLanguageModel`: nil only when the model takes no key), `ServiceAccount`, `ServiceAccountSlot`,
   `ServiceAccountResolver` (pure), the secret storages (Keychain; in memory for tests), `ServiceAccountStore` (accounts, slots, keys per
   use, usages, importing older builds' keys), `ServiceAccountMigration` and `ServiceAccountKeyCheck` ("Check key").
@@ -1131,7 +1131,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `ProviderConfigurationStore.screenAgentConfiguration(elfTurnConfiguration:)` (looks the choice up, applying the ChatGPT plan's fallback
   routing). Chosen in Settings › Tools & capabilities, "Model for screen work" (a remembered model that was removed or can no longer act
   shows as the default).
-- **`ScreenActionPanelControls.swift`** (~230 lines) — Small SwiftUI controls (action mode toggle, the Ask first / Auto / Allow all picker —
+- **`ScreenActionPanelControls.swift`** (~290 lines) — Small SwiftUI controls (action mode toggle, the Ask first / Auto / Allow all picker —
   "Allow all" only after a warning — with a line on what each does, and the consent card) embedded in `CompanionPanelView` and Settings ›
   Tools & capabilities.
 - **`ScreenActionApprovalPanel.swift`** (~270 lines) — The approval popup: `ScreenActionApprovalPanelManager` (follows `pendingConsent`, a

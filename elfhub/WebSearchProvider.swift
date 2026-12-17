@@ -74,7 +74,7 @@ enum WebSearchServicePreset: String, CaseIterable, Identifiable {
         case .duckDuckGo:
             return "Free, no setup. Reads DuckDuckGo's plain results page."
         case .modelsOwnSearch:
-            return "Claude elfs with your key search inside the model call."
+            return "Claude Elfs search in the model call (about 1¢ each); others use DuckDuckGo."
         case .firecrawl:
             return "Firecrawl's search with your key, or your own server."
         case .brave:
@@ -84,7 +84,7 @@ enum WebSearchServicePreset: String, CaseIterable, Identifiable {
         case .exa:
             return "A search service made for AI agents, with your key."
         case .searxng:
-            return "Free, open-source search you run yourself."
+            return "Free, open-source search you run; your server asks the engines."
         }
     }
 

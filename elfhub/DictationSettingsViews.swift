@@ -53,7 +53,7 @@ struct DictationSettingsRows: View {
             SettingsToggleRow(
                 iconName: "doc.on.clipboard",
                 title: "Paste when it can't type directly",
-                detail: "For apps that don't take typed text. Briefly uses the clipboard.",
+                detail: "For apps that don't take typed text. Uses the clipboard, then puts it back.",
                 info: "For apps that don't take typed text. Briefly uses the clipboard, then puts back what was there.",
                 isOn: Binding(
                     get: { focusedFieldDictationController.isPasteFallbackEnabled },

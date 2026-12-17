@@ -21,9 +21,11 @@
   bug report, a feature request or a question (`SupportRequestKind`, each its own issue title, label and template), then email the
   developers and the website's report form, each opened in the user's browser or mail app, links in `SupportLinks.published`, rows
   without a link hidden); no home page; Settings (the sidebar row, or ⌘, / the app menu's "Settings…" — `OpenSettingsMenuItem` in
-  `elfhubApp.swift`, replacing the empty SwiftUI Settings scene's item) swaps the sidebar to its categories (General, Models, Providers & keys,
+  `elfhubApp.swift`, replacing the empty SwiftUI Settings scene's item) swaps the sidebar to its categories (General, Models, Providers &
+  keys,
   Usage & limits, Tools & capabilities, Kits, Controls, Privacy & permissions — the sidebar's Settings row and ⌘, open General;
-  model-setup links open Models) with a full-width "Back to chat / <Elf> / the tutorial" row (`MainAppNavigation.settingsBackTitle`), Esc and ⌘[ going back
+  model-setup links open Models) with a full-width "Back to chat / <Elf> / the tutorial" row (`MainAppNavigation.settingsBackTitle`), Esc
+  and ⌘[ going back
   too; the title bar is part of the content (`MainWindowChrome.swift`, `MainWindowPresenter.applyContentTitleBar`:
   `.fullSizeContentView`, hidden title, transparent title bar, no separator, an empty unified toolbar so the band is 52 pt with the
   window buttons centered, `safeAreaRegions = []` so nothing stretches into it; the sidebar's band holds the window buttons then the
@@ -49,7 +51,8 @@
   history, screenshots, chat names, action log, personal-number masking, memory, private websites) shows a short line that keeps what stays
   on this Mac, what is never captured and where text goes, with its original text word for word in the ⓘ (chat names shows only the current
   state's sentence; the memory row is shared with onboarding, which shows the same short line and ⓘ).
-  General and Tools & capabilities follow it: Tutorial and Onboarding sit under General's More; Tools' Acting on your screen shows the chosen
+  General and Tools & capabilities follow it: Tutorial and Onboarding sit under General's More; Tools' Acting on your screen shows the
+  chosen
   "Before acting" mode's `ScreenActionModeControls.shortExplanation(for:)` (the menu bar panel keeps `explanation(for:)`; the ⓘ holds all
   three, each after its mode name), the web search card the chosen service's `WebSearchServicePreset.shortExplanation` (ⓘ: `explanation`),
   the browser extension row `BrowserExtensionDescriptions.settingsRowShort` (ⓘ: `settingsRow`), the screen-agent-model row
@@ -60,7 +63,8 @@
   line) show one short line with the full disclosure word for word in their ⓘ; the Dictate pickers' texts come from static
   `DictationKeyBehaviorPicker.detailText(for:)`, `DictationTypingTimingPicker.detailText(for:canTypeAsYouSpeakWithCurrentSpeechService:)`,
   `DictationCleanupModelPicker.shortDetailTextForModelOnThisMac` / `detailTextForYourLanguageModel` (the full static
-  `detailTextForModelOnThisMac` stays; a model not listed shows it in full, a problem message) and `DictationSnippetsRow.emptySummaryShortText`;
+  `detailTextForModelOnThisMac` stays; a model not listed shows it in full, a problem message) and
+  `DictationSnippetsRow.emptySummaryShortText`;
   the Your kits and Official kits captions and the Publish note keep their full wording behind an ⓘ.
 - **Framework**: SwiftUI (macOS native) with AppKit bridging for panels, overlay, and secondary windows
 - **Pattern**: MVVM with `@StateObject` / `@Published` state management
@@ -107,7 +111,8 @@
   image's label (screen + coordinate space) next to the image; requests default to 8192 output tokens so thinking never truncates a reply.
   Every request body (and every raw block, item or tool input kept for replay) is serialized with sorted keys
   (`LanguageModelWireFormatSupport.requestBodyData(for:)`), so the same request is always the same bytes and the prompt cache reads it.
-  **Usage & limits** (the page's own name; the section is still "Usage and cost"): every provider reports `LanguageModelUsage` the same way (`inputTokens` = input neither read from nor written to the
+  **Usage & limits** (the page's own name; the section is still "Usage and cost"): every provider reports `LanguageModelUsage` the same way
+  (`inputTokens` = input neither read from nor written to the
   cache; Claude as reported, OpenAI-compatible — `stream_options.include_usage` asked only of
   `ProviderConfigurationStore.presetIdentifiersThatReportUsageWhenAsked`, usage read from any chunk that carries it,
   `prompt_tokens_details.cached_tokens` / DeepSeek's `prompt_cache_hit_tokens` and OpenRouter's `cost` —, the Responses API and Gemini's
@@ -314,7 +319,8 @@
   appear). Its foot has Add a key and "Add custom endpoint", a menu that opens the language-model
   sheet or the speech-to-text / voice sheet at the custom-address step (the model sheet's ChatGPT plan and Ollama choices close it, set
   `CompanionManager.requestedLanguageModelPanel` and go to Settings › Models, which opens on the language model tab and has
-  `ProviderSettingsView` open that panel once and clear the request). A web-search key shows "Web search" as used exactly when its search is the selected one
+  `ProviderSettingsView` open that panel once and clear the request). A web-search key shows "Web search" as used exactly when its search is
+  the selected one
   (`usages(of:)` reads `WebSearchSettings.selectedPreset`, not set-up). Keys older builds saved per model, per speech slot and per web
   search service are imported at every launch (`ServiceAccountMigration`, from `ProviderConfigurationStore.init`, never in the
   unit-test host): the same key for the same service becomes one account, the old items are kept for a downgrade

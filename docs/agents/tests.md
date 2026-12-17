@@ -445,7 +445,9 @@ One entry per test file, with what it covers.
   `aChatThatReadOutsideContentKeepsSayingSoAcrossSavesAndRelaunches`: `hasReadOutsideContent` false for older files, kept when an
   older copy is saved again and across a relaunch, only on the chat marked)
 - `UserScreenInkTests` (stroke recording, ink into screenshot pixels and image, mark description, modifier safety net)
-- `MainAppNavigationTests` (Settings and Back, the eight pages in order, no text naming a page by its old name, the Back row naming where it returns, elf pages and falling back to main when an elf is gone, page subtitles of at most 80 characters with their longer text behind `subtitleInfo`)
+- `MainAppNavigationTests` (Settings and Back, the eight pages in order, no text naming a page by its old name, the Back row naming where it
+  returns, elf pages and falling back to main when an elf is gone, page subtitles of at most 80 characters with their longer text behind
+  `subtitleInfo`)
 - `ChatTitleTests` (when a chat gets a generated title, never over a renamed one, old chats load, the small request, cleaning answers,
   rename keeps the chat's place, date groups, search, which chats the sidebar lists: Recents, All chats, none when folded)
 - `NotepadTests` (notepad tags, blocks, copies, replies as markdown and safe links, lines in step with speech, prompt, chat history)
@@ -785,7 +787,8 @@ One entry per test file, with what it covers.
   finds the string literals in `SettingsToggleRow.detail`, `SettingsLabeledRow.detail`, `SettingsRowDetail.text`,
   `SettingsSection.caption` and `ModelLayerCard.subtitle`, skipping comments and decoding multi-line, raw and interpolated literals; its own
   cases (a toggle's detail and not its `info:`, multi-line/raw/`+`-joined literals with line numbers, interpolation as one word of twelve
-  characters, both ternary branches, look-alike names); over the real sources: the scan finds the pages, no Settings text anywhere is over its limit
+  characters, both ternary branches, look-alike names); over the real sources: the scan finds the pages, no Settings text anywhere is over
+  its limit
   (strict, no per-file allowance), every key of
   `limitsByComponentAndLabel` still has a scanned text (a renamed component fails), and every long explanation in
   `explanationsThatMustSurvive` is still a string literal of the app word for word; the Models page's short speech-recognition language

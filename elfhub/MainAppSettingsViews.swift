@@ -380,7 +380,10 @@ private struct AppUpdatesSettingsSection: View {
                 SettingsToggleRow(
                     iconName: "arrow.down.circle",
                     title: "Download and install updates automatically",
-                    detail: "Off: elfhub shows what's new and installs only when you click Install.",
+                    detail: appUpdateController.automaticallyDownloadsUpdates
+                        ? "On: elfhub downloads and installs updates by itself."
+                        : "Off: elfhub shows what's new and installs only when you click Install.",
+                    info: "Off: elfhub shows what's new and installs only when you click Install. On: elfhub downloads and installs updates by itself.",
                     isOn: Binding(
                         get: { appUpdateController.automaticallyDownloadsUpdates },
                         set: { appUpdateController.setAutomaticallyDownloadsUpdates($0) }
@@ -673,7 +676,7 @@ private struct WebSearchSettingsCard: View {
                 .pointerCursor()
             }
             // One line for the chosen service; the full text sits behind the ⓘ.
-            SettingsInfoLine(info: selectedPreset?.explanation) {
+            SettingsInfoLine(info: selectedPreset.flatMap { $0.explanation == $0.shortExplanation ? nil : $0.explanation }) {
                 SettingsRowDetail(text: selectedPreset?.shortExplanation ?? "Elfs can't search. They can still open addresses you give them.")
             }
 
@@ -731,7 +734,10 @@ private struct WebSearchSettingsCard: View {
 private struct ElfsReachSettingsSection: View {
     var body: some View {
         SettingsInfoLine(info: Self.webReachExplanation + "\n\n" + Self.folderReachExplanation) {
-            SettingsRowDetail(text: "Elfs search and open pages from this Mac, and use only folders you grant.")
+            VStack(alignment: .leading, spacing: 3) {
+                SettingsRowDetail(text: "Search words go to the search above; this Mac fetches the pages.")
+                SettingsRowDetail(text: "Only folders you grant; what Elfs read goes to your language model.")
+            }
         }
         .padding(.vertical, 6)
     }
@@ -970,7 +976,7 @@ struct ErrorReportSettingsRow: View {
         SettingsToggleRow(
             iconName: "ladybug",
             title: "Offer to report problems",
-            detail: "You read and edit it first; nothing is sent unless you submit it.",
+            detail: "Offers a GitHub issue you edit first; nothing is sent unless you submit it.",
             info: "When something unexpected goes wrong, elfhub offers to open a GitHub issue about it. You read and edit it first, with keys and personal details taken out, and nothing is sent unless you submit it on GitHub.",
             isOn: $offersErrorReports
         )

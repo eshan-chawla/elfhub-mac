@@ -186,8 +186,8 @@ struct PrivateWebsiteListEditor: View {
             SettingsToggleRow(
                 iconName: "lock.shield",
                 title: "Keep private websites private",
-                detail: "Private sites stay out of screenshots; elfhub won't read, click or type there.",
-                info: "While a browser has one of these open (banks, patient portals, password vaults — and any site you add), its windows are left out of screenshots, elfhub doesn't read the page, and it won't click or type there. On by default.",
+                detail: "Out of screenshots; elfhub never reads them, and Elfs never click or type there.",
+                info: "While a browser has one of these open (banks, patient portals, password vaults — and any site you add), its windows are left out of screenshots, elfhub doesn't read the page, and it won't click or type there. On by default. Dictate still types your own words there, but reads nothing from the page.",
                 isOn: Binding(
                     get: { privateWebsiteList.isGuardEnabled },
                     set: { privateWebsiteList.setGuardEnabled($0) }

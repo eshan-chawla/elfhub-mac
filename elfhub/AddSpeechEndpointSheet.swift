@@ -12,7 +12,7 @@
 //  The views only render `AddSpeechEndpointDraft` and call its functions.
 //  The sheet reaches the network only when the user presses Continue — and,
 //  when editing, lists the saved endpoint's models once on opening — and
-//  only at the address the user typed. Nothing is saved before Add or Save.
+//  only at the address the user typed. No endpoint is saved before Add or Save.
 //
 
 import Combine

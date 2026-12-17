@@ -133,6 +133,9 @@ struct SettingsTextLengthTests {
         for webSearchServicePreset in WebSearchServicePreset.allCases {
             #expect(SettingsTextScanner.wordCount(of: webSearchServicePreset.shortExplanation) <= 14, "\(webSearchServicePreset)")
         }
+        // The model's own search is the only line shown for that choice: it keeps the cost and the fallback.
+        #expect(WebSearchServicePreset.modelsOwnSearch.shortExplanation.contains("1¢"))
+        #expect(WebSearchServicePreset.modelsOwnSearch.shortExplanation.contains("DuckDuckGo"))
         #expect(SettingsTextScanner.wordCount(of: BrowserExtensionDescriptions.settingsRowShort) <= 14)
         #expect(SettingsTextScanner.wordCount(of: ScreenAgentSettings.screenAgentShortExplanationDetail) <= 14)
     }
