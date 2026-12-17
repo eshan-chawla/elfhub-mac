@@ -211,8 +211,9 @@ One entry per test file, with what it covers.
   unreadable month stopping only where a limit applies, other custom endpoints limited like any paid provider, months following the
   local calendar, February's last day, January's last month being December, day ranges and month names)
 - `SpendLimitStoreTests` (limits and the total surviving a relaunch, a limit of zero, less, nothing or infinity removing it, a limit
-  above $1,000,000 never kept, also when read back from defaults, only a private-network host being markable free, notices kept for the
-  current month only and forgotten for Reset, the acknowledged unreadable month remembered, the shared store never on standard defaults)
+  above $1,000,000 never kept, also when read back from defaults, only a private-network host being markable free, also when a damaged
+  list is read back, notices kept for the current month only and forgotten for Reset, the acknowledged unreadable month remembered, the
+  shared store never on standard defaults)
 - `SpendLimitGateTests` (this month's spend from models and speech, last month left out, the third request stopping at the limit, the
   approaching notice once a month per limit value and again after a raise, the reached notice with its two actions, always-free and
   marked-free providers left out of the total, an unreadable month stopping only limited providers until accepted, the unknown notice,

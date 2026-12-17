@@ -46,7 +46,12 @@ final class SpendLimitStore: ObservableObject {
             totalDollars = Self.isUsableLimit(storedTotalDollars) ? storedTotalDollars : nil
         }
         limits = SpendLimits(dollarsByProviderStorageKey: dollarsByProviderStorageKey, totalDollars: totalDollars)
-        providerStorageKeysMarkedFree = Set(userDefaults.stringArray(forKey: Self.usageProvidersMarkedFreeKey) ?? [])
+        // Only what `setMarkedFree` could have stored: a damaged or hand-edited list must not make a paid provider unlimited.
+        providerStorageKeysMarkedFree = Set(
+            (userDefaults.stringArray(forKey: Self.usageProvidersMarkedFreeKey) ?? []).filter { storedStorageKey in
+                UsageProviderIdentity(storageKey: storedStorageKey).canBeMarkedFree
+            }
+        )
         noticeKeysShown = Set(userDefaults.stringArray(forKey: Self.spendLimitNoticesShownKey) ?? [])
         unreadableUsageAcknowledgedMonthKey = userDefaults.string(forKey: Self.spendLimitUnreadableUsageAcknowledgedMonthKey)
     }

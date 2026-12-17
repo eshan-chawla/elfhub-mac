@@ -1094,9 +1094,9 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   limited; the provider's limit is reported before the total; an unreadable month stops only where a limit applies), plus
   `UsageDayRange` and `SpendLimitMonth` (local calendar months: key, day ranges, name).
 - **`SpendLimitStore.swift`** (~130 lines) — `SpendLimitStore` (`@MainActor`, UserDefaults on this Mac): the monthly limits (per provider
-  and total, each at most `largestLimitDollars`, $1,000,000), private-network hosts marked free, limit notices already shown (this
-  month's only; `forgetNoticesShown` for Reset usage) and the month whose unreadable usage the user accepted; `shared` uses a throwaway
-  suite in the test host.
+  and total, each at most `largestLimitDollars`, $1,000,000), private-network hosts marked free (read back only for identities that
+  `canBeMarkedFree`), limit notices already shown (this month's only; `forgetNoticesShown` for Reset usage) and the month whose
+  unreadable usage the user accepted; `shared` uses a throwaway suite in the test host.
 - **`UsagePageModel.swift`** (~475 lines) — The pure data of Settings › Usage & limits: `UsagePeriod` (this month, last month, 7 days,
   today, all time and their day ranges), `UsagePageModel.build` (one pass over both ledgers' entries: `UsageMonthHeader`,
   `UsageProviderCard` per provider with use or a limit, free ones last (no limit), its `UsageModelRow`s, month dollars as the gate adds

@@ -94,6 +94,28 @@ struct SpendLimitStoreTests {
         #expect(UsageProviderIdentity.service(.openAI).customHostName == nil)
     }
 
+    @Test func aDamagedMarkedFreeListNeverMakesAPaidProviderUnlimited() {
+        let suiteName = makeThrowawaySuiteName()
+        defer { UserDefaults().removePersistentDomain(forName: suiteName) }
+        let userDefaults = UserDefaults(suiteName: suiteName)!
+        // A hand-edited or damaged value naming paid providers beside a real private-network host.
+        userDefaults.set(
+            ["openAI", "custom:api.example.com", "unidentifiedCustomEndpoint", "custom:192.168.1.20"],
+            forKey: SpendLimitStore.usageProvidersMarkedFreeKey
+        )
+        let store = SpendLimitStore(userDefaults: userDefaults)
+        #expect(store.providerStorageKeysMarkedFree == ["custom:192.168.1.20"])
+        // So the limits still apply to OpenAI.
+        let limits = SpendLimits(dollarsByProviderStorageKey: [UsageProviderIdentity.service(.openAI).storageKey: 5], totalDollars: nil)
+        let monthSpend = MonthSpend(dollarsByProvider: [.service(.openAI): 5], totalDollars: 5, isUnknown: false)
+        #expect(SpendLimitPolicy.decision(
+            for: .service(.openAI),
+            limits: limits,
+            monthSpend: monthSpend,
+            providerStorageKeysMarkedFree: store.providerStorageKeysMarkedFree
+        ) != .allow)
+    }
+
     @Test func noticesShownAreKeptOnlyForTheCurrentMonth() {
         let suiteName = makeThrowawaySuiteName()
         defer { UserDefaults().removePersistentDomain(forName: suiteName) }
