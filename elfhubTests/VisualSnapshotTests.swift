@@ -459,20 +459,39 @@ struct VisualSnapshotTests {
             )
             // Settings › Usage & limits on made-up usage, in the Settings column's width and button style.
             try await writeSnapshot(
-                of: UsageAndLimitsPage(
+                of: Self.usagePageForSnapshot(
                     usageLedger: Self.sampleUsageLedger(),
                     speechUsageLedger: Self.sampleSpeechUsageLedger(),
-                    spendLimitStore: Self.sampleSpendLimitStore()
-                )
-                .environment(\.usesSettingsListStyle, true)
-                .buttonStyle(DSButtonStyle(kind: .secondary, size: .small))
-                .tint(DS.Colors.controlTint)
-                .padding(28)
-                .frame(width: 720, alignment: .topLeading)
-                .frame(maxHeight: .infinity, alignment: .top)
-                .background(DS.Colors.background),
+                    spendLimitStore: Self.sampleSpendLimitStore(),
+                    height: 1900
+                ),
                 named: "usage-and-cost",
                 size: NSSize(width: 720, height: 1900),
+                appearanceName: appearanceName
+            )
+            // Another period: its total beside the picker, and the limited card says which figure is which.
+            try await writeSnapshot(
+                of: Self.usagePageForSnapshot(
+                    usageLedger: Self.sampleUsageLedger(),
+                    speechUsageLedger: Self.sampleSpeechUsageLedger(),
+                    spendLimitStore: Self.sampleSpendLimitStore(selectedPeriod: .lastSevenDays),
+                    height: 1900
+                ),
+                named: "usage-and-cost-last-7-days",
+                size: NSSize(width: 720, height: 1900),
+                appearanceName: appearanceName
+            )
+            // Some of this month unreadable while a usage file couldn't be copied aside: "at least", no meter, the
+            // banner (a total limit is set, so requests are stopped) and the note that nothing is being saved.
+            try await writeSnapshot(
+                of: Self.usagePageForSnapshot(
+                    usageLedger: Self.sampleUsageLedger(isSavingSuspended: true),
+                    speechUsageLedger: Self.sampleSpeechUsageLedger(),
+                    spendLimitStore: Self.sampleSpendLimitStore(totalLimitDollars: 50),
+                    height: 900
+                ),
+                named: "usage-and-cost-unreadable",
+                size: NSSize(width: 720, height: 900),
                 appearanceName: appearanceName
             )
             // The chart's hover readout on yesterday's bar, which hover alone would show.
@@ -748,9 +767,38 @@ struct VisualSnapshotTests {
     }
 
     /// A ledger with a few weeks of made-up usage, for the Usage & limits page.
-    private static func sampleUsageLedger() -> LanguageModelUsageLedger {
+    /// Settings › Usage & limits in the Settings column's width and button style.
+    private static func usagePageForSnapshot(
+        usageLedger: LanguageModelUsageLedger,
+        speechUsageLedger: SpeechServiceUsageLedger,
+        spendLimitStore: SpendLimitStore,
+        height: CGFloat
+    ) -> some View {
+        UsageAndLimitsPage(usageLedger: usageLedger, speechUsageLedger: speechUsageLedger, spendLimitStore: spendLimitStore)
+            .environment(\.usesSettingsListStyle, true)
+            .buttonStyle(DSButtonStyle(kind: .secondary, size: .small))
+            .tint(DS.Colors.controlTint)
+            .padding(28)
+            // Its top in view, however tall the page is: a taller page runs on past the snapshot's bottom.
+            .frame(width: 720, height: height, alignment: .top)
+            .clipped()
+            .background(DS.Colors.background)
+    }
+
+    /// `isSavingSuspended`: the folder holds a usage file that isn't usage and can't be copied aside, so the ledger
+    /// keeps what's used in memory only and this month's spend is unknown.
+    private static func sampleUsageLedger(isSavingSuspended: Bool = false) -> LanguageModelUsageLedger {
+        let storageDirectoryURL = FileManager.default.temporaryDirectory.appendingPathComponent("elfhub-snapshot-usage-\(UUID().uuidString)")
+        if isSavingSuspended {
+            try? FileManager.default.createDirectory(at: storageDirectoryURL, withIntermediateDirectories: true)
+            try? Data("not json".utf8).write(to: storageDirectoryURL.appendingPathComponent(LanguageModelUsageLedger.storageFileName))
+        }
         let usageLedger = LanguageModelUsageLedger(
-            storageDirectoryURL: FileManager.default.temporaryDirectory.appendingPathComponent("elfhub-snapshot-usage-\(UUID().uuidString)")
+            storageDirectoryURL: storageDirectoryURL,
+            setAsideCopier: { sourceURL, destinationURL in
+                if isSavingSuspended { throw CocoaError(.fileWriteNoPermission) }
+                try FileManager.default.copyItem(at: sourceURL, to: destinationURL)
+            }
         )
         let claudeConfiguration = ProviderConfiguration(
             kind: .anthropic, displayName: "Claude", baseURL: "https://api.anthropic.com", model: "claude-opus-5-5",
@@ -823,10 +871,13 @@ struct VisualSnapshotTests {
         return speechUsageLedger
     }
 
-    /// A store on a throwaway suite with one limit: OpenAI at $2 a month, past 80% by mid-month.
-    private static func sampleSpendLimitStore() -> SpendLimitStore {
+    /// A store on a throwaway suite with one limit: OpenAI at $2 a month, past 80% by mid-month. The page reads its
+    /// period from the same defaults.
+    private static func sampleSpendLimitStore(selectedPeriod: UsagePeriod = .thisMonth, totalLimitDollars: Double? = nil) -> SpendLimitStore {
         let spendLimitStore = SpendLimitStore(userDefaults: UserDefaults(suiteName: "elfhub-tests-\(UUID().uuidString)") ?? UserDefaults())
         spendLimitStore.setLimit(2, for: .provider(.service(.openAI)))
+        spendLimitStore.setLimit(totalLimitDollars, for: .total)
+        spendLimitStore.userDefaults.set(selectedPeriod.rawValue, forKey: UsageAndLimitsPage.selectedPeriodStorageKey)
         return spendLimitStore
     }
 }

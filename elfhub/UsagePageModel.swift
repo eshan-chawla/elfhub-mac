@@ -105,7 +105,8 @@ struct UsageProviderCard: Equatable, Identifiable {
     var isFree: Bool { isAlwaysFree || isMarkedFree }
 }
 
-/// One kind of work (chats, screen work, …) and what it used, over every model in the period.
+/// One kind of work (chats, screen work, …) and what it used, over every language model in the period (speech-to-text and
+/// voices aren't split by kind of work). A free provider's use adds requests and tokens but no dollars.
 struct UsageKindOfWorkRow: Equatable, Identifiable {
     var category: LanguageModelUsageCategory
     var totals: LanguageModelUsageTotals
@@ -295,11 +296,20 @@ struct UsagePageModel: Equatable {
             return firstCard.providerIdentity.storageKey < secondCard.providerIdentity.storageKey
         }
 
+        // A free provider's use is counted here as its card counts it: requests and tokens, no dollars (a host marked free
+        // keeps its price for when it's counted again).
         let languageModelEntriesInPeriod = languageModelEntries.filter { periodDayRange?.contains($0.day) ?? true }
-        let kindsOfWork = LanguageModelUsageSummary
-            .summarizing(languageModelEntriesInPeriod, userPricesByModelKey: languageModelUserPrices)
-            .categories
-            .map { UsageKindOfWorkRow(category: $0.category, totals: $0.totals) }
+        var kindOfWorkTotalsByCategory: [LanguageModelUsageCategory: LanguageModelUsageTotals] = [:]
+        for entry in languageModelEntriesInPeriod {
+            var (entryTotals, _) = entry.totalsApplyingUserPrices(languageModelUserPrices)
+            if isFree(entry.providerIdentity) {
+                entryTotals.costInDollars = 0
+            }
+            kindOfWorkTotalsByCategory[entry.category, default: LanguageModelUsageTotals()].add(entryTotals)
+        }
+        let kindsOfWork = LanguageModelUsageCategory.allCases.compactMap { category in
+            kindOfWorkTotalsByCategory[category].map { UsageKindOfWorkRow(category: category, totals: $0) }
+        }
 
         return UsagePageModel(
             monthHeader: UsageMonthHeader(

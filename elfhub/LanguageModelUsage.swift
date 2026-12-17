@@ -259,39 +259,6 @@ struct LanguageModelUsageEntry: Codable, Equatable {
     }
 }
 
-/// The periods the card can show.
-enum LanguageModelUsagePeriod: String, CaseIterable, Identifiable {
-    case today
-    case lastSevenDays
-    case lastThirtyDays
-    case allTime
-
-    var id: String { rawValue }
-
-    var displayName: String {
-        switch self {
-        case .today: return "Today"
-        case .lastSevenDays: return "7 days"
-        case .lastThirtyDays: return "30 days"
-        case .allTime: return "All time"
-        }
-    }
-
-    /// The first day included, or nil for all time.
-    func firstDay(endingOn today: Date, calendar: Calendar = .current) -> String? {
-        let daysBack: Int
-        switch self {
-        case .today: daysBack = 0
-        case .lastSevenDays: daysBack = 6
-        case .lastThirtyDays: daysBack = 29
-        case .allTime: return nil
-        }
-        let startOfToday = calendar.startOfDay(for: today)
-        let firstDate = calendar.date(byAdding: .day, value: -daysBack, to: startOfToday) ?? startOfToday
-        return LanguageModelUsageLedger.dayString(for: firstDate, calendar: calendar)
-    }
-}
-
 /// A period's usage, added up overall, per model and per kind of request.
 struct LanguageModelUsageSummary: Equatable {
     struct ModelRow: Equatable, Identifiable {
@@ -591,15 +558,6 @@ final class LanguageModelUsageLedger: ObservableObject {
             ))
         }
         scheduleSave()
-    }
-
-    func summary(for period: LanguageModelUsagePeriod, today: Date = Date(), userPricesByModelKey: [String: LanguageModelTokenPrices]) -> LanguageModelUsageSummary {
-        let firstDay = period.firstDay(endingOn: today)
-        let entriesInPeriod = entries.filter { entry in
-            guard let firstDay else { return true }
-            return entry.day >= firstDay
-        }
-        return LanguageModelUsageSummary.summarizing(entriesInPeriod, userPricesByModelKey: userPricesByModelKey)
     }
 
     /// Each entry's day, provider, model and cost (nil when unpriced), for spend limits.

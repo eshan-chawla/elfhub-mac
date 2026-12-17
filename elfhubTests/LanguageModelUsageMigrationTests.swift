@@ -153,7 +153,7 @@ struct LanguageModelUsageMigrationTests {
         let usageLedger = LanguageModelUsageLedger(storageDirectoryURL: folderURL, savedConfigurationsForMigration: { [] })
         let migratedPrices = LanguageModelUsageMigration.migratedUserPrices(
             ["openAICompatible|custom|mystery-1": LanguageModelTokenPrices(input: 1, output: 2)], savedConfigurations: [])
-        let summary = usageLedger.summary(for: .allTime, userPricesByModelKey: migratedPrices)
+        let summary = LanguageModelUsageSummary.summarizing(usageLedger.entries, userPricesByModelKey: migratedPrices)
         #expect(summary.models.first?.providerName == "Other custom endpoints")
         #expect(abs(summary.totals.costInDollars - 3.0) < 0.0001)
         #expect(summary.unpricedTokens == 0)

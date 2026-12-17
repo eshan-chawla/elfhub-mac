@@ -327,6 +327,11 @@ enum DS {
         /// Pills, badges and people's avatars.
         static let pill: CGFloat = .infinity
 
+        /// The rounded top of a chart's bar (Usage & limits): smaller than `small`, as the bars are at most 24 pt wide.
+        static let chartBarCap: CGFloat = 4
+        /// A chart's colour key, the small square beside a series' name.
+        static let chartSwatch: CGFloat = 2
+
         /// Card radius, named for what it's for.
         static let card: CGFloat = large
         /// Button and field radius, named for what it's for.

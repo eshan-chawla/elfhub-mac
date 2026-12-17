@@ -1068,9 +1068,9 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `read_page`, `click_element` (a whole number ≥ 1, else refused) and `open_app_or_website` count as screen calls (`isComputerUseCall`).
 - **`ConversationHistoryBudget.swift`** (~60 lines) — The history sent with each turn within a size budget: messages shortened (start and
   end kept), the total capped oldest first, the newest exchange always kept.
-- **`LanguageModelUsage.swift`** (~800 lines) — Usage and cost: `LanguageModelTokenPrices`, `LanguageModelPriceList` (the bundled
+- **`LanguageModelUsage.swift`** (~760 lines) — Model usage: `LanguageModelTokenPrices`, `LanguageModelPriceList` (the bundled
   `LanguageModelPrices.json`, model matching), `LanguageModelPricing` (price list, reported cost, on this Mac, ChatGPT plan, unknown),
-  `LanguageModelUserPrices`, `LanguageModelUsageTotals` / `Entry` (provider-keyed) / `Period` / `Summary`, `LanguageModelUsageLedger` (daily
+  `LanguageModelUserPrices`, `LanguageModelUsageTotals` / `Entry` (provider-keyed) / `Summary`, `LanguageModelUsageLedger` (daily
   totals saved on this Mac in `language-model-usage-v2.json`, migrating the old file once, or setting an unreadable one aside; unreadable
   entries kept; `hasUnreadableUsage(inMonthKey:)`), `SpendLimitEnforcement` and `UsageRecordingLanguageModelProvider` (also the
   spend-limit backstop before each request).
@@ -1090,9 +1090,10 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `SpendLimitStanding`, `SpendLimitDecision` (allow, approaching at 80%, stop) and `SpendLimitPolicy.decision` (free providers never
   limited; the provider's limit is reported before the total; an unreadable month stops only where a limit applies), plus
   `UsageDayRange` and `SpendLimitMonth` (local calendar months: key, day ranges, name).
-- **`SpendLimitStore.swift`** (~120 lines) — `SpendLimitStore` (`@MainActor`, UserDefaults on this Mac): the monthly limits (per provider
-  and total), private-network hosts marked free, limit notices already shown (this month's only) and the month whose unreadable usage the
-  user accepted; `shared` uses a throwaway suite in the test host.
+- **`SpendLimitStore.swift`** (~130 lines) — `SpendLimitStore` (`@MainActor`, UserDefaults on this Mac): the monthly limits (per provider
+  and total, each at most `largestLimitDollars`, $1,000,000), private-network hosts marked free, limit notices already shown (this
+  month's only; `forgetNoticesShown` for Reset usage) and the month whose unreadable usage the user accepted; `shared` uses a throwaway
+  suite in the test host.
 - **`UsagePageModel.swift`** (~475 lines) — The pure data of Settings › Usage & limits: `UsagePeriod` (this month, last month, 7 days,
   today, all time and their day ranges), `UsagePageModel.build` (one pass over both ledgers' entries: `UsageMonthHeader`,
   `UsageProviderCard` per provider with use or a limit, free ones last (no limit), its `UsageModelRow`s, month dollars as the gate adds
@@ -1102,9 +1103,10 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`SpeechLayerUsageIdentity.swift`** (~115 lines) — `SpeechLayerUsageIdentity`: the one function for the provider a speech-to-text
   choice is billed under and the two for the voice's (main mode, Elf choice) plus `paidVoice` (readiness included), the identities the speech senders record under;
   `SpendLimitGate.checkSpeechToText` / `checkVoice` and `SpendLimitCheck`'s `speechToTextRefusalPillText` / `voiceSkippedPillText`.
-- **`SpendLimitGate.swift`** (~395 lines) — `SpendLimitGate` (`@MainActor`; `shared` on the shared store and ledgers): `monthSpend()` adds this
-  month's spend from both ledgers (always-free and marked-free providers left out, unpriced items adding nothing, unknown while a ledger holds
-  unreadable usage the user hasn't accepted) and `check(_:)` / `check(languageModel:)` decide with `SpendLimitPolicy` (nothing added up
+- **`SpendLimitGate.swift`** (~415 lines) — `SpendLimitGate` (`@MainActor`; `shared` on the shared store and ledgers): `monthSpend()`
+  adds this month's spend from both ledgers (always-free and marked-free providers left out, unpriced items adding nothing, unknown
+  while a ledger holds unreadable usage the user hasn't accepted — `hasUnreadableUsage` / `isMonthSpendUnknown`, the rule the Usage
+  page reads too) and `check(_:)` / `check(languageModel:)` decide with `SpendLimitPolicy` (nothing added up
   without a limit), raising each `SpendLimitNotice` once per month and limit value through `onNotice`; `SpendLimitReachedError` (every
   chat, pill, spoken, speech-to-text, Dictate and voice line for a stop), `SpendLimitNotice(stoppedBy:elfIdentifierAnsweringOnItsOwnModel:)`
   (a stopped turn's banner) and when a notice no longer holds, `countsTowardSpendLimits`,
@@ -1121,13 +1123,16 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   or a downloaded model, every property and session passed through, each buffer counted as free on this Mac).
 - **`SpeechServicePrices.json`** — dated speech-to-text (per hour) and voice (per million characters) prices with their sources; edit it
   to correct a price, not the code.
-- **`LanguageModelUsageViews.swift`** (~225 lines) — The pieces of Usage & limits other screens share: number formatting
-  (`LanguageModelUsageFormatting`), `UsagePriceText`, and the price sheets for a model without a price (`LanguageModelPriceEditorSheet`
-  per million tokens; `SpeechServicePriceEditorSheet` per hour of audio or per million characters).
-- **`UsageAndLimitsViews.swift`** (~1385 lines) — Settings › Usage & limits: `UsageAndLimitsPage` (month header against the total
-  limit, unreadable-usage banner, period picker, Reset usage…, the page's words as statics), `UsageSpendChart` (Swift Charts stacked
-  bars in the chart colours, legend, hover readout), `UsageProviderCardView` (limit meter, Check balance on press, unpriced and
-  no-token-count lines, Mark free, model rows with Set price…), "What used it", `SpendLimitEditorSheet`, `UsageLimitMeterState`.
+- **`LanguageModelUsageViews.swift`** (~285 lines) — The pieces of Usage & limits other screens share: number formatting
+  (`LanguageModelUsageFormatting`), `UsageAmountText` (the one reading of a typed amount, for limits and prices, and its preview), and
+  the price sheets for a model without a price (`LanguageModelPriceEditorSheet` per million tokens; `SpeechServicePriceEditorSheet` per
+  hour of audio or per million characters).
+- **`UsageAndLimitsViews.swift`** (~1580 lines) — Settings › Usage & limits: `UsageAndLimitsPage` (month header against the total
+  limit, unreadable-usage banner, saving-suspended note, page-level period picker, Reset usage…, the page's words and its small
+  decisions as statics: the editor's opening, Reset, which cards offer Check balance), `UsageSpendChart` (`buckets(from:calendar:)`,
+  Swift Charts stacked bars in the chart colours with a rounded top cap, legend, hover readout), `UsageProviderCardView` (limit meter,
+  Check balance on press, unpriced and no-token-count lines, Mark free, model rows with Set price…), "What used the models",
+  `SpendLimitEditorSheet` (`limitDollars`, `limitErrorText`), `UsageLimitMeterState`.
 - **`ServiceAccounts.swift`** (~910 lines) — Keys saved once: `ServiceAccountProvider` (what each service's key powers, key pages, hosts and
   presets), `ServiceAccountKind` (`forLanguageModel`: nil only when the model takes no key), `ServiceAccount`, `ServiceAccountSlot`,
   `ServiceAccountResolver` (pure), the secret storages (Keychain; in memory for tests), `ServiceAccountStore` (accounts, slots, keys per

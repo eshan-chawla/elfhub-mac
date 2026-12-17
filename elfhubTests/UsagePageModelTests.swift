@@ -476,47 +476,29 @@ struct UsagePageModelTests {
         #expect(model.kindsOfWork.first?.totals.requests == 2)
     }
 
-    // MARK: The page's words and states
+    // MARK: What used the models
 
-    @Test func theResetDialogSaysLimitsCountFromZero() {
-        #expect(UsageAndLimitsPage.resetConfirmationMessage.contains("spend limits count from zero again"))
-    }
+    @Test func aFreeHostsUseAddsRequestsButNoDollarsToTheKindsOfWork() throws {
+        let lanHost = UsageProviderIdentity.customHost("192.168.1.20")
+        let lanUse = languageModelEntry(provider: lanHost, model: "qwen3-32b", pricingSource: .unknown, dollars: 0, requests: 2)
+        let lanModelKey = lanUse.modelKey
+        let openAIUse = languageModelEntry(provider: openAI, category: .screenWork, dollars: 2.5)
+        // The user priced the host's model, so it costs something while it's counted.
+        let userPrices = [lanModelKey: LanguageModelTokenPrices(input: 1, output: 1, cacheWrite: nil, cacheRead: nil)]
+        let countedModel = buildModel(languageModelEntries: [lanUse, openAIUse], languageModelUserPrices: userPrices)
+        let countedChats = try #require(countedModel.kindsOfWork.first { $0.category == .chat })
+        #expect(countedChats.totals.costInDollars > 0)
 
-    @Test func theUnreadableBannerSaysWhereTheCopyIsAndWhenNothingIsSaved() {
-        let usageFolderPath = "~/Library/Application Support/elfhub/Usage"
-        let infoWhileSaving = UsageAndLimitsPage.unreadableUsageInfo(usageFolderPath: usageFolderPath, isSavingSuspended: false)
-        #expect(infoWhileSaving.contains(usageFolderPath))
-        #expect(!infoWhileSaving.contains("isn't being saved"))
-        let infoWhileSuspended = UsageAndLimitsPage.unreadableUsageInfo(usageFolderPath: usageFolderPath, isSavingSuspended: true)
-        #expect(infoWhileSuspended.contains(usageFolderPath))
-        #expect(infoWhileSuspended.contains("isn't being saved this session"))
-        #expect(infoWhileSuspended.contains("Reset usage starts saving again"))
-    }
-
-    @Test func aLimitMeterWarnsFromEightyPercentAndSaysWhenTheLimitIsReached() {
-        #expect(UsageLimitMeterState(spentDollars: 3.9, limitDollars: 5) == .underWay)
-        #expect(UsageLimitMeterState(spentDollars: 4, limitDollars: 5) == .approaching(percentUsed: 80))
-        #expect(UsageLimitMeterState(spentDollars: 4.999, limitDollars: 5) == .approaching(percentUsed: 99))
-        #expect(UsageLimitMeterState(spentDollars: 5, limitDollars: 5) == .reached)
-        #expect(UsageLimitMeterState(spentDollars: 7, limitDollars: 5) == .reached)
-        #expect(UsageLimitMeterState.underWay.statusText == nil)
-        #expect(UsageLimitMeterState.approaching(percentUsed: 83).statusText == "83% used")
-        #expect(UsageLimitMeterState.reached.statusText == "Limit reached")
-    }
-
-    @Test func requestsWithoutTokenCountsAreSaidInWords() {
-        #expect(UsageProviderCardView.requestsWithoutTokenCountsText(1) == "1 request had no token counts, so it isn't in the estimate.")
-        #expect(UsageProviderCardView.requestsWithoutTokenCountsText(3) == "3 requests had no token counts, so they aren't in the estimate.")
-    }
-
-    @Test func aLimitIsReadFromWhatTheUserTyped() {
-        #expect(SpendLimitEditorSheet.limitDollars(fromText: "12.50") == 12.5)
-        #expect(SpendLimitEditorSheet.limitDollars(fromText: " $20 ") == 20)
-        #expect(SpendLimitEditorSheet.limitDollars(fromText: "7,5") == 7.5)
-        #expect(SpendLimitEditorSheet.limitDollars(fromText: "1,000") == 1_000)
-        #expect(SpendLimitEditorSheet.limitDollars(fromText: "1.234,56") == 1_234.56)
-        #expect(SpendLimitEditorSheet.limitDollars(fromText: "0") == nil)
-        #expect(SpendLimitEditorSheet.limitDollars(fromText: "-3") == nil)
-        #expect(SpendLimitEditorSheet.limitDollars(fromText: "lots") == nil)
+        let markedModel = buildModel(
+            languageModelEntries: [lanUse, openAIUse],
+            markedFree: [lanHost.storageKey],
+            languageModelUserPrices: userPrices
+        )
+        let markedChats = try #require(markedModel.kindsOfWork.first { $0.category == .chat })
+        #expect(markedChats.totals.costInDollars == 0)
+        #expect(markedChats.totals.requests == 2)
+        let screenWork = try #require(markedModel.kindsOfWork.first { $0.category == .screenWork })
+        #expect(abs(screenWork.totals.costInDollars - 2.5) <= 1e-9)
+        #expect(markedModel.kindsOfWork.map(\.category) == [.chat, .screenWork])
     }
 }

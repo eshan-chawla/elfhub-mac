@@ -193,7 +193,7 @@ One entry per test file, with what it covers.
   DeepSeek / ElevenLabs answers, errors, never from the test host)
 - `LanguageModelUsageTests` (each provider's counts with cached input apart, OpenRouter's cost, only known servers asked, the bundled price
   list and model matching, Claude's cache rates, long prompts, web searches, OpenAI's cached input, free and plan models, unknown models and
-  Claude behind a proxy, daily totals per model and kind, requests without counts, periods, a price the user set, saving, reset, the test
+  Claude behind a proxy, daily totals per model and kind, requests without counts, a price the user set, saving, reset, the test
   host's own folder, every response recorded with its kind, an Elf turn that can hand over screen work still counts as chat, formatting,
   the price list covering xAI, Groq, Mistral, DeepSeek and Together and only known services, Grok's long-prompt card, DeepSeek's cache
   hits, an OpenAI preset at a proxy unpriced, an OpenAI-compatible setup at Google's address priced from Gemini's list, a stopped or
@@ -205,9 +205,9 @@ One entry per test file, with what it covers.
   the provider's limit reported before the total and a tie going to the provider, free and marked-free providers never limited, an
   unreadable month stopping only where a limit applies, other custom endpoints limited like any paid provider, months following the
   local calendar, February's last day, January's last month being December, day ranges and month names)
-- `SpendLimitStoreTests` (limits and the total surviving a relaunch, a limit of zero, less, nothing or infinity removing it, only a
-  private-network host being markable free, notices kept for the current month only, the acknowledged unreadable month remembered, the
-  shared store never on standard defaults)
+- `SpendLimitStoreTests` (limits and the total surviving a relaunch, a limit of zero, less, nothing or infinity removing it, a limit
+  above $1,000,000 never kept, also when read back from defaults, only a private-network host being markable free, notices kept for the
+  current month only and forgotten for Reset, the acknowledged unreadable month remembered, the shared store never on standard defaults)
 - `SpendLimitGateTests` (this month's spend from models and speech, last month left out, the third request stopping at the limit, the
   approaching notice once a month per limit value and again after a raise, the reached notice with its two actions, always-free and
   marked-free providers left out of the total, an unreadable month stopping only limited providers until accepted, the unknown notice,
@@ -218,8 +218,14 @@ One entry per test file, with what it covers.
   providers only, other custom endpoints' own card, a limit with no use still a card, card order, month dollars agreeing with the spend
   limit gate, chart colours staying with their provider across periods, all time by month, none for today, the month header; slot 1
   at the bottom of a stack and Other on top, the not-counted warning following this month whichever period is shown, a marked-free card
-  without a limit, a $0 paid provider adding no Other, each card's chart series; the page's words: Reset, the unreadable banner's ⓘ
-  with and without saving suspended, the limit meter from 80% and at the limit, requests without token counts, a typed limit read)
+  without a limit, a $0 paid provider adding no Other, each card's chart series, a marked-free host's cost left out of the kinds of
+  work)
+- `UsageAndLimitsPageTests` (the page's words: Reset, the unreadable banner by whether a limit is set and its ⓘ with and without
+  saving suspended, "at least" in the header, the period names, the limit meter from 80% and at the limit, requests without token
+  counts; typed amounts read one way for limits and prices (decimals, thousands, comma decimals, refusals) and written back without
+  `Int`, a limit up to $1,000,000 with its error words; a requested limit opening now or after the price sheet closes; Reset clearing
+  both ledgers, lifting a suspension and forgetting the notices; Check balance only for a provider that reports one with a saved key;
+  the chart's stacks (`dollarsBelow`, `isTopOfStack`, month buckets); the page and the gate agreeing on an unknown month)
 - `SpeechLayerUsageIdentityTests` (also `SpeechLayerUsageIdentityWiringTests`: a voice not set up unchecked, every Scribe stream model and the
   OpenAI live resend counted where checked, a reminder read by the system voice at a limit; the speech-to-text and voice identities matching where the senders count, an Elf's own voice under its
   service, a paid speech service refused at its limit, on-device and localhost never refused, the pill lines)

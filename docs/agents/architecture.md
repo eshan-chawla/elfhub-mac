@@ -165,25 +165,36 @@
   (`SystemSpeechSynthesisProvider.prepareSpeech`, "apple-on-device") and a downloaded voice model
   (`OnDeviceVoiceModelLayers.makeSpeechProvider`, after each sentence is synthesized) report under "On this Mac", free. **The Usage &
   limits page** (`UsageAndLimitsPage`, `UsageAndLimitsViews.swift`) builds `UsagePageModel` once per render from both ledgers, the
-  limits and the user's prices, and reads `hasUnreadableUsage` once (never per card). From the top: this month against the total limit
-  ("December: $12.40 of $50.00" with a meter — ink below 80%, the warning colour with an icon and "N% used" from 80%
+  limits and the user's prices, and asks the gate's own rule whether this month is unknown (`SpendLimitGate.hasUnreadableUsage` and
+  `isMonthSpendUnknown`, read once, never per card). This month's total is said once, in the header: "December: $12.40 of $50.00"
+  (its ⓘ says what's counted) with a meter — ink below 80%, the warning colour with an icon and "N% used" from 80%
   (`UsageLimitMeterState`, the gate's own thresholds), "Limit reached" at it — or "December: $12.40" with Set total limit…, the page's
-  one primary action); a banner while this month couldn't all be read ("Count from what's readable" → `acknowledgeUnreadableUsage`; its
-  ⓘ names the usage folder and the `.unreadable-<date>.json` copies and, while either ledger `isSavingSuspended`, says usage isn't being
-  saved this session and that Reset usage starts it again); the period (This month · Last month · 7 days · Today · All time,
-  `@AppStorage("usageAndLimitsSelectedPeriod")` in the store's defaults); the spend chart (`UsageSpendChart`, Swift Charts: each paid
-  provider's dollars stacked per day — per month for All time — in fixed colour order, slot 1 at the bottom and Other on top, a 2 pt
-  surface gap between segments, free providers and $0 use left out, a dollar axis, the legend below, a readout of the day's providers on
-  hover); one card per provider (`UsageProviderCardView`, the chart's table): the period's dollars (Free / Marked free, or "No price"
-  when nothing it used is priced), this month against its limit (Set limit… / "Limit $X · Change…", the same meter), Check balance
-  (OpenRouter, DeepSeek, ElevenLabs with a saved key; asked only on press), "Some use here has no price, so limits don't count it."
-  (this month's unpriced use on a provider a limit applies to, whichever period is shown), "N requests had no token counts, so they
-  aren't in the estimate.", Mark free / "Marked free · Count its cost" for a server on the user's network, and each model with its
-  units, cost or "No price" and Set price… (`LanguageModelPriceEditorSheet`, or `SpeechServicePriceEditorSheet` per hour of audio / per
-  million characters); "What used it" (closed: requests, tokens and dollars by kind of work); the footnote ("Estimates from the price
-  list. One request can go slightly over a limit.", its ⓘ on how the estimate is made); Reset usage…, which clears both ledgers ("…so
-  this month's spend limits count from zero again. Prices and limits you set stay."). A limit is set in `SpendLimitEditorSheet` (US
-  dollars a month, Remove limit), opened from the header, a card, or `CompanionManager.requestedSpendLimitScopeToEdit` (then cleared).
+  one primary action; while the month is unknown it reads "at least $12.40" and no meter shows. Then a banner while this month couldn't
+  all be read ("Limits stop requests until you choose." with a limit set, else "these totals may be low"; "Count from what's readable" →
+  `acknowledgeUnreadableUsage`; its ⓘ names the usage folder and the `.unreadable-<date>.json` copies), and, whatever was chosen, a
+  one-line note while either ledger `isSavingSuspended` ("Usage isn't being saved this session. Reset usage starts saving again.").
+  The period (This month · Last month · 7 days · Today · All time, `@AppStorage("usageAndLimitsSelectedPeriod")` in the store's
+  defaults) sits above everything it scopes, with "Last month · $4.20" beside it for any period but This month; the spend chart
+  (`UsageSpendChart`, Swift Charts, alone in its card: each paid provider's dollars stacked per day — per month for All time — in fixed
+  colour order, slot 1 at the bottom and Other on top, square segments with a 2 pt surface gap and only the top one's upper corners
+  rounded (`DS.CornerRadius.chartBarCap`, clipped, no seam), free providers and $0 use left out, a dollar axis, the legend below, a
+  hover readout listing the day's providers top first); one card per provider (`UsageProviderCardView`, the chart's table): the
+  period's dollars (Free / Marked free, or "No price" when nothing it used is priced; on a limited card a period other than This month
+  is named beside them and "This month: $X" shows), its limit (Set limit… / the meter with "Limit $X · Change…"), Check balance
+  (OpenRouter, DeepSeek, ElevenLabs with a saved key; asked only on press; "Couldn't read this key." when no key could be read),
+  "Some use here has no price, so limits don't count it." (this month's unpriced use on a provider a limit applies to, whichever period
+  is shown), "N requests had no token counts, so they aren't in the estimate.", Mark free / Count its cost for a server on the user's
+  network (its badge says Marked free), and each model with its units, cost or "No price" and Set price…
+  (`LanguageModelPriceEditorSheet`, or `SpeechServicePriceEditorSheet` per hour of audio / per million characters); "What used the
+  models" (closed: requests, tokens and dollars by kind of work, marked-free hosts' cost left out); the footnote ("Estimates from the
+  price list. One request can go slightly over a limit.", its ⓘ on how the estimate is made); Reset usage…, which clears both ledgers
+  (lifting a suspension) and forgets this month's notices shown (`SpendLimitStore.forgetNoticesShown`, so the 80% heads-up comes again)
+  ("…so this month's spend limits count from zero again. Prices and limits you set stay."). Text actions inside a line (Change…, Set
+  price…, Count its cost) are ink with a standing underline. A limit is set in `SpendLimitEditorSheet` (US dollars a month, at most
+  $1,000,000 — `SpendLimitStore.largestLimitDollars`, which the store also enforces —, the amount it read shown under the field, Remove
+  limit), opened from the header, a card, or `CompanionManager.requestedSpendLimitScopeToEdit` (then cleared; while a price sheet is
+  open it closes first and the editor opens after). Typed amounts, limits and prices alike, are read by `UsageAmountText` ("$", spaces
+  and "'" ignored; a single "." or a "," not followed by exactly three digits is the decimal point; with both, the last one is).
   The add sheet's model lists and capability check aren't counted.
   **Spend limits, checked** (`SpendLimitGate`; model requests below, speech and voice in the next paragraph): `check(_:)` /
   `check(languageModel:)` return `.allowed` without adding anything up when no limit applies to the provider or the total. Otherwise `monthSpend()` adds this local
@@ -1778,7 +1789,8 @@
   everything you read and press, and two bundled OFL typefaces (`elfhub/Fonts/`): Fraunces — weight 400, SOFT 0 (crisp), WONK 0, set at
   runtime by `BrandFonts.frauncesDisplayFont` — only for headings of 24 pt and up, JetBrains Mono for keys and code; `dsLabelStyle()` is 12
   pt semibold SF Pro in sentence case, and page titles (`headingLarge`) are Fraunces 30; registered on first use by `BrandFonts`);
-  `DS.CornerRadius` 6/8/12/16/24/28 drawn `.continuous`; `DS.ShadowLevel` (`dsShadow`, night-tinted in light, black in dark); `DS.Motion`
+  `DS.CornerRadius` 6/8/12/16/24/28 drawn `.continuous` (plus `chartBarCap` 4 and `chartSwatch` 2, the usage chart's own);
+  `DS.ShadowLevel` (`dsShadow`, night-tinted in light, black in dark); `DS.Motion`
   (one easing, 120/200/400 ms, none with Reduce Motion; `dsEntrance()`); `DSButtonStyle` (primary / secondary / ghost / danger / inverted,
   32 pt or 28 pt small, no movement on hover), `DSIconButtonStyle`, `DSTooltipLabel` (night), `DSStatusBadge` (`DSStatusTone`), `dsCard()`;
   `DSButtonKind.destructiveSecondary` (secondary with a red label: the first click toward something destructive, which then confirms with

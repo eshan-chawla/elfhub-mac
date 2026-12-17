@@ -4,7 +4,8 @@
 //
 //  The pieces of Settings › Usage & limits shared with other screens: how token
 //  counts and dollars are written (`LanguageModelUsageFormatting`, also used
-//  by the spend-limit and balance lines), and the two sheets that give a
+//  by the spend-limit and balance lines), how a typed amount is read
+//  (`UsageAmountText`, for limits and prices alike), and the two sheets that give a
 //  model the price lists don't have a price — per million tokens for a
 //  language model, per hour of audio or per million characters for speech.
 //  The page itself is `UsageAndLimitsPage` (UsageAndLimitsViews.swift).
@@ -30,27 +31,66 @@ enum LanguageModelUsageFormatting {
         }
         return "$" + amountInDollars.formatted(.number.precision(.fractionLength(2)))
     }
-
-    /// "17 Nov 2026" from "2026-11-17", or the text as it is.
-    static func priceListDate(_ pricesAsOf: String) -> String {
-        let parser = DateFormatter()
-        parser.locale = Locale(identifier: "en_US_POSIX")
-        parser.dateFormat = "yyyy-MM-dd"
-        guard let priceListDate = parser.date(from: pricesAsOf) else { return pricesAsOf }
-        return priceListDate.formatted(date: .abbreviated, time: .omitted)
-    }
 }
 
-/// Reading a price the user typed into one of the price sheets.
-enum UsagePriceText {
-    /// "$2.50", "2,50" and "2.5" are 2.5; empty, negative or not a number is nil. A price can have three decimals
-    /// ("0.075"), so a comma is always read as the decimal point here.
-    static func price(from priceText: String) -> Double? {
-        let cleanedText = priceText.trimmingCharacters(in: .whitespaces)
-            .replacingOccurrences(of: "$", with: "")
-            .replacingOccurrences(of: ",", with: ".")
-        guard let price = Double(cleanedText), price.isFinite, price >= 0 else { return nil }
-        return price
+/// Reading an amount of US dollars the user typed, and writing one back for editing: a monthly limit
+/// (`SpendLimitEditorSheet`) and a price (the price sheets) read text the same way.
+enum UsageAmountText {
+    /// The dollars typed, or nil when the text isn't an amount of zero or more. "$", spaces and apostrophes are ignored;
+    /// anything else but digits, "," and "." (a minus sign, a letter, "1e19") makes it no amount. The separators:
+    /// - With both "," and ".", the last one is the decimal point and the other groups thousands: "1,234.56", "1.234,56".
+    /// - One of them more than once groups thousands: "1,000,000", "1.000.000".
+    /// - A single "." is the decimal point: "12.50", "0.125", "1.125".
+    /// - A single "," is the decimal point ("7,5", "0,125"), except before exactly three digits after a whole number other
+    ///   than 0, where it groups thousands: "1,000".
+    static func dollars(from amountText: String) -> Double? {
+        let ignoredCharacters: Set<Character> = ["$", "'", "’"]
+        let amountCharacters = amountText.filter { !$0.isWhitespace && !ignoredCharacters.contains($0) }
+        let isDigitOrSeparator: (Character) -> Bool = { ("0"..."9").contains($0) || $0 == "," || $0 == "." }
+        guard amountCharacters.allSatisfy(isDigitOrSeparator), amountCharacters.contains(where: { ("0"..."9").contains($0) }) else {
+            return nil
+        }
+
+        let commaCount = amountCharacters.filter { $0 == "," }.count
+        let pointCount = amountCharacters.filter { $0 == "." }.count
+        var decimalSeparator: Character?
+        if commaCount > 0 && pointCount > 0 {
+            decimalSeparator = amountCharacters.last { $0 == "," || $0 == "." }
+        } else if pointCount == 1 {
+            decimalSeparator = "."
+        } else if commaCount == 1 {
+            let partsAroundComma = amountCharacters.split(separator: ",", omittingEmptySubsequences: false)
+            let wholePart = partsAroundComma[0]
+            let partAfterComma = partsAroundComma[1]
+            let groupsThousands = partAfterComma.count == 3 && wholePart.contains { $0 != "0" }
+            decimalSeparator = groupsThousands ? nil : ","
+        }
+
+        let normalizedText: String
+        if let decimalSeparator {
+            let partsAroundDecimalSeparator = amountCharacters.split(separator: decimalSeparator, omittingEmptySubsequences: false)
+            // A decimal point appears once: "1.234,5,6" is no amount.
+            guard partsAroundDecimalSeparator.count == 2 else { return nil }
+            let wholeDigits = partsAroundDecimalSeparator[0].filter { $0 != "," && $0 != "." }
+            normalizedText = (wholeDigits.isEmpty ? "0" : wholeDigits) + "." + partsAroundDecimalSeparator[1]
+        } else {
+            normalizedText = amountCharacters.filter { $0 != "," && $0 != "." }
+        }
+        guard let amountDollars = Double(normalizedText), amountDollars.isFinite, amountDollars >= 0 else { return nil }
+        return amountDollars
+    }
+
+    /// An amount as the field shows it for editing: no grouping and a "." decimal point, so it reads back as the same
+    /// amount ("20", "12.5", "0.075", "1000000"). Never through `Int`, which can't hold every amount stored.
+    static func editableText(for amountDollars: Double) -> String {
+        amountDollars.formatted(
+            .number.precision(.fractionLength(0...6)).grouping(.never).locale(Locale(identifier: "en_US_POSIX"))
+        )
+    }
+
+    /// What will be saved, shown under the field: "$1,000.00", "$0.125".
+    static func previewText(for amountDollars: Double) -> String {
+        "$" + amountDollars.formatted(.number.precision(.fractionLength(2...6)))
     }
 }
 
@@ -67,13 +107,17 @@ struct LanguageModelPriceEditorSheet: View {
     @State private var outputPriceText = ""
 
     private var enteredPrices: LanguageModelTokenPrices? {
-        guard let inputPrice = UsagePriceText.price(from: inputPriceText),
-              let outputPrice = UsagePriceText.price(from: outputPriceText) else { return nil }
+        guard let inputPrice = UsageAmountText.dollars(from: inputPriceText),
+              let outputPrice = UsageAmountText.dollars(from: outputPriceText) else { return nil }
+        // An optional field left empty is no price; one with text that isn't an amount keeps Save off.
+        let isCachedInputPriceEmpty = cachedInputPriceText.trimmingCharacters(in: .whitespaces).isEmpty
+        let cachedInputPrice = UsageAmountText.dollars(from: cachedInputPriceText)
+        guard isCachedInputPriceEmpty || cachedInputPrice != nil else { return nil }
         return LanguageModelTokenPrices(
             input: inputPrice,
             output: outputPrice,
             cacheWrite: nil,
-            cacheRead: UsagePriceText.price(from: cachedInputPriceText)
+            cacheRead: cachedInputPrice
         )
     }
 
@@ -99,9 +143,9 @@ struct LanguageModelPriceEditorSheet: View {
         .background(DS.Colors.background)
         .onAppear {
             if let existingPrices {
-                inputPriceText = String(existingPrices.input)
-                outputPriceText = String(existingPrices.output)
-                cachedInputPriceText = existingPrices.cacheRead.map { String($0) } ?? ""
+                inputPriceText = UsageAmountText.editableText(for: existingPrices.input)
+                outputPriceText = UsageAmountText.editableText(for: existingPrices.output)
+                cachedInputPriceText = existingPrices.cacheRead.map { UsageAmountText.editableText(for: $0) } ?? ""
             }
         }
     }
@@ -120,7 +164,7 @@ struct SpeechServicePriceEditorSheet: View {
     @State private var priceText = ""
 
     private var enteredPrice: Double? {
-        UsagePriceText.price(from: priceText)
+        UsageAmountText.dollars(from: priceText)
     }
 
     private var unitDescription: String {
@@ -154,7 +198,7 @@ struct SpeechServicePriceEditorSheet: View {
         .background(DS.Colors.background)
         .onAppear {
             if let existingPrice {
-                priceText = String(existingPrice)
+                priceText = UsageAmountText.editableText(for: existingPrice)
             }
         }
     }
@@ -179,21 +223,36 @@ private struct UsagePriceSheetHeading: View {
     }
 }
 
+/// A price field, with what will be saved under it once something is typed (or how to type it when it isn't an amount).
 private struct UsagePriceField: View {
     let title: String
     let placeholder: String
     @Binding var text: String
 
+    private var underFieldText: String? {
+        guard !text.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
+        guard let enteredDollars = UsageAmountText.dollars(from: text) else { return "Type an amount, like 2.50" }
+        return UsageAmountText.previewText(for: enteredDollars)
+    }
+
     var body: some View {
-        HStack {
+        HStack(alignment: .firstTextBaseline) {
             Text(title)
                 .font(DS.Typography.interface(size: 12))
                 .foregroundColor(DS.Colors.textSecondary)
             Spacer()
-            TextField(placeholder, text: $text)
-                .textFieldStyle(.roundedBorder)
-                .frame(width: 120)
-                .multilineTextAlignment(.trailing)
+            VStack(alignment: .trailing, spacing: 3) {
+                TextField(placeholder, text: $text)
+                    .textFieldStyle(.roundedBorder)
+                    .frame(width: 120)
+                    .multilineTextAlignment(.trailing)
+                if let underFieldText {
+                    Text(underFieldText)
+                        .font(DS.Typography.interface(size: 11))
+                        .foregroundColor(DS.Colors.textTertiary)
+                        .monospacedDigit()
+                }
+            }
         }
     }
 }

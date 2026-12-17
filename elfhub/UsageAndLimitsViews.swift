@@ -4,13 +4,16 @@
 //
 //  Settings › Usage & limits: what each provider cost, by day and by model,
 //  against the monthly spend limits. From the top: this month against the
-//  total limit (or Set total limit…, the page's one primary action); a banner
-//  when some of this month's usage couldn't be read; the period; a stacked
+//  total limit (or Set total limit…, the page's one primary action); a note
+//  when usage isn't being saved and a banner when some of this month's usage
+//  couldn't be read; the period, which scopes everything below it; a stacked
 //  bar chart of each provider's spend (Swift Charts, the four chart colours
 //  plus Other); one card per provider with its limit, balance check, model
 //  rows and the use a limit can't count; what kinds of work used the models;
 //  how the estimate is made; Reset usage….
 //
+//  This month's total is said once, in the header: the chart stands alone on
+//  This month, and a card says "This month" only when another period is shown.
 //  Everything shown is built once per render by `UsagePageModel.build` from
 //  both ledgers' entries and the stored limits and prices, so no view body
 //  adds up a month per card. Balances are asked for only when the user
@@ -56,52 +59,55 @@ enum UsageLimitMeterState: Equatable {
     }
 }
 
-/// A thin meter: ink while the limit is far, the warning colour (with an icon and words under it) from 80%.
-private struct UsageLimitMeter: View {
+/// A thin bar: ink while the limit is far, the warning colour from 80% (with `UsageLimitStatusLine` saying so).
+private struct UsageLimitMeterBar: View {
     let spentDollars: Double
     let limitDollars: Double
-
-    private var meterState: UsageLimitMeterState {
-        UsageLimitMeterState(spentDollars: spentDollars, limitDollars: limitDollars)
-    }
 
     private var fractionUsed: Double {
         limitDollars > 0 ? min(1, max(0, spentDollars / limitDollars)) : 1
     }
 
     var body: some View {
-        let isWarning = meterState != .underWay
-        VStack(alignment: .leading, spacing: 4) {
-            GeometryReader { geometry in
-                ZStack(alignment: .leading) {
-                    Capsule()
-                        .fill(isWarning ? DS.Colors.warningSoft : DS.Colors.surface3)
-                    Capsule()
-                        .fill(isWarning ? DS.Colors.warning : DS.Colors.accent)
-                        .frame(width: max(fractionUsed > 0 ? 6 : 0, geometry.size.width * fractionUsed))
-                }
+        let isWarning = UsageLimitMeterState(spentDollars: spentDollars, limitDollars: limitDollars) != .underWay
+        GeometryReader { geometry in
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(isWarning ? DS.Colors.warningSoft : DS.Colors.surface3)
+                Capsule()
+                    .fill(isWarning ? DS.Colors.warning : DS.Colors.accent)
+                    .frame(width: max(fractionUsed > 0 ? 6 : 0, geometry.size.width * fractionUsed))
             }
-            .frame(height: 6)
-            .accessibilityElement()
-            .accessibilityLabel("Limit used")
-            .accessibilityValue("\(Int((fractionUsed * 100).rounded())) percent")
+        }
+        .frame(height: 6)
+        .accessibilityElement()
+        .accessibilityLabel("Limit used")
+        .accessibilityValue("\(Int((fractionUsed * 100).rounded())) percent")
+    }
+}
 
-            if let statusText = meterState.statusText {
-                HStack(spacing: 4) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .font(DS.Typography.interface(size: 10))
-                    Text(statusText)
-                        .font(DS.Typography.interface(size: 11, weight: .medium))
-                }
-                .foregroundColor(DS.Colors.warning)
+/// "⚠ 83% used" / "⚠ Limit reached" under a meter; nothing while the limit is far.
+private struct UsageLimitStatusLine: View {
+    let spentDollars: Double
+    let limitDollars: Double
+
+    var body: some View {
+        if let statusText = UsageLimitMeterState(spentDollars: spentDollars, limitDollars: limitDollars).statusText {
+            HStack(spacing: 4) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(DS.Typography.interface(size: 10))
+                Text(statusText)
+                    .font(DS.Typography.interface(size: 11, weight: .medium))
             }
+            .foregroundColor(DS.Colors.warning)
         }
     }
 }
 
 // MARK: - Small controls
 
-/// A text-only button for secondary actions inside a line ("Change…", "Set price…"): muted, ink on hover.
+/// A text-only button for an action inside a line ("Change…", "Set price…"): ink with a light underline at rest, so it
+/// reads as something to press before it's hovered; the underline darkens and a wash shows on hover.
 private struct UsageTextButton: View {
     let title: String
     var helpText: String? = nil
@@ -113,8 +119,14 @@ private struct UsageTextButton: View {
         Button(action: action) {
             Text(title)
                 .font(DS.Typography.interface(size: 12, weight: .medium))
-                .foregroundColor(isHovering ? DS.Colors.textPrimary : DS.Colors.textSecondary)
-                .underline(isHovering)
+                .foregroundColor(DS.Colors.textPrimary)
+                .underline(true, color: isHovering ? DS.Colors.textPrimary : DS.Colors.borderStrong)
+                .padding(.horizontal, 3)
+                .padding(.vertical, 1)
+                .background(
+                    RoundedRectangle(cornerRadius: DS.CornerRadius.small, style: .continuous)
+                        .fill(isHovering ? DS.Colors.contrastTint.opacity(0.06) : Color.clear)
+                )
         }
         .buttonStyle(.plain)
         .pointerCursor()
@@ -153,7 +165,7 @@ private struct UsageChartSeriesSwatch: View {
     let color: Color
 
     var body: some View {
-        RoundedRectangle(cornerRadius: 2, style: .continuous)
+        RoundedRectangle(cornerRadius: DS.CornerRadius.chartSwatch, style: .continuous)
             .fill(color)
             .frame(width: 8, height: 8)
     }
@@ -165,8 +177,20 @@ struct UsageAndLimitsPage: View {
     static let resetConfirmationMessage = "This clears every token count, speech-to-text second, voice character and cost elfhub has recorded on this Mac, so this month's spend limits count from zero again. Prices and limits you set stay."
     static let footnoteText = "Estimates from the price list. One request can go slightly over a limit."
     static let footnoteInfo = "Spend is estimated on this Mac from each provider's published prices. A limit is checked before each request, so the request that crosses it still finishes, and a stopped reply may not count all of its tokens."
-    static let unreadableUsageBannerText = "Some of this month's usage couldn't be read. Limits stop requests until you choose."
+    static let monthHeaderInfo = "This month's estimated spend on every paid provider together. Free models and services, and servers you marked free, aren't counted."
+    static let savingSuspendedNoteText = "Usage isn't being saved this session. Reset usage starts saving again."
+    static let savingSuspendedNoteInfo = "A usage file couldn't be read or copied aside, so elfhub leaves it exactly as it was and writes no usage until it's cleared. What's used now counts until elfhub quits. Reset usage clears all recorded usage, that file included, and starts saving again."
+    static let noUsageYetText = "No usage yet. What each provider costs shows here once you use it."
+    static let noUsageInPeriodText = "No usage in this period."
     static let selectedPeriodStorageKey = "usageAndLimitsSelectedPeriod"
+
+    /// The banner while this month's spend is unknown. With a limit set, the gate is stopping limited requests; with none,
+    /// nothing is stopped and only the totals here are short.
+    static func unreadableUsageBannerText(anyLimitIsSet: Bool) -> String {
+        anyLimitIsSet
+            ? "Some of this month's usage couldn't be read. Limits stop requests until you choose."
+            : "Some of this month's usage couldn't be read, so these totals may be low."
+    }
 
     /// The banner's ⓘ: where the usage that couldn't be read was kept, what counting from the rest means and, when a
     /// ledger couldn't make its copy, that nothing is being saved until Reset usage.
@@ -186,6 +210,56 @@ struct UsageAndLimitsPage: View {
         return sentences.joined(separator: " ")
     }
 
+    /// The short name of a period other than This month, beside a figure that isn't this month's ("Last month · $4.20");
+    /// nil for This month, whose total is the header's.
+    static func periodLabel(for period: UsagePeriod) -> String? {
+        switch period {
+        case .thisMonth: return nil
+        case .lastMonth: return "Last month"
+        case .lastSevenDays: return "Last 7 days"
+        case .today: return "Today"
+        case .allTime: return "All time"
+        }
+    }
+
+    /// What to do with a limit editor asked for from elsewhere (a "Raise limit" button). SwiftUI shows one sheet at a
+    /// time, so while a price sheet is open it closes first and the editor opens once it's gone.
+    enum SpendLimitEditorOpening: Equatable {
+        case openNow(SpendLimitScope)
+        case closePriceSheetThenOpen(SpendLimitScope)
+    }
+
+    static func spendLimitEditorOpening(forRequestedScope requestedScope: SpendLimitScope?, isPriceSheetOpen: Bool) -> SpendLimitEditorOpening? {
+        guard let requestedScope else { return nil }
+        return isPriceSheetOpen ? .closePriceSheetThenOpen(requestedScope) : .openNow(requestedScope)
+    }
+
+    /// Reset usage: both ledgers start empty (which also lifts a suspension and removes set-aside copies), and the notices
+    /// already shown this month are forgotten, so the 80% heads-up comes again as spend climbs back.
+    static func resetAllUsage(
+        usageLedger: LanguageModelUsageLedger,
+        speechUsageLedger: SpeechServiceUsageLedger,
+        spendLimitStore: SpendLimitStore
+    ) {
+        usageLedger.resetUsage()
+        speechUsageLedger.resetUsage()
+        spendLimitStore.forgetNoticesShown()
+    }
+
+    /// The service a provider's card asks for its balance: only a provider that reports one (OpenRouter, DeepSeek,
+    /// ElevenLabs), and only with a key saved for it. A custom host never.
+    static func balanceService(
+        for providerIdentity: UsageProviderIdentity,
+        savedAccountKinds: Set<ServiceAccountKind>
+    ) -> ProviderAccountBalanceService? {
+        guard let serviceAccountKind = providerIdentity.serviceAccountKind,
+              let balanceService = ProviderAccountBalanceService.service(for: serviceAccountKind.provider),
+              savedAccountKinds.contains(serviceAccountKind) else {
+            return nil
+        }
+        return balanceService
+    }
+
     @ObservedObject private var usageLedger: LanguageModelUsageLedger
     @ObservedObject private var speechUsageLedger: SpeechServiceUsageLedger
     @ObservedObject private var spendLimitStore: SpendLimitStore
@@ -200,9 +274,11 @@ struct UsageAndLimitsPage: View {
     @State private var speechServiceUserPrices: [String: Double]
     @State private var spendLimitScopeBeingEdited: SpendLimitScope?
     @State private var modelRowBeingPriced: UsageModelRowBeingPriced?
+    /// A limit asked for while a price sheet was open, opened once that sheet is gone.
+    @State private var spendLimitScopeToOpenAfterPriceSheet: SpendLimitScope?
     @State private var isConfirmingReset = false
     /// The keys whose balances were asked for on this page, per provider, so a result shows without reading the
-    /// Keychain on every render.
+    /// Keychain on every render. An empty list after a press means no key could be read.
     @State private var balanceCheckTargetsByProviderStorageKey: [String: [UsageBalanceCheckTarget]] = [:]
 
     /// Each of the ledgers and the store is the app's shared one when nil (resolved here, on the main actor, rather
@@ -228,17 +304,25 @@ struct UsageAndLimitsPage: View {
         let currentDate = Date()
         let calendar = Calendar.current
         let monthKey = SpendLimitMonth.monthKey(for: currentDate, calendar: calendar)
-        // Read once per render: each ledger lists the usage folder for set-aside copies, so never per card.
-        let hasUnreadableUsageThisMonth = usageLedger.hasUnreadableUsage(inMonthKey: monthKey)
-            || speechUsageLedger.hasUnreadableUsage(inMonthKey: monthKey)
-        let isMonthSpendUnknown = hasUnreadableUsageThisMonth && spendLimitStore.unreadableUsageAcknowledgedMonthKey != monthKey
+        // Read once per render (each ledger lists the usage folder), and judged by the gate's own rule.
+        let hasUnreadableUsageThisMonth = SpendLimitGate.hasUnreadableUsage(
+            languageModelUsageLedger: usageLedger,
+            speechServiceUsageLedger: speechUsageLedger,
+            monthKey: monthKey
+        )
+        let isMonthSpendUnknown = SpendLimitGate.isMonthSpendUnknown(
+            hasUnreadableUsage: hasUnreadableUsageThisMonth,
+            unreadableUsageAcknowledgedMonthKey: spendLimitStore.unreadableUsageAcknowledgedMonthKey,
+            monthKey: monthKey
+        )
+        let limits = spendLimitStore.limits
         let pageModel = UsagePageModel.build(
             languageModelEntries: usageLedger.entries,
             speechEntries: speechUsageLedger.entries,
             period: selectedPeriod,
             today: currentDate,
             calendar: calendar,
-            limits: spendLimitStore.limits,
+            limits: limits,
             providerStorageKeysMarkedFree: spendLimitStore.providerStorageKeysMarkedFree,
             languageModelUserPrices: languageModelUserPrices,
             speechServiceUserPrices: speechServiceUserPrices,
@@ -247,8 +331,10 @@ struct UsageAndLimitsPage: View {
         )
         let modelKeysWithUserPrices = Set(languageModelUserPrices.keys).union(speechServiceUserPrices.keys)
         let isSavingSuspended = usageLedger.isSavingSuspended || speechUsageLedger.isSavingSuspended
-        let hasNothingToReset = usageLedger.entries.isEmpty && speechUsageLedger.entries.isEmpty
-            && !hasUnreadableUsageThisMonth && !isSavingSuspended
+        let hasAnyRecordedUsage = !usageLedger.entries.isEmpty || !speechUsageLedger.entries.isEmpty
+        let hasNothingToReset = !hasAnyRecordedUsage && !hasUnreadableUsageThisMonth && !isSavingSuspended
+        let anyLimitIsSet = limits.totalDollars != nil || !limits.dollarsByProviderStorageKey.isEmpty
+        let savedAccountKinds = Set(serviceAccountStore.accounts.map(\.kind))
 
         VStack(alignment: .leading, spacing: 16) {
             UsageMonthHeaderView(
@@ -258,14 +344,46 @@ struct UsageAndLimitsPage: View {
 
             if pageModel.monthHeader.isUnknown {
                 UsageUnreadableBanner(
+                    text: Self.unreadableUsageBannerText(anyLimitIsSet: anyLimitIsSet),
                     info: Self.unreadableUsageInfo(usageFolderPath: usageFolderPath, isSavingSuspended: isSavingSuspended),
                     onCountFromWhatIsReadable: { spendLimitStore.acknowledgeUnreadableUsage(forMonthKey: monthKey) }
                 )
             }
 
-            spendSection(pageModel: pageModel, currentDate: currentDate, calendar: calendar)
+            // Shown whatever was chosen about the unreadable usage: the banner goes once that's chosen, this stays.
+            if isSavingSuspended {
+                UsageSavingSuspendedNote()
+            }
 
-            providersSection(pageModel: pageModel, modelKeysWithUserPrices: modelKeysWithUserPrices)
+            if hasAnyRecordedUsage {
+                periodRow(pageModel: pageModel)
+                if pageModel.providerCards.isEmpty {
+                    Text(Self.noUsageInPeriodText)
+                        .font(DS.Typography.interface(size: 12))
+                        .foregroundColor(DS.Colors.textTertiary)
+                } else {
+                    if let chartModel = pageModel.chart {
+                        UsageSpendChart(
+                            chartModel: chartModel,
+                            periodDayRange: selectedPeriod.dayRange(today: currentDate, calendar: calendar),
+                            today: currentDate,
+                            calendar: calendar
+                        )
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .dsCard()
+                    }
+                    providersSection(
+                        pageModel: pageModel,
+                        modelKeysWithUserPrices: modelKeysWithUserPrices,
+                        savedAccountKinds: savedAccountKinds
+                    )
+                }
+            } else if !hasUnreadableUsageThisMonth {
+                // Said once; the unreadable banner speaks for a month whose usage couldn't be read.
+                Text(Self.noUsageYetText)
+                    .font(DS.Typography.interface(size: 12))
+                    .foregroundColor(DS.Colors.textTertiary)
+            }
 
             VStack(alignment: .leading, spacing: 12) {
                 SettingsInfoLine(info: Self.footnoteInfo) {
@@ -282,14 +400,12 @@ struct UsageAndLimitsPage: View {
         .sheet(item: $spendLimitScopeBeingEdited) { spendLimitScope in
             SpendLimitEditorSheet(scope: spendLimitScope, spendLimitStore: spendLimitStore)
         }
-        .sheet(item: $modelRowBeingPriced) { modelRowBeingPriced in
+        .sheet(item: $modelRowBeingPriced, onDismiss: openSpendLimitEditorWaitingForPriceSheet) { modelRowBeingPriced in
             priceEditorSheet(for: modelRowBeingPriced)
         }
         .confirmationDialog("Reset usage?", isPresented: $isConfirmingReset, titleVisibility: .visible) {
-            // Both ledgers, as before: the month's spend (and so every limit) starts again from zero.
             Button("Reset usage", role: .destructive) {
-                usageLedger.resetUsage()
-                speechUsageLedger.resetUsage()
+                Self.resetAllUsage(usageLedger: usageLedger, speechUsageLedger: speechUsageLedger, spendLimitStore: spendLimitStore)
             }
         } message: {
             Text(Self.resetConfirmationMessage)
@@ -298,88 +414,82 @@ struct UsageAndLimitsPage: View {
         .onChange(of: requestedSpendLimitScopeToEdit) { _, _ in openRequestedSpendLimitEditor() }
     }
 
-    /// The words under the period's total.
-    static func periodTotalCaption(for period: UsagePeriod) -> String {
-        switch period {
-        case .thisMonth: return "Estimated spend this month"
-        case .lastMonth: return "Estimated spend last month"
-        case .lastSevenDays: return "Estimated spend in the last 7 days"
-        case .today: return "Estimated spend today"
-        case .allTime: return "Estimated spend over all time"
-        }
-    }
-
     /// Where both usage files live, shortened with "~" for the banner's ⓘ.
     private var usageFolderPath: String {
         (speechUsageLedger.storageFileURL.deletingLastPathComponent().path as NSString).abbreviatingWithTildeInPath
     }
 
     private func openRequestedSpendLimitEditor() {
-        guard let requestedSpendLimitScope = requestedSpendLimitScopeToEdit else { return }
-        spendLimitScopeBeingEdited = requestedSpendLimitScope
+        guard let spendLimitEditorOpening = Self.spendLimitEditorOpening(
+            forRequestedScope: requestedSpendLimitScopeToEdit,
+            isPriceSheetOpen: modelRowBeingPriced != nil
+        ) else { return }
         requestedSpendLimitScopeToEdit = nil
+        switch spendLimitEditorOpening {
+        case .openNow(let spendLimitScope):
+            spendLimitScopeBeingEdited = spendLimitScope
+        case .closePriceSheetThenOpen(let spendLimitScope):
+            spendLimitScopeToOpenAfterPriceSheet = spendLimitScope
+            modelRowBeingPriced = nil
+        }
     }
 
-    // MARK: Spend over the period
+    private func openSpendLimitEditorWaitingForPriceSheet() {
+        guard let spendLimitScope = spendLimitScopeToOpenAfterPriceSheet else { return }
+        spendLimitScopeToOpenAfterPriceSheet = nil
+        spendLimitScopeBeingEdited = spendLimitScope
+    }
 
-    private func spendSection(pageModel: UsagePageModel, currentDate: Date, calendar: Calendar) -> some View {
-        let periodDollars = pageModel.providerCards.reduce(0) { $0 + $1.periodDollars }
-        return SettingsSection(
-            title: "Spend",
-            trailingAccessory: AnyView(
-                Picker("Period", selection: $selectedPeriod) {
-                    ForEach(UsagePeriod.allCases) { period in
-                        Text(period.title).tag(period)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .fixedSize()
-                .pointerCursor()
-            )
-        ) {
-            VStack(alignment: .leading, spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(LanguageModelUsageFormatting.dollars(periodDollars))
-                        .font(DS.Typography.interface(size: 22, weight: .semibold))
-                        .foregroundColor(DS.Colors.textPrimary)
-                    Text(Self.periodTotalCaption(for: selectedPeriod))
-                        .font(DS.Typography.interface(size: 12))
-                        .foregroundColor(DS.Colors.textTertiary)
-                }
-                if let chartModel = pageModel.chart {
-                    UsageSpendChart(
-                        chartModel: chartModel,
-                        periodDayRange: selectedPeriod.dayRange(today: currentDate, calendar: calendar),
-                        today: currentDate,
-                        calendar: calendar
-                    )
-                } else if selectedPeriod != .today {
-                    Text("No paid spend in this period.")
-                        .font(DS.Typography.interface(size: 12))
-                        .foregroundColor(DS.Colors.textTertiary)
+    // MARK: Period
+
+    /// The period scopes the chart, the cards and the kinds of work, so it sits above all of them. Beside it, a period
+    /// other than This month says its own total; This month's is the header's.
+    private func periodRow(pageModel: UsagePageModel) -> some View {
+        HStack(alignment: .center, spacing: 12) {
+            Picker("Period", selection: $selectedPeriod) {
+                ForEach(UsagePeriod.allCases) { period in
+                    Text(period.title).tag(period)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .dsCard()
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .fixedSize()
+            .pointerCursor()
+
+            Spacer(minLength: 8)
+
+            if let periodLabel = Self.periodLabel(for: selectedPeriod), !pageModel.providerCards.isEmpty {
+                let periodDollars = pageModel.providerCards.reduce(0) { $0 + $1.periodDollars }
+                HStack(spacing: 0) {
+                    Text("\(periodLabel) · ")
+                        .font(DS.Typography.interface(size: 13))
+                        .foregroundColor(DS.Colors.textSecondary)
+                    Text(LanguageModelUsageFormatting.dollars(periodDollars))
+                        .font(DS.Typography.interface(size: 13, weight: .semibold))
+                        .foregroundColor(DS.Colors.textPrimary)
+                        .monospacedDigit()
+                }
+                .accessibilityElement(children: .combine)
+            }
         }
     }
 
     // MARK: Providers
 
-    private func providersSection(pageModel: UsagePageModel, modelKeysWithUserPrices: Set<String>) -> some View {
+    private func providersSection(
+        pageModel: UsagePageModel,
+        modelKeysWithUserPrices: Set<String>,
+        savedAccountKinds: Set<ServiceAccountKind>
+    ) -> some View {
         SettingsSection(title: "By provider") {
             VStack(alignment: .leading, spacing: 10) {
-                if pageModel.providerCards.isEmpty {
-                    Text("No usage in this period yet.")
-                        .font(DS.Typography.interface(size: 12))
-                        .foregroundColor(DS.Colors.textTertiary)
-                }
                 ForEach(pageModel.providerCards) { providerCard in
                     UsageProviderCardView(
                         card: providerCard,
+                        periodLabel: Self.periodLabel(for: selectedPeriod),
+                        isMonthSpendUnknown: pageModel.monthHeader.isUnknown,
                         modelKeysWithUserPrices: modelKeysWithUserPrices,
-                        balanceCheck: balanceCheck(for: providerCard),
+                        balanceCheck: balanceCheck(for: providerCard, savedAccountKinds: savedAccountKinds),
                         onEditLimit: { spendLimitScopeBeingEdited = .provider(providerCard.providerIdentity) },
                         onSetPrice: { modelRow in
                             modelRowBeingPriced = UsageModelRowBeingPriced(
@@ -396,7 +506,8 @@ struct UsageAndLimitsPage: View {
                 if !pageModel.kindsOfWork.isEmpty {
                     VStack(alignment: .leading, spacing: 0) {
                         SettingsRowDivider()
-                        SettingsMoreDisclosure(title: "What used it") {
+                        // Language models only: speech-to-text and voices aren't split by kind of work.
+                        SettingsMoreDisclosure(title: "What used the models") {
                             ForEach(pageModel.kindsOfWork) { kindOfWorkRow in
                                 SettingsRowDivider()
                                 UsageKindOfWorkRowView(kindOfWorkRow: kindOfWorkRow)
@@ -413,22 +524,23 @@ struct UsageAndLimitsPage: View {
 
     /// What the provider's card offers for its balance: nothing when the provider can't report one or no key is saved
     /// for it, else the button and whatever was asked for on this page.
-    private func balanceCheck(for providerCard: UsageProviderCard) -> UsageBalanceCheck? {
-        guard let serviceAccountKind = providerCard.providerIdentity.serviceAccountKind,
-              let balanceService = ProviderAccountBalanceService.service(for: serviceAccountKind.provider),
-              serviceAccountStore.accounts.contains(where: { $0.kind == serviceAccountKind }) else {
+    private func balanceCheck(for providerCard: UsageProviderCard, savedAccountKinds: Set<ServiceAccountKind>) -> UsageBalanceCheck? {
+        guard let balanceService = Self.balanceService(for: providerCard.providerIdentity, savedAccountKinds: savedAccountKinds),
+              let serviceAccountKind = providerCard.providerIdentity.serviceAccountKind else {
             return nil
         }
-        let checkTargets = balanceCheckTargetsByProviderStorageKey[providerCard.id] ?? []
+        let checkTargets = balanceCheckTargetsByProviderStorageKey[providerCard.id]
         return UsageBalanceCheck(
             serviceName: balanceService.displayName,
-            results: checkTargets.map { checkTarget in
+            results: (checkTargets ?? []).map { checkTarget in
                 UsageBalanceCheck.Result(
                     accountName: checkTarget.accountName,
                     checkState: balanceChecker.checkStatesByAccountIdentifier[checkTarget.balanceAccountIdentifier]
                 )
             },
-            showsAccountNames: checkTargets.count > 1,
+            showsAccountNames: (checkTargets?.count ?? 0) > 1,
+            couldNotReadAnyKey: checkTargets?.isEmpty == true,
+            savedKeyCount: serviceAccountStore.accounts.filter { $0.kind == serviceAccountKind }.count,
             onCheck: { checkBalances(for: providerCard, serviceAccountKind: serviceAccountKind) }
         )
     }
@@ -438,6 +550,7 @@ struct UsageAndLimitsPage: View {
         var checkTargets: [UsageBalanceCheckTarget] = []
         var balanceAccounts: [ProviderAccountBalanceAccount] = []
         for serviceAccount in serviceAccountStore.accounts where serviceAccount.kind == serviceAccountKind {
+            // Nil when the Keychain doesn't give the key back (locked, refused, or removed outside elfhub).
             guard let balanceAccount = ProviderAccountBalanceAccounts.balanceAccount(
                 for: serviceAccount,
                 serviceAccountStore: serviceAccountStore,
@@ -447,7 +560,9 @@ struct UsageAndLimitsPage: View {
             balanceAccounts.append(balanceAccount)
         }
         balanceCheckTargetsByProviderStorageKey[providerCard.id] = checkTargets
-        balanceChecker.check(balanceAccounts)
+        if !balanceAccounts.isEmpty {
+            balanceChecker.check(balanceAccounts)
+        }
     }
 
     // MARK: Prices
@@ -510,6 +625,9 @@ private struct UsageBalanceCheck {
     let results: [Result]
     /// With several keys, each answer says which key it's for.
     let showsAccountNames: Bool
+    /// The button was pressed but no key of this provider's could be read, so nothing was asked.
+    let couldNotReadAnyKey: Bool
+    let savedKeyCount: Int
     let onCheck: () -> Void
 
     var isChecking: Bool {
@@ -524,20 +642,14 @@ private struct UsageMonthHeaderView: View {
     let onEditTotalLimit: () -> Void
 
     var body: some View {
-        let spentText = LanguageModelUsageFormatting.dollars(monthHeader.spentDollars)
         VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
-                VStack(alignment: .leading, spacing: 3) {
-                    if let totalLimitDollars = monthHeader.totalLimitDollars {
-                        Text("\(monthHeader.monthName): \(spentText) of \(LanguageModelUsageFormatting.dollars(totalLimitDollars))")
-                            .font(DS.Typography.headingMedium)
-                            .foregroundColor(DS.Colors.textPrimary)
-                    } else {
-                        Text("\(monthHeader.monthName): \(spentText)")
-                            .font(DS.Typography.headingMedium)
-                            .foregroundColor(DS.Colors.textPrimary)
-                    }
-                    SettingsRowDetail(text: "Estimated spend this month, across every paid provider.")
+            HStack(alignment: .center, spacing: 12) {
+                HStack(alignment: .center, spacing: 6) {
+                    Text(UsageMonthHeaderView.title(for: monthHeader))
+                        .font(DS.Typography.headingMedium)
+                        .foregroundColor(DS.Colors.textPrimary)
+                        .monospacedDigit()
+                    SettingsInfoButton(explanation: UsageAndLimitsPage.monthHeaderInfo)
                 }
                 Spacer(minLength: 8)
                 if monthHeader.totalLimitDollars != nil {
@@ -548,16 +660,38 @@ private struct UsageMonthHeaderView: View {
                         .help("Stop paid requests once this month's spend, all together, reaches an amount")
                 }
             }
-            if let totalLimitDollars = monthHeader.totalLimitDollars {
-                UsageLimitMeter(spentDollars: monthHeader.spentDollars, limitDollars: totalLimitDollars)
+            // While some of the month couldn't be read the total is only a floor, so no meter pretends to know how far
+            // the limit is.
+            if let totalLimitDollars = monthHeader.totalLimitDollars, !monthHeader.isUnknown {
+                UsageLimitMeterBar(spentDollars: monthHeader.spentDollars, limitDollars: totalLimitDollars)
+                UsageLimitStatusLine(spentDollars: monthHeader.spentDollars, limitDollars: totalLimitDollars)
             }
         }
     }
+
+    /// "December: $12.40 of $50.00", "December: $12.40", or "December: at least $12.40 …" while some of the month's usage
+    /// couldn't be read.
+    static func title(for monthHeader: UsageMonthHeader) -> String {
+        let spentText = LanguageModelUsageFormatting.dollars(monthHeader.spentDollars)
+        let amountText = monthHeader.isUnknown ? "at least \(spentText)" : spentText
+        guard let totalLimitDollars = monthHeader.totalLimitDollars else {
+            return "\(monthHeader.monthName): \(amountText)"
+        }
+        return "\(monthHeader.monthName): \(amountText) of \(LanguageModelUsageFormatting.dollars(totalLimitDollars))"
+    }
 }
 
-// MARK: - Unreadable usage
+extension UsageAndLimitsPage {
+    /// The header's words, for tests: see `UsageMonthHeaderView.title(for:)`.
+    static func monthHeaderTitle(for monthHeader: UsageMonthHeader) -> String {
+        UsageMonthHeaderView.title(for: monthHeader)
+    }
+}
+
+// MARK: - Unreadable usage and saving
 
 private struct UsageUnreadableBanner: View {
+    let text: String
     let info: String
     let onCountFromWhatIsReadable: () -> Void
 
@@ -568,7 +702,7 @@ private struct UsageUnreadableBanner: View {
                 .foregroundColor(DS.Colors.warning)
             VStack(alignment: .leading, spacing: 10) {
                 SettingsInfoLine(info: info) {
-                    Text(UsageAndLimitsPage.unreadableUsageBannerText)
+                    Text(text)
                         .font(DS.Typography.interface(size: 13))
                         .foregroundColor(DS.Colors.textPrimary)
                 }
@@ -586,6 +720,22 @@ private struct UsageUnreadableBanner: View {
             RoundedRectangle(cornerRadius: DS.CornerRadius.card, style: .continuous)
                 .strokeBorder(DS.Colors.borderSubtle, lineWidth: 1)
         )
+    }
+}
+
+/// One line while a ledger writes nothing (a file it couldn't copy aside is left exactly as it was).
+private struct UsageSavingSuspendedNote: View {
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(DS.Typography.interface(size: 11))
+                .foregroundColor(DS.Colors.warning)
+            SettingsInfoLine(info: UsageAndLimitsPage.savingSuspendedNoteInfo) {
+                Text(UsageAndLimitsPage.savingSuspendedNoteText)
+                    .font(DS.Typography.interface(size: 12))
+                    .foregroundColor(DS.Colors.textPrimary)
+            }
+        }
     }
 }
 
@@ -618,7 +768,7 @@ struct UsageSpendChart: View {
     private static let dollarAxisAllowance: CGFloat = 48
 
     /// One provider's (or Other's) part of one bar, with where it starts in its stack.
-    fileprivate struct StackedSegment: Identifiable {
+    struct StackedSegment: Identifiable, Equatable {
         let bucketStartDate: Date
         let bucketEndDate: Date
         let series: UsageChartSeries
@@ -630,7 +780,7 @@ struct UsageSpendChart: View {
     }
 
     /// One bar: a day's (or month's) providers, bottom first.
-    fileprivate struct Bucket: Identifiable {
+    struct Bucket: Identifiable, Equatable {
         let startDate: Date
         let segments: [StackedSegment]
 
@@ -639,11 +789,15 @@ struct UsageSpendChart: View {
     }
 
     private var bucketUnit: Calendar.Component {
+        Self.bucketUnit(for: chartModel)
+    }
+
+    private static func bucketUnit(for chartModel: UsageChartModel) -> Calendar.Component {
         chartModel.bucket == .month ? .month : .day
     }
 
     var body: some View {
-        let buckets = makeBuckets()
+        let buckets = Self.buckets(from: chartModel, calendar: calendar)
         let domain = xDomain(buckets: buckets)
         let bucketCount = max(1, bucketCount(in: domain))
         let hoveredBucket = selectedDate.flatMap { bucket(containing: $0, in: buckets) }
@@ -664,13 +818,15 @@ struct UsageSpendChart: View {
 
     // MARK: Data
 
-    private func makeBuckets() -> [Bucket] {
+    /// The model's bars as stacks: each run of one bucket is one stack, bottom first (the bars come sorted by bucket,
+    /// then by colour order), each segment starting where the one below it ends.
+    static func buckets(from chartModel: UsageChartModel, calendar: Calendar) -> [Bucket] {
+        let bucketUnit = bucketUnit(for: chartModel)
         var buckets: [Bucket] = []
         var barsOfCurrentBucket: [UsageChartBar] = []
-        // The bars come sorted by bucket, then by colour order, so each run of one bucket is one stack, bottom first.
         func closeCurrentBucket() {
             guard let firstBar = barsOfCurrentBucket.first,
-                  let bucketStartDate = Self.date(ofDay: firstBar.bucketStartDay, calendar: calendar),
+                  let bucketStartDate = date(ofDay: firstBar.bucketStartDay, calendar: calendar),
                   let bucketEndDate = calendar.date(byAdding: bucketUnit, value: 1, to: bucketStartDate) else {
                 barsOfCurrentBucket = []
                 return
@@ -734,7 +890,7 @@ struct UsageSpendChart: View {
     }
 
     /// The start of a "yyyy-MM-dd" day in the calendar's time zone.
-    fileprivate static func date(ofDay day: String, calendar: Calendar) -> Date? {
+    static func date(ofDay day: String, calendar: Calendar) -> Date? {
         let dayParts = day.split(separator: "-").compactMap { Int($0) }
         guard dayParts.count == 3 else { return nil }
         return calendar.date(from: DateComponents(year: dayParts[0], month: dayParts[1], day: dayParts[2]))
@@ -873,31 +1029,22 @@ struct UsageSpendChart: View {
         .accessibilityLabel(chartModel.bucket == .month ? "Spend by month" : "Spend by day")
     }
 
-    /// A segment, square at its bottom and rounded only on top of the stack, with a 2 pt gap in the card's surface colour
-    /// between it and the segment below (the gap separates neighbouring colours without drawing a border).
+    /// A segment: square everywhere except the top of its stack, whose upper corners alone are rounded (clipped to that
+    /// shape, so there's no second mark and no seam), with a 2 pt gap in the card's surface colour between it and the
+    /// segment below (the gap separates neighbouring colours without drawing a border).
     @ChartContentBuilder
     private func segmentMarks(_ segment: StackedSegment, barWidth: CGFloat) -> some ChartContent {
-        BarMark(
-            x: .value("Day", segment.bucketStartDate, unit: bucketUnit),
-            yStart: .value("Spend", segment.dollarsBelow),
-            yEnd: .value("Spend", segment.dollarsBelow + segment.dollars),
-            width: .fixed(barWidth)
-        )
-        .foregroundStyle(by: .value("Provider", segment.series.chartSeriesName))
-        .cornerRadius(segment.isTopOfStack ? 4 : 0)
-        .accessibilityLabel(segment.series.chartSeriesName)
-        .accessibilityValue(LanguageModelUsageFormatting.dollars(segment.dollars))
-
         if segment.isTopOfStack {
-            // The rounded mark rounds all four corners; this squares off its lower half so only the top is rounded.
-            BarMark(
-                x: .value("Day", segment.bucketStartDate, unit: bucketUnit),
-                yStart: .value("Spend", segment.dollarsBelow),
-                yEnd: .value("Spend", segment.dollarsBelow + segment.dollars / 2),
-                width: .fixed(barWidth)
-            )
-            .foregroundStyle(by: .value("Provider", segment.series.chartSeriesName))
-            .accessibilityHidden(true)
+            segmentBar(segment, barWidth: barWidth)
+                .clipShape(UnevenRoundedRectangle(
+                    topLeadingRadius: DS.CornerRadius.chartBarCap,
+                    bottomLeadingRadius: 0,
+                    bottomTrailingRadius: 0,
+                    topTrailingRadius: DS.CornerRadius.chartBarCap,
+                    style: .continuous
+                ))
+        } else {
+            segmentBar(segment, barWidth: barWidth)
         }
 
         if segment.dollarsBelow > 0 {
@@ -910,6 +1057,20 @@ struct UsageSpendChart: View {
             .lineStyle(StrokeStyle(lineWidth: 2))
             .accessibilityHidden(true)
         }
+    }
+
+    private func segmentBar(_ segment: StackedSegment, barWidth: CGFloat) -> some ChartContent {
+        BarMark(
+            x: .value("Day", segment.bucketStartDate, unit: bucketUnit),
+            yStart: .value("Spend", segment.dollarsBelow),
+            yEnd: .value("Spend", segment.dollarsBelow + segment.dollars),
+            width: .fixed(barWidth)
+        )
+        // Square unless clipped: Swift Charts may round a bar's corners on its own, which would round each segment.
+        .cornerRadius(0)
+        .foregroundStyle(by: .value("Provider", segment.series.chartSeriesName))
+        .accessibilityLabel(segment.series.chartSeriesName)
+        .accessibilityValue(LanguageModelUsageFormatting.dollars(segment.dollars))
     }
 
     /// Below the chart, in colour order; names in text colours, the swatch carries the colour.
@@ -929,18 +1090,18 @@ struct UsageSpendChart: View {
     }
 }
 
-/// The hover readout: the day, then each provider's dollars (value first, strong; the name secondary, keyed by its
-/// colour), and the day's total when there's more than one.
+/// The hover readout: the day, then each provider's dollars from the top of the bar down, as the stack reads (value
+/// first, strong; the name secondary, keyed by its colour), and the day's total when there's more than one.
 private struct UsageSpendChartReadout: View {
     let title: String
-    fileprivate let bucket: UsageSpendChart.Bucket
+    let bucket: UsageSpendChart.Bucket
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             Text(title)
                 .font(DS.Typography.interface(size: 11, weight: .medium))
                 .foregroundColor(DS.Colors.textSecondary)
-            ForEach(bucket.segments) { segment in
+            ForEach(bucket.segments.reversed()) { segment in
                 HStack(spacing: 6) {
                     UsageChartSeriesSwatch(color: segment.series.chartSeriesColor)
                     Text(LanguageModelUsageFormatting.dollars(segment.dollars))
@@ -980,6 +1141,10 @@ private struct UsageSpendChartReadout: View {
 /// count, Mark free for a server on the user's network, and each model with its units and cost.
 struct UsageProviderCardView: View {
     let card: UsageProviderCard
+    /// The shown period's name when it isn't This month, so a limited card says which figure is which; nil on This month.
+    let periodLabel: String?
+    /// While some of the month couldn't be read, the month's dollars are only a floor: no meter.
+    let isMonthSpendUnknown: Bool
     let modelKeysWithUserPrices: Set<String>
     fileprivate let balanceCheck: UsageBalanceCheck?
     let onEditLimit: () -> Void
@@ -1037,6 +1202,12 @@ struct UsageProviderCardView: View {
                     .font(DS.Typography.interface(size: 13))
                     .foregroundColor(DS.Colors.textTertiary)
             } else {
+                // A limited card shows this month's dollars too, so its heading figure says which period it is.
+                if let periodLabel, card.monthLimitDollars != nil {
+                    Text(periodLabel)
+                        .font(DS.Typography.interface(size: 11))
+                        .foregroundColor(DS.Colors.textTertiary)
+                }
                 Text(LanguageModelUsageFormatting.dollars(card.periodDollars))
                     .font(DS.Typography.interface(size: 13, weight: .semibold))
                     .foregroundColor(DS.Colors.textPrimary)
@@ -1047,22 +1218,33 @@ struct UsageProviderCardView: View {
 
     @ViewBuilder
     private var limitLine: some View {
-        let monthText = "This month: \(LanguageModelUsageFormatting.dollars(card.monthDollars))"
         if let monthLimitDollars = card.monthLimitDollars {
             VStack(alignment: .leading, spacing: 6) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(monthText)
+                // On This month the heading figure is this month's, so it isn't said again.
+                if periodLabel != nil {
+                    Text("This month: \(LanguageModelUsageFormatting.dollars(card.monthDollars))")
                         .font(DS.Typography.interface(size: 12))
                         .foregroundColor(DS.Colors.textSecondary)
                         .monospacedDigit()
-                    Spacer(minLength: 8)
-                    Text("Limit \(LanguageModelUsageFormatting.dollars(monthLimitDollars)) ·")
-                        .font(DS.Typography.interface(size: 12))
-                        .foregroundColor(DS.Colors.textSecondary)
-                        .monospacedDigit()
-                    UsageTextButton(title: "Change…", helpText: "Change \(card.providerIdentity.displayName)'s monthly limit", action: onEditLimit)
                 }
-                UsageLimitMeter(spentDollars: card.monthDollars, limitDollars: monthLimitDollars)
+                HStack(alignment: .center, spacing: 10) {
+                    if isMonthSpendUnknown {
+                        Spacer(minLength: 0)
+                    } else {
+                        UsageLimitMeterBar(spentDollars: card.monthDollars, limitDollars: monthLimitDollars)
+                    }
+                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                        Text("Limit \(LanguageModelUsageFormatting.dollars(monthLimitDollars)) ·")
+                            .font(DS.Typography.interface(size: 12))
+                            .foregroundColor(DS.Colors.textSecondary)
+                            .monospacedDigit()
+                        UsageTextButton(title: "Change…", helpText: "Change \(card.providerIdentity.displayName)'s monthly limit", action: onEditLimit)
+                    }
+                    .fixedSize()
+                }
+                if !isMonthSpendUnknown {
+                    UsageLimitStatusLine(spentDollars: card.monthDollars, limitDollars: monthLimitDollars)
+                }
             }
         } else {
             HStack(alignment: .center, spacing: 8) {
@@ -1154,7 +1336,8 @@ struct UsageProviderCardView: View {
         }
     }
 
-    /// Check balance and Mark free, when the provider offers them.
+    /// Check balance and Mark free, when the provider offers them. A marked card's badge already says "Marked free", so
+    /// its way back is only "Count its cost".
     @ViewBuilder
     private var actions: some View {
         let offersMarkFree = card.canBeMarkedFree
@@ -1170,9 +1353,6 @@ struct UsageProviderCardView: View {
                     }
                     if offersMarkFree {
                         if card.isMarkedFree {
-                            Text("Marked free ·")
-                                .font(DS.Typography.interface(size: 12))
-                                .foregroundColor(DS.Colors.textSecondary)
                             UsageTextButton(
                                 title: "Count its cost",
                                 helpText: "Price this server's models and count them toward your limits again",
@@ -1187,11 +1367,26 @@ struct UsageProviderCardView: View {
                     Spacer(minLength: 0)
                 }
                 if let balanceCheck {
+                    if balanceCheck.couldNotReadAnyKey {
+                        balanceFailureLine(balanceCheck.savedKeyCount > 1 ? "Couldn't read these keys." : "Couldn't read this key.")
+                    }
                     ForEach(Array(balanceCheck.results.enumerated()), id: \.offset) { _, result in
                         balanceResultLine(result, showsAccountName: balanceCheck.showsAccountNames)
                     }
                 }
             }
+        }
+    }
+
+    private func balanceFailureLine(_ message: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Image(systemName: "exclamationmark.circle")
+                .font(DS.Typography.interface(size: 11))
+                .foregroundColor(DS.Colors.warning)
+            Text(message)
+                .font(DS.Typography.interface(size: 12))
+                .foregroundColor(DS.Colors.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -1218,15 +1413,7 @@ struct UsageProviderCardView: View {
                 }
             }
         case .failed(let message):
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Image(systemName: "exclamationmark.circle")
-                    .font(DS.Typography.interface(size: 11))
-                    .foregroundColor(DS.Colors.warning)
-                Text(accountPrefix + message)
-                    .font(DS.Typography.interface(size: 12))
-                    .foregroundColor(DS.Colors.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            balanceFailureLine(accountPrefix + message)
         case .checking:
             HStack(spacing: 6) {
                 ProgressView().controlSize(.small)
@@ -1240,7 +1427,7 @@ struct UsageProviderCardView: View {
     }
 }
 
-// MARK: - What used it
+// MARK: - What used the models
 
 private struct UsageKindOfWorkRowView: View {
     let kindOfWorkRow: UsageKindOfWorkRow
@@ -1285,24 +1472,22 @@ struct SpendLimitEditorSheet: View {
         _spendLimitStore = ObservedObject(wrappedValue: spendLimitStore)
     }
 
-    /// The dollars typed, or nil when it isn't a limit above zero. "1,000" and "1.000" with three digits after the
-    /// separator are thousands; with one or two ("7,5", "12.50") it's the decimal point, as either is typed.
+    /// The dollars typed (read as `UsageAmountText` reads any amount), or nil when it isn't a limit: above zero and at
+    /// most `SpendLimitStore.largestLimitDollars`.
     static func limitDollars(fromText limitText: String) -> Double? {
-        let digitsAndSeparators = limitText
-            .replacingOccurrences(of: "$", with: "")
-            .filter { !$0.isWhitespace }
-        guard !digitsAndSeparators.isEmpty else { return nil }
-        var normalizedText = digitsAndSeparators
-        if let lastSeparatorIndex = digitsAndSeparators.lastIndex(where: { $0 == "," || $0 == "." }) {
-            let digitsAfterLastSeparator = digitsAndSeparators[digitsAndSeparators.index(after: lastSeparatorIndex)...]
-            let isDecimalSeparator = (1...2).contains(digitsAfterLastSeparator.count)
-            let wholePart = digitsAndSeparators[..<lastSeparatorIndex].filter { $0 != "," && $0 != "." }
-            normalizedText = isDecimalSeparator
-                ? wholePart + "." + digitsAfterLastSeparator
-                : wholePart + digitsAfterLastSeparator
+        guard let amountDollars = UsageAmountText.dollars(from: limitText),
+              amountDollars > 0,
+              amountDollars <= SpendLimitStore.largestLimitDollars else { return nil }
+        return amountDollars
+    }
+
+    /// Under the field: nothing while it's empty or a limit, else how to type one.
+    static func limitErrorText(forText limitText: String) -> String? {
+        guard !limitText.trimmingCharacters(in: .whitespaces).isEmpty, limitDollars(fromText: limitText) == nil else { return nil }
+        if let amountDollars = UsageAmountText.dollars(from: limitText), amountDollars > SpendLimitStore.largestLimitDollars {
+            return "Type an amount up to \(LanguageModelUsageFormatting.dollars(SpendLimitStore.largestLimitDollars))."
         }
-        guard let limitDollars = Double(normalizedText), limitDollars.isFinite, limitDollars > 0 else { return nil }
-        return limitDollars
+        return "Type an amount above zero, like 20 or 12.50."
     }
 
     private var existingLimitDollars: Double? {
@@ -1342,13 +1527,22 @@ struct SpendLimitEditorSheet: View {
                     .foregroundColor(DS.Colors.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            DSTextField(
-                label: "US dollars a month",
-                placeholder: "20",
-                text: $limitText,
-                errorMessage: limitText.isEmpty || enteredLimitDollars != nil ? nil : "Type an amount above zero, like 20 or 12.50.",
-                onSubmit: save
-            )
+            VStack(alignment: .leading, spacing: 4) {
+                DSTextField(
+                    label: "US dollars a month",
+                    placeholder: "20",
+                    text: $limitText,
+                    errorMessage: Self.limitErrorText(forText: limitText),
+                    onSubmit: save
+                )
+                // What will be saved, so "1.000" or "1,000" is seen as the amount it is before Save.
+                if let enteredLimitDollars {
+                    Text("\(UsageAmountText.previewText(for: enteredLimitDollars)) a month")
+                        .font(DS.Typography.interface(size: 11))
+                        .foregroundColor(DS.Colors.textTertiary)
+                        .monospacedDigit()
+                }
+            }
             HStack(spacing: 8) {
                 if existingLimitDollars != nil {
                     Button("Remove limit") {
@@ -1371,10 +1565,9 @@ struct SpendLimitEditorSheet: View {
         .frame(width: 400)
         .background(DS.Colors.background)
         .onAppear {
+            // Never through Int: a stored limit is any amount up to the largest kept, written back as it reads.
             guard let existingLimitDollars else { return }
-            limitText = existingLimitDollars == existingLimitDollars.rounded()
-                ? String(Int(existingLimitDollars))
-                : String(format: "%.2f", existingLimitDollars)
+            limitText = UsageAmountText.editableText(for: existingLimitDollars)
         }
     }
 

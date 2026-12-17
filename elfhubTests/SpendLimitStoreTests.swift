@@ -19,6 +19,37 @@ struct SpendLimitStoreTests {
         #expect(firstStore.limits == relaunchedStore.limits)
     }
 
+    @Test func aLimitAboveAMillionDollarsIsNeverKept() {
+        let suiteName = makeThrowawaySuiteName()
+        defer { UserDefaults().removePersistentDomain(forName: suiteName) }
+        let userDefaults = UserDefaults(suiteName: suiteName)!
+        let store = SpendLimitStore(userDefaults: userDefaults)
+        store.setLimit(1_000_000, for: .total)
+        #expect(store.limits.totalDollars == 1_000_000)
+        store.setLimit(1_000_000.01, for: .total)
+        #expect(store.limits.totalDollars == nil)
+        store.setLimit(1e20, for: .provider(.service(.openAI)))
+        #expect(store.limits.isEmpty)
+
+        // One written by an older build or by hand is dropped when read, as a non-finite one is.
+        userDefaults.set(1e20, forKey: SpendLimitStore.spendLimitTotalDollarsKey)
+        userDefaults.set(try? JSONEncoder().encode(["openAI": 1e19, "anthropic": 20]), forKey: SpendLimitStore.spendLimitsByProviderKey)
+        let relaunchedStore = SpendLimitStore(userDefaults: userDefaults)
+        #expect(relaunchedStore.limits == SpendLimits(dollarsByProviderStorageKey: ["anthropic": 20], totalDollars: nil))
+    }
+
+    @Test func forgettingTheNoticesShownLetsThemComeAgain() {
+        let suiteName = makeThrowawaySuiteName()
+        defer { UserDefaults().removePersistentDomain(forName: suiteName) }
+        let store = SpendLimitStore(userDefaults: UserDefaults(suiteName: suiteName)!)
+        store.recordNoticeShown(withKey: "2026-12|approaching|openAI|10.00", monthKey: "2026-12")
+        #expect(store.hasShownNotice(withKey: "2026-12|approaching|openAI|10.00"))
+        store.forgetNoticesShown()
+        #expect(!store.hasShownNotice(withKey: "2026-12|approaching|openAI|10.00"))
+        let relaunchedStore = SpendLimitStore(userDefaults: UserDefaults(suiteName: suiteName)!)
+        #expect(!relaunchedStore.hasShownNotice(withKey: "2026-12|approaching|openAI|10.00"))
+    }
+
     @Test func aLimitOfZeroOrLessRemovesIt() {
         let suiteName = makeThrowawaySuiteName()
         defer { UserDefaults().removePersistentDomain(forName: suiteName) }

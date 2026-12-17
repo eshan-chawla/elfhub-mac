@@ -151,7 +151,7 @@ struct LanguageModelUsageTests {
         usageLedger.record(usage: usage, webSearchCount: 0, configuration: claudeOpus, category: .screenWork)
         #expect(usageLedger.entries.count == 2)
 
-        let summary = usageLedger.summary(for: .today, userPricesByModelKey: [:])
+        let summary = LanguageModelUsageSummary.summarizing(usageLedger.entries, userPricesByModelKey: [:])
         #expect(summary.totals.requests == 3)
         #expect(summary.totals.inputTokens == 3_000)
         #expect(summary.totals.cacheReadTokens == 27_000)
@@ -164,24 +164,9 @@ struct LanguageModelUsageTests {
     @Test func aResponseWithoutCountsStillCountsAsARequest() {
         let (usageLedger, _) = temporaryLedger()
         usageLedger.record(usage: nil, webSearchCount: 0, configuration: claudeOpus, category: .chat)
-        let summary = usageLedger.summary(for: .allTime, userPricesByModelKey: [:])
+        let summary = LanguageModelUsageSummary.summarizing(usageLedger.entries, userPricesByModelKey: [:])
         #expect(summary.totals.requests == 1)
         #expect(summary.totals.requestsWithoutTokenCounts == 1)
-    }
-
-    @Test func periodsIncludeOnlyTheirDays() {
-        let (usageLedger, _) = temporaryLedger()
-        let today = Date()
-        let calendar = Calendar.current
-        let usage = LanguageModelUsage(inputTokens: 100, outputTokens: 10)
-        usageLedger.record(usage: usage, webSearchCount: 0, configuration: claudeOpus, category: .chat, date: today)
-        usageLedger.record(usage: usage, webSearchCount: 0, configuration: claudeOpus, category: .chat, date: calendar.date(byAdding: .day, value: -3, to: today)!)
-        usageLedger.record(usage: usage, webSearchCount: 0, configuration: claudeOpus, category: .chat, date: calendar.date(byAdding: .day, value: -20, to: today)!)
-        usageLedger.record(usage: usage, webSearchCount: 0, configuration: claudeOpus, category: .chat, date: calendar.date(byAdding: .day, value: -90, to: today)!)
-        #expect(usageLedger.summary(for: .today, today: today, userPricesByModelKey: [:]).totals.requests == 1)
-        #expect(usageLedger.summary(for: .lastSevenDays, today: today, userPricesByModelKey: [:]).totals.requests == 2)
-        #expect(usageLedger.summary(for: .lastThirtyDays, today: today, userPricesByModelKey: [:]).totals.requests == 3)
-        #expect(usageLedger.summary(for: .allTime, today: today, userPricesByModelKey: [:]).totals.requests == 4)
     }
 
     @Test func aPriceTheUserSetIsUsedForAnUnpricedModel() {
@@ -189,15 +174,13 @@ struct LanguageModelUsageTests {
         let groq = configuration(kind: .openAICompatible, baseURL: "https://api.groq.com/openai/v1", model: "llama-4-scout", presetIdentifier: "groq")
         usageLedger.record(usage: LanguageModelUsage(inputTokens: 1_000_000, outputTokens: 1_000_000), webSearchCount: 0, configuration: groq, category: .chat)
 
-        let unpricedSummary = usageLedger.summary(for: .allTime, userPricesByModelKey: [:])
+        let unpricedSummary = LanguageModelUsageSummary.summarizing(usageLedger.entries, userPricesByModelKey: [:])
         #expect(unpricedSummary.totals.costInDollars == 0)
         #expect(unpricedSummary.unpricedTokens == 2_000_000)
         #expect(unpricedSummary.models.first?.hasUnpricedRequests == true)
 
         let modelKey = LanguageModelUsageLedger.modelKey(for: groq)
-        let pricedSummary = usageLedger.summary(
-            for: .allTime,
-            userPricesByModelKey: [modelKey: LanguageModelTokenPrices(input: 0.1, output: 0.3, cacheWrite: nil, cacheRead: nil)]
+        let pricedSummary = LanguageModelUsageSummary.summarizing(usageLedger.entries, userPricesByModelKey: [modelKey: LanguageModelTokenPrices(input: 0.1, output: 0.3, cacheWrite: nil, cacheRead: nil)]
         )
         #expect(abs(pricedSummary.totals.costInDollars - 0.4) < 0.0001)
         #expect(pricedSummary.unpricedTokens == 0)
@@ -341,7 +324,7 @@ struct LanguageModelUsageTests {
         await #expect(throws: CancellationError.self) {
             _ = try await recordingProvider.streamResponse(LanguageModelRequest(systemPrompt: "s", userText: "hi")) { _ in }
         }
-        let summary = usageLedger.summary(for: .allTime, userPricesByModelKey: [:])
+        let summary = LanguageModelUsageSummary.summarizing(usageLedger.entries, userPricesByModelKey: [:])
         #expect(summary.totals.requests == 1)
         #expect(summary.totals.inputTokens == 5_000 && summary.totals.cacheReadTokens == 20_000)
         #expect(summary.totals.requestsWithoutTokenCounts == 0)
@@ -361,7 +344,7 @@ struct LanguageModelUsageTests {
             _ = try await recordingProvider.streamResponse(LanguageModelRequest(systemPrompt: "s", userText: "hi")) { _ in }
         }
         #expect(usageLedger.entries.count == 1)
-        let summary = usageLedger.summary(for: .allTime, userPricesByModelKey: [:])
+        let summary = LanguageModelUsageSummary.summarizing(usageLedger.entries, userPricesByModelKey: [:])
         #expect(summary.totals.requests == 1)
         // The latest report wins: the counts so far, not a sum of reports.
         #expect(summary.totals.inputTokens == 700 && summary.totals.outputTokens == 40)
@@ -408,7 +391,7 @@ struct LanguageModelUsageTests {
         await #expect(throws: CancellationError.self) {
             _ = try await recordingProvider.streamResponse(LanguageModelRequest(systemPrompt: "s", userText: "hi")) { _ in }
         }
-        let summary = usageLedger.summary(for: .allTime, userPricesByModelKey: [:])
+        let summary = LanguageModelUsageSummary.summarizing(usageLedger.entries, userPricesByModelKey: [:])
         #expect(summary.totals.requests == 1)
         #expect(summary.totals.requestsWithoutTokenCounts == 1)
         #expect(summary.totals.inputTokens == 0)
@@ -427,7 +410,7 @@ struct LanguageModelUsageTests {
         forwardedEvents = collector.events
         #expect(forwardedEvents.contains(.usageReported(LanguageModelUsage(inputTokens: 300, outputTokens: 20), providerWebSearchCount: 0)))
         #expect(usageLedger.entries.count == 1)
-        let summary = usageLedger.summary(for: .allTime, userPricesByModelKey: [:])
+        let summary = LanguageModelUsageSummary.summarizing(usageLedger.entries, userPricesByModelKey: [:])
         #expect(summary.totals.requests == 1)
         #expect(summary.totals.inputTokens == 300)
     }

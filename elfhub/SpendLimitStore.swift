@@ -51,13 +51,17 @@ final class SpendLimitStore: ObservableObject {
         unreadableUsageAcknowledgedMonthKey = userDefaults.string(forKey: Self.spendLimitUnreadableUsageAcknowledgedMonthKey)
     }
 
+    /// The largest monthly limit kept: far beyond any real month's spend, and small enough that a limit is always shown
+    /// and edited as an ordinary number. A larger value is ignored, as a non-finite one is.
+    static let largestLimitDollars: Double = 1_000_000
+
     private static func isUsableLimit(_ limitDollars: Double) -> Bool {
-        limitDollars.isFinite && limitDollars > 0
+        limitDollars.isFinite && limitDollars > 0 && limitDollars <= largestLimitDollars
     }
 
     // MARK: Limits
 
-    /// Nil, zero or less, and a number that isn't finite all mean "no limit".
+    /// Nil, zero or less, more than `largestLimitDollars` and a number that isn't finite all mean "no limit".
     func setLimit(_ limitDollars: Double?, for scope: SpendLimitScope) {
         let usableLimitDollars = limitDollars.flatMap { Self.isUsableLimit($0) ? $0 : nil }
         var updatedLimits = limits
@@ -108,6 +112,13 @@ final class SpendLimitStore: ObservableObject {
         noticeKeysShown.insert(noticeKey)
         noticeKeysShown = noticeKeysShown.filter { $0.hasPrefix(monthKey) }
         userDefaults.set(noticeKeysShown.sorted(), forKey: Self.spendLimitNoticesShownKey)
+    }
+
+    /// Reset usage starts this month's spend again from zero, so the notices already shown (80%, reached, unknown month)
+    /// are forgotten and come again as spend climbs back.
+    func forgetNoticesShown() {
+        noticeKeysShown = []
+        userDefaults.removeObject(forKey: Self.spendLimitNoticesShownKey)
     }
 
     // MARK: Unreadable usage

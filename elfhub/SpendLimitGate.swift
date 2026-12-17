@@ -303,14 +303,37 @@ final class SpendLimitGate {
             countsTowardSpendLimits(providerIdentity)
         }
 
-        let hasUnreadableUsage = languageModelUsageLedger.hasUnreadableUsage(inMonthKey: monthKey)
-            || speechServiceUsageLedger.hasUnreadableUsage(inMonthKey: monthKey)
-        let userAcceptedThisMonth = spendLimitStore.unreadableUsageAcknowledgedMonthKey == monthKey
+        let hasUnreadableUsage = Self.hasUnreadableUsage(
+            languageModelUsageLedger: languageModelUsageLedger,
+            speechServiceUsageLedger: speechServiceUsageLedger,
+            monthKey: monthKey
+        )
         return MonthSpend(
             dollarsByProvider: paidDollarsByProvider,
             totalDollars: paidDollarsByProvider.values.reduce(0, +),
-            isUnknown: hasUnreadableUsage && !userAcceptedThisMonth
+            isUnknown: Self.isMonthSpendUnknown(
+                hasUnreadableUsage: hasUnreadableUsage,
+                unreadableUsageAcknowledgedMonthKey: spendLimitStore.unreadableUsageAcknowledgedMonthKey,
+                monthKey: monthKey
+            )
         )
+    }
+
+    /// Either ledger holds usage this build couldn't read that may belong to the month. Each ledger lists the usage folder
+    /// for set-aside copies, so a caller reads this once, never per provider.
+    static func hasUnreadableUsage(
+        languageModelUsageLedger: LanguageModelUsageLedger,
+        speechServiceUsageLedger: SpeechServiceUsageLedger,
+        monthKey: String
+    ) -> Bool {
+        languageModelUsageLedger.hasUnreadableUsage(inMonthKey: monthKey)
+            || speechServiceUsageLedger.hasUnreadableUsage(inMonthKey: monthKey)
+    }
+
+    /// The month's spend is unknown while some of its usage couldn't be read and the user hasn't chosen to count from
+    /// what's readable. The gate stops limited requests on it and Usage & limits shows its banner on it, so both ask here.
+    static func isMonthSpendUnknown(hasUnreadableUsage: Bool, unreadableUsageAcknowledgedMonthKey: String?, monthKey: String) -> Bool {
+        hasUnreadableUsage && unreadableUsageAcknowledgedMonthKey != monthKey
     }
 
     /// Paid spend: not always free (the ChatGPT plan, On this Mac) and not a host the user marked free. Only this counts
