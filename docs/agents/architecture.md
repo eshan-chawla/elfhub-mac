@@ -459,8 +459,8 @@
   (`MainElfMemoryState`: when each chat was folded, the last update, failures in a row, `keeperWrittenLines`, each chat's failure,
   the service wait and the full mark; every field optional when read, so an older file keeps its folded dates; a deleted chat's
   date and failure are dropped) is in `.elfhub/memory-state.json`, never exported.
-  In the user's own turn the main Elf also has `remember` and `forget` (`MainElfMemoryTools.swift`, group memory, `.mainForeground` only,
-  never
+  In the user's own turn the main Elf also has `remember` and `forget` (`MainElfMemoryTools.swift`, group memory, `.mainForeground` only
+  and only with notes on, never
   a task or side Elf): `remember` needs a remember word (`MainElfMemoryRequest`: whole words, "remember", "note", "keep in mind"…) in the
   user's current message, refuses a message over 2,000 characters, takes a quote of whole words (at least three words or twelve
   characters) found in that message alone, runs the same never-keep and 300-character checks, refuses a fact that shares no word with the
@@ -1269,14 +1269,14 @@
     named no kit. Each change is noted in the kit's
     `.elf-changes.json` (outside the fingerprint, never exported; Settings › Kits shows "Improved by your Elfs: …"). The chat gets
     "added “X” to the Y kit" / "repaired “X” in the Y kit" / "noted in the Y kit how “X” was done by hand". The prompt's kits section
-    says how to make commands whenever the kit tools are offered (`ElfPromptContext.offersKitTools`, `kitMakingHint`);
-    `save_command` is refused on the last round like `kit`.
+    says how to make commands only when a saving tool is offered (`ElfPromptContext.offersKitSavingTools`; `kitMakingHint` and
+    `kitMakingOnRequestHint`, 600 characters or fewer each); `save_command` is refused on the last round like `kit`.
     **Learning** (`KitLearningSettings`, "Learn kit commands as Elfs work" at the top of Settings › Kits, on unless turned off,
     read once per turn into `KitsForTurn.learnsCommandsAutomatically`): on, the prompt tells Elfs to save any job that could come
     back without being asked (`kitMakingHint`), a hand-over that finished (2 steps or more) without save_as ends its result with a
     reminder to save it (`HandToScreenAgentTool.learningReminder`), and failed recorded commands are repaired; off, the prompt says to
     save only when the user asks (`kitMakingOnRequestHint`), no reminder, no repairs. `save_screen_steps` (`SaveScreenStepsTool`,
-    offered with the hand-over when kits are) saves steps after the fact: the finished sub-tasks of the turn it names
+    offered with the hand-over when the saving tools are) saves steps after the fact: the finished sub-tasks of the turn it names
     (`ScreenWorkForTurn.finishedSubtaskRecordings`, numbered from 1; the latest when none is named), joined in order as one screen
     command (the last one's done-when), through the same `saveScreenSteps`. A clicked element whose name is an input's value this time
     (a file picked, a person chosen) is found by that input next time (`--title "$ELFHUB_INPUT_…"`, `KitShell.locatorArguments`).
@@ -1323,8 +1323,20 @@
     `scripts/kits/kit-registry.sh` (it compiles `KitStaticChecks` into `kit-registry.swift`) writes (`index`) and checks (`check`)
     `index.json`, refusing a kit changed without a new version or one that trips a blocking rule; `scripts/kits/registry-template/`
     holds the repo's first files.
+  - **Which kit tools a turn offers** (`KitToolOffer`, from `KitsForTurn.offer(for:)` with a `KitToolAsker`): decided once when a turn
+    or a background run begins and kept for all its rounds (a tool added or dropped between rounds would change the cached prefix of a
+    request that only grows). `kit`: at least one kit in use. `inspect_page`: action mode on and the extension connected
+    (`KitPageCodeRunner.isExtensionConnected`), both read when the turn began. `save_command`, `save_screen_steps` and `fix_command`: in
+    the foreground while "Learn kit commands" is on, or when the user's own message that started the turn asks to save, make, fix or
+    correct a command (`KitCommandRequest`: one of those verbs (or create, write, repair) with "command" or one of their commands'
+    names in one clause, not negated; never the model's text); in a background task only for a kit repair (`ElfTask.kitRepairCommand`).
+    fix_command's own rule still holds when it is offered: only when the user said an answer was wrong, never for a list whose page was
+    out of sight. `remember` and `forget` need notes on as well as the main Elf's foreground turn. `CompanionTurnPipeline.kitTools`
+    applies the offer for a turn and for `ElfTaskScheduler`; `KitsForTurn.allKitTools` builds the candidates. A plain turn's tool
+    definitions fit half their size at 83d3d6c (`KitToolOfferTests.plainTurnToolSizesAt83d3d6c`).
   - **The `kit` tool** (`KitTool`, group `.kits`): offered to Elfs whose model calls tools (and to background runs the user let use the
-    screen), with the kits listed in the prompt after the skills (`ElfPromptContext.kitsSection`, 4,000-character index:
+    screen) when a kit is in use, with the kits listed in the prompt after the skills (`ElfPromptContext.kitsSection`, 4,000-character
+    index:
     `kit (description): command(input, optional?)`; a kit whose check hasn't passed is listed by its slug and command signatures only,
     `KitLibrary.readKitsForPromptIndex`). `kit(command: "kit/command", inputs)` runs it and returns "kit/command done: <its
     last line>"; a kit's name alone lists its commands. Screen-acting kinds need action mode and Accessibility; a run marks the turn as
@@ -1348,9 +1360,11 @@
     start of its result or reason; "Done by the screen agent" when handed over), shown under the reply (`KitActivityCard`); background
     tasks pass none. A page command's whole result, and the whole output of a command that declares `outputs`, comes back to the Elf
     (`KitTool.resultForModel`, at most 20,000 characters); others report their last line. save_command returns its first run's result
-    too, so a page command written for a question answers it at once (`kitMakingHint` says to do this for information on a website the
-    user may ask for again).
-  - **inspect_page** (`KitInspectPageTool.swift`, group `.kits`, needs action mode): a page's structure for writing page code — the
+    too, so a page command written for a question answers it at once (save_command's description says the first run's result comes
+    back).
+  - **inspect_page** (`KitInspectPageTool.swift`, group `.kits`, offered only with action mode on and the extension connected, and
+    refused if action mode is off when it runs; a turn's first outline ends with how to write a page command,
+    `InspectPageTool.pageCommandManual`, which is no longer in save_command's description): a page's structure for writing page code — the
     `address` opened first (else the tab in front): a page the Elf was led to or one of its checked kits' sites; never a private
     website, this Mac or its network (`ElfToolContext.fetchPageURLPolicy`, the sites of kits whose commands may run,
     `KitPageCodeRules.isOnThisMacOrItsNetwork`; refused before its card, `InspectPageTool.addressNotAllowedRefusal` /

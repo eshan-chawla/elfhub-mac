@@ -146,12 +146,12 @@ struct FixCommandTool: ElfTool {
 
     static let toolDefinition = LanguageModelToolDefinition(
         name: toolName,
-        description: "Have a kit command fixed when the user said its answer was wrong or incomplete. elfhub repairs it in the background once you've answered: it reads the command's code, looks at the page, rewrites it, checks it and keeps it only if it then works, and tells the user when the kit is updated. Say what was wrong in problem. For page and terminal commands of any kit but elfhub's built-in and official ones. Never for a list that came back short because its page was out of sight while it loaded (the kit tool says so): that isn't the code's fault. Then answer the user's request with what you have.",
+        description: "Have a kit command fixed, only when the user said its answer was wrong or incomplete: elfhub repairs it in the background once you've answered, and tells the user. Page and terminal commands, not in elfhub's built-in or official kits. Never for a list cut short because its page was out of sight (the kit tool says so). Then answer with what you have.",
         inputSchema: [
             "type": "object",
             "properties": [
-                "command": ["type": "string", "description": "\"kit/command\", like \"linkedin/list-pending-invitations\""],
-                "problem": ["type": "string", "description": "what was wrong (\"it lists 9 invitations, the page has 32\")"],
+                "command": ["type": "string", "description": "\"kit/command\""],
+                "problem": ["type": "string", "description": "what was wrong (\"lists 9, the page has 32\")"],
             ],
             "required": ["command", "problem"],
         ]

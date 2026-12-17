@@ -28,13 +28,13 @@ struct InspectPageTool: ElfTool {
 
     static let toolDefinition = LanguageModelToolDefinition(
         name: toolName,
-        description: "See how a web page in the user's browser is built, to write a page command (save_command kind page) that reads data off it or acts on it: an outline of its elements as CSS selectors (tag#id.class) with roles, labels, link paths and their own text; a run of items alike shows three of them and how many more. Pass address to open that page first (a page you were led to, or one of your kits' sites), in a background tab that's closed after (where they're signed in); leave it out for the tab in front. Pass within (a CSS selector) to outline only that part, for a big page, and load_all true to scroll the page to its end and press its Show more buttons first (for a list, so you see everything and how more loads). It starts with facts: how tall the page is, what scrolls, what loads more, and the counts the page shows. It only reads, apart from load_all's scrolling and Show more presses; it needs action mode, since it opens pages in the user's browser.",
+        description: "See how a web page in the user's browser is built, to write a page command: an outline of its elements as CSS selectors (tag#id.class) with roles, labels, link paths and own text (three of a run of alike items, and how many more), after facts: its height, what scrolls, what loads more, the counts it shows. Only reads, apart from load_all.",
         inputSchema: [
             "type": "object",
             "properties": [
-                "address": ["type": "string", "description": "the page to open first, like https://www.linkedin.com/mynetwork/invitation-manager/"],
-                "within": ["type": "string", "description": "optional CSS selector of the part to outline"],
-                "load_all": ["type": "boolean", "description": "load the whole page first (scrolling it and pressing Show more)"],
+                "address": ["type": "string", "description": "a page you were led to or on your kits' sites, opened first in a background tab closed after; left out: the tab in front"],
+                "within": ["type": "string", "description": "a CSS selector: outline only that part"],
+                "load_all": ["type": "boolean", "description": "first scroll the page to its end and press its Show more buttons"],
             ],
         ]
     )
@@ -59,6 +59,9 @@ struct InspectPageTool: ElfTool {
 
     static let addressNotAllowedRefusal = "inspect_page only opens pages from your search results, links on pages you opened, addresses the user gave you, or your kits' own sites. For any other page, ask the user to open it, then call inspect_page without an address."
     static let privateNetworkRefusal = "inspect_page never opens pages on this Mac or its own network."
+
+    /// How to write a page command, told with a turn's first outline.
+    static let pageCommandManual = "to save a page command: save_command with kind page, page (the address it opens first; {input-name} stands for an input) or site (its host, for the page already open), and outputs when it returns data. script is the body of an async JavaScript function run in the page: it reads elfhub.inputs[\"name\"], can use elfhub.find(selector), elfhub.findAll(selector), elfhub.text(element), await elfhub.waitFor(selector, ms) and await elfhub.sleep(ms), and returns text, or a list or object (sent back as JSON); it can't make network requests or eval. Load a list whole first, and only the list: await elfhub.waitFor(\"<one item's selector>\"), then const { items, complete, shownCount } = await elfhub.loadAll(\"<one item's selector>\", { total }) brings the list's last item into view and presses its own Show more until nothing more comes (pass total when the page shows the list's count). Never scroll the page to its end yourself: many pages load other things below for ever. Pick an item selector that matches only that list's items. elfhub runs a page command that only reads a second time with the page loaded first and doesn't keep it if that returns more, nor one whose list load didn't finish."
 
     /// What the Elf reads of an outline: elfhub's own header and cut note outside the fence; the page's own text,
     /// title and address inside it, since a page chooses its title and (by redirect) its address.
@@ -131,13 +134,19 @@ struct InspectPageTool: ElfTool {
             let outlineTextWithoutPartialLine = wasCut && hidesNumbers
                 ? outlineText.components(separatedBy: "\n").dropLast().joined(separator: "\n")
                 : outlineText
-            let resultText = Self.outlineResultText(
+            var resultText = Self.outlineResultText(
                 address: address,
                 title: hidesNumbers ? SensitiveIdentifierDetector.textHidingPersonalNumbers(title) : title,
                 withinSelector: withinSelector,
                 outlineText: hidesNumbers ? SensitiveIdentifierDetector.textHidingPersonalNumbers(outlineTextWithoutPartialLine) : outlineText,
                 wasCut: wasCut
             )
+            // How to write a page command comes with the turn's first outline,
+            // not in save_command's description on every turn.
+            if !context.wasToldHowToWritePageCommands {
+                context.wasToldHowToWritePageCommands = true
+                resultText += "\n\n" + Self.pageCommandManual
+            }
             // What the elf reads on the page may steer what it does next.
             context.influencedBy.insert(.web)
             return ElfToolOutcome(resultText: resultText, invalidatesEarlierGuidance: true)

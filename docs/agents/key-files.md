@@ -838,7 +838,9 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   the path, Return twice, wait for the extension's connection, then try Allow User Scripts), `allow-user-scripts` (the extension's
   details page, its `allow-user-scripts` row by DOM id, then `check browser-extension-user-scripts`) and `reload-extension` (Chrome's
   Reload button, `dev-reload-button`).
-- **`KitTool.swift`** (~675 lines) — `KitsForTurn` (the kits and the tool maker per turn), `KitTool` (`kit`: run "kit/command" with
+- **`KitTool.swift`** (~860 lines) — `KitsForTurn` (the kits and the tool maker per turn; `allKitTools`), `KitToolOffer` and
+  `KitToolAsker` (which kit tools a turn or task offers, decided once), `KitCommandRequest` (the user asked to save or fix a command),
+  `KitTool` (`kit`: run "kit/command" with
   inputs, or list a kit, either marking the turn web-influenced; `show_page` for one page-command run with its page in front, once the
   user said yes; turned-off kits hidden; a
   check before an unchecked kit's first use; action mode for screen-acting kinds and
@@ -856,8 +858,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`KitActivity.swift`** (~270 lines) — what Elfs did with kits during a reply: `SavedKitActivity` (run / save / inspect, status,
   progress lines, result preview, handed to the screen agent; decoded field by field), `KitActivityReport` (keeps one and sends each
   change), `KitActivityWording`, `KitActivityCard` (one line with a status badge, opened to its steps and result).
-- **`KitInspectPageTool.swift`** (~120 lines) — `InspectPageTool` (`inspect_page`: a page's outline for writing page code; action mode;
-  an outline marks the turn web-influenced).
+- **`KitInspectPageTool.swift`** (~160 lines) — `InspectPageTool` (`inspect_page`: a page's outline for writing page code; action mode;
+  an outline marks the turn web-influenced; the turn's first outline carries `pageCommandManual`).
 - **`KitRepair.swift`** (~210 lines) — background repairs of kit commands: `KitRepairRequest`, `KitRepairQueue` (held until the request
   is answered, one per command, only for code an Elf's save wrote,
   an automatic one once per version of the code), `KitRepairInstruction` (the repair task's instruction with the

@@ -443,25 +443,25 @@ struct ScheduleTool: ElfTool {
     var definition: LanguageModelToolDefinition {
         var properties: [String: Any] = [
             "action": ["type": "string", "enum": ["create", "list", "pause", "resume", "delete", "run_now"]],
-            "kind": ["type": "string", "enum": ["reminder", "task", "watch"], "description": "for create"],
-            "title": ["type": "string", "description": "a short name, like \"Morning summary\""],
-            "text": ["type": "string", "description": "a reminder's words, said and shown at the time"],
-            "instruction": ["type": "string", "description": "a task's work, as you'd tell it to yourself in the background"],
+            "kind": ["type": "string", "enum": ["reminder", "task", "watch"]],
+            "title": ["type": "string"],
+            "text": ["type": "string"],
+            "instruction": ["type": "string"],
             "repeat": ["type": "string", "enum": ["once", "daily", "weekdays", "weekly"]],
-            "day": ["type": "string", "description": "once: today, tomorrow, a weekday or YYYY-MM-DD; weekly: the weekday"],
-            "time": ["type": "string", "description": "HH:MM, 24-hour, the user's time"],
-            "in_minutes": ["type": "integer", "description": "instead of day and time, for once: minutes from now"],
-            "file": ["type": "string", "description": "for a watch: the full path of a file in a folder the user shared"],
-            "url": ["type": "string", "description": "for a watch: the address of a page the user gave"],
-            "notify": ["type": "string", "enum": ["changes", "every_check"], "description": "for a watch: default changes"],
-            "schedule": ["type": "string", "description": "the schedule's id, from list"],
+            "day": ["type": "string"],
+            "time": ["type": "string"],
+            "in_minutes": ["type": "integer"],
+            "file": ["type": "string"],
+            "url": ["type": "string"],
+            "notify": ["type": "string", "enum": ["changes", "every_check"]],
+            "schedule": ["type": "string"],
         ]
         if isForMainElf {
-            properties["elf"] = ["type": "string", "description": "for a task: the Elf who does it (default: you)"]
+            properties["elf"] = ["type": "string", "description": "who does a task (default: you)"]
         }
         return LanguageModelToolDefinition(
             name: "schedule",
-            description: "Make or change the user's reminders and schedules, only when the user asks in their own words. create: a reminder (kind \"reminder\": text said and shown at the time, no work) or scheduled work (kind \"task\": you do the instruction in the background at that time). repeat: once, daily, weekdays or weekly. time is HH:MM, 24-hour, the user's time; for once, day is today, tomorrow, a weekday or YYYY-MM-DD, or give in_minutes instead; for weekly, day is the weekday. list shows them with their ids; pause, resume, delete and run_now take the id. Use this, not assign_task, for anything at a later time or on a repeat. Say back when it will run. kind \"watch\": check a file in a folder the user shared (file) or a page whose address they gave (url) at the schedule's times, and do the instruction only when it changed. if they gave no time, pick daily at 09:00 and say so.",
+            description: "Make or change the user's reminders and schedules, only when the user asks in their own words; use it, not assign_task, for anything later or repeating. kind reminder: text said and shown at the time, no work. task: you do the instruction in the background then. watch: at those times, check file (in a folder the user shared) or url (an address they gave) and do the instruction only when it changed. time: HH:MM, 24-hour, the user's; day: for once, today, tomorrow, a weekday or YYYY-MM-DD, for weekly the weekday; or in_minutes for once. No time given: daily at 09:00, and say so. list gives the ids (schedule) the other actions take. Say back when it runs.",
             inputSchema: ["type": "object", "properties": properties, "required": ["action"]]
         )
     }

@@ -600,6 +600,9 @@ final class CompanionTurnPipeline {
         // Kits are run through a tool, so only an Elf whose model calls
         // tools gets them.
         let kitsForTurn = usesNativeGuidanceTools && elfToolContextForTurn != nil ? kitsForTurnProvider() : nil
+        // Which kit tools go out is decided here, once, on the user's own
+        // message, and kept for every round of the turn.
+        let kitToolOffer = kitsForTurn?.offer(for: .user(message: userText))
         // What kits do shows under the reply as it happens, like the
         // screen agent's work.
         let reportKitActivity: (SavedKitActivity) -> Void = { kitActivity in
@@ -618,8 +621,7 @@ final class CompanionTurnPipeline {
                     reportKitActivity: reportKitActivity,
                     learnsCommandsAutomatically: kitsForTurn?.learnsCommandsAutomatically ?? false
                 )] } ?? [])
-                + Self.saveScreenStepsTools(screenWork: screenWork, commandSaver: kitsForTurn?.commandSaver, reportKitActivity: reportKitActivity)
-                + (kitsForTurn.map { $0.makeTools(screenWork, reportKitActivity) } ?? [])
+                + Self.kitTools(kitsForTurn: kitsForTurn, offer: kitToolOffer, screenWork: screenWork, reportKitActivity: reportKitActivity)
         )
         var screenCaptures = capturedScreenCaptures
 
@@ -707,7 +709,7 @@ final class CompanionTurnPipeline {
         }
         elfPromptContext.looksAtScreenOnRequest = offersLookAtScreen
         elfPromptContext.kits = kitsForTurn?.kits ?? []
-        elfPromptContext.offersKitTools = kitsForTurn != nil
+        elfPromptContext.offersKitSavingTools = kitToolOffer?.offersSavingTools ?? false
         elfPromptContext.learnsKitCommandsAutomatically = kitsForTurn?.learnsCommandsAutomatically ?? true
         let systemPrompt = CompanionPromptBuilder.systemPrompt(
             coordinateConvention: coordinateConvention,
@@ -1300,6 +1302,21 @@ final class CompanionTurnPipeline {
             try await CompanionScreenCaptureUtility.captureCursorScreenAsJPEG(visionProfile: visionProfile)
         }
         return (heldCaptures, nil)
+    }
+
+    /// The kit tools a turn or a background run offers: save_screen_steps
+    /// (with screen work) and the kit tools, as its offer picks them.
+    static func kitTools(
+        kitsForTurn: KitsForTurn?,
+        offer: KitToolOffer?,
+        screenWork: ScreenWorkForTurn?,
+        reportKitActivity: ((SavedKitActivity) -> Void)?
+    ) -> [ElfTool] {
+        guard let kitsForTurn, let offer else { return [] }
+        return offer.offeredTools(
+            from: saveScreenStepsTools(screenWork: screenWork, commandSaver: kitsForTurn.commandSaver, reportKitActivity: reportKitActivity)
+                + kitsForTurn.makeTools(screenWork, reportKitActivity)
+        )
     }
 
     /// Whether the answering Elf asks for the screen with look_at_screen:

@@ -636,6 +636,7 @@ One entry per test file, with what it covers.
   code carries the Elf's mark; `aHandWrittenCommandTheUserSaidWasWrongStillCountsAsAFailedRun`: fix_command on a hand-written page
   command is refused but counts a failed run, and a hand-written screen command still gets the kind's answer)
 - `KitPageCodeRunnerTests` (`anOutlinesPersonalNumbersAreHiddenWhileTheSettingIsOn`: the outline and title, only while the switch is on;
+  `theFirstOutlineOfATurnSaysHowToWriteAPageCommandAndSaveCommandNoLongerDoes`; `theExtensionCountsAsConnectedOnlyWhileABrowserIs…`;
   `aCutOutlineLosesItsPartialLastLineSoASplitNumberCantShowThrough`: a cut outline's partial last line is dropped;
   `aPageOutlineCountsAsWebContent`: an inspect_page outline marks the turn `.web`, a refused address doesn't;
   a fake channel: kit sites with subdomains but not lookalikes, `page:` inputs URL-encoded and only web addresses, which browser,
@@ -672,6 +673,11 @@ One entry per test file, with what it covers.
   after, nothing learnt; only a real true; an extension older than 1.9.0 told to reload with nothing opened), a save checked out of
   sight refused as unknowable, an earlier "needsFront" read as nothing with the run counts kept, the completeness check and
   inspect_page's load_all shown apart, an inspected address in a background tab)
+- `KitToolOfferTests` (`aPlainTurnOffersOnlyTheseTools`: learning on, action mode off, no extension → kit, save_command, fix_command,
+  schedule, remember, forget, look_at_screen; `toolDefinitionsForAPlainTurnFitTheirBudget`: half the 83d3d6c sizes; one test per
+  gate row: kit with a kit in use, inspect_page with action mode and the extension, saving tools with learning on or the user's own
+  ask (negation and clauses), only a kit repair in the background, schedule in the foreground, remember and forget with notes on,
+  look_at_screen as before; the kit hint only with a saving tool and ≤ 600 characters; the same tools in every round of a turn)
 - `KitRecordingTests` (learning on by default and the switch read; the save reminder only while learning is on and for 2 steps or
   more; save_screen_steps' sub-tasks by number, in order, joined, refused when unfinished; the prompt's wording per setting; a
   clicked name that is an input's value found by that input; screen steps as kit steps — double, right and held-key clicks, hovers, drags

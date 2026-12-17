@@ -509,8 +509,10 @@ final class ElfTaskScheduler: ObservableObject {
         // the user let use it — or one repairing a kit command, which
         // reaches pages through the extension, never the screen agent.
         let kitsForTurn = screenAccess == nil && runningTask.kitRepairCommand == nil ? nil : kitsForTurnProvider()
+        // Decided once for the whole run: only a kit repair saves commands.
+        let kitToolOffer = kitsForTurn?.offer(for: .backgroundTask(isKitRepair: runningTask.kitRepairCommand != nil))
         elfPromptContext.kits = kitsForTurn?.kits ?? []
-        elfPromptContext.offersKitTools = kitsForTurn != nil
+        elfPromptContext.offersKitSavingTools = kitToolOffer?.offersSavingTools ?? false
         elfPromptContext.learnsKitCommandsAutomatically = kitsForTurn?.learnsCommandsAutomatically ?? true
 
         let systemPrompt = (elfPromptContext.promptSections + [Self.workerInstructions]).joined(separator: "\n\n")
@@ -524,9 +526,8 @@ final class ElfTaskScheduler: ObservableObject {
                     commandSaver: kitsForTurn?.commandSaver,
                     learnsCommandsAutomatically: kitsForTurn?.learnsCommandsAutomatically ?? false
                 )] } ?? [])
-                + CompanionTurnPipeline.saveScreenStepsTools(screenWork: screenAccess?.screenWork, commandSaver: kitsForTurn?.commandSaver, reportKitActivity: nil)
                 // A background task keeps no reply to show kit runs under.
-                + (kitsForTurn.map { $0.makeTools(screenAccess?.screenWork, nil) } ?? []),
+                + CompanionTurnPipeline.kitTools(kitsForTurn: kitsForTurn, offer: kitToolOffer, screenWork: screenAccess?.screenWork, reportKitActivity: nil),
             // A repair reaches pages through its kit tools, which bring the
             // browser forward themselves: it never asks for the screen.
             mayRequestScreen: screenAccess == nil && runningTask.kitRepairCommand == nil
