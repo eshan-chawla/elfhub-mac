@@ -270,6 +270,98 @@ struct LanguageModelFallbackChainTests {
         #expect(primaryThatCannotCallTools.answering == fallbackTestLlamaOnThisMac)
     }
 
+    /// The screen agent's pick for an Elf whose own model is `elfPrimaryConfiguration` and whose turn is answered by
+    /// `elfTurnConfiguration`, as `ProviderConfigurationStore.screenAgentSelection` makes it, with nothing chosen for
+    /// screen work unless `chosenConfiguration` is given.
+    private func screenAgentSelectionForTest(
+        elfPrimaryConfiguration: ProviderConfiguration,
+        elfTurnConfiguration: ProviderConfiguration,
+        chosenConfiguration: ProviderConfiguration? = nil,
+        entries: [LanguageModelFallbackEntry],
+        excluding: Set<UUID> = [],
+        cooling: [UUID: LanguageModelCooldown] = [:]
+    ) throws -> LanguageModelSelection {
+        let screenAgentPrimaryConfiguration = try #require(ScreenAgentSettings.configuration(
+            chosenConfiguration: chosenConfiguration,
+            isChosenConfigurationReady: chosenConfiguration != nil,
+            elfTurnConfiguration: elfTurnConfiguration
+        ))
+        return selectForTest(
+            primary: screenAgentPrimaryConfiguration,
+            entries: entries,
+            requirement: .actsOnScreen,
+            excluding: excluding,
+            cooling: cooling,
+            privacyOrigin: ScreenAgentSettings.privacyOriginConfiguration(
+                screenAgentPrimaryConfiguration: screenAgentPrimaryConfiguration,
+                chosenConfiguration: chosenConfiguration,
+                elfPrimaryConfiguration: elfPrimaryConfiguration
+            )
+        )
+    }
+
+    @Test func aPrivateElfsScreenWorkNeverMovesToAnUntickedCloudModelThroughItsCloudFallback() throws {
+        // The Elf's own model is on this Mac; its turn is answered by Gemini, a cloud fallback the user ticked. Claude
+        // is a cloud fallback without the tick: screen work started from Gemini must still be judged as the private
+        // model's, so Claude never gets the screenshots.
+        let entries = [fallbackEntry(fallbackTestGemini, allowsCloud: true), fallbackEntry(fallbackTestClaude)]
+        let geminiCooling = LanguageModelCooldown(reason: .rateLimited, ends: .at(now.addingTimeInterval(300)))
+
+        let whileGeminiCools = try screenAgentSelectionForTest(
+            elfPrimaryConfiguration: fallbackTestLlamaOnThisMac,
+            elfTurnConfiguration: fallbackTestGemini,
+            entries: entries,
+            cooling: [fallbackTestGemini.id: geminiCooling]
+        )
+        #expect(whileGeminiCools.answering == fallbackTestGemini)
+        #expect(whileGeminiCools.passedOver.contains(
+            LanguageModelPassedOver(configuration: fallbackTestClaude, reason: .cloudNotAllowedForPrivateModel)))
+
+        let afterGeminiFailedInAHandOver = try screenAgentSelectionForTest(
+            elfPrimaryConfiguration: fallbackTestLlamaOnThisMac,
+            elfTurnConfiguration: fallbackTestGemini,
+            entries: entries,
+            excluding: [fallbackTestGemini.id]
+        )
+        #expect(afterGeminiFailedInAHandOver.answering == nil)
+        #expect(afterGeminiFailedInAHandOver.passedOver.contains(
+            LanguageModelPassedOver(configuration: fallbackTestClaude, reason: .cloudNotAllowedForPrivateModel)))
+        #expect(afterGeminiFailedInAHandOver.cloudFallbacksWereHeldBack)
+    }
+
+    @Test func aCloudElfsScreenWorkStillMovesToAnUntickedCloudModel() throws {
+        let geminiCooling = LanguageModelCooldown(reason: .rateLimited, ends: .at(now.addingTimeInterval(300)))
+        let fromACloudElf = try screenAgentSelectionForTest(
+            elfPrimaryConfiguration: fallbackTestGemini,
+            elfTurnConfiguration: fallbackTestGemini,
+            entries: [fallbackEntry(fallbackTestClaude)],
+            cooling: [fallbackTestGemini.id: geminiCooling]
+        )
+        #expect(fromACloudElf.answering == fallbackTestClaude)
+        #expect(fromACloudElf.passedOver.contains(
+            LanguageModelPassedOver(configuration: fallbackTestGemini, reason: .coolingDown(geminiCooling))))
+
+        // A model on this Mac the user chose for screen work is their own model for that work, whatever the Elf's is.
+        let visionModelOnThisMac = ProviderConfiguration(
+            kind: .openAICompatible,
+            displayName: "Qwen VL",
+            baseURL: "http://localhost:11434/v1",
+            model: "qwen2.5vl",
+            supportsVision: true,
+            supportsToolCalling: true
+        )
+        let fromAChosenModelOnThisMac = try screenAgentSelectionForTest(
+            elfPrimaryConfiguration: fallbackTestGemini,
+            elfTurnConfiguration: fallbackTestGemini,
+            chosenConfiguration: visionModelOnThisMac,
+            entries: [fallbackEntry(fallbackTestClaude)],
+            excluding: [visionModelOnThisMac.id]
+        )
+        #expect(fromAChosenModelOnThisMac.answering == nil)
+        #expect(fromAChosenModelOnThisMac.passedOver.contains(
+            LanguageModelPassedOver(configuration: fallbackTestClaude, reason: .cloudNotAllowedForPrivateModel)))
+    }
+
     @Test func aModelTriedThisTurnIsNotTriedAgain() {
         let entries = [fallbackEntry(fallbackTestGemini), fallbackEntry(fallbackTestPlan)]
         #expect(selectForTest(primary: fallbackTestClaude, entries: entries, excluding: [fallbackTestClaude.id])

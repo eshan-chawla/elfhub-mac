@@ -580,13 +580,15 @@ One entry per test file, with what it covers.
   `LanguageModelFallbackTestSupport`
 - `LanguageModelFallbackTriggerTests` (failure → trigger table, every 5xx an outage, no fallback for refusals and bad requests, restart
   rule, cooldown lengths and clearing; helper `httpError` in `LanguageModelFallbackTestSupport`)
-- `LanguageModelFallbackChainTests` (the primary first, the list in order past models at their spend limit, the first stop standing
-  when all are at it, cooling models and a signed-out plan primary tried last, a non-plan primary without a key keeping its error,
-  not-ready and missing entries never used, the cloud tick for models on this Mac or the network, an Ollama "-cloud" / ":cloud" model
-  counting as cloud, tools and screen requirements for fallbacks only, models tried this turn and repeats skipped, an entry without a
-  tick decoding as off, `SpendLimitRouting.admitTurn`'s one notifying check, its stop naming the stopped model and its error with no
-  model left); fixtures (`fallbackTestClaude`, `…Plan`, `…Gemini`, `…LlamaOnThisMac`, `…ModelOnTheNetwork`, `…OllamaCloudModel`),
-  `selectForTest` and `fallbackEntry` in `LanguageModelFallbackTestSupport`
+- `LanguageModelFallbackChainTests` (the primary first, the list in order past models at their spend limit, the first stop standing when all
+  are at it, cooling models and a signed-out plan primary tried last, a non-plan primary without a key keeping its error, not-ready and
+  missing entries never used, the cloud tick for models on this Mac or the network, an Ollama "-cloud" / ":cloud" model counting as cloud,
+  tools and screen requirements for fallbacks only, a private Elf's screen work never reaching an unticked cloud model through its ticked
+  cloud fallback (cooling or failed) while a cloud Elf's still can and a chosen screen model on this Mac counts as the user's own
+  (`screenAgentSelectionForTest`), models tried this turn and repeats skipped, an entry without a tick decoding as off,
+  `SpendLimitRouting.admitTurn`'s one notifying check, its stop naming the stopped model and its error with no model left); fixtures
+  (`fallbackTestClaude`, `…Plan`, `…Gemini`, `…LlamaOnThisMac`, `…ModelOnTheNetwork`, `…OllamaCloudModel`), `selectForTest` and
+  `fallbackEntry` in `LanguageModelFallbackTestSupport`
 - `LanguageModelFallbackListStoreTests` (each on its own throwaway suite: the ChatGPT plan's fallback becoming entry 1 once and an
   emptied list staying empty, entry 1 mirrored to the older build's key, at most three and each model once, moving within the list, the
   cloud tick kept per entry, a deleted model's entry dropped, the old plan pause keys removed at launch, an entry without the tick read

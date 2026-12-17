@@ -354,11 +354,11 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`LanguageModelFallbackReason.swift`** (~190 lines) — `LanguageModelFallbackReason.forFailure` (which failures let a fallback answer),
   `allowsRestart(afterSomethingStreamed:)`, `LanguageModelFallbackReasonKind`, `LanguageModelOutageKind`, `LanguageModelCooldown` and the
   in-memory `LanguageModelCooldownBook` (5 minutes, an hour, or until the setup changes).
-- **`LanguageModelFallbackChain.swift`** (~295 lines) — `LanguageModelFallbackChain.select` (pure: the primary, then the fallback list
-  in order; ready models before cooling ones and a signed-out plan primary; quiet spend-limit checks; the first stop stands when every
-  model left is at a limit), `LanguageModelFallbackEntry` (up to 3; the tick that lets a cloud model answer for one on this Mac or the
-  network), `LanguageModelWorkRequirement`, `LanguageModelPassOverReason`, `LanguageModelPassedOver`, `LanguageModelSelection` and
-  `ProviderConfiguration.keepsRequestsOffTheInternet`.
+- **`LanguageModelFallbackChain.swift`** (~295 lines) — `LanguageModelFallbackChain.select` (pure: the primary, then the fallback list in
+  order; ready models before cooling ones and a signed-out plan primary; quiet spend-limit checks; the first stop stands when every model
+  left is at a limit; the cloud tick judged against `privacyOriginConfiguration` when given), `LanguageModelFallbackEntry` (up to 3; the
+  tick that lets a cloud model answer for one on this Mac or the network), `LanguageModelWorkRequirement`, `LanguageModelPassOverReason`,
+  `LanguageModelPassedOver`, `LanguageModelSelection` and `ProviderConfiguration.keepsRequestsOffTheInternet`.
 - **`LanguageModelFallbackListStore.swift`** (~140 lines) — The user's fallback list (`languageModelFallbackList`, JSON in UserDefaults;
   a throwaway suite in the test host): add (up to 3, each model once), remove, move, the cloud tick, dropping removed models; today's
   ChatGPT-plan fallback becomes entry 1 once; entry 1 is mirrored to `languageModelFallbackProviderID` for an older build; elements it
@@ -1236,11 +1236,12 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ScreenAgentSettings.swift`** (~110 lines) — Which model the screen agent uses: `ScreenAgentSettings` (pure: the remembered choice,
   `canActOnScreen` = sees images and calls tools, `configuration(...)` = the chosen model when ready and able, else the Elf's own when able,
   else none; `settingsDetail(...)` = the settings row's line, saying when acting is unavailable: a main model without tool calling can't
-  hand over at all, and with nothing chosen a main model that can't act needs a pick here) and
-  `ProviderConfigurationStore.screenAgentSelection(elfTurnConfiguration:excludingConfigurationIdentifiers:)` /
-  `screenAgentConfiguration(elfTurnConfiguration:)` (looks the choice up, then the fallback list's models that can act on the screen).
-  Chosen in Settings › Tools & capabilities, "Model for screen work" (a remembered model that was removed or can no longer act shows as the
-  default).
+  hand over at all, and with nothing chosen a main model that can't act needs a pick here; `privacyOriginConfiguration(...)` = the model the
+  cloud tick is judged against: the chosen model when the work starts from it, else the Elf's own, never a fallback answering for it) and
+  `ProviderConfigurationStore.screenAgentSelection(elfTurnConfiguration:elfPrimaryConfiguration:excludingConfigurationIdentifiers:)` /
+  `screenAgentConfiguration(elfTurnConfiguration:elfPrimaryConfiguration:)` (looks the choice up, then the fallback list's models that can
+  act on the screen). Chosen in Settings › Tools & capabilities, "Model for screen work" (a remembered model that was removed or can no
+  longer act shows as the default).
 - **`ScreenActionPanelControls.swift`** (~290 lines) — Small SwiftUI controls (action mode toggle, the Ask first / Auto / Allow all picker —
   "Allow all" only after a warning — with a line on what each does, and the consent card) embedded in `CompanionPanelView` and Settings ›
   Tools & capabilities.

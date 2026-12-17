@@ -234,11 +234,13 @@ final class ProviderConfigurationStore: ObservableObject {
 
     /// The model that answers for `primary`: it, or the first model of the fallback list that can, given what's set
     /// up, what is cooling down and the spend limits. The limits are checked quietly, so choosing never raises a
-    /// notice (`spendLimitCheckTellingTheUserAtAStop` and `SpendLimitRouting.admitTurn` tell the user).
+    /// notice (`spendLimitCheckTellingTheUserAtAStop` and `SpendLimitRouting.admitTurn` tell the user). The cloud tick
+    /// is judged against `privacyOriginConfiguration` when `primary` may be a fallback answering for the user's own model.
     func selection(
         primary: ProviderConfiguration,
         requirement: LanguageModelWorkRequirement,
-        excludingConfigurationIdentifiers: Set<UUID> = []
+        excludingConfigurationIdentifiers: Set<UUID> = [],
+        privacyOriginConfiguration: ProviderConfiguration? = nil
     ) -> LanguageModelSelection {
         LanguageModelFallbackChain.select(
             primary: primary,
@@ -246,6 +248,7 @@ final class ProviderConfigurationStore: ObservableObject {
             configurations: configurations,
             requirement: requirement,
             excludingConfigurationIdentifiers: excludingConfigurationIdentifiers,
+            privacyOriginConfiguration: privacyOriginConfiguration,
             isReady: isReady,
             activeCooldown: activeCooldown(for:),
             quietSpendLimitCheck: { [spendLimitGate] configuration in

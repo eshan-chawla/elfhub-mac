@@ -70,7 +70,8 @@ func sampleAnthropicSpendLimitReachedError() -> SpendLimitReachedError {
     )))
 }
 
-/// Runs the chain over every fixture above. Models are ready, not cooling and under their limits unless named.
+/// Runs the chain over every fixture above. Models are ready, not cooling and under their limits unless named; the cloud
+/// tick is judged against `privacyOrigin` when given, else the primary.
 @MainActor
 func selectForTest(
     primary: ProviderConfiguration,
@@ -79,7 +80,8 @@ func selectForTest(
     excluding: Set<UUID> = [],
     notReady: Set<UUID> = [],
     cooling: [UUID: LanguageModelCooldown] = [:],
-    stopped: [UUID: SpendLimitReachedError] = [:]
+    stopped: [UUID: SpendLimitReachedError] = [:],
+    privacyOrigin: ProviderConfiguration? = nil
 ) -> LanguageModelSelection {
     LanguageModelFallbackChain.select(
         primary: primary,
@@ -90,6 +92,7 @@ func selectForTest(
         ],
         requirement: requirement,
         excludingConfigurationIdentifiers: excluding,
+        privacyOriginConfiguration: privacyOrigin,
         isReady: { configuration in !notReady.contains(configuration.id) },
         activeCooldown: { configuration in cooling[configuration.id] },
         quietSpendLimitCheck: { configuration in

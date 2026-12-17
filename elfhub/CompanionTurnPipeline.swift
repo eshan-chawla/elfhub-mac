@@ -412,6 +412,7 @@ final class CompanionTurnPipeline {
         do {
             let turnResult = try await runModelPartOfTurn(
                 turnConfiguration: turnConfiguration,
+                turnPrimaryConfiguration: turnPrimaryConfiguration,
                 languageModelProvider: try providerConfigurationStore.makeProvider(
                     for: turnConfiguration,
                     spendLimitEnforcement: .checkedOnceByCaller
@@ -508,6 +509,7 @@ final class CompanionTurnPipeline {
             }
             return try await runModelPartOfTurn(
                 turnConfiguration: fallbackConfigurationForThisTurn,
+                turnPrimaryConfiguration: turnPrimaryConfiguration,
                 languageModelProvider: try providerConfigurationStore.makeProvider(
                     for: fallbackConfigurationForThisTurn,
                     spendLimitEnforcement: .checkedOnceByCaller
@@ -560,6 +562,9 @@ final class CompanionTurnPipeline {
     /// the turn to the fallback model.
     private func runModelPartOfTurn(
         turnConfiguration: ProviderConfiguration,
+        /// The user's own model for the turn, which `turnConfiguration` may be
+        /// a fallback for: the screen agent's cloud tick is judged against it.
+        turnPrimaryConfiguration: ProviderConfiguration,
         languageModelProvider: LanguageModelProvider,
         userText: String,
         screenCaptures capturedScreenCaptures: [CompanionScreenCapture],
@@ -622,7 +627,10 @@ final class CompanionTurnPipeline {
         // user taking over as a run, and keeps the spoken-stop microphone off.
         var computerUseRunIdentifier: UUID?
         if elfToolContextForTurn != nil,
-           let screenAgentConfiguration = providerConfigurationStore.screenAgentConfiguration(elfTurnConfiguration: turnConfiguration),
+           let screenAgentConfiguration = providerConfigurationStore.screenAgentConfiguration(
+               elfTurnConfiguration: turnConfiguration,
+               elfPrimaryConfiguration: turnPrimaryConfiguration
+           ),
            Self.handsScreenWorkToScreenAgent(
                isActionModeEnabled: isActionModeEnabled,
                elfSupportsToolCalling: usesNativeGuidanceTools,
@@ -631,6 +639,7 @@ final class CompanionTurnPipeline {
             screenWork = makeScreenWorkForTurn(
                 screenAgentConfiguration: screenAgentConfiguration,
                 elfTurnConfiguration: turnConfiguration,
+                elfPrimaryConfiguration: turnPrimaryConfiguration,
                 userText: userText,
                 requestedDisplayID: heldCaptureDisplayID,
                 // This call's model, so a ChatGPT-plan fallback gets
@@ -1013,6 +1022,9 @@ final class CompanionTurnPipeline {
         /// The model the Elf answers this turn with, which the screen agent's
         /// model is picked for.
         elfTurnConfiguration: ProviderConfiguration,
+        /// The Elf's own model, which `elfTurnConfiguration` may be a fallback
+        /// for: the screen agent's cloud tick is judged against it.
+        elfPrimaryConfiguration: ProviderConfiguration,
         userText: String,
         requestedDisplayID: CGDirectDisplayID?,
         /// The Elf's own image limits, for the screenshot it gets after a
@@ -1114,6 +1126,7 @@ final class CompanionTurnPipeline {
             switchToFallbackAfterChatGPTPlanFailure: { planUsageError in
                 let nextScreenAgentConfiguration = providerConfigurationStore.screenAgentSelection(
                     elfTurnConfiguration: elfTurnConfiguration,
+                    elfPrimaryConfiguration: elfPrimaryConfiguration,
                     excludingConfigurationIdentifiers: [screenAgentConfigurationInUse.id]
                 )?.answering
                 guard let fallbackConfigurationForScreenAgent = Self.fallbackConfiguration(

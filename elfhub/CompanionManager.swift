@@ -1748,10 +1748,17 @@ final class CompanionManager: ObservableObject {
             return .unavailable(reason: "elfhub doesn't have Accessibility permission, which acting on the screen needs.")
         }
         let noScreenAgentModelReason = "no model that can act on the screen is set up."
-        guard let workerConfiguration = workerConfigurationForBackgroundWork(of: workingElf),
-              providerConfigurationStore.screenAgentConfiguration(elfTurnConfiguration: workerConfiguration) != nil else {
+        // The worker's model, and the user's own model it may be a fallback for,
+        // which the screen agent's cloud tick is judged against.
+        guard let workerSelection = workerSelectionForBackgroundWork(of: workingElf),
+              let workerConfiguration = workerSelection.answering,
+              providerConfigurationStore.screenAgentConfiguration(
+                  elfTurnConfiguration: workerConfiguration,
+                  elfPrimaryConfiguration: workerSelection.primary
+              ) != nil else {
             return .unavailable(reason: noScreenAgentModelReason)
         }
+        let workerPrimaryConfiguration = workerSelection.primary
         guard isScreenFreeForBackgroundWork else {
             return .unavailable(reason: Self.userIsBusyForBackgroundScreenWorkReason)
         }
@@ -1775,7 +1782,8 @@ final class CompanionManager: ObservableObject {
                 // Picked through the fallback list as each sub-task starts, so a
                 // screen agent model that failed or is at its limit gives way.
                 guard let screenAgentSelection = providerConfigurationStore.screenAgentSelection(
-                    elfTurnConfiguration: workerConfiguration
+                    elfTurnConfiguration: workerConfiguration,
+                    elfPrimaryConfiguration: workerPrimaryConfiguration
                 ), let screenAgentConfiguration = screenAgentSelection.answering else {
                     return .failure(ScreenWorkUnavailable(reasonForElf: noScreenAgentModelReason))
                 }

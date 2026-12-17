@@ -429,16 +429,21 @@
   `configurationForNextTurn(preferredConfigurationIdentifier:requirement:)` is its answering model, used by turns, memory, chat titles, kit
   checks and Dictate cleanup. Background work picks once, when it starts (`CompanionManager.workerSelectionForBackgroundWork`: the Elf's own
   `.callsTools` pick when it answers with tools, else the main one's), and never moves mid-run; its screen agent is picked afresh for each
-  sub-task (`screenAgentSelection`, `.actsOnScreen`, from the chosen screen model or the Elf's own, `ScreenAgentSettings.configuration`). A
-  pick is quiet; work about to start tells the user only at a stop (`spendLimitCheckTellingTheUserAtAStop(for:)`, the notifying check on the
-  stopped model). **Cooldowns**: every provider `makeProvider(for:)` builds reports a failed request
-  (`UsageRecordingLanguageModelProvider`'s `onModelFailure`, after counting its usage and before rethrowing) to `recordModelFailure(_:of:)`,
-  which keeps the `LanguageModelCooldownBook` (`cooldownBook`, published, memory only: a relaunch tries every model again). A model's
-  cooldown ends when it answers (`recordModelAnswered`), when it is saved again or deleted (`upsert`, `delete`), for a refused key when any
-  service account changes, and for the plan's sign-in problems when a sign-in completes; each switch notice's "tried again" promise matches
-  its cooldown (a few minutes, about an hour, after a sign-in or a key fix; nothing kept for offline or a spend limit). The language model
-  rows show a warning badge while a model cools down (`LanguageModelAddChoices.cooldownBadgeText`: "usage limit", "can't be used here", "not
-  answering", "sign-in needs attention", "too many requests" or "key refused", then " · using <model>" when the list answers in its place).
+  sub-task (`screenAgentSelection`, `.actsOnScreen`, from the chosen screen model or the Elf's own, `ScreenAgentSettings.configuration`).
+  The cloud tick is always judged against the user's own model for the work, never a fallback answering in its place: the screen agent
+  starts from the Elf's answering model, so `screenAgentSelection` also takes the Elf's own (`elfPrimaryConfiguration`: the turn's primary,
+  or the worker selection's) and the chain judges the tick against `ScreenAgentSettings.privacyOriginConfiguration` (the chosen screen model
+  when the work starts from it, else the Elf's own; `select`'s `privacyOriginConfiguration`), so a cloud fallback ticked for a model on this
+  Mac never opens the way to an unticked one. A pick is quiet; work about to start tells the user only at a stop
+  (`spendLimitCheckTellingTheUserAtAStop(for:)`, the notifying check on the stopped model). **Cooldowns**: every provider
+  `makeProvider(for:)` builds reports a failed request (`UsageRecordingLanguageModelProvider`'s `onModelFailure`, after counting its usage
+  and before rethrowing) to `recordModelFailure(_:of:)`, which keeps the `LanguageModelCooldownBook` (`cooldownBook`, published, memory
+  only: a relaunch tries every model again). A model's cooldown ends when it answers (`recordModelAnswered`), when it is saved again or
+  deleted (`upsert`, `delete`), for a refused key when any service account changes, and for the plan's sign-in problems when a sign-in
+  completes; each switch notice's "tried again" promise matches its cooldown (a few minutes, about an hour, after a sign-in or a key fix;
+  nothing kept for offline or a spend limit). The language model rows show a warning badge while a model cools down
+  (`LanguageModelAddChoices.cooldownBadgeText`: "usage limit", "can't be used here", "not answering", "sign-in needs attention", "too many
+  requests" or "key refused", then " · using <model>" when the list answers in its place).
   **Settings › Models › Language model** ends with "If it can't answer, use…" (`LanguageModelFallbackListSection`; not in onboarding):
   numbered rows ("1. Claude", detail "model · sees screen" or "· text only", plus what it still needs) with Try earlier / Try later /
   Remove; under a cloud entry, when some model keeps its requests off the internet, the tick "Also for models on this Mac or your
@@ -457,11 +462,12 @@
   answers: the primary, then the list's `LanguageModelFallbackEntry`s in order (up to 3; a missing model, a repeat or the primary again
   skipped). The first matching rule places each model: tried this turn (`alreadyTriedThisTurn`); a fallback that can't do the work
   (`LanguageModelWorkRequirement`: background tasks need tools, the screen agent `canActOnScreen`; the primary is never judged on it); a
-  cloud fallback for a primary whose requests stay off the internet (`keepsRequestsOffTheInternet`: on this Mac or the user's network,
-  never an Ollama "-cloud" or ":cloud" model, which Ollama sends to its cloud) without its tick `answersForModelsOnThisMacOrNetwork` (off
-  by default; cloud to local needs none); a fallback that isn't ready (never used); then the last tier for a signed-out ChatGPT plan
-  primary and cooling models, the first tier for the rest (a non-plan primary without a key stays there, so its missing-key error says
-  what to add). The first model, first tier then last, whose quiet spend-limit check allows it answers; one stopped on the way is passed
+  cloud fallback for a primary (or `privacyOriginConfiguration`, the user's own model behind it) whose requests stay off the internet
+  (`keepsRequestsOffTheInternet`: on this Mac or the user's network, never an Ollama "-cloud" or ":cloud" model, which Ollama sends to its
+  cloud) without its tick `answersForModelsOnThisMacOrNetwork` (off by default; cloud to local needs none); a fallback that isn't ready
+  (never used); then the last tier for a signed-out ChatGPT plan primary and cooling models, the first tier for the rest (a non-plan primary
+  without a key stays there, so its missing-key error says what to add). The first model, first tier then last, whose quiet spend-limit
+  check allows it answers; one stopped on the way is passed
   over at its limit; when every model left is stopped, the first of them is chosen with its stop (phase 4's, the last resort); nothing
   left gives `answering` nil (`cloudFallbacksWereHeldBack` when an unticked cloud entry was all there was). Quiet checks
   (`SpendLimitGate.check(languageModel:raisingNotices: false)`) neither raise nor record a notice, so a model passed over gets no stale

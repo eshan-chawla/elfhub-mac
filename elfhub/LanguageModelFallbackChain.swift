@@ -152,12 +152,16 @@ enum LanguageModelFallbackChain {
 
     /// Picks the first model that can answer under its spend limit, ready ones before cooling ones. When every model
     /// left is at a limit, the first of them answers with its stop. Spend limits are checked quietly here.
+    /// `privacyOriginConfiguration` is the user's own model for the work, which the cloud tick is judged against when
+    /// the chain starts from a fallback already answering in its place (the screen agent's pick for an Elf whose turn
+    /// a fallback answers); nil when the primary is the user's own.
     static func select(
         primary: ProviderConfiguration,
         fallbackEntries: [LanguageModelFallbackEntry],
         configurations: [ProviderConfiguration],
         requirement: LanguageModelWorkRequirement,
         excludingConfigurationIdentifiers: Set<UUID>,
+        privacyOriginConfiguration: ProviderConfiguration? = nil,
         isReady: (ProviderConfiguration) -> Bool,
         activeCooldown: (ProviderConfiguration) -> LanguageModelCooldown?,
         quietSpendLimitCheck: (ProviderConfiguration) -> SpendLimitCheck
@@ -175,7 +179,7 @@ enum LanguageModelFallbackChain {
         for candidate in orderedCandidates(primary: primary, fallbackEntries: fallbackEntries, configurations: configurations) {
             let candidatePlacement = placement(
                 of: candidate,
-                primary: primary,
+                privacyOriginConfiguration: privacyOriginConfiguration ?? primary,
                 requirement: requirement,
                 excludingConfigurationIdentifiers: excludingConfigurationIdentifiers,
                 isReady: isReady,
@@ -261,7 +265,7 @@ enum LanguageModelFallbackChain {
     /// The first rule that matches, in this order.
     private static func placement(
         of candidate: Candidate,
-        primary: ProviderConfiguration,
+        privacyOriginConfiguration: ProviderConfiguration,
         requirement: LanguageModelWorkRequirement,
         excludingConfigurationIdentifiers: Set<UUID>,
         isReady: (ProviderConfiguration) -> Bool,
@@ -275,7 +279,9 @@ enum LanguageModelFallbackChain {
             if !requirement.isMet(by: configuration) {
                 return .ruledOut(.cannotDoTheWork)
             }
-            let wouldSendAPrivateModelsWorkToTheCloud = primary.keepsRequestsOffTheInternet
+            // Judged against the user's own model, never a fallback answering in its place: a cloud fallback the
+            // user ticked for a model on this Mac doesn't open the way to every other cloud model.
+            let wouldSendAPrivateModelsWorkToTheCloud = privacyOriginConfiguration.keepsRequestsOffTheInternet
                 && !configuration.keepsRequestsOffTheInternet
             if wouldSendAPrivateModelsWorkToTheCloud && !fallbackEntry.answersForModelsOnThisMacOrNetwork {
                 return .ruledOut(.cloudNotAllowedForPrivateModel)
