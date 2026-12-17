@@ -569,10 +569,11 @@ One entry per test file, with what it covers.
   rule, cooldown lengths and clearing; helper `httpError` in `LanguageModelFallbackTestSupport`)
 - `LanguageModelFallbackChainTests` (the primary first, the list in order past models at their spend limit, the first stop standing
   when all are at it, cooling models and a signed-out plan primary tried last, a non-plan primary without a key keeping its error,
-  not-ready and missing entries never used, the cloud tick for models on this Mac or the network, tools and screen requirements for
-  fallbacks only, models tried this turn and repeats skipped, an entry without a tick decoding as off, `SpendLimitRouting.admitTurn`'s
-  one notifying check, its stop naming the stopped model and its error with no model left); fixtures (`fallbackTestClaude`, `…Plan`,
-  `…Gemini`, `…LlamaOnThisMac`, `…ModelOnTheNetwork`), `selectForTest` and `fallbackEntry` in `LanguageModelFallbackTestSupport`
+  not-ready and missing entries never used, the cloud tick for models on this Mac or the network, an Ollama "-cloud" / ":cloud" model
+  counting as cloud, tools and screen requirements for fallbacks only, models tried this turn and repeats skipped, an entry without a
+  tick decoding as off, `SpendLimitRouting.admitTurn`'s one notifying check, its stop naming the stopped model and its error with no
+  model left); fixtures (`fallbackTestClaude`, `…Plan`, `…Gemini`, `…LlamaOnThisMac`, `…ModelOnTheNetwork`, `…OllamaCloudModel`),
+  `selectForTest` and `fallbackEntry` in `LanguageModelFallbackTestSupport`
 - `LanguageModelReliabilityTests` (retry policy, cache breakpoints, effort gating, image labels, stop reasons, stream errors)
 - `BrowserExtensionFilesTests` (browser-extension/ files equal their embedded copies with none missing or extra, the extension ID is
   what Chrome derives from the manifest key, only the alarms / nativeMessaging / scripting / storage / tabGroups / tabs / userScripts

@@ -208,6 +208,39 @@ struct LanguageModelFallbackChainTests {
         #expect(cloudToThisMac.answering == fallbackTestLlamaOnThisMac)
     }
 
+    @Test func anOllamaCloudModelOnThisMacCountsAsTheCloud() {
+        #expect(!fallbackTestOllamaCloudModel.keepsRequestsOffTheInternet)
+
+        // Served from localhost, but Ollama sends it on to its cloud: it needs the tick like any cloud model.
+        let privatePrimary = selectForTest(
+            primary: fallbackTestLlamaOnThisMac,
+            entries: [fallbackEntry(fallbackTestOllamaCloudModel)],
+            excluding: [fallbackTestLlamaOnThisMac.id]
+        )
+        #expect(privatePrimary.answering == nil)
+        #expect(privatePrimary.passedOver.contains(
+            LanguageModelPassedOver(configuration: fallbackTestOllamaCloudModel, reason: .cloudNotAllowedForPrivateModel)))
+        #expect(privatePrimary.cloudFallbacksWereHeldBack)
+
+        // A ":cloud" primary already sends its requests out, so a cloud fallback needs no tick.
+        let ollamaCloudPrimary = ProviderConfiguration(
+            kind: .openAICompatible,
+            displayName: "Ollama",
+            baseURL: "http://localhost:11434/v1",
+            model: "glm-4.6:cloud",
+            supportsVision: false,
+            supportsToolCalling: true
+        )
+        #expect(!ollamaCloudPrimary.keepsRequestsOffTheInternet)
+        let fromAnOllamaCloudPrimary = selectForTest(
+            primary: ollamaCloudPrimary,
+            entries: [fallbackEntry(fallbackTestClaude)],
+            excluding: [ollamaCloudPrimary.id]
+        )
+        #expect(fromAnOllamaCloudPrimary.answering == fallbackTestClaude)
+        #expect(!fromAnOllamaCloudPrimary.cloudFallbacksWereHeldBack)
+    }
+
     @Test func backgroundAndScreenWorkUseOnlyFallbacksThatCanDoIt() {
         let backgroundWork = selectForTest(
             primary: fallbackTestClaude,

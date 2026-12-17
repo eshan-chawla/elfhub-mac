@@ -51,6 +51,16 @@ func httpError(_ statusCode: Int, body: String = "") -> LanguageModelProviderErr
     supportsToolCalling: true
 )
 
+/// Served by Ollama on this Mac, but a "-cloud" model: Ollama forwards its requests to its cloud.
+@MainActor let fallbackTestOllamaCloudModel = ProviderConfiguration(
+    kind: .openAICompatible,
+    displayName: "Ollama",
+    baseURL: "http://localhost:11434/v1",
+    model: "gpt-oss:120b-cloud",
+    supportsVision: false,
+    supportsToolCalling: true
+)
+
 /// Anthropic at $10.00 of its $10.00 limit.
 func sampleAnthropicSpendLimitReachedError() -> SpendLimitReachedError {
     SpendLimitReachedError(stopReason: .limitReached(SpendLimitStanding(
@@ -75,7 +85,8 @@ func selectForTest(
         primary: primary,
         fallbackEntries: entries,
         configurations: [
-            fallbackTestClaude, fallbackTestPlan, fallbackTestGemini, fallbackTestLlamaOnThisMac, fallbackTestModelOnTheNetwork
+            fallbackTestClaude, fallbackTestPlan, fallbackTestGemini, fallbackTestLlamaOnThisMac, fallbackTestModelOnTheNetwork,
+            fallbackTestOllamaCloudModel
         ],
         requirement: requirement,
         excludingConfigurationIdentifiers: excluding,

@@ -418,16 +418,17 @@
   answers: the primary, then the list's `LanguageModelFallbackEntry`s in order (up to 3; a missing model, a repeat or the primary again
   skipped). The first matching rule places each model: tried this turn (`alreadyTriedThisTurn`); a fallback that can't do the work
   (`LanguageModelWorkRequirement`: background tasks need tools, the screen agent `canActOnScreen`; the primary is never judged on it); a
-  cloud fallback for a primary whose requests stay off the internet (`keepsRequestsOffTheInternet`: on this Mac or the user's network)
-  without its tick `answersForModelsOnThisMacOrNetwork` (off by default; cloud to local needs none); a fallback that isn't ready (never
-  used); then the last tier for a signed-out ChatGPT plan primary and cooling models, the first tier for the rest (a non-plan primary
-  without a key stays there, so its missing-key error says what to add). The first model, first tier then last, whose quiet spend-limit
-  check allows it answers; one stopped on the way is passed over at its limit; when every model left is stopped, the first of them is
-  chosen with its stop (phase 4's, the last resort); nothing left gives `answering` nil (`cloudFallbacksWereHeldBack` when an unticked
-  cloud entry was all there was). Quiet checks (`SpendLimitGate.check(languageModel:raisingNotices: false)`) neither raise nor record a
-  notice, so a model passed over gets no stale "reached" notice; `SpendLimitRouting.admitTurn` then makes the one notifying check on the
-  chosen model (its heads-up near the limit still shows) and throws its stop with `stoppedConfigurationIdentifier`, so Switch model leads
-  to the stopped model; with no model left it asks for one in Models.
+  cloud fallback for a primary whose requests stay off the internet (`keepsRequestsOffTheInternet`: on this Mac or the user's network,
+  never an Ollama "-cloud" or ":cloud" model, which Ollama sends to its cloud) without its tick `answersForModelsOnThisMacOrNetwork` (off
+  by default; cloud to local needs none); a fallback that isn't ready (never used); then the last tier for a signed-out ChatGPT plan
+  primary and cooling models, the first tier for the rest (a non-plan primary without a key stays there, so its missing-key error says
+  what to add). The first model, first tier then last, whose quiet spend-limit check allows it answers; one stopped on the way is passed
+  over at its limit; when every model left is stopped, the first of them is chosen with its stop (phase 4's, the last resort); nothing
+  left gives `answering` nil (`cloudFallbacksWereHeldBack` when an unticked cloud entry was all there was). Quiet checks
+  (`SpendLimitGate.check(languageModel:raisingNotices: false)`) neither raise nor record a notice, so a model passed over gets no stale
+  "reached" notice; `SpendLimitRouting.admitTurn` then makes the one notifying check on the chosen model (its heads-up near the limit
+  still shows) and throws its stop with `stoppedConfigurationIdentifier`, so Switch model leads to the stopped model; with no model left
+  it asks for one in Models.
 - **On-device models**: `OnDeviceModelAssistant` talks only to Ollama on localhost (`/api/version`, `/api/tags`, `/api/pull` NDJSON progress
   via `OllamaPullProgressAccumulator`, `/api/show` capabilities, `/api/delete`) to download recommended models (`OnDeviceModelCatalog`) and
   make one active; also pre-downloads Apple's SpeechTranscriber model (`AppleOnDeviceSpeechModelInstaller`, macOS 26+).

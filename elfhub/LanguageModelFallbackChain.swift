@@ -39,7 +39,9 @@ extension ProviderConfiguration {
     /// Requests stay on this Mac or the user's own network, never on the internet. A cloud fallback answers for such a
     /// model only with its entry's tick.
     var keepsRequestsOffTheInternet: Bool {
-        runsLocally || isOnPrivateNetwork
+        // Ollama serves a "-cloud" or ":cloud" model from localhost but sends its requests on to Ollama's cloud.
+        if OllamaWireFormat.isCloudModelName(model) { return false }
+        return runsLocally || isOnPrivateNetwork
     }
 }
 
