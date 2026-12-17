@@ -46,12 +46,37 @@ struct ProviderKeyRow: Identifiable {
 
 /// The one line on a provider's card: what this month has cost and the limit, if there is one.
 enum ProviderMonthSpendLine {
-    /// While the month is unknown (some usage couldn't be read) the figure is a floor, so it says "at least".
-    static func text(monthDollars: Double, limitDollars: Double?, isMonthUnknown: Bool = false) -> String {
+    /// The row's line from this month's spend and the limits. A row is shown only for a paid provider, which the total
+    /// limit covers, so a reached total is said there: it's what stops the provider when it has no limit of its own.
+    static func text(for providerIdentity: UsageProviderIdentity, monthSpend: MonthSpend, limits: SpendLimits) -> String {
+        let providerScope = SpendLimitScope.provider(providerIdentity)
+        let isTotalLimitReached = limits.totalDollars.map { totalLimitDollars in
+            SpendLimitPolicy.hasReached(spent: monthSpend.totalDollars, limit: totalLimitDollars)
+        } ?? false
+        return text(
+            monthDollars: monthSpend.spentDollars(for: providerScope),
+            limitDollars: limits.limitDollars(for: providerScope),
+            isMonthUnknown: monthSpend.isUnknown,
+            isTotalLimitReached: isTotalLimitReached
+        )
+    }
+
+    /// While the month is unknown (some usage couldn't be read) the figure is a floor, so it says "at least". A reached
+    /// total limit is named, never left as "no limit" while every request to the provider stops.
+    static func text(monthDollars: Double, limitDollars: Double?, isMonthUnknown: Bool = false, isTotalLimitReached: Bool = false) -> String {
         let spentText = LanguageModelUsageFormatting.dollars(monthDollars)
         let spentPhrase = isMonthUnknown ? "at least \(spentText)" : spentText
-        let limitPhrase = limitDollars.map { "limit \(LanguageModelUsageFormatting.dollars($0))" } ?? "no limit"
-        return "\(spentPhrase) this month · \(limitPhrase)"
+        var limitPhrases: [String] = []
+        if let limitDollars {
+            limitPhrases.append("limit \(LanguageModelUsageFormatting.dollars(limitDollars))")
+        }
+        if isTotalLimitReached {
+            limitPhrases.append("total limit reached")
+        }
+        if limitPhrases.isEmpty {
+            limitPhrases.append("no limit")
+        }
+        return "\(spentPhrase) this month · " + limitPhrases.joined(separator: " · ")
     }
 
     /// Free providers (and hosts the user marked free) cost nothing and are never limited, so they show no line.
@@ -305,9 +330,9 @@ struct ProvidersAndKeysSettingsContent: View {
         ) {
             HStack(alignment: .center, spacing: 8) {
                 SettingsRowDetail(text: ProviderMonthSpendLine.text(
-                    monthDollars: monthSpend.spentDollars(for: providerScope),
-                    limitDollars: spendLimitStore.limits.limitDollars(for: providerScope),
-                    isMonthUnknown: monthSpend.isUnknown
+                    for: providerKeyRow.usageProviderIdentity,
+                    monthSpend: monthSpend,
+                    limits: spendLimitStore.limits
                 ))
                 Spacer(minLength: 8)
                 Button("Set limit…") { spendLimitScopeBeingEdited = providerScope }

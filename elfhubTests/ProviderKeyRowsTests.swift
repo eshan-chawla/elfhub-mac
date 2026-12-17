@@ -71,6 +71,39 @@ struct ProviderKeyRowsTests {
         )
     }
 
+    @Test func aReachedTotalLimitIsSaidOnEveryPaidRow() {
+        let openAI = UsageProviderIdentity.service(.openAI)
+        let anthropic = UsageProviderIdentity.service(.anthropic)
+        let monthSpend = MonthSpend(dollarsByProvider: [openAI: 12, anthropic: 8], totalDollars: 20, isUnknown: false)
+
+        // $20 of a $20 total: OpenAI has no limit of its own, yet every OpenAI request stops.
+        let totalOnly = SpendLimits(dollarsByProviderStorageKey: [:], totalDollars: 20)
+        #expect(ProviderMonthSpendLine.text(for: openAI, monthSpend: monthSpend, limits: totalOnly)
+            == "$12.00 this month · total limit reached")
+        let alsoItsOwn = SpendLimits(dollarsByProviderStorageKey: [anthropic.storageKey: 15], totalDollars: 20)
+        #expect(ProviderMonthSpendLine.text(for: anthropic, monthSpend: monthSpend, limits: alsoItsOwn)
+            == "$8.00 this month · limit $15.00 · total limit reached")
+        // Under the total, or without one, the line is as before.
+        let totalNotReached = SpendLimits(dollarsByProviderStorageKey: [:], totalDollars: 25)
+        #expect(ProviderMonthSpendLine.text(for: openAI, monthSpend: monthSpend, limits: totalNotReached) == "$12.00 this month · no limit")
+        let noLimits = SpendLimits(dollarsByProviderStorageKey: [:], totalDollars: nil)
+        #expect(ProviderMonthSpendLine.text(for: openAI, monthSpend: monthSpend, limits: noLimits) == "$12.00 this month · no limit")
+        // The gate's own boundary: a total a rounding error under the limit is reached.
+        let roundedMonthSpend = MonthSpend(
+            dollarsByProvider: [openAI: 19.999_999_999_999_996],
+            totalDollars: 19.999_999_999_999_996,
+            isUnknown: false
+        )
+        #expect(ProviderMonthSpendLine.text(for: openAI, monthSpend: roundedMonthSpend, limits: totalOnly)
+            == "$20.00 this month · total limit reached")
+
+        // The longest line still fits a row's detail.
+        let longestLine = ProviderMonthSpendLine.text(
+            monthDollars: 12_345.67, limitDollars: 20_000, isMonthUnknown: true, isTotalLimitReached: true
+        )
+        #expect(SettingsTextScanner.wordCount(of: longestLine) <= 14, "\(longestLine)")
+    }
+
     @Test func aHostMarkedFreeShowsNoMonthLine() {
         let customIdentity = UsageProviderIdentity.customHost("192.168.1.20")
         #expect(ProviderMonthSpendLine.isShown(for: customIdentity, providerStorageKeysMarkedFree: []))

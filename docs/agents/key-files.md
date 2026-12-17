@@ -1142,11 +1142,11 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   use, usages, importing older builds' keys), `ServiceAccountMigration` and `ServiceAccountKeyCheck` ("Check key").
 - **`ServiceAccountViews.swift`** (~230 lines) — `AccountKeyPicker` (the key control every editor uses), `AccountAddGroup` (the groups of
   the Add a key grid), `ServiceAccountRemovalFallback`.
-- **`ProvidersAndKeysSettingsView.swift`** (~635 lines) — Settings › Providers & keys: `ProviderKeyRow` / `ProviderKeyRows` (keys grouped
-  one row per provider, each with its `usageProviderIdentity`, On this Mac for a host there), `ProviderMonthSpendLine` (the month's
-  spend and limit line), `ProvidersAndKeysSettingsContent` (the ChatGPT sign-in, each provider's keys with what uses them, its month
-  spend and Set limit…, per-row Check balance on press, Add another key, the key editor and removal flow, Add a key, the Add custom
-  endpoint menu).
+- **`ProvidersAndKeysSettingsView.swift`** (~690 lines) — Settings › Providers & keys: `ProviderKeyRow` / `ProviderKeyRows` (keys
+  grouped one row per provider, each with its `usageProviderIdentity`, On this Mac for a host there), `ProviderMonthSpendLine` (the
+  month's spend and limit line, and a reached total limit), `ProvidersAndKeysSettingsContent` (the ChatGPT sign-in, each provider's keys
+  with what uses them, its month spend and Set limit…, per-row Check balance on press, Add another key, the key editor and removal flow,
+  Add a key, the Add custom endpoint menu).
 - **`ElevenLabsScribeTranscriptionProvider.swift`** (~720 lines) — ElevenLabs Scribe realtime speech recognition:
   `ElevenLabsScribeProtocol` (pure: the model, v3 Live by default or v2 Realtime, chosen in the Scribe row's editor; address and
   keyterms within the budget, audio sent in chunks of at least 100 ms, the committing chunk ending in silence, `previous_text`
