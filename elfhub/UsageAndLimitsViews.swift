@@ -175,8 +175,10 @@ private struct UsageChartSeriesSwatch: View {
 
 struct UsageAndLimitsPage: View {
     static let resetConfirmationMessage = "This clears every token count, speech-to-text second, voice character and cost elfhub has recorded on this Mac, so this month's spend limits count from zero again. Prices and limits you set stay."
-    static let footnoteText = "Estimates from the price list. One request can go slightly over a limit."
-    static let footnoteInfo = "Spend is estimated on this Mac from each provider's published prices. A limit is checked before each request, so the request that crosses it still finishes, and a stopped reply may not count all of its tokens."
+    static let footnoteText = "Estimates from the price list. A turn under way can go over a limit."
+    /// How hard a limit is: background requests and screen steps are checked one by one, a chat or voice turn only as
+    /// it starts (never mid-reply), so the turn's later rounds can take spend past the limit.
+    static let footnoteInfo = "Spend is estimated on this Mac from each provider's published prices. Background requests and screen steps are checked against your limits before each one; a chat or voice turn is checked once, when it starts. So a turn already under way finishes and can take spend past a limit, and a stopped reply may not count all of its tokens."
     static let monthHeaderInfo = "This month's estimated spend on every paid provider together. Free models and services, and servers you marked free, aren't counted."
     static let savingSuspendedNoteText = "Usage isn't being saved this session. Reset usage starts saving again."
     static let savingSuspendedNoteInfo = "A usage file couldn't be read or copied aside, so elfhub leaves it exactly as it was and writes no usage until it's cleared. What's used now counts until elfhub quits. Reset usage clears all recorded usage, that file included, and starts saving again."

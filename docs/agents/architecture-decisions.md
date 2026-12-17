@@ -121,21 +121,21 @@ re-publishes the account's changes). Saved choices from earlier builds keep load
 model request is recorded when its response or error returns, before the next request; the disk save comes later and doesn't matter),
 with no reservations. Reserving would need a reply's cost before it exists — output tokens, tool rounds and web searches are only known
 afterwards — so any reservation would be a guess that either stops requests the user could afford or still lets the limit be crossed.
-The cost is that a limit can be crossed by what was already admitted (the Usage & limits page is to say so: "One request can go slightly
-over"): each running background task's current request, one screen-agent step, one memory request, and an admitted turn's remaining
-rounds. A turn's rounds are bounded the way `CompanionTurnPipeline` sets its `maximumRounds`: the Elf's own rounds
-(`CompanionTurnPipeline.mainElfMaximumModelRounds`, 3, or `sideElfMaximumModelRounds`, 4), plus one per hand-over it may make with
-action mode on (`ScreenWorkForTurn.maximumHandovers(totalStepsForRequest:)`: the request's steps in sub-tasks of
-`ScreenWorkForTurn.maximumStepsPerSubtask` plus 2, at least `minimumHandoversPerRequest`, 5), plus one when it may look at the screen
-(`offersLookAtScreen`); a model without tool calling gets one round. The screen agent's own steps are not among them: each is checked
-before it is sent. A foreground turn (typed chat, push-to-talk, a side Elf answering) is checked once, at its start, before the turn
-takes or sends a screenshot (push-to-talk's key-up capture is skipped when the main model is at a limit), and never again mid-reply:
-stopping between rounds would leave a half-done answer — a tool already run, files already saved, screen work half handed over — with
-no reply to say what happened, which is worse than a bounded overrun. Everything else is checked before every request (the backstop in
-`UsageRecordingLanguageModelProvider`), so the next turn, every background request and the screen agent's next step stop once the
-limit is reached. A stopped foreground turn shows its banner and pill line every time, not only when the once-a-month notice fires, so
-the way to raise the limit is always beside the reply that says nothing was sent; its Switch model leads to where the stopped model is
-chosen (a side Elf's own model in that Elf's settings), and the banner comes down once it no longer holds.
+The cost is that a limit can be crossed by what was already admitted (the Usage & limits page says so: "A turn under way can go over a
+limit.", and its ⓘ says how each kind of request is checked): each running background task's current request, one screen-agent step, one
+memory request, and an admitted turn's remaining rounds. A turn's rounds are bounded the way `CompanionTurnPipeline` sets its
+`maximumRounds`: the Elf's own rounds (`CompanionTurnPipeline.mainElfMaximumModelRounds`, 3, or `sideElfMaximumModelRounds`, 4), plus
+one per hand-over it may make with action mode on (`ScreenWorkForTurn.maximumHandovers(totalStepsForRequest:)`: the request's steps in
+sub-tasks of `ScreenWorkForTurn.maximumStepsPerSubtask` plus 2, at least `minimumHandoversPerRequest`, 5), plus one when it may look at
+the screen (`offersLookAtScreen`); a model without tool calling gets one round. The screen agent's own steps are not among them: each is
+checked before it is sent. A foreground turn (typed chat, push-to-talk, a side Elf answering) is checked once, at its start, before the
+turn takes or sends a screenshot (push-to-talk's key-up capture is skipped when the main model is at a limit), and never again
+mid-reply: stopping between rounds would leave a half-done answer — a tool already run, files already saved, screen work half handed
+over — with no reply to say what happened, which is worse than a bounded overrun. Everything else is checked before every request (the
+backstop in `UsageRecordingLanguageModelProvider`), so the next turn, every background request and the screen agent's next step stop
+once the limit is reached. A stopped foreground turn shows its banner and pill line every time, not only when the once-a-month notice
+fires, so the way to raise the limit is always beside the reply that says nothing was sent; its Switch model leads to where the stopped
+model is chosen (a side Elf's own model in that Elf's settings), and the banner comes down once it no longer holds.
 
 Around that: the limit is a stop, not a fallback (a model fallback list is for a later phase; `SpendLimitRouting` is its seam), and
 free is never limited — the ChatGPT plan, On this Mac and a private-network host the user marked free pass every check, even with the

@@ -30,6 +30,18 @@ struct UsageAndLimitsPageTests {
         #expect(UsageAndLimitsPage.resetConfirmationMessage.contains("spend limits count from zero again"))
     }
 
+    @Test func theFootnoteSaysATurnUnderWayCanGoOverALimit() {
+        #expect(UsageAndLimitsPage.footnoteText == "Estimates from the price list. A turn under way can go over a limit.")
+        #expect(UsageAndLimitsPage.footnoteText.count <= 80)
+        // The ⓘ says how a limit can be passed: per request in the background, once per turn in the foreground.
+        let footnoteInfo = UsageAndLimitsPage.footnoteInfo
+        #expect(footnoteInfo.contains("Background requests and screen steps are checked against your limits before each one"))
+        #expect(footnoteInfo.contains("a chat or voice turn is checked once, when it starts"))
+        #expect(footnoteInfo.contains("a turn already under way finishes and can take spend past a limit"))
+        #expect(footnoteInfo.contains("a stopped reply may not count all of its tokens"))
+        #expect(!footnoteInfo.contains("the request that crosses it"))
+    }
+
     @Test func theUnreadableBannerSaysWhereTheCopyIsAndWhenNothingIsSaved() {
         let usageFolderPath = "~/Library/Application Support/elfhub/Usage"
         let infoWhileSaving = UsageAndLimitsPage.unreadableUsageInfo(usageFolderPath: usageFolderPath, isSavingSuspended: false)

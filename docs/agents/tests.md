@@ -221,8 +221,8 @@ One entry per test file, with what it covers.
   limit gate, chart colours staying with their provider across periods, all time by month, none for today, the month header; slot 1
   at the bottom of a stack and Other on top, the not-counted warning following this month whichever period is shown, a marked-free card
   without a limit, a $0 paid provider adding no Other, each card's chart series, a marked-free host's cost left out of the kinds of work)
-- `UsageAndLimitsPageTests` (the page's words: Reset, the unreadable banner by whether a limit is set and its ⓘ with and without
-  saving suspended, "at least" in the header, the period names, the limit meter from 80% and at the limit, requests without token
+- `UsageAndLimitsPageTests` (the page's words: Reset, the footnote (a turn under way can go over; its ⓘ on how each request is
+  checked), the unreadable banner by whether a limit is set and its ⓘ with and without saving suspended, "at least" in the header, the period names, the limit meter from 80% and at the limit, requests without token
   counts; typed amounts read one way for limits and prices (decimals, thousands, comma decimals, refusals) and written back without
   `Int`, a limit up to $1,000,000 with its error words; a requested limit opening now or after the price sheet closes; Reset clearing
   both ledgers, lifting a suspension and forgetting the notices; Check balance only for a provider that reports one with a saved key;

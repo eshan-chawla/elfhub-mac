@@ -187,14 +187,15 @@
   network (its badge says Marked free), and each model with its units, cost or "No price" and Set price…
   (`LanguageModelPriceEditorSheet`, or `SpeechServicePriceEditorSheet` per hour of audio / per million characters); "What used the
   models" (closed: requests, tokens and dollars by kind of work, marked-free hosts' cost left out); the footnote ("Estimates from the
-  price list. One request can go slightly over a limit.", its ⓘ on how the estimate is made); Reset usage…, which clears both ledgers
-  (lifting a suspension) and forgets this month's notices shown (`SpendLimitStore.forgetNoticesShown`, so the 80% heads-up comes again)
-  ("…so this month's spend limits count from zero again. Prices and limits you set stay."). Text actions inside a line (Change…, Set
-  price…, Count its cost) are ink with a standing underline. A limit is set in `SpendLimitEditorSheet` (US dollars a month, at most
-  $1,000,000 — `SpendLimitStore.largestLimitDollars`, which the store also enforces —, the amount it read shown under the field, Remove
-  limit), opened from the header, a card, or `CompanionManager.requestedSpendLimitScopeToEdit` (then cleared; while a price sheet is
-  open it closes first and the editor opens after). Typed amounts, limits and prices alike, are read by `UsageAmountText` ("$", spaces
-  and "'" ignored; a single "." or a "," not followed by exactly three digits is the decimal point; with both, the last one is).
+  price list. A turn under way can go over a limit.", its ⓘ on how the estimate is made and how a limit is checked: background requests
+  and screen steps before each one, a chat or voice turn once as it starts, so a turn under way finishes past it); Reset usage…, which
+  clears both ledgers (lifting a suspension) and forgets this month's notices shown (`SpendLimitStore.forgetNoticesShown`, so the 80%
+  heads-up comes again) ("…so this month's spend limits count from zero again. Prices and limits you set stay."). Text actions inside a
+  line (Change…, Set price…, Count its cost) are ink with a standing underline. A limit is set in `SpendLimitEditorSheet` (US dollars a
+  month, at most $1,000,000 — `SpendLimitStore.largestLimitDollars`, which the store also enforces —, the amount it read shown under the
+  field, Remove limit), opened from the header, a card, or `CompanionManager.requestedSpendLimitScopeToEdit` (then cleared; while a price
+  sheet is open it closes first and the editor opens after). Typed amounts, limits and prices alike, are read by `UsageAmountText` ("$",
+  spaces and "'" ignored; a single "." or a "," not followed by exactly three digits is the decimal point; with both, the last one is).
   The add sheet's model lists and capability check aren't counted.
   **Providers & keys** (`ProvidersAndKeysSettingsContent`) shows the same month beside each provider's key: `ProviderMonthSpendLine`
   ("$3.20 this month · limit $10.00", "· no limit", "at least $3.20 …" while the month is unknown) from one `SpendLimitGate.monthSpend()`
@@ -204,14 +205,14 @@
   `check(languageModel:)` return `.allowed` without adding anything up when no limit applies to the provider or the total. Otherwise
   `monthSpend()` adds this local calendar month from both ledgers' `spendItems` (user prices read from `SpendLimitStore.userDefaults`),
   leaves out always-free and marked-free providers and unpriced items, and is unknown while either ledger `hasUnreadableUsage(inMonthKey:)`
-  unless the user accepted that month; `SpendLimitPolicy` decides (stop at the limit, approaching from 80%). Spend is what the ledgers hold
-  in memory, with no reservation, so a request in flight can cross a limit slightly, and speech reports reach the ledger on a main-actor
-  hop, so a check can miss the last send by one run-loop turn (checks are at key-down or reply start, never mid-reply). A stop is a
-  `SpendLimitReachedError` carrying every line for chat, pill, voice, speech-to-text and Dictate. Each notice (approaching, reached,
-  unknown month) is raised once per key `<yyyy-MM>|<kind>|<scope>|<limit with 2 decimals>`, so raising a limit re-arms it, through
-  `onNotice`. `SpendLimitRouting.configurationForTurn` is the turn's seam: it returns the chosen setup or throws; phase 5's fallback
-  list goes there. **Where model requests are checked**: `UsageRecordingLanguageModelProvider` is the backstop —
-  `ProviderConfigurationStore.makeProvider(for:spendLimitEnforcement:)` wraps through the static
+  unless the user accepted that month; `SpendLimitPolicy` decides (stop at the limit, approaching from 80%). Spend is what the ledgers
+  hold in memory, with no reservation, so what was already admitted (a turn under way, a request in flight) can take spend past a limit,
+  and speech reports reach the ledger on a main-actor hop, so a check can miss the last send by one run-loop turn (checks are at key-down
+  or reply start, never mid-reply). A stop is a `SpendLimitReachedError` carrying every line for chat, pill, voice, speech-to-text and
+  Dictate. Each notice (approaching, reached, unknown month) is raised once per key `<yyyy-MM>|<kind>|<scope>|<limit with 2 decimals>`, so
+  raising a limit re-arms it, through `onNotice`. `SpendLimitRouting.configurationForTurn` is the turn's seam: it returns the chosen setup
+  or throws; phase 5's fallback list goes there. **Where model requests are checked**: `UsageRecordingLanguageModelProvider` is the
+  backstop — `ProviderConfigurationStore.makeProvider(for:spendLimitEnforcement:)` wraps through the static
   `usageRecordingProvider(wrapping:configuration:spendLimitEnforcement:)`, which passes the shared ledger and `SpendLimitGate.shared`, and
   with the default `.beforeEveryRequest` a stopped check throws its `SpendLimitReachedError` before the wrapped provider is called
   (nothing sent, nothing counted): the screen agent (stops at its next step), background tasks, memory, chat titles, the task classifier,

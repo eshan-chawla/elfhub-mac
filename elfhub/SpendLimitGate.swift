@@ -244,7 +244,8 @@ extension SpendLimitNotice {
 /// Adds up this calendar month's spend from both usage ledgers and decides, before a paid request, whether it may go.
 ///
 /// Spend is what the ledgers have recorded in memory (a model request is recorded when its response or error returns; the
-/// disk save is later and irrelevant), with no reservation: a request already in flight can take a limit slightly over.
+/// disk save is later and irrelevant), with no reservation: what was already admitted (a turn under way, a request in flight)
+/// can take spend past a limit.
 /// Speech and voice reports reach the speech ledger on an asynchronous main-actor hop, so a check can miss the last send
 /// by one run-loop turn. That is accepted because checks happen at key-down or the start of a reply, never mid-reply.
 @MainActor
