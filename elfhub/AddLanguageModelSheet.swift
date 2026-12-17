@@ -56,6 +56,8 @@ struct AddLanguageModelSheet: View {
     @State private var isShowingModelIdentifierField = false
     @State private var isShowingAdvancedOptions = false
     @State private var measuredStepFieldsHeight: CGFloat = 0
+    /// Set by Cancel (and Esc) so nothing saves after it; see `cancelAndClose`.
+    @State private var userCancellation = AddLanguageModelSheetUserCancellation()
 
     private static let sheetWidth: CGFloat = 520
     /// Keeps the whole sheet under about 600 points; taller fields scroll.
@@ -96,6 +98,7 @@ struct AddLanguageModelSheet: View {
         .frame(width: Self.sheetWidth)
         .background(DS.Colors.background)
         .onAppear(perform: listModelsOfSavedModelInBackground)
+        // A backstop: Cancel already stopped it, but the sheet can close other ways.
         .onDisappear { runningNetworkTask?.cancel() }
     }
 
@@ -117,7 +120,7 @@ struct AddLanguageModelSheet: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
             Spacer(minLength: 8)
-            Button("Cancel", action: onClose)
+            Button("Cancel", action: cancelAndClose)
                 .dsGhostButtonStyle(size: .small)
                 .keyboardShortcut(.cancelAction)
         }
@@ -424,6 +427,9 @@ struct AddLanguageModelSheet: View {
 
         let configurationToCheck = draft.configuration
         let capabilityChecker = ModelCapabilityChecker.live(apiKey: keyForRequests)
+        // Captured now, while the sheet is on screen: once it's gone its state
+        // can't be read, and this request may still answer.
+        let userCancellation = self.userCancellation
         runningNetworkTask?.cancel()
         progressText = Self.checkStageProgressText(for: .answering)
         runningNetworkTask = Task { @MainActor in
@@ -431,14 +437,16 @@ struct AddLanguageModelSheet: View {
                 let capabilityCheckResult = try await capabilityChecker.check(configurationToCheck) { checkStage in
                     progressText = Self.checkStageProgressText(for: checkStage)
                 }
-                if Task.isCancelled { return }
+                // A save must never follow Cancel, even if the last answer
+                // arrived before the cancellation reached this request.
+                if Task.isCancelled || userCancellation.hasUserCancelled { return }
                 draft.applyCapabilityCheckResult(capabilityCheckResult)
                 progressText = nil
                 guard saveDraft() else { return }
                 capabilityCheckResultLine = Self.capabilityCheckResultText(for: draft.configuration)
                 try? await Task.sleep(for: .seconds(1))
                 // Cancelled only by the sheet closing, which already happened.
-                if Task.isCancelled { return }
+                if Task.isCancelled || userCancellation.hasUserCancelled { return }
                 onClose()
             } catch {
                 if Task.isCancelled || error is CancellationError { return }
@@ -458,12 +466,13 @@ struct AddLanguageModelSheet: View {
         }
     }
 
-    /// A key typed here becomes the service's account now (none for a server
-    /// on this Mac); new models become the one in use. False, with the
-    /// Keychain's reason shown, when the key couldn't be saved.
+    /// A key typed here becomes the service's account now (none for a model
+    /// that takes no key); new models become the one in use. False, with the
+    /// Keychain's reason shown, when the key couldn't be saved, and after Cancel.
     private func saveDraft() -> Bool {
+        guard !userCancellation.hasUserCancelled else { return false }
         do {
-            try store.upsert(draft.configuration, apiKey: draft.addressIsOnThisMac ? "" : draft.keyInput)
+            try store.upsert(draft.configuration, apiKey: draft.modelNeedsNoKey ? "" : draft.keyInput)
         } catch {
             keychainErrorMessage = error.localizedDescription
             return false
@@ -510,6 +519,15 @@ struct AddLanguageModelSheet: View {
         }
     }
 
+    /// Stops any request before closing. Closing alone only cancels it once
+    /// the sheet is gone, and a check answering in between would save the
+    /// model (and make it the one in use) after the user said Cancel.
+    private func cancelAndClose() {
+        userCancellation.hasUserCancelled = true
+        stopRunningNetworkTask()
+        onClose()
+    }
+
     private func goToConnect() {
         stopRunningNetworkTask()
         clearMessages()
@@ -533,10 +551,10 @@ struct AddLanguageModelSheet: View {
     }
 
     /// What the sheet's own requests send: the key typed here, else the saved
-    /// one this model would use; none for a server on this Mac, as in chats.
-    /// Never logged or shown beyond its ending.
+    /// one this model would use; none for a model that takes no key, as in
+    /// chats. Never logged or shown beyond its ending.
     private var keyForRequests: String? {
-        guard !draft.addressIsOnThisMac else { return nil }
+        guard !draft.modelNeedsNoKey else { return nil }
         let trimmedKeyInput = draft.keyInput.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmedKeyInput.isEmpty {
             return trimmedKeyInput
@@ -559,10 +577,12 @@ fileprivate extension AddLanguageModelDraft {
         connectedCatalogPreset?.category != .cloudAPI
     }
 
-    /// Chats never send a key to a server on this Mac (`requiresAPIKey` is
-    /// false there), so the sheet neither asks for one nor sends or saves one.
-    var addressIsOnThisMac: Bool {
-        LocalModelServerPreset.isLocalBaseURL(configuration.baseURL)
+    /// Chats send no key when `requiresAPIKey` is false — an OpenAI-compatible
+    /// server on this Mac (Claude and Gemini formats always take one, even
+    /// there) — so the sheet then neither asks for one nor sends or saves one.
+    /// The same condition as `ServiceAccountKind.forLanguageModel` being nil.
+    var modelNeedsNoKey: Bool {
+        !configuration.requiresAPIKey
     }
 }
 
@@ -718,8 +738,8 @@ private struct AddLanguageModelConnectStepFields: View {
                     AddLanguageModelAddressField(draft: $draft, onFieldEdited: onFieldEdited)
                 }
                 // The key sits right under the address, never behind another
-                // step; a server on this Mac gets none, so none is asked for.
-                if !draft.addressIsOnThisMac {
+                // step; a model that takes no key isn't asked for one.
+                if !draft.modelNeedsNoKey {
                     keyFieldForTypedAddress
                     if draft.isCustomAddress {
                         Text("Leave empty if the server needs none.")
@@ -750,12 +770,12 @@ private struct AddLanguageModelConnectStepFields: View {
     }
 
     /// The accounts the key picker offers: the provider's, or the typed
-    /// address's service or host; none for a server on this Mac.
+    /// address's service or host; none for a model that takes no key.
     private var keyPickerAccountKind: ServiceAccountKind? {
         if !draft.showsAddressField {
             return ServiceAccountKind.forLanguageModel(draft.configuration)
         }
-        if draft.addressIsOnThisMac {
+        if draft.modelNeedsNoKey {
             return nil
         }
         return ServiceAccountKind.forBaseURL(draft.configuration.baseURL)
@@ -1187,6 +1207,12 @@ private struct AddLanguageModelIdentifierRow: View {
         .pointerCursor()
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
+}
+
+/// A reference, so a request that answers after the sheet closed still sees
+/// that the user pressed Cancel.
+private final class AddLanguageModelSheetUserCancellation {
+    var hasUserCancelled = false
 }
 
 private struct AddLanguageModelStepFieldsHeightKey: PreferenceKey {

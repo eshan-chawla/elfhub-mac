@@ -102,18 +102,18 @@
   key is recognised by its prefix only (`ServiceKeyRecognizer`, nothing sent) and opens its provider with the key filled in, while a Cursor
   / Grok Build (`crsr_`) or ElevenLabs key says where it belongs. The ChatGPT plan and Ollama close the sheet and open their inline panels.
   Connect: a custom or on-this-Mac address comes first with its key right under it — a plain key field until the address has a host, then
-  `AccountKeyPicker` for its service or host; none on this Mac, where chats send no key —; a cloud provider shows only its key. Addresses
-  are cleaned as typed (`ModelEndpointAddress`: no scheme, quotes, a pasted `/chat/completions`…), and Continue lists models
-  (`LocalModelServerDiscovery`) at the address, then at `/v1` for a bare host, with the typed or saved key, keeping the address that
-  answered; a failure is shown in full and selectable (`ModelConnectionProblem`) with "Type the model ID instead". Pick a model lists chat
-  models only (`ChatModelListFilter`), never picks one, filters past 8 and takes a typed ID; Advanced holds name, sees your screen, uses
-  tools, API format, address and screen coordinates. Saving a new OpenAI-compatible model, or one whose model or address changed, first runs
-  `ModelCapabilityChecker` (three tiny requests to that service: an answer, a tool call, a red square) to set tools and sees-screen unless
-  the user set them; a failed check offers "Save anyway". A custom endpoint starts text-only with tools until then, so a text-only model
-  never gets a screenshot with every message. Keys are saved only through `ProviderConfigurationStore.upsert(_:apiKey:)` or the picker
-  (Keychain); a new model becomes the one in use. Editing (a row's pencil) opens the sheet on the model step and lists its service once in
-  the background. The sheet reaches the network only on Continue, Add model or Save (and that one listing), only to the service chosen;
-  closing it cancels the request.
+  `AccountKeyPicker` for its service or host; none when the model takes no key (`requiresAPIKey` false: an OpenAI-compatible server on this
+  Mac; Claude and Gemini formats always take one), as in chats —; a cloud provider shows only its key. Addresses are cleaned as typed
+  (`ModelEndpointAddress`: no scheme, quotes, a pasted `/chat/completions`…), and Continue lists models (`LocalModelServerDiscovery`) at the
+  address, then at `/v1` for a bare host, with the typed or saved key, keeping the address that answered; a failure is shown in full and
+  selectable (`ModelConnectionProblem`) with "Type the model ID instead". Pick a model lists chat models only (`ChatModelListFilter`), never
+  picks one, filters past 8 and takes a typed ID; Advanced holds name, sees your screen, uses tools, API format, address and screen
+  coordinates. Saving a new OpenAI-compatible model, or one whose model or address changed, first runs `ModelCapabilityChecker` (three tiny
+  requests to that service: an answer, a tool call, a red square) to set tools and sees-screen unless the user set them; a failed check
+  offers "Save anyway". A custom endpoint starts text-only with tools until then, so a text-only model never gets a screenshot with every
+  message. Keys are saved only through `ProviderConfigurationStore.upsert(_:apiKey:)` or the picker (Keychain); a new model becomes the one
+  in use. Editing (a row's pencil) opens the sheet on the model step and lists its service once in the background. The sheet reaches the
+  network only on Continue, Add model or Save (and that one listing), only to the service chosen; closing it cancels the request.
 - **ChatGPT plan ("Continue with ChatGPT")**: OpenAI's Sign in with ChatGPT for open-source local apps lets requests use the user's ChatGPT
   plan instead of a key. `ChatGPTPlanAccount.shared` signs in through the system browser (OIDC discovery, PKCE, dynamic client registration
   — `client_id=dynamic_agent_client` the first time, then the issued `oaiapp_…` id — a stable `urn:uuid:` host id, a one-shot

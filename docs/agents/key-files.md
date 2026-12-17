@@ -367,14 +367,14 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   or key", Custom URL pinned first, then Your ChatGPT plan / Cloud / On this Mac with "key saved" badges; pasted address and key rows; a
   Cursor / Grok Build or ElevenLabs key says where it belongs. Connect (`AddLanguageModelConnectStepFields`): the preset's hint; a custom or
   on-this-Mac address with its key right under it (a plain key field until the address has a host, then `AccountKeyPicker` for its service
-  or host; no key on this Mac, where chats send none); a cloud provider's `AccountKeyPicker`; Continue lists models at each candidate base
-  URL with the typed or saved key, else shows the full, selectable problem and "Type the model ID instead". Pick a model
-  (`AddLanguageModelPickModelStepFields`): "service · key …a1b2" with Change, a filter over 8 models, radio rows (≤ 260 pt), "Not listed?
-  Type its ID", Advanced (name, sees your screen, uses tools, API format, address, screen coordinates). Add model / Save runs the capability
-  check with its stage, saves through `ProviderConfigurationStore.upsert(_:apiKey:)` (a Keychain refusal shown, the sheet stays), makes a
-  new model the one in use, shows "Works · uses tools · sees your screen" for a second and closes; a failed check offers "Save anyway".
-  Network only on Continue / Add model / Save and, when editing, one silent model-list fetch on opening; closing the sheet cancels any
-  request.
+  or host; no key when the model takes none — `requiresAPIKey` false, an OpenAI-compatible server on this Mac —, as in chats); a cloud
+  provider's `AccountKeyPicker`; Continue lists models at each candidate base URL with the typed or saved key, else shows the full,
+  selectable problem and "Type the model ID instead". Pick a model (`AddLanguageModelPickModelStepFields`): "service · key …a1b2" with
+  Change, a filter over 8 models, radio rows (≤ 260 pt), "Not listed? Type its ID", Advanced (name, sees your screen, uses tools, API
+  format, address, screen coordinates). Add model / Save runs the capability check with its stage, saves through
+  `ProviderConfigurationStore.upsert(_:apiKey:)` (a Keychain refusal shown, the sheet stays), makes a new model the one in use, shows "Works
+  · uses tools · sees your screen" for a second and closes; a failed check offers "Save anyway". Network only on Continue / Add model / Save
+  and, when editing, one silent model-list fetch on opening; closing the sheet cancels any request.
 - **`ChatScreenshotViews.swift`** (~260 lines) — Saved screenshots in chat: off-main image loading, `ScreenshotWithGuidanceView` (marks
   redrawn at display size, scaled to fit), `CollapsibleScreenshotRow`, `ScreenshotViewerSheet` (Original / With marks).
 - **`Notepad.swift`** (~245 lines) — Pure notepad model: `NotepadTagParser` (`[NOTEPAD:...]` / `[NOTEPAD_LINE:...]`), `SavedNotepad`
