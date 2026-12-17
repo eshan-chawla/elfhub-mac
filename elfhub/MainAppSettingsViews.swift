@@ -126,7 +126,7 @@ struct SettingsCategoryPage: View {
             case .models:
                 ModelsSettingsContent(companionManager: companionManager)
             case .providersAndKeys:
-                AccountsSettingsContent(companionManager: companionManager)
+                ProvidersAndKeysSettingsContent(companionManager: companionManager)
             case .usageAndLimits:
                 UsageAndLimitsSettingsContent()
             case .tools:

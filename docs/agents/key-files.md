@@ -74,7 +74,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ModelsSettingsView.swift`** (~120 lines) — `ModelsSettingsTab` (Language model · Speech-to-text · Voice, with `initialTab`: the first
   layer that needs setup) and `ModelsSettingsContent`, the Models page: a segmented picker above one `ModelLayerCard`, set once on appear.
 - **`MainAppSettingsViews.swift`** (~980 lines) — `SettingsCategory` (eight pages, in order: General — startup, sounds, error reports,
-  updates, then Tutorial and setup last (Replay the tutorial, Redo onboarding…); Models (`ModelsSettingsContent`, ModelsSettingsView.swift); Providers & keys (`AccountsSettingsContent`);
+  updates, then Tutorial and setup last (Replay the tutorial, Redo onboarding…); Models (`ModelsSettingsContent`, ModelsSettingsView.swift); Providers & keys (`ProvidersAndKeysSettingsContent`);
   Usage & limits (`UsageAndLimitsSettingsContent`, hosting the usage section);
   Tools & capabilities — acting on your screen (Take actions, every "Before acting" mode explained, `explainsEveryMode`, steps per task, the
   model for screen work (`ScreenAgentModelSettingsRow`), spoken stop, "Record screen agent runs" (`RunTraceRecordingSettingsRow`), the
@@ -1066,9 +1066,11 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   presets), `ServiceAccountKind` (`forLanguageModel`: nil only when the model takes no key), `ServiceAccount`, `ServiceAccountSlot`,
   `ServiceAccountResolver` (pure), the secret storages (Keychain; in memory for tests), `ServiceAccountStore` (accounts, slots, keys per
   use, usages, importing older builds' keys), `ServiceAccountMigration` and `ServiceAccountKeyCheck` ("Check key").
-- **`ServiceAccountViews.swift`** (~675 lines) — `AccountKeyPicker` (the key control every editor uses) and Settings › Providers & keys
-  (`AccountsSettingsContent`: the ChatGPT sign-in, each key with what uses it, Add a key grouped Models / Speech and voice / Web search,
-  rename / replace / check / remove, balances per key), `AccountAddGroup`, `ServiceAccountRemovalFallback`.
+- **`ServiceAccountViews.swift`** (~230 lines) — `AccountKeyPicker` (the key control every editor uses), `AccountAddGroup` (the groups of
+  the Add a key grid), `ServiceAccountRemovalFallback`.
+- **`ProvidersAndKeysSettingsView.swift`** (~580 lines) — Settings › Providers & keys: `ProviderKeyRow` / `ProviderKeyRows` (keys grouped
+  one row per provider), `ProvidersAndKeysSettingsContent` (the ChatGPT sign-in, each provider's keys with what uses them, per-row
+  Check balance on press, Add another key, the key editor and removal flow, Add a key, the Add custom endpoint menu).
 - **`ElevenLabsScribeTranscriptionProvider.swift`** (~695 lines) — ElevenLabs Scribe realtime speech recognition:
   `ElevenLabsScribeProtocol` (pure: the model, v3 Live by default or v2 Realtime, chosen in the Scribe row's editor; address and
   keyterms within the budget, audio sent in chunks of at least 100 ms, the committing chunk ending in silence, `previous_text`

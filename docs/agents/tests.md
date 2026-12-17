@@ -181,6 +181,7 @@ One entry per test file, with what it covers.
 - `SpeechCaptureTests` (audio heard while connecting goes in first, in order, as copies, at most 30 s, a buffer that can't wait
   reported; sessions that ignore the text before speech; the resampler's tail at the end of a take; a silent take never uploaded; M4A
   for OpenAI and WAV for other servers, both built without a file; the WAV header)
+- `ProviderKeyRowsTests` (keys grouped one row per provider in provider order with custom hosts last, which rows offer Check balance).
 - `ProviderAccountBalanceTests` (which models have a balance to read, one account per key, each service's request, reading OpenRouter /
   DeepSeek / ElevenLabs answers, errors, never from the test host)
 - `LanguageModelUsageTests` (each provider's counts with cached input apart, OpenRouter's cost, only known servers asked, the bundled price

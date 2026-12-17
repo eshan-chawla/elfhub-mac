@@ -291,7 +291,12 @@
   account, else the service's first, never another service's. A saved key alone never adds a row to a layer: Whisper and the
   OpenAI-compatible voice show once their endpoint is saved, the others once set up. Removing a model or a layer row keeps the key;
   only removing the account in Settings › Providers & keys deletes it (speech recognition and a voice left without a key go back to Apple's,
-  `ServiceAccountRemovalFallback`). A web-search key shows "Web search" as used exactly when its search is the selected one
+  `ServiceAccountRemovalFallback`). The page shows one row per provider (`ProviderKeyRows`: provider order, custom hosts last by
+  host; `ProvidersAndKeysSettingsContent`): each key with what uses it, rename / replace / check / remove, Add another key, and
+  "Check balance" on OpenRouter, DeepSeek and ElevenLabs rows, which asks only that row's keys and only when pressed (never on
+  appear; the old page-wide button is gone). Its foot has Add a key and "Add custom endpoint", a menu that opens the language-model
+  sheet or the speech-to-text / voice sheet at the custom-address step (the model sheet's ChatGPT plan and Ollama choices close it
+  and go to Settings › Models). A web-search key shows "Web search" as used exactly when its search is the selected one
   (`usages(of:)` reads `WebSearchSettings.selectedPreset`, not set-up). Keys older builds saved per model, per speech slot and per web
   search service are imported at every launch (`ServiceAccountMigration`, from `ProviderConfigurationStore.init`, never in the
   unit-test host): the same key for the same service becomes one account, the old items are kept for a downgrade
