@@ -87,7 +87,9 @@ One entry per test file, with what it covers.
   take to the recording, which records before the stream opens; a take over the cap says it was too long, also after an empty answer,
   while an incomplete answer to it keeps its words; each live session (also AssemblyAI) closes its socket when refused and gives up
   on a service not ready in 8 s, failing once; a take cancelled before its stream opens never makes a socket, and freeing an upload
-  session doesn't crash; Scribe's batch request, answers and refused keyterms, and which takes use it)
+  session doesn't crash; Scribe's batch request, answers and refused keyterms, and which takes use it) — its `FallbackHarness`,
+  `ControlledStreamingSession` (which keeps the seconds it was sent) and `LiveSessionUnderTest` take a usage tally for
+  `SpeechToTextUsageCountingTests`
 - `OnDeviceTranscriptionGuardTests` (`[BLANK_AUDIO]` is no words, a short take whole, long takes cut inside their pauses or at the limit,
   a silent take never decoded, an empty answer tried once more and a second believed)
 - `AppUpdateTests` (which builds update, feed override, shipped Sparkle settings)
@@ -200,6 +202,13 @@ One entry per test file, with what it covers.
   price the user set for an unpriced service, speech prices kept apart from model prices, saving, reading back and reset, the test host's
   own folder, a provider's spend over the days asked across models, speech and voice, unpriced items adding nothing)
   — also holds `CapturedSpeechUsageReports` and `temporarySpeechLedger()` for the speech and voice client tests
+- `SpeechToTextUsageCountingTests` (a stream's audio reported once it opened, once however its end races, from any thread, never for
+  a connection that never opened or ended first; a connection billed for the time it stayed open; a buffer counted by its frames and
+  rate; a failed Scribe stream's seconds counted beside its upload and only what reached the stream; a stream that never opened counting
+  nothing; an answered stream counting what it was sent; AssemblyAI billed from "Begin" to cancel, and not at all when refused; a
+  silent take neither uploaded nor counted (OpenAI-compatible and Scribe batch); each service's provider and model, all on the price
+  list; Apple's recognition and downloaded models counted as free on this Mac, ending at the answer, an error or the cancel, and the
+  wrapper passing the provider's properties through) — also holds `SettableClock`
 - `UsageProviderIdentityTests` (each model setup's provider — services, custom hosts, on this Mac, ChatGPT plan —, saved as one string
   with unknown ones kept, lining up with Providers & keys rows, price list names and always-free providers, provider-scoped model keys,
   Gemini behind a proxy has no list price)

@@ -321,6 +321,15 @@
   639-1 language, read at each recording's start) fixes the language for Scribe (`language_code`), Whisper endpoints (`language`;
   Automatic sends none, so they detect it) and Apple's recognition (the chosen language's locale in the user's region, else its main
   region, else the Mac's language); AssemblyAI and downloaded speech models pick their own.
+  **Usage** (`SpeechToTextUsageCounting.swift`): seconds are counted where the audio is sent and reported to the speech usage ledger,
+  without changing what is sent. A live stream (Scribe, OpenAI live) counts the audio as it reaches the stream, including what waited
+  while it opened, and reports it once when the take ends, only if the stream opened (`SpeechToTextSessionTally`, the recording
+  fallback's `streamUsageTally`), so a stream that never opened counts nothing. AssemblyAI bills connection time, so its sessions
+  count from the service's "Begin" to their cancel or failure. Each upload the service answered 2xx counts the take's seconds:
+  OpenAI-compatible endpoints under the address's provider and model (Groq's 10 s minimum is applied when priced), Scribe's batch
+  under `scribe_v3` (a send refused for its keyterms isn't counted, its resend is). A take sent again from its recording therefore
+  counts twice, its streamed seconds and its upload, as both are billed; a silent take is neither sent nor counted. Apple's
+  recognition and downloaded models count as free on this Mac (`OnThisMacTranscriptionUsageCountingProvider`, from the factory).
 - **Providers & keys (keys saved once)**: every API key is a `ServiceAccount` of its service (`ServiceAccountProvider`: Anthropic, OpenAI,
   Gemini, OpenRouter, Mistral, xAI, Groq, DeepSeek, Together, ElevenLabs, AssemblyAI, Firecrawl, Brave, Tavily, Exa, or a custom
   endpoint by host), with a name ("OpenRouter · Work"); the key is only in the Keychain (`service-account-<uuid>`), the rest in

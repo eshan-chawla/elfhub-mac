@@ -17,6 +17,9 @@
 //  or audio too short) is no words, not an error. If ElevenLabs refuses
 //  the keyterms, the request goes once more without them. Redirects are
 //  refused, so the key and the audio never follow one to another host.
+//  Every send ElevenLabs accepts (2xx) is counted with the recording's
+//  seconds (`.elevenLabsScribeBatch`): a send refused for its keyterms
+//  isn't, the one sent again without them is.
 //
 
 import Foundation
@@ -150,9 +153,15 @@ struct ElevenLabsScribeBatchError: LocalizedError {
 /// Sends one recording to Scribe's batch endpoint.
 final class ElevenLabsScribeBatchTranscriber: NSObject, URLSessionTaskDelegate {
     private let apiKey: String
+    /// Where each accepted send is counted, read once here: the sends run off the main actor.
+    private let usageTarget: SpeechServiceUsageTarget
+    private let usageReporter: SpeechServiceUsageReporter
 
-    init(apiKey: String) {
+    @MainActor
+    init(apiKey: String, usageReporter: @escaping SpeechServiceUsageReporter = SpeechServiceUsageLedger.reportToSharedLedger) {
         self.apiKey = apiKey
+        self.usageTarget = .elevenLabsScribeBatch
+        self.usageReporter = usageReporter
     }
 
     /// The words in 16 kHz 16-bit mono audio; "" for silence.
@@ -219,6 +228,10 @@ final class ElevenLabsScribeBatchTranscriber: NSObject, URLSessionTaskDelegate {
         let (responseData, response) = try await urlSession.data(for: request)
         guard let httpResponse = response as? HTTPURLResponse else {
             throw ElevenLabsScribeBatchError(message: "ElevenLabs Scribe returned an invalid response.")
+        }
+        // A send ElevenLabs accepted is billed, whatever its answer says.
+        if (200...299).contains(httpResponse.statusCode) {
+            usageReporter(SpeechServiceUsageReport(target: usageTarget, audioSeconds: audioDurationSeconds, characters: 0))
         }
         return ElevenLabsScribeBatch.answer(
             statusCode: httpResponse.statusCode,

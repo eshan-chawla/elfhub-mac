@@ -515,15 +515,19 @@ enum TakeOutcome: Equatable {
     case error(String)
 }
 
-/// A stream the test answers or fails by hand.
-private final class ControlledStreamingSession: LiveTranscriptionStream, @unchecked Sendable {
+/// A stream the test answers or fails by hand. Internal, like
+/// `FallbackHarness`, for the usage counting tests.
+final class ControlledStreamingSession: LiveTranscriptionStream, @unchecked Sendable {
     let finalTranscriptFallbackDelaySeconds: TimeInterval = 1
     var callbacks: InnerTranscriptionStreamCallbacks?
     var failsToOpen = false
     private let lock = NSLock()
     private var askedForFinalTranscript = false
+    private var secondsOfAudioReceived: Double = 0
 
     var wasAskedForFinalTranscript: Bool { lock.withLock { askedForFinalTranscript } }
+    /// The audio that reached the stream: what a service would bill.
+    var receivedAudioSeconds: Double { lock.withLock { secondsOfAudioReceived } }
 
     func open() async throws {
         if failsToOpen {
@@ -531,7 +535,10 @@ private final class ControlledStreamingSession: LiveTranscriptionStream, @unchec
         }
     }
 
-    func appendAudioBuffer(_ audioBuffer: AVAudioPCMBuffer) {}
+    func appendAudioBuffer(_ audioBuffer: AVAudioPCMBuffer) {
+        let bufferSeconds = Double(audioBuffer.frameLength) / audioBuffer.format.sampleRate
+        lock.withLock { secondsOfAudioReceived += bufferSeconds }
+    }
     func requestFinalTranscript() { lock.withLock { askedForFinalTranscript = true } }
     func cancel() {}
 
@@ -552,12 +559,15 @@ private final class ReportedErrors: @unchecked Sendable {
     var count: Int { lock.withLock { messages.count } }
 }
 
-private final class FallbackHarness: @unchecked Sendable {
+/// A take around a `ControlledStreamingSession`. Internal, so the usage
+/// counting tests can give it a stream tally.
+final class FallbackHarness: @unchecked Sendable {
     let innerSession = ControlledStreamingSession()
     private let recordingTranscript: String
     private let streamFailsToStart: Bool
     private let startsStream: Bool
     private let maximumRecordingSeconds: Double
+    private let streamUsageTally: SpeechToTextSessionTally?
     private let reportedErrors = ReportedErrors()
     private let lock = NSLock()
     private var finalTranscript: String?
@@ -565,11 +575,13 @@ private final class FallbackHarness: @unchecked Sendable {
     private var streamStarts = 0
 
     init(recordingTranscript: String, streamFailsToStart: Bool = false, startsStream: Bool = true,
-         maximumRecordingSeconds: Double = TakeRecording.defaultMaximumSeconds) {
+         maximumRecordingSeconds: Double = TakeRecording.defaultMaximumSeconds,
+         streamUsageTally: SpeechToTextSessionTally? = nil) {
         self.maximumRecordingSeconds = maximumRecordingSeconds
         self.recordingTranscript = recordingTranscript
         self.streamFailsToStart = streamFailsToStart
         self.startsStream = startsStream
+        self.streamUsageTally = streamUsageTally
     }
 
     var recordingTranscriptionCount: Int { lock.withLock { recordingTranscriptions } }
@@ -591,6 +603,7 @@ private final class FallbackHarness: @unchecked Sendable {
             },
             recordingWaitSeconds: { _ in 5 },
             maximumRecordingSeconds: maximumRecordingSeconds,
+            streamUsageTally: streamUsageTally,
             callbacks: TranscriptionStreamCallbacks(
                 onTranscriptUpdate: { _ in },
                 onCommittedTextUpdate: { _ in },
@@ -602,6 +615,15 @@ private final class FallbackHarness: @unchecked Sendable {
 
     func feedAudibleSpeech(into session: RecordingFallbackTranscriptionSession, seconds: Double, amplitude: Double = 0.3) {
         session.appendAudioBuffer(audibleSpeechBuffer(seconds: seconds, amplitude: amplitude))
+    }
+
+    /// The stream has opened and been handed at least this much audio.
+    func waitUntilTheStreamReceived(seconds expectedSeconds: Double) async -> Bool {
+        for _ in 0..<3_000 {
+            if innerSession.receivedAudioSeconds >= expectedSeconds - 0.001 { return true }
+            try? await Task.sleep(nanoseconds: 10_000_000)
+        }
+        return false
     }
 
     func waitForOutcome() async -> TakeOutcome? {
@@ -928,14 +950,29 @@ final class LiveSessionUnderTest: @unchecked Sendable {
     let service: Service
     fileprivate let fakeSocket = FakeTranscriptionWebSocket()
     let handFiredOpenDeadline = HandFiredDeadline()
+    /// AssemblyAI's own tally; OpenAI live and Scribe are counted by the
+    /// recording fallback around them, so theirs take none.
+    private let usageTally: SpeechToTextSessionTally?
     private let reportedErrors = ReportedErrors()
     private let lock = NSLock()
     private var openOutcome: OpenOutcome?
     /// Held for the test, as a take holds its session.
     private var openedSession: AnyObject?
+    private var cancelOpenedSession: (() -> Void)?
 
-    init(service: Service) {
+    init(service: Service, usageTally: SpeechToTextSessionTally? = nil) {
         self.service = service
+        self.usageTally = usageTally
+    }
+
+    /// The service says the session is ready (queued until it's listened for).
+    func serviceSaysItIsReady() {
+        fakeSocket.serverSends(readyMessage)
+    }
+
+    /// Ends the session, as a take does when it's over.
+    func cancel() {
+        lock.withLock { cancelOpenedSession }?()
     }
 
     var serviceName: String {
@@ -975,6 +1012,7 @@ final class LiveSessionUnderTest: @unchecked Sendable {
         let fakeSocket = self.fakeSocket
         let handFiredOpenDeadline = self.handFiredOpenDeadline
         let reportedErrors = self.reportedErrors
+        let usageTally = self.usageTally
         let recordError: (Error) -> Void = { error in reportedErrors.record(error.localizedDescription) }
         Task { @MainActor [self] in
             let openSession: () async throws -> Void
@@ -1018,6 +1056,7 @@ final class LiveSessionUnderTest: @unchecked Sendable {
                     makeWebSocket: { _ in fakeSocket.madeByTheFactory() },
                     keyterms: [],
                     scheduleStreamOpenDeadline: handFiredOpenDeadline.schedule,
+                    usageTally: usageTally,
                     onTranscriptUpdate: { _ in },
                     onCommittedTextUpdate: { _ in },
                     onFinalTranscriptReady: { _ in },
@@ -1027,6 +1066,7 @@ final class LiveSessionUnderTest: @unchecked Sendable {
                 cancelSession = session.cancel
                 openSession = session.open
             }
+            lock.withLock { cancelOpenedSession = cancelSession }
             if cancelledFirst {
                 cancelSession()
             }
@@ -1057,7 +1097,11 @@ final class LiveSessionUnderTest: @unchecked Sendable {
         }
         guard fakeSocket.cancellationWasDelivered else { return false }
         weak var letGoSession: AnyObject? = lock.withLock { openedSession }
-        lock.withLock { openedSession = nil }
+        // The kept cancel holds the session too.
+        lock.withLock {
+            openedSession = nil
+            cancelOpenedSession = nil
+        }
         for _ in 0..<3_000 where letGoSession != nil {
             try? await Task.sleep(nanoseconds: 10_000_000)
         }

@@ -24,6 +24,9 @@
 //  carry `previous_text`: up to 50 characters that come before what's said
 //  (the text before the caret when dictating), for names and capitals.
 //
+//  The audio the socket is sent is counted under the take's model
+//  (`.elevenLabsScribeStream(model:)`); the batch upload counts itself.
+//
 
 import AVFoundation
 import Foundation
@@ -263,9 +266,11 @@ struct ScribeCommitScheduler: Equatable {
 final class ElevenLabsScribeTranscriptionProvider: BuddyTranscriptionProvider {
     /// The ElevenLabs key (nil when no ElevenLabs account is saved).
     private let apiKey: String?
+    private let usageReporter: SpeechServiceUsageReporter
 
-    init(apiKey: String?) {
+    init(apiKey: String?, usageReporter: @escaping SpeechServiceUsageReporter = SpeechServiceUsageLedger.reportToSharedLedger) {
         self.apiKey = apiKey
+        self.usageReporter = usageReporter
     }
 
     let displayName = "ElevenLabs Scribe"
@@ -314,8 +319,10 @@ final class ElevenLabsScribeTranscriptionProvider: BuddyTranscriptionProvider {
             throw ElevenLabsScribeTranscriptionError(message: unavailableExplanation ?? "ElevenLabs Scribe isn't set up.")
         }
         let languageCode = SpeechRecognitionLanguageSettings.chosenLanguageCode
+        // Read once, so the stream and its usage name the same model.
+        let chosenScribeModel = ElevenLabsScribeProtocol.chosenModel
         let urlSession = sharedWebSocketURLSession
-        let batchTranscriber = ElevenLabsScribeBatchTranscriber(apiKey: apiKey)
+        let batchTranscriber = ElevenLabsScribeBatchTranscriber(apiKey: apiKey, usageReporter: usageReporter)
         // The take is recorded too: batch scribe_v3 transcribes it if the
         // stream fails, or instead of the stream when the user chose it for
         // dictation (RecordingFallbackTranscription.swift).
@@ -331,7 +338,7 @@ final class ElevenLabsScribeTranscriptionProvider: BuddyTranscriptionProvider {
                     makeWebSocket: { websocketRequest in urlSession.webSocketTask(with: websocketRequest) },
                     keyterms: keyterms,
                     languageCode: languageCode,
-                    model: ElevenLabsScribeProtocol.chosenModel,
+                    model: chosenScribeModel,
                     commitsAtEveryPause: options.commitsTextWhileSpeaking,
                     onTranscriptUpdate: streamCallbacks.onTranscriptUpdate,
                     onCommittedTextUpdate: streamCallbacks.onCommittedTextUpdate,
@@ -343,6 +350,11 @@ final class ElevenLabsScribeTranscriptionProvider: BuddyTranscriptionProvider {
                 try await batchTranscriber.transcribe(pcm16AudioData: pcm16AudioData, keyterms: keyterms, languageCode: languageCode)
             },
             recordingWaitSeconds: OpenAITranscriptionTiming.finalTranscriptWaitSeconds(forAudioDurationSeconds:),
+            streamUsageTally: SpeechToTextSessionTally(
+                target: .elevenLabsScribeStream(model: chosenScribeModel),
+                billing: .audioSent,
+                reporter: usageReporter
+            ),
             callbacks: TranscriptionStreamCallbacks(
                 onTranscriptUpdate: onTranscriptUpdate,
                 onCommittedTextUpdate: onCommittedTextUpdate,

@@ -318,7 +318,7 @@ enum BuddyTranscriptionProviderFactory {
     private static func resolveProvider(for transcriptionProviderChoice: TranscriptionProviderChoice) -> any BuddyTranscriptionProvider {
         switch transcriptionProviderChoice {
         case .appleOnDevice:
-            return makeAppleOnDeviceProvider()
+            return makeAppleOnDeviceProviderCountedOnThisMac()
 
         case .assemblyAI:
             return AssemblyAIStreamingTranscriptionProvider(apiKey: ServiceAccountStore.shared.key(for: .assemblyAITranscription))
@@ -336,10 +336,22 @@ enum BuddyTranscriptionProviderFactory {
         case .onDeviceModel:
             // Until a speech model is downloaded and chosen, Apple's
             // on-device recognition listens (choosing one reloads this).
-            return OnDeviceVoiceModelLayers.shared.isReady(kind: .speechToText)
-                ? OnDeviceModelTranscriptionProvider()
-                : makeAppleOnDeviceProvider()
+            guard OnDeviceVoiceModelLayers.shared.isReady(kind: .speechToText) else {
+                return makeAppleOnDeviceProviderCountedOnThisMac()
+            }
+            return OnThisMacTranscriptionUsageCountingProvider(
+                wrapping: OnDeviceModelTranscriptionProvider(),
+                modelIdentifier: OnDeviceVoiceModelLayers.shared.store.activeSpeechToTextModelIdentifier ?? "on-device-model"
+            )
         }
+    }
+
+    /// Apple's recognition with its seconds counted, as free on this Mac.
+    private static func makeAppleOnDeviceProviderCountedOnThisMac() -> any BuddyTranscriptionProvider {
+        OnThisMacTranscriptionUsageCountingProvider(
+            wrapping: makeAppleOnDeviceProvider(),
+            modelIdentifier: SpeechServiceUsageTarget.appleOnDeviceModelIdentifier
+        )
     }
 
     /// SpeechAnalyzer where available (better accuracy, fully on-device),

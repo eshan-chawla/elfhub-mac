@@ -23,6 +23,9 @@
 //  answer given before that (the grace deadline passed, or the socket
 //  broke) says it isn't complete, and the take's recording is transcribed.
 //
+//  The audio the socket is sent is counted (`.openAILiveStream`), and the
+//  recording's upload, if it comes to that, under gpt-transcribe.
+//
 
 import AVFoundation
 import Foundation
@@ -257,9 +260,11 @@ struct OpenAILiveCommitScheduler: Equatable {
 final class OpenAILiveTranscriptionProvider: BuddyTranscriptionProvider {
     /// The OpenAI key (nil when no OpenAI account is saved).
     private let apiKey: String?
+    private let usageReporter: SpeechServiceUsageReporter
 
-    init(apiKey: String?) {
+    init(apiKey: String?, usageReporter: @escaping SpeechServiceUsageReporter = SpeechServiceUsageLedger.reportToSharedLedger) {
         self.apiKey = apiKey
+        self.usageReporter = usageReporter
     }
 
     let displayName = "OpenAI live"
@@ -315,7 +320,8 @@ final class OpenAILiveTranscriptionProvider: BuddyTranscriptionProvider {
         let fileTranscriptionProvider = OpenAIAudioTranscriptionProvider(
             baseURL: WhisperTranscriptionEndpointPreset.openAI.baseURL,
             apiKey: apiKey,
-            modelName: WhisperTranscriptionEndpointPreset.openAI.modelName
+            modelName: WhisperTranscriptionEndpointPreset.openAI.modelName,
+            usageReporter: usageReporter
         )
         return RecordingFallbackTranscriptionSession.start(
             serviceName: "OpenAI live",
@@ -336,6 +342,7 @@ final class OpenAILiveTranscriptionProvider: BuddyTranscriptionProvider {
                 try await fileTranscriptionProvider.transcribeRecording(pcm16AudioData: pcm16AudioData, keyterms: keyterms)
             },
             recordingWaitSeconds: OpenAITranscriptionTiming.finalTranscriptWaitSeconds(forAudioDurationSeconds:),
+            streamUsageTally: SpeechToTextSessionTally(target: .openAILiveStream, billing: .audioSent, reporter: usageReporter),
             callbacks: TranscriptionStreamCallbacks(
                 onTranscriptUpdate: onTranscriptUpdate,
                 onCommittedTextUpdate: onCommittedTextUpdate,
