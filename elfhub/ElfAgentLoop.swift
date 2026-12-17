@@ -302,6 +302,9 @@ enum ElfAgentLoop {
                         switch streamEvent {
                         case let .textDelta(textDelta):
                             onReplyTextDelta(textDelta)
+                        case .usageReported:
+                            // Not output: the usage-recording wrapper counts it.
+                            return
                         case let .toolCallCompleted(completedToolCall):
                             // The run ends with this call (report_back): a
                             // step after it would act once the report is

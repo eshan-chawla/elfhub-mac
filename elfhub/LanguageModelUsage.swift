@@ -561,7 +561,10 @@ struct LanguageModelRequestPricing: Equatable {
 }
 
 /// Wraps a provider so each response's tokens go into the ledger. Behaves
-/// exactly like the provider it wraps; a failed request records nothing.
+/// exactly like the provider it wraps. A request that ends without an answer
+/// (stopped, refused, broken mid-stream) records the usage its provider had
+/// reported (`.usageReported`), since the provider bills it; none reported,
+/// nothing recorded.
 final class UsageRecordingLanguageModelProvider: LanguageModelProvider {
     let wrappedProvider: LanguageModelProvider
     private let configuration: ProviderConfiguration
@@ -589,7 +592,27 @@ final class UsageRecordingLanguageModelProvider: LanguageModelProvider {
         _ request: LanguageModelRequest,
         onStreamEvent: @MainActor @Sendable (LanguageModelStreamEvent) -> Void
     ) async throws -> LanguageModelResponse {
-        let response = try await wrappedProvider.streamResponse(request, onStreamEvent: onStreamEvent)
+        let latestReportedUsage = LatestReportedUsageBox()
+        let response: LanguageModelResponse
+        do {
+            response = try await wrappedProvider.streamResponse(request) { streamEvent in
+                if case let .usageReported(reportedUsage, providerWebSearchCount) = streamEvent {
+                    latestReportedUsage.usage = reportedUsage
+                    latestReportedUsage.providerWebSearchCount = providerWebSearchCount
+                }
+                onStreamEvent(streamEvent)
+            }
+        } catch {
+            if let reportedUsage = latestReportedUsage.usage {
+                usageLedger.record(
+                    usage: reportedUsage,
+                    webSearchCount: latestReportedUsage.providerWebSearchCount,
+                    configuration: configuration,
+                    category: request.usageCategory
+                )
+            }
+            throw error
+        }
         usageLedger.record(
             usage: response.usage,
             webSearchCount: response.providerWebSearchCount,
@@ -607,4 +630,12 @@ final class UsageRecordingLanguageModelProvider: LanguageModelProvider {
         }
         return pricedResponse
     }
+}
+
+/// Holds the latest usage a request reported while streaming. The stream
+/// closure runs on the main actor, so a main-actor class is safe to capture.
+@MainActor
+private final class LatestReportedUsageBox {
+    var usage: LanguageModelUsage?
+    var providerWebSearchCount = 0
 }

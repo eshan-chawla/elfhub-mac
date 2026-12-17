@@ -117,7 +117,10 @@
   `ProviderConfigurationStore.presetIdentifiersThatReportUsageWhenAsked`, usage read from any chunk that carries it,
   `prompt_tokens_details.cached_tokens` / DeepSeek's `prompt_cache_hit_tokens` and OpenRouter's `cost` —, the Responses API and Gemini's
   `usageMetadata` subtract their cached part); `ProviderConfigurationStore.makeProvider(for:)` wraps every provider it builds in
-  `UsageRecordingLanguageModelProvider`, which adds each response to `LanguageModelUsageLedger` (daily totals per model and
+  `UsageRecordingLanguageModelProvider`, which adds each response to `LanguageModelUsageLedger` (a request that ends without an answer —
+  stopped, refused, failed mid-stream — is counted with the usage its provider had reported, `.usageReported`, which every provider's stream
+  loop sends through `LanguageModelUsageReportTracker` whenever the counts change and no consumer treats as output; none reported, nothing
+  counted) (daily totals per model and
   `LanguageModelUsageCategory` — chats, screen work (the screen agent's requests), background tasks, memory, dictation, other — from
   `LanguageModelRequest.usageCategory`; `~/Library/Application Support/elfhub/Usage/language-model-usage-v2.json`, counts only, saved 2 s after
   a burst, a throwaway folder in the test host), priced when recorded by `LanguageModelPricing`: the bundled, dated

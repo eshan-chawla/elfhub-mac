@@ -30,6 +30,12 @@ final class ScriptedLanguageModelProvider: LanguageModelProvider {
     var onReplyEnded: (() -> Void)?
     /// Fails this request (1 = the first) with this error instead of answering.
     var errorToThrowOnRequestNumber: (requestNumber: Int, error: Error)?
+    /// Sent just before `errorToThrowOnRequestNumber` throws (e.g. the usage
+    /// a provider had reported before the request was stopped).
+    var streamEventsBeforeError: [LanguageModelStreamEvent] = []
+    /// Like the real providers: report the response's usage while streaming,
+    /// before the response is returned.
+    var reportsUsageWhileStreaming = false
 
     /// Whether it can search the web itself (like Claude with its web
     /// search tool).
@@ -52,6 +58,9 @@ final class ScriptedLanguageModelProvider: LanguageModelProvider {
         receivedRequests.append(request)
         beforeEachResponse?()
         if let errorToThrowOnRequestNumber, errorToThrowOnRequestNumber.requestNumber == receivedRequests.count {
+            for streamEventBeforeError in streamEventsBeforeError {
+                onStreamEvent(streamEventBeforeError)
+            }
             throw errorToThrowOnRequestNumber.error
         }
         if responseDelayInSeconds > 0 {
@@ -61,6 +70,9 @@ final class ScriptedLanguageModelProvider: LanguageModelProvider {
             return Self.reply("(no more scripted replies)")
         }
         let scriptedResponse = scriptedResponses.removeFirst()
+        if reportsUsageWhileStreaming, let scriptedUsage = scriptedResponse.usage {
+            onStreamEvent(.usageReported(scriptedUsage, providerWebSearchCount: scriptedResponse.providerWebSearchCount))
+        }
         if !scriptedResponse.text.isEmpty {
             onStreamEvent(.textDelta(scriptedResponse.text))
         }

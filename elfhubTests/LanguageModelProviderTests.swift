@@ -384,4 +384,22 @@ struct LanguageModelProviderTests {
         #expect(LocalModelServerPreset.isLocalBaseURL("http://127.0.0.1:1234/v1"))
         #expect(!LocalModelServerPreset.isLocalBaseURL("https://openrouter.ai/api/v1"))
     }
+
+    @Test func usageIsPassedOnOnlyWhenItChanges() {
+        var tracker = LanguageModelUsageReportTracker()
+        #expect(tracker.eventIfChanged(usage: nil, providerWebSearchCount: 0) == nil)
+        #expect(tracker.eventIfChanged(usage: LanguageModelUsage(), providerWebSearchCount: 0) == nil)
+        let started = LanguageModelUsage(inputTokens: 1_200, outputTokens: 1, cacheReadInputTokens: 3_000)
+        #expect(tracker.eventIfChanged(usage: started, providerWebSearchCount: 0) == .usageReported(started, providerWebSearchCount: 0))
+        #expect(tracker.eventIfChanged(usage: started, providerWebSearchCount: 0) == nil)
+        #expect(tracker.eventIfChanged(usage: started, providerWebSearchCount: 1) == .usageReported(started, providerWebSearchCount: 1))
+    }
+
+    @Test func claudeSaysItsInputAsSoonAsTheMessageStarts() {
+        var accumulator = AnthropicStreamAccumulator()
+        var tracker = LanguageModelUsageReportTracker()
+        _ = accumulator.consume(sseLine: #"data: {"type":"message_start","message":{"usage":{"input_tokens":1200,"cache_read_input_tokens":3000,"cache_creation_input_tokens":0,"output_tokens":1}}}"#)
+        #expect(tracker.eventIfChanged(usage: accumulator.usage, providerWebSearchCount: accumulator.providerWebSearchCount)
+                == .usageReported(LanguageModelUsage(inputTokens: 1_200, outputTokens: 1, cacheReadInputTokens: 3_000), providerWebSearchCount: 0))
+    }
 }

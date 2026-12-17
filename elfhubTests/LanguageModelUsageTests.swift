@@ -330,4 +330,75 @@ struct LanguageModelUsageTests {
                                                providerIdentity: googleIdentity, model: "gemini-2.5-flash", priceList: .bundled)
         #expect(priced.source == .priceList)
     }
+    // MARK: - Requests that end without an answer
+
+    @Test func aStoppedRequestCountsWhatTheProviderAlreadyReported() async throws {
+        let (usageLedger, _) = temporaryLedger()
+        let scriptedProvider = ScriptedLanguageModelProvider(scriptedResponses: [])
+        scriptedProvider.streamEventsBeforeError = [.usageReported(LanguageModelUsage(inputTokens: 5_000, cacheReadInputTokens: 20_000), providerWebSearchCount: 0)]
+        scriptedProvider.errorToThrowOnRequestNumber = (requestNumber: 1, error: CancellationError())
+        let recordingProvider = UsageRecordingLanguageModelProvider(wrapping: scriptedProvider, configuration: claudeOpus, usageLedger: usageLedger)
+        await #expect(throws: CancellationError.self) {
+            _ = try await recordingProvider.streamResponse(LanguageModelRequest(systemPrompt: "s", userText: "hi")) { _ in }
+        }
+        let summary = usageLedger.summary(for: .allTime, userPricesByModelKey: [:])
+        #expect(summary.totals.requests == 1)
+        #expect(summary.totals.inputTokens == 5_000 && summary.totals.cacheReadTokens == 20_000)
+        #expect(summary.totals.requestsWithoutTokenCounts == 0)
+        #expect(summary.totals.costInDollars > 0)
+    }
+
+    @Test func aRefusedRequestStillCountsItsTokens() async throws {
+        let (usageLedger, _) = temporaryLedger()
+        let scriptedProvider = ScriptedLanguageModelProvider(scriptedResponses: [])
+        scriptedProvider.streamEventsBeforeError = [
+            .usageReported(LanguageModelUsage(inputTokens: 700, outputTokens: 1), providerWebSearchCount: 0),
+            .usageReported(LanguageModelUsage(inputTokens: 700, outputTokens: 40), providerWebSearchCount: 0),
+        ]
+        scriptedProvider.errorToThrowOnRequestNumber = (requestNumber: 1, error: ClaudeAPIError.refused)
+        let recordingProvider = UsageRecordingLanguageModelProvider(wrapping: scriptedProvider, configuration: claudeOpus, usageLedger: usageLedger)
+        await #expect(throws: ClaudeAPIError.self) {
+            _ = try await recordingProvider.streamResponse(LanguageModelRequest(systemPrompt: "s", userText: "hi")) { _ in }
+        }
+        #expect(usageLedger.entries.count == 1)
+        let summary = usageLedger.summary(for: .allTime, userPricesByModelKey: [:])
+        #expect(summary.totals.requests == 1)
+        // The latest report wins: the counts so far, not a sum of reports.
+        #expect(summary.totals.inputTokens == 700 && summary.totals.outputTokens == 40)
+    }
+
+    @Test func aStopBeforeAnyUsageRecordsNothing() async throws {
+        let (usageLedger, _) = temporaryLedger()
+        let scriptedProvider = ScriptedLanguageModelProvider(scriptedResponses: [])
+        scriptedProvider.errorToThrowOnRequestNumber = (requestNumber: 1, error: CancellationError())
+        let recordingProvider = UsageRecordingLanguageModelProvider(wrapping: scriptedProvider, configuration: claudeOpus, usageLedger: usageLedger)
+        await #expect(throws: CancellationError.self) {
+            _ = try await recordingProvider.streamResponse(LanguageModelRequest(systemPrompt: "s", userText: "hi")) { _ in }
+        }
+        #expect(usageLedger.entries.isEmpty)
+    }
+
+    @Test func aFinishedRequestIsCountedOnceAfterReportingUsageOnTheWay() async throws {
+        let (usageLedger, _) = temporaryLedger()
+        var finishedResponse = ScriptedLanguageModelProvider.reply("done")
+        finishedResponse.usage = LanguageModelUsage(inputTokens: 300, outputTokens: 20)
+        let scriptedProvider = ScriptedLanguageModelProvider(scriptedResponses: [finishedResponse])
+        scriptedProvider.reportsUsageWhileStreaming = true
+        let recordingProvider = UsageRecordingLanguageModelProvider(wrapping: scriptedProvider, configuration: claudeOpus, usageLedger: usageLedger)
+        var forwardedEvents: [LanguageModelStreamEvent] = []
+        let collector = StreamEventCollector()
+        _ = try await recordingProvider.streamResponse(LanguageModelRequest(systemPrompt: "s", userText: "hi")) { collector.events.append($0) }
+        forwardedEvents = collector.events
+        #expect(forwardedEvents.contains(.usageReported(LanguageModelUsage(inputTokens: 300, outputTokens: 20), providerWebSearchCount: 0)))
+        #expect(usageLedger.entries.count == 1)
+        let summary = usageLedger.summary(for: .allTime, userPricesByModelKey: [:])
+        #expect(summary.totals.requests == 1)
+        #expect(summary.totals.inputTokens == 300)
+    }
+}
+
+/// Collects the events a request forwards (the closure runs on the main actor).
+@MainActor
+private final class StreamEventCollector {
+    var events: [LanguageModelStreamEvent] = []
 }

@@ -161,9 +161,14 @@ final class OpenAIResponsesLanguageModelProvider: LanguageModelProvider {
         }
 
         let streamAccumulator = OpenAIResponsesStreamAccumulator()
+        var usageReportTracker = LanguageModelUsageReportTracker()
         for try await line in byteStream.lines {
             try Task.checkCancellation()
-            switch streamAccumulator.consume(sseLine: line) {
+            let lineOutcome = streamAccumulator.consume(sseLine: line)
+            if let usageReportedEvent = usageReportTracker.eventIfChanged(usage: streamAccumulator.usage, providerWebSearchCount: 0) {
+                onStreamEvent(usageReportedEvent)
+            }
+            switch lineOutcome {
             case let .textDelta(textDelta):
                 onStreamEvent(.textDelta(textDelta))
             case let .failed(code, message, parameter):

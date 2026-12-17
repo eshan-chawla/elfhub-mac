@@ -226,6 +226,28 @@ enum LanguageModelStreamEvent: Equatable {
     /// while the rest of the reply is still arriving, so it can start now.
     /// It's in the response's tool calls too.
     case toolCallCompleted(LanguageModelToolCall)
+    /// The token counts (and the model's own web searches) the provider has
+    /// reported so far, sent whenever they change. Not output: nothing shows,
+    /// speaks or starts on it. Only `UsageRecordingLanguageModelProvider`
+    /// reads it, to count a request that ends without an answer (stopped,
+    /// refused, broken mid-stream), which the provider bills all the same.
+    case usageReported(LanguageModelUsage, providerWebSearchCount: Int)
+}
+
+/// Decides when a provider's stream loop should send `.usageReported`: only
+/// when the counts differ from the last ones sent, and never for no counts
+/// or all zeros (a stop before any report must record nothing).
+struct LanguageModelUsageReportTracker {
+    private var lastReportedUsage: LanguageModelUsage?
+    private var lastReportedProviderWebSearchCount = 0
+
+    mutating func eventIfChanged(usage: LanguageModelUsage?, providerWebSearchCount: Int) -> LanguageModelStreamEvent? {
+        guard let usage, usage != LanguageModelUsage() else { return nil }
+        if usage == lastReportedUsage, providerWebSearchCount == lastReportedProviderWebSearchCount { return nil }
+        lastReportedUsage = usage
+        lastReportedProviderWebSearchCount = providerWebSearchCount
+        return .usageReported(usage, providerWebSearchCount: providerWebSearchCount)
+    }
 }
 
 /// Why the model stopped, normalized across providers.

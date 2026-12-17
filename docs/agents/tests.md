@@ -6,7 +6,8 @@
 One entry per test file, with what it covers.
 
 - `LanguageModelProviderTests` (also: Claude's body drops an empty or blank text block beside a tool use, the same bytes every
-  time, and leaves out a message with nothing but empty text; Gemini drops an empty text part and a turn left with no parts)
+  time, and leaves out a message with nothing but empty text; Gemini drops an empty text part and a turn left with no parts; usage is passed on only when it changes, Claude says its input at
+  message_start)
 - `ProviderConfigurationTests`
 - `ScreenActionParsingTests`
 - `ScreenshotGeometryTests` (also a Core Graphics point to a screenshot pixel and back on a Retina display with a non-zero origin, nil
@@ -189,7 +190,8 @@ One entry per test file, with what it covers.
   Claude behind a proxy, daily totals per model and kind, requests without counts, periods, a price the user set, saving, reset, the test
   host's own folder, every response recorded with its kind, an Elf turn that can hand over screen work still counts as chat, formatting,
   the price list covering xAI, Groq, Mistral, DeepSeek and Together and only known services, Grok's long-prompt card, DeepSeek's cache hits,
-  an OpenAI preset at a proxy unpriced, an OpenAI-compatible setup at Google's address priced from Gemini's list)
+  an OpenAI preset at a proxy unpriced, an OpenAI-compatible setup at Google's address priced from Gemini's list, a stopped or refused request counted with the usage already
+  reported, a stop before any usage recording nothing, a finished request counted once)
 - `LanguageModelUsageMigrationTests` (each earlier usage entry goes to its provider, entries that meet are added together, user prices follow
   their model and migrate once, the old usage file is left untouched and Reset removes both, a deleted custom endpoint's usage and price
   stay together)
