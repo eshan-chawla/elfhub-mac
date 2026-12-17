@@ -244,7 +244,7 @@ struct AddLanguageModelSheet: View {
         runningNetworkTask?.cancel()
         progressText = "Looking for models…"
         runningNetworkTask = Task { @MainActor in
-            var listingAttempts: [AddLanguageModelListingAttempt] = []
+            var listingAttempts: [ModelEndpointListingAttempt] = []
             for candidateBaseURL in candidateBaseURLs {
                 var candidateConfiguration = configurationToList
                 candidateConfiguration.baseURL = candidateBaseURL
@@ -264,7 +264,7 @@ struct AddLanguageModelSheet: View {
                 }
             }
 
-            switch AddLanguageModelListing.decision(
+            switch ModelEndpointListing.decision(
                 for: listingAttempts,
                 fallbackBaseURL: configurationToList.baseURL,
                 runsLocally: configurationToList.runsLocally

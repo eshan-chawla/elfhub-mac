@@ -148,6 +148,18 @@ enum ModelEndpointAddress {
         return localHostNames.contains(lowercasedHostName) || lowercasedHostName.hasSuffix(".local")
     }
 
+    /// A speech or voice server on this Mac or on the user's own network usually
+    /// needs no key; one on the internet always does. A key saved for it is still sent.
+    static func isKeyOptionalForSpeech(_ address: String) -> Bool {
+        LocalModelServerPreset.isLocalBaseURL(address) || isOnPrivateNetwork(address)
+    }
+
+    /// The row label for where a speech or voice endpoint runs.
+    static func whereAnEndpointRuns(_ address: String) -> String {
+        if LocalModelServerPreset.isLocalBaseURL(address) { return "on this Mac" }
+        return isOnPrivateNetwork(address) ? "on your network" : "cloud"
+    }
+
     /// Whether an address's host is on the user's own network (see below), not this Mac or the internet.
     static func isOnPrivateNetwork(_ address: String) -> Bool {
         guard let hostName = host(of: address) else { return false }
@@ -249,5 +261,82 @@ enum ModelConnectionProblem {
         if let message = json["message"] as? String { return message }
         if let errorText = json["error"] as? String { return errorText }
         return nil
+    }
+}
+
+// MARK: - What Continue's model lists add up to
+
+/// One model-list request Continue made: what a base URL listed (maybe
+/// nothing), or why it failed.
+enum ModelEndpointListingAttempt {
+    case listed(baseURL: String, modelIdentifiers: [String])
+    case failed(baseURL: String, error: Error)
+}
+
+enum ModelEndpointListingDecision: Equatable {
+    /// Go to Pick a model with this list (maybe empty: then a typed ID).
+    case showModels(modelIdentifiers: [String], workingBaseURL: String)
+    /// Stay on Connect and say this.
+    case showProblem(message: String)
+}
+
+enum ModelEndpointListing {
+    /// Continue tries the address and, for a bare host, `/v1` too. The first
+    /// list with models wins. Otherwise a rejected key (401/403) says what to
+    /// fix, so it beats a page that listed nothing; among empty answers the
+    /// `/v1` one is likelier the API. With only failures, a 404 just says
+    /// that guess was wrong, so another failure (no connection) is told first.
+    static func decision(
+        for attempts: [ModelEndpointListingAttempt],
+        fallbackBaseURL: String,
+        runsLocally: Bool
+    ) -> ModelEndpointListingDecision {
+        var emptyListBaseURLs: [String] = []
+        var failedAttempts: [(baseURL: String, error: Error)] = []
+        for attempt in attempts {
+            switch attempt {
+            case let .listed(baseURL, modelIdentifiers):
+                if !modelIdentifiers.isEmpty {
+                    return .showModels(modelIdentifiers: modelIdentifiers, workingBaseURL: baseURL)
+                }
+                emptyListBaseURLs.append(baseURL)
+            case let .failed(baseURL, error):
+                failedAttempts.append((baseURL: baseURL, error: error))
+            }
+        }
+
+        if let rejectedKeyAttempt = failedAttempts.first(where: { isRejectedKey($0.error) }) {
+            return .showProblem(message: ModelConnectionProblem.message(
+                for: rejectedKeyAttempt.error, baseURL: rejectedKeyAttempt.baseURL, runsLocally: runsLocally))
+        }
+
+        if let emptyListBaseURL = emptyListBaseURLs.first(where: { $0.lowercased().hasSuffix("/v1") }) ?? emptyListBaseURLs.first {
+            return .showModels(modelIdentifiers: [], workingBaseURL: emptyListBaseURL)
+        }
+
+        let mostUsefulFailedAttempt = failedAttempts.first { !isNotFound($0.error) } ?? failedAttempts.first
+        guard let mostUsefulFailedAttempt else {
+            return .showProblem(message: ModelConnectionProblem.message(
+                for: LanguageModelProviderError.missingConfiguration("invalid base URL"),
+                baseURL: fallbackBaseURL,
+                runsLocally: runsLocally
+            ))
+        }
+        return .showProblem(message: ModelConnectionProblem.message(
+            for: mostUsefulFailedAttempt.error, baseURL: mostUsefulFailedAttempt.baseURL, runsLocally: runsLocally))
+    }
+
+    private static func httpStatusCode(of error: Error) -> Int? {
+        guard let providerError = error as? LanguageModelProviderError,
+              case let .httpError(statusCode, _) = providerError else { return nil }
+        return statusCode
+    }
+
+    private static func isRejectedKey(_ error: Error) -> Bool {
+        httpStatusCode(of: error) == 401 || httpStatusCode(of: error) == 403
+    }
+
+    private static func isNotFound(_ error: Error) -> Bool {
+        httpStatusCode(of: error) == 404
     }
 }

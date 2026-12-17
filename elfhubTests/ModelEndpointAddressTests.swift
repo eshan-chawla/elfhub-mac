@@ -149,4 +149,56 @@ struct ModelEndpointAddressTests {
         #expect(!ModelEndpointAddress.isOnPrivateNetwork("https://api.x.ai/v1"))
         #expect(!ModelEndpointAddress.isOnPrivateNetwork(""))
     }
+
+    // MARK: - What Continue's model lists add up to
+
+    private func httpFailure(_ statusCode: Int, body: String = "") -> Error {
+        LanguageModelProviderError.httpError(statusCode: statusCode, body: body)
+    }
+
+    @Test func theFirstListWithModelsWins() {
+        let decision = ModelEndpointListing.decision(
+            for: [.failed(baseURL: "https://api.x.ai", error: httpFailure(404)),
+                  .listed(baseURL: "https://api.x.ai/v1", modelIdentifiers: ["grok-4.7"])],
+            fallbackBaseURL: "https://api.x.ai", runsLocally: false)
+        #expect(decision == .showModels(modelIdentifiers: ["grok-4.7"], workingBaseURL: "https://api.x.ai/v1"))
+    }
+
+    @Test func aRejectedKeyBeatsAPageThatListedNothing() {
+        let decision = ModelEndpointListing.decision(
+            for: [.listed(baseURL: "https://gw.example.com", modelIdentifiers: []),
+                  .failed(baseURL: "https://gw.example.com/v1", error: httpFailure(401, body: "{\"error\":{\"message\":\"Invalid key\"}}"))],
+            fallbackBaseURL: "https://gw.example.com", runsLocally: false)
+        #expect(decision == .showProblem(message: "The key was rejected (HTTP 401): Invalid key"))
+    }
+
+    @Test func amongEmptyAnswersV1IsPreferred() {
+        let decision = ModelEndpointListing.decision(
+            for: [.listed(baseURL: "https://gw.example.com", modelIdentifiers: []),
+                  .listed(baseURL: "https://gw.example.com/v1", modelIdentifiers: [])],
+            fallbackBaseURL: "https://gw.example.com", runsLocally: false)
+        #expect(decision == .showModels(modelIdentifiers: [], workingBaseURL: "https://gw.example.com/v1"))
+
+        let onlyBareHostAnswered = ModelEndpointListing.decision(
+            for: [.listed(baseURL: "https://gw.example.com", modelIdentifiers: []),
+                  .failed(baseURL: "https://gw.example.com/v1", error: URLError(.timedOut))],
+            fallbackBaseURL: "https://gw.example.com", runsLocally: false)
+        #expect(onlyBareHostAnswered == .showModels(modelIdentifiers: [], workingBaseURL: "https://gw.example.com"))
+    }
+
+    @Test func withOnlyFailuresA404IsToldLast() {
+        let decision = ModelEndpointListing.decision(
+            for: [.failed(baseURL: "http://localhost:1234", error: httpFailure(404)),
+                  .failed(baseURL: "http://localhost:1234/v1", error: URLError(.cannotConnectToHost))],
+            fallbackBaseURL: "http://localhost:1234", runsLocally: true)
+        #expect(decision == .showProblem(message: "Couldn't reach the server at localhost:1234. Is it running?"))
+
+        let onlyNotFound = ModelEndpointListing.decision(
+            for: [.failed(baseURL: "https://gw.example.com", error: httpFailure(404, body: "<html></html>"))],
+            fallbackBaseURL: "https://gw.example.com", runsLocally: false)
+        #expect(onlyNotFound == .showProblem(message: "Nothing answered at this address (HTTP 404). Check it — most end in /v1."))
+
+        let nothingTried = ModelEndpointListing.decision(for: [], fallbackBaseURL: "", runsLocally: false)
+        #expect(nothingTried == .showProblem(message: "That address isn't valid. It should look like https://api.example.com/v1."))
+    }
 }
