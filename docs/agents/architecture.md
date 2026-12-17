@@ -435,20 +435,31 @@
   pending reading becomes the baseline only when that task ends `.done` (`ElfScheduleRunner.noteTaskFinished`, called from
   `onTaskFinished`);
   nothing is saved for a schedule that was deleted, even mid-check.
+  A page read that fails because the Mac is offline (`ElfScheduleWatchProblem.offline`, `.checkFailedOffline`: the network path is
+  unsatisfied when it fails, `ElfNetworkPathStatus`, or the error is a known offline URLError) doesn't spend the due time: the runner
+  puts `nextDueAt` back, and the next look, at least 5 minutes later (`offlineRetryNotBefore` in the state file), tries again, up to
+  `ElfScheduleRunner.mostOfflineWatchReadsInARow` (3) reads in a
+  row, then the watch moves on as always. The count is `consecutiveOfflineReadCount` in the watch's state file (an optional field, so a
+  0.1.x file loads); any other result resets it.
   On the Scheduled card a watch has a "Watch" badge and a timing line that starts "Checks <file name or host> · "; its last run reads
   "Checked
   <time>, no change" (with the date when not today in the schedule's zone) or "Couldn't check <date>, <time>: <reason>". The edit sheet's
   "Notify me" (only for watches: "Only when it changes" / "After every check") sets `notifiesOnlyWhenChanged`, never the target; with
   "After every check" a no-change check posts one notification (title: the schedule's, body "Checked: no change.", route `.elfWork`, an
-  identifier unique per check); a failed check posts nothing.
+  identifier unique per check). A watch's first failed check in a row posts one notification (title "Couldn't check <watch>", no page
+  words; `consecutiveFailedCheckCount` in the state file; later failures of the streak stay quiet, a good check resets it; an offline read
+  being retried doesn't count until its retries are spent). Editing or pausing a watch clears its offline retry and failure streak.
 - **Schedules and reminders** (`ElfSchedule.swift`, `ElfScheduleRunner.swift`): an Elf's schedules live in `.elfhub/schedules/`
   (`ElfScheduleStore`,
   never exported) and are run by `ElfScheduleRunner`, which looks at launch (after `secondsAfterLaunch`), whenever the Mac wakes
   (`NSWorkspace.didWakeNotification`) and each time the soonest one is due, never sleeping more than 60 s. A look reloads every Elf's
-  schedules
-  (only the Elf's own, each once), then for each due one saves the next due time before firing (`ElfScheduleFiring`), so a crash never fires
+  schedules (only the Elf's own, each once), acts on reminders before the rest, then for each due one saves the next due time before firing
+  (`ElfScheduleFiring`), so a crash never fires
   a
-  time twice. After downtime one late run fires for the first missed time and the later ones are logged `.skipped(.missed)`; within 90 s of
+  time twice. A look the wake started (`lookNow(afterWake:)`) waits once for the network just before the first task or watch run that
+  is about to fire (never for a reminder, never for a skip): up to 60 s, `waitForNetwork` racing `networkWaitTimeout`, live
+  `NWPathMonitor` via `waitForSatisfiedNetworkPath`; after the limit the run goes anyway as before.
+  After downtime one late run fires for the first missed time and the later ones are logged `.skipped(.missed)`; within 90 s of
   its
   time a run is on time. A schedule has one run at a time (a queued, running or waiting `ElfTask` with `ElfTaskOrigin.schedule`, or one
   being
@@ -458,7 +469,8 @@
   of the schedule (a working one goes on); resuming re-plans from now, so what came due while paused is neither run nor logged. A one-time
   schedule that ran is forgotten 7 days after its time. Firing (`LiveElfScheduleFiring`, `ElfScheduleFiring.swift`): a reminder posts its
   notification and calls `CompanionManager.presentReminder` (earcon, pill line, spoken when idle even with spoken task reports off; no chat
-  bubble, no model call); a task is queued with `ElfTaskScheduler.enqueue(origin: .schedule)`. The task scheduler asks the runner's start
+  bubble, no language model call; the voice is the user's chosen speech output, so a cloud voice receives
+  the reminder's text); a task is queued with `ElfTaskScheduler.enqueue(origin: .schedule)`. The task scheduler asks the runner's start
   gate
   (`scheduledTaskMayStart`) for each queued scheduled task before starting any: a schedule that is gone, edited (other `revision`) or paused
   cancels the run (never reported) and logs `.scheduleChangedBeforeStart` (only while the schedule file still exists; a deleted schedule logs nothing) or `.pausedBeforeStart`; pausing or editing also logs that when it
@@ -469,6 +481,24 @@
   paused, disabled only while a run of that schedule is going), Edit (a sheet; Save calls `ElfScheduleRunner.update`) and Delete
   (confirmed).
   "Open at login…" opens Settings › General. Views read the runner's published `schedules` and last run records.
+  A notification that couldn't be posted (permission denied or not decided, or `add` threw: `ElfNotificationPostResult.notPosted`) never
+  vanishes: a reminder's, or a watch's first failed check's, is kept in `<id>.missed.json` beside the schedule
+  (`ElfScheduleUndeliveredNotice`; an older folder simply has none) and shows on its row as "Missed: <title>" with Dismiss, until
+  dismissed (if the file can't be written, the notice stays in memory for the session and is logged by schedule id only); a once reminder
+  holding one isn't forgotten after a week. The reminder is spoken and shown in the pill before its notification is posted. The card reads
+  the permission (`getNotificationSettings` through the poster) when it appears and when elfhub becomes active; while it is denied it
+  says "Notifications are off for elfhub" with an "Open System Settings" button (the Notifications pane). `add` logs its failure by
+  identifier, never the reminder's words. A watch's failed-check notice says it will try again only when the watch repeats.
+  An "Add…" button on the card opens `ElfScheduleAddSheet` (Kind: Reminder / Task / Watch of a web page or a file; Name; the words or
+  the target; When: once at a day and time, every day, weekdays, or every week on a day). It is the model-free path (any language):
+  `ElfScheduleDraft.validated()` refuses an empty name or words, a once in the past, a watched page with no http(s) site name (or a
+  private address, or the web off) and a file outside a shared folder (`ElfScheduleWatchTargets.fileTarget`), and an Elf already at 50
+  schedules; the schedule belongs to the Elf whose card it is and is saved with `ElfScheduleRunner.add` (so the first one asks for
+  notifications, as before). Each kind saves only the fields it shows (a watch has its own optional "What to do when it changes"), a
+  key, password or card, health or insurance number in the name or words is refused (the edit sheet too), a once starts at the next
+  whole hour, and the web switch is read from the Elf when Add is pressed. Its `allowedAddressHosts` are the hosts of the http(s)
+  addresses typed in the fields shown (`ElfScheduleTypedAddresses`, normalised as `comparableHost` does), and a watch starts with no
+  offline-retry state. The form words each watch problem for the person, not as the model's text.
   The `schedule` tool (`ScheduleTool`, `ElfScheduleTool.swift`; group `.schedules`) is for the Elf the user is talking to only: it reaches
   foreground turns (main and side) through `CompanionTurnPipeline`'s `foregroundOnlyToolsProvider`, never `outsideTools(for:)`, which
   workers
@@ -501,7 +531,9 @@
   an older file's `createdFromUserWords` is ignored and dropped at its next save, and its schedule unlocks nothing), and a scheduled run's
   `ElfToolContext` (`ElfTaskScheduler`, `addressHostsTheUserGave`, read from the schedule's file when the run starts) lets `fetch_page`
   open addresses from the instruction only on them; search results and links on pages it opened work as for any task, and no other run
-  changes. The edit sheet keeps the hosts as they were, so an address added there opens nothing. An Elf has at most 50 schedules
+  changes. The edit sheet keeps the hosts and adds those of http(s) addresses the user newly typed there (hosts in the text
+  it opened with are not counted, so editing only the time unlocks nothing), so a typed address opens its site.
+  An Elf has at most 50 schedules
   (`ElfScheduleRunner.maximumSchedulesPerElf`; "this Elf already has 50 schedules. …"). Each create, pause, resume and delete sends a
   code-written notice to the status pill (`CompanionEventBus` `.hintRequested`, `ElfScheduleChangeNotice`: "Scheduled: <title>, <timing>"
   (a one-time one's day and time; resume says "Scheduled:" too), "Paused: <title>", "Deleted: <title>", the title on one line, cut with

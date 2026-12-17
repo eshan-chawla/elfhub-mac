@@ -440,10 +440,16 @@ final class CompanionManager: ObservableObject {
                 self?.chatConversationStore.conversation(withIdentifier: conversationIdentifier) != nil
             },
             // The same fetcher as fetch_page, so a watch gets its redirect and private-address checks.
-            watchReader: ElfScheduleWatchReader(pageFetcher: webPageFetcher)
+            watchReader: ElfScheduleWatchReader(
+                pageFetcher: webPageFetcher, isNetworkPathSatisfied: { [networkPathStatus] in networkPathStatus.isSatisfied }
+            )
         ),
-        notificationPoster: notificationPoster
+        notificationPoster: notificationPoster,
+        waitForNetwork: { await ElfScheduleRunner.waitForSatisfiedNetworkPath() }
     )
+
+    /// Whether the Mac has a network path now, for a watch read that failed.
+    private let networkPathStatus = ElfNetworkPathStatus(startsMonitoring: !CompanionManager.isRunningUnitTests)
 
     /// Fetches web pages for elfs (one shared ephemeral session).
     private let webPageFetcher = URLSessionWebPageFetcher()
@@ -653,7 +659,7 @@ final class CompanionManager: ObservableObject {
         default: CompanionEarcon.needsConfirmation.play()
         }
         if let notification = ElfNotificationPolicy.notification(forTaskReport: reportedTask, elfName: elfName, isAppActive: NSApp.isActive) {
-            notificationPoster.post(notification)
+            Task { _ = await notificationPoster.post(notification) }
         }
         textChatViewModel.appendTaskReport(
             reportText,

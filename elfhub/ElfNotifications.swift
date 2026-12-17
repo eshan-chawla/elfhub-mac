@@ -11,6 +11,7 @@
 
 import AppKit
 import Foundation
+import os
 import UserNotifications
 
 /// Where a click on a notification leads.
@@ -55,11 +56,27 @@ nonisolated struct ElfNotification: Equatable, Sendable {
     let route: ElfNotificationRoute
 }
 
+/// Whether the user lets elfhub show notifications (provisional and ephemeral grants count as allowed).
+nonisolated enum ElfNotificationPermission: Equatable, Sendable {
+    case allowed
+    case denied
+    case notDetermined
+}
+
+/// Whether a notification was handed to the system. Not posted: the permission isn't granted, or adding it failed.
+nonisolated enum ElfNotificationPostResult: Equatable, Sendable {
+    case posted
+    case notPosted
+}
+
 @MainActor
 protocol ElfNotificationPosting: AnyObject {
     /// Asks the system for permission only the first time; later calls do nothing.
     func requestPermissionIfNotYetAsked()
-    func post(_ notification: ElfNotification)
+    /// What the user has allowed, read from the system's notification settings.
+    func currentPermission() async -> ElfNotificationPermission
+    /// Never throws: a notification that couldn't be shown comes back as `.notPosted`, so the caller can keep it visible.
+    func post(_ notification: ElfNotification) async -> ElfNotificationPostResult
 }
 
 /// The real poster. It touches `UNUserNotificationCenter.current()` only
@@ -82,7 +99,18 @@ final class UserNotificationCenterPoster: NSObject, ElfNotificationPosting, UNUs
         }
     }
 
-    func post(_ notification: ElfNotification) {
+    func currentPermission() async -> ElfNotificationPermission {
+        let notificationSettings = await UNUserNotificationCenter.current().notificationSettings()
+        return ElfNotificationPermission(authorizationStatus: notificationSettings.authorizationStatus)
+    }
+
+    func post(_ notification: ElfNotification) async -> ElfNotificationPostResult {
+        // Without permission the system drops the request without a word, so it is not even tried.
+        guard await currentPermission() == .allowed else {
+            // The identifier names the schedule or task; the notification's own words are never logged.
+            companionLogger.error("A notification wasn't posted because notifications aren't allowed: \(notification.identifier, privacy: .public)")
+            return .notPosted
+        }
         let notificationContent = UNMutableNotificationContent()
         notificationContent.title = notification.title
         notificationContent.body = notification.body
@@ -90,7 +118,13 @@ final class UserNotificationCenterPoster: NSObject, ElfNotificationPosting, UNUs
         notificationContent.userInfo = notification.route.userInfo
         // No trigger: delivered right away.
         let notificationRequest = UNNotificationRequest(identifier: notification.identifier, content: notificationContent, trigger: nil)
-        UNUserNotificationCenter.current().add(notificationRequest)
+        do {
+            try await UNUserNotificationCenter.current().add(notificationRequest)
+            return .posted
+        } catch {
+            companionLogger.error("A notification couldn't be added: \(notification.identifier, privacy: .public) — \(error.localizedDescription, privacy: .public)")
+            return .notPosted
+        }
     }
 
     nonisolated func userNotificationCenter(
@@ -113,7 +147,18 @@ final class UserNotificationCenterPoster: NSObject, ElfNotificationPosting, UNUs
 @MainActor
 final class SilentNotificationPoster: ElfNotificationPosting {
     func requestPermissionIfNotYetAsked() {}
-    func post(_ notification: ElfNotification) {}
+    func currentPermission() async -> ElfNotificationPermission { .allowed }
+    func post(_ notification: ElfNotification) async -> ElfNotificationPostResult { .posted }
+}
+
+extension ElfNotificationPermission {
+    init(authorizationStatus: UNAuthorizationStatus) {
+        switch authorizationStatus {
+        case .denied: self = .denied
+        case .notDetermined: self = .notDetermined
+        default: self = .allowed
+        }
+    }
 }
 
 nonisolated enum ElfNotificationPolicy {

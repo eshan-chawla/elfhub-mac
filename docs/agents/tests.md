@@ -309,18 +309,34 @@ One entry per test file, with what it covers.
   call the model; both texts fenced in `scheduledRunNote` while `instruction` stays the schedule's; links in watched text open nothing; the
   baseline moves only when the run ends done; an unreadable file is `.checkFailed`; a deleted schedule leaves no state file; a no-change
   check posts "Checked: no change." only with notify "After every check"; a file watch's run can't use the web even for a host the user
-  gave)
+  gave; a failed page read is offline when the fake network path is unsatisfied, else an ordinary failure)
 - `ElfNotificationTests` (a route round trip through `userInfo`; a scheduled result posted, an ordinary or cancelled one not; a question
   only
   while elfhub isn't in front; the test host gets the silent poster)
-- `RecordingNotificationPoster` (test double, not a suite: keeps `postedNotifications` and `permissionRequestCount`)
-- `ElfScheduleRunnerTests` (what `plan` does after downtime, within 90 s, while a run goes, paused and future; the next look within a
+- `RecordingNotificationPoster` (test double, not a suite: keeps `postedNotifications` (what went through), `attemptedNotifications`,
+  `permissionRequestCount` and `permissionReadCount`; `permissionToReport` and `postResultToReturn` make a denied or failed post)
+- `ElfScheduleMissedTests` (the notifications-off notice for a denied permission and its clearing, no notice while not decided; a failed
+  post keeps a reminder as missed, still spoken, until dismissed, across a relaunch, never for a delivered one, not forgotten after a
+  week; a watch's first failed check posts once, a good check resets the streak, an offline retry doesn't count, a failed post is
+  kept as missed; an edit or pause clears the offline retry and the failed-check streak; a reminder is spoken before its post starts;
+  an unsaved notice
+  survives reloads until dismissed; a one-time watch's failure body; Run now's missed reminder; a delete mid-post leaves no file;
+  the edit sheet's optional watch words; throwaway folders, fake clock)
+- `ElfScheduleRunnerTests` (a wake look waits for a fake network up to the 60 s bound, then runs or goes anyway; a reminder and a look
+  not after a wake never wait; an offline watch read keeps the watch due for tries 1-2 and advances on 3 and tries are 5 minutes apart,
+  an online read resets the count; reminders act before a wake wait;
+  what `plan` does after downtime, within 90 s, while a run goes, paused and future; the next look within a
   minute; a
   once schedule forgotten after a week; a look fires once late and logs the missed ones with the next time saved first; two looks at once
   fire
   once; Run now leaves the next time alone and does nothing while active; edits, pausing and deleting; a copied Elf folder's schedules; the
   loop
   and a look on wake, on throwaway folders with a fake clock and double)
+- `ElfScheduleDraftTests` (the Add form's `validated()`: empty name or words, a once in the past, a watched page with no host or on a
+  private address, a watched file by the file rules, hosts normalised, the 50 cap,
+  each When option's recurrence, the kind switch (only the shown kind's words are saved), the secret check, wording for people,
+  other address schemes, the next-hour default and a time-only edit; the edit draft adding newly typed hosts;
+  a valid draft saved through the runner with no model call and one permission request, on throwaway folders)
 - `ElfScheduleViewTextTests` (the Scheduled card's timing, next, last-run and lateness lines in en_GB with the Toronto zone, and the edit
   draft
   keeping a schedule's identity and allowed hosts, replanning, and refusing a once in the past; a watch's timing line, "Checked … no

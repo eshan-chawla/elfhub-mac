@@ -510,17 +510,21 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   cancelled), `ElfTaskOrigin` (`.chat`, or `.schedule(identifier:revision:)` for a run a schedule queued; `ElfTask.origin` loads as `.chat`
   when
   missing or unreadable), `ElfTaskStore` (`.elfhub/tasks/<id>.json`, never exported; running tasks requeued at launch).
-- **`ElfNotifications.swift`** (~150 lines) — `ElfNotificationRoute` (chat or an Elf's Work tab, round-tripped through `userInfo`),
-  `ElfNotification`, `ElfNotificationPosting`, `UserNotificationCenterPoster` (the only code on `UNUserNotificationCenter`, never in `init`;
-  permission asked once, clicks to `onOpen`), `SilentNotificationPoster` (unit-test host) and `ElfNotificationPolicy` (a scheduled task's
+- **`ElfNotifications.swift`** (~205 lines) — `ElfNotificationRoute` (chat or an Elf's Work tab, round-tripped through `userInfo`),
+  `ElfNotification`, `ElfNotificationPermission` and `ElfNotificationPostResult`, `ElfNotificationPosting` (`currentPermission()` reads
+  `getNotificationSettings`; `post` answers `.posted` or `.notPosted`), `UserNotificationCenterPoster` (the only code on
+  `UNUserNotificationCenter`, never in `init`; permission asked once; logs a failed `add` by identifier only; clicks to `onOpen`),
+  `SilentNotificationPoster` (unit-test host) and `ElfNotificationPolicy` (a scheduled task's
   result; a question only while elfhub isn't in front).
-- **`ElfScheduleRunner.swift`** (~490 lines) — `noteTaskFinished` (moves a watch's pending reading to its baseline when its run ends done)
+- **`ElfScheduleRunner.swift`** (~805 lines) — `noteTaskFinished` (moves a watch's pending reading to its baseline when its run ends done)
   and the
   `.checkedNoChange` / `.checkFailed` run outcomes; `ElfScheduleRunner` (`@MainActor`, owned by `CompanionManager`; published `schedules`
   and
   `lastRunRecordByScheduleIdentifier`): the pure `plan` (fire the first missed time late, list the rest as skipped, skip while a run goes),
   `secondsUntilNextLook` (1…60 s), `lookNow` (guarded against running twice; next time saved before `fire`), add / update / pause / delete /
-  `runNow`, and `start()`/`stop()` (a launch wait, then look and sleep; looks on wake through an injected `NotificationCenter`). Also
+  `runNow`, the missed notice (`undeliveredNoticeByScheduleIdentifier`, dismiss; kept in memory across reloads if its file can't be
+  saved), `refreshNotificationPermission` and `notificationsAreOff`, and `start()`/`stop()` (a launch wait, then look and sleep; looks
+  on wake through an injected `NotificationCenter`). Also
   `ElfScheduleFiring` (what a due schedule does), `ElfScheduleFiringResult` and `ElfScheduleDecision`.
 - **`ElfScheduleTool.swift`** (~715 lines) — `ScheduleTool` (the `schedule` tool: create (reminder, task or watch on a `file` or `url`),
   list, pause, resume, delete, run_now; foreground turns
@@ -530,25 +534,33 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `ElfScheduleTimingProblem` (day, time, in_minutes resolved in code), `ElfScheduleDescription` (fixed en_US_POSIX wording),
   `ElfScheduleTextCheck` (refuses secrets and card, health, insurance numbers), `ElfScheduleAddressCheck` (only addresses on hosts the
   user wrote) and `ElfScheduleChangeNotice` (the pill's "Scheduled: …", "Paused: …", "Deleted: …").
-- **`ElfScheduleViews.swift`** (~581 lines) — The Scheduled card on an Elf's page: `ElfSchedulesSection` (only that Elf's own schedules;
+- **`ElfScheduleViews.swift`** (~710 lines) — The Scheduled card on an Elf's page: `ElfSchedulesSection` (only that Elf's own schedules;
   footer
   with "Open at login…"), `ElfScheduleRow` (kind badge, On switch, next and last-run lines, Run now, Edit, Delete with confirmation, the
   last run's
-  task), `ElfScheduleEditSheet`, and the pure `ElfScheduleRowText` (timing, next, last-run and lateness wording) and `ElfScheduleEditDraft`.
+  task), `ElfScheduleEditSheet`, and the pure `ElfScheduleRowText` (timing, next, last-run and lateness wording) and `ElfScheduleEditDraft`
+  (which also adds the hosts of addresses typed in the edit to `allowedAddressHosts`); the Missed line with Dismiss and the
+  notifications-off notice (read by `refreshNotificationPermission`); the card's "Add…" button opens
+  `ElfScheduleAddSheet`.
+- **`ElfScheduleDraft.swift`** (~215 lines) — `ElfScheduleDraft` (the Add form as a value; `validated()` gives an `ElfSchedule` or an
+  `ElfScheduleDraftError`), `ElfScheduleTypedAddresses` (hosts of the http(s) addresses typed in a form) and the draft's kind and
+  target choices.
+- **`ElfScheduleAddSheet.swift`** (~200 lines) — The Add form's sheet: kind, name, words or watch target, When; saves through
+  `ElfScheduleRunner.add` for the Elf whose card it is on.
 - **`ElfScheduleFiring.swift`** (~200 lines) — `LiveElfScheduleFiring` (a reminder: notification plus `presentReminder`, never a model; a
   task:
   `ElfTaskScheduler.enqueue` with the schedule's origin and revision; a watch: reads its target, then `.checkedNoChange` / `.checkFailed`
   with no model, or a task whose `scheduledRunNote` holds the fenced texts and whose pending reading is saved), `ElfReminderAnnouncement`
   and `ElfReminderText` (the spoken line and
   notification, with " (it was due at 15:00)" when late).
-- **`ElfSchedule.swift`** (~291 lines) — Schedules: `ElfScheduleTiming` (once, daily, weekdays, weekly), `ElfScheduleKind` (reminder, task,
+- **`ElfSchedule.swift`** (~345 lines) — Schedules: `ElfScheduleTiming` (once, daily, weekdays, weekly), `ElfScheduleKind` (reminder, task,
   watch),
   `ElfSchedule` (older files load with `isPaused` false, `revision` 1), `ElfSchedulePlanner.nextDueDate` (walks days in the schedule's time
   zone,
   so 8:00 stays 8:00 across daylight-saving changes; a skipped time runs after the gap, a repeated one once), run records
   (`ElfScheduleRunOutcome` incl. `checkedNoChange` and `checkFailed`, `ElfScheduleSkipReason`) and `ElfScheduleStore`
   (`.elfhub/schedules/<id>.json` plus `<id>.runs.jsonl`, newest 100
-  kept; never exported).
+  kept; and `<id>.missed.json`, an `ElfScheduleUndeliveredNotice`; never exported).
 - **`ElfTaskJournal.swift`** (~120 lines) — `ElfTaskJournal`: an append-only record of what each run of a background task did, as JSON Lines
   in `.elfhub/tasks/<id>.events.jsonl` (`ElfTaskJournalEvent`, `ElfTaskEffectKind`, `ElfTaskRunEndReason`); summaries are redacted with
   `ErrorReportRedactor` (no Keychain reads) and cut to 200 characters; undecodable lines are skipped; deleted with its task.

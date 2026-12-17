@@ -467,6 +467,7 @@ struct ElfHubPage: View {
                     ElfSchedulesSection(
                         elfIdentifier: elfEditor.elf.id,
                         elfName: elfEditor.elf.configuration.identity.name,
+                        elfHome: elfEditor.elf.home,
                         elfScheduleRunner: companionManager.elfScheduleRunner,
                         elfTaskScheduler: companionManager.elfTaskScheduler,
                         onOpenGeneralSettings: { companionManager.showMainWindow(section: .settings(.general)) }

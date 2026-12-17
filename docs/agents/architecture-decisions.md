@@ -16,7 +16,8 @@ the balance check the user presses in Settings › Accounts (OpenRouter, DeepSee
 Hugging Face when the user presses Download on an on-device speech or voice model (anonymously: `OnDeviceVoiceModelStore` never sends a
 Hugging Face token), and the official kit registry on GitHub (once a day while "Keep official kits up to date" is on, the default, and when
 the user presses Browse, Add or Update in Settings › Kits). "Get a key" / "Get Ollama" links open in the user's browser; the app never
-fetches them. Scheduled tasks the user made send their work to that same model in the background; reminders never call a model.
+fetches them. Scheduled tasks the user made send their work to that same model in the background; reminders never call a language model
+(a reminder's text goes only to the voice the user chose, which may be a cloud voice).
 
 **Schedules run inside the app, not in launchd**: they run only while elfhub is open and the Mac awake (the Scheduled card says so and links
 to Open at login). A launch agent would mean a second process holding keys and Elf data. After downtime there is one late run, not a

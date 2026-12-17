@@ -27,6 +27,15 @@ import Testing
         }
     }
 
+    private final class OfflineFetcher: ElfWebPageFetcher {
+        func fetch(_ url: URL) async throws -> ElfFetchedWebPage { throw URLError(.notConnectedToInternet) }
+    }
+
+    /// What the live fetcher throws when the host can't be looked up, which is what a Mac with no network gives.
+    private final class CannotConnectFetcher: ElfWebPageFetcher {
+        func fetch(_ url: URL) async throws -> ElfFetchedWebPage { throw URLError(.cannotConnectToHost) }
+    }
+
     /// Waits inside `fetch` until the test lets it go, so a schedule can be deleted mid-check.
     private final class GatedFetcher: ElfWebPageFetcher {
         private(set) var hasStarted = false
@@ -97,10 +106,13 @@ import Testing
 
     private func makeFixture(
         scriptedResponses: [LanguageModelResponse] = [],
-        pageFetcher: ElfWebPageFetcher = PagesByURLFetcher(),
+        pageFetcher pageFetcherOverride: ElfWebPageFetcher? = nil,
+        isNetworkPathSatisfied: @escaping () -> Bool = { true },
         failOnRequestNumber: Int? = nil,
         rootDirectory: URL = FileManager.default.temporaryDirectory.appendingPathComponent("watchrun-\(UUID().uuidString)", isDirectory: true)
     ) throws -> Fixture {
+        // Made here, not as a default argument: its initializer is main-actor isolated.
+        let pageFetcher = pageFetcherOverride ?? PagesByURLFetcher()
         let elfsDirectory = rootDirectory.appendingPathComponent("elfs", isDirectory: true)
         let sharedFolder = rootDirectory.appendingPathComponent("shared", isDirectory: true)
         try FileManager.default.createDirectory(at: sharedFolder, withIntermediateDirectories: true)
@@ -123,7 +135,7 @@ import Testing
         )
         let firing = LiveElfScheduleFiring(
             elfManager: elfManager, elfTaskScheduler: elfTaskScheduler, notificationPoster: poster,
-            presentReminder: { _ in }, watchReader: ElfScheduleWatchReader(pageFetcher: pageFetcher), now: { Self.checkTime }
+            presentReminder: { _ in }, watchReader: ElfScheduleWatchReader(pageFetcher: pageFetcher, isNetworkPathSatisfied: isNetworkPathSatisfied), now: { Self.checkTime }
         )
         let runner = ElfScheduleRunner(
             elfManager: elfManager, elfTaskScheduler: elfTaskScheduler, firing: firing, notificationPoster: poster,
@@ -140,6 +152,40 @@ import Testing
 
     @MainActor
     private final class RunnerBox { weak var runner: ElfScheduleRunner? }
+
+    @Test func aPageReadThatFailsOfflineIsReportedAsOffline() async throws {
+        let fixture = try makeFixture(pageFetcher: OfflineFetcher())
+        defer { fixture.cleanUp() }
+        let schedule = try fixture.addPageWatch()
+        let result = await fixture.firing.fire(schedule, dueAt: nil, secondsLate: nil)
+        guard case .checkFailedOffline = result else {
+            Issue.record("expected checkFailedOffline, got \(result)")
+            return
+        }
+        #expect(fixture.provider.receivedRequests.isEmpty)
+    }
+
+    @Test func aFailedReadWithTheNetworkPathUnsatisfiedIsOffline() async throws {
+        let fixture = try makeFixture(pageFetcher: CannotConnectFetcher(), isNetworkPathSatisfied: { false })
+        defer { fixture.cleanUp() }
+        let schedule = try fixture.addPageWatch()
+        let result = await fixture.firing.fire(schedule, dueAt: nil, secondsLate: nil)
+        guard case .checkFailedOffline = result else {
+            Issue.record("expected checkFailedOffline, got \(result)")
+            return
+        }
+    }
+
+    @Test func aFailedReadWithTheNetworkPathSatisfiedIsAnOrdinaryFailure() async throws {
+        let fixture = try makeFixture(pageFetcher: CannotConnectFetcher(), isNetworkPathSatisfied: { true })
+        defer { fixture.cleanUp() }
+        let schedule = try fixture.addPageWatch()
+        let result = await fixture.firing.fire(schedule, dueAt: nil, secondsLate: nil)
+        guard case .checkFailed = result else {
+            Issue.record("expected checkFailed, got \(result)")
+            return
+        }
+    }
 
     // MARK: No change, no model call
 
