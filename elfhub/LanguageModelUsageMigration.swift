@@ -63,30 +63,40 @@ enum LanguageModelUsageMigration {
         if pricingSource == .onThisMac || presetRanOnThisMac {
             return .onThisMac
         }
+        let normalizedModelIdentifier = modelIdentifier(forVersion1ModelKey: modelKey)
         if let serviceProvider = ServiceAccountProvider.provider(forLanguageModelPresetIdentifier: presetName) {
-            return .service(serviceProvider)
+            // A preset's setup may have pointed at a proxy, where new usage is recorded under the
+            // proxy's host; follow it there when the saved setups agree, else keep the preset's service.
+            return identityOfSavedSetups(
+                presetIdentifier: presetName,
+                providerKind: providerKind,
+                normalizedModelIdentifier: normalizedModelIdentifier,
+                savedConfigurations: savedConfigurations
+            ) ?? .service(serviceProvider)
         }
         if presetName == version1CustomPresetName {
-            return identityOfSavedCustomSetups(
+            return identityOfSavedSetups(
+                presetIdentifier: nil,
                 providerKind: providerKind,
-                normalizedModelIdentifier: modelIdentifier(forVersion1ModelKey: modelKey),
+                normalizedModelIdentifier: normalizedModelIdentifier,
                 savedConfigurations: savedConfigurations
-            )
+            ) ?? .unidentifiedCustomEndpoint
         }
         return .unidentifiedCustomEndpoint
     }
 
-    /// A custom key doesn't say which host it was. The saved setups with no preset, the same kind and the
-    /// same model tell it, but only when they all point at one provider; otherwise it can't be known.
-    private static func identityOfSavedCustomSetups(
+    /// A key doesn't say which host it was. The saved setups with that preset (none for a custom key), the
+    /// same kind and the same model tell it, but only when they all point at one provider; otherwise nil.
+    private static func identityOfSavedSetups(
+        presetIdentifier: String?,
         providerKind: LanguageModelProviderKind,
         normalizedModelIdentifier: String,
         savedConfigurations: [ProviderConfiguration]
-    ) -> UsageProviderIdentity {
+    ) -> UsageProviderIdentity? {
         let matchingIdentities = Set(
             savedConfigurations
                 .filter { configuration in
-                    configuration.presetIdentifier == nil
+                    configuration.presetIdentifier == presetIdentifier
                         && configuration.kind == providerKind
                         && PriceListModelMatching.normalizedModelIdentifier(configuration.model) == normalizedModelIdentifier
                 }
@@ -95,7 +105,7 @@ enum LanguageModelUsageMigration {
         if matchingIdentities.count == 1, let onlyIdentity = matchingIdentities.first {
             return onlyIdentity
         }
-        return .unidentifiedCustomEndpoint
+        return nil
     }
 
     /// Version 1 entries moved to their providers; entries that meet on one key are added together and the first name kept.

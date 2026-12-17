@@ -581,7 +581,8 @@ struct LanguageModelRequestPricing: Equatable {
 /// Wraps a provider so each response's tokens go into the ledger. Behaves
 /// exactly like the provider it wraps. A request that ends without an answer
 /// (stopped, refused, broken mid-stream) records the usage its provider had
-/// reported (`.usageReported`), since the provider bills it; none reported,
+/// reported (`.usageReported`), since the provider bills it; none reported
+/// but some output already forwarded, a request without token counts; neither,
 /// nothing recorded.
 final class UsageRecordingLanguageModelProvider: LanguageModelProvider {
     let wrappedProvider: LanguageModelProvider
@@ -614,9 +615,12 @@ final class UsageRecordingLanguageModelProvider: LanguageModelProvider {
         let response: LanguageModelResponse
         do {
             response = try await wrappedProvider.streamResponse(request) { streamEvent in
-                if case let .usageReported(reportedUsage, providerWebSearchCount) = streamEvent {
+                switch streamEvent {
+                case let .usageReported(reportedUsage, providerWebSearchCount):
                     latestReportedUsage.usage = reportedUsage
                     latestReportedUsage.providerWebSearchCount = providerWebSearchCount
+                case .textDelta, .toolCallCompleted:
+                    latestReportedUsage.didForwardOutput = true
                 }
                 onStreamEvent(streamEvent)
             }
@@ -625,6 +629,16 @@ final class UsageRecordingLanguageModelProvider: LanguageModelProvider {
                 usageLedger.record(
                     usage: reportedUsage,
                     webSearchCount: latestReportedUsage.providerWebSearchCount,
+                    configuration: configuration,
+                    category: request.usageCategory
+                )
+            } else if latestReportedUsage.didForwardOutput {
+                // OpenAI-style streams report usage only in their last chunk, so a stop or
+                // drop mid-reply has no counts, yet the provider bills the input. Count
+                // the request without token counts rather than leave no trace of it.
+                usageLedger.record(
+                    usage: nil,
+                    webSearchCount: 0,
                     configuration: configuration,
                     category: request.usageCategory
                 )
@@ -656,4 +670,6 @@ final class UsageRecordingLanguageModelProvider: LanguageModelProvider {
 private final class LatestReportedUsageBox {
     var usage: LanguageModelUsage?
     var providerWebSearchCount = 0
+    /// Whether any text or tool call was forwarded, i.e. the provider began answering.
+    var didForwardOutput = false
 }

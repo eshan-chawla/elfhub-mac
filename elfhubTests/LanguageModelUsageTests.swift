@@ -378,6 +378,42 @@ struct LanguageModelUsageTests {
         #expect(usageLedger.entries.isEmpty)
     }
 
+    @Test func freeModelsAreSpendItemsOfZeroDollarsNotUnknown() {
+        // Phase 4's limits count a free model as $0 spent, not as an unpriced one.
+        let (usageLedger, _) = temporaryLedger()
+        let usage = LanguageModelUsage(inputTokens: 1_000, outputTokens: 500)
+        usageLedger.record(usage: usage, webSearchCount: 0,
+                           configuration: configuration(kind: .openAICompatible, baseURL: "http://localhost:11434/v1", model: "llama3", presetIdentifier: "ollama"),
+                           category: .chat)
+        usageLedger.record(usage: usage, webSearchCount: 0, configuration: ProviderConfiguration.chatGPTPlan(model: "gpt-5.4"), category: .chat)
+        let spendItems = usageLedger.spendItems(userPricesByModelKey: [:])
+        #expect(Set(spendItems.map(\.providerIdentity)) == [.onThisMac, .chatGPTPlan])
+        #expect(spendItems.allSatisfy { $0.costInDollars == 0 })
+
+        let (speechLedger, _) = temporarySpeechLedger()
+        speechLedger.record(SpeechServiceUsageTarget.onThisMac(.voice, modelIdentifier: "apple-on-device").report(characters: 40))
+        speechLedger.record(SpeechServiceUsageTarget.onThisMac(.speechToText, modelIdentifier: "apple-on-device").report(audioSeconds: 30))
+        let speechSpendItems = speechLedger.spendItems(userPricesByModelKey: [:])
+        #expect(speechSpendItems.count == 2)
+        #expect(speechSpendItems.allSatisfy { $0.costInDollars == 0 })
+    }
+
+    @Test func aStoppedRequestWithOutputButNoUsageCountsAsARequestWithoutCounts() async throws {
+        let (usageLedger, _) = temporaryLedger()
+        let scriptedProvider = ScriptedLanguageModelProvider(scriptedResponses: [])
+        // OpenAI-style streams send usage only in the last chunk, so a stop mid-reply has text but no counts.
+        scriptedProvider.streamEventsBeforeError = [.textDelta("Half of an ans")]
+        scriptedProvider.errorToThrowOnRequestNumber = (requestNumber: 1, error: CancellationError())
+        let recordingProvider = UsageRecordingLanguageModelProvider(wrapping: scriptedProvider, configuration: claudeOpus, usageLedger: usageLedger)
+        await #expect(throws: CancellationError.self) {
+            _ = try await recordingProvider.streamResponse(LanguageModelRequest(systemPrompt: "s", userText: "hi")) { _ in }
+        }
+        let summary = usageLedger.summary(for: .allTime, userPricesByModelKey: [:])
+        #expect(summary.totals.requests == 1)
+        #expect(summary.totals.requestsWithoutTokenCounts == 1)
+        #expect(summary.totals.inputTokens == 0)
+    }
+
     @Test func aFinishedRequestIsCountedOnceAfterReportingUsageOnTheWay() async throws {
         let (usageLedger, _) = temporaryLedger()
         var finishedResponse = ScriptedLanguageModelProvider.reply("done")

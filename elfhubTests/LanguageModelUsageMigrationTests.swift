@@ -74,6 +74,27 @@ struct LanguageModelUsageMigrationTests {
         #expect(LanguageModelUsageMigration.modelIdentifier(forVersion1ModelKey: "openAICompatible|custom|llama3") == "llama3")
     }
 
+    @Test func aPresetPointedAtAProxyMigratesToTheHostNewUsageGoesTo() {
+        let anthropicAtAProxy = ProviderConfiguration(kind: .anthropic, displayName: "Claude via proxy", baseURL: "https://my-proxy.example.com",
+                                                      model: "Claude-Opus-5-5", supportsVision: true, presetIdentifier: "anthropic")
+        // New usage from this setup is recorded under the proxy's host, so the old key must land there too.
+        let newUsageIdentity = UsageProviderIdentity.forLanguageModel(anthropicAtAProxy)
+        #expect(newUsageIdentity == .customHost("my-proxy.example.com"))
+        let oldKey = "anthropic|anthropic|claude-opus-5-5"
+        #expect(LanguageModelUsageMigration.providerIdentity(forVersion1ModelKey: oldKey, pricingSource: .priceList, savedConfigurations: [anthropicAtAProxy]) == newUsageIdentity)
+        // With no saved setup to look at, the preset's own service is the best answer.
+        #expect(LanguageModelUsageMigration.providerIdentity(forVersion1ModelKey: oldKey, pricingSource: .priceList, savedConfigurations: []) == .service(.anthropic))
+        // Two setups with that preset that disagree: keep the preset's service.
+        var secondProxySetup = anthropicAtAProxy
+        secondProxySetup.id = UUID()
+        secondProxySetup.baseURL = "https://other-proxy.example.com"
+        #expect(LanguageModelUsageMigration.providerIdentity(forVersion1ModelKey: oldKey, pricingSource: .priceList, savedConfigurations: [anthropicAtAProxy, secondProxySetup]) == .service(.anthropic))
+        // A price the user set follows the same rule.
+        let userPrice = LanguageModelTokenPrices(input: 1, output: 2)
+        let migratedPrices = LanguageModelUsageMigration.migratedUserPrices([oldKey: userPrice], savedConfigurations: [anthropicAtAProxy])
+        #expect(migratedPrices == [UsageModelKey.languageModel(providerIdentity: newUsageIdentity, modelIdentifier: "claude-opus-5-5"): userPrice])
+    }
+
     @Test func entriesThatMeetUnderOneProviderAreAddedTogether() {
         // gpt-5.4 through the OpenAI preset and through a custom setup pointed at api.openai.com, same day and kind.
         let migrated = LanguageModelUsageMigration.migratedEntries(
