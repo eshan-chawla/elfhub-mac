@@ -409,14 +409,16 @@
   (`MainElfMemoryEditOutcome`): when a chat's lines can't fit even after rotation, the chat stays unfolded, nothing is written and
   memory is full until user.md changes (`MainElfMemoryState.hashOfUserNotesFoundFull`, its SHA-256 then); `remember` says
   "user.md is full" only then. Undo restores user.md, but a restored keeper line no longer counts as
-  the keeper's. A failed fold waits (`MainElfMemoryPlanner.failureKind`): a service failure (`URLError`, HTTP 401, 403, 408, 429 or
-  5xx, a broken stream, no configuration, any `ChatGPTPlanUsageError`) raises the failures in a row and sets
-  `serviceRetryDate` 5 minutes ahead, doubled each time up to an hour, ends the batch and counts nothing against the chat; any other
-  failure is the chat's (`ChatFailure`: count, next attempt 30, 60, 120 or 240 minutes ahead, and the exchange it failed on) and the
+  the keeper's. A failed fold waits (`MainElfMemoryPlanner.failureKind`): a service failure (`URLError`, HTTP 401, 403, 404, 408,
+  429 or 5xx, a broken stream, no configuration, any `ChatGPTPlanUsageError` or `ChatGPTPlanSignInError`, a user.md save that
+  failed, `MainElfMemorySaveError`) raises the failures in a row and sets
+  `serviceRetryDate` 5 minutes ahead, doubled each time up to an hour, ends the batch and counts nothing against the chat; a
+  cancelled fold (`CancellationError`) counts nothing and ends the batch; any other failure is the chat's (`ChatFailure`: count, next
+  attempt 30, 60, 120 or 240 minutes ahead, and the exchange it failed on) and the
   batch goes on. The background job skips a waiting chat and gives one up after five failures on the same last exchange (a new
   exchange starts it again at one); "Update memory now" ignores both waits and tries given-up chats. A fold that works clears the
   chat's failure, the wait and the count. After three service failures in a row the card shows "Couldn't update" with "Check your
-  model in Settings › Models." below. A full memory is checked before the wait. It skips the write when
+  model in Settings › Models." below. A full memory is checked before the wait. The keeper skips the write when
   `user.md` changed while the model answered. The prompt carries the notes without the keeper's source comments
   (`MainElfMemoryEditor.textWithoutSourceComments`; a comment the user wrote stays), while `read_file user.md`, the card and the
   keeper still see them. The memory card (`UserNotesSections` → `UserNotesLine`) hides a trailing source comment and

@@ -331,10 +331,6 @@ nonisolated struct MainElfMemoryLineRecord: Codable, Equatable, Sendable {
     let quote: String
 }
 
-/// Applies validated additions and removals to user.md. It only adds lines,
-/// each with a comment saying where it came from, and removes only a line it
-/// wrote itself (its hash is in `keeperWrittenLines`) that nobody has changed
-/// since: lines the user or the Elf wrote are never the keeper's to remove.
 /// What applying a proposal to user.md came to.
 nonisolated enum MainElfMemoryEditOutcome: Equatable, Sendable {
     /// The new notes and the keeper's records to save.
@@ -350,6 +346,10 @@ nonisolated enum MainElfMemoryEditOutcome: Equatable, Sendable {
     }
 }
 
+/// Applies validated additions and removals to user.md. It only adds lines,
+/// each with a comment saying where it came from, and removes only a line it
+/// wrote itself (its hash is in `keeperWrittenLines`) that nobody has changed
+/// since: lines the user or the Elf wrote are never the keeper's to remove.
 nonisolated enum MainElfMemoryEditor {
     /// The most lines of its own the keeper leaves under "What we've talked about".
     static let talkedAboutKeptKeeperLineCount = 40

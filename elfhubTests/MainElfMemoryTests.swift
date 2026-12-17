@@ -485,6 +485,47 @@ struct MainElfMemoryTests {
         #expect(MainElfMemoryPlanner.serviceRetryDelay(afterConsecutiveFailureCount: 1) == 300)
         #expect(MainElfMemoryPlanner.serviceRetryDelay(afterConsecutiveFailureCount: 9) == 3_600)
         #expect(MainElfMemoryPlanner.chatRetryDelay(afterFailureCount: 4) == 14_400)
+
+        // The whole service, whatever the chat: signed out of the ChatGPT plan, a model name that doesn't exist, a save that failed.
+        #expect(MainElfMemoryPlanner.failureKind(of: ChatGPTPlanSignInError.signInRequired) == .service)
+        #expect(MainElfMemoryPlanner.failureKind(of: ChatGPTPlanSignInError.tokenRequestFailed(statusCode: 400)) == .service)
+        #expect(MainElfMemoryPlanner.failureKind(of: LanguageModelProviderError.httpError(statusCode: 404, body: "")) == .service)
+        #expect(MainElfMemoryPlanner.failureKind(of: MainElfMemorySaveError(underlyingError: CocoaError(.fileWriteOutOfSpace))) == .service)
+    }
+
+    @Test func aSignedOutChatGPTPlanCountsAsTheServiceBeingDownAndSpendsNoChatTry() async throws {
+        let fixture = try makeFixture()
+        defer { fixture.cleanUp() }
+        let chat = savedChat("I work on a Mac app called elfhub", "nice.", in: fixture.chatConversationStore)
+        var keeper = makeKeeper(fixture, provider: ScriptedLanguageModelProvider(scriptedResponses: [], supportsToolCalling: false))
+        // Each try is just after the previous wait (5, then 10 minutes) ends.
+        for minutesFromNow in [60.0, 66, 77] {
+            let signedOutProvider = ScriptedLanguageModelProvider(scriptedResponses: [], supportsToolCalling: false)
+            signedOutProvider.errorToThrowOnRequestNumber = (requestNumber: 1, error: ChatGPTPlanSignInError.signInRequired)
+            keeper = makeKeeper(fixture, provider: signedOutProvider, minutesFromNow: minutesFromNow)
+            #expect(await keeper.foldNextQuietChatIfDue() == false)
+            #expect(signedOutProvider.receivedRequests.count == 1)
+        }
+        #expect(keeper.memoryState.consecutiveFailureCount == 3)
+        #expect(keeper.hasRepeatedFailures, "the card shows Couldn't update")
+        #expect(keeper.memoryState.serviceRetryDate != nil)
+        #expect(keeper.memoryState.failuresByConversationIdentifier[chat.id] == nil)
+    }
+
+    @Test func aCancelledFoldIsNotCountedAndEndsTheBatch() async throws {
+        let fixture = try makeFixture()
+        defer { fixture.cleanUp() }
+        let firstChat = savedChat("I work on a Mac app called elfhub", "nice.", in: fixture.chatConversationStore)
+        _ = savedChat("I like trains a lot", "nice.", in: fixture.chatConversationStore)
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [ScriptedLanguageModelProvider.reply(Self.proposalReply)], supportsToolCalling: false)
+        provider.errorToThrowOnRequestNumber = (requestNumber: 1, error: CancellationError())
+        let keeper = makeKeeper(fixture, provider: provider)
+        #expect(await keeper.updateNow() == false)
+        #expect(provider.receivedRequests.count == 1, "the batch ends")
+        #expect(keeper.memoryState.failuresByConversationIdentifier.isEmpty)
+        #expect(keeper.memoryState.consecutiveFailureCount == 0)
+        #expect(keeper.memoryState.serviceRetryDate == nil)
+        #expect(keeper.memoryState.foldedDateByConversationIdentifier[firstChat.id] == nil)
     }
 
     @Test func aFailingChatIsSkippedForItsWaitButComesBackWithANewExchange() {

@@ -103,7 +103,8 @@ One entry per test file, with what it covers.
   while off, busy, not taking notes or too soon; on by default; Update now;
   a full memory makes no model call and leaves the chat unfolded; a batch stops once memory fills; one Undo of a rotation write;
   a service failure waits and doesn't count against the chat; a chat given up after five failures, Update now still tries it;
-  failures sorted into service and chat; a failing chat skipped for its wait, back with a new exchange; a deleted chat's failure
+  failures sorted into service and chat; a signed-out plan is the service, not the chat; a cancelled fold is not counted; a failing chat
+  skipped for its wait, back with a new exchange; a deleted chat's failure
   dropped; lines that can't fit leave the chat unfolded and memory full until user.md changes; older state files load)
 - `MainElfMemoryEditorTests` (an addition with its source comment and recorded hash; a title can't break out of the comment; the keeper
   removes only a line it wrote and nobody edited; 40 keeper lines kept in talked about with legacy lines untouched; the character limit;
@@ -112,7 +113,7 @@ One entry per test file, with what it covers.
   no room told apart from nothing to note; missing headings added back)
 - `MainElfMemoryToolTests` (remember writes a quoted, sourced line through the change log and ledger; the same fact twice writes once; quote
   not in this message, no remember word, notes off, a card number and a phone number ending in a full stop refused; a line that can't
-  fit says user.md is full; forget removes
+  fit says user.md is full, nothing to write says so; forget removes
   matching lines, including the user's, says which and undoes; words the user didn't say, no match and more than 5 matches; tools only
   for the main Elf answering the user, never a
   task; whole-word matching; fact sharing no word refused; only the user's words after a turn or an earlier turn read outside

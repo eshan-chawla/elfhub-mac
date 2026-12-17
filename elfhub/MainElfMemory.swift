@@ -102,6 +102,11 @@ nonisolated struct MainElfMemoryState: Codable, Equatable, Sendable {
 
 // MARK: - Rules (pure)
 
+/// The keeper couldn't save user.md (a full disk, or no permission): its own Mac, not the chat, is the problem.
+nonisolated struct MainElfMemorySaveError: Error {
+    let underlyingError: Error
+}
+
 /// Why a fold failed: the user's model couldn't be reached (whatever the chat), or something about this chat.
 nonisolated enum MainElfMemoryFailureKind {
     case service, chat
@@ -125,11 +130,15 @@ nonisolated enum MainElfMemoryPlanner {
 
     /// A service failure waits and counts nothing against the chat; any other failure is the chat's own.
     static func failureKind(of error: Error) -> MainElfMemoryFailureKind {
-        if error is URLError || error is ChatGPTPlanUsageError { return .service }
+        // Signed out of the ChatGPT plan, or user.md couldn't be saved: no chat would get through either.
+        if error is URLError || error is ChatGPTPlanUsageError || error is ChatGPTPlanSignInError || error is MainElfMemorySaveError {
+            return .service
+        }
         guard let providerError = error as? LanguageModelProviderError else { return .chat }
         switch providerError {
         case let .httpError(statusCode, _):
-            let serviceStatusCodes: Set<Int> = [401, 403, 408, 429]
+            // 404 is the usual answer to a model name that doesn't exist.
+            let serviceStatusCodes: Set<Int> = [401, 403, 404, 408, 429]
             return serviceStatusCodes.contains(statusCode) || statusCode >= 500 ? .service : .chat
         case .streamFailed, .missingConfiguration:
             return .service
@@ -441,12 +450,16 @@ final class MainElfMemoryKeeper: ObservableObject {
                     )
                 }
                 if case let .changed(updatedUserNotes, updatedKeeperWrittenLines) = editOutcome {
-                    try ElfChangeLog(home: mainElf.home).recordWrite(
-                        path: ElfHome.userNotesFileName,
-                        newText: updatedUserNotes,
-                        origin: .memory(conversationIdentifier: conversation.id),
-                        influencedBy: []
-                    )
+                    do {
+                        try ElfChangeLog(home: mainElf.home).recordWrite(
+                            path: ElfHome.userNotesFileName,
+                            newText: updatedUserNotes,
+                            origin: .memory(conversationIdentifier: conversation.id),
+                            influencedBy: []
+                        )
+                    } catch {
+                        throw MainElfMemorySaveError(underlyingError: error)
+                    }
                     memoryState.keeperWrittenLines = updatedKeeperWrittenLines
                     memoryState.lastUpdate = MainElfMemoryState.LastUpdate(date: now(), conversationTitle: conversation.title)
                     didChangeMemory = true
@@ -462,6 +475,9 @@ final class MainElfMemoryKeeper: ObservableObject {
                 memoryState.failuresByConversationIdentifier[conversation.id] = nil
                 memoryState.serviceRetryDate = nil
                 memoryState.consecutiveFailureCount = 0
+            } catch is CancellationError {
+                // Stopped, not failed: nothing is counted against the chat or the service, and the batch ends.
+                return didChangeMemory
             } catch {
                 companionLogger.error("Memory update failed: \(error.localizedDescription, privacy: .public)")
                 switch MainElfMemoryPlanner.failureKind(of: error) {

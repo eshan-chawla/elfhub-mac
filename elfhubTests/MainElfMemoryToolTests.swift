@@ -127,6 +127,12 @@ import Testing
         #expect(fixture.mainHome.readUserNotes() == nearlyFullNotes)
     }
 
+    @Test func rememberAnswersPlainlyWhenTheEditorWritesNothing() {
+        #expect(MainElfMemoryTools.rememberFailureText(for: .nothingToChange) == "there was nothing to save, so nothing was added.")
+        #expect(MainElfMemoryTools.rememberFailureText(for: .noRoom) == "user.md is full, so nothing was added. ask the user what to forget first.")
+        #expect(MainElfMemoryTools.rememberFailureText(for: .changed(userNotes: "# user\n", keeperWrittenLines: [:])) == nil)
+    }
+
     @Test func rememberRefusesAQuoteNotInThisMessage() async throws {
         let fixture = try makeFixture()
         defer { try? FileManager.default.removeItem(at: fixture.elfsDirectory) }
