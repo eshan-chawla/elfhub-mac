@@ -17,9 +17,8 @@ final class ProviderConfigurationStore: ObservableObject {
     /// The user's provider configurations.
     @Published private(set) var configurations: [ProviderConfiguration]
     @Published private(set) var activeConfigurationID: UUID?
-    /// The model that answers when the ChatGPT plan can't (its usage limit,
-    /// or signed out). Nil means elfhub only tells the user.
-    @Published private(set) var fallbackConfigurationID: UUID?
+    /// The user's fallback models, in the order they're tried (Settings › Models).
+    let fallbackListStore: LanguageModelFallbackListStore
     /// When the ChatGPT plan last couldn't answer; the fallback answers for
     /// an hour after this, then the plan is tried again.
     @Published private(set) var chatGPTPlanUnavailableSince: Date?
@@ -27,7 +26,6 @@ final class ProviderConfigurationStore: ObservableObject {
 
     private static let configurationsKey = "llmProviderConfigurations"
     private static let activeIDKey = "activeLLMProviderID"
-    private static let fallbackIDKey = "languageModelFallbackProviderID"
     private static let chatGPTPlanUnavailableSinceKey = "chatGPTPlanUnavailableSince"
     private static let chatGPTPlanUnavailableReasonKey = "chatGPTPlanUnavailableReason"
 
@@ -37,6 +35,8 @@ final class ProviderConfigurationStore: ObservableObject {
     private var chatGPTPlanSignInCompletedSubscription: AnyCancellable?
     /// Readiness depends on the saved keys too (Settings › Providers & keys).
     private var serviceAccountChangeSubscription: AnyCancellable?
+    /// Views that watch this store show the fallback list too.
+    private var fallbackListChangeSubscription: AnyCancellable?
 
     /// Saved entries this build couldn't read (say, a kind added by a newer
     /// version the user downgraded from). They're kept exactly as stored and
@@ -44,7 +44,8 @@ final class ProviderConfigurationStore: ObservableObject {
     /// orphans its Keychain key.
     private var unreadableStoredConfigurationEntries: [Data] = []
 
-    init() {
+    init(fallbackListStore: LanguageModelFallbackListStore = .shared) {
+        self.fallbackListStore = fallbackListStore
         let storedConfigurations = Self.loadConfigurations()
         var loadedConfigurations = storedConfigurations.readableConfigurations
         // Keys older builds saved per model become accounts (once each;
@@ -70,11 +71,6 @@ final class ProviderConfigurationStore: ObservableObject {
                 loadedConfigurations.contains(where: { $0.id == storedActiveID }) ? storedActiveID : nil
             }
             ?? loadedConfigurations.first?.id
-        self.fallbackConfigurationID = UserDefaults.standard.string(forKey: Self.fallbackIDKey)
-            .flatMap(UUID.init(uuidString:))
-            .flatMap { storedFallbackID in
-                loadedConfigurations.contains(where: { $0.id == storedFallbackID }) ? storedFallbackID : nil
-            }
         self.chatGPTPlanUnavailableSince = UserDefaults.standard.object(forKey: Self.chatGPTPlanUnavailableSinceKey) as? Date
         self.chatGPTPlanUnavailableReason = UserDefaults.standard.string(forKey: Self.chatGPTPlanUnavailableReasonKey)
             .flatMap(ChatGPTPlanUnavailableReason.init(rawValue:))
@@ -83,6 +79,8 @@ final class ProviderConfigurationStore: ObservableObject {
         // exactly as it is until the user changes a model themselves.
         if storedConfigurations.wasReadCompletely {
             Self.saveConfigurations(loadedConfigurations, keepingUnreadableEntries: [])
+            // Only then, too: a fallback may be one of the setups this build couldn't read.
+            fallbackListStore.dropEntries(notIn: Set(loadedConfigurations.map(\.id)))
         }
         chatGPTPlanAccountChangeSubscription = ChatGPTPlanAccount.shared.objectWillChange.sink { [weak self] _ in
             self?.objectWillChange.send()
@@ -92,6 +90,9 @@ final class ProviderConfigurationStore: ObservableObject {
             self?.clearChatGPTPlanUnavailable()
         }
         serviceAccountChangeSubscription = ServiceAccountStore.shared.objectWillChange.sink { [weak self] _ in
+            self?.objectWillChange.send()
+        }
+        fallbackListChangeSubscription = fallbackListStore.objectWillChange.sink { [weak self] _ in
             self?.objectWillChange.send()
         }
     }
@@ -157,9 +158,7 @@ final class ProviderConfigurationStore: ObservableObject {
     /// models and layers; only removing the account deletes it.
     func delete(id: UUID) {
         configurations.removeAll { $0.id == id }
-        if fallbackConfigurationID == id {
-            setFallbackConfiguration(id: nil)
-        }
+        fallbackListStore.remove(configurationIdentifier: id)
         if activeConfigurationID == id {
             activeConfigurationID = configurations.first?.id
             if let newActiveID = activeConfigurationID {
@@ -177,25 +176,29 @@ final class ProviderConfigurationStore: ObservableObject {
         return ServiceAccountStore.shared.key(forLanguageModel: configuration)
     }
 
-    // MARK: - Fallback for the ChatGPT plan
+    // MARK: - Fallback models
 
-    /// The fallback model, when one is chosen and still exists.
+    /// The user's fallback list, in the order it's tried.
+    var fallbackEntries: [LanguageModelFallbackEntry] {
+        fallbackListStore.entries
+    }
+
+    /// Models the user set up that aren't in the fallback list yet (Settings › Models' "Add a fallback").
+    var fallbackEntryChoices: [ProviderConfiguration] {
+        let listedConfigurationIdentifiers = Set(fallbackEntries.map(\.configurationIdentifier))
+        return configurations.filter { !listedConfigurationIdentifiers.contains($0.id) }
+    }
+
+    /// The ChatGPT plan's fallback until every model pick goes through the list: the first listed model that isn't the
+    /// ChatGPT plan.
     var fallbackConfiguration: ProviderConfiguration? {
-        configurations.first(where: { $0.id == fallbackConfigurationID })
-    }
-
-    /// Models that can stand in for the ChatGPT plan: every other ready model.
-    var fallbackCandidates: [ProviderConfiguration] {
-        configurations.filter { $0.kind != .chatGPTPlan && isReady($0) }
-    }
-
-    func setFallbackConfiguration(id: UUID?) {
-        fallbackConfigurationID = id
-        if let id {
-            UserDefaults.standard.set(id.uuidString, forKey: Self.fallbackIDKey)
-        } else {
-            UserDefaults.standard.removeObject(forKey: Self.fallbackIDKey)
+        for fallbackEntry in fallbackEntries {
+            if let listedConfiguration = configurations.first(where: { $0.id == fallbackEntry.configurationIdentifier }),
+               listedConfiguration.kind != .chatGPTPlan {
+                return listedConfiguration
+            }
         }
+        return nil
     }
 
     /// The configuration the next turn should use: the active one, or the

@@ -72,16 +72,17 @@
   (`TranscriptionProviderChoice`), language model (`ProviderConfigurationStore`), text-to-speech (`SpeechOutputMode`). Multimodal is
   optional — a text-only model still talks and chats; `ProviderConfiguration.supportsVision` decides whether screenshots are sent.
   Settings › Models shows one layer at a time as tabs (`ModelsSettingsTab`: Language model, Speech-to-text, Voice — the text-to-speech
-  layer), opening on the first layer that needs setup each visit (`initialTab`); the tab never changes by itself afterwards.
+  layer), opening on the first layer that needs setup each visit (`initialTab`); the tab never changes by itself afterwards. The
+  Language model tab lists the models, then the fallback list "If it can't answer, use…" (see Fallback models).
 - **Onboarding** (`OnboardingPane`, one decision per step, `OnboardingStep`): 1 Welcome (stacked logo `BrandStackedLockup` —
   `BrandMark` + template `Wordmark` assets —, the Mac line in Fraunces and the sentence that says an Elf is an AI agent) → 2 Your Elf
   (a suggested name from `ElfNameSuggestions` with "Suggest another" — never the placeholder "elf" —, `ElfAvatar` preview (always Igloo
   Blue) and an optional picture (`ElfAvatarPictureButtons`), optional description, the Researcher / Writer starter Elfs under a
   collapsed "Add more Elfs (optional)", unchecked by default, added at Finish; "Import an .elf file…") → 3 Model (one card holding
-  `LanguageModelLayerSection`: "Add a model" opens the add sheet with every option — the ChatGPT plan, every cloud API, and On this
-  Mac, where Ollama opens the download helper — and "Custom URL…" opens it at the address) → 4 Voice (how the Elf hears — Apple
-  on-device by default, "Change how it hears" — and the natural voice: `OnboardingNaturalVoice`, Kokoro 82M with its box ticked and a
-  short voice list; when the user
+  `LanguageModelLayerSection`, without the fallback list: "Add a model" opens the add sheet with every option — the ChatGPT plan,
+  every cloud API, and On this Mac, where Ollama opens the download helper — and "Custom URL…" opens it at the address) → 4 Voice
+  (how the Elf hears — Apple on-device by default, "Change how it hears" — and the natural voice: `OnboardingNaturalVoice`, Kokoro 82M
+  with its box ticked and a short voice list; when the user
   moves on with it ticked, `CompanionManager.startNaturalVoiceDownload` downloads it in the background and switches the voice to it
   once ready unless the user changed the voice meanwhile; `NaturalVoiceDownloadStatusRow` follows it on the later steps and in the
   tutorial) → 5 Shortcut and permissions → 6 Dictate (`OnboardingDictationControls`: the Dictate key, hold or tap, the fn-key warning,
@@ -384,12 +385,13 @@
   system prompt as `instructions`, no `max_output_tokens`/`temperature`, tools in one `elfhub_screen` namespace, `include:
   reasoning.encrypted_content`; output items are kept verbatim (`.openAIResponsesRawItem`, ids stripped except reasoning) for the tool
   follow-up; a reply counts only on `response.completed`; plan errors (`ChatGPTPlanUsageError`: usage limit, unavailable, not eligible,
-  unsupported capability, …) come from HTTP bodies or `response.failed`, and the usage limit is never retried. Fallback: the user picks a
-  fallback model on the card; `ProviderConfigurationStore.configurationForNextTurn()` (`LanguageModelTurnRouting`) answers with it while the
-  plan can't be used and for an hour after the plan hit its usage limit or proved ineligible (`ChatGPTPlanUnavailableReason`, recorded only
-  when a switch happens; other plan errors move just that turn), then tries the plan again; a new sign-in ends the pause; the active model
-  never changes. When the plan fails mid-turn, `CompanionTurnPipeline.runTurn` reruns the model part on the fallback (same screenshot if it
-  fits the fallback's `ModelVisionProfile`, else a new one), `CompanionManager` stops the spoken reply,
+  unsupported capability, …) come from HTTP bodies or `response.failed`, and the usage limit is never retried. Fallback: the first model
+  in the fallback list (see Fallback models) that isn't the plan (`ProviderConfigurationStore.fallbackConfiguration`, until every model
+  pick goes through the list); `ProviderConfigurationStore.configurationForNextTurn()` (`LanguageModelTurnRouting`) answers with it
+  while the plan can't be used and for an hour after the plan hit its usage limit or proved ineligible (`ChatGPTPlanUnavailableReason`,
+  recorded only when a switch happens; other plan errors move just that turn), then tries the plan again; a new sign-in ends the pause;
+  the active model never changes. When the plan fails mid-turn, `CompanionTurnPipeline.runTurn` reruns the model part on the fallback
+  (same screenshot if it fits the fallback's `ModelVisionProfile`, else a new one), `CompanionManager` stops the spoken reply,
   `TextChatViewModel.restartExchangeAfterLanguageModelSwitch` keeps any partial reply as interrupted, and a `LanguageModelSwitchNotice`
   shows as a pill hint (not repeated over running actions) and a dismissible notice in the chat whose turn switched
   (`LanguageModelSwitchChatNotice`; its button offers the fix, see Fallback models); the fallback's answer goes into that same chat.
@@ -400,11 +402,25 @@
   no card — the plan is the row under "Your ChatGPT plan" in the Add a model sheet ("ChatGPT plan · Sign in · no API key"), a row in the
   model list once set up (model and account; "needs sign-in", and a "usage limit · using <fallback>" badge during the hour's pause), and its
   editor `ChatGPTPlanEditor` (Continue with ChatGPT, model picker from `/v1/models`, "Using ChatGPT plan" + Manage usage, sees-screen
-  toggle, fallback picker) opened from the sheet or the row's pencil; `finishesChatGPTPlanSignIn` (on `LanguageModelLayerSection`, so
-  onboarding and Settings) creates the ChatGPT model and makes it active only right after a sign-in, via `consumeNewlyCompletedSignIn()`,
-  even if the editor was closed meanwhile and the one-time `ChatGPTPlanWelcomeSheet`. Speech-to-text and voice are not covered by the plan.
+  toggle, a line pointing to the fallback list under Language model) opened from the sheet or the row's pencil;
+  `finishesChatGPTPlanSignIn` (on `LanguageModelLayerSection`, so onboarding and Settings) creates the ChatGPT model and makes it active
+  only right after a sign-in, via `consumeNewlyCompletedSignIn()`, even if the editor was closed meanwhile and the one-time
+  `ChatGPTPlanWelcomeSheet`. Speech-to-text and voice are not covered by the plan.
   The button shows the ChatGPT logo when an approved `ChatGPTLogo` asset is added to `Assets.xcassets`.
 - **Fallback models** (phase 5, in progress; the ChatGPT-plan fallback above is replaced as tasks land):
+  **The list** lives in `LanguageModelFallbackListStore` (`.shared`; a throwaway suite in the test host) as JSON under
+  `languageModelFallbackList`: up to 3 `LanguageModelFallbackEntry`s, each model once, in the order they're tried. The first launch with
+  no list moves the old ChatGPT-plan fallback (`languageModelFallbackProviderID`) into entry 1, tick off; it never runs again once a list
+  is saved, so a list the user emptied stays empty. Entry 1 is mirrored back into `languageModelFallbackProviderID` (removed when the list
+  is empty), so an older build keeps its plan fallback. An element that doesn't decode is skipped and gone at the next edit; a value that
+  isn't a JSON array is never written over until the user adds a model. `ProviderConfigurationStore(fallbackListStore:)` re-publishes the
+  list, drops entries whose model is gone at load (only when every saved model was read) and on `delete(id:)`, and offers
+  `fallbackEntries` and `fallbackEntryChoices`. The old plan pause keys (`chatGPTPlanUnavailableSince`, `…Reason`) are removed at launch.
+  **Settings › Models › Language model** ends with "If it can't answer, use…" (`LanguageModelFallbackListSection`; not in onboarding):
+  numbered rows ("1. Claude", detail "model · sees screen" or "· text only", plus what it still needs) with Try earlier / Try later /
+  Remove; under a cloud entry, when some model keeps its requests off the internet, the tick "Also for models on this Mac or your
+  network"; "None yet" when empty; "Add a fallback" (secondary menu of the models set up but not listed; its help says "Up to 3
+  fallbacks" when full, "Set up another model first" when nothing is left). The rules are behind the caption's ⓘ.
   `LanguageModelFallbackReason.forFailure` decides which failure lets any model give way, never looking at which model failed (a Claude
   401 is `keyRejected`, never a plan error): a typed `ChatGPTPlanUsageError` that `switchesToFallbackModel`, `SpendLimitReachedError`,
   HTTP 429 (`rateLimited`), every 5xx (500–599: proxies answer outages with 520–524) and a stream error (`outage(.serverError)`), 408 and

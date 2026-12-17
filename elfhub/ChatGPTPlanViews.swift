@@ -5,8 +5,8 @@
 //  "ChatGPT plan": one of the options in the language model's "Add a model"
 //  grid (onboarding's Models step and Settings › Models). Its editor signs in
 //  with ChatGPT, picks the model, shows that requests use the plan with a
-//  Manage usage link, and sets the fallback model for when the plan can't
-//  answer. `finishesChatGPTPlanSignIn` finishes a sign-in even when the
+//  Manage usage link, and points to the fallback list for when the plan
+//  can't answer. `finishesChatGPTPlanSignIn` finishes a sign-in even when the
 //  editor was closed meanwhile, and shows the one-time "You're using your
 //  ChatGPT plan" confirmation.
 //
@@ -166,7 +166,7 @@ struct ChatGPTPlanEditor: View {
                 .tint(DS.Colors.controlTint)
                 .pointerCursor()
 
-                fallbackPicker
+                fallbackListPointer
 
                 // Secondary, not blue: while another model is in use, the
                 // blue on this page belongs to that model.
@@ -195,7 +195,7 @@ struct ChatGPTPlanEditor: View {
             .foregroundColor(DS.Colors.warning)
             Text(providerConfigurationStore.fallbackConfiguration.map {
                 "elfhub is answering with \($0.displayName) for now and will try your ChatGPT plan again in about an hour."
-            } ?? "Pick a fallback model below to keep answering meanwhile.")
+            } ?? "Add a fallback under Language model to keep answering meanwhile.")
                 .font(DS.Typography.interface(size: 11))
                 .foregroundColor(DS.Colors.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -246,31 +246,12 @@ struct ChatGPTPlanEditor: View {
         }
     }
 
-    private var fallbackPicker: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("When the ChatGPT plan can't answer, use")
-                .font(DS.Typography.interface(size: 10, weight: .semibold))
-                .foregroundColor(DS.Colors.textTertiary)
-            Picker("", selection: Binding(
-                get: { providerConfigurationStore.fallbackConfigurationID },
-                set: { providerConfigurationStore.setFallbackConfiguration(id: $0) }
-            )) {
-                Text("No fallback — just tell me").tag(UUID?.none)
-                ForEach(providerConfigurationStore.fallbackCandidates) { candidateConfiguration in
-                    Text("\(candidateConfiguration.displayName) · \(candidateConfiguration.model)")
-                        .tag(Optional(candidateConfiguration.id))
-                }
-            }
-            .labelsHidden()
-            .pickerStyle(.menu)
-            .pointerCursor()
-            Text(providerConfigurationStore.fallbackCandidates.isEmpty
-                 ? "Add another model (with its key, or one on this Mac) to have a fallback for when your plan's limit is reached."
-                 : "Used when your plan's usage limit is reached; elfhub tells you when it switches and tries ChatGPT again after about an hour.")
-                .font(DS.Typography.interface(size: 10))
-                .foregroundColor(DS.Colors.textTertiary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
+    /// The plan's fallbacks are the list every model shares, set under Language model.
+    private var fallbackListPointer: some View {
+        Text("When the plan can't answer, elfhub uses your fallbacks under Language model.")
+            .font(DS.Typography.interface(size: 11))
+            .foregroundColor(DS.Colors.textTertiary)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     private var signOutButton: some View {

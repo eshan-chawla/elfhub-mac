@@ -112,6 +112,8 @@ struct SettingsTextLengthTests {
         "Say a phrase like “my address” while dictating, and the text you saved for it is typed instead. Saved on this Mac only.",
         "To share one of your kits, choose Publish… in its menu above. elfhub saves it as a .kit and opens the registry's upload page on GitHub, where you propose it. It's listed here once elfhub's maintainer has reviewed it and added it to the registry.",
         "Lets your Elf read the page in your browser straight from the page itself — faster and more complete than reading the screen. Clicks still ask as usual. Kits you add can also run their page commands on their own sites, in tabs the extension opens and closes.",
+        // Fallback models: the privacy rule behind the "If it can't answer, use…" section's ⓘ.
+        "A model on this Mac or your network uses a cloud fallback only when you allow it.",
     ]
 
     @Test func modelsPageComputedTextsStayShort() {

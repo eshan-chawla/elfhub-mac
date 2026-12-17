@@ -581,6 +581,12 @@ One entry per test file, with what it covers.
   tick decoding as off, `SpendLimitRouting.admitTurn`'s one notifying check, its stop naming the stopped model and its error with no
   model left); fixtures (`fallbackTestClaude`, `…Plan`, `…Gemini`, `…LlamaOnThisMac`, `…ModelOnTheNetwork`, `…OllamaCloudModel`),
   `selectForTest` and `fallbackEntry` in `LanguageModelFallbackTestSupport`
+- `LanguageModelFallbackListStoreTests` (each on its own throwaway suite: the ChatGPT plan's fallback becoming entry 1 once and an
+  emptied list staying empty, entry 1 mirrored to the older build's key, at most three and each model once, moving within the list, the
+  cloud tick kept per entry, a deleted model's entry dropped, the old plan pause keys removed at launch, an entry without the tick read
+  as off and an unreadable element skipped, a list value that isn't an array never written over, the model store offering only unlisted
+  models, re-publishing the list and forgetting a deleted model, the interim plan fallback; `LanguageModelFallbackListRows`' row details,
+  when the cloud tick shows, and the Add menu's help when it can add, when full and when nothing is left)
 - `LanguageModelReliabilityTests` (retry policy, cache breakpoints, effort gating, image labels, stop reasons, stream errors)
 - `BrowserExtensionFilesTests` (browser-extension/ files equal their embedded copies with none missing or extra, the extension ID is
   what Chrome derives from the manifest key, only the alarms / nativeMessaging / scripting / storage / tabGroups / tabs / userScripts

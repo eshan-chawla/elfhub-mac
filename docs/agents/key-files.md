@@ -109,9 +109,10 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `AccountKeyPicker`; removing a row keeps its key): `SpeechToTextLayerSection` (Apple, AssemblyAI, ElevenLabs Scribe with its model
   picker and "Dictate with Scribe v3", OpenAI live, a Whisper endpoint, a downloaded speech model; the language picker,
   `TranscriptionVocabularyRow`, "Words to recognize", and the retired-model note), `LanguageModelLayerSection` (`ProviderSettingsView` +
-  the text-only note + the ChatGPT sign-in finisher), `TextToSpeechLayerSection` (Apple voices, ElevenLabs, an OpenAI-compatible voice, a
-  downloaded voice, Don't speak; Preview voice); the on-device model assistant view (Ollama downloads, opened from the Add a model
-  sheet's Ollama row), Apple speech model status, `PushToTalkShortcutPicker`, `EscapeShortcutInfoRow`, `KeyCapsule`.
+  the text-only note + the fallback list, left out in onboarding (`showsFallbackList`) + the ChatGPT sign-in finisher),
+  `TextToSpeechLayerSection` (Apple voices, ElevenLabs, an OpenAI-compatible voice, a downloaded voice, Don't speak; Preview voice); the
+  on-device model assistant view (Ollama downloads, opened from the Add a model sheet's Ollama row), Apple speech model status,
+  `PushToTalkShortcutPicker`, `EscapeShortcutInfoRow`, `KeyCapsule`.
 - **`LanguageModelProviderCatalog.swift`** (~275 lines) — Language-model provider presets (cloud APIs with key pages, on-this-Mac servers)
   that build `ProviderConfiguration`s, each with a one-line setup hint for Connect, a one-line search summary (xAI: "Grok models, with an
   xAI API key"; Groq: "Fast open models … (not Grok)") and search aliases; `customOpenAICompatibleConfiguration` (text-only with tools
@@ -325,7 +326,9 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `isOnPrivateNetwork`); `LocalModelServerPreset`.
 - **`ProviderConfigurationStore.swift`** (~550 lines) — The user's persisted model configs and the active one (read one entry at a time: an
   entry a newer build wrote is kept exactly as stored and nothing is written back until the user changes a model, so a downgrade never
-  erases setups); builds providers (OpenAI's own API gets `max_completion_tokens`, `usesMaxCompletionTokens`; `makeProvider(for:
+  erases setups); the fallback list through its `LanguageModelFallbackListStore` (`fallbackEntries`, `fallbackEntryChoices`; re-published;
+  a removed model leaves the list; `fallbackConfiguration` is the plan's fallback for now: the first listed model that isn't the plan);
+  builds providers (OpenAI's own API gets `max_completion_tokens`, `usesMaxCompletionTokens`; `makeProvider(for:
   spendLimitEnforcement:)` counts usage and checks spend limits through the static `usageRecordingProvider`); `LocalModelServerDiscovery`
   (per-kind model detection incl. Anthropic and Gemini).
 - **`KeychainSecretStore.swift`** (~195 lines) — Keychain wrapper for account keys (`account(forServiceAccountIdentifier:)`), the ChatGPT
@@ -354,9 +357,16 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   model left is at a limit), `LanguageModelFallbackEntry` (up to 3; the tick that lets a cloud model answer for one on this Mac or the
   network), `LanguageModelWorkRequirement`, `LanguageModelPassOverReason`, `LanguageModelPassedOver`, `LanguageModelSelection` and
   `ProviderConfiguration.keepsRequestsOffTheInternet`.
-- **`ChatGPTPlanViews.swift`** (~450 lines) — `ChatGPTPlanEditor` (the plan's editor, opened from the Add a model sheet or its row),
-  `finishesChatGPTPlanSignIn` (finishes a sign-in and shows the welcome wherever the language model layer is), `ContinueWithChatGPTButton`,
-  `ChatGPTPlanWelcomeSheet`.
+- **`LanguageModelFallbackListStore.swift`** (~140 lines) — The user's fallback list (`languageModelFallbackList`, JSON in UserDefaults;
+  a throwaway suite in the test host): add (up to 3, each model once), remove, move, the cloud tick, dropping removed models; today's
+  ChatGPT-plan fallback becomes entry 1 once; entry 1 is mirrored to `languageModelFallbackProviderID` for an older build; elements it
+  can't read are skipped, a value that isn't a list is never written over until the user adds a model; the old plan pause keys go at launch.
+- **`LanguageModelFallbackListSection.swift`** (~185 lines) — Settings › Models › Language model's "If it can't answer, use…": the
+  numbered rows with Try earlier / Try later / Remove, the cloud tick under a cloud entry, "Add a fallback"; `LanguageModelFallbackListRows`
+  (pure: a row's detail, when the tick shows, the Add menu's help).
+- **`ChatGPTPlanViews.swift`** (~430 lines) — `ChatGPTPlanEditor` (the plan's editor, opened from the Add a model sheet or its row; its
+  fallbacks are the shared list, one line points there), `finishesChatGPTPlanSignIn` (finishes a sign-in and shows the welcome wherever
+  the language model layer is), `ContinueWithChatGPTButton`, `ChatGPTPlanWelcomeSheet`.
 - **`ModelProviderLists.swift`** (~420 lines) — Pure: what each Models layer lists and offers to add — `ModelProviderAddGroup` (ChatGPT plan
   / cloud / this Mac), `LanguageModelAddChoice` (title, one-line summary and search aliases for the Add a model search; Ollama opens
   downloads) and `LanguageModelAddChoices` (the groups, with Custom URL kept apart so the sheet pins it first; the plan's usage-limit pause),

@@ -28,7 +28,7 @@ struct ProviderSettingsView: View {
 
     /// The "Add a model" sheet, when open: adding, or editing a saved model.
     @State private var addModelSheetRequest: AddLanguageModelSheetRequest?
-    /// The ChatGPT plan's editor (sign-in, model, fallback) is open.
+    /// The ChatGPT plan's editor (sign-in, model) is open.
     @State private var isShowingChatGPTPlanEditor = false
     /// The Ollama download helper is open.
     @State private var isShowingOnDeviceModelDownloads = false
@@ -147,7 +147,7 @@ struct ProviderSettingsView: View {
             tone: configuration.supportsVision ? .positive : .neutral
         )]
         if !store.isReady(configuration) {
-            badges.append(ModelProviderRowBadge(text: notReadyBadgeText(for: configuration), tone: .warning))
+            badges.append(ModelProviderRowBadge(text: Self.notReadyBadgeText(for: configuration), tone: .warning))
         }
         // While the plan's limit is reached, turns go to the fallback: said
         // on the row, not only inside the plan's editor.
@@ -159,7 +159,8 @@ struct ProviderSettingsView: View {
         return badges
     }
 
-    private func notReadyBadgeText(for configuration: ProviderConfiguration) -> String {
+    /// What a model still needs. The fallback list's rows say the same (`LanguageModelFallbackListRows`).
+    static func notReadyBadgeText(for configuration: ProviderConfiguration) -> String {
         if configuration.model.isEmpty { return "pick a model" }
         return configuration.kind == .chatGPTPlan ? "needs sign-in" : "needs key"
     }

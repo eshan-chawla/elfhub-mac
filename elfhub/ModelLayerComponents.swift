@@ -656,6 +656,8 @@ struct AppleSpeechModelStatusRow: View {
 struct LanguageModelLayerSection: View {
     @ObservedObject var companionManager: CompanionManager
     @ObservedObject var providerConfigurationStore: ProviderConfigurationStore
+    /// Onboarding leaves the fallback list out: its model step asks one thing, which model thinks.
+    var showsFallbackList: Bool = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -673,6 +675,10 @@ struct LanguageModelLayerSection: View {
                         SettingsRowDetail(text: "Text-only model: it can't see your screen or act.")
                     }
                 }
+            }
+
+            if showsFallbackList {
+                LanguageModelFallbackListSection(providerConfigurationStore: providerConfigurationStore)
             }
         }
         // A ChatGPT sign-in finishes even if its editor was closed meanwhile.
