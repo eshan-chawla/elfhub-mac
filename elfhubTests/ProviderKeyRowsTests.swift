@@ -79,6 +79,31 @@ struct ProviderKeyRowsTests {
         #expect(!ProviderMonthSpendLine.isShown(for: .chatGPTPlan, providerStorageKeysMarkedFree: []))
     }
 
+    @Test func aKeyForAServerOnThisMacIsOnThisMacAndShowsNoMonthLine() {
+        let addressesByHostOnThisMac = [
+            "localhost": "http://localhost:1234/v1",
+            "127.0.0.1": "http://127.0.0.1:8080/v1",
+            "::1": "http://[::1]:8080/v1",
+            "studio.local": "http://studio.local:1234/v1",
+        ]
+        for (hostOnThisMac, address) in addressesByHostOnThisMac {
+            let localRow = ProviderKeyRow(kind: ServiceAccountKind(provider: .customEndpoint, customHost: hostOnThisMac), accounts: [])
+            #expect(localRow.usageProviderIdentity == .onThisMac, "\(hostOnThisMac)")
+            // The identity a model or speech server at that address is counted and checked under.
+            let localModelConfiguration = ProviderConfiguration(
+                kind: .openAICompatible, displayName: "Local", baseURL: address, model: "local-model", supportsVision: false
+            )
+            #expect(localRow.usageProviderIdentity == UsageProviderIdentity.forLanguageModel(localModelConfiguration), "\(hostOnThisMac)")
+            #expect(localRow.usageProviderIdentity == UsageProviderIdentity.forSpeechEndpoint(baseURL: address), "\(hostOnThisMac)")
+            // No "$0.00 this month · no limit · Set limit…" for a limit that could never apply, so none is stored under
+            // the host either (which would add a $0 card for it on Usage & limits).
+            #expect(!ProviderMonthSpendLine.isShown(for: localRow.usageProviderIdentity, providerStorageKeysMarkedFree: []))
+        }
+        let networkRow = ProviderKeyRow(kind: ServiceAccountKind(provider: .customEndpoint, customHost: "192.168.1.20"), accounts: [])
+        #expect(networkRow.usageProviderIdentity == .customHost("192.168.1.20"))
+        #expect(ProviderMonthSpendLine.isShown(for: networkRow.usageProviderIdentity, providerStorageKeysMarkedFree: []))
+    }
+
     @Test func setLimitEditsTheLimitOfTheRowsOwnProvider() {
         let customRow = ProviderKeyRow(kind: ServiceAccountKind(provider: .customEndpoint, customHost: "192.168.1.20"), accounts: [])
         let anthropicRow = ProviderKeyRow(kind: ServiceAccountKind(provider: .anthropic), accounts: [])

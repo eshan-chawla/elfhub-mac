@@ -28,9 +28,14 @@ struct ProviderKeyRow: Identifiable {
         ProviderAccountBalanceService.service(for: kind.provider)
     }
 
-    /// Whose spend and limit this row shows: the same identity the usage ledgers and the limit gate use.
+    /// Whose spend and limit this row shows: the same identity the usage ledgers and the limit gate use. A key saved for a
+    /// server on this Mac (an LM Studio or llama.cpp server with auth) is On this Mac, as what's sent there is counted:
+    /// free and never limited, so the row offers no limit that could never apply.
     var usageProviderIdentity: UsageProviderIdentity {
-        UsageProviderIdentity(serviceAccountKind: kind)
+        if let customHost = kind.customHost, LanguageModelPricing.isHostOnThisMac(customHost) {
+            return .onThisMac
+        }
+        return UsageProviderIdentity(serviceAccountKind: kind)
     }
 
     /// What Set limit… edits for this row.

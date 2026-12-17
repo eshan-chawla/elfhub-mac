@@ -133,7 +133,15 @@ enum LanguageModelPricing {
             return true
         }
         guard let host = host(of: baseURL) else { return false }
-        return host == "localhost" || host == "127.0.0.1" || host == "::1" || host == "[::1]" || host.hasSuffix(".local")
+        return isHostOnThisMac(host)
+    }
+
+    /// A host that is this Mac (loopback, or a `.local` name): what's sent there is counted as On this Mac. Providers &
+    /// keys asks this of a key's host, so the row's identity is the one its usage is counted under.
+    static func isHostOnThisMac(_ host: String) -> Bool {
+        let lowercasedHost = host.lowercased()
+        return lowercasedHost == "localhost" || lowercasedHost == "127.0.0.1" || lowercasedHost == "::1" || lowercasedHost == "[::1]"
+            || lowercasedHost.hasSuffix(".local")
     }
 
     static func host(of baseURL: String) -> String? {

@@ -190,7 +190,8 @@ One entry per test file, with what it covers.
   for OpenAI and WAV for other servers, both built without a file; the WAV header)
 - `ProviderKeyRowsTests` (keys grouped one row per provider in provider order with custom hosts last, which rows offer Check balance,
   each row's usage identity, the month spend line with "at least" for an
-  unknown month, no line for a host marked free or an always-free provider).
+  unknown month, no line for a host marked free or an always-free provider, a key for a host on this Mac counted as On this Mac with
+  no line, as its senders count it).
 - `ProviderAccountBalanceTests` (which models have a balance to read, one account per key, each service's request, reading OpenRouter /
   DeepSeek / ElevenLabs answers, errors, never from the test host)
 - `LanguageModelUsageTests` (each provider's counts with cached input apart, OpenRouter's cost, only known servers asked, the bundled price

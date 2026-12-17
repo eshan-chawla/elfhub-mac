@@ -200,7 +200,10 @@
   **Providers & keys** (`ProvidersAndKeysSettingsContent`) shows the same month beside each provider's key: `ProviderMonthSpendLine`
   ("$3.20 this month · limit $10.00", "· no limit", "at least $3.20 …" while the month is unknown) from one `SpendLimitGate.monthSpend()`
   read per render, passed to every card, and Set limit… (`SpendLimitEditorSheet`) for the row's `usageProviderIdentity`; a host marked
-  free shows no line, and the ChatGPT plan section shows none.
+  free shows no line, and the ChatGPT plan section shows none. A key for a host on this Mac (`LanguageModelPricing.isHostOnThisMac`,
+  the senders' own test: loopback or `.local`) is On this Mac, as an OpenAI-compatible model or a speech server there is counted, so
+  it shows no line and offers no limit that couldn't apply (nor a $0 card on Usage & limits); a Claude- or Gemini-format setup at
+  such an address is still counted under its host, and its card and limit are on Usage & limits.
   **Spend limits, checked** (`SpendLimitGate`; model requests below, speech and voice in the next paragraph): `check(_:)` /
   `check(languageModel:)` return `.allowed` without adding anything up when no limit applies to the provider or the total. Otherwise
   `monthSpend()` adds this local calendar month (`Calendar.current` read at each check, as the ledgers file entries and the page reads

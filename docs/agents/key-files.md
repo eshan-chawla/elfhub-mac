@@ -1069,11 +1069,11 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ConversationHistoryBudget.swift`** (~60 lines) — The history sent with each turn within a size budget: messages shortened (start and
   end kept), the total capped oldest first, the newest exchange always kept.
 - **`LanguageModelUsage.swift`** (~760 lines) — Model usage: `LanguageModelTokenPrices`, `LanguageModelPriceList` (the bundled
-  `LanguageModelPrices.json`, model matching), `LanguageModelPricing` (price list, reported cost, on this Mac, ChatGPT plan, unknown),
-  `LanguageModelUserPrices`, `LanguageModelUsageTotals` / `Entry` (provider-keyed) / `Summary`, `LanguageModelUsageLedger` (daily
-  totals saved on this Mac in `language-model-usage-v2.json`, migrating the old file once, or setting an unreadable one aside; unreadable
-  entries kept; `hasUnreadableUsage(inMonthKey:)`), `SpendLimitEnforcement` and `UsageRecordingLanguageModelProvider` (also the
-  spend-limit backstop before each request).
+  `LanguageModelPrices.json`, model matching), `LanguageModelPricing` (price list, reported cost, on this Mac — `isHostOnThisMac` —,
+  ChatGPT plan, unknown), `LanguageModelUserPrices`, `LanguageModelUsageTotals` / `Entry` (provider-keyed) / `Summary`,
+  `LanguageModelUsageLedger` (daily totals saved on this Mac in `language-model-usage-v2.json`, migrating the old file once, or setting
+  an unreadable one aside; unreadable entries kept; `hasUnreadableUsage(inMonthKey:)`), `SpendLimitEnforcement` and
+  `UsageRecordingLanguageModelProvider` (also the spend-limit backstop before each request).
 - **`LanguageModelUsageMigration.swift`** (~150 lines) — `LanguageModelUsageEntryVersion1` (what builds before phase 3 wrote),
   `LanguageModelUsageMigration` (version 1 model keys → provider identity, entries and user prices moved to their providers) and
   `LanguageModelUserPrices.migrateVersion1KeysIfNeeded`.
@@ -1143,9 +1143,10 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ServiceAccountViews.swift`** (~230 lines) — `AccountKeyPicker` (the key control every editor uses), `AccountAddGroup` (the groups of
   the Add a key grid), `ServiceAccountRemovalFallback`.
 - **`ProvidersAndKeysSettingsView.swift`** (~635 lines) — Settings › Providers & keys: `ProviderKeyRow` / `ProviderKeyRows` (keys grouped
-  one row per provider, each with its `usageProviderIdentity`), `ProviderMonthSpendLine` (the month's spend and limit line),
-  `ProvidersAndKeysSettingsContent` (the ChatGPT sign-in, each provider's keys with what uses them, its month spend and Set limit…,
-  per-row Check balance on press, Add another key, the key editor and removal flow, Add a key, the Add custom endpoint menu).
+  one row per provider, each with its `usageProviderIdentity`, On this Mac for a host there), `ProviderMonthSpendLine` (the month's
+  spend and limit line), `ProvidersAndKeysSettingsContent` (the ChatGPT sign-in, each provider's keys with what uses them, its month
+  spend and Set limit…, per-row Check balance on press, Add another key, the key editor and removal flow, Add a key, the Add custom
+  endpoint menu).
 - **`ElevenLabsScribeTranscriptionProvider.swift`** (~720 lines) — ElevenLabs Scribe realtime speech recognition:
   `ElevenLabsScribeProtocol` (pure: the model, v3 Live by default or v2 Realtime, chosen in the Scribe row's editor; address and
   keyterms within the budget, audio sent in chunks of at least 100 ms, the committing chunk ending in silence, `previous_text`
