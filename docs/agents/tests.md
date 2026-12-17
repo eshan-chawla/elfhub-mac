@@ -226,6 +226,13 @@ One entry per test file, with what it covers.
 - `UsageProviderIdentityTests` (each model setup's provider — services, custom hosts, on this Mac, ChatGPT plan —, saved as one string
   with unknown ones kept, lining up with Providers & keys rows, price list names and always-free providers, provider-scoped model keys,
   Gemini behind a proxy has no list price)
+- `UsageLedgerFileStorageTests` (a model entry with a newer build's category or pricing source and a speech entry with a new layer
+  written back value for value after a record and save, marking only their month; an undated one marking every month; entries that
+  aren't objects kept; a readable file round-tripping unchanged with nothing set aside; which files are wholly unreadable; a file that
+  isn't usage, or a newer version, copied aside at load before any save, for both ledgers; a copy that fails leaving the file unwritten
+  and every month unknown; a copy already made today reused, a different file under its name never overwritten; an unreadable version 1
+  file moved aside, or left with no v2 written when that fails; Reset removing set-aside copies and unreadable entries and lifting a
+  suspension; set-aside names and days; throwaway folders only)
 - `ConversationHistoryBudgetTests` (short chats unchanged, long messages keep start and end, oldest dropped first within the total, the
   newest always kept, the pipeline's history within the budget)
 - `StableRequestBytesTests` (the same request is the same bytes with sorted keys on Claude, OpenAI-compatible, Gemini and the

@@ -146,7 +146,18 @@
   named service its provider, any other address its own host), and a price the user sets for an unpriced model
   (`SpeechServiceUserPrices`, keyed `UsageModelKey.speech`, per hour or per million characters) applies when shown. Both ledgers give
   `[UsageSpendItem]` (day, provider, model key, cost or nil when unpriced; `spendItems`), which `UsageSpendTotals.dollarsByProvider`
-  adds up for the days asked — what phase 4's spend limits sum. **Voice characters** are counted where speech is made, so replies, side
+  adds up for the days asked — what phase 4's spend limits sum. **Usage files a build can't read** (`UsageLedgerFileStorage`): spend
+  limits rest on both files, so neither ledger may quietly empty itself and save over the user's history. Each entry is decoded on its
+  own (as `ProviderConfigurationStore` reads saved setups); one this build can't read — a newer build's category, pricing source or layer
+  — is kept as its JSON exactly as stored, uncounted, and written back after the readable ones. A file that isn't JSON, has no `entries`
+  list or a `version` above the one this build writes is copied at load, before any save (debounced, migration or at quit) can run, to
+  `<name>.unreadable-<yyyy-MM-dd>.json` (today, by `dayString`); a copy already under that name with the same bytes is enough, a
+  different one is never overwritten. When no copy can be made (`setAsideCopier` throws), the ledger sets `isSavingSuspended` and
+  writes nothing that session — `saveNow()` is its only write. A version 1 file that doesn't decode (no v2 file) is moved to its
+  set-aside name: it's never written, so nothing is lost, and the next launch can't pass over it. Such usage makes its month unknown:
+  `hasUnreadableUsage(inMonthKey:)` on each ledger is true for an unreadable entry dated in that month or with no day, a copy set aside in
+  that month (`setAsideDays`), or any month while saving is suspended. Reset usage also removes the set-aside copies, drops unreadable
+  entries and lifts a suspension. **Voice characters** are counted where speech is made, so replies, side
   Elfs' own voices, reminders and voice previews all count: `ElevenLabsTTSClient` and `OpenAICompatibleSpeechClient` report the
   sentence's characters (code points, so non-Latin text and emoji aren't undercounted) through
   `NetworkSpeechAudioRequest.perform`'s `onAccepted`, which runs after the 2xx check and before the

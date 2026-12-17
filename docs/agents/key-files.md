@@ -1063,10 +1063,11 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `read_page`, `click_element` (a whole number ≥ 1, else refused) and `open_app_or_website` count as screen calls (`isComputerUseCall`).
 - **`ConversationHistoryBudget.swift`** (~60 lines) — The history sent with each turn within a size budget: messages shortened (start and
   end kept), the total capped oldest first, the newest exchange always kept.
-- **`LanguageModelUsage.swift`** (~660 lines) — Usage and cost: `LanguageModelTokenPrices`, `LanguageModelPriceList` (the bundled
+- **`LanguageModelUsage.swift`** (~775 lines) — Usage and cost: `LanguageModelTokenPrices`, `LanguageModelPriceList` (the bundled
   `LanguageModelPrices.json`, model matching), `LanguageModelPricing` (price list, reported cost, on this Mac, ChatGPT plan, unknown),
   `LanguageModelUserPrices`, `LanguageModelUsageTotals` / `Entry` (provider-keyed) / `Period` / `Summary`, `LanguageModelUsageLedger` (daily
-  totals saved on this Mac in `language-model-usage-v2.json`, migrating the old file once) and `UsageRecordingLanguageModelProvider`.
+  totals saved on this Mac in `language-model-usage-v2.json`, migrating the old file once, or setting an unreadable one aside; unreadable
+  entries kept; `hasUnreadableUsage(inMonthKey:)`) and `UsageRecordingLanguageModelProvider`.
 - **`LanguageModelUsageMigration.swift`** (~150 lines) — `LanguageModelUsageEntryVersion1` (what builds before phase 3 wrote),
   `LanguageModelUsageMigration` (version 1 model keys → provider identity, entries and user prices moved to their providers) and
   `LanguageModelUserPrices.migrateVersion1KeysIfNeeded`.
@@ -1074,6 +1075,11 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   ChatGPT plan, on this Mac or other custom endpoints; one JSON string; `forLanguageModel`, `forSpeechEndpoint`, `customHostName`, `canBeMarkedFree`),
   `ServiceAccountProvider.priceListName`, `UsageModelKey` (provider-scoped model keys), `UsageSpendItem` / `UsageSpendTotals` (what spend
   limits add up) and `PriceListModelMatching` (exact or dated/suffixed model ids, longest wins).
+- **`UsageLedgerFileStorage.swift`** (~195 lines) — How both usage files are read and written so nothing a newer build wrote is
+  lost: `UsageLedgerFileReadResult` and `UsageLedgerFileStorage` (`read`: each entry decoded on its own, unreadable ones kept as their
+  JSON with their day; a file that isn't JSON, has no `entries` or a newer `version` is wholly unreadable; `fileData`: readable entries,
+  then the unreadable ones as read; `setAsideFileName` / `setAsideDays` / `setAsideUnreadableFile` / `removeSetAsideCopies` for
+  `<name>.unreadable-<yyyy-MM-dd>.json`; `unreadableUsageMayBelong` / `monthKey(ofDay:)`, the month rule both ledgers share).
 - **`SpendLimitPolicy.swift`** (~170 lines) — The pure spend-limit decision: `SpendLimitScope`, `SpendLimits`, `MonthSpend`,
   `SpendLimitStanding`, `SpendLimitDecision` (allow, approaching at 80%, stop) and `SpendLimitPolicy.decision` (free providers never
   limited; the provider's limit is reported before the total; an unreadable month stops only where a limit applies), plus
@@ -1081,9 +1087,10 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`SpendLimitStore.swift`** (~120 lines) — `SpendLimitStore` (`@MainActor`, UserDefaults on this Mac): the monthly limits (per provider
   and total), private-network hosts marked free, limit notices already shown (this month's only) and the month whose unreadable usage the
   user accepted; `shared` uses a throwaway suite in the test host.
-- **`SpeechServiceUsage.swift`** (~360 lines) — Speech and voice usage: `SpeechUsageLayer`, `SpeechServiceUsageTarget` / `Report` /
+- **`SpeechServiceUsage.swift`** (~435 lines) — Speech and voice usage: `SpeechUsageLayer`, `SpeechServiceUsageTarget` / `Report` /
   `Reporter`, `SpeechServicePriceList` (the bundled `SpeechServicePrices.json`), `SpeechServicePricing` (billed seconds, minimum per send),
-  `SpeechServiceUserPrices`, `SpeechServiceUsageTotals` / `Entry` and `SpeechServiceUsageLedger` (`speech-usage.json`, `spendItems`).
+  `SpeechServiceUserPrices`, `SpeechServiceUsageTotals` / `Entry` and `SpeechServiceUsageLedger` (`speech-usage.json`, `spendItems`;
+  unreadable entries kept, an unreadable file set aside, `hasUnreadableUsage(inMonthKey:)`).
 - **`SpeechToTextUsageCounting.swift`** (~255 lines) — Speech-to-text seconds counted where the audio is sent:
   `SpeechToTextSessionTally` (locked, any thread: audio sent, or connection time for AssemblyAI by a monotonic clock; reports once
   when the session ends, only if the connection opened), the services' usage targets (`.assemblyAIStream`, `.openAILiveStream`,

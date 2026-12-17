@@ -12,11 +12,14 @@
 //  records into `SpeechServiceUsageLedger.shared`. Each report is priced when
 //  recorded from `SpeechServicePrices.json` (dated, editable), free on this
 //  Mac, or left unpriced for the user to price. Counts stay on this Mac in
-//  ~/Library/Application Support/elfhub/Usage/speech-usage.json.
+//  ~/Library/Application Support/elfhub/Usage/speech-usage.json; an entry a
+//  newer build wrote is kept as stored, and a file this build can't read is
+//  set aside before any save (`UsageLedgerFileStorage`).
 //
 
 import Combine
 import Foundation
+import os
 
 // MARK: - What is reported
 
@@ -255,24 +258,77 @@ final class SpeechServiceUsageLedger: ObservableObject {
         }
     }
 
+    /// The `version` this build writes (`{"version": 1, "entries": [...]}`).
+    private static let storageFileVersion = 1
+
     @Published private(set) var entries: [SpeechServiceUsageEntry] = []
+    /// True when a usage file this build couldn't read couldn't be copied aside either: nothing is written this session,
+    /// so the file stays as it was for a build that can read it. Reset usage lifts it.
+    private(set) var isSavingSuspended = false
+
+    /// Entries a newer build wrote that this build can't read (a new layer or pricing source), each as its JSON exactly
+    /// as stored; written back after the readable ones so the file never loses them.
+    private var unreadableEntryData: [Data] = []
+    /// Each unreadable entry's day, nil when it has none; in the same order as `unreadableEntryData`.
+    private var unreadableEntryDays: [String?] = []
 
     let storageFileURL: URL
     private let priceList: SpeechServicePriceList
+    private let setAsideCopier: (URL, URL) throws -> Void
     private var pendingSaveTask: Task<Void, Never>?
 
-    init(storageDirectoryURL: URL, priceList: SpeechServicePriceList = .bundled) {
+    /// `setAsideCopier` copies a usage file this build can't read to its set-aside name (tests make it fail).
+    init(
+        storageDirectoryURL: URL,
+        priceList: SpeechServicePriceList = .bundled,
+        setAsideCopier: @escaping (URL, URL) throws -> Void = { try FileManager.default.copyItem(at: $0, to: $1) }
+    ) {
         self.storageFileURL = storageDirectoryURL.appendingPathComponent(Self.storageFileName)
         self.priceList = priceList
-        if let storedData = try? Data(contentsOf: storageFileURL),
-           let storedLedgerFile = try? JSONDecoder().decode(StoredLedgerFile.self, from: storedData) {
-            entries = storedLedgerFile.entries
+        self.setAsideCopier = setAsideCopier
+        if FileManager.default.fileExists(atPath: storageFileURL.path) {
+            loadStoredFile()
         }
     }
 
-    private struct StoredLedgerFile: Codable {
-        var version = 1
-        var entries: [SpeechServiceUsageEntry]
+    private var storageDirectoryURL: URL { storageFileURL.deletingLastPathComponent() }
+
+    /// Reads the file entry by entry. A file this build can't read at all is copied aside here, before anything could
+    /// be saved over it.
+    private func loadStoredFile() {
+        guard let storedData = try? Data(contentsOf: storageFileURL) else {
+            setAsideUnreadableStoredFile()
+            return
+        }
+        let readResult = UsageLedgerFileStorage.read(
+            storedData,
+            entryType: SpeechServiceUsageEntry.self,
+            highestKnownVersion: Self.storageFileVersion
+        )
+        guard !readResult.isWholeFileUnreadable else {
+            setAsideUnreadableStoredFile()
+            return
+        }
+        entries = readResult.readableEntries
+        unreadableEntryData = readResult.unreadableEntryData
+        unreadableEntryDays = readResult.unreadableEntryDays
+        if !unreadableEntryData.isEmpty {
+            companionLogger.error("Some speech usage entries couldn't be read; they're kept as they were.")
+        }
+    }
+
+    private func setAsideUnreadableStoredFile() {
+        let didSetAside = UsageLedgerFileStorage.setAsideUnreadableFile(
+            at: storageFileURL,
+            day: LanguageModelUsageLedger.dayString(for: Date()),
+            setAsideCopier: setAsideCopier
+        )
+        if didSetAside {
+            companionLogger.error("The speech usage file couldn't be read; a copy was set aside before starting a new one.")
+        } else {
+            isSavingSuspended = true
+            companionLogger.error("The speech usage file couldn't be read or copied aside; usage won't be saved this session.")
+        }
     }
 
     var pricesAsOf: String { priceList.pricesAsOf }
@@ -329,11 +385,29 @@ final class SpeechServiceUsageLedger: ObservableObject {
         }
     }
 
+    /// Whether usage this build can't count may belong to `monthKey` ("yyyy-MM"), so that month's spend is unknown:
+    /// an unreadable entry dated in that month or undated, a file set aside in that month, or a file that couldn't be
+    /// set aside this session (its months are unknown, so every month).
+    func hasUnreadableUsage(inMonthKey monthKey: String) -> Bool {
+        if isSavingSuspended { return true }
+        return UsageLedgerFileStorage.unreadableUsageMayBelong(
+            toMonthKey: monthKey,
+            unreadableEntryDays: unreadableEntryDays,
+            setAsideDays: UsageLedgerFileStorage.setAsideDays(in: storageDirectoryURL, forFileNamed: Self.storageFileName)
+        )
+    }
+
+    /// Clears everything this ledger kept: entries, unreadable entries, the file and its set-aside copies. The user
+    /// chose to start from zero, so a suspension is lifted too.
     func resetUsage() {
         entries = []
+        unreadableEntryData = []
+        unreadableEntryDays = []
+        isSavingSuspended = false
         pendingSaveTask?.cancel()
         pendingSaveTask = nil
         try? FileManager.default.removeItem(at: storageFileURL)
+        UsageLedgerFileStorage.removeSetAsideCopies(in: storageDirectoryURL, forFileNamed: Self.storageFileName)
     }
 
     private func scheduleSave() {
@@ -345,11 +419,17 @@ final class SpeechServiceUsageLedger: ObservableObject {
         }
     }
 
-    /// Writes the file at once (also used by tests, and at quit).
+    /// Writes the file at once (also used by tests, and at quit). The one place this ledger writes its file, so a
+    /// suspension here holds for the debounced save and the save at quit alike.
     func saveNow() {
         pendingSaveTask?.cancel()
         pendingSaveTask = nil
-        guard let encodedData = try? JSONEncoder().encode(StoredLedgerFile(entries: entries)) else { return }
+        guard !isSavingSuspended else { return }
+        guard let encodedData = try? UsageLedgerFileStorage.fileData(
+            version: Self.storageFileVersion,
+            readableEntries: entries,
+            keepingUnreadableEntries: unreadableEntryData
+        ) else { return }
         try? FileManager.default.createDirectory(at: storageFileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? encodedData.write(to: storageFileURL, options: .atomic)
     }

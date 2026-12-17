@@ -20,12 +20,15 @@
 //  Only counts are kept — never what was asked or answered — in
 //  ~/Library/Application Support/elfhub/Usage/, on this Mac only.
 //  Entries are keyed by provider (language-model-usage-v2.json); the file
-//  older builds wrote is migrated once and left as it was. The
+//  older builds wrote is migrated once and left as it was. An entry a newer
+//  build wrote is kept as stored, and a file this build can't read is set
+//  aside before any save (`UsageLedgerFileStorage`). The
 //  estimate is no bill: the provider's own usage page is the source of truth.
 //
 
 import Combine
 import Foundation
+import os
 
 // MARK: - Prices
 
@@ -378,11 +381,25 @@ final class LanguageModelUsageLedger: ObservableObject {
     /// Saved this long after the last request, so a burst writes once.
     static let saveDelaySeconds = 2.0
 
-    @Published private(set) var entries: [LanguageModelUsageEntry] = []
+    /// The `version` this build writes in the v2 file (`{"version": 2, "entries": [...]}`).
+    private static let storageFileVersion = 2
 
+    @Published private(set) var entries: [LanguageModelUsageEntry] = []
+    /// True when a usage file this build couldn't read couldn't be copied aside either: nothing is written this session,
+    /// so the file stays as it was for a build that can read it. Reset usage lifts it.
+    private(set) var isSavingSuspended = false
+
+    /// Entries a newer build wrote that this build can't read (a new category or pricing source), each as its JSON
+    /// exactly as stored; written back after the readable ones so the file never loses them.
+    private var unreadableEntryData: [Data] = []
+    /// Each unreadable entry's day, nil when it has none; in the same order as `unreadableEntryData`.
+    private var unreadableEntryDays: [String?] = []
+
+    private let storageDirectoryURL: URL
     private let storageFileURL: URL
     private let version1StorageFileURL: URL
     private let priceList: LanguageModelPriceList
+    private let setAsideCopier: (URL, URL) throws -> Void
     private var pendingSaveTask: Task<Void, Never>?
 
     static var defaultStorageDirectoryURL: URL {
@@ -398,34 +415,90 @@ final class LanguageModelUsageLedger: ObservableObject {
     }
 
     /// `savedConfigurationsForMigration` is asked only when a version 1 file is migrated, so the saved setups
-    /// are read once, and never by a test that has no such file.
+    /// are read once, and never by a test that has no such file. `setAsideCopier` copies a usage file this build
+    /// can't read to its set-aside name (tests make it fail).
     init(
         storageDirectoryURL: URL,
         priceList: LanguageModelPriceList = .bundled,
-        savedConfigurationsForMigration: @escaping () -> [ProviderConfiguration] = { ProviderConfigurationStore.savedConfigurationsForUsageMigration() }
+        savedConfigurationsForMigration: @escaping () -> [ProviderConfiguration] = { ProviderConfigurationStore.savedConfigurationsForUsageMigration() },
+        setAsideCopier: @escaping (URL, URL) throws -> Void = { try FileManager.default.copyItem(at: $0, to: $1) }
     ) {
+        self.storageDirectoryURL = storageDirectoryURL
         self.storageFileURL = storageDirectoryURL.appendingPathComponent(Self.storageFileName)
         self.version1StorageFileURL = storageDirectoryURL.appendingPathComponent(Self.version1StorageFileName)
         self.priceList = priceList
+        self.setAsideCopier = setAsideCopier
         if FileManager.default.fileExists(atPath: storageFileURL.path) {
-            if let storedData = try? Data(contentsOf: storageFileURL),
-               let storedLedgerFile = try? JSONDecoder().decode(StoredLedgerFile.self, from: storedData) {
-                entries = storedLedgerFile.entries
+            loadStoredFile()
+        } else if FileManager.default.fileExists(atPath: version1StorageFileURL.path) {
+            if let version1Data = try? Data(contentsOf: version1StorageFileURL),
+               let version1LedgerFile = try? JSONDecoder().decode(StoredVersion1LedgerFile.self, from: version1Data) {
+                entries = LanguageModelUsageMigration.migratedEntries(
+                    version1LedgerFile.entries,
+                    savedConfigurations: savedConfigurationsForMigration()
+                )
+                // Saved at once so the version 1 file is read only this one time.
+                saveNow()
+            } else {
+                setAsideUnreadableVersion1File()
             }
-        } else if let version1Data = try? Data(contentsOf: version1StorageFileURL),
-                  let version1LedgerFile = try? JSONDecoder().decode(StoredVersion1LedgerFile.self, from: version1Data) {
-            entries = LanguageModelUsageMigration.migratedEntries(
-                version1LedgerFile.entries,
-                savedConfigurations: savedConfigurationsForMigration()
-            )
-            // Saved at once so the version 1 file is read only this one time.
-            saveNow()
         }
     }
 
-    private struct StoredLedgerFile: Codable {
-        var version = 2
-        var entries: [LanguageModelUsageEntry]
+    /// Reads the v2 file entry by entry. A file this build can't read at all is copied aside here, before anything
+    /// could be saved over it.
+    private func loadStoredFile() {
+        guard let storedData = try? Data(contentsOf: storageFileURL) else {
+            setAsideUnreadableStoredFile()
+            return
+        }
+        let readResult = UsageLedgerFileStorage.read(
+            storedData,
+            entryType: LanguageModelUsageEntry.self,
+            highestKnownVersion: Self.storageFileVersion
+        )
+        guard !readResult.isWholeFileUnreadable else {
+            setAsideUnreadableStoredFile()
+            return
+        }
+        entries = readResult.readableEntries
+        unreadableEntryData = readResult.unreadableEntryData
+        unreadableEntryDays = readResult.unreadableEntryDays
+        if !unreadableEntryData.isEmpty {
+            companionLogger.error("Some model usage entries couldn't be read; they're kept as they were.")
+        }
+    }
+
+    private func setAsideUnreadableStoredFile() {
+        let didSetAside = UsageLedgerFileStorage.setAsideUnreadableFile(
+            at: storageFileURL,
+            day: Self.dayString(for: Date()),
+            setAsideCopier: setAsideCopier
+        )
+        if didSetAside {
+            companionLogger.error("The model usage file couldn't be read; a copy was set aside before starting a new one.")
+        } else {
+            isSavingSuspended = true
+            companionLogger.error("The model usage file couldn't be read or copied aside; usage won't be saved this session.")
+        }
+    }
+
+    /// The version 1 file is never written, so moving it to its set-aside name loses nothing, marks the month, and
+    /// stops the next launch (which by then has a v2 file) from passing over it without a trace.
+    private func setAsideUnreadableVersion1File() {
+        let didSetAside = UsageLedgerFileStorage.setAsideUnreadableFile(
+            at: version1StorageFileURL,
+            day: Self.dayString(for: Date()),
+            setAsideCopier: setAsideCopier
+        )
+        guard didSetAside else {
+            // No v2 file is written either, so the next launch finds the version 1 file again and retries.
+            isSavingSuspended = true
+            companionLogger.error("The earlier model usage file couldn't be read or set aside; usage won't be saved this session.")
+            return
+        }
+        try? FileManager.default.removeItem(at: version1StorageFileURL)
+        companionLogger.error("The earlier model usage file couldn't be read; it was set aside.")
     }
 
     private struct StoredVersion1LedgerFile: Codable {
@@ -542,12 +615,33 @@ final class LanguageModelUsageLedger: ObservableObject {
         }
     }
 
+    /// Whether usage this build can't count may belong to `monthKey` ("yyyy-MM"), so that month's spend is unknown:
+    /// an unreadable entry dated in that month or undated, a file set aside in that month (the v2 file or the
+    /// version 1 file), or a file that couldn't be set aside this session (its months are unknown, so every month).
+    func hasUnreadableUsage(inMonthKey monthKey: String) -> Bool {
+        if isSavingSuspended { return true }
+        let setAsideDays = UsageLedgerFileStorage.setAsideDays(in: storageDirectoryURL, forFileNamed: Self.storageFileName)
+            + UsageLedgerFileStorage.setAsideDays(in: storageDirectoryURL, forFileNamed: Self.version1StorageFileName)
+        return UsageLedgerFileStorage.unreadableUsageMayBelong(
+            toMonthKey: monthKey,
+            unreadableEntryDays: unreadableEntryDays,
+            setAsideDays: setAsideDays
+        )
+    }
+
+    /// Clears everything this ledger kept: entries, unreadable entries, both files and their set-aside copies. The user
+    /// chose to start from zero, so a suspension is lifted too.
     func resetUsage() {
         entries = []
+        unreadableEntryData = []
+        unreadableEntryDays = []
+        isSavingSuspended = false
         pendingSaveTask?.cancel()
         pendingSaveTask = nil
         try? FileManager.default.removeItem(at: storageFileURL)
         try? FileManager.default.removeItem(at: version1StorageFileURL)
+        UsageLedgerFileStorage.removeSetAsideCopies(in: storageDirectoryURL, forFileNamed: Self.storageFileName)
+        UsageLedgerFileStorage.removeSetAsideCopies(in: storageDirectoryURL, forFileNamed: Self.version1StorageFileName)
     }
 
     private func scheduleSave() {
@@ -559,11 +653,17 @@ final class LanguageModelUsageLedger: ObservableObject {
         }
     }
 
-    /// Writes the file at once (also used by tests).
+    /// Writes the file at once (also used by tests). The one place this ledger writes its file, so a suspension
+    /// here holds for the debounced save, the migration's save and the save at quit alike.
     func saveNow() {
         pendingSaveTask?.cancel()
         pendingSaveTask = nil
-        guard let encodedData = try? JSONEncoder().encode(StoredLedgerFile(entries: entries)) else { return }
+        guard !isSavingSuspended else { return }
+        guard let encodedData = try? UsageLedgerFileStorage.fileData(
+            version: Self.storageFileVersion,
+            readableEntries: entries,
+            keepingUnreadableEntries: unreadableEntryData
+        ) else { return }
         try? FileManager.default.createDirectory(at: storageFileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? encodedData.write(to: storageFileURL, options: .atomic)
     }
