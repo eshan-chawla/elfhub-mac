@@ -657,6 +657,98 @@ struct LanguageModelFallbackSwitchTests {
         ) == nil)
     }
 
+    /// The final review's I2: the message already went to the model that failed, so a restart into a model at its spend
+    /// limit would end the turn with a stop saying nothing was sent, and hide the failure (a refused key, every turn).
+    @Test @MainActor func aRestartNeverGoesToAModelAtItsSpendLimitSoTheFailureItMetStands() {
+        let claudeAtItsLimit = selectForTest(
+            primary: fallbackTestGemini,
+            entries: [fallbackEntry(fallbackTestClaude)],
+            excluding: [fallbackTestGemini.id],
+            stopped: [fallbackTestClaude.id: sampleAnthropicSpendLimitReachedError()]
+        )
+        #expect(claudeAtItsLimit.answering == fallbackTestClaude)
+        #expect(claudeAtItsLimit.answeringSpendLimitCheck == .stopped(sampleAnthropicSpendLimitReachedError()))
+        let failuresThatWouldOtherwiseRestart: [Error] = [
+            httpError(401), httpError(429), URLError(.timedOut), ChatGPTPlanUsageError.usageLimitReached,
+        ]
+        for failure in failuresThatWouldOtherwiseRestart {
+            #expect(CompanionTurnPipeline.restartAfterFailure(
+                failure,
+                somethingStreamedInAttempt: false,
+                didActOnScreen: false,
+                didRunKitCommand: false,
+                didRunAToolThatChangesSomething: false,
+                nextSelection: claudeAtItsLimit
+            ) == nil, "\(failure)")
+        }
+        // A model under its limit left after one at it: the restart goes there.
+        let planPastClaudeAtItsLimit = selectForTest(
+            primary: fallbackTestGemini,
+            entries: [fallbackEntry(fallbackTestClaude), fallbackEntry(fallbackTestPlan)],
+            excluding: [fallbackTestGemini.id],
+            stopped: [fallbackTestClaude.id: sampleAnthropicSpendLimitReachedError()]
+        )
+        #expect(CompanionTurnPipeline.restartAfterFailure(
+            httpError(401),
+            somethingStreamedInAttempt: false,
+            didActOnScreen: false,
+            didRunKitCommand: false,
+            didRunAToolThatChangesSomething: false,
+            nextSelection: planPastClaudeAtItsLimit
+        ) == LanguageModelTurnRestart(reason: .keyRejected, configuration: fallbackTestPlan))
+    }
+
+    @Test @MainActor func aStopFoundOnlyAsARestartIsAdmittedGivesBackTheFailureTheTurnMet() throws {
+        // The chain found Claude under its limit, but a request landed before the restart was admitted.
+        let claudeUnderItsLimit = selectForTest(
+            primary: fallbackTestGemini, entries: [fallbackEntry(fallbackTestClaude)], excluding: [fallbackTestGemini.id]
+        )
+        do {
+            _ = try CompanionTurnPipeline.admitRestart(
+                claudeUnderItsLimit,
+                afterFailure: httpError(401),
+                notifyingCheck: { _ in .stopped(sampleAnthropicSpendLimitReachedError()) }
+            )
+            Issue.record("A restart into a model at its limit was admitted")
+        } catch LanguageModelProviderError.httpError(let statusCode, _) {
+            #expect(statusCode == 401)
+        } catch {
+            Issue.record("Expected the refused key, got \(error)")
+        }
+        // Under its limit, the restart is admitted with the one check that may tell the user (its heads-up).
+        var notifiedModels: [ProviderConfiguration] = []
+        #expect(try CompanionTurnPipeline.admitRestart(
+            claudeUnderItsLimit,
+            afterFailure: httpError(401),
+            notifyingCheck: { configuration in
+                notifiedModels.append(configuration)
+                return .allowed
+            }
+        ) == fallbackTestClaude)
+        #expect(notifiedModels == [fallbackTestClaude])
+    }
+
+    @Test @MainActor func atATurnsStartTheSpendLimitStopIsStillTheLastResort() {
+        // Before anything was sent, every model at its limit: phase 4's stop ends the turn and names the model it stopped.
+        let everyModelStopped = selectForTest(
+            primary: fallbackTestGemini,
+            entries: [fallbackEntry(fallbackTestClaude)],
+            stopped: [
+                fallbackTestGemini.id: sampleSpendLimitReachedError(),
+                fallbackTestClaude.id: sampleAnthropicSpendLimitReachedError(),
+            ]
+        )
+        do {
+            _ = try SpendLimitRouting.admitTurn(everyModelStopped, notifyingCheck: { _ in .stopped(sampleSpendLimitReachedError()) })
+            Issue.record("A turn with every model at its limit was admitted")
+        } catch let spendLimitReachedError as SpendLimitReachedError {
+            #expect(spendLimitReachedError.stopReason == sampleSpendLimitReachedError().stopReason)
+            #expect(spendLimitReachedError.stoppedConfigurationIdentifier == fallbackTestGemini.id)
+        } catch {
+            Issue.record("Expected the spend-limit stop, got \(error)")
+        }
+    }
+
     @Test @MainActor func eachModelIsTriedAtMostOncePerTurnAndStreamingIsCountedPerAttempt() {
         let attempts = CompanionTurnPipeline.TurnAttempts()
         attempts.start(on: fallbackTestGemini)

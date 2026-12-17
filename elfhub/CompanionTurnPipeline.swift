@@ -398,9 +398,11 @@ final class CompanionTurnPipeline {
         // Spend limits are acted on only when a model is chosen: here, before
         // any screenshot, and when a restart below is admitted. The pick
         // checks them quietly and `admitTurn` makes the one check that may
-        // tell the user; a turn whose every model is at a limit ends with the
-        // error that names the first of them. An admitted attempt is never
-        // stopped mid-reply, so its provider doesn't check again.
+        // tell the user; a turn whose every model is at a limit ends here,
+        // before anything is sent, with the error that names the first of
+        // them (a restart never ends that way: `restartAfterFailure`). An
+        // admitted attempt is never stopped mid-reply, so its provider
+        // doesn't check again.
         let turnSelection = providerConfigurationStore.selection(primary: turnPrimaryConfiguration, requirement: .answersTurn)
         var turnConfiguration = try SpendLimitRouting.admitTurn(
             turnSelection,
@@ -549,11 +551,12 @@ final class CompanionTurnPipeline {
                 try Task.checkCancellation()
                 // The next model may be paid where the failed one isn't, so
                 // it's admitted like a turn's start, before the switch is
-                // announced or a screenshot retaken. When every model left is
-                // at a limit, that stop ends the turn.
+                // announced or a screenshot retaken. A stop found only now
+                // gives back this failure (`admitRestart`).
                 let failedConfiguration = turnConfiguration
-                turnConfiguration = try SpendLimitRouting.admitTurn(
+                turnConfiguration = try Self.admitRestart(
                     nextSelection,
+                    afterFailure: error,
                     notifyingCheck: spendLimitGate.check(languageModel:)
                 )
                 onTurnAdmittedUnderSpendLimits(turnConfiguration)
@@ -606,8 +609,14 @@ final class CompanionTurnPipeline {
     /// limit never: a turn's limits are acted on only when its model is
     /// chosen); nothing would be done twice (`mayRestartTurnOnFallbackModel`:
     /// no screen steps, no kit command; and every tool the turn called only
-    /// read, `ElfToolsThatOnlyRead`, whatever the cause); and a model this
-    /// turn hasn't tried is left (`nextSelection` leaves out every one it tried).
+    /// read, `ElfToolsThatOnlyRead`, whatever the cause); a model this turn
+    /// hasn't tried is left (`nextSelection` leaves out every one it tried);
+    /// and it is under its spend limit. When every model left is at a limit
+    /// the chain hands back the first with its stop, which at a turn's start
+    /// is phase 4's last resort; here the message already went to the model
+    /// that failed, so a stop saying nothing was sent would be wrong and
+    /// would hide the real failure (a refused key, every turn): that failure
+    /// stands instead.
     static func restartAfterFailure(
         _ failure: Error,
         somethingStreamedInAttempt: Bool,
@@ -620,10 +629,30 @@ final class CompanionTurnPipeline {
               reason.allowsRestart(afterSomethingStreamed: somethingStreamedInAttempt),
               mayRestartTurnOnFallbackModel(didActOnScreen: didActOnScreen, didRunKitCommand: didRunKitCommand),
               !didRunAToolThatChangesSomething,
-              let nextConfiguration = nextSelection.answering else {
+              let nextConfiguration = nextSelection.answering,
+              nextSelection.answeringSpendLimitCheck == .allowed else {
             return nil
         }
         return LanguageModelTurnRestart(reason: reason, configuration: nextConfiguration)
+    }
+
+    /// Admits the model a failed turn starts over on, like a turn's start,
+    /// with the one spend-limit check that may tell the user (its heads-up
+    /// near the limit). A stop found only now (a request landed since the
+    /// quiet pick) doesn't end the turn with a stop saying nothing was sent:
+    /// the message already went to the model that failed, so `failure` is
+    /// thrown again and stands, as when the pick found the stop
+    /// (`restartAfterFailure`).
+    static func admitRestart(
+        _ nextSelection: LanguageModelSelection,
+        afterFailure failure: Error,
+        notifyingCheck: (ProviderConfiguration) -> SpendLimitCheck
+    ) throws -> ProviderConfiguration {
+        do {
+            return try SpendLimitRouting.admitTurn(nextSelection, notifyingCheck: notifyingCheck)
+        } catch is SpendLimitReachedError {
+            throw failure
+        }
     }
 
     /// Whether a fallback answers without the screen the user's own model
