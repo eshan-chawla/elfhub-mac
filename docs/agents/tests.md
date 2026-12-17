@@ -75,8 +75,9 @@ One entry per test file, with what it covers.
 - `OpenAITranscriptionRequestTests` (the `gpt-transcribe` preset, both request bodies, no language or keyterms, moving retired OpenAI
   models, the wait for long takes; `stream=true` only for OpenAI's own transcribe models, and reading the streamed events)
 - `OpenAILiveTranscriptionTests` (the transcription socket and its `session.update`, no words or language sent when there are none,
-  keywords cut to what OpenAI takes, audio as base64 in 24 kHz chunks, server messages, items in the order said, a failed item skipped and remembered,
-  commits at a pause after speech or a long stretch, never on silence alone, the choice with the OpenAI key)
+  keywords cut to what OpenAI takes, audio as base64 in 24 kHz chunks, server messages, items in the order said,
+  a failed item skipped and remembered, commits at a pause after speech or a long stretch, never on silence alone,
+  the choice with the OpenAI key)
 - `RecordingFallbackTranscriptionTests` (audible seconds counted, a take over the limit not kept; a failed, unstarted or empty stream
   transcribed from the recording, a stream's answer used as it is, a recording-only take; OpenAI live and Scribe sessions over a fake
   socket: an answer cut off by the grace deadline or by a socket that breaks after key-up, or with a failed OpenAI live stretch,
