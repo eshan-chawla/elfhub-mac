@@ -222,6 +222,81 @@ struct SpendLimitGateTests {
         #expect(try SpendLimitRouting.configurationForTurn(chosen: gpt54Configuration, check: { _ in .allowed }) == gpt54Configuration)
     }
 
+    @MainActor final class GateClock {
+        var now: Date
+        var calendar: Calendar
+
+        init(now: Date, timeZone: TimeZone) {
+            self.now = now
+            var calendarInTimeZone = Calendar(identifier: .gregorian)
+            calendarInTimeZone.timeZone = timeZone
+            self.calendar = calendarInTimeZone
+        }
+
+        func moveTo(timeZone: TimeZone) {
+            calendar.timeZone = timeZone
+        }
+    }
+
+    /// A gate over the fixture's store and ledgers whose clock and calendar the test moves.
+    private func makeGate(
+        spendLimitStore: SpendLimitStore,
+        languageModelLedger: LanguageModelUsageLedger,
+        speechLedger: SpeechServiceUsageLedger,
+        clock: GateClock
+    ) -> SpendLimitGate {
+        SpendLimitGate(
+            spendLimitStore: spendLimitStore,
+            languageModelUsageLedger: languageModelLedger,
+            speechServiceUsageLedger: speechLedger,
+            now: { clock.now },
+            currentCalendar: { clock.calendar }
+        )
+    }
+
+    @Test func theMonthFollowsATimeZoneChangeWhileTheAppRuns() throws {
+        let fixture = makeSpendLimitTestGate(today: today)
+        defer { fixture.cleanUp() }
+        fixture.store.setLimit(2.5, for: openAIScope)
+        // Filed mid-December in this Mac's own zone, so it's December wherever the gate's calendar is.
+        recordOneGPT54Request(into: fixture.languageModelLedger, on: localNoon(year: 2026, month: 12, day: 15))
+
+        // 20:00 UTC on 31 December is noon on the 31st at UTC−8 and 05:00 on 1 January at UTC+9.
+        let newYearsEveInUTC = try #require(ISO8601DateFormatter().date(from: "2026-12-31T20:00:00Z"))
+        let clock = GateClock(now: newYearsEveInUTC, timeZone: try #require(TimeZone(secondsFromGMT: -8 * 3600)))
+        let gate = makeGate(
+            spendLimitStore: fixture.store,
+            languageModelLedger: fixture.languageModelLedger,
+            speechLedger: fixture.speechLedger,
+            clock: clock
+        )
+        #expect(gate.check(languageModel: gpt54Configuration) == .stopped(SpendLimitReachedError(stopReason: .limitReached(
+            SpendLimitStanding(scope: openAIScope, spentDollars: 2.5, limitDollars: 2.5)))))
+
+        // Flown to UTC+9 with the app open: the very next check counts January, as new entries are filed.
+        clock.moveTo(timeZone: try #require(TimeZone(secondsFromGMT: 9 * 3600)))
+        #expect(gate.check(languageModel: gpt54Configuration) == .allowed)
+        #expect(gate.monthSpend().totalDollars == 0)
+    }
+
+    @Test func theMonthRollsOverAtLocalMidnight() throws {
+        let fixture = makeSpendLimitTestGate(today: today)
+        defer { fixture.cleanUp() }
+        fixture.store.setLimit(2.5, for: openAIScope)
+        let utcPlusOne = try #require(TimeZone(secondsFromGMT: 3600))
+        let clock = GateClock(now: try #require(ISO8601DateFormatter().date(from: "2026-12-31T22:30:00Z")), timeZone: utcPlusOne)  // 23:30
+        let gate = makeGate(
+            spendLimitStore: fixture.store,
+            languageModelLedger: fixture.languageModelLedger,
+            speechLedger: fixture.speechLedger,
+            clock: clock
+        )
+        recordOneGPT54Request(into: fixture.languageModelLedger, on: localNoon(year: 2026, month: 12, day: 20))
+        #expect(gate.check(languageModel: gpt54Configuration) != .allowed)
+        clock.now = try #require(ISO8601DateFormatter().date(from: "2026-12-31T23:10:00Z"))  // 00:10 on 1 January
+        #expect(gate.check(languageModel: gpt54Configuration) == .allowed)
+    }
+
     @Test func noLimitsMeansNothingIsAddedUp() {
         let fixture = makeSpendLimitTestGate(today: today, languageModelUsageFileContents:
             "{\"version\":2,\"entries\":[\(unreadableDecemberModelEntryJSON)]}")

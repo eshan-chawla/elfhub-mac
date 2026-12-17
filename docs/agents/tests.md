@@ -214,7 +214,8 @@ One entry per test file, with what it covers.
 - `SpendLimitGateTests` (this month's spend from models and speech, last month left out, the third request stopping at the limit, the
   approaching notice once a month per limit value and again after a raise, the reached notice with its two actions, always-free and
   marked-free providers left out of the total, an unreadable month stopping only limited providers until accepted, the unknown notice,
-  the exact chat, pill and spoken copy, a turn stopping before anything is sent, nothing added up without limits); support in
+  the exact chat, pill and spoken copy, a turn stopping before anything is sent, nothing added up without limits, the month following
+  a time-zone change while the app runs and rolling over at local midnight); support in
   `SpendLimitTestSupport.swift`
 - `UsagePageModelTests` (the periods' days, a provider's models and speech added up, unpriced speech and voice warned only under a limit,
   a price the user set counting, a private-network host markable free and then $0, requests without token counts shown for paid

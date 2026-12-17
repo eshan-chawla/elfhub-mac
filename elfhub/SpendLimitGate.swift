@@ -263,30 +263,32 @@ final class SpendLimitGate {
     private let languageModelUsageLedger: LanguageModelUsageLedger
     private let speechServiceUsageLedger: SpeechServiceUsageLedger
     private let now: () -> Date
-    private let calendar: Calendar
+    /// Read at every check, never kept: the ledgers file each entry under `Calendar.current` as it is when recorded, and
+    /// the Usage page reads it on each render, so after a time-zone change while elfhub runs all three count the same month.
+    private let currentCalendar: () -> Calendar
 
     init(
         spendLimitStore: SpendLimitStore,
         languageModelUsageLedger: LanguageModelUsageLedger,
         speechServiceUsageLedger: SpeechServiceUsageLedger,
         now: @escaping () -> Date = Date.init,
-        calendar: Calendar = .current
+        currentCalendar: @escaping () -> Calendar = { Calendar.current }
     ) {
         self.spendLimitStore = spendLimitStore
         self.languageModelUsageLedger = languageModelUsageLedger
         self.speechServiceUsageLedger = speechServiceUsageLedger
         self.now = now
-        self.calendar = calendar
+        self.currentCalendar = currentCalendar
     }
 
     /// This month's paid spend. Providers that are always free or that the user marked free are left out of the map and
     /// the total; an item with no known price adds nothing. Unknown while a ledger holds usage this build couldn't read,
     /// until the user chose to count from what's readable.
     func monthSpend() -> MonthSpend {
-        monthSpend(at: now())
+        monthSpend(at: now(), calendar: currentCalendar())
     }
 
-    private func monthSpend(at currentDate: Date) -> MonthSpend {
+    private func monthSpend(at currentDate: Date, calendar: Calendar) -> MonthSpend {
         let monthKey = SpendLimitMonth.monthKey(for: currentDate, calendar: calendar)
         let monthDayRange = SpendLimitMonth.dayRange(ofMonthContaining: currentDate, calendar: calendar)
 
@@ -353,13 +355,15 @@ final class SpendLimitGate {
         let isLimitedByProviderOrTotal = limits.limitDollars(for: .provider(providerIdentity)) != nil || limits.totalDollars != nil
         guard isLimitedByProviderOrTotal else { return .allowed }
 
-        // Read once, so the notice's month and the month that was added up can't differ at midnight.
+        // The date and calendar are read once, so the notice's month and the month that was added up can't differ at
+        // midnight or across a time-zone change.
         let currentDate = now()
+        let calendar = currentCalendar()
         let monthKey = SpendLimitMonth.monthKey(for: currentDate, calendar: calendar)
         let decision = SpendLimitPolicy.decision(
             for: providerIdentity,
             limits: limits,
-            monthSpend: monthSpend(at: currentDate),
+            monthSpend: monthSpend(at: currentDate, calendar: calendar),
             providerStorageKeysMarkedFree: spendLimitStore.providerStorageKeysMarkedFree
         )
         switch decision {

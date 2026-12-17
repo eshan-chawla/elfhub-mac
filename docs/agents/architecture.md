@@ -203,19 +203,21 @@
   free shows no line, and the ChatGPT plan section shows none.
   **Spend limits, checked** (`SpendLimitGate`; model requests below, speech and voice in the next paragraph): `check(_:)` /
   `check(languageModel:)` return `.allowed` without adding anything up when no limit applies to the provider or the total. Otherwise
-  `monthSpend()` adds this local calendar month from both ledgers' `spendItems` (user prices read from `SpendLimitStore.userDefaults`),
-  leaves out always-free and marked-free providers and unpriced items, and is unknown while either ledger `hasUnreadableUsage(inMonthKey:)`
-  unless the user accepted that month; `SpendLimitPolicy` decides (stop at the limit, approaching from 80%, both through `hasReached` /
-  `isApproaching`, which count a billionth of a dollar either side as the amount and which the page's meter asks too; the total is added
-  in storage-key order, `UsageSpendTotals.totalDollars`, by the gate and the page alike, so they agree to the last bit). Spend is what
-  the ledgers hold in memory, with no reservation, so what was already admitted (a turn under way, a request in flight) can take spend
-  past a limit, and speech reports reach the ledger on a main-actor hop, so a check can miss the last send by one run-loop turn (checks
-  are at key-down or reply start, never mid-reply). A stop is a `SpendLimitReachedError` carrying every line for chat, pill, voice,
-  speech-to-text and Dictate. Each notice (approaching, reached, unknown month) is raised once per key `<yyyy-MM>|<kind>|<scope>|<limit
-  with 2 decimals>`, so raising a limit re-arms it, through `onNotice`. `SpendLimitRouting.configurationForTurn` is the turn's seam: it
-  returns the chosen setup or throws; phase 5's fallback list goes there. **Where model requests are checked**:
-  `UsageRecordingLanguageModelProvider` is the backstop — `ProviderConfigurationStore.makeProvider(for:spendLimitEnforcement:)` wraps
-  through the static `usageRecordingProvider(wrapping:configuration:spendLimitEnforcement:)`, which passes the shared ledger and
+  `monthSpend()` adds this local calendar month (`Calendar.current` read at each check, as the ledgers file entries and the page reads
+  it, so all three follow a time-zone change while elfhub runs) from both ledgers' `spendItems` (user prices read from
+  `SpendLimitStore.userDefaults`), leaves out always-free and marked-free providers and unpriced items, and is unknown while either
+  ledger `hasUnreadableUsage(inMonthKey:)` unless the user accepted that month; `SpendLimitPolicy` decides (stop at the limit,
+  approaching from 80%, both through `hasReached` / `isApproaching`, which count a billionth of a dollar either side as the amount and
+  which the page's meter asks too; the total is added in storage-key order, `UsageSpendTotals.totalDollars`, by the gate and the page
+  alike, so they agree to the last bit). Spend is what the ledgers hold in memory, with no reservation, so what was already admitted (a
+  turn under way, a request in flight) can take spend past a limit, and speech reports reach the ledger on a main-actor hop, so a check
+  can miss the last send by one run-loop turn (checks are at key-down or reply start, never mid-reply). A stop is a
+  `SpendLimitReachedError` carrying every line for chat, pill, voice, speech-to-text and Dictate. Each notice (approaching, reached,
+  unknown month) is raised once per key `<yyyy-MM>|<kind>|<scope>|<limit with 2 decimals>`, so raising a limit re-arms it, through
+  `onNotice`. `SpendLimitRouting.configurationForTurn` is the turn's seam: it returns the chosen setup or throws; phase 5's fallback
+  list goes there. **Where model requests are checked**: `UsageRecordingLanguageModelProvider` is the backstop —
+  `ProviderConfigurationStore.makeProvider(for:spendLimitEnforcement:)` wraps through the static
+  `usageRecordingProvider(wrapping:configuration:spendLimitEnforcement:)`, which passes the shared ledger and
   `SpendLimitGate.shared`, and with the default `.beforeEveryRequest` a stopped check throws its `SpendLimitReachedError` before the
   wrapped provider is called (nothing sent, nothing counted): the screen agent (stops at its next step), background tasks, memory, chat
   titles, the task classifier, kit checks and Dictate cleanup. A foreground turn — typed chat, push-to-talk, a side Elf answering by
