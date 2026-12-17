@@ -683,9 +683,10 @@
   does a modifier still held after the wait (`.modifierKeysHeld`: no keys and no ⌘V, no clipboard write; a paste held back this way
   lets the ladder go on to typing when typing is in the plan, which waits and judges again, and ends refused when paste is the only
   method), with nothing typed or pressed. A modifier pressed while characters are going in stops the typing between characters
-  (`FocusedFieldTextInserter.shouldContinueTyping`, `.modifierKeyHeldWhileTyping`; the live typer's `.modifierKeysHeld`), said as
-  "typing stopped: a key was held". The live typer's key-up addition does the same on a fresh read: a hard line, another field, a
-  moved caret or a modifier still held stops it with nothing typed. `DictationSpacing` puts a space before the words after a letter
+  (`FocusedFieldTextInserter.shouldContinueTyping`, `.modifierKeyHeldWhileTyping`), said as "typing stopped: a key was held". The live
+  typer's key-up addition does the same on a fresh read, with `.modifierKeysHeld` ("a key is still held, so typing stopped"): a hard
+  line, another field, a moved caret or a modifier still held stops it with nothing typed (while speaking a
+  modifier only pauses). `DictationSpacing` puts a space before the words after a letter
   or punctuation. One action-log entry per take ("dictate", length only; a take discarded after "As you speak" typed words is logged too,
   as stopped by the user; one that typed nothing logs nothing). The menu bar panel's `LastDictationRow` shows the last take
   (memory only) with Copy; Settings › Controls › "Dictate into any app" (`DictationSettingsRows`) has the key, hold or tap, the fn-key

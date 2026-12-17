@@ -10,8 +10,10 @@
 //  addition the field is read again: the same app and field must be in
 //  front, with the caret right after the typed words and nothing selected.
 //  Anything else — a click elsewhere, another app, a password field, Secure
-//  Event Input, a locked screen — stops typing for the take, and the rest
-//  goes in at key-up only if the field is back as it was.
+//  Event Input, a locked screen — stops typing for the take, and the stop
+//  holds at key-up with its own reason: nothing more is typed (the one
+//  exception is earlier words the service revised, which go in by words).
+//  A modifier going down mid-addition only pauses it (see below).
 //
 //  Keys: an Accessibility insert presses none, so it goes any time. Typed
 //  characters are only sent while no modifier key is held (a held

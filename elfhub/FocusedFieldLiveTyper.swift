@@ -12,9 +12,8 @@
 //  are still exactly as typed (never when the selection the failed swap
 //  left couldn't be read). All decisions are the ledger's; this class only
 //  reads the field and puts text in. Its key-up reads and writes, and every
-//  addition's putting in, go through `LiveTypingFieldAccess`; the reads
-//  while speaking call `AccessibilityElementLocator.liveTypingFieldReading`
-//  directly.
+//  addition's putting in, go through `LiveTypingFieldAccess`, and so do
+//  the reads while speaking (`readWhileSpeaking`).
 //
 //  Commits that arrive while words are still going in wait: only the
 //  latest committed text matters (it holds everything so far).
