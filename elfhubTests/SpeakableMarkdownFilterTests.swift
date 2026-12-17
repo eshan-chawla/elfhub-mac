@@ -89,4 +89,33 @@ struct SpeakableMarkdownFilterTests {
     @Test func plainProseIsUnchanged() {
         #expect(spoken("Sure, I can do that. It takes a minute.") == "Sure, I can do that. It takes a minute.")
     }
+
+    @Test func aFenceThatClosesOnItsOwnLineIsAnnouncedAndTheNextSentenceIsSpoken() {
+        var filter = SpeakableMarkdownFilter()
+        #expect(filter.speakableText(fromMarkdown: "```code```") == "(the code is in the chat)")
+        #expect(filter.speakableText(fromMarkdown: "The next sentence is spoken.") == "The next sentence is spoken.")
+    }
+
+    @Test func aYearFollowedByAFullStopIsNotANumberedListMark() {
+        #expect(spoken("2024. It was a good year") == "2024. It was a good year")
+    }
+
+    @Test func aLoneTableBarLeftBySplittingARowAtAFullStopIsRemoved() {
+        #expect(spoken("Really |") == "Really")
+        #expect(spoken("| Tea is nice.") == "Tea is nice.")
+    }
+
+    @Test func doubleUnderscoreBoldAndPlusAndParenthesisListMarksAreRemoved() {
+        #expect(spoken("This is __bold__ text.") == "This is bold text.")
+        #expect(spoken("+ plus item") == "plus item")
+        #expect(spoken("1) paren item") == "paren item")
+    }
+
+    @Test func inlineMarksInsideTableCellsAreRemoved() {
+        #expect(spoken("| **Tea** | [a](b) |") == "Tea, a")
+    }
+
+    @Test func captionTextWithoutMarkdownMarksIsTrimmedAndFiltered() {
+        #expect(SpeakableMarkdownFilter.captionText(fromMarkdown: "  **Done.** See [notes](https://x.y)\n") == "Done. See notes")
+    }
 }

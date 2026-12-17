@@ -1239,7 +1239,10 @@ final class CompanionManager: ObservableObject {
         // prompts and action lines), which is main's unless a side elf acts.
         let screenHoldingElf = elfManager.elf(withIdentifier: elfScreenHolder.elfIdentifier)
         guard let speechProvider = speechProviderForTurn(answeredBy: screenHoldingElf) else {
-            companionEventBus.emit(.unspokenCaptionAvailable(trimmedText))
+            let captionText = SpeakableMarkdownFilter.captionText(fromMarkdown: trimmedText)
+            if !captionText.isEmpty {
+                companionEventBus.emit(.unspokenCaptionAvailable(captionText))
+            }
             return
         }
         streamingSpeechPlayer.speakAfterCurrentUtterance(trimmedText, using: speechProvider, isStillWanted: isStillWanted)

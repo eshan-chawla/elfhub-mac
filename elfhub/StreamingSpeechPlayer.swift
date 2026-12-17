@@ -180,8 +180,13 @@ final class StreamingSpeechPlayer {
     private func enqueueSentences(of text: String, isStillWanted: (@MainActor () -> Bool)?) {
         guard let sentenceContinuation else { return }
         var sentenceSegmenter = SpokenSentenceSegmenter()
+        // Complete texts (task reports, reminders, prompts) are written by a
+        // model or elf too, so they lose markdown marks like a streamed reply.
+        // The streamed reply never comes through here: its presenter filters it.
+        var speakableMarkdownFilter = SpeakableMarkdownFilter()
         for spokenSentenceSegment in sentenceSegmenter.append(text) + sentenceSegmenter.finish() {
-            let trimmedSentence = spokenSentenceSegment.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            let speakableSentence = speakableMarkdownFilter.speakableText(fromMarkdown: spokenSentenceSegment.text)
+            let trimmedSentence = speakableSentence.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmedSentence.isEmpty else { continue }
             sentenceContinuation.yield(QueuedSentence(text: trimmedSentence, isStillWanted: isStillWanted))
         }
@@ -491,9 +496,7 @@ final class StreamingReplyPresenter {
     /// A caption shown as written: its markdown marks removed with a filter
     /// of its own, since the whole text so far is filtered again each time.
     private static func captionWithoutMarkdownMarks(_ caption: String) -> String {
-        var captionFilter = SpeakableMarkdownFilter()
-        return captionFilter.speakableText(fromMarkdown: caption)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        SpeakableMarkdownFilter.captionText(fromMarkdown: caption)
     }
 
     private func present(_ spokenSentenceSegments: [SpokenSentenceSegment]) {

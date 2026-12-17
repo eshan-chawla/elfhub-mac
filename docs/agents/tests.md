@@ -245,7 +245,10 @@ One entry per test file, with what it covers.
   nothing placed after a hand-over, point_at / annotate answered "not shown: on-screen marks are off…", the prompt's no-pointing line;
   marks on: today's preview and prompt)
 - `SpeakableMarkdownFilterTests` (each markdown mark spoken as its text, links as labels, a fence spanning sentences said once and
-  skipped, a fresh filter per reply, table rows and separators, snake_case and a mid-sentence hyphen untouched)
+  skipped, a fresh filter per reply, table rows and separators, snake_case and a mid-sentence hyphen untouched,
+  a one-line fence, a year not a list mark)
+- `SpeakableMarkdownSpeechPathTests` (a task report as complete text, a streamed fence across sentences, an emptied sentence still runs
+  its notepad reveal)
 - `QuietScreenWorkSpeechTests` (updates off: approval prompts unsaid, one chime per card, also at turn end; a bare "yes" to a send
   chiming again each time; the takeover unsaid during a run but a timeout said, lines outside screen work said; the presenter leaving the
   line before each hand-over

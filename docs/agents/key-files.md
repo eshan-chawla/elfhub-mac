@@ -135,7 +135,9 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   speech around hand-overs with spoken updates off) and `NotepadItemRevealer`.
 - **`SpeakableMarkdown.swift`** (~100 lines) — `SpeakableMarkdownFilter`: stateful, one per reply; strips markdown marks (emphasis,
   headings, list and quote marks, code ticks, link syntax), skips fenced code (saying "(the code is in the chat)" once) and
-  reads table rows as cells joined by commas. `StreamingReplyPresenter` applies it before speech and captions; the chat keeps the markdown.
+  reads table rows as cells joined by commas. `StreamingReplyPresenter` applies it before speech and captions,
+  `enqueueSentences` to complete texts (task reports, reminders) and `captionText(fromMarkdown:)` to unspoken
+  captions; the chat keeps the markdown.
 - **`SpokenSentenceSegmenter.swift`** (~240 lines) — Pure streaming text → speakable sentences (tag stripping, held-back partial tags,
   silent elf blocks never spoken, short-sentence joining, `endOfModelRound` flush), each carrying the notepad items to show as it starts.
 - **`SpokenStopListener.swift`** (~230 lines) — Saying “stop” while a run acts, no push-to-talk (Settings › Tools & capabilities, off by

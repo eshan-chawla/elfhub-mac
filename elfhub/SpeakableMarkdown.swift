@@ -16,11 +16,19 @@ struct SpeakableMarkdownFilter {
 
     static let codeBlockAnnouncement = "(the code is in the chat)"
 
+    /// Caption text for a whole text at once: a filter of its own (so no fence
+    /// state is shared), trimmed. Used where captions are shown as written.
+    static func captionText(fromMarkdown text: String) -> String {
+        var captionFilter = SpeakableMarkdownFilter()
+        return captionFilter.speakableText(fromMarkdown: text)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     /// The fence mark (``` or ~~~) that opened the code block we are inside, if any.
     private var openFenceMark: String?
 
     /// Marks that open a line and are not spoken: headings, quotes, bullets, numbered items.
-    private static let lineLeadingMarkPattern = #"^\s*(?:#{1,6}\s+|(?:>\s?)+|[-*+]\s+|\d+[.)]\s+)"#
+    private static let lineLeadingMarkPattern = #"^\s*(?:#{1,6}\s+|(?:>\s?)+|[-*+]\s+|\d{1,2}[.)]\s+)"#
 
     /// Ordered rules for marks inside a line. Emphasis marks only count at a
     /// word edge, so snake_case and 2*3 are left alone.
@@ -53,6 +61,9 @@ struct SpeakableMarkdownFilter {
                 if fenceMark == openFenceMark { self.openFenceMark = nil }
                 return nil
             }
+            // A block that closes on its own line (```code```) never opens a fence.
+            let textAfterOpeningMark = trimmedLine.dropFirst(fenceMark.count)
+            if textAfterOpeningMark.contains(fenceMark) { return Self.codeBlockAnnouncement }
             openFenceMark = fenceMark
             return Self.codeBlockAnnouncement
         }
@@ -92,7 +103,8 @@ struct SpeakableMarkdownFilter {
         for inlineRule in inlineRules {
             cleanedText = replacing(inlineRule.pattern, in: cleanedText, with: inlineRule.replacement)
         }
-        return cleanedText
+        // A table row split at a full stop leaves a bar at one end of a piece.
+        return replacing(#"^\s*\|\s*|\s*\|\s*$"#, in: cleanedText, with: "")
     }
 
     private static func replacing(_ pattern: String, in text: String, with replacement: String) -> String {
