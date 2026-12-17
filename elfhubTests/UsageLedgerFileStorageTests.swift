@@ -3,7 +3,7 @@
 //  elfhubTests
 //
 //  The usage files survive a newer build and an unreadable file: an entry this build can't read is written back
-//  exactly as stored, a file that isn't usage (or has a newer version) is copied aside before anything is written,
+//  value for value, a file that isn't usage (or has a newer version) is copied aside before anything is written,
 //  nothing is written when that copy fails, and the months such usage may belong to are reported as unknown.
 //  Every ledger here reads a throwaway folder, never the real usage files.
 //

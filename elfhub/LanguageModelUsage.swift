@@ -365,7 +365,7 @@ final class LanguageModelUsageLedger: ObservableObject {
     private(set) var isSavingSuspended = false
 
     /// Entries a newer build wrote that this build can't read (a new category or pricing source), each as its JSON
-    /// exactly as stored; written back after the readable ones so the file never loses them.
+    /// value for value; written back after the readable ones so the file never loses them.
     private var unreadableEntryData: [Data] = []
     /// Each unreadable entry's day, nil when it has none; in the same order as `unreadableEntryData`.
     private var unreadableEntryDays: [String?] = []

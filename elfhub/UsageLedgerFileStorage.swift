@@ -6,8 +6,8 @@
 //  `{"version": n, "entries": [...]}`) so that nothing a newer build wrote is lost. Spend limits rest on these
 //  files, so a ledger must never quietly empty itself and then save over the user's history:
 //   - each entry is decoded on its own (as `ProviderConfigurationStore` reads saved model setups); one this build
-//     can't read — a newer build's category, pricing source or layer — is kept exactly as stored and written back
-//     after the readable ones;
+//     can't read — a newer build's category, pricing source or layer — is kept value for value (it's re-encoded, so
+//     key order and spacing may change) and written back after the readable ones;
 //   - a file that isn't a usage file at all, or has a newer `version`, is copied aside as
 //     `<name>.unreadable-<yyyy-MM-dd>.json` before the ledger writes anything; when no copy can be made, the
 //     ledger writes nothing that session.
@@ -20,7 +20,7 @@ import Foundation
 /// What a usage file held, as far as this build can read it.
 struct UsageLedgerFileReadResult<Entry> {
     var readableEntries: [Entry]
-    /// Each entry this build couldn't decode, as its JSON exactly as stored.
+    /// Each entry this build couldn't decode, as its JSON value for value (re-encoded, so key order may differ).
     var unreadableEntryData: [Data]
     /// Each unreadable entry's "day" when it holds a string, else nil; in the same order as `unreadableEntryData`.
     var unreadableEntryDays: [String?]
