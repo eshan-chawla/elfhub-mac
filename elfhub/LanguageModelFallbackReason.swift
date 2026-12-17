@@ -171,6 +171,23 @@ struct LanguageModelCooldownBook: Equatable {
         cooldownsByConfigurationIdentifier[forConfigurationIdentifier] = cooldown
     }
 
+    /// Records a failure on the model that failed and, for a problem with the ChatGPT plan itself (its limit,
+    /// eligibility, availability or sign-in), on every ChatGPT plan model among `configurations` too: they share one
+    /// sign-in and one plan, so another plan model would only meet the same problem. Any other failure (a 429, an
+    /// outage) may be that one model's alone, so it stays with it.
+    mutating func record(
+        _ reason: LanguageModelFallbackReason,
+        forFailedConfiguration failedConfiguration: ProviderConfiguration,
+        amongConfigurations configurations: [ProviderConfiguration],
+        now: Date
+    ) {
+        record(reason, forConfigurationIdentifier: failedConfiguration.id, now: now)
+        guard failedConfiguration.kind == .chatGPTPlan, case .chatGPTPlanUnavailable = reason else { return }
+        for planConfiguration in configurations where planConfiguration.kind == .chatGPTPlan {
+            record(reason, forConfigurationIdentifier: planConfiguration.id, now: now)
+        }
+    }
+
     func activeCooldown(forConfigurationIdentifier: UUID, now: Date) -> LanguageModelCooldown? {
         guard let cooldown = cooldownsByConfigurationIdentifier[forConfigurationIdentifier],
               cooldown.isActive(now: now) else { return nil }

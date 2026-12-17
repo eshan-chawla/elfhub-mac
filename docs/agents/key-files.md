@@ -358,7 +358,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `LanguageModelSwitchChatNotice`.
 - **`LanguageModelFallbackReason.swift`** (~190 lines) — `LanguageModelFallbackReason.forFailure` (which failures let a fallback answer),
   `allowsRestart(afterSomethingStreamed:)`, `LanguageModelFallbackReasonKind`, `LanguageModelOutageKind`, `LanguageModelCooldown` and the
-  in-memory `LanguageModelCooldownBook` (5 minutes, an hour, or until the setup changes).
+  in-memory `LanguageModelCooldownBook` (5 minutes, an hour, or until the setup changes; a plan problem cools every ChatGPT plan model).
 - **`LanguageModelFallbackChain.swift`** (~295 lines) — `LanguageModelFallbackChain.select` (pure: the primary, then the fallback list in
   order; ready models before cooling ones and a signed-out plan primary; quiet spend-limit checks; the first stop stands when every model
   left is at a limit; the cloud tick judged against `privacyOriginConfiguration` when given), `LanguageModelFallbackEntry` (up to 3; the

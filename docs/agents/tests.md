@@ -586,7 +586,8 @@ One entry per test file, with what it covers.
   a model not set up passed over quietly; the cloud notice once per model); helpers `makeSwitch` and `fallbackSwitchTestIdentifier` in
   `LanguageModelFallbackTestSupport`
 - `LanguageModelFallbackTriggerTests` (failure → trigger table, every 5xx an outage, no fallback for refusals and bad requests, restart
-  rule, cooldown lengths and clearing; helper `httpError` in `LanguageModelFallbackTestSupport`)
+  rule, cooldown lengths and clearing, a plan problem cooling every ChatGPT plan model and any other failure only its own; helper
+  `httpError` in `LanguageModelFallbackTestSupport`)
 - `LanguageModelFallbackChainTests` (the primary first, the list in order past models at their spend limit, the first stop standing when all
   are at it, cooling models and a signed-out plan primary tried last, a non-plan primary without a key keeping its error, not-ready and
   missing entries never used, the cloud tick for models on this Mac or the network, an Ollama "-cloud" / ":cloud" model counting as cloud,

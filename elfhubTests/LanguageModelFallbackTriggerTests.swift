@@ -125,4 +125,49 @@ struct LanguageModelFallbackTriggerTests {
         cooldownBook.clear(forConfigurationIdentifier: geminiIdentifier)
         #expect(cooldownBook.activeCooldown(forConfigurationIdentifier: geminiIdentifier, now: now + 1) == nil)
     }
+
+    @Test func aChatGPTPlanProblemCoolsEveryPlanModelSinceTheyShareOneSignIn() {
+        let firstPlanModel = ProviderConfiguration.chatGPTPlan(model: "gpt-first")
+        let secondPlanModel = ProviderConfiguration.chatGPTPlan(model: "gpt-second")
+        let claudeModel = ProviderConfiguration.directAnthropic()
+        let configurations = [firstPlanModel, secondPlanModel, claudeModel]
+        func activeCooldownReason(in cooldownBook: LanguageModelCooldownBook, of configuration: ProviderConfiguration, at date: Date)
+            -> LanguageModelFallbackReason? {
+            cooldownBook.activeCooldown(forConfigurationIdentifier: configuration.id, now: date)?.reason
+        }
+
+        // The plan's limit: an hour for every plan model, none for anything else.
+        var planLimitBook = LanguageModelCooldownBook()
+        planLimitBook.record(
+            .chatGPTPlanUnavailable(.usageLimitReached), forFailedConfiguration: firstPlanModel, amongConfigurations: configurations, now: now
+        )
+        for planModel in [firstPlanModel, secondPlanModel] {
+            #expect(activeCooldownReason(in: planLimitBook, of: planModel, at: now + 3_599) == .chatGPTPlanUnavailable(.usageLimitReached))
+            #expect(activeCooldownReason(in: planLimitBook, of: planModel, at: now + 3_600) == nil)
+        }
+        #expect(activeCooldownReason(in: planLimitBook, of: claudeModel, at: now) == nil)
+
+        // A sign-in problem: every plan model until the next sign-in.
+        var signInBook = LanguageModelCooldownBook()
+        signInBook.record(
+            .chatGPTPlanUnavailable(.credentialRejected), forFailedConfiguration: secondPlanModel, amongConfigurations: configurations, now: now
+        )
+        #expect(activeCooldownReason(in: signInBook, of: firstPlanModel, at: now + 86_400) == .chatGPTPlanUnavailable(.credentialRejected))
+        signInBook.clearChatGPTPlanCooldowns()
+        #expect(activeCooldownReason(in: signInBook, of: firstPlanModel, at: now) == nil)
+        #expect(activeCooldownReason(in: signInBook, of: secondPlanModel, at: now) == nil)
+
+        // Any other failure stays with the model that failed: a 429 or an outage may be that model's alone.
+        var rateLimitBook = LanguageModelCooldownBook()
+        rateLimitBook.record(.rateLimited, forFailedConfiguration: firstPlanModel, amongConfigurations: configurations, now: now)
+        #expect(activeCooldownReason(in: rateLimitBook, of: firstPlanModel, at: now) == .rateLimited)
+        #expect(activeCooldownReason(in: rateLimitBook, of: secondPlanModel, at: now) == nil)
+
+        // A model that failed but isn't among the saved ones (a test's, or one just deleted) still cools.
+        var unsavedModelBook = LanguageModelCooldownBook()
+        unsavedModelBook.record(
+            .chatGPTPlanUnavailable(.notEligible), forFailedConfiguration: firstPlanModel, amongConfigurations: [], now: now
+        )
+        #expect(activeCooldownReason(in: unsavedModelBook, of: firstPlanModel, at: now) == .chatGPTPlanUnavailable(.notEligible))
+    }
 }

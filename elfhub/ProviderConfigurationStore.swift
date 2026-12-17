@@ -298,11 +298,12 @@ final class ProviderConfigurationStore: ObservableObject {
 
     /// Called by every provider this store builds when its model fails (`UsageRecordingLanguageModelProvider`), so a
     /// failure anywhere skips the model for as long as its cause lasts. A stop, a refusal or a bad request is no
-    /// reason to skip it, and leaves nothing.
+    /// reason to skip it, and leaves nothing. A problem with the ChatGPT plan itself skips every ChatGPT plan model,
+    /// since they share one sign-in.
     func recordModelFailure(_ failure: Error, of configuration: ProviderConfiguration) {
         guard let reason = LanguageModelFallbackReason.forFailure(failure) else { return }
         updateCooldownBook { cooldownBook in
-            cooldownBook.record(reason, forConfigurationIdentifier: configuration.id, now: now())
+            cooldownBook.record(reason, forFailedConfiguration: configuration, amongConfigurations: configurations, now: now())
         }
     }
 

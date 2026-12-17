@@ -440,7 +440,9 @@
   (`spendLimitCheckTellingTheUserAtAStop(for:)`, the notifying check on the stopped model). **Cooldowns**: every provider
   `makeProvider(for:)` builds reports a failed request (`UsageRecordingLanguageModelProvider`'s `onModelFailure`, after counting its usage
   and before rethrowing) to `recordModelFailure(_:of:)`, which keeps the `LanguageModelCooldownBook` (`cooldownBook`, published, memory
-  only: a relaunch tries every model again). A model's cooldown ends when it answers (`recordModelAnswered`), when it is saved again or
+  only: a relaunch tries every model again). A problem with the ChatGPT plan itself (its limit, eligibility, availability or sign-in)
+  cools every ChatGPT plan model, since they share one sign-in (`record(_:forFailedConfiguration:amongConfigurations:now:)`); any other
+  failure only the model that failed. A model's cooldown ends when it answers (`recordModelAnswered`), when it is saved again or
   deleted (`upsert`, `delete`), for a refused key when any service account changes, and for the plan's sign-in problems when a sign-in
   completes; each switch notice's "tried again" promise matches its cooldown (a few minutes, about an hour, after a sign-in or a key fix;
   nothing kept for offline or a spend limit). The language model rows show a warning badge while a model cools down
