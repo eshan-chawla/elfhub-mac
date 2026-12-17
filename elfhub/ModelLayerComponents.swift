@@ -107,13 +107,17 @@ struct SpeechRecognitionLanguagePicker: View {
                 Text("Language you speak")
                     .font(DS.Typography.interface(size: 13, weight: .medium))
                     .foregroundColor(DS.Colors.textPrimary)
-                Text(SpeechRecognitionLanguageSettings.explanation(
+                let fullExplanation = SpeechRecognitionLanguageSettings.explanation(
                     for: activeTranscriptionProviderChoice,
                     chosenLanguageCode: chosenLanguageCode
-                ))
-                .font(DS.Typography.interface(size: 11))
-                .foregroundColor(DS.Colors.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
+                )
+                let shortExplanation = SpeechRecognitionLanguageSettings.shortExplanation(
+                    for: activeTranscriptionProviderChoice,
+                    chosenLanguageCode: chosenLanguageCode
+                )
+                SettingsInfoLine(info: shortExplanation == fullExplanation ? nil : fullExplanation) {
+                    SettingsRowDetail(text: shortExplanation)
+                }
             }
 
             Spacer(minLength: 8)
@@ -151,7 +155,7 @@ struct TranscriptionVocabularyRow: View {
     private var summaryText: String {
         let userWords = transcriptionVocabularyStore.userWords
         guard !userWords.isEmpty else {
-            return "Names and terms speech recognition should get right, like your colleagues' names or product words."
+            return "Names and terms to get right."
         }
         let shownWords = userWords.prefix(4).joined(separator: ", ")
         return userWords.count > 4 ? "\(shownWords) and \(userWords.count - 4) more" : shownWords
@@ -164,10 +168,11 @@ struct TranscriptionVocabularyRow: View {
                     Text("Words to recognize")
                         .font(DS.Typography.interface(size: 13, weight: .medium))
                         .foregroundColor(DS.Colors.textPrimary)
-                    Text(summaryText)
-                        .font(DS.Typography.interface(size: 11))
-                        .foregroundColor(DS.Colors.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                    SettingsInfoLine(info: transcriptionVocabularyStore.userWords.isEmpty
+                        ? "Names and terms speech recognition should get right, like your colleagues' names or product words."
+                        : nil) {
+                        SettingsRowDetail(text: summaryText)
+                    }
                 }
 
                 Spacer(minLength: 8)
@@ -708,10 +713,9 @@ struct LanguageModelLayerSection: View {
                 HStack(alignment: .top, spacing: 6) {
                     Image(systemName: "eye.slash")
                         .foregroundColor(DS.Colors.textTertiary)
-                    Text("This model is text-only: elfhub will talk and chat, but won't see your screen, point, or act. Pick a multimodal model for that.")
-                        .font(DS.Typography.interface(size: 11))
-                        .foregroundColor(DS.Colors.textTertiary)
-                        .fixedSize(horizontal: false, vertical: true)
+                    SettingsInfoLine(info: "This model is text-only: elfhub will talk and chat, but won't see your screen, point, or act. Pick a multimodal model for that.") {
+                        SettingsRowDetail(text: "Text-only model: it can't see your screen or act.")
+                    }
                 }
             }
         }

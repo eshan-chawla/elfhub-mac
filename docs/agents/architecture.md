@@ -50,6 +50,8 @@
 - **Three Model Layers** (each configured independently in Settings › Models, and in onboarding step 2): speech-to-text
   (`TranscriptionProviderChoice`), language model (`ProviderConfigurationStore`), text-to-speech (`SpeechOutputMode`). Multimodal is
   optional — a text-only model still talks and chats; `ProviderConfiguration.supportsVision` decides whether screenshots are sent.
+  Settings › Models shows one layer at a time as tabs (`ModelsSettingsTab`: Language model, Speech-to-text, Voice — the text-to-speech
+  layer), opening on the first layer that needs setup each visit (`initialTab`); the tab never changes by itself afterwards.
 - **Onboarding** (`OnboardingPane`, one decision per step, `OnboardingStep`): 1 Welcome (stacked logo `BrandStackedLockup` —
   `BrandMark` + template `Wordmark` assets —, the Mac line in Fraunces and the sentence that says an Elf is an AI agent) → 2 Your Elf
   (a suggested name from `ElfNameSuggestions` with "Suggest another" — never the placeholder "elf" —, `ElfAvatar` preview (always Igloo

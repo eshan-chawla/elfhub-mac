@@ -202,56 +202,6 @@ private struct UsageAndLimitsSettingsContent: View {
     }
 }
 
-// MARK: - Models
-
-/// The three model layers plus the on-device model assistant.
-private struct ModelsSettingsContent: View {
-    @ObservedObject var companionManager: CompanionManager
-    @ObservedObject private var providerConfigurationStore: ProviderConfigurationStore
-
-    init(companionManager: CompanionManager) {
-        self.companionManager = companionManager
-        self.providerConfigurationStore = companionManager.providerConfigurationStore
-    }
-
-    var body: some View {
-        ModelLayerCard(
-            title: "Speech-to-text",
-            subtitle: "What hears you when you hold the push-to-talk keys. Click one to use it.",
-            isReady: companionManager.transcriptionUnavailableExplanation == nil
-        ) {
-            SpeechToTextLayerSection(
-                companionManager: companionManager,
-                onDeviceModelAssistant: companionManager.onDeviceModelAssistant
-            )
-        }
-
-        // The layers are long, so a hairline marks where one ends.
-        SettingsRowDivider()
-
-        ModelLayerCard(
-            title: "Language model",
-            subtitle: "What thinks. Click a model to use it. Your ChatGPT plan, cloud APIs and models on this Mac are all under Add a model.",
-            isReady: providerConfigurationStore.isActiveConfigurationReady
-        ) {
-            LanguageModelLayerSection(
-                companionManager: companionManager,
-                providerConfigurationStore: providerConfigurationStore
-            )
-        }
-
-        SettingsRowDivider()
-
-        ModelLayerCard(
-            title: "Text-to-speech",
-            subtitle: "How your Elf talks back. Click a voice to use it.",
-            isReady: companionManager.speechOutputUnavailableExplanation == nil
-        ) {
-            TextToSpeechLayerSection(companionManager: companionManager)
-        }
-    }
-}
-
 // MARK: - Tools & capabilities
 
 /// What Elfs can do beyond the model: act on the screen (computer use) with

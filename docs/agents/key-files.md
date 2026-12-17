@@ -71,8 +71,10 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `ElfAvatarColorPicker`, `NaturalVoiceDownloadStatusRow`.
 - **`ElfNamingPrompt.swift`** (~40 lines) — When to offer the one-time "Name your elf" card (`ElfNamingPrompt`) and the voice preview
   sentence in the elf's name (`ElfVoicePreview`).
+- **`ModelsSettingsView.swift`** (~120 lines) — `ModelsSettingsTab` (Language model · Speech-to-text · Voice, with `initialTab`: the first
+  layer that needs setup) and `ModelsSettingsContent`, the Models page: a segmented picker above one `ModelLayerCard`, set once on appear.
 - **`MainAppSettingsViews.swift`** (~980 lines) — `SettingsCategory` (eight pages, in order: General — startup, sounds, error reports,
-  updates, then Tutorial and setup last (Replay the tutorial, Redo onboarding…); Models; Providers & keys (`AccountsSettingsContent`);
+  updates, then Tutorial and setup last (Replay the tutorial, Redo onboarding…); Models (`ModelsSettingsContent`, ModelsSettingsView.swift); Providers & keys (`AccountsSettingsContent`);
   Usage & limits (`UsageAndLimitsSettingsContent`, hosting the usage section);
   Tools & capabilities — acting on your screen (Take actions, every "Before acting" mode explained, `explainsEveryMode`, steps per task, the
   model for screen work (`ScreenAgentModelSettingsRow`), spoken stop, "Record screen agent runs" (`RunTraceRecordingSettingsRow`), the

@@ -433,6 +433,20 @@ enum SpeechRecognitionLanguageSettings {
         return localesForLanguage.first
     }
 
+    /// The line shown under the picker: the full explanation, except where
+    /// that is long, then a short one (the full text goes behind the ⓘ).
+    static func shortExplanation(
+        for transcriptionProviderChoice: TranscriptionProviderChoice,
+        chosenLanguageCode: String?
+    ) -> String {
+        switch transcriptionProviderChoice {
+        case .assemblyAI, .onDeviceModel:
+            return "\(transcriptionProviderChoice.displayLabel) picks the language itself."
+        default:
+            return explanation(for: transcriptionProviderChoice, chosenLanguageCode: chosenLanguageCode)
+        }
+    }
+
     /// What the setting does with the speech recognition in use, shown under
     /// the picker.
     static func explanation(

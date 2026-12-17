@@ -67,7 +67,7 @@ struct SettingsTextLengthTests {
     static let overLongTextCountsAwaitingRewrite: [String: Int] = [
         "DictationSettingsViews.swift": 4,
         "KitsSettingsView.swift": 2,
-        "MainAppSettingsViews.swift": 17,
+        "MainAppSettingsViews.swift": 16,
         "OfficialKitsSettingsView.swift": 2,
         "PrivateWebsiteList.swift": 1,
     ]
@@ -116,6 +116,18 @@ struct SettingsTextLengthTests {
         "Without Accessibility, elfhub can't tell which site a browser shows, so browser windows are left out of what Elfs see. Turn on Accessibility in System Settings to include them.",
         "Lets your Elf read the page in your browser straight from the page itself — faster and more complete than reading the screen. Clicks still ask as usual. Kits you add can also run their page commands on their own sites, in tabs the extension opens and closes.",
     ]
+
+    @Test func modelsPageComputedTextsStayShort() {
+        for transcriptionProviderChoice in TranscriptionProviderChoice.allCases {
+            for chosenLanguageCode in [nil, "fr"] as [String?] {
+                let shortExplanation = SpeechRecognitionLanguageSettings.shortExplanation(
+                    for: transcriptionProviderChoice,
+                    chosenLanguageCode: chosenLanguageCode
+                )
+                #expect(SettingsTextScanner.wordCount(of: shortExplanation) <= 14, "\(shortExplanation)")
+            }
+        }
+    }
 
     @Test func theScanFindsTheSettingsPages() throws {
         let scannedTexts = try SettingsTextScanner.scannedTextsInAppSources()
