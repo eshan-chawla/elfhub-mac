@@ -89,6 +89,35 @@ struct MainElfMemoryEditorTests {
         #expect(result.userNotes.count <= notes.count + 10)
     }
 
+    @Test func aLineIsNotRotatedOutWhenTheAdditionItMadeRoomForStillWouldNotFit() {
+        let onlyKeeperLine = "- chat two <!-- from a chat, 2026-11-02 -->"
+        let notes = "# user\n\n\(Self.aboutYouHeading)\n\n\(Self.talkedAboutHeading)\n\(onlyKeeperLine)\n"
+        let longFact = String(repeating: "word ", count: 20)
+        let result = apply(addition(.talkedAbout, longFact), to: notes, records: [hash(of: onlyKeeperLine): record()], characterLimit: notes.count + 20)
+        #expect(result == nil)
+    }
+
+    @Test func severalAdditionsRotateOnlyWhatTheKeptOnesNeed() throws {
+        let oldestKeeperLine = "- chat one, about the trip to Lisbon in the spring <!-- from a chat, 2026-11-01 -->"
+        let newerKeeperLine = "- chat two, about the trip to Porto in the summer <!-- from a chat, 2026-11-02 -->"
+        let notes = "# user\n\n\(Self.aboutYouHeading)\n\n\(Self.talkedAboutHeading)\n\(newerKeeperLine)\n\(oldestKeeperLine)\n"
+        let records = [hash(of: oldestKeeperLine): record(), hash(of: newerKeeperLine): record()]
+        let proposal = MainElfMemoryProposal(
+            additions: [
+                .init(section: .talkedAbout, fact: "short one", quote: "q1"),
+                .init(section: .talkedAbout, fact: String(repeating: "word ", count: 60), quote: "q2"),
+            ],
+            removals: []
+        )
+        let result = try #require(apply(proposal, to: notes, records: records, characterLimit: notes.count + 20))
+        #expect(result.userNotes.contains("short one"))
+        #expect(!result.userNotes.contains("word word"))
+        #expect(!result.userNotes.contains(oldestKeeperLine))
+        #expect(result.userNotes.contains(newerKeeperLine))
+        #expect(result.keeperWrittenLines.count == 2)
+        #expect(result.userNotes.count <= notes.count + 20)
+    }
+
     @Test func memoryIsFullOnlyWhenThereIsNoRoomAndNothingOfTheKeepersToRotate() {
         let keeperLine = "- chat one <!-- from a chat, 2026-11-01 -->"
         let notesWithoutKeeperLines = "# user\n\n\(Self.aboutYouHeading)\n- \(String(repeating: "x", count: 300))\n\n\(Self.talkedAboutHeading)\n- 2026-11-01: a line from an older version\n"

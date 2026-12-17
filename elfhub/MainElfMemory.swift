@@ -329,6 +329,8 @@ final class MainElfMemoryKeeper: ObservableObject {
 
         var didChangeMemory = false
         for conversation in conversations {
+            // Memory may have filled during this batch: the rest stay unfolded rather than be sent and lost.
+            if isMemoryFull { return didChangeMemory }
             let mainElf = elfManager.mainElf
             let elfName = mainElf.configuration.identity.name
             let currentUserNotes = mainElf.home.readUserNotes()

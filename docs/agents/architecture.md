@@ -395,11 +395,13 @@
   yyyy-MM-dd -->`, about you at the end of its section, talked about first — and removes only a line the keeper wrote that nobody has
   changed since: it records each line it writes by SHA-256 in `MainElfMemoryState.keeperWrittenLines` (title, date, quote), and lines
   the user or the Elf wrote are never its to remove. It keeps at most 40 of its own lines under `## What we've talked about` (the
-  bottom-most
-  go), puts both headings back if missing, and at the 12,000-character cap first removes its own oldest talked-about lines (never About
-  you, never a line without a record) and only then leaves out the new additions. With none of its lines left to remove the memory is
-  full (`MainElfMemoryEditor.isFull`, `MainElfMemoryKeeper.isMemoryFull`): no model call, the chat stays unfolded, and the memory card
-  says so. It skips the write when
+  bottom-most go), puts both headings back if missing, and at the 12,000-character cap first removes its own oldest talked-about
+  lines (never About you, never a line without a record, never one added in the same call), only for additions that are then kept:
+  an addition that still would not fit is taken back, the rotation is redone for the rest, and a proposal with nothing kept and no
+  removals writes nothing. With less than 160 characters of room and none of its lines left to rotate the memory is full
+  (`MainElfMemoryEditor.isFull`, `MainElfMemoryKeeper.isMemoryFull`): no model call, the chat stays unfolded, a batch stops there, the
+  card shows "Memory full" and "Update memory now" is disabled. Undo restores user.md, but a restored keeper line no longer counts as
+  the keeper's. It skips the write when
   `user.md` changed while the model answered. The memory card (`UserNotesSections` → `UserNotesLine`) hides a trailing source comment and
   shows
   it as a tooltip on the line (`MainElfCaptainPage.hoverText`): with the keeper's record (found by `MainElfMemoryEditor.lineHash` of the

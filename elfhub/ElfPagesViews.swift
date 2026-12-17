@@ -517,7 +517,13 @@ struct MainElfCaptainPage: View {
                         .dsGhostButtonStyle(size: .small)
                 }
             } else if mainElfMemoryKeeper.isMemoryFull {
-                DSStatusBadge(text: "Memory is full, so new chats aren't added. Press Edit and remove notes you no longer need.", tone: .warning)
+                VStack(alignment: .leading, spacing: 6) {
+                    DSStatusBadge(text: "Memory full", tone: .warning)
+                    Text("New chats aren't added. Press Edit and remove notes you no longer need.")
+                        .font(DS.Typography.small)
+                        .foregroundColor(DS.Colors.textTertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             } else if mainElfMemoryKeeper.hasRepeatedFailures {
                 DSStatusBadge(text: "Couldn't update. Check your model in Settings › Models.", tone: .warning)
             }

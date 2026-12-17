@@ -359,4 +359,59 @@ struct MainElfMemoryTests {
         #expect(provider.receivedRequests.isEmpty)
         #expect(keeper.memoryState.foldedDateByConversationIdentifier[chat.id] == nil)
     }
+
+    @Test func oneUndoOfARotationWriteBringsTheRotatedLineBackAndRemovesTheAddition() async throws {
+        let fixture = try makeFixture()
+        defer { fixture.cleanUp() }
+        let home = fixture.elfManager.mainElf.home
+        let rotatableLine = "- an old talked-about line " + String(repeating: "y", count: 100) + " <!-- from a chat, 2026-11-01 -->"
+        let notesBeforeFolding = try Self.notesFillingTheLimit(leavingRoom: 20, talkedAboutLine: rotatableLine)
+        try home.writeUserNotes(notesBeforeFolding)
+        var state = MainElfMemoryState.read(from: home)
+        state.keeperWrittenLines[ElfChangeLog.sha256(of: Data(rotatableLine.utf8))] = MainElfMemoryLineRecord(conversationTitle: nil, date: Date(), quote: "q")
+        try state.write(to: home)
+        _ = savedChat("I work on a Mac app called elfhub", "nice.", in: fixture.chatConversationStore)
+        let reply = #"{"add": [{"section": "talked_about", "fact": "works on a Mac app called elfhub", "quote": "I work on a Mac app called elfhub"}], "remove": []}"#
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [ScriptedLanguageModelProvider.reply(reply)], supportsToolCalling: false)
+        let keeper = makeKeeper(fixture, provider: provider)
+        #expect(!keeper.isMemoryFull)
+
+        #expect(await keeper.foldNextQuietChatIfDue())
+        let notesAfterFolding = home.readUserNotes()
+        #expect(notesAfterFolding.contains("works on a Mac app called elfhub"))
+        #expect(!notesAfterFolding.contains(rotatableLine))
+        let lastChange = try #require(ElfChangeLog(home: home).entries().first)
+        _ = try ElfChangeLog(home: home).undo(entryIdentifier: lastChange.id, force: false)
+        #expect(home.readUserNotes() == notesBeforeFolding)
+    }
+
+    @Test func aBatchStopsOnceMemoryFillsAndTheRestStayUnfolded() async throws {
+        let fixture = try makeFixture()
+        defer { fixture.cleanUp() }
+        let home = fixture.elfManager.mainElf.home
+        try home.writeUserNotes(Self.notesFillingTheLimit(leavingRoom: 200, talkedAboutLine: nil))
+        let firstChat = savedChat("I work on a Mac app called elfhub", "nice.", in: fixture.chatConversationStore)
+        let secondChat = savedChat("I like trains a lot", "nice.", in: fixture.chatConversationStore)
+        let provider = ScriptedLanguageModelProvider(
+            scriptedResponses: [ScriptedLanguageModelProvider.reply(Self.proposalReply), ScriptedLanguageModelProvider.reply(Self.proposalReply)],
+            supportsToolCalling: false
+        )
+        let keeper = makeKeeper(fixture, provider: provider)
+        #expect(!keeper.isMemoryFull)
+        #expect(await keeper.updateNow())
+        #expect(keeper.isMemoryFull)
+        #expect(provider.receivedRequests.count == 1)
+        let foldedChatCount = [firstChat, secondChat].filter { keeper.memoryState.foldedDateByConversationIdentifier[$0.id] != nil }.count
+        #expect(foldedChatCount == 1)
+    }
+
+    /// A user.md whose length is the limit minus `leavingRoom`, filled with About-you text.
+    private static func notesFillingTheLimit(leavingRoom: Int, talkedAboutLine: String?) throws -> String {
+        func notes(fillerLength: Int) -> String {
+            "# user\n\n## About you\n- " + String(repeating: "x", count: fillerLength) + "\n\n## What we've talked about\n"
+                + (talkedAboutLine.map { $0 + "\n" } ?? "")
+        }
+        let fillerLength = ElfHome.userNotesCharacterLimit - leavingRoom - notes(fillerLength: 0).count
+        return notes(fillerLength: fillerLength)
+    }
 }

@@ -430,41 +430,62 @@ nonisolated enum MainElfMemoryEditor {
             noteLines.remove(at: bottomLineIndex)
         }
 
-        // 5. Over the limit: first the keeper's oldest talked-about lines (not ones added just now) make room,
-        // then the newest additions are taken back, talked-about first. A file that was already
-        // longer than the limit (edited outside the app) may stay as long as it is, so removals still go
-        // through; only a write that makes it longer is refused.
+        // 5. Over the limit: the newest additions are taken back one at a time (talked-about first), and for
+        // the additions that stay, the keeper's oldest talked-about lines (never ones added just now) make
+        // room. Rotation is redone from the same starting point after each take-back, so a line is only
+        // rotated out for an addition that is kept. A file that was already longer than the limit (edited
+        // outside the app) may stay as long as it is, so removals still go through; only a write that makes
+        // it longer is refused.
         let allowedCharacterCount = max(characterLimit, userNotes.count)
-        func joinedNotes() -> String {
-            var lines = noteLines
+        func joinedNotes(_ lines: [String]) -> String {
+            var lines = lines
             removeTrailingBlankLines(from: &lines)
             return lines.joined(separator: "\n") + "\n"
         }
-        let removalOrder = addedLines.filter { $0.section == .talkedAbout }.reversed()
-            + addedLines.filter { $0.section == .aboutYou }.reversed()
-        var remainingRemovalOrder = Array(removalOrder).makeIterator()
+        let removalOrder = Array(addedLines.filter { $0.section == .talkedAbout }.reversed()
+            + addedLines.filter { $0.section == .aboutYou }.reversed())
+        let noteLinesBeforeRotation = noteLines
+        let recordsBeforeRotation = records
         let hashesOfLinesAddedByThisCall = Set(addedLines.map { lineHash($0.line) })
-        while joinedNotes().count > allowedCharacterCount {
-            let oldestRotatableLineIndex = talkedAboutKeeperLineIndices(in: noteLines, records: records).last { lineIndex in
-                !hashesOfLinesAddedByThisCall.contains(lineHash(noteLines[lineIndex].trimmingCharacters(in: .whitespaces)))
+        var fittingResult: (noteLines: [String], records: [String: MainElfMemoryLineRecord])?
+        var keptAdditionCount = removalOrder.count
+        while fittingResult == nil {
+            var attemptLines = noteLinesBeforeRotation
+            var attemptRecords = recordsBeforeRotation
+            for lineToTakeBack in removalOrder.prefix(removalOrder.count - keptAdditionCount) {
+                if let lineIndex = attemptLines.firstIndex(of: lineToTakeBack.line) {
+                    attemptLines.remove(at: lineIndex)
+                }
+                attemptRecords[lineHash(lineToTakeBack.line)] = nil
             }
-            if let oldestRotatableLineIndex {
-                records[lineHash(noteLines[oldestRotatableLineIndex].trimmingCharacters(in: .whitespaces))] = nil
-                noteLines.remove(at: oldestRotatableLineIndex)
-                continue
+            // Room is made only for additions that stay; heading repair or removals alone never rotate.
+            while keptAdditionCount > 0, joinedNotes(attemptLines).count > allowedCharacterCount {
+                let oldestRotatableLineIndex = talkedAboutKeeperLineIndices(in: attemptLines, records: attemptRecords).last { lineIndex in
+                    !hashesOfLinesAddedByThisCall.contains(lineHash(attemptLines[lineIndex].trimmingCharacters(in: .whitespaces)))
+                }
+                guard let oldestRotatableLineIndex else { break }
+                attemptRecords[lineHash(attemptLines[oldestRotatableLineIndex].trimmingCharacters(in: .whitespaces))] = nil
+                attemptLines.remove(at: oldestRotatableLineIndex)
             }
-            guard let lineToTakeBack = remainingRemovalOrder.next() else { return nil }
-            if let lineIndex = noteLines.firstIndex(of: lineToTakeBack.line) {
-                noteLines.remove(at: lineIndex)
-                records[lineHash(lineToTakeBack.line)] = nil
+            if joinedNotes(attemptLines).count <= allowedCharacterCount {
+                fittingResult = (attemptLines, attemptRecords)
+            } else if keptAdditionCount == 0 {
+                return nil
+            } else {
+                keptAdditionCount -= 1
             }
         }
+        guard let fittingResult else { return nil }
+        // Every addition taken back and nothing removed: nothing to write, and nothing to count as folded.
+        if keptAdditionCount == 0, !addedLines.isEmpty, changes.removals.isEmpty { return nil }
+        noteLines = fittingResult.noteLines
+        records = fittingResult.records
 
         // 6. Records only for lines still in the file.
         let remainingLineHashes = Set(noteLines.map { lineHash($0.trimmingCharacters(in: .whitespaces)) })
         records = records.filter { remainingLineHashes.contains($0.key) }
 
-        let updatedUserNotes = joinedNotes()
+        let updatedUserNotes = joinedNotes(noteLines)
         let notesUnchanged = updatedUserNotes.trimmingCharacters(in: .whitespacesAndNewlines)
             == userNotes.trimmingCharacters(in: .whitespacesAndNewlines)
         if notesUnchanged { return nil }
