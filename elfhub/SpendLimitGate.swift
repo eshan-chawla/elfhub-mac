@@ -142,7 +142,7 @@ struct SpendLimitNotice: Equatable, Identifiable {
             case nil: return "You've used \(percent)% of your \(limit) monthly limit."
             }
         case .reached(let standing):
-            return SpendLimitReachedError.reachedChatText(for: standing) + "."
+            return SpendLimitReachedError.reachedChatText(for: standing) + ". Raise the limit or switch model."
         case .monthSpendUnknown:
             return SpendLimitReachedError.unknownChatText
         }
@@ -213,7 +213,10 @@ final class SpendLimitGate {
     /// the total; an item with no known price adds nothing. Unknown while a ledger holds usage this build couldn't read,
     /// until the user chose to count from what's readable.
     func monthSpend() -> MonthSpend {
-        let currentDate = now()
+        monthSpend(at: now())
+    }
+
+    private func monthSpend(at currentDate: Date) -> MonthSpend {
         let monthKey = SpendLimitMonth.monthKey(for: currentDate, calendar: calendar)
         let monthDayRange = SpendLimitMonth.dayRange(ofMonthContaining: currentDate, calendar: calendar)
 
@@ -251,11 +254,13 @@ final class SpendLimitGate {
         let isLimitedByProviderOrTotal = limits.limitDollars(for: .provider(providerIdentity)) != nil || limits.totalDollars != nil
         guard isLimitedByProviderOrTotal else { return .allowed }
 
-        let monthKey = SpendLimitMonth.monthKey(for: now(), calendar: calendar)
+        // Read once, so the notice's month and the month that was added up can't differ at midnight.
+        let currentDate = now()
+        let monthKey = SpendLimitMonth.monthKey(for: currentDate, calendar: calendar)
         let decision = SpendLimitPolicy.decision(
             for: providerIdentity,
             limits: limits,
-            monthSpend: monthSpend(),
+            monthSpend: monthSpend(at: currentDate),
             providerStorageKeysMarkedFree: spendLimitStore.providerStorageKeysMarkedFree
         )
         switch decision {
@@ -290,8 +295,10 @@ final class SpendLimitGate {
 
     private func raiseNoticeOnce(_ notice: SpendLimitNotice, monthKey: String) {
         guard !spendLimitStore.hasShownNotice(withKey: notice.id) else { return }
+        // Without a handler nobody would see it, so it stays unrecorded and a later check raises it again.
+        guard let onNotice else { return }
         spendLimitStore.recordNoticeShown(withKey: notice.id, monthKey: monthKey)
-        onNotice?(notice)
+        onNotice(notice)
     }
 }
 

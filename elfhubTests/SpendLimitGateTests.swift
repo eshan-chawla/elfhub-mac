@@ -102,7 +102,26 @@ struct SpendLimitGateTests {
         let notice = collector.notices[0]
         #expect(notice.id == "2026-12|reached|provider:openAI|2.50")
         #expect(notice.actions == [.raiseLimit(openAIScope), .switchModel])
-        #expect(notice.chatMessage == "OpenAI is at its monthly spend limit ($2.50 of $2.50).")
+        #expect(notice.chatMessage == "OpenAI is at its monthly spend limit ($2.50 of $2.50). Raise the limit or switch model.")
+        let totalNotice = SpendLimitNotice(
+            kind: .reached(SpendLimitStanding(scope: .total, spentDollars: 10, limitDollars: 10)),
+            id: "2026-12|reached|total|10.00"
+        )
+        #expect(totalNotice.chatMessage == "Your monthly spend limit is reached ($10.00 of $10.00). Raise the limit or switch model.")
+    }
+
+    @Test func aNoticeNobodyReceivedIsNotUsedUp() {
+        let fixture = makeSpendLimitTestGate(today: today)
+        defer { fixture.cleanUp() }
+        fixture.store.setLimit(3, for: openAIScope)
+        recordOneGPT54Request(into: fixture.languageModelLedger, on: today)
+        #expect(fixture.gate.check(languageModel: gpt54Configuration) == .allowed)
+        #expect(!fixture.store.hasShownNotice(withKey: "2026-12|approaching|provider:openAI|3.00"))
+
+        let collector = collectNotices(from: fixture.gate)
+        _ = fixture.gate.check(languageModel: gpt54Configuration)
+        _ = fixture.gate.check(languageModel: gpt54Configuration)
+        #expect(collector.notices.count == 1)
     }
 
     @Test func alwaysFreeAndMarkedFreeProvidersAreLeftOutOfTheTotal() {
