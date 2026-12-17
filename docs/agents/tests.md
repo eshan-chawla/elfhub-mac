@@ -400,7 +400,8 @@ One entry per test file, with what it covers.
   tools — and reads its report, screen work ending before the run so a report that ran out of time is still read and the task finishes, no
   hand-over without a grant, a no carries on without, stopped on screen, at the user's step or after the Mac slept asks how to go on,
   unavailable screen explained, a locked screen refusing the task's hand-over before any capture, the task keeping its screen work
-  record as it runs, a yes the run never used kept, with its date, when a spend limit pauses it, so "go on" has the screen)
+  record as it runs, a yes the run never used kept, with its date, when a spend limit pauses it, so "go on" has the screen, a screen
+  agent at a spend limit while the worker isn't pausing the task on the first refused hand-over, never failing it)
 - `ScreenAgentRunRecordTests` (a record decodes with defaults and a damaged one never breaks the chat or task, totals and closing open
   sub-tasks, the card's words, sub-task records sent live — open, after each step, finished with the report and their own share of the
   budget — and closed as stopped on Esc before the error goes on, nothing recorded when the screen agent can't start, the reply's record
@@ -488,7 +489,8 @@ One entry per test file, with what it covers.
   and a fresh conversation, but not after a step (the pause still asked for), without a fallback, a second time, or once the screen locked;
   a spend limit mid-run ending at the user's step with the short reason, closing screen work, never asking for the fallback; a screen
   agent at a spend limit refused before any capture with the reason as a sentence and not to hand over again,
-  `ScreenWorkForTurn.unavailableAtSpendLimit(screenAgentConfiguration:spendLimitCheck:)` on the setup's own configuration)
+  `ScreenWorkForTurn.unavailableAtSpendLimit(screenAgentConfiguration:spendLimitCheck:)` on the setup's own configuration, the turn's
+  run going on and a background task's ending on it)
 - `ScreenAgentTests` (a sub-task needs a task and long fields are cut, the report is short and quoted so it can't break out, step names and
   reasons cut and stripped of quote marks, hand-overs left when known, which endings close screen work for the turn; the runner starts a
   fresh conversation without the Elf's name, counts as screen work, reports its steps and steps left, still reports when out of steps,

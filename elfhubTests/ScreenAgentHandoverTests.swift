@@ -632,7 +632,9 @@ struct ScreenAgentHandoverTests {
                 return spendLimitFixture.gate.check(languageModel: checkedConfiguration)
             }
         )
-        #expect(spendLimitRefusal == ScreenWorkUnavailable(reasonForElf: expectedReason))
+        #expect(spendLimitRefusal?.reasonForElf == expectedReason)
+        // It carries the limit, so a background task can pause on it.
+        #expect(spendLimitRefusal?.spendLimitReachedError?.shortReason == "OpenAI's monthly spend limit is reached")
         #expect(configurationsChecked == [gpt54Configuration])
         let refusalBeforeCapture = try #require(spendLimitRefusal)
 
@@ -647,9 +649,24 @@ struct ScreenAgentHandoverTests {
         let outcome = try await handOver(#"{"task":"turn on dark mode in Settings"}"#, screenWork: screenWork, toolContext: toolContext)
         #expect(outcome.isFailure)
         #expect(outcome.resultText == expectedReason)
+        // In a turn the Elf has its next round to tell the user; only a background task ends its run on it.
+        #expect(!outcome.endsTheRun)
+        #expect(screenWork.spendLimitThatRefusedAHandover?.shortReason == "OpenAI's monthly spend limit is reached")
         #expect(screenWork.handoverCount == 0)
         #expect(screenWork.savedRun == nil)
         #expect(!toolContext.influencedBy.contains(.screen))
+
+        let backgroundScreenWork = ScreenWorkForTurn(
+            totalStepsForRequest: 15,
+            userWords: "",
+            prepareScreenAgent: { _ in .failure(refusalBeforeCapture) }
+        )
+        backgroundScreenWork.endsTheElfsRunAtSpendLimit = true
+        let backgroundOutcome = try await handOver(
+            #"{"task":"turn on dark mode in Settings"}"#, screenWork: backgroundScreenWork, toolContext: toolContext
+        )
+        #expect(backgroundOutcome.isFailure)
+        #expect(backgroundOutcome.endsTheRun)
     }
 
     @Test func withoutAFallbackAPlanLimitIsReportedAsToday() async throws {

@@ -22,6 +22,9 @@ import Foundation
 /// in words the Elf passes on to the user.
 struct ScreenWorkUnavailable: Error, Equatable {
     var reasonForElf: String
+    /// Set when the screen agent's model is at a spend limit, so a background task can pause on it instead of the
+    /// worker trying again until it fails.
+    var spendLimitReachedError: SpendLimitReachedError? = nil
 }
 
 /// What one user request shares across its sub-tasks. Made with the turn
@@ -57,7 +60,8 @@ final class ScreenWorkForTurn {
     ) -> ScreenWorkUnavailable? {
         guard case .stopped(let spendLimitReachedError) = spendLimitCheck(screenAgentConfiguration) else { return nil }
         return ScreenWorkUnavailable(
-            reasonForElf: ScreenAgentReport.reasonAsSentence(spendLimitReachedError.shortReason) + " don't hand over again this turn; tell the user."
+            reasonForElf: ScreenAgentReport.reasonAsSentence(spendLimitReachedError.shortReason) + " don't hand over again this turn; tell the user.",
+            spendLimitReachedError: spendLimitReachedError
         )
     }
 
@@ -119,6 +123,12 @@ final class ScreenWorkForTurn {
     /// pointing.
     var showsMarksWhileActing = true
     private(set) var isClosedForThisTurn = false
+    /// Set by a background task: a hand-over refused at a spend limit ends the worker's run, so the task pauses with
+    /// the limit's question rather than failing when the worker tries again. A foreground turn leaves it off: its Elf
+    /// tells the user in its next round.
+    var endsTheElfsRunAtSpendLimit = false
+    /// The limit that refused a hand-over, for the task to ask about; nil while none has.
+    private(set) var spendLimitThatRefusedAHandover: SpendLimitReachedError?
     private(set) var performedStepDescriptions: [String] = []
     private(set) var stepLeftWaitingForApproval: String?
     /// The step a stop landed on while it was being done (it may have
@@ -265,7 +275,14 @@ final class ScreenWorkForTurn {
         case let .success(preparedSetup):
             screenAgentSetup = preparedSetup
         case let .failure(screenWorkUnavailable):
-            return .failure(screenWorkUnavailable.reasonForElf)
+            guard let spendLimitReachedError = screenWorkUnavailable.spendLimitReachedError else {
+                return .failure(screenWorkUnavailable.reasonForElf)
+            }
+            // Every later hand-over would meet the same limit.
+            spendLimitThatRefusedAHandover = spendLimitReachedError
+            var spendLimitRefusal = ElfToolOutcome.failure(screenWorkUnavailable.reasonForElf)
+            spendLimitRefusal.endsTheRun = endsTheElfsRunAtSpendLimit
+            return spendLimitRefusal
         }
 
         // The first screenshot took a moment: a screen that locked meanwhile

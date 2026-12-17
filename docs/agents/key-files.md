@@ -647,11 +647,12 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ElfTaskResumeBrief.swift`** (~60 lines) — `ElfTaskResumeBrief.make(from:)`: the fenced "Earlier runs:" block (one line per tool or
   outside effect, newest 60, older counted) a resumed task is given from its journal, plus the check-first sentence after a run cut off
   by an effect; nil with no earlier run.
-- **`ElfTaskScheduler.swift`** (~936 lines) — Runs background tasks (`ElfTaskScheduler`, owned by `CompanionManager`): one per elf, three in
+- **`ElfTaskScheduler.swift`** (~985 lines) — Runs background tasks (`ElfTaskScheduler`, owned by `CompanionManager`): one per elf, three in
   all; each run is `ElfAgentLoop` as `.backgroundWorker` with the elf's file/skill tools plus `ElfWorkerTools` (`report_progress`,
   `ask_user`, `request_screen`, `finish_task`; no pointing or task tools; a run the user said yes to the screen for gets
   `hand_to_screen_agent` instead of `request_screen` and never sees the screen itself — the screen agent's last report decides whether a run
-  that didn't finish parks with a question, `questionAfterScreenWorkStopped`), 25 rounds and 15 minutes per run (plus one round per possible
+  that didn't finish parks with a question, `questionAfterScreenWorkStopped`, and a hand-over refused at a spend limit ends the run and
+  parks it with `questionAtSpendLimit`), 25 rounds and 15 minutes per run (plus one round per possible
   hand-over and the screen run's time with the screen; the screen work's own deadline, `screenWorkDeadline(runDeadline:)`, comes 8 minutes
   before the run's so the worker can read the last report), 80,000 output tokens per task (`ElfAgentLoopBudget`; these cover the worker only
   — the screen agent's tokens aren't counted and the deadline is checked between the worker's rounds, so the screen agent's work is bounded

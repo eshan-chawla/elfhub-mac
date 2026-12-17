@@ -484,6 +484,8 @@ final class ElfTaskScheduler: ObservableObject {
                 switch await screenAccessForWorker(workingElf, runningTask, languageModelProvider, Self.screenWorkDeadline(runDeadline: runDeadlineWithScreen)) {
                 case let .granted(grantedScreenAccess):
                     screenAccess = grantedScreenAccess
+                    // A hand-over refused at a spend limit ends this run, which then pauses on the limit (below).
+                    grantedScreenAccess.screenWork.endsTheElfsRunAtSpendLimit = true
                     // What the screen agent does is kept with the task as it
                     // happens, so a stopped run or a quit still shows it.
                     grantedScreenAccess.screenWork.onRunChanged = { [weak self] changedRun in
@@ -670,6 +672,16 @@ final class ElfTaskScheduler: ObservableObject {
                     question: "\(elfName) needs your screen for a moment, to \(screenRequestReason). okay to go ahead?",
                     isAskingForTheScreen: true
                 )
+                return
+            }
+            // The screen agent's model was at a spend limit (the worker's wasn't): it pauses on the limit, as a run whose
+            // own request was stopped does, and its unused yes to the screen is kept for the run after the answer.
+            if let screenWork = screenAccess?.screenWork, let spendLimitReachedError = screenWork.spendLimitThatRefusedAHandover {
+                runEndReason = .askedAQuestion
+                if screenWork.handoverCount == 0 {
+                    runningTask.screenGrantedAt = screenGrantedAtWhenThisRunStarted
+                }
+                parkForAnswer(&runningTask, question: Self.questionAtSpendLimit(spendLimitReachedError), isAskingForTheScreen: false)
                 return
             }
             // The user stopped it (or it reached their step) on the screen:

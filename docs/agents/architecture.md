@@ -278,9 +278,12 @@
   The screen agent is checked before each sub-task's first screenshot, in a turn (`makeScreenWorkForTurn`) and a background task
   (`screenAccessForBackgroundTask`), through `ScreenWorkForTurn.unavailableAtSpendLimit(screenAgentConfiguration:spendLimitCheck:)`:
   stopped, the hand-over fails with the short reason as a sentence and "don't hand over again this turn; tell the user.", nothing is
-  captured and no run begins. A step stopped mid-run ends the sub-task at the user's step (`ScreenAgentRunner`, `.usersStep(reason:
-  shortReason)`), closing screen work for the turn; the Elf's next round tells the user (a turn's later rounds aren't checked), and a
-  background task's next request pauses it, or it asks as after any user's step.
+  captured and no run begins. In a background task the refusal also ends the worker's run (`endsTheElfsRunAtSpendLimit`, set by
+  `ElfTaskScheduler`), and the task pauses with `questionAtSpendLimit` (`spendLimitThatRefusedAHandover`), keeping a yes to the screen
+  no hand-over used, so a worker that tries again can never fail it as `sameToolKeptFailing`. A step stopped mid-run ends the sub-task
+  at the user's step (`ScreenAgentRunner`, `.usersStep(reason: shortReason)`), closing screen work for the turn; the Elf's next round
+  tells the user (a turn's later rounds aren't checked), and a background task's next request pauses it, or it asks as after any user's
+  step.
 
   **Speech and voice at a limit** (`SpeechLayerUsageIdentity`): one function names the provider a speech-to-text choice is billed under
   and one the voice's (the main mode, or an Elf's `ElfSpeechChoice`, whose "same as main" follows the main mode), each answering with the

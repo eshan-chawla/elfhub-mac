@@ -37,6 +37,8 @@ struct ElfTaskScreenTests {
         var screenWorkDeadlineUsed: Date?
         /// The login session as CompanionManager reads it (locked, or another user's).
         var sessionUnavailability: ComputerUseScreenUnavailability?
+        /// What the background prepare closure returns when the screen agent's own model is at a spend limit.
+        var spendLimitRefusal: ScreenWorkUnavailable?
         var elfManager: ElfManager?
     }
 
@@ -65,6 +67,9 @@ struct ElfTaskScreenTests {
                     userWords: "",
                     deadline: screenWorkDeadlineUsed,
                     prepareScreenAgent: { _ in
+                        if let spendLimitRefusal = recorder.spendLimitRefusal {
+                            return .failure(spendLimitRefusal)
+                        }
                         recorder.preparedCount += 1
                         return .success(ScreenWorkForTurn.ScreenAgentSetup(
                             languageModelProvider: recorder.screenAgentProvider,
@@ -205,6 +210,47 @@ struct ElfTaskScreenTests {
             return nil
         }.joined() ?? ""
         #expect(resumedRunText.contains(ElfTaskScheduler.screenGrantedNote))
+    }
+
+    /// The screen agent's model at its limit while the worker's isn't: the refused hand-over pauses the task with the
+    /// spend-limit question at once, however often the worker would have tried again, never failing it.
+    @Test func aTaskWhoseScreenAgentIsAtASpendLimitPausesInsteadOfFailing() async throws {
+        let recorder = ScreenAccessRecorder()
+        recorder.spendLimitRefusal = ScreenWorkForTurn.unavailableAtSpendLimit(
+            screenAgentConfiguration: gpt54Configuration,
+            spendLimitCheck: { _ in .stopped(sampleSpendLimitReachedError()) }
+        )
+        // A worker that keeps handing over after each refusal, which three failures in a row would once have failed.
+        let (scheduler, provider, cleanUp) = try makeScheduler(scriptedResponses: [
+            ScriptedLanguageModelProvider.toolCalls([requestScreenCall()]),
+            ScriptedLanguageModelProvider.toolCalls([handOverCall()]),
+            ScriptedLanguageModelProvider.toolCalls([handOverCall()]),
+            ScriptedLanguageModelProvider.toolCalls([handOverCall()]),
+            ScriptedLanguageModelProvider.toolCalls([handOverCall()]),
+            ScriptedLanguageModelProvider.toolCalls([finishCall("Exported it to your Desktop.")]),
+        ], recorder: recorder)
+        defer { cleanUp() }
+        var errorsOfFailedRuns: [Error] = []
+        scheduler.onTaskRunFailedWithError = { errorsOfFailedRuns.append($0) }
+        let elfTask = try scheduler.enqueue(elfIdentifier: "juniper", instruction: "export my budget")
+        await scheduler.waitUntilIdle()
+        try scheduler.answer(taskIdentifier: elfTask.id, answer: "yes go ahead")
+        await scheduler.waitUntilIdle()
+
+        let pausedTask = try #require(scheduler.task(withIdentifier: elfTask.id))
+        #expect(pausedTask.status == .needsInput)
+        #expect(pausedTask.pendingQuestion == ElfTaskScheduler.questionAtSpendLimit(sampleSpendLimitReachedError()))
+        #expect(pausedTask.failureReason == nil)
+        #expect(errorsOfFailedRuns.isEmpty)
+        // The run ended on the first refusal: the request that asked for the screen, then one that handed over.
+        #expect(provider.receivedRequests.count == 2)
+        #expect(recorder.preparedCount == 0)
+        // Nothing reached the screen, so the user's yes is kept for the run after they raise the limit.
+        #expect(pausedTask.screenGrantedForNextRun)
+        let juniperHome = try #require(recorder.elfManager?.elf(withIdentifier: "juniper")).home
+        let journalEvents = ElfTaskJournal(store: ElfTaskStore(home: juniperHome), taskIdentifier: elfTask.id).entries().map(\.event)
+        #expect(journalEvents.contains(.questionAsked(question: ElfTaskScheduler.questionAtSpendLimit(sampleSpendLimitReachedError()))))
+        #expect(journalEvents.last == .runEnded(reason: .askedAQuestion))
     }
 
     /// Its screen work is saved with the task as it goes — open while the
