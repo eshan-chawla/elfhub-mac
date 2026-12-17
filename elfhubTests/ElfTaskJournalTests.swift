@@ -121,6 +121,31 @@ struct ElfTaskJournalTests {
         #expect(store.tasks().isEmpty)
     }
 
+    @Test func aTaskInterruptedTwiceInARowAsksBeforeRunningAgain() throws {
+        let (store, cleanUp) = try makeTemporaryStore()
+        defer { cleanUp() }
+        var runningTask = ElfTask(elfIdentifier: "juniper", instruction: "x")
+        try runningTask.move(to: .running)
+        try store.save(runningTask)
+        let journal = ElfTaskJournal(store: store, taskIdentifier: runningTask.id)
+        try journal.append(.runStarted(runNumber: 1))
+        #expect(try store.requeueInterruptedTasks().map(\.id) == [runningTask.id])
+        #expect(ElfTaskJournal.interruptedRunsInARow(entries: journal.entries()) == 1)
+
+        var requeuedTask = try #require(store.tasks().first)
+        try requeuedTask.move(to: .running)
+        try store.save(requeuedTask)
+        try journal.append(.runStarted(runNumber: 2))
+        #expect(try store.requeueInterruptedTasks().isEmpty)
+        let parkedTask = try #require(store.tasks().first)
+        #expect(parkedTask.status == .needsInput)
+        #expect(parkedTask.pendingQuestion == ElfTaskStore.questionAfterRepeatedInterruptions)
+        #expect(journal.entries().last?.event == .questionAsked(question: ElfTaskStore.questionAfterRepeatedInterruptions))
+
+        #expect(ElfTaskJournal.interruptedRunsInARow(entries: journal.entries() + [entry(.answerReceived)]) == 0)
+        #expect(ElfTaskJournal.interruptedRunsInARow(entries: [entry(.runEnded(reason: .interrupted)), entry(.runEnded(reason: .finished))]) == 0)
+    }
+
     private func entry(_ event: ElfTaskJournalEvent) -> ElfTaskJournalEntry {
         ElfTaskJournalEntry(date: Date(), event: event)
     }

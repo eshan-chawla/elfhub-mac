@@ -139,6 +139,20 @@ nonisolated struct ElfTaskJournal {
         return false
     }
 
+    /// How many runs at the end of the journal were cut off by a quit or crash, with no other kind of
+    /// run end or answer from the user between them.
+    static func interruptedRunsInARow(entries: [ElfTaskJournalEntry]) -> Int {
+        var interruptedRunCount = 0
+        for journalEntry in entries.reversed() {
+            switch journalEntry.event {
+            case .runEnded(reason: .interrupted): interruptedRunCount += 1
+            case .runEnded, .answerReceived: return interruptedRunCount
+            default: continue
+            }
+        }
+        return interruptedRunCount
+    }
+
     private static let maximumSummaryCharactersRedacted = 2_000
 
     /// Redacts first, then cuts, so a cut can't leave half a key behind.
