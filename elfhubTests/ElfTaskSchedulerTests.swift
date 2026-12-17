@@ -389,7 +389,7 @@ struct ElfTaskSchedulerTests {
 
     @Test func aModelTheUserPricedItselfCountsToo() async throws {
         let unknownConfiguration = ProviderConfiguration(kind: .openAICompatible, displayName: "Mystery", baseURL: "https://example.com/v1", model: "mystery-1", supportsVision: false, presetIdentifier: nil)
-        let modelKey = LanguageModelUsageLedger.modelKey(kind: .openAICompatible, presetIdentifier: nil, model: "mystery-1")
+        let modelKey = LanguageModelUsageLedger.modelKey(for: unknownConfiguration)
         let userPrices = LanguageModelTokenPrices(input: 1.0, output: 2.0)
         let (finishedTask, _) = try await runTask(
             on: unknownConfiguration,

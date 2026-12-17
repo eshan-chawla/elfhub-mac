@@ -1058,8 +1058,11 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   end kept), the total capped oldest first, the newest exchange always kept.
 - **`LanguageModelUsage.swift`** (~580 lines) — Usage and cost: `LanguageModelTokenPrices`, `LanguageModelPriceList` (the bundled
   `LanguageModelPrices.json`, model matching), `LanguageModelPricing` (price list, reported cost, on this Mac, ChatGPT plan, unknown),
-  `LanguageModelUserPrices`, `LanguageModelUsageTotals` / `Entry` / `Period` / `Summary`, `LanguageModelUsageLedger` (daily totals saved on
-  this Mac) and `UsageRecordingLanguageModelProvider`.
+  `LanguageModelUserPrices`, `LanguageModelUsageTotals` / `Entry` (provider-keyed) / `Period` / `Summary`, `LanguageModelUsageLedger` (daily
+  totals saved on this Mac in `language-model-usage-v2.json`, migrating the old file once) and `UsageRecordingLanguageModelProvider`.
+- **`LanguageModelUsageMigration.swift`** (~150 lines) — `LanguageModelUsageEntryVersion1` (what builds before phase 3 wrote),
+  `LanguageModelUsageMigration` (version 1 model keys → provider identity, entries and user prices moved to their providers) and
+  `LanguageModelUserPrices.migrateVersion1KeysIfNeeded`.
 - **`UsageProviderIdentity.swift`** (~140 lines) — `UsageProviderIdentity` (which provider served a request: a service, a custom host, ChatGPT
   plan, on this Mac or other custom endpoints; one JSON string; `forLanguageModel`), `ServiceAccountProvider.priceListName`,
   `UsageModelKey` (provider-scoped model keys) and `PriceListModelMatching` (exact or dated/suffixed model ids, longest wins).

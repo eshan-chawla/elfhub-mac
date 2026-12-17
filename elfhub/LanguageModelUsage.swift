@@ -18,7 +18,9 @@
 //     price for it in Settings.
 //
 //  Only counts are kept — never what was asked or answered — in
-//  ~/Library/Application Support/elfhub/Usage/, on this Mac only. The
+//  ~/Library/Application Support/elfhub/Usage/, on this Mac only.
+//  Entries are keyed by provider (language-model-usage-v2.json); the file
+//  older builds wrote is migrated once and left as it was. The
 //  estimate is no bill: the provider's own usage page is the source of truth.
 //
 
@@ -220,17 +222,22 @@ struct LanguageModelUsageTotals: Codable, Equatable {
     }
 }
 
-/// One day's usage of one model for one kind of request.
+/// One day's usage of one model of one provider for one kind of request.
 struct LanguageModelUsageEntry: Codable, Equatable {
     /// The local day, "yyyy-MM-dd".
     var day: String
-    /// Which model: kind, preset and model id (`LanguageModelUsageLedger.modelKey`).
-    var modelKey: String
+    var providerIdentity: UsageProviderIdentity
+    /// The model id, lowercased (`PriceListModelMatching.normalizedModelIdentifier`).
+    var modelIdentifier: String
     var modelName: String
-    var providerName: String
     var category: LanguageModelUsageCategory
     var pricingSource: LanguageModelPricingSource
     var totals: LanguageModelUsageTotals
+
+    /// Which model of which provider; the key user prices are kept under.
+    var modelKey: String {
+        UsageModelKey.languageModel(providerIdentity: providerIdentity, modelIdentifier: modelIdentifier)
+    }
 }
 
 /// The periods the card can show.
@@ -271,9 +278,10 @@ struct LanguageModelUsageSummary: Equatable {
     struct ModelRow: Equatable, Identifiable {
         var modelKey: String
         var modelName: String
-        var providerName: String
+        var providerIdentity: UsageProviderIdentity
         var pricingSource: LanguageModelPricingSource
         var totals: LanguageModelUsageTotals
+        var providerName: String { providerIdentity.displayName }
         /// No price for some of its requests (and none set by the user).
         var hasUnpricedRequests: Bool
         var id: String { modelKey }
@@ -324,7 +332,7 @@ struct LanguageModelUsageSummary: Equatable {
             var modelRow = modelRowsByKey[entry.modelKey] ?? ModelRow(
                 modelKey: entry.modelKey,
                 modelName: entry.modelName,
-                providerName: entry.providerName,
+                providerIdentity: entry.providerIdentity,
                 pricingSource: entry.pricingSource,
                 totals: LanguageModelUsageTotals(),
                 hasUnpricedRequests: false
@@ -358,13 +366,17 @@ final class LanguageModelUsageLedger: ObservableObject {
     /// runs never touch the real file.
     static let shared = LanguageModelUsageLedger(storageDirectoryURL: defaultStorageDirectoryURL)
 
-    static let storageFileName = "language-model-usage.json"
+    static let storageFileName = "language-model-usage-v2.json"
+    /// What builds before phase 3 wrote. Read once to migrate and never written, so an older build run
+    /// after an update keeps working; only Reset usage removes it.
+    static let version1StorageFileName = "language-model-usage.json"
     /// Saved this long after the last request, so a burst writes once.
     static let saveDelaySeconds = 2.0
 
     @Published private(set) var entries: [LanguageModelUsageEntry] = []
 
     private let storageFileURL: URL
+    private let version1StorageFileURL: URL
     private let priceList: LanguageModelPriceList
     private var pendingSaveTask: Task<Void, Never>?
 
@@ -380,25 +392,50 @@ final class LanguageModelUsageLedger: ObservableObject {
             .appendingPathComponent("Usage", isDirectory: true)
     }
 
-    init(storageDirectoryURL: URL, priceList: LanguageModelPriceList = .bundled) {
+    /// `savedConfigurationsForMigration` is asked only when a version 1 file is migrated, so the saved setups
+    /// are read once, and never by a test that has no such file.
+    init(
+        storageDirectoryURL: URL,
+        priceList: LanguageModelPriceList = .bundled,
+        savedConfigurationsForMigration: @escaping () -> [ProviderConfiguration] = { ProviderConfigurationStore.savedConfigurationsForUsageMigration() }
+    ) {
         self.storageFileURL = storageDirectoryURL.appendingPathComponent(Self.storageFileName)
+        self.version1StorageFileURL = storageDirectoryURL.appendingPathComponent(Self.version1StorageFileName)
         self.priceList = priceList
-        if let storedData = try? Data(contentsOf: storageFileURL),
-           let storedLedgerFile = try? JSONDecoder().decode(StoredLedgerFile.self, from: storedData) {
-            entries = storedLedgerFile.entries
+        if FileManager.default.fileExists(atPath: storageFileURL.path) {
+            if let storedData = try? Data(contentsOf: storageFileURL),
+               let storedLedgerFile = try? JSONDecoder().decode(StoredLedgerFile.self, from: storedData) {
+                entries = storedLedgerFile.entries
+            }
+        } else if let version1Data = try? Data(contentsOf: version1StorageFileURL),
+                  let version1LedgerFile = try? JSONDecoder().decode(StoredVersion1LedgerFile.self, from: version1Data) {
+            entries = LanguageModelUsageMigration.migratedEntries(
+                version1LedgerFile.entries,
+                savedConfigurations: savedConfigurationsForMigration()
+            )
+            // Saved at once so the version 1 file is read only this one time.
+            saveNow()
         }
     }
 
     private struct StoredLedgerFile: Codable {
-        var version = 1
+        var version = 2
         var entries: [LanguageModelUsageEntry]
+    }
+
+    private struct StoredVersion1LedgerFile: Codable {
+        var version = 1
+        var entries: [LanguageModelUsageEntryVersion1]
     }
 
     var pricesAsOf: String { priceList.pricesAsOf }
 
-    /// Which model, as one string: kind, preset and model id.
-    static func modelKey(kind: LanguageModelProviderKind, presetIdentifier: String?, model: String) -> String {
-        [kind.rawValue, presetIdentifier ?? "custom", LanguageModelPriceList.normalizedModelIdentifier(model)].joined(separator: "|")
+    /// Which model of which provider, as one string.
+    static func modelKey(for configuration: ProviderConfiguration) -> String {
+        UsageModelKey.languageModel(
+            providerIdentity: UsageProviderIdentity.forLanguageModel(configuration),
+            modelIdentifier: configuration.model
+        )
     }
 
     static func dayString(for date: Date, calendar: Calendar = .current) -> String {
@@ -433,8 +470,7 @@ final class LanguageModelUsageLedger: ObservableObject {
         guard pricedRequest.source == .unknown else {
             return LanguageModelRequestPricing(costInDollars: pricedRequest.costInDollars, source: pricedRequest.source)
         }
-        let modelKey = Self.modelKey(kind: configuration.kind, presetIdentifier: configuration.presetIdentifier, model: configuration.model)
-        let userPrices = userPricesByModelKey[modelKey]
+        let userPrices = userPricesByModelKey[Self.modelKey(for: configuration)]
         return LanguageModelRequestPricing(costInDollars: userPrices?.cost(of: usage), source: .unknown)
     }
 
@@ -459,7 +495,8 @@ final class LanguageModelUsageLedger: ObservableObject {
         requestTotals.costInDollars = pricedRequest.costInDollars
 
         let day = Self.dayString(for: date)
-        let modelKey = Self.modelKey(kind: configuration.kind, presetIdentifier: configuration.presetIdentifier, model: configuration.model)
+        let providerIdentity = UsageProviderIdentity.forLanguageModel(configuration)
+        let modelKey = Self.modelKey(for: configuration)
         if let existingIndex = entries.firstIndex(where: {
             $0.day == day && $0.modelKey == modelKey && $0.category == category && $0.pricingSource == pricedRequest.source
         }) {
@@ -467,23 +504,15 @@ final class LanguageModelUsageLedger: ObservableObject {
         } else {
             entries.append(LanguageModelUsageEntry(
                 day: day,
-                modelKey: modelKey,
+                providerIdentity: providerIdentity,
+                modelIdentifier: PriceListModelMatching.normalizedModelIdentifier(configuration.model),
                 modelName: configuration.model.isEmpty ? configuration.displayName : configuration.model,
-                providerName: Self.providerName(for: configuration),
                 category: category,
                 pricingSource: pricedRequest.source,
                 totals: requestTotals
             ))
         }
         scheduleSave()
-    }
-
-    static func providerName(for configuration: ProviderConfiguration) -> String {
-        if configuration.kind == .chatGPTPlan { return "ChatGPT plan" }
-        if let preset = LanguageModelProviderCatalog.preset(withIdentifier: configuration.presetIdentifier) {
-            return preset.displayName
-        }
-        return configuration.displayName
     }
 
     func summary(for period: LanguageModelUsagePeriod, today: Date = Date(), userPricesByModelKey: [String: LanguageModelTokenPrices]) -> LanguageModelUsageSummary {
@@ -500,6 +529,7 @@ final class LanguageModelUsageLedger: ObservableObject {
         pendingSaveTask?.cancel()
         pendingSaveTask = nil
         try? FileManager.default.removeItem(at: storageFileURL)
+        try? FileManager.default.removeItem(at: version1StorageFileURL)
     }
 
     private func scheduleSave() {

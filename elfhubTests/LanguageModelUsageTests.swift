@@ -194,7 +194,7 @@ struct LanguageModelUsageTests {
         #expect(unpricedSummary.unpricedTokens == 2_000_000)
         #expect(unpricedSummary.models.first?.hasUnpricedRequests == true)
 
-        let modelKey = LanguageModelUsageLedger.modelKey(kind: .openAICompatible, presetIdentifier: "groq", model: "llama-4-scout")
+        let modelKey = LanguageModelUsageLedger.modelKey(for: groq)
         let pricedSummary = usageLedger.summary(
             for: .allTime,
             userPricesByModelKey: [modelKey: LanguageModelTokenPrices(input: 0.1, output: 0.3, cacheWrite: nil, cacheRead: nil)]

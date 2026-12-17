@@ -59,6 +59,8 @@ final class ProviderConfigurationStore: ObservableObject {
                     loadedConfigurations[configurationIndex].accountIdentifier = importedAccountIdentifier
                 }
             }
+            // Prices the user set per model move to provider keys (only when an old key is found).
+            LanguageModelUserPrices.migrateVersion1KeysIfNeeded(savedConfigurations: loadedConfigurations)
         }
         self.configurations = loadedConfigurations
         self.unreadableStoredConfigurationEntries = storedConfigurations.unreadableEntries
@@ -354,6 +356,16 @@ final class ProviderConfigurationStore: ObservableObject {
             companionLogger.error("Some saved model setups couldn't be read; they're kept as they were.")
         }
         return storedConfigurations
+    }
+
+    /// The readable saved setups, for carrying earlier usage to the provider it came from. Nothing in the
+    /// unit-test host, which never reads the real settings.
+    nonisolated static func savedConfigurationsForUsageMigration() -> [ProviderConfiguration] {
+        guard !CompanionManager.isRunningUnitTests,
+              let storedData = UserDefaults.standard.data(forKey: configurationsKey) else {
+            return []
+        }
+        return decodeStoredConfigurations(from: storedData).readableConfigurations
     }
 
     private static let unreadableConfigurationsBackupKey = "llmProviderConfigurationsUnreadableBackup"
