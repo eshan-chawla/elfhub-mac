@@ -18,11 +18,8 @@ import Testing
 struct ServiceAccountTests {
 
     private func makeIsolatedStore() -> (store: ServiceAccountStore, secretStorage: InMemoryServiceAccountSecretStorage) {
-        let suiteName = "elfhub.tests.service-accounts.\(UUID().uuidString)"
-        let userDefaults = UserDefaults(suiteName: suiteName)!
-        userDefaults.removePersistentDomain(forName: suiteName)
-        let secretStorage = InMemoryServiceAccountSecretStorage()
-        return (ServiceAccountStore(userDefaults: userDefaults, secretStorage: secretStorage), secretStorage)
+        let (store, secretStorage, _) = makeIsolatedStoreExposingDefaults()
+        return (store, secretStorage)
     }
 
     /// The same isolated store, with its defaults so a test can pick the selected web search without touching the real selection.

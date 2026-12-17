@@ -215,10 +215,11 @@
   service's. A saved key alone never adds a row to a layer: Whisper and the OpenAI-compatible voice show once their endpoint is saved, the
   others once set up. Removing a model or a layer row keeps the key; only removing the account in Settings › Accounts deletes it (speech
   recognition and a voice left without a key go back to Apple's, `ServiceAccountRemovalFallback`). A web-search key shows "Web search" as
-  used exactly when its search is the selected one (`usages(of:)` reads `WebSearchSettings.selectedPreset`, not set-up). Keys older builds saved per model, per
-  speech slot and per web search service are imported at every launch (`ServiceAccountMigration`, from `ProviderConfigurationStore.init`,
-  never in the unit-test host): the same key for the same service becomes one account, the old items are kept for a downgrade
-  (`legacyKeychainAccountNames`: replacing the key updates them, removing the account deletes them) and items already imported are skipped.
+  used exactly when its search is the selected one (`usages(of:)` reads `WebSearchSettings.selectedPreset`, not set-up). Keys older builds
+  saved per model, per speech slot and per web search service are imported at every launch (`ServiceAccountMigration`, from
+  `ProviderConfigurationStore.init`, never in the unit-test host): the same key for the same service becomes one account, the old items
+  are kept for a downgrade (`legacyKeychainAccountNames`: replacing the key updates them, removing the account deletes them) and items
+  already imported are skipped.
   A Keychain that refuses a key (locked, access denied) is told and changes nothing: adding, replacing and removing throw
   `ServiceAccountStoreError` (the editor, `AccountKeyPicker` and the model editor show it and stay open), a refused import is
   skipped and retried next launch. The Accounts page shows a refusal at the row the user acted on and clears it when the Add picker
