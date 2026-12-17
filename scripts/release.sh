@@ -52,7 +52,8 @@ export PATH="/opt/homebrew/bin:$PATH"
 #                                  in your keychain when you have just one)
 #   ELFHUB_RELEASE_NOTES_FILE       markdown release notes, shown on the GitHub
 #                                  Release and in the app's update window;
-#                                  defaults to a one-line note
+#                                  defaults to release-notes/v<version>.md, and
+#                                  the script stops when that is missing or empty
 # =============================================================================
 
 # ── Configuration ────────────────────────────────────────────────────────────
@@ -238,16 +239,12 @@ if ! [[ "${BUILD_NUMBER}" =~ ^[0-9]+$ ]] || [ "${BUILD_NUMBER}" -le "${LATEST_BU
     exit 1
 fi
 
-# Release notes go on the GitHub Release and into the app's update window.
-if [ -n "${ELFHUB_RELEASE_NOTES_FILE:-}" ]; then
-    if [ ! -s "${ELFHUB_RELEASE_NOTES_FILE}" ]; then
-        echo "❌ ELFHUB_RELEASE_NOTES_FILE=${ELFHUB_RELEASE_NOTES_FILE} is missing or empty."
-        exit 1
-    fi
-    RELEASE_NOTES_SOURCE="${ELFHUB_RELEASE_NOTES_FILE}"
-else
-    RELEASE_NOTES_SOURCE=""
-    echo "   ⚠️  No ELFHUB_RELEASE_NOTES_FILE — the release notes will be one line."
+# Release notes go on the GitHub Release and into the app's update window, so
+# every run needs them — a --local build's appcast is what gets published too.
+RELEASE_NOTES_SOURCE="${ELFHUB_RELEASE_NOTES_FILE:-${PROJECT_DIR}/release-notes/v${MARKETING_VERSION}.md}"
+if [ ! -s "${RELEASE_NOTES_SOURCE}" ]; then
+    echo "❌ No release notes at ${RELEASE_NOTES_SOURCE}. They become the GitHub Release text and the app's update window."
+    exit 1
 fi
 
 # Sparkle's tools come from the Sparkle package, checked out into
@@ -469,11 +466,7 @@ while [ "$(echo "${APP_MINIMUM_SYSTEM_VERSION}" | tr -cd '.' | wc -c | tr -d ' '
 done
 
 RELEASE_NOTES_PATH="${RELEASES_DIR}/release-notes.md"
-if [ -n "${RELEASE_NOTES_SOURCE}" ]; then
-    cp "${RELEASE_NOTES_SOURCE}" "${RELEASE_NOTES_PATH}"
-else
-    echo "${APP_NAME} v${MARKETING_VERSION}" > "${RELEASE_NOTES_PATH}"
-fi
+cp "${RELEASE_NOTES_SOURCE}" "${RELEASE_NOTES_PATH}"
 
 APPCAST_PATH="${RELEASES_DIR}/${APPCAST_FILENAME}"
 swift "${MAKE_APPCAST_SCRIPT}" \

@@ -32,7 +32,8 @@ Install / Remind me later / Skip) and `SUVerifyUpdateBeforeExtraction`. Every up
 `AppUpdateController` (owned by `CompanionManager`) wraps `SPUStandardUpdaterController` for the app menu's "Check for Updates…" and the
 Updates card in Settings › General; the defaults key `ElfhubUpdateFeedURL` points it at a local test feed. `scripts/release.sh` signs the
 stapled DMG with `sign_update` (private key in the maintainer's login Keychain; it stops if that key doesn't match `SUPublicEDKey`), writes
-`appcast.xml` with `scripts/sparkle/make-appcast.swift` (one item, markdown notes from `ELFHUB_RELEASE_NOTES_FILE`) and uploads both; build
+`appcast.xml` with `scripts/sparkle/make-appcast.swift` (one item, markdown notes from
+`release-notes/v<version>.md` or `ELFHUB_RELEASE_NOTES_FILE`; it stops without them) and uploads both; build
 numbers come from the previous appcast so they only go up. The DMG window (app, arrow, Applications) is built with dmgbuild
 (`scripts/dmg/dmg-settings.py`, pinned in `scripts/dmg/requirements.txt`), which writes Finder's window settings itself; create-dmg relied
 on Finder through AppleScript, and Finder on macOS 26+ silently dropped the background. `scripts/dmg/check-dmg-layout.py` stops a release

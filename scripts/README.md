@@ -56,12 +56,14 @@ contributor builds (other bundle ids) never update themselves.
 # The repo that hosts your releases
 export ELFHUB_RELEASE_GITHUB_REPO=your-org/elfhub-releases
 
-# Markdown notes for the GitHub Release and the app's update window (optional)
-export ELFHUB_RELEASE_NOTES_FILE=~/release-notes/0.3.0.md
-
 # Auto-bumps version and build number from the latest GitHub Release
 ./scripts/release.sh
 ```
+
+Every release needs its notes, committed as `release-notes/v<version>.md` (e.g. `release-notes/v0.3.0.md`):
+they become the GitHub Release text and the app's update window. The script stops before building when that
+file is missing or empty, for `--local` runs too, since a local build's appcast is what gets published. To use
+notes kept elsewhere, set `ELFHUB_RELEASE_NOTES_FILE=<path to a markdown file>`.
 
 The signing team comes from `Config/Local.xcconfig` (see `Config/Local.xcconfig.example`).
 The bundle id is always the published `com.elfhub.os` — the script passes it on the
@@ -116,6 +118,7 @@ defaults delete com.elfhub.os ElfhubUpdateFeedURL
 - **Signing key check**: Stops before building if the Sparkle key in your Keychain doesn't match `SUPublicEDKey` in `elfhub/Info.plist` — a mismatch would publish an update no installed copy can accept.
 - **Source checks**: The script refuses to run with uncommitted changes or a commit that isn't on GitHub, and tags the exact commit it built (`--local` prints the `git tag` and `gh release create … --verify-tag` commands, with the full commit hash).
 - **Build numbers only go up**: An explicit build number at or below the latest release's is refused.
+- **Release notes required**: No `release-notes/v<version>.md` (or `ELFHUB_RELEASE_NOTES_FILE`), or an empty one, stops the script before building.
 - **Confirmation prompt**: Shows the version, build, and previous release before proceeding. Press `y` to continue.
 
 ### What it does
