@@ -9,6 +9,7 @@
 //  touched.
 //
 
+import Combine
 import Foundation
 import Testing
 @testable import elfhub
@@ -292,6 +293,42 @@ struct ServiceAccountKeychainFailureTests {
         #expect(store.key(for: account) == "aai-old-key")
         secretStorage.refusedKeychainAccountNames = []
         #expect(secretStorage.secret(forKeychainAccount: "service-key-assemblyai") == "aai-old-key")
+    }
+
+    @Test func aRefusedReplacementTellsWhoeverIsWatchingTheStoreSoTheShownKeyEndingMatchesWhatIsStored() throws {
+        let (store, secretStorage, _) = makeIsolatedStore()
+        let account = try store.addAccount(kind: openAIKind, key: "sk-old-key")
+        secretStorage.refusesAllWrites = true
+        var changeNotificationCount = 0
+        let changeSubscription = store.objectWillChange.sink { changeNotificationCount += 1 }
+
+        #expect(throws: ServiceAccountStoreError.keychainWriteFailed) {
+            try store.replaceKey(ofAccountWithIdentifier: account.id, with: "sk-new-key")
+        }
+        #expect(changeNotificationCount >= 1, "a refused replacement still asks the views to read the key again")
+        changeSubscription.cancel()
+    }
+
+    @Test func aRemovalRefusedPartWayKeepsTheAccountAndItsOwnKeyAndDropsTheOlderCopy() throws {
+        let (store, secretStorage, _) = makeIsolatedStore()
+        store.importLegacyKeys([
+            ServiceAccountLegacyKeyItem(
+                legacyKeychainAccountName: "service-key-assemblyai",
+                key: "aai-key",
+                kind: ServiceAccountKind(provider: .assemblyAI),
+                use: .slot(.assemblyAITranscription)
+            ),
+        ])
+        let account = store.accounts[0]
+        secretStorage.setSecret("aai-key", forKeychainAccount: "service-key-assemblyai")
+        secretStorage.refusedKeychainAccountNames = [account.keychainAccountName]
+
+        #expect(throws: ServiceAccountStoreError.keychainDeleteFailed) {
+            try store.removeAccount(withIdentifier: account.id)
+        }
+        #expect(store.accounts.map(\.id) == [account.id])
+        #expect(store.key(for: account) == "aai-key", "the account keeps the key it still uses")
+        #expect(secretStorage.secret(forKeychainAccount: "service-key-assemblyai") == nil, "the older copy went first")
     }
 
     @Test func removingAnAccountTheKeychainRefusesThrowsAndKeepsTheAccountAndItsKey() throws {

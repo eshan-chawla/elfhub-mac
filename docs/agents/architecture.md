@@ -220,7 +220,14 @@
   (`legacyKeychainAccountNames`: replacing the key updates them, removing the account deletes them) and items already imported are skipped.
   A Keychain that refuses a key (locked, access denied) is told and changes nothing: adding, replacing and removing throw
   `ServiceAccountStoreError` (the editor, `AccountKeyPicker` and the model editor show it and stay open), a refused import is
-  skipped and retried next launch.
+  skipped and retried next launch. The Accounts page shows a refusal at the row the user acted on and clears it when the Add picker
+  opens or the page appears again.
+  Check key (`ServiceAccountKeyCheck`, the user's own press) says what each service answered: OpenRouter is asked `GET /api/v1/key`
+  (its model list is public, so it says nothing about the key; 401 is "didn't accept the key"); ElevenLabs `GET /v1/user/subscription`,
+  where 401 with `detail.status == "missing_permissions"` (or 403) is "works for speech but can't read your account (it lacks the
+  user_read permission)", also in Check balances; Gemini's model list answers an unknown key with 400 and `API_KEY_INVALID` in
+  `error.details`, which is "didn't accept the key" (also in Detect models). A success whose body isn't the service's shape is
+  "Couldn't check", never "works". The key goes only in the service's header.
   `AccountKeyPicker` is the one key control (model, speech, voice and web search editors): a key field when the service has none, "Uses your
   OpenAI key (…a1b2)" with Change ▾ when it has one, a picker when it has several; Add grids say "key saved" on those services' tiles. The
   unit-test host's `ServiceAccountStore.shared` keeps keys in memory.

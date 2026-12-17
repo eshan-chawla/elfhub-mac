@@ -512,7 +512,10 @@ final class ServiceAccountStore: ObservableObject {
     /// A new key for an account: everything using it switches at once, and
     /// the older builds' copies are updated too. If the Keychain refuses any
     /// copy, the copies already written get their old key back and this
-    /// throws, so one key is in use everywhere or nowhere changed.
+    /// throws, so one key is in use everywhere or nowhere changed. If the
+    /// Keychain also refuses to put a copy's old key back, that copy keeps the
+    /// new key (the account then uses the new key, which the user still has in
+    /// the field), and the views read the stored key again either way.
     func replaceKey(ofAccountWithIdentifier accountIdentifier: UUID, with newKey: String) throws {
         let trimmedKey = newKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedKey.isEmpty, let account = account(withIdentifier: accountIdentifier) else { return }
@@ -524,6 +527,7 @@ final class ServiceAccountStore: ObservableObject {
                 for (writtenKeychainAccountName, oldKeyToRestore) in oldKeyByWrittenKeychainAccountName {
                     secretStorage.setSecret(oldKeyToRestore, forKeychainAccount: writtenKeychainAccountName)
                 }
+                objectWillChange.send()
                 throw ServiceAccountStoreError.keychainWriteFailed
             }
             oldKeyByWrittenKeychainAccountName[keychainAccountName] = oldKey
@@ -753,44 +757,107 @@ enum ServiceAccountKeyCheck {
             || kind.provider == .assemblyAI
     }
 
-    /// Asks the service something small with the key; the answer in words.
-    static func check(kind: ServiceAccountKind, key: String) async -> String {
-        guard !CompanionManager.isRunningUnitTests else { return "Not checked in tests." }
-        if let presetIdentifier = kind.provider.languageModelPresetIdentifier,
-           let preset = LanguageModelProviderCatalog.preset(withIdentifier: presetIdentifier) {
-            do {
-                let modelIdentifiers = try await LocalModelServerDiscovery.listModelIdentifiers(for: preset.makeConfiguration(), apiKey: key)
-                return modelIdentifiers.isEmpty ? "The key works." : "The key works · \(modelIdentifiers.count) models."
-            } catch let LanguageModelProviderError.httpError(statusCode, _) where statusCode == 401 || statusCode == 403 {
-                return "\(kind.displayName) didn't accept the key."
-            } catch {
-                return "Couldn't check: \(error.localizedDescription.prefix(100))"
-            }
-        }
-        let checkRequest: URLRequest
+    /// What "Check key" sends to services that are checked by a request of their own
+    /// rather than by listing models; nil for the rest. The key goes only in the
+    /// header the service expects, never in the address.
+    ///
+    /// OpenRouter lists its models to anyone, so a model list says nothing about
+    /// the key; its key request (`GET /api/v1/key`, the one the balance check
+    /// uses) is answered 401 for a key it doesn't know.
+    static func checkRequest(kind: ServiceAccountKind, key: String) -> URLRequest? {
         switch kind.provider {
+        case .openRouter:
+            return ProviderAccountBalanceService.openRouter.balanceRequest(apiKey: key)
         case .elevenLabs:
-            checkRequest = ProviderAccountBalanceService.elevenLabs.balanceRequest(apiKey: key)
+            return ProviderAccountBalanceService.elevenLabs.balanceRequest(apiKey: key)
         case .assemblyAI:
             var transcriptListRequest = URLRequest(url: URL(string: "https://api.assemblyai.com/v2/transcript?limit=1")!)
             transcriptListRequest.setValue(key, forHTTPHeaderField: "Authorization")
             transcriptListRequest.timeoutInterval = 15
-            checkRequest = transcriptListRequest
+            return transcriptListRequest
         default:
+            return nil
+        }
+    }
+
+    /// The words for a service's answer to its check request. A success whose
+    /// body isn't what that service sends is never called working.
+    static func message(forKind kind: ServiceAccountKind, statusCode: Int, responseData: Data) -> String {
+        let permissionMessage = "This key works for speech but can't read your account (it lacks the user_read permission)."
+        switch statusCode {
+        case 200..<300:
+            guard let answer = (try? JSONSerialization.jsonObject(with: responseData)) as? [String: Any] else {
+                return "Couldn't check (\(kind.displayName)'s answer couldn't be read)."
+            }
+            // OpenRouter's key request answers {"data": {...}}.
+            if kind.provider == .openRouter, !(answer["data"] is [String: Any]) {
+                return "Couldn't check (\(kind.displayName)'s answer couldn't be read)."
+            }
+            return "The key works."
+        case 401:
+            if kind.provider == .elevenLabs,
+               ProviderAccountBalanceParsing.elevenLabsAnswerSaysPermissionIsMissing(responseData) {
+                return permissionMessage
+            }
+            return "\(kind.displayName) didn't accept the key."
+        case 403 where kind.provider == .elevenLabs:
+            // The key is real, and limited to what it was given.
+            return permissionMessage
+        default:
+            return "Couldn't check (\(kind.displayName) answered \(statusCode))."
+        }
+    }
+
+    /// The words for a model list that failed. Gemini answers a key it doesn't
+    /// know with 400 and a body naming `API_KEY_INVALID`, not with 401.
+    static func message(forModelListFailure failure: Error, kind: ServiceAccountKind) -> String {
+        if case let LanguageModelProviderError.httpError(statusCode, body) = failure {
+            if statusCode == 401 || statusCode == 403 {
+                return "\(kind.displayName) didn't accept the key."
+            }
+            if kind.provider == .gemini, isGeminiInvalidKeyAnswer(statusCode: statusCode, responseData: Data(body.utf8)) {
+                return "\(kind.displayName) didn't accept the key."
+            }
+        }
+        return "Couldn't check: \(failure.localizedDescription.prefix(100))"
+    }
+
+    /// Gemini's answer for an unknown key: 400, with `API_KEY_INVALID` as the
+    /// `reason` of an entry in `error.details`.
+    static func isGeminiInvalidKeyAnswer(statusCode: Int, responseData: Data) -> Bool {
+        guard statusCode == 400,
+              let answer = (try? JSONSerialization.jsonObject(with: responseData)) as? [String: Any],
+              let errorObject = answer["error"] as? [String: Any],
+              let detailEntries = errorObject["details"] as? [[String: Any]] else { return false }
+        return detailEntries.contains { ($0["reason"] as? String) == "API_KEY_INVALID" }
+    }
+
+    /// Asks the service something small with the key; the answer in words.
+    /// `send` is how a request goes out (the tests give a stubbed answer).
+    static func check(
+        kind: ServiceAccountKind,
+        key: String,
+        send: ((URLRequest) async throws -> (Data, URLResponse))? = nil
+    ) async -> String {
+        guard send != nil || !CompanionManager.isRunningUnitTests else { return "Not checked in tests." }
+        if let checkRequest = checkRequest(kind: kind, key: key) {
+            do {
+                let (responseData, response) = try await (send ?? { try await URLSession.shared.data(for: $0) })(checkRequest)
+                let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
+                return message(forKind: kind, statusCode: statusCode, responseData: responseData)
+            } catch {
+                return "Couldn't check: \(error.localizedDescription.prefix(100))"
+            }
+        }
+        guard let presetIdentifier = kind.provider.languageModelPresetIdentifier,
+              let preset = LanguageModelProviderCatalog.preset(withIdentifier: presetIdentifier) else {
             return "This key is checked when it's used."
         }
         do {
-            let (_, response) = try await URLSession.shared.data(for: checkRequest)
-            let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
-            switch statusCode {
-            case 200..<300: return "The key works."
-            case 401: return "\(kind.displayName) didn't accept the key."
-            // ElevenLabs keys can be limited; a 403 still means the key is real.
-            case 403 where kind.provider == .elevenLabs: return "The key works (it can't read your plan)."
-            default: return "Couldn't check (\(kind.displayName) answered \(statusCode))."
-            }
+            let modelIdentifiers = try await LocalModelServerDiscovery.listModelIdentifiers(for: preset.makeConfiguration(), apiKey: key)
+            return modelIdentifiers.isEmpty ? "The key works." : "The key works · \(modelIdentifiers.count) models."
         } catch {
-            return "Couldn't check: \(error.localizedDescription.prefix(100))"
+            return message(forModelListFailure: error, kind: kind)
         }
     }
 }

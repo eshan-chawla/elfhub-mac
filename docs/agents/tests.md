@@ -161,7 +161,10 @@ One entry per test file, with what it covers.
   the same key reused, which account a use picks, a model using its service's key, usages, kinds, what each service powers, fallbacks to
   Apple's, older saved models, saving a model saves the account and removing it keeps the key)
 - `ServiceAccountKeychainFailureTests` (in `ServiceAccountTests.swift`; a Keychain that refuses a key: adding, replacing and removing
-  throw and change nothing, a refused import is retried next launch, a refused model save saves no model, the messages name no key)
+  throw and change nothing, a refused replacement still tells the views, a removal refused part-way keeps the account and its key, a
+  refused import is retried next launch, a refused model save saves no model, the messages name no key)
+- `ServiceAccountKeyCheckTests` (Check key: OpenRouter checked with its key request, the key only in a header, ElevenLabs 401
+  `missing_permissions` named as speech-only, Gemini 400 `API_KEY_INVALID` as refused, an unreadable success never "works"; stubbed answers)
 - `SharedUserNotesTests` (only the main Elf has user.md, side Elfs read it in their prompt and with read_file (any case), no Elf's file tools
   or tag write it in any spelling or role (refusal text, rename onto it), tag models told the same per role, only the main Elf's export
   carries it, imports leave it out)

@@ -186,6 +186,9 @@ struct AccountsSettingsContent: View {
     /// Why the Keychain refused the last save or removal; the editor stays
     /// open and the account stays as it was.
     @State private var keychainErrorMessage: String?
+    /// The account the refused save or removal was for, so the message shows
+    /// at its row; nil for a key being added (the message shows in the editor).
+    @State private var keychainErrorAccountIdentifier: UUID?
 
     init(companionManager: CompanionManager) {
         self.companionManager = companionManager
@@ -211,14 +214,9 @@ struct AccountsSettingsContent: View {
             caption: "Kept in your Keychain. Requests go from this Mac straight to each service."
         ) {
             VStack(alignment: .leading, spacing: 10) {
-                if let keychainErrorMessage {
-                    Text(keychainErrorMessage)
-                        .font(DS.Typography.interface(size: 11))
-                        .foregroundColor(DS.Colors.destructiveText)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
                 if let kindBeingAdded {
                     accountEditor(account: nil, kind: kindBeingAdded)
+                    keychainErrorText(forAccountWithIdentifier: nil)
                 } else if isShowingAddPicker {
                     addPicker
                 } else {
@@ -234,13 +232,17 @@ struct AccountsSettingsContent: View {
                             } else {
                                 accountRow(account)
                             }
+                            keychainErrorText(forAccountWithIdentifier: account.id)
                             if justAddedAccountIdentifier == account.id {
                                 alsoWorksForHint(account)
                             }
                         }
                     }
                     HStack(spacing: 12) {
-                        ModelProviderAddButton(title: "Add a key") { isShowingAddPicker = true }
+                        ModelProviderAddButton(title: "Add a key") {
+                            keychainErrorMessage = nil
+                            isShowingAddPicker = true
+                        }
                         Spacer()
                         if !balanceAccounts.isEmpty {
                             if balanceChecker.isChecking {
@@ -258,6 +260,7 @@ struct AccountsSettingsContent: View {
             }
             .padding(.vertical, 6)
         }
+        .onAppear { keychainErrorMessage = nil }
         .confirmationDialog(
             "Remove your \(accountPendingRemoval?.name ?? "") key?",
             isPresented: Binding(
@@ -272,6 +275,19 @@ struct AccountsSettingsContent: View {
             }
         } message: {
             Text(accountPendingRemoval.map(removalMessage(for:)) ?? "")
+        }
+    }
+
+    /// The Keychain's refusal, shown where the user acted: under the account's
+    /// row or editor, or under the editor of a key being added.
+    @ViewBuilder
+    private func keychainErrorText(forAccountWithIdentifier accountIdentifier: UUID?) -> some View {
+        if let keychainErrorMessage, keychainErrorAccountIdentifier == accountIdentifier {
+            Text(keychainErrorMessage)
+                .font(DS.Typography.interface(size: 11))
+                .foregroundColor(DS.Colors.destructiveText)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 10)
         }
     }
 
@@ -523,6 +539,7 @@ struct AccountsSettingsContent: View {
                     try serviceAccountStore.replaceKey(ofAccountWithIdentifier: account.id, with: trimmedKeyInput)
                 } catch {
                     keychainErrorMessage = error.localizedDescription
+                    keychainErrorAccountIdentifier = account.id
                     return
                 }
             }
@@ -534,6 +551,7 @@ struct AccountsSettingsContent: View {
                 savedAccount = try serviceAccountStore.addAccount(kind: kind, key: trimmedKeyInput, name: nameInput)
             } catch {
                 keychainErrorMessage = error.localizedDescription
+                keychainErrorAccountIdentifier = nil
                 return
             }
             justAddedAccountIdentifier = savedAccount.provider.capabilities.count > 1 ? savedAccount.id : nil
@@ -564,6 +582,7 @@ struct AccountsSettingsContent: View {
             try serviceAccountStore.removeAccount(withIdentifier: account.id)
         } catch {
             keychainErrorMessage = error.localizedDescription
+            keychainErrorAccountIdentifier = account.id
             return
         }
         keychainErrorMessage = nil

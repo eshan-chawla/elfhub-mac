@@ -1001,11 +1001,11 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   this Mac) and `UsageRecordingLanguageModelProvider`.
 - **`LanguageModelUsageViews.swift`** (~390 lines) — Settings › General › Usage and cost (`LanguageModelUsageSettingsSection`), the price
   editor for a model without a price, number formatting.
-- **`ServiceAccounts.swift`** (~750 lines) — Keys saved once: `ServiceAccountProvider` (what each service's key powers, key pages, hosts and
+- **`ServiceAccounts.swift`** (~860 lines) — Keys saved once: `ServiceAccountProvider` (what each service's key powers, key pages, hosts and
   presets), `ServiceAccountKind`, `ServiceAccount`, `ServiceAccountSlot`, `ServiceAccountResolver` (pure), the secret storages (Keychain; in
   memory for tests), `ServiceAccountStore` (accounts, slots, keys per use, usages, importing older builds' keys), `ServiceAccountMigration`
   and `ServiceAccountKeyCheck` ("Check key").
-- **`ServiceAccountViews.swift`** (~610 lines) — `AccountKeyPicker` (the key control every editor uses) and Settings › Accounts
+- **`ServiceAccountViews.swift`** (~675 lines) — `AccountKeyPicker` (the key control every editor uses) and Settings › Accounts
   (`AccountsSettingsContent`: the ChatGPT sign-in, each key with what uses it, Add a key grouped Models / Speech and voice / Web search,
   rename / replace / check / remove, balances per key), `AccountAddGroup`, `ServiceAccountRemovalFallback`.
 - **`ElevenLabsScribeTranscriptionProvider.swift`** (~695 lines) — ElevenLabs Scribe realtime speech recognition:

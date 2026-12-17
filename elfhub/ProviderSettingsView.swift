@@ -481,7 +481,8 @@ struct ProviderSettingsView: View {
                 connectionStatusMessage = modelIdentifiers.isEmpty
                     ? "Connected, but no models were listed."
                     : (modelIdentifiers.count == 1 ? "Found 1 model." : "Found \(modelIdentifiers.count) models.")
-            } catch let LanguageModelProviderError.httpError(statusCode, _) where statusCode == 401 || statusCode == 403 {
+            } catch let LanguageModelProviderError.httpError(statusCode, body) where statusCode == 401 || statusCode == 403
+                        || (draft.kind == .gemini && ServiceAccountKeyCheck.isGeminiInvalidKeyAnswer(statusCode: statusCode, responseData: Data(body.utf8))) {
                 connectionStatusMessage = "The key was rejected. Check it and try again."
             } catch {
                 connectionStatusMessage = draft.runsLocally
