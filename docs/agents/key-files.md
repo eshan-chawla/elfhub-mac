@@ -1070,14 +1070,17 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`LanguageModelUsageMigration.swift`** (~150 lines) — `LanguageModelUsageEntryVersion1` (what builds before phase 3 wrote),
   `LanguageModelUsageMigration` (version 1 model keys → provider identity, entries and user prices moved to their providers) and
   `LanguageModelUserPrices.migrateVersion1KeysIfNeeded`.
-- **`UsageProviderIdentity.swift`** (~190 lines) — `UsageProviderIdentity` (which provider served a request: a service, a custom host,
-  ChatGPT plan, on this Mac or other custom endpoints; one JSON string; `forLanguageModel`, `forSpeechEndpoint`),
+- **`UsageProviderIdentity.swift`** (~200 lines) — `UsageProviderIdentity` (which provider served a request: a service, a custom host,
+  ChatGPT plan, on this Mac or other custom endpoints; one JSON string; `forLanguageModel`, `forSpeechEndpoint`, `customHostName`, `canBeMarkedFree`),
   `ServiceAccountProvider.priceListName`, `UsageModelKey` (provider-scoped model keys), `UsageSpendItem` / `UsageSpendTotals` (what spend
   limits add up) and `PriceListModelMatching` (exact or dated/suffixed model ids, longest wins).
 - **`SpendLimitPolicy.swift`** (~170 lines) — The pure spend-limit decision: `SpendLimitScope`, `SpendLimits`, `MonthSpend`,
   `SpendLimitStanding`, `SpendLimitDecision` (allow, approaching at 80%, stop) and `SpendLimitPolicy.decision` (free providers never
   limited; the provider's limit is reported before the total; an unreadable month stops only where a limit applies), plus
   `UsageDayRange` and `SpendLimitMonth` (local calendar months: key, day ranges, name).
+- **`SpendLimitStore.swift`** (~120 lines) — `SpendLimitStore` (`@MainActor`, UserDefaults on this Mac): the monthly limits (per provider
+  and total), private-network hosts marked free, limit notices already shown (this month's only) and the month whose unreadable usage the
+  user accepted; `shared` uses a throwaway suite in the test host.
 - **`SpeechServiceUsage.swift`** (~360 lines) — Speech and voice usage: `SpeechUsageLayer`, `SpeechServiceUsageTarget` / `Report` /
   `Reporter`, `SpeechServicePriceList` (the bundled `SpeechServicePrices.json`), `SpeechServicePricing` (billed seconds, minimum per send),
   `SpeechServiceUserPrices`, `SpeechServiceUsageTotals` / `Entry` and `SpeechServiceUsageLedger` (`speech-usage.json`, `spendItems`).

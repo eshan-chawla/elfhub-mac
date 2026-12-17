@@ -49,6 +49,18 @@ struct UsageProviderIdentity: Hashable, Codable, Sendable {
         return ServiceAccountKind(provider: provider)
     }
 
+    /// The host of a custom endpoint's identity; nil for a service or one of the specials.
+    var customHostName: String? {
+        guard storageKey.hasPrefix(Self.customHostStorageKeyPrefix) else { return nil }
+        let host = String(storageKey.dropFirst(Self.customHostStorageKeyPrefix.count))
+        return host.isEmpty ? nil : host
+    }
+
+    /// A custom host on the user's own network: its spend can be marked free, since no one bills for it.
+    var canBeMarkedFree: Bool {
+        customHostName.map(FetchPageURLPolicy.isPrivateNetworkHost) ?? false
+    }
+
     var displayName: String {
         if let serviceAccountKind {
             return serviceAccountKind.displayName

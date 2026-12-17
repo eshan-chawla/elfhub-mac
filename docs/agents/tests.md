@@ -201,6 +201,9 @@ One entry per test file, with what it covers.
   the provider's limit reported before the total and a tie going to the provider, free and marked-free providers never limited, an
   unreadable month stopping only where a limit applies, other custom endpoints limited like any paid provider, months following the
   local calendar, February's last day, January's last month being December, day ranges and month names)
+- `SpendLimitStoreTests` (limits and the total surviving a relaunch, a limit of zero, less, nothing or infinity removing it, only a
+  private-network host being markable free, notices kept for the current month only, the acknowledged unreadable month remembered, the
+  shared store never on standard defaults)
 - `SpeechServiceUsageTests` (the bundled speech prices and only known services, Groq's 10-second minimum, speech priced per hour and voice
   per million characters, this Mac free and unlisted models unpriced, speech addresses grouped by host, sends added up per day and model, a
   price the user set for an unpriced service, speech prices kept apart from model prices, saving, reading back and reset, the test host's
