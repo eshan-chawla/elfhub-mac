@@ -160,3 +160,66 @@ struct ServiceAccountKeyCheckTests {
         #expect(requestsSent.first?.value(forHTTPHeaderField: "xi-api-key") == "xi-key")
     }
 }
+
+// MARK: - Model-list services go through the same request path
+
+@MainActor
+struct ServiceAccountModelListKeyCheckTests {
+
+    private let geminiKind = ServiceAccountKind(provider: .gemini)
+    private let openAIKind = ServiceAccountKind(provider: .openAI)
+    private let anthropicKind = ServiceAccountKind(provider: .anthropic)
+
+    private func stubbedCheck(
+        kind: ServiceAccountKind,
+        key: String = "secret-key-value",
+        statusCode: Int = 200,
+        body: String
+    ) async -> (message: String, requestsSent: [URLRequest]) {
+        var requestsSent: [URLRequest] = []
+        let message = await ServiceAccountKeyCheck.check(kind: kind, key: key) { request in
+            requestsSent.append(request)
+            let response = HTTPURLResponse(url: request.url!, statusCode: statusCode, httpVersion: nil, headerFields: nil)!
+            return (Data(body.utf8), response)
+        }
+        return (message, requestsSent)
+    }
+
+    @Test func aGeminiModelListCheckSendsOneRequestWithTheKeyOnlyInItsHeader() async throws {
+        let (message, requestsSent) = await stubbedCheck(kind: geminiKind, body: #"{"models":[{"name":"models/gemini-x","supportedGenerationMethods":["generateContent"]}]}"#)
+        #expect(requestsSent.count == 1)
+        let request = try #require(requestsSent.first)
+        #expect(request.value(forHTTPHeaderField: "x-goog-api-key") == "secret-key-value")
+        #expect(request.url?.absoluteString.contains("secret-key-value") == false)
+        #expect(message == "The key works · 1 models.")
+    }
+
+    @Test func anHTMLOrEmptyObjectAnswerIsNeverCalledWorkingOnAnyModelService() async {
+        for kind in [geminiKind, openAIKind, anthropicKind] {
+            for body in ["<html>Sign in to the Wi-Fi</html>", "{}"] {
+                let (message, requestsSent) = await stubbedCheck(kind: kind, body: body)
+                #expect(requestsSent.count == 1)
+                #expect(message.hasPrefix("Couldn't check"), "\(kind.displayName) with \(body): \(message)")
+            }
+        }
+    }
+
+    @Test func aValidModelListWorksAndAnEmptyListThatIsPresentIsFine() async {
+        let openAIAnswer = await stubbedCheck(kind: openAIKind, body: #"{"data":[{"id":"gpt-a"},{"id":"gpt-b"}]}"#)
+        #expect(openAIAnswer.message == "The key works · 2 models.")
+        let emptyOpenAIAnswer = await stubbedCheck(kind: openAIKind, body: #"{"data":[]}"#)
+        #expect(emptyOpenAIAnswer.message == "The key works.")
+        let emptyGeminiAnswer = await stubbedCheck(kind: geminiKind, body: #"{"models":[]}"#)
+        #expect(emptyGeminiAnswer.message == "The key works.")
+    }
+
+    @Test func aRefusedModelListStillNamesTheKeyBeingRefused() async {
+        let answer = await stubbedCheck(kind: openAIKind, statusCode: 401, body: "")
+        #expect(answer.message == "OpenAI didn't accept the key.")
+        let geminiAnswer = await stubbedCheck(
+            kind: geminiKind, statusCode: 400,
+            body: #"{"error":{"code":400,"details":[{"reason":"API_KEY_INVALID"}]}}"#
+        )
+        #expect(geminiAnswer.message == "Google Gemini didn't accept the key.")
+    }
+}

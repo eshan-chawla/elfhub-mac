@@ -407,32 +407,50 @@ final class ProviderConfigurationStore: ObservableObject {
 /// models" button) and a minimal test request.
 enum LocalModelServerDiscovery {
 
-    /// Model ids the configured endpoint offers, using each kind's own
-    /// model-list route and auth header.
-    static func listModelIdentifiers(for configuration: ProviderConfiguration, apiKey: String?) async throws -> [String] {
+    /// The model-list request for a kind (its own route and auth header); nil
+    /// when the base URL is invalid or the kind has no key-based list. One
+    /// place builds it, for listing models and for "Check key".
+    static func modelListRequest(for configuration: ProviderConfiguration, apiKey: String?) -> URLRequest? {
         switch configuration.kind {
         case .openAICompatible:
-            return try await listModelIdentifiers(baseURL: configuration.baseURL, apiKey: apiKey)
-        case .anthropic:
-            guard let modelsURL = LanguageModelWireFormatSupport.url(byAppending: "/v1/models?limit=100", to: configuration.baseURL) else {
-                throw LanguageModelProviderError.missingConfiguration("invalid base URL")
+            guard let modelsURL = LanguageModelWireFormatSupport.url(byAppending: "/models", to: configuration.baseURL) else { return nil }
+            var request = URLRequest(url: modelsURL)
+            request.timeoutInterval = 8
+            if let apiKey, !apiKey.isEmpty {
+                request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
             }
+            return request
+        case .anthropic:
+            guard let modelsURL = LanguageModelWireFormatSupport.url(byAppending: "/v1/models?limit=100", to: configuration.baseURL) else { return nil }
             var request = URLRequest(url: modelsURL)
             request.timeoutInterval = 8
             request.setValue(apiKey ?? "", forHTTPHeaderField: "x-api-key")
             request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
-            return parseModelIdentifiers(fromModelsResponse: try await performModelListRequest(request))
+            return request
         case .gemini:
-            guard let modelsURL = LanguageModelWireFormatSupport.url(byAppending: "/models?pageSize=200", to: configuration.baseURL) else {
-                throw LanguageModelProviderError.missingConfiguration("invalid base URL")
-            }
+            guard let modelsURL = LanguageModelWireFormatSupport.url(byAppending: "/models?pageSize=200", to: configuration.baseURL) else { return nil }
             var request = URLRequest(url: modelsURL)
             request.timeoutInterval = 8
             request.setValue(apiKey ?? "", forHTTPHeaderField: "x-goog-api-key")
-            return parseGeminiModelIdentifiers(fromModelsResponse: try await performModelListRequest(request))
+            return request
         case .chatGPTPlan:
+            return nil
+        }
+    }
+
+    /// Model ids the configured endpoint offers, using each kind's own
+    /// model-list route and auth header.
+    static func listModelIdentifiers(for configuration: ProviderConfiguration, apiKey: String?) async throws -> [String] {
+        if configuration.kind == .chatGPTPlan {
             return try await ChatGPTPlanAccount.shared.listModels().map(\.slug)
         }
+        guard let request = modelListRequest(for: configuration, apiKey: apiKey) else {
+            throw LanguageModelProviderError.missingConfiguration("invalid base URL")
+        }
+        let responseData = try await performModelListRequest(request)
+        return configuration.kind == .gemini
+            ? parseGeminiModelIdentifiers(fromModelsResponse: responseData)
+            : parseModelIdentifiers(fromModelsResponse: responseData)
     }
 
     private static func performModelListRequest(_ request: URLRequest) async throws -> Data {

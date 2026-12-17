@@ -488,6 +488,7 @@ struct AccountsSettingsContent: View {
                                 .font(DS.Typography.interface(size: 11))
                                 .foregroundColor(DS.Colors.textTertiary)
                                 .lineLimit(2)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                     }
                 }

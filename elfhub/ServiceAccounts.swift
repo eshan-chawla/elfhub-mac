@@ -853,8 +853,29 @@ enum ServiceAccountKeyCheck {
               let preset = LanguageModelProviderCatalog.preset(withIdentifier: presetIdentifier) else {
             return "This key is checked when it's used."
         }
+        let configuration = preset.makeConfiguration()
+        guard let modelListRequest = LocalModelServerDiscovery.modelListRequest(for: configuration, apiKey: key) else {
+            return "This key is checked when it's used."
+        }
         do {
-            let modelIdentifiers = try await LocalModelServerDiscovery.listModelIdentifiers(for: preset.makeConfiguration(), apiKey: key)
+            let (responseData, response) = try await (send ?? { try await URLSession.shared.data(for: $0) })(modelListRequest)
+            let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
+            guard (200..<300).contains(statusCode) else {
+                return message(
+                    forModelListFailure: LanguageModelProviderError.httpError(statusCode: statusCode, body: String(decoding: responseData, as: UTF8.self)),
+                    kind: kind
+                )
+            }
+            // "Works" only for an answer that carries the list: a captive
+            // portal's page or an unrelated JSON object proves nothing.
+            let listFieldName = configuration.kind == .gemini ? "models" : "data"
+            guard let answer = (try? JSONSerialization.jsonObject(with: responseData)) as? [String: Any],
+                  answer[listFieldName] is [Any] else {
+                return "Couldn't check (\(kind.displayName)'s answer couldn't be read)."
+            }
+            let modelIdentifiers = configuration.kind == .gemini
+                ? LocalModelServerDiscovery.parseGeminiModelIdentifiers(fromModelsResponse: responseData)
+                : LocalModelServerDiscovery.parseModelIdentifiers(fromModelsResponse: responseData)
             return modelIdentifiers.isEmpty ? "The key works." : "The key works · \(modelIdentifiers.count) models."
         } catch {
             return message(forModelListFailure: error, kind: kind)
