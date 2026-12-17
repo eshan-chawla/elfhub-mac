@@ -131,18 +131,21 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`OverlayWindow.swift`** (~410 lines) — `OverlayWindow` (click-through, per screen), `OverlayWindowManager` (mount/unmount, rebuild on
   display changes), `ScreenGuidanceOverlayView`, and `PointerAtTargetView` (pointer appears at its target with a pulse, element ring and
   label).
-- **`CompanionTurnPipeline.swift`** (~1890 lines) — One turn shared by voice and chat (capture → model w/ tools or tags → decode → normalize
+- **`CompanionTurnPipeline.swift`** (~1915 lines) — One turn shared by voice and chat (capture → model w/ tools or tags → decode → normalize
   → placement → history) + `CompanionPromptBuilder`; the turn's model picked through the fallback list and admitted
   (`SpendLimitRouting.admitTurn`, the one notifying spend-limit check) at its start, before the turn takes or sends a screenshot, and again
   before each restart: a failed attempt starts over on the next model only when nothing would be repeated (`restartAfterFailure`,
   `LanguageModelTurnRestart`), each model at most once (`TurnAttempts`); a text-only fallback told it can't see the screen
   (`fallbackCannotSeeTheScreen`, `systemPrompt`'s `answeringWithoutTheScreenOnAFallback`); `takesKeyUpScreenCapture` (the key-up capture
   follows the model that will answer; none when it can't see or every model left is at a limit); the Elf only points and annotates — with
-  action mode on it hands screen work to the screen agent (`handsScreenWorkToScreenAgent`; the screen agent's model resolved once per turn
-  with `screenAgentConfiguration(elfTurnConfiguration:)`; one `ScreenWorkForTurn` and one `ComputerUseRunApproval` per turn,
-  `HandToScreenAgentTool` in the Elf's registry, `screenAgentHandoverInstructions`; each sub-task's `prepareScreenAgent` makes that model's
-  provider, captures the turn's display at its size and builds a `ComputerUseLiveScreen` given only the user's words); the Elf's request has
-  no computer toolset, controls list or executor. The screen on request: one `ScreenLookForTurn` per turn whose model sees images;
+  action mode on it hands screen work to the screen agent (`handsScreenWorkToScreenAgent`, when
+  `screenAgentConfiguration(elfTurnConfiguration:elfPrimaryConfiguration:)` finds a model that can act; one `ScreenWorkForTurn` and one
+  `ComputerUseRunApproval` per turn, `HandToScreenAgentTool` in the Elf's registry, `screenAgentHandoverInstructions`; each sub-task's
+  `prepareScreenAgent` picks its model afresh — `screenAgentSelection` from the turn's admitted model, or the model chosen after the last
+  sub-task's model failed (`switchToFallbackAfterModelFailure`, through `selectionForNextSubtaskAfterModelFailure`) —, refuses at a stop
+  (`spendLimitCheckTellingTheUserAtAStop`), makes that model's provider, captures the turn's display at its size and builds a
+  `ComputerUseLiveScreen` given only the user's words); the Elf's request has no computer toolset, controls list or executor. The screen on
+  request: one `ScreenLookForTurn` per turn whose model sees images;
   `LookAtScreenTool` in the registry when `offersLookAtScreen` (plus one model round); `screenCapturesAttachedToFirstMessage` (the inked
   screenshot, or every message for a model without tool calling); `guidanceCaptures(latestCaptureShownToElf:)`; `savedTurnScreenshots` (the
   question's and the reply's own screenshot for chat); `turnMayGoWithoutAHeldCapture` / `heldScreenCaptures` (a failed held capture doesn't
@@ -563,7 +566,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   partly done and the update says so, with no extra request), else partly done with the reply text; the session shares the request's
   budget, and its loop stops at the request's deadline (`ElfAgentLoopBudget`) as out of steps, "this request's time ran out"; a failing
   model becomes a report, only cancellation throws; `ScreenAgentRunResult` adds the record's step lines, apps, the step left waiting
-  for approval, whether it tried to act and whether the Mac sleeping or locking ended it). With recording on (`recordsRunTraces`, a
+  for approval, whether it tried to act, whether the Mac sleeping or locking ended it, and `fallbackReasonOfModelFailure` when another
+  model could take over after the failure, never at a spend limit). With recording on (`recordsRunTraces`, a
   `ComputerUseRunTraceIdentity`) it makes the sub-task's `ComputerUseRunTraceRecorder`, feeds it each round's words and finishes the
   trace with the report's ending (also on Esc).
 - **`ScreenAgentRunViews.swift`** (~325 lines) — The "Screen agent" card (`ScreenAgentRunCard(run:isLive:)`) under a reply and on a
@@ -576,7 +580,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   the Elf or the screen is `Text(verbatim:)` — never markdown or links. `ScreenAgentRunWording` holds the words. A sub-task whose run
   trace is still kept shows "Replay" (checked off the main actor and on `tracesDidChangeNotification`; `runTraceStore:` defaults to
   `.shared`), which opens `ComputerUseRunReplayView` in a sheet.
-- **`ScreenAgentHandover.swift`** (~850 lines) — How an Elf hands screen work over: `HandToScreenAgentTool` (`hand_to_screen_agent`:
+- **`ScreenAgentHandover.swift`** (~905 lines) — How an Elf hands screen work over: `HandToScreenAgentTool` (`hand_to_screen_agent`:
   task, context, done_when; `ElfToolGroup.screen`, its result feeds back; no task → "say what to do in task.") and `ScreenWorkForTurn`,
   what one request shares across its sub-tasks — one `requestBudget` of steps, active time, waits and approval cards with a deadline
   (each sub-task gets at most `maximumStepsPerSubtask` = 25 of the steps left; `stepsLeftForRequest` reads it), at most
@@ -592,12 +596,13 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   leaves one round to tell them) — and, in a foreground turn, the Mac itself going to sleep (`endsTheElfsRunWhenTheMacSleeps`,
   `stoppedBecauseTheMacWentToSleep`, `macWentToSleepReply`); a locked session refuses the hand-over before any capture and again once
   the first one is in (`currentScreenUnavailability`), a sub-task a sleep or lock ended, or a lock that came before or during the
-  after-work capture, takes no screenshot for the Elf, and `screenUnavailabilityThatStoppedTheWork` feeds the history note. A
-  ChatGPT-plan failure (`ScreenAgentRunResult.chatGPTPlanFailure`) is told once to `switchToFallbackAfterChatGPTPlanFailure`; when that
-  moved the screen agent to the fallback and the run did nothing yet, the sub-task runs once more on it under a new sub-task record,
-  from a fresh first capture and still one hand-over (not past the request's time, nor on a locked screen). `ComputerUseLiveScreen`
-  takes that shared approval. Every foreground Elf turn in action mode (`CompanionTurnPipeline`, with
-  `ComputerUseRequestBudget.foregroundDeadline`) and every background task run the user let use the screen
+  after-work capture, takes no screenshot for the Elf, and `screenUnavailabilityThatStoppedTheWork` feeds the history note. A model failure
+  another model could answer through (`ScreenAgentRunResult.fallbackReasonOfModelFailure`) is told once to
+  `switchToFallbackAfterModelFailure`; when that chose the next model and the run left the screen alone (no steps, never tried to act), the
+  sub-task runs once more on it under a new sub-task record, from a fresh first capture and still one hand-over (not past the request's
+  time, nor on a locked screen); a second failure is reported, never run again. `selectionForNextSubtaskAfterModelFailure` is the pick's
+  rule (quiet-allowed, can act, not cooling). `ComputerUseLiveScreen` takes that shared approval. Every foreground Elf turn in action mode
+  (`CompanionTurnPipeline`, with `ComputerUseRequestBudget.foregroundDeadline`) and every background task run the user let use the screen
   (`CompanionManager.screenAccessForBackgroundTask`, with `ElfTaskScheduler.screenWorkDeadline(runDeadline:)`, which ends screen work
   before the run so the worker can read the last report) uses it; both begin the computer-use run (Esc and takeover watched, the spoken
   stop listening) only when the first hand-over's screen agent is ready, so a turn that just answers never starts one, and a screen
@@ -983,7 +988,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   it has ended, progress, failure, acting steps that worked, pointer to put back), `KitActSessionRegistering`, `KitActPeerRules`
   (only elfhub's own binary as this user; the wrapper script's text), `KitActServer` (the socket via `BrowserExtensionSocketServer`,
   the KitRuntime/elfhub-act wrapper, sessions, steps to the executor).
-- **`KitScreenActionExecutor.swift`** (~1,070 lines) — performs each step with the hard lines checked first: `KitScreenControlling`
+- **`KitScreenActionExecutor.swift`** (~1,130 lines) — performs each step with the hard lines checked first: `KitScreenControlling`
   (the seam), `KitFoundElement` (with every page it's in), `KitScreenActionExecutor` (open, wait, state, click — real pointer
   clicks on web content after scrolling and an on-top check, AXPress on native controls —, keys, type, checks, progress; the
   private-website line on the tab's page, the focus's pages and each element's or drop point's pages, and in a browser a page that

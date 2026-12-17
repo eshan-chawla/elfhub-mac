@@ -294,8 +294,8 @@
   usual. Dictate cleanup checks its setup before the provider is made and types the words as
   heard with the limit in the pill (`DictationTranscriptCleaner.resultAtSpendLimit`, `dictationCleanupNote`); cleanup on this Mac is free.
   The screen agent is checked before each sub-task's first screenshot, in a turn (`makeScreenWorkForTurn`) and a background task
-  (`screenAccessForBackgroundTask`, whose model is picked through the list afresh for each sub-task, `screenAgentSelection`, and refused
-  with `spendLimitCheckTellingTheUserAtAStop`), through
+  (`screenAccessForBackgroundTask`), whose model is picked through the list afresh for each sub-task (`screenAgentSelection`) and refused
+  with `spendLimitCheckTellingTheUserAtAStop`, through
   `ScreenWorkForTurn.unavailableAtSpendLimit(screenAgentConfiguration:spendLimitCheck:)`: stopped, the hand-over fails with the short reason
   as a sentence and "don't hand over again this turn; tell the user.", nothing is captured and no run begins. In a background task the
   refusal also ends the worker's run (`endsTheElfsRunAtSpendLimit`, set by `ElfTaskScheduler`), and the task pauses with
@@ -402,11 +402,8 @@
   problem); the active model never changes. When the plan fails mid-turn, `CompanionTurnPipeline.runTurn` restarts the turn on the next
   model like any model's failure (even after part of the reply streamed, while every tool the turn called only read; see Fallback
   models, A failed turn restarts).
-  When the plan fails inside a hand-over (`ScreenAgentRunResult.chatGPTPlanFailure`), the turn's `switchToFallbackAfterChatGPTPlanFailure`
-  (`makeScreenWorkForTurn`) moves the request's screen agent to the next model on the list that can act on the screen
-  (`screenAgentSelection`, the failed model left out; its provider recorded the failure, so later hand-overs skip it while it cools);
-  a sub-task that had done nothing yet runs once more there (`ScreenWorkForTurn.handOver`: a new record, a fresh conversation from a fresh
-  first capture, one hand-over counted; the failed run is left as it was, and a second failure is reported, never run again). UI:
+  When the plan fails inside a hand-over, the screen agent moves on as for any model's failure, between sub-tasks only, and after the
+  plan's own limit or sign-in problem never to another plan model (see Fallback models, The screen agent). UI:
   no card — the plan is the row under "Your ChatGPT plan" in the Add a model sheet ("ChatGPT plan · Sign in · no API key"), a row in the
   model list once set up (model and account; "needs sign-in", and while it cools down a badge such as "usage limit · using <fallback>",
   see Fallback models), and its editor `ChatGPTPlanEditor` (Continue with ChatGPT, model picker from `/v1/models`, "Using ChatGPT plan" +
@@ -432,6 +429,19 @@
   checks and Dictate cleanup. Background work picks once, when it starts (`CompanionManager.workerSelectionForBackgroundWork`: the Elf's own
   `.callsTools` pick when it answers with tools, else the main one's), and never moves mid-run; its screen agent is picked afresh for each
   sub-task (`screenAgentSelection`, `.actsOnScreen`, from the chosen screen model or the Elf's own, `ScreenAgentSettings.configuration`).
+  **The screen agent** of a turn is picked the same way, afresh as each sub-task is prepared (`makeScreenWorkForTurn`'s
+  `prepareScreenAgent`, from the turn's admitted model), and never switches mid-run. When a sub-task's model fails for a reason another
+  model could answer through (`ScreenAgentRunResult.fallbackReasonOfModelFailure`: `forFailure`'s reason when it
+  `allowsRestart(afterSomethingStreamed: false)`, so a 429, an outage, the plan's limit or sign-in, a refused key; never a refusal, a bad
+  request or a stop, and a spend limit mid-run stays the user's step), `ScreenWorkForTurn.handOver` tells
+  `switchToFallbackAfterModelFailure`, which picks the next model for the next sub-task to be prepared (`screenAgentSelection` with the
+  failed model left out, kept by `ScreenWorkForTurn.selectionForNextSubtaskAfterModelFailure` only when its quiet check allowed it, it can
+  act and it isn't cooling down, so after the plan's limit or sign-in problem no other plan model is asked). The failed sub-task runs once
+  more on it only when the failed run left the screen alone (no steps, `didTryToAct` false): a new record, a fresh conversation from a fresh
+  first capture, one hand-over counted, the same consent gate and the request's one approval; the failed run is left as it was, and a second
+  failure is reported, never run again. A run that touched the screen ends there, and the Elf's next hand-over starts on the model chosen
+  then (or picks afresh when none qualified). Background screen work never runs a sub-task again (its `switchToFallbackAfterModelFailure`
+  stays `{ _ in false }`).
   The cloud tick is always judged against the user's own model for the work, never a fallback answering in its place: the screen agent
   starts from the Elf's answering model, so `screenAgentSelection` also takes the Elf's own (`elfPrimaryConfiguration`: the turn's primary,
   or the worker selection's) and the chain judges the tick against `ScreenAgentSettings.privacyOriginConfiguration` (the chosen screen model
@@ -515,11 +525,10 @@
   model is then admitted like a turn's start (when every model left is at a limit, phase 4's stop ends the turn, the last resort), its
   notice always goes out (`happenedMidTurn: true`, so `restartsTheReply`: the voice and typed handlers stop the spoken reply, keep any
   partial one as interrupted with `TextChatViewModel.restartExchangeAfterLanguageModelSwitch` and stream the new answer into a fresh reply
-  in the same chat), and the screenshot is kept when it fits the new model's `ModelVisionProfile`, else taken again at its size (none for a
-  text-only
-  model). Each model is tried at most once per turn (the primary and 3 entries: 4 attempts at most); a start and a restart for the same
-  cause pass the same `reason.kind` (the cooldown's reason is `forFailure`'s), so the next turn's start doesn't tell it again. With no
-  restart the failure stands; when it had a reason and only unticked cloud fallbacks were left (`cloudFallbacksWereHeldBack`), the cloud
+  in the same chat), and the screenshot is kept when it fits the new model's `ModelVisionProfile`, else taken again at its size (none for
+  a text-only model). Each model is tried at most once per turn (the primary and 3 entries: 4 attempts at most); a start and a restart for
+  the same cause pass the same `reason.kind` (the cooldown's reason is `forFailure`'s), so the next turn's start doesn't tell it again. With
+  no restart the failure stands; when it had a reason and only unticked cloud fallbacks were left (`cloudFallbacksWereHeldBack`), the cloud
   notice goes out for the model that failed. Whichever model answers goes to `recordModelAnswered` (its cooldown ends; "Back on …" when a
   switch away from it was told). A text-only fallback answering for a primary that sees (`fallbackCannotSeeTheScreen`: different models, the
   primary sees, the answering one doesn't) gets `CompanionPromptBuilder.systemPrompt(…, answeringWithoutTheScreenOnAFallback: true)`, which
@@ -796,10 +805,10 @@
   (main's `answer_task` passes them on; its own wording never counts) within 5 minutes lets its next run hand screen work to the screen
   agent like a foreground Elf (`hand_to_screen_agent` with a `ScreenWorkForTurn`; `ElfWorkerScreenAccess`, set up by
   `CompanionManager.screenAccessForBackgroundTask`, which only checks action mode, Accessibility, a screen agent model for the worker's
-  model (`screenAgentConfiguration(elfTurnConfiguration:)`) and that nothing else is using the screen; the screenshot, the run
-  (`beginComputerUseRun`) and the elf holding the screen start on the first hand-over, when the screen is checked to be free again, and
-  later hand-overs reuse them; the worker never sees or acts on the screen itself, it reads the reports; the first step always shows
-  the card, no words count as the user's so anything consequential asks, one approval per run; Esc — `stopComputerUseRuns` — or
+  model (`screenAgentConfiguration(elfTurnConfiguration:elfPrimaryConfiguration:)`) and that nothing else is using the screen; the
+  screenshot, the run (`beginComputerUseRun`) and the elf holding the screen start on the first hand-over, when the screen is checked to be
+  free again, and later hand-overs reuse them; the worker never sees or acts on the screen itself, it reads the reports; the first step
+  always shows the card, no words count as the user's so anything consequential asks, one approval per run; Esc — `stopComputerUseRuns` — or
   touching the mouse or keyboard stops it and the task asks how to go on, as it does when the report says the next step is the user's;
   what the screen agent did is kept with the task as it happens — `ElfTask.screenAgentRuns`, one record per run with the screen,
   upserted by `ScreenWorkForTurn.onRunChanged` set by the scheduler after the grant, decoded with `try?`, open sub-tasks closed as
@@ -1230,8 +1239,8 @@
   tags (`[CLICK|…]`) an Elf writes anyway are dropped. With action mode on, an Elf whose model calls tools gets `hand_to_screen_agent`
   (`HandToScreenAgentTool`, offered when `CompanionTurnPipeline.handsScreenWorkToScreenAgent`: action mode on, the Elf's model calls
   tools, and there's a screen agent model that sees images and calls tools — the user's pick or the Elf's own, `ScreenAgentSettings`,
-  then the fallback list's models that can act, `screenAgentSelection`; resolved once per turn and moved to the next of them when the
-  ChatGPT plan fails in a hand-over) and
+  then the fallback list's models that can act, `screenAgentSelection`; picked afresh for each sub-task, and never switched mid-run, see
+  Fallback models) and
   `screenAgentHandoverInstructions` in its prompt: it hands one sub-task at a time to the **screen agent** (`ScreenAgentRunner`: a
   fresh conversation per sub-task with its own app-owned prompt and model — its screen-text safety rule speaks of its sub-task, not the
   user (`ScreenAgentPrompt.screenContentSafetyRule`) —, a fresh screenshot at that model's size, of the held capture's display or else

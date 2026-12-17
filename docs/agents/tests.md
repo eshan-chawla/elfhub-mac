@@ -491,8 +491,10 @@ One entry per test file, with what it covers.
   once unlocked), no screenshot for the Elf after a sub-task a lock ended, the Mac going to sleep ending the Elf's run with no further
   request and the fixed reply, only the display sleeping keeping its round, the history note naming why the screen work stopped, the
   Elf's own pointer kept up after acting — and set again by the guidance rules when its hide came due while acting — while an action
-  preview's goes, with hides fired by hand; a ChatGPT-plan limit before any step moving the sub-task to the fallback under a new record
-  and a fresh conversation, but not after a step (the pause still asked for), without a fallback, a second time, or once the screen locked;
+  preview's goes, with hides fired by hand; a ChatGPT-plan limit, a 429 or a 5xx before any step moving the sub-task to the next model
+  under a new record and a fresh conversation, a refusal never, nor a failure after a step (the switch still told, so the next sub-task
+  moves), without a fallback, a second time, or once the screen locked; the rerun's model only when allowed, able to act and not cooling,
+  so no second ChatGPT plan model after the plan's limit (`selectionForNextSubtaskAfterModelFailure`);
   a spend limit mid-run ending at the user's step with the short reason, closing screen work, never asking for the fallback; a screen
   agent at a spend limit refused before any capture with the reason as a sentence and not to hand over again,
   `ScreenWorkForTurn.unavailableAtSpendLimit(screenAgentConfiguration:spendLimitCheck:)` on the setup's own configuration, the turn's

@@ -682,9 +682,11 @@ final class CompanionTurnPipeline {
             )
             : nil
         // The Elf looks at the screen but never acts: with action mode on, it
-        // hands screen work to the screen agent, whose model is resolved
-        // once for the whole turn (the user's pick, else the Elf's own).
-        // The hand-over is one of the Elf's tools, so it needs an Elf.
+        // hands screen work to the screen agent when a model can act (the
+        // user's pick, else the Elf's own, then the fallback list). Each
+        // sub-task's model is picked afresh as it starts
+        // (`makeScreenWorkForTurn`). The hand-over is one of the Elf's
+        // tools, so it needs an Elf.
         var screenWork: ScreenWorkForTurn?
         // The run on the screen begins with the first hand-over, not with
         // the turn: a turn that only answers never watches for Esc or the
@@ -701,7 +703,6 @@ final class CompanionTurnPipeline {
                screenAgentConfiguration: screenAgentConfiguration
            ) {
             screenWork = makeScreenWorkForTurn(
-                screenAgentConfiguration: screenAgentConfiguration,
                 elfTurnConfiguration: turnConfiguration,
                 elfPrimaryConfiguration: turnPrimaryConfiguration,
                 userText: userText,
@@ -1083,9 +1084,8 @@ final class CompanionTurnPipeline {
     /// screen agent: the budget and its deadline, one approval, and how each sub-task
     /// gets its model, screenshot and screen.
     private func makeScreenWorkForTurn(
-        screenAgentConfiguration: ProviderConfiguration,
-        /// The model the Elf answers this turn with, which the screen agent's
-        /// model is picked for.
+        /// The model the Elf answers this turn with (the turn's admitted
+        /// model), which each sub-task's screen agent model is picked for.
         elfTurnConfiguration: ProviderConfiguration,
         /// The Elf's own model, which `elfTurnConfiguration` may be a fallback
         /// for: the screen agent's cloud tick is judged against it.
@@ -1106,23 +1106,39 @@ final class CompanionTurnPipeline {
         let runApproval = ComputerUseRunApproval()
         let providerConfigurationStore = providerConfigurationStore
         let screenActionCoordinator = screenActionCoordinator
-        let spendLimitGate = spendLimitGate
         let totalStepsForRequest = ComputerUseRunLimits.current().maximumSteps
-        // The turn's screen agent model, until the ChatGPT plan fails in a
-        // sub-task and the fallback takes over for the rest of the request.
-        var screenAgentConfigurationInUse = screenAgentConfiguration
+        // The model the newest sub-task was given, which is left out when the
+        // next one is picked after it failed.
+        var screenAgentConfigurationOfNewestSubtask: ProviderConfiguration?
+        // Set when a sub-task's model failed (`switchToFallbackAfterModelFailure`
+        // below): the next model, for the next sub-task to be prepared — the
+        // failed one run again, or the Elf's next hand-over. Used once.
+        var screenAgentSelectionForNextSubtask: LanguageModelSelection?
         return ScreenWorkForTurn(
             totalStepsForRequest: totalStepsForRequest,
             userWords: userText,
             deadline: ComputerUseRequestBudget.foregroundDeadline(startingAt: Date(), totalSteps: totalStepsForRequest),
             prepareScreenAgent: { userWordsForConsent in
-                let screenAgentConfiguration = screenAgentConfigurationInUse
+                // Each sub-task's model is picked afresh through the fallback
+                // list as it starts, so a model that failed or reached its
+                // limit gives way between sub-tasks, never during one. The
+                // model chosen after a failure is used once.
+                let screenAgentSelection = screenAgentSelectionForNextSubtask ?? providerConfigurationStore.screenAgentSelection(
+                    elfTurnConfiguration: elfTurnConfiguration,
+                    elfPrimaryConfiguration: elfPrimaryConfiguration
+                )
+                screenAgentSelectionForNextSubtask = nil
+                guard let screenAgentSelection, let screenAgentConfiguration = screenAgentSelection.answering else {
+                    return .failure(ScreenWorkUnavailable(reasonForElf: "no model that can act on the screen is set up."))
+                }
                 // Checked before each sub-task's first screenshot: at a limit
                 // nothing is captured and no run on the screen begins (each
-                // step's request is checked again as it's sent).
+                // step's request is checked again as it's sent). The pick was
+                // quiet; only a stop, when every model left is at a limit,
+                // tells the user.
                 if let spendLimitRefusal = ScreenWorkForTurn.unavailableAtSpendLimit(
                     screenAgentConfiguration: screenAgentConfiguration,
-                    spendLimitCheck: spendLimitGate.check(languageModel:)
+                    spendLimitCheck: { _ in providerConfigurationStore.spendLimitCheckTellingTheUserAtAStop(for: screenAgentSelection) }
                 ) {
                     return .failure(spendLimitRefusal)
                 }
@@ -1148,6 +1164,7 @@ final class CompanionTurnPipeline {
                         reasonForElf: "the screen couldn't be captured (\(error.localizedDescription))."
                     ))
                 }
+                screenAgentConfigurationOfNewestSubtask = screenAgentConfiguration
                 onScreenAgentReady()
                 return .success(ScreenWorkForTurn.ScreenAgentSetup(
                     languageModelProvider: screenAgentProvider,
@@ -1184,23 +1201,25 @@ final class CompanionTurnPipeline {
             // a hand-over after the user unlocked works.
             currentScreenUnavailability: { screenActionCoordinator.wakeGuard.currentSessionUnavailability() },
             endsTheElfsRunWhenTheMacSleeps: true,
-            // As `runTurn` does when the plan fails in the Elf's own reply: the
-            // failure was recorded by its provider (later turns and hand-overs
-            // skip the plan while it cools down), and the screen agent moves to
-            // the next model on the list that can act on the screen.
-            switchToFallbackAfterChatGPTPlanFailure: { planUsageError in
-                // Only a plan problem another model can answer through (its
-                // limit, eligibility, availability or sign-in) moves it.
-                guard planUsageError.switchesToFallbackModel,
-                      let fallbackConfigurationForScreenAgent = providerConfigurationStore.screenAgentSelection(
-                          elfTurnConfiguration: elfTurnConfiguration,
-                          elfPrimaryConfiguration: elfPrimaryConfiguration,
-                          excludingConfigurationIdentifiers: [screenAgentConfigurationInUse.id]
-                      )?.answering,
-                      ScreenAgentSettings.canActOnScreen(fallbackConfigurationForScreenAgent) else {
+            // The failure was recorded by its provider, so later picks skip the
+            // model while it cools down (a ChatGPT plan problem: every plan
+            // model). The next sub-task to be prepared takes the next model on
+            // the list that may act, with the failed one left out; the
+            // hand-over runs the failed sub-task again on it only when the
+            // failed run left the screen alone.
+            switchToFallbackAfterModelFailure: { _ in
+                guard let failedScreenAgentConfiguration = screenAgentConfigurationOfNewestSubtask,
+                      let nextScreenAgentSelection = ScreenWorkForTurn.selectionForNextSubtaskAfterModelFailure(
+                          providerConfigurationStore.screenAgentSelection(
+                              elfTurnConfiguration: elfTurnConfiguration,
+                              elfPrimaryConfiguration: elfPrimaryConfiguration,
+                              excludingConfigurationIdentifiers: [failedScreenAgentConfiguration.id]
+                          ),
+                          activeCooldown: providerConfigurationStore.activeCooldown(for:)
+                      ) else {
                     return false
                 }
-                screenAgentConfigurationInUse = fallbackConfigurationForScreenAgent
+                screenAgentSelectionForNextSubtask = nextScreenAgentSelection
                 return true
             }
         )
