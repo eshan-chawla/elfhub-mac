@@ -112,18 +112,40 @@ fi
 # and the build by 1. Versions always have three numbers: major.minor.patch.
 # You can override either or both by passing arguments.
 
+# The app reads its updates from the repository named in SUFeedURL. Releasing to
+# any other repository would publish updates no installed app ever looks at.
+APP_FEED_URL=$(/usr/libexec/PlistBuddy -c "Print :SUFeedURL" "${APP_INFO_PLIST}" 2>/dev/null || true)
+if ! [[ "${APP_FEED_URL}" =~ ^https://github\.com/([^/]+/[^/]+)/releases/ ]]; then
+    echo "❌ SUFeedURL in ${APP_INFO_PLIST} isn't a github.com/<owner>/<repo>/releases/… address, so the script can't tell which repository the app checks."
+    exit 1
+fi
+APP_FEED_REPO="${BASH_REMATCH[1]}"
+if [ "${GITHUB_REPO}" != "${APP_FEED_REPO}" ]; then
+    echo "❌ ELFHUB_RELEASE_GITHUB_REPO is ${GITHUB_REPO}, but the app checks ${APP_FEED_REPO} for updates (SUFeedURL)."
+    exit 1
+fi
+
 echo "🔍 Checking latest release on GitHub..."
 
-LATEST_TAG=$(gh release view --repo "${GITHUB_REPO}" --json tagName --jq '.tagName' 2>/dev/null || echo "")
+# A failed lookup must stop the script: treating it as "no releases" would
+# restart the build numbers at 1, and installed apps would never take the update.
+if ! RELEASE_COUNT=$(gh api "repos/${GITHUB_REPO}/releases" --jq 'length'); then
+    echo "❌ Couldn't ask GitHub for the releases of ${GITHUB_REPO}. Check 'gh auth status' and your connection."
+    exit 1
+fi
 
-if [ -n "$LATEST_TAG" ]; then
+if [ "${RELEASE_COUNT}" != "0" ]; then
+    if ! LATEST_TAG=$(gh release view --repo "${GITHUB_REPO}" --json tagName --jq '.tagName'); then
+        echo "❌ Couldn't ask GitHub for the releases of ${GITHUB_REPO}. Check 'gh auth status' and your connection."
+        exit 1
+    fi
     # Strip the "v" prefix to get the version number (e.g. "v0.2.0" → "0.2.0")
     LATEST_VERSION="${LATEST_TAG#v}"
 
     # The build number is the latest release's sparkle:version, read from its
     # appcast.xml. Sparkle compares build numbers, so they must only ever go
-    # up — counting releases could go backwards after one is deleted. A
-    # release without an appcast falls back to that count.
+    # up — counting releases could go backwards after one is deleted, so a
+    # release without an appcast stops the script unless a build number was passed.
     PREVIOUS_APPCAST_DIR="$(mktemp -d)"
     LATEST_BUILD=""
     if gh release download "${LATEST_TAG}" --repo "${GITHUB_REPO}" --pattern "${APPCAST_FILENAME}" --dir "${PREVIOUS_APPCAST_DIR}" &>/dev/null; then
@@ -131,11 +153,18 @@ if [ -n "$LATEST_TAG" ]; then
     fi
     rm -rf "${PREVIOUS_APPCAST_DIR}"
     if [ -z "${LATEST_BUILD}" ]; then
-        LATEST_BUILD=$(gh release list --repo "${GITHUB_REPO}" --json tagName --jq 'length' 2>/dev/null || echo "0")
+        if [ $# -ge 2 ]; then
+            # The caller named the build number, so the previous one isn't needed.
+            LATEST_BUILD=0
+        else
+            echo "❌ The latest release has no ${APPCAST_FILENAME}, so its build number is unknown. Pass the build number: ./scripts/release.sh <version> <build>"
+            exit 1
+        fi
     fi
 
     echo "   Latest release: ${LATEST_TAG} (build ${LATEST_BUILD})"
 else
+    LATEST_TAG=""
     LATEST_VERSION="0.0.0"
     LATEST_BUILD=0
     echo "   No previous releases found — starting from scratch"
@@ -152,7 +181,7 @@ else
     fi
     MAJOR="${BASH_REMATCH[1]}"
     MINOR="${BASH_REMATCH[2]}"
-    MARKETING_VERSION="${MAJOR}.$((MINOR + 1)).0"
+    MARKETING_VERSION="${MAJOR}.$((10#${MINOR} + 1)).0"
 fi
 
 # Sparkle and the tag both rely on a plain three-number version.
