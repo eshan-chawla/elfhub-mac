@@ -232,7 +232,8 @@ One entry per test file, with what it covers.
   counts; typed amounts read one way for limits and prices (decimals, thousands, comma decimals, refusals) and written back without
   `Int`, a limit up to $1,000,000 with its error words; a requested limit opening now or after the price sheet closes; Reset clearing
   both ledgers, lifting a suspension and forgetting the notices; Check balance only for a provider that reports one with a saved key;
-  the chart's stacks (`dollarsBelow`, `isTopOfStack`, month buckets); the page and the gate agreeing on an unknown month)
+  the chart's stacks (`dollarsBelow`, `isTopOfStack`, month buckets); the page and the gate agreeing on an unknown month; "No usage
+  yet" once the user counted from what's readable and nothing readable is left, `showsNoUsageYet`)
 - `SpeechLayerUsageIdentityTests` (also `SpeechLayerUsageIdentityWiringTests`: a voice not set up unchecked, every Scribe stream model and
   the OpenAI live resend counted where checked, a reminder read by the system voice at a limit; the speech-to-text and voice identities
   matching where the senders count, an Elf's own voice under its

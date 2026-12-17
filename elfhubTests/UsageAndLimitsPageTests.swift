@@ -273,6 +273,33 @@ struct UsageAndLimitsPageTests {
 
     // MARK: Agreeing with the gate
 
+    @Test func afterCountingFromWhatIsReadableAPageWithNothingReadableSaysNoUsageYet() {
+        let fixture = makeSpendLimitTestGate(today: localNoon(year: 2026, month: 12, day: 17), languageModelUsageFileContents:
+            "{\"version\":2,\"entries\":[\(unreadableDecemberModelEntryJSON)]}")
+        defer { fixture.cleanUp() }
+        // As the page's body reads it each render.
+        func pageSaysNoUsageYet() -> Bool {
+            UsageAndLimitsPage.showsNoUsageYet(
+                hasAnyRecordedUsage: !fixture.languageModelLedger.entries.isEmpty || !fixture.speechLedger.entries.isEmpty,
+                isMonthSpendUnknown: SpendLimitGate.isMonthSpendUnknown(
+                    hasUnreadableUsage: SpendLimitGate.hasUnreadableUsage(
+                        languageModelUsageLedger: fixture.languageModelLedger,
+                        speechServiceUsageLedger: fixture.speechLedger,
+                        monthKey: "2026-12"
+                    ),
+                    unreadableUsageAcknowledgedMonthKey: fixture.store.unreadableUsageAcknowledgedMonthKey,
+                    monthKey: "2026-12"
+                )
+            )
+        }
+        // The unreadable banner speaks while the month is unknown.
+        #expect(!pageSaysNoUsageYet())
+        // Once the user counts from what's readable the banner goes, and with nothing readable the page says so.
+        fixture.store.acknowledgeUnreadableUsage(forMonthKey: "2026-12")
+        #expect(pageSaysNoUsageYet())
+        #expect(!UsageAndLimitsPage.showsNoUsageYet(hasAnyRecordedUsage: true, isMonthSpendUnknown: false))
+    }
+
     @Test func thePageAndTheGateAgreeWhenTheMonthIsUnknown() {
         let fixture = makeSpendLimitTestGate(today: localNoon(year: 2026, month: 12, day: 17), languageModelUsageFileContents:
             "{\"version\":2,\"entries\":[\(unreadableDecemberModelEntryJSON)]}")

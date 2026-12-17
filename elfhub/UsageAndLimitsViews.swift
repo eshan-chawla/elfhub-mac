@@ -212,6 +212,13 @@ struct UsageAndLimitsPage: View {
         return sentences.joined(separator: " ")
     }
 
+    /// Whether the page says "No usage yet…": said once, when nothing readable is recorded, unless the unreadable banner
+    /// is up (the month is unknown) and speaks instead. Once the user counted from what's readable the banner is gone, so
+    /// this shows even though unreadable usage is still kept.
+    static func showsNoUsageYet(hasAnyRecordedUsage: Bool, isMonthSpendUnknown: Bool) -> Bool {
+        !hasAnyRecordedUsage && !isMonthSpendUnknown
+    }
+
     /// The short name of a period other than This month, beside a figure that isn't this month's ("Last month · $4.20");
     /// nil for This month, whose total is the header's.
     static func periodLabel(for period: UsagePeriod) -> String? {
@@ -380,8 +387,7 @@ struct UsageAndLimitsPage: View {
                         savedAccountKinds: savedAccountKinds
                     )
                 }
-            } else if !hasUnreadableUsageThisMonth {
-                // Said once; the unreadable banner speaks for a month whose usage couldn't be read.
+            } else if Self.showsNoUsageYet(hasAnyRecordedUsage: hasAnyRecordedUsage, isMonthSpendUnknown: isMonthSpendUnknown) {
                 Text(Self.noUsageYetText)
                     .font(DS.Typography.interface(size: 12))
                     .foregroundColor(DS.Colors.textTertiary)

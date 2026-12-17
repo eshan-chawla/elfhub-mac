@@ -173,6 +173,8 @@
   all be read ("Limits stop requests until you choose." with a limit set, else "these totals may be low"; "Count from what's readable" →
   `acknowledgeUnreadableUsage`; its ⓘ names the usage folder and the `.unreadable-<date>.json` copies), and, whatever was chosen, a
   one-line note while either ledger `isSavingSuspended` ("Usage isn't being saved this session. Reset usage starts saving again.").
+  With nothing readable recorded the page says "No usage yet…" unless the banner is up (`showsNoUsageYet`: not while the month is
+  unknown, so also after Count from what's readable).
   The period (This month · Last month · 7 days · Today · All time, `@AppStorage("usageAndLimitsSelectedPeriod")` in the store's
   defaults) sits above everything it scopes, with "Last month · $4.20" beside it for any period but This month; the spend chart
   (`UsageSpendChart`, Swift Charts, alone in its card: each paid provider's dollars stacked per day — per month for All time — in fixed
