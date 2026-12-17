@@ -37,9 +37,17 @@ enum LiveTypingOutcome: Equatable {
 /// The reads and writes a take makes on its field at key-up, and the
 /// putting in of every addition: Accessibility and typed keys in the app
 /// (`live`), a fake field in tests, so tests of `finish` never call live
-/// Accessibility. The reads while speaking aren't covered: they call
-/// `AccessibilityElementLocator.liveTypingFieldReading` directly.
+/// Accessibility; the read before each addition while speaking goes through
+/// it too (`readWhileSpeaking`).
 struct LiveTypingFieldAccess {
+    /// What one read of the field before an addition while speaking found.
+    struct ReadWhileSpeaking {
+        var circumstances: LiveTypingCircumstances
+        var elementReference: AccessibilityElementReference
+        /// Where the caret is now (UTF-16); nil when the app doesn't say.
+        var caretLocation: Int?
+    }
+
     /// The typed-into field, read again and judged for the take; nil when
     /// it can't be read.
     var readCircumstances: (_ typedElementReference: AccessibilityElementReference, _ target: DictationTarget) async
@@ -50,13 +58,19 @@ struct LiveTypingFieldAccess {
     /// step (`AccessibilityElementLocator.replaceText`).
     var replaceText: (_ range: NSRange, _ typedElementReference: AccessibilityElementReference, _ replacementText: String) async
         -> TextSpanReplacementResult
-    /// Puts `text` in at the caret.
+    /// Puts `text` in at the caret and says how many of its characters went in
+    /// (all or none for an Accessibility insert; typed keys stop between
+    /// characters when `shouldContinue` says so).
     var putText: (_ text: String, _ method: LiveTypingMethod, _ target: DictationTarget, _ shouldContinue: @escaping () -> Bool) async
-        -> Bool
+        -> Int
     /// Whether a modifier key (fn, ctrl, option, shift, command) is down now.
     var areModifierKeysHeld: () -> Bool
     /// Waits up to half a second for the Dictate key's modifiers to come up.
     var waitForModifierKeysToBeReleased: () async -> Void
+    /// The focused field read before an addition while speaking, compared
+    /// with the element typed into so far (nil before the first addition).
+    var readWhileSpeaking: (_ typedElementReference: AccessibilityElementReference?, _ target: DictationTarget) async
+        -> ReadWhileSpeaking?
 
     static var live: LiveTypingFieldAccess {
         LiveTypingFieldAccess(
@@ -76,19 +90,35 @@ struct LiveTypingFieldAccess {
             putText: { text, method, target, shouldContinue in
                 switch method {
                 case .accessibilityInsert:
-                    return await AccessibilityElementActions.insertTextIntoFocusedElement(text)
+                    return await AccessibilityElementActions.insertTextIntoFocusedElement(text) ? text.count : 0
                 case .typeCharacters:
-                    return await ScreenActionSynthesizer.typeText(
+                    // typeText asks before each character, so every yes is a character typed.
+                    var charactersTyped = 0
+                    await ScreenActionSynthesizer.typeText(
                         text,
                         shouldContinue: {
-                            shouldContinue()
+                            let mayTypeNextCharacter = shouldContinue()
                                 && NSWorkspace.shared.frontmostApplication?.processIdentifier == target.processIdentifier
+                            if mayTypeNextCharacter { charactersTyped += 1 }
+                            return mayTypeNextCharacter
                         }
                     )
+                    return charactersTyped
                 }
             },
             areModifierKeysHeld: { FocusedFieldLiveTyper.areModifierKeysHeld() },
-            waitForModifierKeysToBeReleased: { await FocusedFieldLiveTyper.waitForModifierKeysToBeReleased() }
+            waitForModifierKeysToBeReleased: { await FocusedFieldLiveTyper.waitForModifierKeysToBeReleased() },
+            readWhileSpeaking: { typedElementReference, target in
+                guard let reading = await AccessibilityElementLocator.liveTypingFieldReading(
+                    comparedWith: typedElementReference,
+                    maximumCharactersBeforeCaret: FocusedFieldTextInserter.maximumCharactersBeforeCaret
+                ) else { return nil }
+                return ReadWhileSpeaking(
+                    circumstances: FocusedFieldLiveTyper.circumstances(from: reading, target: target),
+                    elementReference: reading.elementReference,
+                    caretLocation: reading.caretLocation
+                )
+            }
         )
     }
 }
@@ -201,7 +231,8 @@ final class FocusedFieldLiveTyper {
                     remainderText,
                     method: method,
                     target: target,
-                    typedElementReference: typedElementReference
+                    typedElementReference: typedElementReference,
+                    finalText: finalText
                 )
             case .nothingLeft, .replaceTypedSpan:
                 return .finished(textInField: ledger.typedText)
@@ -214,7 +245,8 @@ final class FocusedFieldLiveTyper {
                 remainderText,
                 method: method,
                 target: target,
-                typedElementReference: typedElementReference
+                typedElementReference: typedElementReference,
+                finalText: finalText
             )
 
         case let .cannotFinish(reason):
@@ -236,16 +268,13 @@ final class FocusedFieldLiveTyper {
 
         while shouldContinue() {
             let committedText = latestCommittedText
-            guard let reading = await AccessibilityElementLocator.liveTypingFieldReading(
-                comparedWith: typedElementReference,
-                maximumCharactersBeforeCaret: FocusedFieldTextInserter.maximumCharactersBeforeCaret
-            ) else {
+            guard let reading = await fieldAccess.readWhileSpeaking(typedElementReference, target) else {
                 ledger.stop(.caretUnknown)
                 return
             }
             let step = ledger.nextStep(
                 forCommittedText: committedText,
-                circumstances: Self.circumstances(from: reading, target: target),
+                circumstances: reading.circumstances,
                 lastTextInsertedIntoSameField: lastTextInsertedIntoSameField(target)
             )
             switch step {
@@ -261,16 +290,30 @@ final class FocusedFieldLiveTyper {
                 ledger.stop(reason)
                 return
             case let .append(textToAdd, method):
-                guard await put(textToAdd, method: method, target: target) else {
-                    ledger.stop(reasonTheLastPutFailed)
-                    return
-                }
-                if typedElementReference == nil {
+                let charactersTyped = await put(textToAdd, method: method, target: target)
+                if charactersTyped > 0, typedElementReference == nil {
                     typedElementReference = reading.elementReference
+                }
+                let committedTextNowTyped = committedText.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard charactersTyped == textToAdd.count else {
+                    // Whatever stopped it, exactly what went in is recorded, so the
+                    // rest is never typed over it.
+                    ledger.recordPartialAppend(
+                        String(textToAdd.prefix(charactersTyped)),
+                        addedText: textToAdd,
+                        committedTextNowTyped: committedTextNowTyped,
+                        caretLocationBeforeAppend: reading.caretLocation ?? 0
+                    )
+                    // A modifier going down (the Dictate stop tap) pauses: the rest
+                    // goes in at key-up, after its own wait and checks.
+                    if !didAModifierStopTheLastPut {
+                        ledger.stop(await reasonAnAdditionStopped(afterTyping: charactersTyped, target: target))
+                    }
+                    return
                 }
                 ledger.recordAppend(
                     textToAdd,
-                    committedTextNowTyped: committedText.trimmingCharacters(in: .whitespacesAndNewlines),
+                    committedTextNowTyped: committedTextNowTyped,
                     caretLocationBeforeAppend: reading.caretLocation ?? 0
                 )
             }
@@ -284,7 +327,8 @@ final class FocusedFieldLiveTyper {
         _ remainderText: String,
         method: LiveTypingMethod,
         target: DictationTarget,
-        typedElementReference: AccessibilityElementReference
+        typedElementReference: AccessibilityElementReference,
+        finalText: String
     ) async -> LiveTypingOutcome {
         if method == .typeCharacters {
             await fieldAccess.waitForModifierKeysToBeReleased()
@@ -308,15 +352,25 @@ final class FocusedFieldLiveTyper {
         if method == .typeCharacters && circumstancesRightBeforeTyping.areModifierKeysHeld {
             return .stoppedPartway(typedText: ledger.typedText, reason: .modifierKeysHeld)
         }
-        guard await put(remainderText, method: method, target: target) else {
-            return .stoppedPartway(typedText: ledger.typedText, reason: reasonTheLastPutFailed)
+        let charactersTyped = await put(remainderText, method: method, target: target)
+        guard charactersTyped == remainderText.count else {
+            ledger.recordPartialAppend(
+                String(remainderText.prefix(charactersTyped)),
+                addedText: remainderText,
+                committedTextNowTyped: finalText.trimmingCharacters(in: .whitespacesAndNewlines),
+                caretLocationBeforeAppend: ledger.expectedCaretLocation ?? 0
+            )
+            let reason = didAModifierStopTheLastPut
+                ? LiveTypingStopReason.modifierKeysHeld
+                : await reasonAnAdditionStopped(afterTyping: charactersTyped, target: target)
+            return .stoppedPartway(typedText: ledger.typedText, reason: reason)
         }
         return .finished(textInField: ledger.typedText + remainderText)
     }
 
     // MARK: Reading and typing
 
-    private func put(_ text: String, method: LiveTypingMethod, target: DictationTarget) async -> Bool {
+    private func put(_ text: String, method: LiveTypingMethod, target: DictationTarget) async -> Int {
         didAModifierStopTheLastPut = false
         // A modifier pressed after the first letters would turn the rest into
         // shortcuts (⌘W, ⌘Q), so typing stops between characters.
@@ -331,9 +385,17 @@ final class FocusedFieldLiveTyper {
         return await fieldAccess.putText(text, method, target, shouldContinueWhileNoModifierIsHeld)
     }
 
-    /// Why the last put failed: a modifier going down mid-typing, else the put itself.
-    private var reasonTheLastPutFailed: LiveTypingStopReason {
-        didAModifierStopTheLastPut ? .modifierKeysHeld : .insertFailed
+    /// Why an addition that wasn't a modifier going down stopped: the field is
+    /// read again, so the pill names the real reason (the front app changed,
+    /// Secure Event Input, the field changed); nothing typed means the put itself failed.
+    private func reasonAnAdditionStopped(afterTyping charactersTyped: Int, target: DictationTarget) async -> LiveTypingStopReason {
+        guard charactersTyped > 0, let typedElementReference,
+              let circumstances = await fieldAccess.readCircumstances(typedElementReference, target) else {
+            return .insertFailed
+        }
+        return DictationTypingLedger.hardLineReason(in: circumstances)
+            ?? ledger.fieldChangeReason(in: circumstances)
+            ?? .insertFailed
     }
 
     fileprivate static func circumstances(from reading: LiveTypingFieldReading, target: DictationTarget) -> LiveTypingCircumstances {

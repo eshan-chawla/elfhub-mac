@@ -129,9 +129,10 @@ private final class FakeTextField {
             readCircumstances: { _, _ in self.circumstances },
             readText: { range, _ in self.text(in: range) },
             replaceText: { range, _, replacementText in self.replace(range, with: replacementText) },
-            putText: { textToPut, _, _, _ in self.insertAtCaret(textToPut) },
+            putText: { textToPut, _, _, _ in self.insertAtCaret(textToPut) ? textToPut.count : 0 },
             areModifierKeysHeld: { false },
-            waitForModifierKeysToBeReleased: {}
+            waitForModifierKeysToBeReleased: {},
+            readWhileSpeaking: { _, _ in nil }
         )
     }
 }

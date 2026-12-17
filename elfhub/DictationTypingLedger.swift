@@ -149,6 +149,10 @@ struct DictationTypingLedger: Equatable {
     /// The committed text those words came from.
     private(set) var committedTextTyped = ""
     private(set) var stopReason: LiveTypingStopReason?
+    /// The last addition stopped partway (a modifier went down, or a stop):
+    /// what is left of the take continues from the middle of it, so no
+    /// space is put before it.
+    private(set) var endsMidAddition = false
 
     var hasTypedAnything: Bool { !typedText.isEmpty }
     var isStopped: Bool { stopReason != nil }
@@ -173,6 +177,31 @@ struct DictationTypingLedger: Equatable {
         }
         typedText += appendedText
         committedTextTyped = committedTextNowTyped
+        endsMidAddition = false
+    }
+
+    /// An addition that stopped partway: records exactly the characters that
+    /// went in (`typedPrefix`, the start of `addedText`), and the committed
+    /// words they came from, so the rest of the take is never typed twice.
+    mutating func recordPartialAppend(
+        _ typedPrefix: String,
+        addedText: String,
+        committedTextNowTyped: String,
+        caretLocationBeforeAppend: Int
+    ) {
+        guard !typedPrefix.isEmpty else { return }
+        if spanStartLocation == nil {
+            spanStartLocation = caretLocationBeforeAppend
+        }
+        // The addition starts with the space put before it, if any; the rest
+        // of it is the committed words, from after those already typed.
+        let separatorLength = addedText.prefix(while: { $0.isWhitespace }).count
+        let wordCharactersTyped = max(0, typedPrefix.count - separatorLength)
+        let committedPartNotYetTyped = String(committedTextNowTyped.dropFirst(committedTextTyped.count))
+        let skippedWhitespaceLength = committedPartNotYetTyped.prefix(while: { $0.isWhitespace || $0.isNewline }).count
+        typedText += typedPrefix
+        committedTextTyped += String(committedPartNotYetTyped.prefix(skippedWhitespaceLength + wordCharactersTyped))
+        endsMidAddition = true
     }
 
     /// What to do with the committed text so far (the whole of it).
@@ -201,7 +230,7 @@ struct DictationTypingLedger: Equatable {
             return .holdBack
         }
         let textBeforeNewPart = hasTypedAnything ? typedText : circumstances.textBeforeCaret
-        let textToAdd = Self.spacedText(
+        let textToAdd = continuedOrSpacedText(
             newCommittedPart,
             after: textBeforeNewPart,
             lastTextInsertedIntoSameField: hasTypedAnything ? nil : lastTextInsertedIntoSameField
@@ -237,6 +266,12 @@ struct DictationTypingLedger: Equatable {
         circumstances: LiveTypingCircumstances,
         textInTypedSpan: String?
     ) -> LiveTypingKeyUpPlan {
+        // A stop while speaking (the front app changed, Secure Event Input, ...)
+        // holds at key-up, with its own reason. Revised earlier words are the
+        // exception: the rest goes in at key-up, matched by words.
+        if let stopReason, stopReason != .revisedEarlierWords {
+            return .cannotFinish(stopReason)
+        }
         if let hardLineReason = Self.hardLineReason(in: circumstances) {
             return .cannotFinish(hardLineReason)
         }
@@ -257,7 +292,7 @@ struct DictationTypingLedger: Equatable {
         let untypedRemainder = untypedRemainder(ofFinalText: finalText)
         guard !untypedRemainder.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return .nothingLeft }
         let method: LiveTypingMethod = circumstances.takesAccessibilityInsert ? .accessibilityInsert : .typeCharacters
-        let textToAdd = Self.spacedText(untypedRemainder, after: typedText, lastTextInsertedIntoSameField: nil)
+        let textToAdd = continuedOrSpacedText(untypedRemainder, after: typedText, lastTextInsertedIntoSameField: nil)
         return .appendRemainder(text: Self.text(textToAdd, as: method), method: method)
     }
 
@@ -315,6 +350,15 @@ struct DictationTypingLedger: Equatable {
             textBeforeCaret: textBefore,
             lastTextInsertedIntoSameField: lastTextInsertedIntoSameField
         ) + textWithoutLeadingSpace
+    }
+
+    /// After an addition that stopped partway, words that carry on from the
+    /// middle of a word go in as they are; otherwise the usual spacing.
+    private func continuedOrSpacedText(_ newText: String, after textBefore: String?, lastTextInsertedIntoSameField: String?) -> String {
+        if endsMidAddition, let firstCharacter = newText.first, !firstCharacter.isWhitespace, !firstCharacter.isNewline {
+            return newText
+        }
+        return Self.spacedText(newText, after: textBefore, lastTextInsertedIntoSameField: lastTextInsertedIntoSameField)
     }
 
     /// Typed characters never include a line break (that would be Return).

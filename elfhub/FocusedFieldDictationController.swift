@@ -716,6 +716,7 @@ final class FocusedFieldDictationController: ObservableObject {
             textToInsert: textToInsert,
             target: target,
             wasTakeDiscarded: wasCurrentTakeDiscarded,
+            isPasteFallbackEnabled: isPasteFallbackEnabled,
             date: Date()
         ))
     }
@@ -752,6 +753,7 @@ enum DictationActionLogEntry {
         textToInsert: String,
         target: DictationTarget?,
         wasTakeDiscarded: Bool,
+        isPasteFallbackEnabled: Bool = false,
         date: Date
     ) -> ComputerUseAuditEntry {
         let focusedElementFacts = target?.focusedTextFieldContext?.elementFacts
@@ -764,9 +766,11 @@ enum DictationActionLogEntry {
             auditOutcome = .performed
             decision = "proceed: the user's own words, on their Dictate key"
         case let .refused(refusal):
-            actionSummary = "dictated \(textToInsert.count) characters, not typed"
+            // Typing that began and was stopped says so; the length only, never the words.
+            let wasStoppedPartway = refusal == .secureEventInputStoppedTyping || refusal == .modifierKeyHeldWhileTyping
+            actionSummary = "dictated \(textToInsert.count) characters, \(wasStoppedPartway ? "typing stopped partway" : "not typed")"
             auditOutcome = wasTakeDiscarded ? .stoppedByUser : .handedToUser
-            decision = "user's step: \(refusal.userFacingExplanation)"
+            decision = "user's step: \(refusal.userFacingExplanation(isPasteFallbackEnabled: isPasteFallbackEnabled))"
         case .failed:
             actionSummary = "dictated \(textToInsert.count) characters, not typed"
             auditOutcome = wasTakeDiscarded ? .stoppedByUser : .notPerformed
@@ -781,7 +785,7 @@ enum DictationActionLogEntry {
             auditOutcome = .performed
             decision = "proceed: the user's own words, on their Dictate key"
         case let .partlyTypedAsYouSpoke(typedText, stopReason):
-            actionSummary = "dictated \(textToInsert.count) characters, \(typedText.count) typed as you spoke, the rest not typed"
+            actionSummary = "dictated \(textToInsert.count) characters, \(typedText.count) typed as you spoke, typing stopped partway"
             auditOutcome = .handedToUser
             decision = "user's step: \(stopReason.userFacingExplanation)"
         }

@@ -245,12 +245,12 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   only), the last take for Copy, and the take's own latency timeline.
 - **`DictationTypingLedger.swift`** (~305 lines) — Pure: Type as I speak's bookkeeping — what's typed, what a new committed text adds,
   whether the field still matches (`LiveTypingFieldReading`), when to stop, and the swap to the cleaned text at key-up.
-- **`FocusedFieldLiveTyper.swift`** (~315 lines) — Types committed text into the field while the user speaks: checks the field before
-  each addition, waits while a modifier is held, and `finish(finalText:cleanedText:)` (`LiveTypingOutcome`) at key-up (after a failed
-  swap, and again after the modifier wait right before the rest goes in: the field read again, the hard lines and the field's identity
+- **`FocusedFieldLiveTyper.swift`** (~450 lines) — Types committed text into the field while the user speaks: checks the field before
+  each addition, pauses on a held modifier and records what went in, and
+  `finish(finalText:cleanedText:)` (`LiveTypingOutcome`) at key-up (after a failed swap, and again after the modifier wait right before
+  the rest goes in: the field read again, the hard lines and the field's identity
   and caret judged on that fresh read). `LiveTypingFieldAccess`: its key-up reads
-  and writes and every addition's write, `live` or a test's fake field (the reads while speaking call
-  `AccessibilityElementLocator.liveTypingFieldReading`).
+  and writes, every addition's write and the read before each addition, `live` or a test's fake field.
 - **`DictationCorrectionLearner.swift`** (~384 lines) — Learn from my corrections (off by default): `DictationCorrectionLearner` (pure,
   from OpenWhispr's correctionLearner.js, MIT: the edited region, word substitutions, the checks), `DictationCorrectionWatch` (pure: 30 s
   watch, 0.5 s poll, 1.5 s settle) and `DictationCorrectionWatcher` (reads only that field, never a secure one, private website,

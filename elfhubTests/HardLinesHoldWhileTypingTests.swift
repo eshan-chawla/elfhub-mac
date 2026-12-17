@@ -413,10 +413,11 @@ struct HardLinesHoldWhileTypingTests {
             replaceText: { _, _, _ in .notReplaced },
             putText: { text, _, _, _ in
                 textsPut.append(text)
-                return true
+                return text.count
             },
             areModifierKeysHeld: { false },
-            waitForModifierKeysToBeReleased: {}
+            waitForModifierKeysToBeReleased: {},
+            readWhileSpeaking: { _, _ in nil }
         )
         var ledger = DictationTypingLedger()
         ledger.recordAppend(" hi", committedTextNowTyped: "hi", caretLocationBeforeAppend: 5)
@@ -453,10 +454,11 @@ struct HardLinesHoldWhileTypingTests {
             replaceText: { _, _, _ in .notReplaced },
             putText: { text, _, _, _ in
                 textsPut.append(text)
-                return true
+                return text.count
             },
             areModifierKeysHeld: { false },
-            waitForModifierKeysToBeReleased: {}
+            waitForModifierKeysToBeReleased: {},
+            readWhileSpeaking: { _, _ in nil }
         )
         var ledger = DictationTypingLedger()
         ledger.recordAppend(" hi", committedTextNowTyped: "hi", caretLocationBeforeAppend: 5)
@@ -494,10 +496,11 @@ struct HardLinesHoldWhileTypingTests {
             replaceText: { _, _, _ in .notReplaced },
             putText: { text, _, _, _ in
                 textsPut.append(text)
-                return true
+                return text.count
             },
             areModifierKeysHeld: { true },
-            waitForModifierKeysToBeReleased: { didWait = true }
+            waitForModifierKeysToBeReleased: { didWait = true },
+            readWhileSpeaking: { _, _ in nil }
         )
         var ledger = DictationTypingLedger()
         ledger.recordAppend(" hi", committedTextNowTyped: "hi", caretLocationBeforeAppend: 5)
@@ -561,17 +564,20 @@ struct HardLinesHoldWhileTypingTests {
             replaceText: { _, _, _ in .notReplaced },
             putText: { text, _, _, shouldContinue in
                 // A fake typist: asks before each character, as typeText does.
+                var charactersTypedByThisPut = 0
                 for _ in text {
-                    guard shouldContinue() else { return false }
+                    guard shouldContinue() else { return charactersTypedByThisPut }
                     charactersTyped += 1
+                    charactersTypedByThisPut += 1
                 }
-                return true
+                return charactersTypedByThisPut
             },
             areModifierKeysHeld: {
                 modifierChecks += 1
                 return modifierChecks > 3
             },
-            waitForModifierKeysToBeReleased: {}
+            waitForModifierKeysToBeReleased: {},
+            readWhileSpeaking: { _, _ in nil }
         )
         var ledger = DictationTypingLedger()
         ledger.recordAppend(" hi", committedTextNowTyped: "hi", caretLocationBeforeAppend: 5)
@@ -588,18 +594,20 @@ struct HardLinesHoldWhileTypingTests {
         let outcome = await liveTyper.finish(finalText: "hi there friend", cleanedText: nil)
 
         #expect(charactersTyped == 3, "the fourth character was not typed once a modifier was down")
-        #expect(outcome == .stoppedPartway(typedText: " hi", reason: .modifierKeysHeld))
+        #expect(outcome == .stoppedPartway(typedText: " hi th", reason: .modifierKeysHeld), "what went in is recorded")
     }
 
     @Test func typingTheFinishedTakeStopsAtTheCharacterWhereAModifierGoesDown() {
         var characterChecks = 0
+        var didReportHeldKey = false
         let shouldContinueTyping = FocusedFieldTextInserter.shouldContinueTyping(
             whileTakeContinues: { true },
             isTargetApplicationStillFrontmost: { true },
             areModifierKeysHeld: {
                 characterChecks += 1
                 return characterChecks > 4
-            }
+            },
+            onModifierKeyHeld: { didReportHeldKey = true }
         )
         var charactersTyped = 0
         for _ in "hello world" {
@@ -607,6 +615,7 @@ struct HardLinesHoldWhileTypingTests {
             charactersTyped += 1
         }
         #expect(charactersTyped == 4)
+        #expect(didReportHeldKey, "the ladder is told, so a quick tap still gets its pill")
     }
 
     @Test func aModifierGoingDownMidTypingEndsTheFinishedTakeAsTypingStoppedForAHeldKey() async {
@@ -615,9 +624,9 @@ struct HardLinesHoldWhileTypingTests {
             insertedText: "hello",
             attempt: { _ in .notInserted },
             shouldContinue: { true },
-            areModifierKeysHeld: { true }
+            didModifierStopTyping: { true }
         )
-        #expect(outcome == .refused(.modifierKeyHeldWhileTyping))
+        #expect(outcome == .refused(.modifierKeyHeldWhileTyping), "a quick tap that's already up still gets the held-key pill")
         #expect(DictationInsertionRefusal.modifierKeyHeldWhileTyping.userFacingExplanation
             == "typing stopped: a key was held. copy it from the menu bar")
     }
@@ -628,7 +637,7 @@ struct HardLinesHoldWhileTypingTests {
             insertedText: "hello",
             attempt: { _ in .notInserted },
             shouldContinue: { false },
-            areModifierKeysHeld: { true }
+            didModifierStopTyping: { true }
         )
         #expect(outcome == .failed)
     }
@@ -643,5 +652,160 @@ struct HardLinesHoldWhileTypingTests {
             insertionOutcome: .partlyTypedAsYouSpoke(typedText: "hi", stopReason: .notATextField),
             textToInsert: "hi there", target: nil, wasTakeDiscarded: false, date: Date())
         #expect(!entry.consentDecision.contains("Paste"))
+    }
+
+    // MARK: Additions while speaking: what went in is recorded, whatever stopped it
+
+    /// A field that takes typed keys, one character at a time, so a stop can land between two.
+    @MainActor
+    private final class FakeTypingField {
+        var text = ""
+        var isModifierHeld = false
+        var isSecureEventInputOn = false
+        /// After this many characters have gone in, the event happens (a modifier goes down, or Secure Event Input).
+        var charactersBeforeTheEvent: Int?
+        var eventIsSecureEventInput = false
+        var releasesTheModifierDuringTheWait = true
+        let elementReference = AccessibilityElementReference(element: AXUIElementCreateApplication(4242))
+
+        func circumstances() -> LiveTypingCircumstances {
+            LiveTypingCircumstances(
+                isTargetApplicationStillFrontmost: true,
+                isSameFocusedElement: true,
+                caretLocation: text.utf16.count,
+                selectionLength: 0,
+                isSecureEventInputEnabled: isSecureEventInputOn,
+                isFocusedElementSecure: false,
+                isScreenLockedOrAway: false,
+                isTargetApplicationPrivacyBlocked: false,
+                takesAccessibilityInsert: false,
+                takesText: true,
+                areModifierKeysHeld: isModifierHeld,
+                textBeforeCaret: nil
+            )
+        }
+
+        var access: LiveTypingFieldAccess {
+            LiveTypingFieldAccess(
+                readCircumstances: { _, _ in self.circumstances() },
+                readText: { _, _ in self.text },
+                replaceText: { _, _, _ in .notReplaced },
+                putText: { textToPut, _, _, shouldContinue in
+                    var charactersTyped = 0
+                    for character in textToPut {
+                        guard shouldContinue() else { return charactersTyped }
+                        self.text.append(character)
+                        charactersTyped += 1
+                        if let charactersBeforeTheEvent = self.charactersBeforeTheEvent, self.text.count == charactersBeforeTheEvent {
+                            if self.eventIsSecureEventInput { self.isSecureEventInputOn = true } else { self.isModifierHeld = true }
+                        }
+                    }
+                    return charactersTyped
+                },
+                areModifierKeysHeld: { self.isModifierHeld },
+                waitForModifierKeysToBeReleased: {
+                    // The stop tap's key comes up during the wait.
+                    if self.releasesTheModifierDuringTheWait { self.isModifierHeld = false }
+                },
+                readWhileSpeaking: { _, _ in
+                    LiveTypingFieldAccess.ReadWhileSpeaking(
+                        circumstances: self.circumstances(),
+                        elementReference: self.elementReference,
+                        caretLocation: self.text.utf16.count
+                    )
+                }
+            )
+        }
+    }
+
+    private func liveTyper(typingInto field: FakeTypingField) -> FocusedFieldLiveTyper {
+        FocusedFieldLiveTyper(
+            targetCaptureTask: nil,
+            lastTextInsertedIntoSameField: { _ in nil },
+            shouldContinue: { !field.isSecureEventInputOn },
+            initialTarget: Self.target,
+            fieldAccess: field.access
+        )
+    }
+
+    @Test func aStopTapDuringTheFirstAdditionLeavesTheTakeTypedOnceInFull() async {
+        let field = FakeTypingField()
+        field.charactersBeforeTheEvent = 3
+        let liveTyper = liveTyper(typingInto: field)
+
+        liveTyper.committedTextChanged("Hello, how are you?")
+        await liveTyper.waitForTypingInProgress()
+        #expect(field.text == "Hel", "typing paused where the modifier went down")
+        #expect(liveTyper.typedText == "Hel", "exactly what went in is recorded")
+
+        let outcome = await liveTyper.finish(finalText: "Hello, how are you?", cleanedText: nil)
+
+        #expect(field.text == "Hello, how are you?", "the rest follows once, without a second copy or a stray space")
+        #expect(outcome == .finished(textInField: "Hello, how are you?"))
+    }
+
+    @Test func aStopTapDuringALaterAdditionLeavesTheTakeTypedOnceInFull() async {
+        let field = FakeTypingField()
+        let liveTyper = liveTyper(typingInto: field)
+        liveTyper.committedTextChanged("Hello")
+        await liveTyper.waitForTypingInProgress()
+        #expect(field.text == "Hello")
+
+        field.charactersBeforeTheEvent = 8
+        liveTyper.committedTextChanged("Hello, how are you?")
+        await liveTyper.waitForTypingInProgress()
+        #expect(field.text == "Hello, h")
+
+        let outcome = await liveTyper.finish(finalText: "Hello, how are you?", cleanedText: nil)
+
+        #expect(field.text == "Hello, how are you?")
+        #expect(outcome == .finished(textInField: "Hello, how are you?"))
+    }
+
+    @Test func aModifierStillHeldAtKeyUpAfterAPausedAdditionTypesNothingMore() async {
+        let field = FakeTypingField()
+        field.charactersBeforeTheEvent = 3
+        let liveTyper = liveTyper(typingInto: field)
+        liveTyper.committedTextChanged("Hello, how are you?")
+        await liveTyper.waitForTypingInProgress()
+
+        // The key never comes up: the wait changes nothing.
+        field.releasesTheModifierDuringTheWait = false
+        let outcome = await liveTyper.finish(finalText: "Hello, how are you?", cleanedText: nil)
+
+        #expect(field.text == "Hel")
+        #expect(outcome == .stoppedPartway(typedText: "Hel", reason: .modifierKeysHeld))
+    }
+
+    @Test func aStopThatIsNotAModifierKeepsItsPrefixAndItsOwnReasonAtKeyUp() async {
+        let field = FakeTypingField()
+        field.charactersBeforeTheEvent = 5
+        field.eventIsSecureEventInput = true
+        let liveTyper = liveTyper(typingInto: field)
+        liveTyper.committedTextChanged("Hello, how are you?")
+        await liveTyper.waitForTypingInProgress()
+        #expect(field.text == "Hello")
+
+        let outcome = await liveTyper.finish(finalText: "Hello, how are you?", cleanedText: nil)
+
+        #expect(field.text == "Hello", "nothing more is typed at key-up")
+        #expect(outcome == .stoppedPartway(typedText: "Hello", reason: .secureInput))
+        let entry = DictationActionLogEntry.make(
+            insertionOutcome: .partlyTypedAsYouSpoke(typedText: "Hello", stopReason: .secureInput),
+            textToInsert: "Hello, how are you?", target: nil, wasTakeDiscarded: false, date: Date())
+        #expect(entry.actionSummary == "dictated 19 characters, 5 typed as you spoke, typing stopped partway")
+        #expect(!entry.actionSummary.contains("Hello"), "the length only")
+    }
+
+    @Test func aTypingStopDuringAFinishedTakeIsLoggedAsStoppedPartwayWithTheLengthOnly() {
+        for refusal in [DictationInsertionRefusal.secureEventInputStoppedTyping, .modifierKeyHeldWhileTyping] {
+            let entry = DictationActionLogEntry.make(
+                insertionOutcome: .refused(refusal), textToInsert: "Hello, how", target: nil, wasTakeDiscarded: false, date: Date())
+            #expect(entry.actionSummary == "dictated 10 characters, typing stopped partway")
+        }
+        let pasteOnEntry = DictationActionLogEntry.make(
+            insertionOutcome: .refused(.noTextField), textToInsert: "hello", target: nil, wasTakeDiscarded: false,
+            isPasteFallbackEnabled: true, date: Date())
+        #expect(!pasteOnEntry.consentDecision.contains("turn on Paste"))
     }
 }

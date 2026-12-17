@@ -667,8 +667,8 @@
   front; elfhub's own window gets `NSTextView.insertText` directly; native text fields
   try the Accessibility insert (value checked to change), then paste if on (`ClipboardPasteInserter`), then typing
   (`ScreenActionSynthesizer.typeText`, line breaks as spaces, after the modifiers are let go, or not at all); web areas skip the
-  Accessibility insert;
-  something that isn't a text field is only pasted into (with Paste on). Paste: no typing fallback once ⌘V was posted (unread after
+  Accessibility insert; something that isn't a text field is only pasted into (with Paste on).
+  Paste: no typing fallback once ⌘V was posted (unread after
   1 s, the pill says it may still paste and the words wait for Copy; the log entry says so, length only); the clipboard answers every
   read with the words for 3 s after ⌘V (a read, maybe a clipboard manager's, counts as pasted but ends nothing early), so a late ⌘V
   never pastes the old clipboard, and comes back only then, unless something was copied meanwhile; while those 3 s are open another
@@ -709,7 +709,11 @@
   addition (`DictationTypingLedger`, pure: what's typed, what's new, when to stop) after checking the same app and field are in front
   with the caret right after its own words (`AccessibilityElementLocator.liveTypingFieldReading`), holds words back while a modifier
   is held, and at key-up swaps its words for the cleaned and expanded text in one Accessibility step while they're untouched
-  (never Backspace).
+  (never Backspace). A modifier going down during an addition while speaking pauses it rather than stopping the take: what went in
+  is recorded (`putText` says how many characters, `DictationTypingLedger.recordPartialAppend`), later additions wait (holdBack), and
+  at key-up the rest goes in after its own wait and checks, so a stop tap (a modifier) finishes the take in full, once. A stop for
+  another reason (front app, Secure Event Input, the field) also records its prefix and is honoured at key-up with its own reason
+  (`keyUpPlan` reads `stopReason`; the pill says why; nothing more is typed).
   After a failed swap nothing is put in the words' place: a selection it left collapses to its own end (a caret stays), the field is
   read again, and the raw rest goes in once, only while the words are exactly as typed with the caret right after them and nothing
   selected (`keyUpPlanAfterFailedReplacement`); a selection that couldn't be read stops the take (`TextSpanReplacementResult.unknown`),

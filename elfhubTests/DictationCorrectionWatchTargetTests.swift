@@ -151,9 +151,10 @@ struct DictationCorrectionWatchTargetTests {
             },
             readText: { _, _ in nil },
             replaceText: { _, _, _ in .notReplaced },
-            putText: { _, _, _, _ in true },
+            putText: { text, _, _, _ in text.count },
             areModifierKeysHeld: { false },
-            waitForModifierKeysToBeReleased: {}
+            waitForModifierKeysToBeReleased: {},
+            readWhileSpeaking: { _, _ in nil }
         )
         controller.liveTyper = FocusedFieldLiveTyper(
             targetCaptureTask: nil,

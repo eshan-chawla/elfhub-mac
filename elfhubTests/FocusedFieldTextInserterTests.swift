@@ -421,7 +421,7 @@ struct FocusedFieldTextInserterTests {
             wasTakeDiscarded: false,
             date: Date()
         )
-        #expect(stoppedEntry.actionSummary == "dictated 23 characters, 12 typed as you spoke, the rest not typed")
+        #expect(stoppedEntry.actionSummary == "dictated 23 characters, 12 typed as you spoke, typing stopped partway")
         #expect(stoppedEntry.outcome == .handedToUser)
         #expect(!stoppedEntry.actionSummary.contains("Hello"), "never the words")
     }

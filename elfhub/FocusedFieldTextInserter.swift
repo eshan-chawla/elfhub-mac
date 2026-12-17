@@ -309,6 +309,7 @@ enum FocusedFieldTextInserter {
         )
 
         var elementReadMostRecently = currentFocusedTextFieldContext?.elementReference
+        var didModifierStopTyping = false
         switch DictationInsertionPlanner.plan(text: text, circumstances: circumstances) {
         case let .refuse(refusal):
             return .refused(refusal)
@@ -317,11 +318,17 @@ enum FocusedFieldTextInserter {
                 methods,
                 insertedText: textWithSpacing,
                 attempt: { method in
-                    await perform(method, text: textWithSpacing, target: target, shouldContinue: shouldContinue)
+                    await perform(
+                        method,
+                        text: textWithSpacing,
+                        target: target,
+                        shouldContinue: shouldContinue,
+                        onModifierKeyHeld: { didModifierStopTyping = true }
+                    )
                 },
                 shouldContinue: shouldContinue,
                 isSecureEventInputEnabled: { IsSecureEventInputEnabled() },
-                areModifierKeysHeld: { FocusedFieldLiveTyper.areModifierKeysHeld() },
+                didModifierStopTyping: { didModifierStopTyping },
                 refusalRightBeforeKeys: { method in
                     await refusalRightBeforeKeys(
                         method: method,
@@ -383,11 +390,21 @@ enum FocusedFieldTextInserter {
     static func shouldContinueTyping(
         whileTakeContinues: @escaping () -> Bool,
         isTargetApplicationStillFrontmost: @escaping () -> Bool,
-        areModifierKeysHeld: @escaping () -> Bool
+        areModifierKeysHeld: @escaping () -> Bool,
+        onModifierKeyHeld: @escaping () -> Void = {}
     ) -> () -> Bool {
         // A modifier pressed after the first letters would turn the rest into
-        // shortcuts (⌘W, ⌘Q), so typing stops between characters.
-        { whileTakeContinues() && isTargetApplicationStillFrontmost() && !areModifierKeysHeld() }
+        // shortcuts (⌘W, ⌘Q), so typing stops between characters. The stop
+        // is reported (not re-read after typing returns), so a quick tap that
+        // is already up still gets its pill.
+        {
+            guard whileTakeContinues(), isTargetApplicationStillFrontmost() else { return false }
+            if areModifierKeysHeld() {
+                onModifierKeyHeld()
+                return false
+            }
+            return true
+        }
     }
 
     /// The hard lines judged again on a fresh read, right before keys are
@@ -436,7 +453,7 @@ enum FocusedFieldTextInserter {
         attempt: (DictationInsertionMethod) async -> DictationInsertionAttempt,
         shouldContinue: () -> Bool,
         isSecureEventInputEnabled: () -> Bool = { false },
-        areModifierKeysHeld: () -> Bool = { false },
+        didModifierStopTyping: () -> Bool = { false },
         refusalRightBeforeKeys: (DictationInsertionMethod) async -> DictationInsertionRefusal? = { _ in nil }
     ) async -> DictationInsertionOutcome {
         for method in methods {
@@ -453,7 +470,7 @@ enum FocusedFieldTextInserter {
                 return .pastePressedButUnread
             case .notInserted:
                 // Typing that stopped between characters because a modifier went down.
-                if method == .typeCharacters, shouldContinue(), areModifierKeysHeld() {
+                if method == .typeCharacters, shouldContinue(), didModifierStopTyping() {
                     return .refused(.modifierKeyHeldWhileTyping)
                 }
                 guard shouldContinue() else {
@@ -471,7 +488,8 @@ enum FocusedFieldTextInserter {
         _ method: DictationInsertionMethod,
         text: String,
         target: DictationTarget,
-        shouldContinue: @escaping () -> Bool
+        shouldContinue: @escaping () -> Bool,
+        onModifierKeyHeld: @escaping () -> Void
     ) async -> DictationInsertionAttempt {
         switch method {
         case .insertIntoElfhubTextView:
@@ -496,7 +514,8 @@ enum FocusedFieldTextInserter {
                     isTargetApplicationStillFrontmost: {
                         NSWorkspace.shared.frontmostApplication?.processIdentifier == target.processIdentifier
                     },
-                    areModifierKeysHeld: { FocusedFieldLiveTyper.areModifierKeysHeld() }
+                    areModifierKeysHeld: { FocusedFieldLiveTyper.areModifierKeysHeld() },
+                    onModifierKeyHeld: onModifierKeyHeld
                 )
             )
             return didTypeEverything ? .inserted : .notInserted
