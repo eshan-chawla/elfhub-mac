@@ -167,7 +167,7 @@
   page shows the model ledger (`LanguageModelUsageSettingsSection`: Today / 7 days / 30 days / All time, estimated cost, tokens,
   requests, new / cached / cache-write / output tokens and the cached share, by model with Set price…, by kind of work, the price list's
   date, Reset usage…, which clears both ledgers). The add sheet's model lists and capability check aren't counted.
-  **Spend limits, checked** (`SpendLimitGate`; model requests below, speech and voice not yet): `check(_:)` / `check(languageModel:)` return
+  **Spend limits, checked** (`SpendLimitGate`; model requests below, speech and voice in the next paragraph): `check(_:)` / `check(languageModel:)` return
   `.allowed` without adding anything up when no limit applies to the provider or the total. Otherwise `monthSpend()` adds this local
   calendar month from both ledgers' `spendItems` (user prices read from `SpendLimitStore.userDefaults`), leaves out always-free and
   marked-free providers and unpriced items, and is unknown while either ledger `hasUnreadableUsage(inMonthKey:)` unless the user
@@ -238,6 +238,17 @@
   captured and no run begins. A step stopped mid-run ends the sub-task at the user's step (`ScreenAgentRunner`, `.usersStep(reason:
   shortReason)`), closing screen work for the turn; the Elf's next round tells the user (a turn's later rounds aren't checked), and a
   background task's next request pauses it, or it asks as after any user's step.
+
+  **Speech and voice at a limit** (`SpeechLayerUsageIdentity`): one function names the provider a speech-to-text choice is billed under
+  and one the voice's (the main mode, or an Elf's `ElfSpeechChoice`, whose "same as main" follows the main mode), each answering with the
+  identity the senders record under (`SpeechServiceUsageTarget.providerIdentity`; localhost and on-device are `.onThisMac`, never
+  limited). `SpendLimitGate.checkSpeechToText` / `checkVoice` ask `check(_:)`. Speech-to-text is asked only at key-down: push-to-talk's
+  `.pressed` (after the take-under-way guard, before anything is recorded, captured or opened; a refusal shows `speechToTextRefusal` in
+  the pill and leaves push-to-talk idle) and `reasonDictationCannotStart` for the Dictate key (the same line, nothing starts). A take
+  already under way, including its recording's resend, is never asked again. A reply's voice is asked when its provider is chosen
+  (`speechProviderForCurrentSettings`, `speechProvider(for:)`): a stopped check returns nil, so the reply is shown, not spoken, and a
+  push-to-talk reply adds `voiceSkippedPillText` once the pill is quiet. A voice that isn't set up (no key, no address) falls back to the
+  on-device voice and isn't checked. "Preview" and the add sheet's capability check build their providers directly, unchecked (still counted).
 - **Adding a language model** (`AddLanguageModelSheet` over the pure `AddLanguageModelDraft`, from "Add a model" and "Custom URL…" on the
   language model layer, in Settings and onboarding): Choose → Connect → Pick a model. Choose is one search box ("Search, or paste a URL or
   key", `LanguageModelAddSearch`): Custom URL pinned first, then Your ChatGPT plan / Cloud (your key) / On this Mac, with one-line summaries
