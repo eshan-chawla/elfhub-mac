@@ -202,12 +202,11 @@
   free shows no line, and the ChatGPT plan section shows none.
   **Spend limits, checked** (`SpendLimitGate`; model requests below, speech and voice in the next paragraph): `check(_:)` /
   `check(languageModel:)` return `.allowed` without adding anything up when no limit applies to the provider or the total. Otherwise
-  `monthSpend()` adds this local
-  calendar month from both ledgers' `spendItems` (user prices read from `SpendLimitStore.userDefaults`), leaves out always-free and
-  marked-free providers and unpriced items, and is unknown while either ledger `hasUnreadableUsage(inMonthKey:)` unless the user
-  accepted that month; `SpendLimitPolicy` decides (stop at the limit, approaching from 80%). Spend is what the ledgers hold in memory,
-  with no reservation, so a request in flight can cross a limit slightly, and speech reports reach the ledger on a main-actor hop, so a
-  check can miss the last send by one run-loop turn (checks are at key-down or reply start, never mid-reply). A stop is a
+  `monthSpend()` adds this local calendar month from both ledgers' `spendItems` (user prices read from `SpendLimitStore.userDefaults`),
+  leaves out always-free and marked-free providers and unpriced items, and is unknown while either ledger `hasUnreadableUsage(inMonthKey:)`
+  unless the user accepted that month; `SpendLimitPolicy` decides (stop at the limit, approaching from 80%). Spend is what the ledgers hold
+  in memory, with no reservation, so a request in flight can cross a limit slightly, and speech reports reach the ledger on a main-actor
+  hop, so a check can miss the last send by one run-loop turn (checks are at key-down or reply start, never mid-reply). A stop is a
   `SpendLimitReachedError` carrying every line for chat, pill, voice, speech-to-text and Dictate. Each notice (approaching, reached,
   unknown month) is raised once per key `<yyyy-MM>|<kind>|<scope>|<limit with 2 decimals>`, so raising a limit re-arms it, through
   `onNotice`. `SpendLimitRouting.configurationForTurn` is the turn's seam: it returns the chosen setup or throws; phase 5's fallback
@@ -775,8 +774,7 @@
   (`LiveElfScheduleFiring`, `ElfScheduleFiring.swift`): a reminder posts its notification and calls `CompanionManager.presentReminder`
   (earcon, pill line, spoken when idle even with spoken task reports off; no chat bubble, no language model call; the voice is the
   user's chosen speech output, so a cloud voice receives the reminder's text; with that voice at a spend limit the free system voice reads
-  it,
-  as `CompanionManager.reminderVoice` decides); a task is queued with `ElfTaskScheduler.enqueue(origin:
+  it, as `CompanionManager.reminderVoice` decides); a task is queued with `ElfTaskScheduler.enqueue(origin:
   .schedule)`. The task scheduler asks the runner's start gate (`scheduledTaskMayStart`) for each queued scheduled task before starting
   any: a schedule that is gone, edited (other `revision`) or paused cancels the run (never reported) and logs
   `.scheduleChangedBeforeStart` (only while the schedule file still exists; a deleted schedule logs nothing) or `.pausedBeforeStart`;

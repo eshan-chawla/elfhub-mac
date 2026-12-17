@@ -220,8 +220,7 @@ One entry per test file, with what it covers.
   providers only, other custom endpoints' own card, a limit with no use still a card, card order, month dollars agreeing with the spend
   limit gate, chart colours staying with their provider across periods, all time by month, none for today, the month header; slot 1
   at the bottom of a stack and Other on top, the not-counted warning following this month whichever period is shown, a marked-free card
-  without a limit, a $0 paid provider adding no Other, each card's chart series, a marked-free host's cost left out of the kinds of
-  work)
+  without a limit, a $0 paid provider adding no Other, each card's chart series, a marked-free host's cost left out of the kinds of work)
 - `UsageAndLimitsPageTests` (the page's words: Reset, the unreadable banner by whether a limit is set and its ⓘ with and without
   saving suspended, "at least" in the header, the period names, the limit meter from 80% and at the limit, requests without token
   counts; typed amounts read one way for limits and prices (decimals, thousands, comma decimals, refusals) and written back without
@@ -229,8 +228,7 @@ One entry per test file, with what it covers.
   both ledgers, lifting a suspension and forgetting the notices; Check balance only for a provider that reports one with a saved key;
   the chart's stacks (`dollarsBelow`, `isTopOfStack`, month buckets); the page and the gate agreeing on an unknown month)
 - `SpeechLayerUsageIdentityTests` (also `SpeechLayerUsageIdentityWiringTests`: a voice not set up unchecked, every Scribe stream model and
-  the
-  OpenAI live resend counted where checked, a reminder read by the system voice at a limit; the speech-to-text and voice identities
+  the OpenAI live resend counted where checked, a reminder read by the system voice at a limit; the speech-to-text and voice identities
   matching where the senders count, an Elf's own voice under its
   service, a paid speech service refused at its limit, on-device and localhost never refused, the pill lines)
 - `SpendLimitEnforcementTests` (a request checked before sending never reaching its provider, a turn admitted under the limit finishing
@@ -247,10 +245,9 @@ One entry per test file, with what it covers.
   price the user set for an unpriced service, speech prices kept apart from model prices, saving, reading back and reset, the test host's
   own folder, a provider's spend over the days asked across models, speech and voice, unpriced items adding nothing)
   — also holds `CapturedSpeechUsageReports`, `temporarySpeechLedger()` and `localNoon(year:month:day:)` for the speech and voice client
-  tests, and
-  `VoiceUsageCountingTests` (voice services under their provider and priced per character, Apple's voice counted free, an ElevenLabs or
-  OpenAI-compatible sentence counted only when the service answers 2xx, one stopped after the answer still counted, a local server
-  "On this Mac", characters counted as code points so non-Latin text isn't undercounted; every send through a canned sender,
+  tests, and `VoiceUsageCountingTests` (voice services under their provider and priced per character, Apple's voice counted free, an
+  ElevenLabs or OpenAI-compatible sentence counted only when the service answers 2xx, one stopped after the answer still counted, a local
+  server "On this Mac", characters counted as code points so non-Latin text isn't undercounted; every send through a canned sender,
   none to the network)
 - `SpeechToTextUsageCountingTests` (a stream's audio reported once it opened, once however its end races, from any thread, never for
   a connection that never opened or ended first; a connection billed for the time it stayed open; a buffer counted by its frames and

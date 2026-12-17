@@ -11,6 +11,7 @@
 //
 
 import AppKit
+import Combine
 import SwiftUI
 
 // MARK: - Grouping keys into provider rows
@@ -30,6 +31,11 @@ struct ProviderKeyRow: Identifiable {
     /// Whose spend and limit this row shows: the same identity the usage ledgers and the limit gate use.
     var usageProviderIdentity: UsageProviderIdentity {
         UsageProviderIdentity(serviceAccountKind: kind)
+    }
+
+    /// What Set limit… edits for this row.
+    var spendLimitScope: SpendLimitScope {
+        .provider(usageProviderIdentity)
     }
 }
 
@@ -81,8 +87,14 @@ struct ProvidersAndKeysSettingsContent: View {
     @ObservedObject private var balanceChecker: ProviderAccountBalanceChecker = .shared
     @ObservedObject private var spendLimitStore: SpendLimitStore = .shared
 
+    @ObservedObject private var languageModelUsageLedger: LanguageModelUsageLedger = .shared
+    @ObservedObject private var speechServiceUsageLedger: SpeechServiceUsageLedger = .shared
+
     /// The provider whose limit is being edited.
     @State private var spendLimitScopeBeingEdited: SpendLimitScope?
+    /// This month's spend, summed once and kept: summing reads both ledgers and lists the usage folder, so the body
+    /// (which re-runs on every keystroke in the key editor) only reads this. Refreshed by `refreshMonthSpend`.
+    @State private var monthSpendSnapshot: MonthSpend?
 
     /// The account whose editor is open.
     @State private var editingAccountIdentifier: UUID?
@@ -143,11 +155,9 @@ struct ProvidersAndKeysSettingsContent: View {
                             .font(DS.Typography.interface(size: 12))
                             .foregroundColor(DS.Colors.textTertiary)
                     }
-                    // Read once for every card: it reads both ledgers, so never once per row.
-                    let monthSpend = SpendLimitGate.shared.monthSpend()
                     VStack(spacing: 10) {
                         ForEach(ProviderKeyRows.rows(for: serviceAccountStore.accounts)) { providerKeyRow in
-                            providerRow(providerKeyRow, monthSpend: monthSpend)
+                            providerRow(providerKeyRow, monthSpend: monthSpendSnapshot)
                         }
                     }
                     HStack(spacing: 16) {
@@ -162,7 +172,19 @@ struct ProvidersAndKeysSettingsContent: View {
             }
             .padding(.vertical, 6)
         }
-        .onAppear { keychainErrorMessage = nil }
+        .onAppear {
+            keychainErrorMessage = nil
+            refreshMonthSpend()
+        }
+        // Each of these announces a change just before it happens, so the sum waits one turn of the main run loop.
+        .onReceive(
+            Publishers.Merge4(
+                languageModelUsageLedger.objectWillChange,
+                speechServiceUsageLedger.objectWillChange,
+                spendLimitStore.objectWillChange,
+                serviceAccountStore.objectWillChange
+            ).receive(on: DispatchQueue.main)
+        ) { _ in refreshMonthSpend() }
         .sheet(item: $spendLimitScopeBeingEdited) { spendLimitScope in
             SpendLimitEditorSheet(scope: spendLimitScope, spendLimitStore: spendLimitStore)
         }
@@ -223,13 +245,17 @@ struct ProvidersAndKeysSettingsContent: View {
 
     // MARK: Rows
 
+    private func refreshMonthSpend() {
+        monthSpendSnapshot = SpendLimitGate.shared.monthSpend()
+    }
+
     private func usages(of account: ServiceAccount) -> [String] {
         serviceAccountStore.usages(of: account, languageModelConfigurations: providerConfigurationStore.configurations)
     }
 
     /// One provider: its name, a balance check for its own keys when it has one,
     /// each key on its own line and Add another key.
-    private func providerRow(_ providerKeyRow: ProviderKeyRow, monthSpend: MonthSpend) -> some View {
+    private func providerRow(_ providerKeyRow: ProviderKeyRow, monthSpend: MonthSpend?) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 Text(providerKeyRow.kind.displayName)
@@ -266,10 +292,12 @@ struct ProvidersAndKeysSettingsContent: View {
 
     /// This month's spend and limit for the provider, with Set limit…; nothing for a provider that's free.
     @ViewBuilder
-    private func monthSpendAndLimit(for providerKeyRow: ProviderKeyRow, monthSpend: MonthSpend) -> some View {
-        let providerIdentity = providerKeyRow.usageProviderIdentity
-        if ProviderMonthSpendLine.isShown(for: providerIdentity, providerStorageKeysMarkedFree: spendLimitStore.providerStorageKeysMarkedFree) {
-            let providerScope = SpendLimitScope.provider(providerIdentity)
+    private func monthSpendAndLimit(for providerKeyRow: ProviderKeyRow, monthSpend: MonthSpend?) -> some View {
+        let providerScope = providerKeyRow.spendLimitScope
+        if let monthSpend, ProviderMonthSpendLine.isShown(
+            for: providerKeyRow.usageProviderIdentity,
+            providerStorageKeysMarkedFree: spendLimitStore.providerStorageKeysMarkedFree
+        ) {
             HStack(alignment: .center, spacing: 8) {
                 SettingsRowDetail(text: ProviderMonthSpendLine.text(
                     monthDollars: monthSpend.spentDollars(for: providerScope),

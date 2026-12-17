@@ -308,7 +308,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   fallback with it), joined `anthropic-beta` values, `AnthropicStreamAccumulator` (text deltas, tool calls — each announced the moment its
   block completes, so screen steps can start early —, verbatim content blocks, usage, stream errors, refusal / fallback handling), TLS
   warmup.
-- **`LanguageModelProvider.swift`** (~510 lines) — Provider-agnostic protocol + normalized request/response model (capabilities, content
+- **`LanguageModelProvider.swift`** (~580 lines) — Provider-agnostic protocol + normalized request/response model (capabilities, content
   blocks incl. `computerToolResult` — a screen step's text, screenshot, error flag and toolset name; each provider puts the image where it
   can, tool definitions/calls, delta stream events, reasoning effort, stop reason, usage), `LanguageModelRetryPolicy` and
   `LanguageModelHTTPStreaming.openStream` (retries before anything streams).; `LanguageModelURLSession.shared` (the one session every model
@@ -1079,9 +1079,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `LanguageModelUserPrices.migrateVersion1KeysIfNeeded`.
 - **`UsageProviderIdentity.swift`** (~200 lines) — `UsageProviderIdentity` (which provider served a request: a service, a custom host,
   ChatGPT plan, on this Mac or other custom endpoints; one JSON string; `forLanguageModel`, `forSpeechEndpoint`, `customHostName`,
-  `canBeMarkedFree`),
-  `ServiceAccountProvider.priceListName`, `UsageModelKey` (provider-scoped model keys), `UsageSpendItem` / `UsageSpendTotals` (what spend
-  limits add up) and `PriceListModelMatching` (exact or dated/suffixed model ids, longest wins).
+  `canBeMarkedFree`), `ServiceAccountProvider.priceListName`, `UsageModelKey` (provider-scoped model keys), `UsageSpendItem` /
+  `UsageSpendTotals` (what spend limits add up) and `PriceListModelMatching` (exact or dated/suffixed model ids, longest wins).
 - **`UsageLedgerFileStorage.swift`** (~195 lines) — How both usage files are read and written so nothing a newer build wrote is
   lost: `UsageLedgerFileReadResult` and `UsageLedgerFileStorage` (`read`: each entry decoded on its own, unreadable ones kept as their
   JSON with their day; a file that isn't JSON, has no `entries` or a newer `version` is wholly unreadable; `fileData`: readable entries,
@@ -1103,8 +1102,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   all time, none for today, free providers left out) and `UsageChartColorSlots` (the top four all-time spenders keep a colour slot).
 - **`SpeechLayerUsageIdentity.swift`** (~115 lines) — `SpeechLayerUsageIdentity`: the one function for the provider a speech-to-text
   choice is billed under and the two for the voice's (main mode, Elf choice) plus `paidVoice` (readiness included), the identities the
-  speech senders record under;
-  `SpendLimitGate.checkSpeechToText` / `checkVoice` and `SpendLimitCheck`'s `speechToTextRefusalPillText` / `voiceSkippedPillText`.
+  speech senders record under; `SpendLimitGate.checkSpeechToText` / `checkVoice` and `SpendLimitCheck`'s `speechToTextRefusalPillText` /
+  `voiceSkippedPillText`.
 - **`SpendLimitGate.swift`** (~415 lines) — `SpendLimitGate` (`@MainActor`; `shared` on the shared store and ledgers): `monthSpend()`
   adds this month's spend from both ledgers (always-free and marked-free providers left out, unpriced items adding nothing, unknown
   while a ledger holds unreadable usage the user hasn't accepted — `hasUnreadableUsage` / `isMonthSpendUnknown`, the rule the Usage

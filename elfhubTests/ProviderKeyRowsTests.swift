@@ -76,5 +76,14 @@ struct ProviderKeyRowsTests {
         #expect(ProviderMonthSpendLine.isShown(for: customIdentity, providerStorageKeysMarkedFree: []))
         #expect(!ProviderMonthSpendLine.isShown(for: customIdentity, providerStorageKeysMarkedFree: [customIdentity.storageKey]))
         #expect(!ProviderMonthSpendLine.isShown(for: .onThisMac, providerStorageKeysMarkedFree: []))
+        #expect(!ProviderMonthSpendLine.isShown(for: .chatGPTPlan, providerStorageKeysMarkedFree: []))
+    }
+
+    @Test func setLimitEditsTheLimitOfTheRowsOwnProvider() {
+        let customRow = ProviderKeyRow(kind: ServiceAccountKind(provider: .customEndpoint, customHost: "192.168.1.20"), accounts: [])
+        let anthropicRow = ProviderKeyRow(kind: ServiceAccountKind(provider: .anthropic), accounts: [])
+        #expect(customRow.spendLimitScope == .provider(customRow.usageProviderIdentity))
+        #expect(customRow.spendLimitScope == .provider(.customHost("192.168.1.20")))
+        #expect(anthropicRow.spendLimitScope == .provider(.service(.anthropic)))
     }
 }
