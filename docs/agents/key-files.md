@@ -1109,8 +1109,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `ProviderAccountBalanceAccounts` (one per saved key of those services, listing what uses it; shown on Settings › Providers & keys) and
   `ProviderAccountBalanceChecker` (asks only when the user presses Check, never in the unit-test host). Anthropic, OpenAI and Gemini need
   admin keys for this, and OpenRouter's account credits a management key, so they aren't asked.
-- **`LanguageModelPrices.json`** (~80 lines) — Prices per million tokens (input, cache write, cache read, output, long-prompt cards) and web
-  search, dated — edit to correct or add prices.
+- **`LanguageModelPrices.json`** (~130 lines) — Prices per million tokens (input, cache write, cache read, output, long-prompt cards) and web
+  search, dated, with the `sources` each newer provider's prices were read from — edit to correct or add prices.
 - **`ComputerUseLoopGuard.swift`** (~375 lines) — Pure run limits: `ComputerUseRunLimits` (steps from Settings, 15 by default; active time
   12 s a step; waits up to 5 min each, 30 min and 30 wait-only rounds a request; 30 rounds of only reading the page a request; model
   rounds a run needs), `ComputerUseRequestBudget` (one

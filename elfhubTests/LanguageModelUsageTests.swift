@@ -276,4 +276,58 @@ struct LanguageModelUsageTests {
         #expect(LanguageModelUsageFormatting.dollars(0.004) == "<$0.01")
         #expect(LanguageModelUsageFormatting.dollars(1.244) == "$1.24")
     }
+
+    @Test func theBundledPriceListCoversEveryCloudPreset() {
+        let priceList = LanguageModelPriceList.bundled
+        #expect(priceList.entry(forProvider: "xai", model: "grok-4.7")?.input == 2)
+        #expect(priceList.entry(forProvider: "xai", model: "grok-4.20-0309-non-reasoning")?.output == 2.5)
+        #expect(priceList.entry(forProvider: "groq", model: "openai/gpt-oss-120b")?.output == 0.71)
+        #expect(priceList.entry(forProvider: "groq", model: "llama-3.3-70b-versatile") == nil, "Groq lists it as Contact Sales")
+        #expect(priceList.entry(forProvider: "mistral", model: "mistral-small-latest")?.input == 0.15)
+        #expect(priceList.entry(forProvider: "mistral", model: "ministral-8b-2512")?.output == 0.15)
+        #expect(priceList.entry(forProvider: "deepseek", model: "deepseek-v4-flash-vision-exp")?.model == "deepseek-v4-flash")
+        #expect(priceList.entry(forProvider: "together", model: "zai-org/glm-5.3-flash")?.model == "zai-org/GLM-5.3-Flash")
+        #expect(priceList.entry(forProvider: "together", model: "Qwen/Qwen4-Max")?.cacheRead == 0.075)
+    }
+
+    @Test func everyListedProviderIsAServiceElfhubKnows() {
+        let knownNames = Set(ServiceAccountProvider.allCases.filter { $0 != .customEndpoint }.map(\.priceListName))
+        #expect(Set(LanguageModelPriceList.bundled.models.map(\.provider)).isSubset(of: knownNames))
+    }
+
+    @Test func grokPromptsFrom200kTokensUseTheLongPromptCard() throws {
+        let grok = try #require(LanguageModelPriceList.bundled.entry(forProvider: "xai", model: "grok-4.7"))
+        #expect(grok.prices(forRequestUsing: LanguageModelUsage(inputTokens: 199_999)).input == 2)
+        let longPrices = grok.prices(forRequestUsing: LanguageModelUsage(inputTokens: 150_000, cacheReadInputTokens: 50_000))
+        #expect(longPrices.input == 4 && longPrices.cacheRead == 1 && longPrices.output == 12)
+    }
+
+    @Test func deepSeekCacheHitsArePricedAtTheirOwnRate() {
+        let usage = OpenAIStreamAccumulator.usage(fromUsageJSON: ["prompt_tokens": 1_000_000, "completion_tokens": 100_000, "prompt_cache_hit_tokens": 800_000])
+        let priced = LanguageModelPricing.cost(of: usage, webSearchCount: 0, providerIdentity: .service(.deepSeek),
+                                               model: "deepseek-flash", priceList: .bundled)
+        #expect(priced.source == .priceList)
+        #expect(abs(priced.costInDollars - 0.1848) < 0.000001) // 200k × 0.3 + 100k × 1.2 + 800k × 0.006, per million
+    }
+
+    private func identity(kind: LanguageModelProviderKind, baseURL: String, presetIdentifier: String?) -> UsageProviderIdentity {
+        UsageProviderIdentity.forLanguageModel(ProviderConfiguration(kind: kind, displayName: "m", baseURL: baseURL, model: "m",
+                                                                     supportsVision: false, presetIdentifier: presetIdentifier))
+    }
+
+    @Test func anOpenAIPresetPointedAtAProxyHasNoListPrice() {
+        let proxiedIdentity = identity(kind: .openAICompatible, baseURL: "https://my-proxy.example.com/v1", presetIdentifier: "openai")
+        #expect(proxiedIdentity == .customHost("my-proxy.example.com"))
+        let priced = LanguageModelPricing.cost(of: LanguageModelUsage(inputTokens: 1_000), webSearchCount: 0,
+                                               providerIdentity: proxiedIdentity, model: "gpt-5.4", priceList: .bundled)
+        #expect(priced.source == .unknown)
+    }
+
+    @Test func anOpenAICompatibleSetupAtGooglesAddressIsPricedFromGeminisList() {
+        let googleIdentity = identity(kind: .openAICompatible, baseURL: "https://generativelanguage.googleapis.com/v1beta/openai", presetIdentifier: nil)
+        #expect(googleIdentity == .service(.gemini))
+        let priced = LanguageModelPricing.cost(of: LanguageModelUsage(inputTokens: 1_000), webSearchCount: 0,
+                                               providerIdentity: googleIdentity, model: "gemini-2.5-flash", priceList: .bundled)
+        #expect(priced.source == .priceList)
+    }
 }

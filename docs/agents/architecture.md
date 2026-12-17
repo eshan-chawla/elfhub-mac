@@ -121,7 +121,8 @@
   `LanguageModelUsageCategory` — chats, screen work (the screen agent's requests), background tasks, memory, dictation, other — from
   `LanguageModelRequest.usageCategory`; `~/Library/Application Support/elfhub/Usage/language-model-usage-v2.json`, counts only, saved 2 s after
   a burst, a throwaway folder in the test host), priced when recorded by `LanguageModelPricing`: the bundled, dated
-  `LanguageModelPrices.json` (Anthropic direct only, OpenAI, Gemini; cache-write and cache-read rates, long-prompt rate cards, Claude's web
+  `LanguageModelPrices.json` (Anthropic direct, OpenAI, Gemini, xAI, Groq, Mistral, DeepSeek (peak-hour prices, so up to twice the bill) and Together,
+  with a `sources` list of where and when the newer prices were read; cache-write and cache-read rates, long-prompt rate cards, Claude's web
   search per thousand; exact or dated/suffixed model ids, longest match, `PriceListModelMatching`), OpenRouter's reported cost, free on this
   Mac, nothing extra on the ChatGPT plan, else unknown. Pricing goes by `UsageProviderIdentity` (the Providers & keys kind — a service or a
   custom host — plus ChatGPT plan, on this Mac and other custom endpoints; `UsageProviderIdentity.forLanguageModel`), and a price list is

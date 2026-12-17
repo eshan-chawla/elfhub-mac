@@ -187,7 +187,9 @@ One entry per test file, with what it covers.
 - `LanguageModelUsageTests` (each provider's counts with cached input apart, OpenRouter's cost, only known servers asked, the bundled price
   list and model matching, Claude's cache rates, long prompts, web searches, OpenAI's cached input, free and plan models, unknown models and
   Claude behind a proxy, daily totals per model and kind, requests without counts, periods, a price the user set, saving, reset, the test
-  host's own folder, every response recorded with its kind, an Elf turn that can hand over screen work still counts as chat, formatting)
+  host's own folder, every response recorded with its kind, an Elf turn that can hand over screen work still counts as chat, formatting,
+  the price list covering xAI, Groq, Mistral, DeepSeek and Together and only known services, Grok's long-prompt card, DeepSeek's cache hits,
+  an OpenAI preset at a proxy unpriced, an OpenAI-compatible setup at Google's address priced from Gemini's list)
 - `LanguageModelUsageMigrationTests` (each earlier usage entry goes to its provider, entries that meet are added together, user prices follow
   their model and migrate once, the old usage file is left untouched and Reset removes both, a deleted custom endpoint's usage and price
   stay together)
