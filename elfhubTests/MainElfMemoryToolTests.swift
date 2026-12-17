@@ -114,6 +114,19 @@ import Testing
         #expect(ledger.recordedFileChanges.count == 1)
     }
 
+    @Test func rememberSaysUserMdIsFullWhenItsLineCannotFit() async throws {
+        let fixture = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.elfsDirectory) }
+        let nearlyFullNotes = "# user\n\n## About you\n- " + String(repeating: "x", count: ElfHome.userNotesCharacterLimit - 60)
+            + "\n\n## What we've talked about\n"
+        try fixture.writeUserNotes(nearlyFullNotes)
+        let context = fixture.context(userUtterance: "remember that I prefer aisle seats")
+        let outcome = try await fixture.run("remember", Self.aisleSeatsRemember, context)
+        #expect(outcome.isFailure)
+        #expect(outcome.resultText == "user.md is full, so nothing was added. ask the user what to forget first.")
+        #expect(fixture.mainHome.readUserNotes() == nearlyFullNotes)
+    }
+
     @Test func rememberRefusesAQuoteNotInThisMessage() async throws {
         let fixture = try makeFixture()
         defer { try? FileManager.default.removeItem(at: fixture.elfsDirectory) }

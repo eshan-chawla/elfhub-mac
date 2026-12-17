@@ -334,7 +334,8 @@
   then returns the
   effect it had made. A task whose last two runs were both interrupted (`ElfTaskJournal.interruptedRunsInARow`, reset by an answer or
   any other run end) isn't queued again: it waits for input with "elfhub closed twice while i was working on this, so i stopped.
-  should i carry on?" and the user is told (`ElfTaskStore.maximumInterruptedRunsInARow`). A resumed run's first message ends with `ElfTaskResumeBrief` (read before the run's own `runStarted`): the fenced
+  should i carry on?" and the user is told (`ElfTaskStore.maximumInterruptedRunsInARow`). A resumed run's first message ends with
+  `ElfTaskResumeBrief` (read before the run's own `runStarted`): the fenced
   "Earlier runs:" lines, and outside the fence a "stopped unexpectedly after: …, check whether that happened" sentence after a cut-off
   effect.
   A task row's "Details" (opened: the journal is read once) shows `ElfTaskBudgetLine` ("12 rounds so far · 31,200 of 80,000 output
@@ -404,8 +405,18 @@
   an addition that still would not fit is taken back, the rotation is redone for the rest, and a proposal with nothing kept and no
   removals writes nothing. With less than 160 characters of room and none of its lines left to rotate the memory is full
   (`MainElfMemoryEditor.isFull`, `MainElfMemoryKeeper.isMemoryFull`): no model call, the chat stays unfolded, a batch stops there, the
-  card shows "Memory full" and "Update memory now" is disabled. Undo restores user.md, but a restored keeper line no longer counts as
-  the keeper's. It skips the write when
+  card shows "Memory full" and "Update memory now" is disabled. The editor tells "nothing to note" from "no room"
+  (`MainElfMemoryEditOutcome`): when a chat's lines can't fit even after rotation, the chat stays unfolded, nothing is written and
+  memory is full until user.md changes (`MainElfMemoryState.hashOfUserNotesFoundFull`, its SHA-256 then); `remember` says
+  "user.md is full" only then. Undo restores user.md, but a restored keeper line no longer counts as
+  the keeper's. A failed fold waits (`MainElfMemoryPlanner.failureKind`): a service failure (`URLError`, HTTP 401, 403, 408, 429 or
+  5xx, a broken stream, no configuration, any `ChatGPTPlanUsageError`) raises the failures in a row and sets
+  `serviceRetryDate` 5 minutes ahead, doubled each time up to an hour, ends the batch and counts nothing against the chat; any other
+  failure is the chat's (`ChatFailure`: count, next attempt 30, 60, 120 or 240 minutes ahead, and the exchange it failed on) and the
+  batch goes on. The background job skips a waiting chat and gives one up after five failures on the same last exchange (a new
+  exchange starts it again at one); "Update memory now" ignores both waits and tries given-up chats. A fold that works clears the
+  chat's failure, the wait and the count. After three service failures in a row the card shows "Couldn't update" with "Check your
+  model in Settings › Models." below. A full memory is checked before the wait. It skips the write when
   `user.md` changed while the model answered. The prompt carries the notes without the keeper's source comments
   (`MainElfMemoryEditor.textWithoutSourceComments`; a comment the user wrote stays), while `read_file user.md`, the card and the
   keeper still see them. The memory card (`UserNotesSections` → `UserNotesLine`) hides a trailing source comment and
@@ -417,8 +428,9 @@
   with `Origin.memory(conversationIdentifier:)` (listed with Undo). It waits while the user is talking, listening, a reply is streaming or
   actions run; it needs the setting (`MainElfMemorySettings`, "Build a memory from your chats", on by default, shown in onboarding's last
   step and Settings › Privacy) and the main Elf's "takes notes"; "Update memory now" folds every unfolded chat (up to ten). Per-Mac state
-  (`MainElfMemoryState`: when each chat was folded, the last update, failures in a row, `keeperWrittenLines`; every field optional when
-  read, so an older file keeps its folded dates) is in `.elfhub/memory-state.json`, never exported.
+  (`MainElfMemoryState`: when each chat was folded, the last update, failures in a row, `keeperWrittenLines`, each chat's failure,
+  the service wait and the full mark; every field optional when read, so an older file keeps its folded dates; a deleted chat's
+  date and failure are dropped) is in `.elfhub/memory-state.json`, never exported.
   In the user's own turn the main Elf also has `remember` and `forget` (`MainElfMemoryTools.swift`, group memory, `.mainForeground` only,
   never
   a task or side Elf): `remember` needs a remember word (`MainElfMemoryRequest`: whole words, "remember", "note", "keep in mind"…) in the

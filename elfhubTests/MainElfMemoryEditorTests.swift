@@ -41,7 +41,7 @@ struct MainElfMemoryEditorTests {
             keeperWrittenLines: records,
             characterLimit: characterLimit,
             timeZone: Self.timeZone
-        )
+        ).changedNotes
     }
 
     private func record(_ quote: String = "q") -> MainElfMemoryLineRecord {
@@ -225,6 +225,20 @@ struct MainElfMemoryEditorTests {
         #expect(talkedAboutPart.contains("newest chat"))
         #expect(!talkedAboutPart.contains("- chat 41 "), "the bottom-most (oldest) keeper lines go")
         #expect(result.keeperWrittenLines.count == 40)
+    }
+
+    @Test func noRoomIsToldApartFromNothingToNote() {
+        let limit = ElfHome.starterUserNotes.count + 10
+        let outcomeWithoutRoom = MainElfMemoryEditor.applying(
+            addition(.aboutYou, "prefers aisle seats"), to: ElfHome.starterUserNotes, conversationTitle: nil, date: Self.chatDate,
+            keeperWrittenLines: [:], characterLimit: limit, timeZone: Self.timeZone
+        )
+        #expect(outcomeWithoutRoom == .noRoom)
+        let outcomeWithNothingToNote = MainElfMemoryEditor.applying(
+            MainElfMemoryProposal(additions: [], removals: []), to: ElfHome.starterUserNotes, conversationTitle: nil, date: Self.chatDate,
+            keeperWrittenLines: [:], characterLimit: limit, timeZone: Self.timeZone
+        )
+        #expect(outcomeWithNothingToNote == .nothingToChange)
     }
 
     @Test func anAdditionThatWouldPassTheLimitIsLeftOut() {

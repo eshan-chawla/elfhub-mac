@@ -171,14 +171,21 @@ private struct RememberTool: ElfTool {
         }
         // Lines added here are never the keeper's, so no records are kept
         // (and none are dropped).
-        guard let appliedChange = MainElfMemoryEditor.applying(
+        let updatedUserNotes: String
+        switch MainElfMemoryEditor.applying(
             validatedProposal,
             to: currentUserNotes,
             conversationTitle: conversationTitle,
             date: now(),
             keeperWrittenLines: [:],
             characterLimit: ElfHome.userNotesCharacterLimit
-        ) else {
+        ) {
+        case let .changed(userNotes, _):
+            updatedUserNotes = userNotes
+        case .nothingToChange:
+            // The line is already there as it would be written: nothing to write.
+            return ElfToolOutcome(resultText: "remembered: \(fact)")
+        case .noRoom:
             return .failure("user.md is full, so nothing was added. ask the user what to forget first.")
         }
 
@@ -186,7 +193,7 @@ private struct RememberTool: ElfTool {
         do {
             fileChange = try context.changeLog.recordWrite(
                 path: ElfHome.userNotesFileName,
-                newText: appliedChange.userNotes,
+                newText: updatedUserNotes,
                 origin: context.origin,
                 influencedBy: context.influencedBy
             )

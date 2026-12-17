@@ -525,7 +525,13 @@ struct MainElfCaptainPage: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             } else if mainElfMemoryKeeper.hasRepeatedFailures {
-                DSStatusBadge(text: "Couldn't update. Check your model in Settings › Models.", tone: .warning)
+                VStack(alignment: .leading, spacing: 6) {
+                    DSStatusBadge(text: "Couldn't update", tone: .warning)
+                    Text("Check your model in Settings › Models.")
+                        .font(DS.Typography.small)
+                        .foregroundColor(DS.Colors.textTertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
 
             memorySection(title: "About you", lines: userNotesSections.aboutYouLines, keeperWrittenLines: keeperWrittenLines, emptyText: "Nothing yet. It notes what you tell it about yourself.")

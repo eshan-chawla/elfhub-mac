@@ -335,6 +335,21 @@ nonisolated struct MainElfMemoryLineRecord: Codable, Equatable, Sendable {
 /// each with a comment saying where it came from, and removes only a line it
 /// wrote itself (its hash is in `keeperWrittenLines`) that nobody has changed
 /// since: lines the user or the Elf wrote are never the keeper's to remove.
+/// What applying a proposal to user.md came to.
+nonisolated enum MainElfMemoryEditOutcome: Equatable, Sendable {
+    /// The new notes and the keeper's records to save.
+    case changed(userNotes: String, keeperWrittenLines: [String: MainElfMemoryLineRecord])
+    /// Nothing to note: the proposal was empty or changes nothing in the file.
+    case nothingToChange
+    /// Something was worth noting, but it couldn't fit within the character limit.
+    case noRoom
+
+    var changedNotes: (userNotes: String, keeperWrittenLines: [String: MainElfMemoryLineRecord])? {
+        guard case let .changed(userNotes, keeperWrittenLines) = self else { return nil }
+        return (userNotes, keeperWrittenLines)
+    }
+}
+
 nonisolated enum MainElfMemoryEditor {
     /// The most lines of its own the keeper leaves under "What we've talked about".
     static let talkedAboutKeptKeeperLineCount = 40
@@ -369,8 +384,7 @@ nonisolated enum MainElfMemoryEditor {
         return talkedAboutKeeperLineIndices(in: noteLines, records: keeperWrittenLines).isEmpty
     }
 
-    /// The notes with the changes applied, and the keeper's records to save;
-    /// nil when nothing would change or the additions can't fit.
+    /// The notes with the changes applied and the keeper's records to save, or why nothing is written.
     static func applying(
         _ changes: MainElfMemoryProposal,
         to userNotes: String,
@@ -379,7 +393,7 @@ nonisolated enum MainElfMemoryEditor {
         keeperWrittenLines: [String: MainElfMemoryLineRecord],
         characterLimit: Int,
         timeZone: TimeZone = .current
-    ) -> (userNotes: String, keeperWrittenLines: [String: MainElfMemoryLineRecord])? {
+    ) -> MainElfMemoryEditOutcome {
         // Windows line endings would leave a "\r" on every line, so headings wouldn't match and would be added again.
         let userNotes = userNotes.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
         var noteLines = userNotes.components(separatedBy: "\n")
@@ -470,14 +484,14 @@ nonisolated enum MainElfMemoryEditor {
             if joinedNotes(attemptLines).count <= allowedCharacterCount {
                 fittingResult = (attemptLines, attemptRecords)
             } else if keptAdditionCount == 0 {
-                return nil
+                return .noRoom
             } else {
                 keptAdditionCount -= 1
             }
         }
-        guard let fittingResult else { return nil }
+        guard let fittingResult else { return .noRoom }
         // Every addition taken back and nothing removed: nothing to write, and nothing to count as folded.
-        if keptAdditionCount == 0, !addedLines.isEmpty, changes.removals.isEmpty { return nil }
+        if keptAdditionCount == 0, !addedLines.isEmpty, changes.removals.isEmpty { return .noRoom }
         noteLines = fittingResult.noteLines
         records = fittingResult.records
 
@@ -488,8 +502,8 @@ nonisolated enum MainElfMemoryEditor {
         let updatedUserNotes = joinedNotes(noteLines)
         let notesUnchanged = updatedUserNotes.trimmingCharacters(in: .whitespacesAndNewlines)
             == userNotes.trimmingCharacters(in: .whitespacesAndNewlines)
-        if notesUnchanged { return nil }
-        return (updatedUserNotes, records)
+        if notesUnchanged { return .nothingToChange }
+        return .changed(userNotes: updatedUserNotes, keeperWrittenLines: records)
     }
 
     // MARK: - Helpers
