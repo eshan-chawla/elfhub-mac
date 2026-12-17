@@ -188,6 +188,9 @@ One entry per test file, with what it covers.
   list and model matching, Claude's cache rates, long prompts, web searches, OpenAI's cached input, free and plan models, unknown models and
   Claude behind a proxy, daily totals per model and kind, requests without counts, periods, a price the user set, saving, reset, the test
   host's own folder, every response recorded with its kind, an Elf turn that can hand over screen work still counts as chat, formatting)
+- `UsageProviderIdentityTests` (each model setup's provider — services, custom hosts, on this Mac, ChatGPT plan —, saved as one string
+  with unknown ones kept, lining up with Providers & keys rows, price list names and always-free providers, provider-scoped model keys,
+  Gemini behind a proxy has no list price)
 - `ConversationHistoryBudgetTests` (short chats unchanged, long messages keep start and end, oldest dropped first within the total, the
   newest always kept, the pipeline's history within the budget)
 - `StableRequestBytesTests` (the same request is the same bytes with sorted keys on Claude, OpenAI-compatible, Gemini and the

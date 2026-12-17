@@ -92,8 +92,7 @@ struct LanguageModelUsageTests {
         // Opus 5.5: $4 input, $5 cache writes, $0.20 cache reads, $20 output per million.
         let usage = LanguageModelUsage(inputTokens: 1_000_000, outputTokens: 1_000_000, cacheReadInputTokens: 1_000_000, cacheCreationInputTokens: 1_000_000)
         let priced = LanguageModelPricing.cost(
-            of: usage, webSearchCount: 0, kind: .anthropic, presetIdentifier: "anthropic",
-            baseURL: "https://api.anthropic.com", model: "claude-opus-5-5", priceList: .bundled
+            of: usage, webSearchCount: 0, providerIdentity: .service(.anthropic), model: "claude-opus-5-5", priceList: .bundled
         )
         #expect(priced.source == .priceList)
         #expect(abs(priced.costInDollars - 29.2) < 0.0001)
@@ -107,8 +106,7 @@ struct LanguageModelUsageTests {
 
     @Test func claudesOwnWebSearchesAreCharged() {
         let priced = LanguageModelPricing.cost(
-            of: LanguageModelUsage(), webSearchCount: 3, kind: .anthropic, presetIdentifier: "anthropic",
-            baseURL: "https://api.anthropic.com", model: "claude-opus-5-5", priceList: .bundled
+            of: LanguageModelUsage(), webSearchCount: 3, providerIdentity: .service(.anthropic), model: "claude-opus-5-5", priceList: .bundled
         )
         #expect(abs(priced.costInDollars - 0.03) < 0.0001)
     }
@@ -122,13 +120,11 @@ struct LanguageModelUsageTests {
     @Test func modelsOnThisMacAreFreeAndTheChatGPTPlanCostsNothingExtra() {
         let usage = LanguageModelUsage(inputTokens: 10_000, outputTokens: 1_000)
         let onThisMac = LanguageModelPricing.cost(
-            of: usage, webSearchCount: 0, kind: .openAICompatible, presetIdentifier: nil,
-            baseURL: "http://localhost:11434/v1", model: "llama", priceList: .bundled
+            of: usage, webSearchCount: 0, providerIdentity: .onThisMac, model: "llama", priceList: .bundled
         )
         #expect(onThisMac.source == .onThisMac && onThisMac.costInDollars == 0)
         let plan = LanguageModelPricing.cost(
-            of: usage, webSearchCount: 0, kind: .chatGPTPlan, presetIdentifier: nil,
-            baseURL: "", model: "gpt-5.4", priceList: .bundled
+            of: usage, webSearchCount: 0, providerIdentity: .chatGPTPlan, model: "gpt-5.4", priceList: .bundled
         )
         #expect(plan.source == .chatGPTPlan && plan.costInDollars == 0)
     }
@@ -136,13 +132,11 @@ struct LanguageModelUsageTests {
     @Test func modelsWithoutAPriceAreUnknownIncludingClaudeBehindAProxy() {
         let usage = LanguageModelUsage(inputTokens: 10_000, outputTokens: 1_000)
         let groq = LanguageModelPricing.cost(
-            of: usage, webSearchCount: 0, kind: .openAICompatible, presetIdentifier: "groq",
-            baseURL: "https://api.groq.com/openai/v1", model: "llama-4-scout", priceList: .bundled
+            of: usage, webSearchCount: 0, providerIdentity: .service(.groq), model: "llama-4-scout", priceList: .bundled
         )
         #expect(groq.source == .unknown)
         let proxiedClaude = LanguageModelPricing.cost(
-            of: usage, webSearchCount: 0, kind: .anthropic, presetIdentifier: nil,
-            baseURL: "https://my-proxy.example.com", model: "claude-opus-5-5", priceList: .bundled
+            of: usage, webSearchCount: 0, providerIdentity: .customHost("my-proxy.example.com"), model: "claude-opus-5-5", priceList: .bundled
         )
         #expect(proxiedClaude.source == .unknown)
     }

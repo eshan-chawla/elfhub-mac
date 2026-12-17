@@ -48,7 +48,7 @@ struct LanguageModelTokenPrices: Codable, Equatable {
 
 /// One model's prices in the price list.
 struct LanguageModelPriceListEntry: Codable, Equatable {
-    /// "anthropic", "openai" or "gemini" (`LanguageModelPricing.priceListProvider`).
+    /// A provider's `priceListName` ("anthropic", "openai", "gemini", …).
     var provider: String
     var model: String
     var input: Double
@@ -92,25 +92,16 @@ struct LanguageModelPriceList: Codable, Equatable {
     /// dated or suffixed version of ("claude-sonnet-4-5-20250929" →
     /// "claude-sonnet-4-5"; "gpt-5-mini" stays "gpt-5-mini", not "gpt-5").
     func entry(forProvider provider: String, model: String) -> LanguageModelPriceListEntry? {
-        let normalizedModel = Self.normalizedModelIdentifier(model)
-        return models
-            .filter { $0.provider == provider }
-            .filter { listedEntry in
-                let listedModel = listedEntry.model.lowercased()
-                return normalizedModel == listedModel
-                    || normalizedModel.hasPrefix(listedModel + "-")
-                    || normalizedModel.hasPrefix(listedModel + "@")
-            }
-            .max { $0.model.count < $1.model.count }
+        PriceListModelMatching.bestMatch(
+            forModel: model,
+            among: models.filter { $0.provider == provider },
+            listedModel: { $0.model }
+        )
     }
 
     /// Lowercased, without Gemini's "models/" in front.
     static func normalizedModelIdentifier(_ model: String) -> String {
-        var normalizedModel = model.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        if normalizedModel.hasPrefix("models/") {
-            normalizedModel.removeFirst("models/".count)
-        }
-        return normalizedModel
+        PriceListModelMatching.normalizedModelIdentifier(model)
     }
 }
 
@@ -130,25 +121,6 @@ enum LanguageModelPricingSource: String, Codable {
 
 /// Prices one request.
 enum LanguageModelPricing {
-    /// The price list's provider name for a model, or nil when it has none.
-    static func priceListProvider(
-        kind: LanguageModelProviderKind,
-        presetIdentifier: String?,
-        baseURL: String
-    ) -> String? {
-        switch kind {
-        case .anthropic:
-            // Only the Claude API's own prices; a proxy may charge otherwise.
-            return host(of: baseURL) == "api.anthropic.com" ? "anthropic" : nil
-        case .gemini:
-            return "gemini"
-        case .openAICompatible:
-            return presetIdentifier == "openai" || host(of: baseURL) == "api.openai.com" ? "openai" : nil
-        case .chatGPTPlan:
-            return nil
-        }
-    }
-
     /// Whether the model runs on this Mac (a local server preset, or any
     /// address on this computer).
     static func runsOnThisMac(presetIdentifier: String?, baseURL: String) -> Bool {
@@ -167,27 +139,25 @@ enum LanguageModelPricing {
     static func cost(
         of usage: LanguageModelUsage,
         webSearchCount: Int,
-        kind: LanguageModelProviderKind,
-        presetIdentifier: String?,
-        baseURL: String,
+        providerIdentity: UsageProviderIdentity,
         model: String,
         priceList: LanguageModelPriceList
     ) -> (costInDollars: Double, source: LanguageModelPricingSource) {
-        if kind == .chatGPTPlan {
+        if providerIdentity == .chatGPTPlan {
             return (0, .chatGPTPlan)
         }
-        if kind == .openAICompatible, runsOnThisMac(presetIdentifier: presetIdentifier, baseURL: baseURL) {
+        if providerIdentity == .onThisMac {
             return (0, .onThisMac)
         }
         if let reportedCostInDollars = usage.reportedCostInDollars {
             return (reportedCostInDollars, .reportedByProvider)
         }
-        guard let provider = priceListProvider(kind: kind, presetIdentifier: presetIdentifier, baseURL: baseURL),
-              let priceListEntry = priceList.entry(forProvider: provider, model: model) else {
+        guard let priceListProviderName = providerIdentity.priceListProviderName,
+              let priceListEntry = priceList.entry(forProvider: priceListProviderName, model: model) else {
             return (0, .unknown)
         }
         let tokenCost = priceListEntry.prices(forRequestUsing: usage).cost(of: usage)
-        let webSearchCost = Double(webSearchCount) * (priceList.webSearchDollarsPerThousand[provider] ?? 0) / 1000
+        let webSearchCost = Double(webSearchCount) * (priceList.webSearchDollarsPerThousand[priceListProviderName] ?? 0) / 1000
         return (tokenCost + webSearchCost, .priceList)
     }
 }
@@ -445,9 +415,7 @@ final class LanguageModelUsageLedger: ObservableObject {
         LanguageModelPricing.cost(
             of: usage,
             webSearchCount: webSearchCount,
-            kind: configuration.kind,
-            presetIdentifier: configuration.presetIdentifier,
-            baseURL: configuration.baseURL,
+            providerIdentity: UsageProviderIdentity.forLanguageModel(configuration),
             model: configuration.model,
             priceList: priceList
         )
