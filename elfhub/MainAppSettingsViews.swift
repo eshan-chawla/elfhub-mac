@@ -423,7 +423,8 @@ struct ChatHistorySettingsSection: View {
             SettingsToggleRow(
                 iconName: "internaldrive",
                 title: "Save chats on this Mac",
-                detail: "Typed and spoken questions and their replies are stored only in your Library folder — never on a server.",
+                detail: "Saved only on this Mac, in your Library folder — never on a server.",
+                info: "Typed and spoken questions and their replies are stored only in your Library folder — never on a server.",
                 isOn: Binding(
                     get: { chatConversationStore.isSavingChatsEnabled },
                     set: { chatConversationStore.setSavingChatsEnabled($0) }
@@ -433,7 +434,8 @@ struct ChatHistorySettingsSection: View {
             SettingsToggleRow(
                 iconName: "photo.on.rectangle",
                 title: "Save screenshots with chats",
-                detail: "Keeps the screenshot each question sent to the model and shows it in the chat. Screenshots can contain anything on your screen; apps on the privacy blocklist are never captured.",
+                detail: "Keeps each question's screenshot in the chat. Privacy-blocklist apps are never captured.",
+                info: "Keeps the screenshot each question sent to the model and shows it in the chat. Screenshots can contain anything on your screen; apps on the privacy blocklist are never captured.",
                 isOn: Binding(
                     get: { chatConversationStore.isSavingScreenshotsEnabled },
                     set: { chatConversationStore.setSavingScreenshotsEnabled($0) }
@@ -445,7 +447,10 @@ struct ChatHistorySettingsSection: View {
             SettingsToggleRow(
                 iconName: "textformat",
                 title: "Name chats automatically",
-                detail: "After a chat's first reply, its question and answer are sent once more to your language model to get a short title — fixing speech slips. Off: chats are named with the first thing you said.",
+                detail: namesChatsAutomatically
+                    ? "After the first reply, sends that exchange to your language model for a title."
+                    : "Chats are named with the first thing you said.",
+                info: "After a chat's first reply, its question and answer are sent once more to your language model to get a short title — fixing speech slips. Off: chats are named with the first thing you said.",
                 isOn: $namesChatsAutomatically
             )
 
@@ -518,7 +523,8 @@ struct ComputerUseAuditLogSettingsSection: View {
             SettingsToggleRow(
                 iconName: "list.bullet.rectangle",
                 title: "Keep a log of actions",
-                detail: "Records each click, keypress, scroll and dictation elfhub takes or is stopped from taking — the control it landed on, why it asked or didn't, and who approved it. Kept only on this Mac; typed and dictated text is never written to it.",
+                detail: "Records actions and blocked attempts, only on this Mac. Typed text is never written.",
+                info: "Records each click, keypress, scroll and dictation elfhub takes or is stopped from taking — the control it landed on, why it asked or didn't, and who approved it. Kept only on this Mac; typed and dictated text is never written to it.",
                 isOn: Binding(
                     get: { computerUseAuditLog.isLoggingEnabled },
                     set: { computerUseAuditLog.setLoggingEnabled($0) }
@@ -744,7 +750,8 @@ struct PersonalNumberMaskingSettingsSection: View {
         SettingsToggleRow(
             iconName: "rectangle.fill.badge.minus",
             title: "Hide personal numbers in screenshots",
-            detail: "Before a screenshot leaves your Mac, card numbers, social security and social insurance numbers, health card numbers and anything labelled as a patient ID, medical record number or date of birth are blacked out. The text is read on this Mac.",
+            detail: "Personal numbers are blacked out on this Mac before screenshots go to your model.",
+            info: "Before a screenshot leaves your Mac, card numbers, social security and social insurance numbers, health card numbers and anything labelled as a patient ID, medical record number or date of birth are blacked out. The text is read on this Mac.",
             isOn: $hidesPersonalNumbersInScreenshots
         )
     }
@@ -1001,7 +1008,8 @@ struct MainElfMemorySettingsRow: View {
         SettingsToggleRow(
             iconName: "book.closed",
             title: "Build a memory from your chats",
-            detail: "Half an hour after a chat goes quiet, your main Elf sends it to your model once to update its notes about you (user.md), so later chats know what you've talked about. With a model on this Mac, it never leaves it. Every change is listed on your main Elf's page, with Undo.",
+            detail: "Quiet chats go to your model once, to update your Elf's notes on you.",
+            info: "Half an hour after a chat goes quiet, your main Elf sends it to your model once to update its notes about you (user.md), so later chats know what you've talked about. With a model on this Mac, it never leaves it. Every change is listed on your main Elf's page, with Undo.",
             isOn: $buildsMemoryFromChats
         )
         .disabled(!chatConversationStore.isSavingChatsEnabled)

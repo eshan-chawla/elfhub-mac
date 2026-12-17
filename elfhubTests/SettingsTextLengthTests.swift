@@ -4,8 +4,7 @@
 //
 //  The Settings text check: row details stay within 14 words and section
 //  captions and layer-card subtitles within 80 characters, read straight from
-//  the app's Swift sources by `SettingsTextScanner`. A ratchet pins the files
-//  whose long texts a later task still rewrites, and a survival list pins every
+//  the app's Swift sources by `SettingsTextScanner`. A survival list pins every
 //  long explanation word for word so none is lost while it moves behind an ⓘ.
 //
 
@@ -61,13 +60,6 @@ struct SettingsTextLengthTests {
     }
 
     // MARK: - The app's own sources
-
-    /// Files whose over-long Settings texts a later task of phase 2 rewrites. Each task lowers its files'
-    /// counts; Task 10 deletes this list. Never raise a count. A file not listed here must have none.
-    static let overLongTextCountsAwaitingRewrite: [String: Int] = [
-        "MainAppSettingsViews.swift": 6,
-        "PrivateWebsiteList.swift": 1,
-    ]
 
     /// Every explanation that was too long when this check landed. Each must stay, word for word, in some
     /// string literal of the app (an `info:`, a `static` text) — several are privacy and network disclosures.
@@ -178,9 +170,17 @@ struct SettingsTextLengthTests {
 
     @Test func settingsTextsStayShort() throws {
         let overLongTexts = try SettingsTextScanner.scannedTextsInAppSources().filter(SettingsTextScanner.isOverLimit)
-        let overLongCountsByFile = Dictionary(grouping: overLongTexts, by: \.fileName).mapValues(\.count)
-        #expect(overLongCountsByFile == Self.overLongTextCountsAwaitingRewrite,
-                "Over-long Settings texts:\n\(overLongTexts.map(\.reportLine).joined(separator: "\n"))")
+        #expect(overLongTexts.isEmpty, "Over-long Settings texts:\n\(overLongTexts.map(\.reportLine).joined(separator: "\n"))")
+    }
+
+    /// If a counted component or label is renamed (or its calls stop being found), the check would silently
+    /// pass with nothing to measure; this fails instead.
+    @Test func everyCountedComponentAndLabelIsStillScanned() throws {
+        let scannedTexts = try SettingsTextScanner.scannedTextsInAppSources()
+        let scannedKeys = Set(scannedTexts.map { "\($0.componentName).\($0.argumentLabel)" })
+        for countedKey in SettingsTextScanner.limitsByComponentAndLabel.keys {
+            #expect(scannedKeys.contains(countedKey), "No scanned Settings text for \(countedKey)")
+        }
     }
 
     @Test func everyLongExplanationStillExistsWordForWord() throws {

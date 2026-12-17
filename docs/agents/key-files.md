@@ -73,7 +73,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   sentence in the elf's name (`ElfVoicePreview`).
 - **`ModelsSettingsView.swift`** (~120 lines) — `ModelsSettingsTab` (Language model · Speech-to-text · Voice, with `initialTab`: the first
   layer that needs setup) and `ModelsSettingsContent`, the Models page: a segmented picker above one `ModelLayerCard`, set once on appear.
-- **`MainAppSettingsViews.swift`** (~980 lines) — `SettingsCategory` (eight pages, in order: General — startup, sounds, error reports,
+- **`MainAppSettingsViews.swift`** (~1020 lines) — `SettingsCategory` (eight pages, in order: General — startup, sounds, error reports,
   updates, with Tutorial and setup (Replay the tutorial, Redo onboarding…) under More; Models (`ModelsSettingsContent`, ModelsSettingsView.swift); Providers & keys (`ProvidersAndKeysSettingsContent`);
   Usage & limits (`UsageAndLimitsSettingsContent`, hosting the usage section);
   Tools & capabilities — acting on your screen (Take actions with only the chosen "Before acting" mode's short line (all three behind its ⓘ),

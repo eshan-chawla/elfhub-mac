@@ -785,8 +785,8 @@ One entry per test file, with what it covers.
   finds the string literals in `SettingsToggleRow.detail`, `SettingsLabeledRow.detail`, `SettingsRowDetail.text`,
   `SettingsSection.caption` and `ModelLayerCard.subtitle`, skipping comments and decoding multi-line, raw and interpolated literals; its own
   cases (a toggle's detail and not its `info:`, multi-line/raw/`+`-joined literals with line numbers, interpolation as one word of twelve
-  characters, both ternary branches, look-alike names); over the real sources: the scan finds the pages, no file outside
-  `overLongTextCountsAwaitingRewrite` has an over-long text and that file's count never grows, and every long explanation in
+  characters, both ternary branches, look-alike names); over the real sources: the scan finds the pages, no Settings text anywhere is over its limit (strict, no per-file allowance), every key of
+  `limitsByComponentAndLabel` still has a scanned text (a renamed component fails), and every long explanation in
   `explanationsThatMustSurvive` is still a string literal of the app word for word; the Models page's short speech-recognition language
   line is at most 14 words for every provider and language; so are the General and Tools short lines: each safety mode's, each web search
   service's, the browser extension row's and the screen agent model's; and the Dictate pickers' and snippets' short lines)

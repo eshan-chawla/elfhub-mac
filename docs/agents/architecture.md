@@ -43,8 +43,12 @@
   every visit; never a row that can show a warning or a setup step). (6) Warnings, button titles, editor panels, sheets, tooltips,
   onboarding and the Elf pages are exempt. (7) Custom rows show their detail through `SettingsRowDetail`.
   `SettingsTextLengthTests` (with the test helper `SettingsTextScanner`) enforces 1 and 2 on the Swift sources (every `elfhub/*.swift` but
-  onboarding and the Elf pages); a per-file ratchet (`overLongTextCountsAwaitingRewrite`) lists files whose long texts a later task rewrites
-  — a file not on it must have none, and counts never grow — and `explanationsThatMustSurvive` pins every long explanation word for word.
+  onboarding and the Elf pages) for the whole app, strictly: any over-long text fails, with no per-file allowance left; it also fails if a
+  counted component or label is renamed or no longer found (every key of `limitsByComponentAndLabel` must have a scanned text), and
+  `explanationsThatMustSurvive` pins every long explanation word for word. Privacy & permissions follows it too: each disclosure row (chat
+  history, screenshots, chat names, action log, personal-number masking, memory, private websites) shows a short line that keeps what stays
+  on this Mac, what is never captured and where text goes, with its original text word for word in the ⓘ (chat names shows only the current
+  state's sentence; the memory row is shared with onboarding, which shows the same short line and ⓘ).
   General and Tools & capabilities follow it: Tutorial and Onboarding sit under General's More; Tools' Acting on your screen shows the chosen
   "Before acting" mode's `ScreenActionModeControls.shortExplanation(for:)` (the menu bar panel keeps `explanation(for:)`; the ⓘ holds all
   three, each after its mode name), the web search card the chosen service's `WebSearchServicePreset.shortExplanation` (ⓘ: `explanation`),
