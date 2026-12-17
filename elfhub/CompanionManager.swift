@@ -179,6 +179,16 @@ final class CompanionManager: ObservableObject {
         let repairingElfIdentifier = elfManager.elf(withIdentifier: repairRequest.elfIdentifier) != nil
             ? repairRequest.elfIdentifier
             : ElfManager.mainElfIdentifier
+        // A repair is automatic: at a spend limit it isn't queued, and the
+        // gate's reached notice is the only word. It never ran, so it isn't
+        // this code's one automatic repair, and a later failure asks again.
+        if let repairingElf = elfManager.elf(withIdentifier: repairingElfIdentifier),
+           spendLimitStopForBackgroundWork(of: repairingElf) != nil {
+            if !repairRequest.wasAskedByUser {
+                kitLibrary.updateRunStats(of: repairRequest.commandReference) { $0.automaticRepairStartedForCodeSHA256 = nil }
+            }
+            return
+        }
         _ = try? elfTaskScheduler.enqueue(
             elfIdentifier: repairingElfIdentifier,
             instruction: KitRepairInstruction.text(
@@ -424,7 +434,12 @@ final class CompanionManager: ObservableObject {
             // The same fetcher as fetch_page, so a watch gets its redirect and private-address checks.
             watchReader: ElfScheduleWatchReader(
                 pageFetcher: webPageFetcher, isNetworkPathSatisfied: { [networkPathStatus] in networkPathStatus.isSatisfied }
-            )
+            ),
+            // The model the run would work with, checked when it would be queued.
+            spendLimitStopReason: { [weak self] elfIdentifier in
+                guard let self, let scheduleElf = self.elfManager.elf(withIdentifier: elfIdentifier) else { return nil }
+                return self.spendLimitStopForBackgroundWork(of: scheduleElf)?.shortReason
+            }
         ),
         notificationPoster: notificationPoster,
         waitForNetwork: { await ElfScheduleRunner.waitForSatisfiedNetworkPath() }
@@ -478,6 +493,14 @@ final class CompanionManager: ObservableObject {
             elfPreferredConfiguration: providerConfigurationStore.configurationForNextTurn(preferredConfigurationIdentifier: elfPreferredConfigurationIdentifier),
             mainConfiguration: providerConfigurationStore.configurationForNextTurn()
         )
+    }
+
+    /// The spend limit that would stop this elf's background work now (its
+    /// worker setup's check), or nil when it may run or has no model.
+    private func spendLimitStopForBackgroundWork(of workingElf: Elf) -> SpendLimitReachedError? {
+        guard let workerConfiguration = workerConfigurationForBackgroundWork(of: workingElf),
+              case .stopped(let spendLimitReachedError) = SpendLimitGate.shared.check(languageModel: workerConfiguration) else { return nil }
+        return spendLimitReachedError
     }
 
     /// One turn of capture → model → guidance → consent → placement.
@@ -726,6 +749,9 @@ final class CompanionManager: ObservableObject {
         // Without a model that can use tools, the elf answers now instead
         // of promising work it can't do.
         guard canWorkInBackground(speakingElf) else { return nil }
+        // Nor at a spend limit, where the task would only pause at once: the
+        // turn answers instead, and its own check tells the user plainly.
+        guard spendLimitStopForBackgroundWork(of: speakingElf) == nil else { return nil }
         // What was said to the elf, without its name ("Juniper, research…").
         let requestText = ElfAddressRouter.route(transcript: userText, elfs: elfManager.elfs)?.textForElf ?? userText
         let requestKind: ElfTaskKind
@@ -1525,6 +1551,13 @@ final class CompanionManager: ObservableObject {
             deadline: screenWorkDeadline,
             prepareScreenAgent: { [weak self] userWordsForConsent in
                 guard let self else { return .failure(ScreenWorkUnavailable(reasonForElf: "elfhub is closing.")) }
+                // Before the first screenshot: at a limit nothing is captured
+                // and no run on the screen begins.
+                if let spendLimitRefusal = ScreenWorkForTurn.unavailableAtSpendLimit(
+                    SpendLimitGate.shared.check(languageModel: screenAgentConfiguration)
+                ) {
+                    return .failure(spendLimitRefusal)
+                }
                 let screenAgentProvider: LanguageModelProvider
                 do {
                     screenAgentProvider = try providerConfigurationStore.makeProvider(for: screenAgentConfiguration)
@@ -2260,14 +2293,20 @@ final class CompanionManager: ObservableObject {
             } else {
                 cleanupConfiguration = self.providerConfigurationStore.configurationForNextTurn()
             }
-            guard let cleanupConfiguration,
-                  let cleanupLanguageModelProvider = try? self.providerConfigurationStore.makeProvider(for: cleanupConfiguration) else {
-                return DictationCleanupResult(
-                    textToInsert: rawTranscript,
-                    noteForThePill: runsOnThisMac
-                        ? "no model on this Mac picked for cleanup. typed as heard"
-                        : "no language model to clean up with. typed as heard"
-                )
+            let noCleanupModelResult = DictationCleanupResult(
+                textToInsert: rawTranscript,
+                noteForThePill: runsOnThisMac
+                    ? "no model on this Mac picked for cleanup. typed as heard"
+                    : "no language model to clean up with. typed as heard"
+            )
+            guard let cleanupConfiguration else { return noCleanupModelResult }
+            // Checked before the provider is made, so the pill names the limit
+            // instead of reading as a failed cleanup. The model on this Mac is free.
+            if case .stopped(let spendLimitReachedError) = SpendLimitGate.shared.check(languageModel: cleanupConfiguration) {
+                return DictationTranscriptCleaner.resultAtSpendLimit(rawTranscript: rawTranscript, error: spendLimitReachedError)
+            }
+            guard let cleanupLanguageModelProvider = try? self.providerConfigurationStore.makeProvider(for: cleanupConfiguration) else {
+                return noCleanupModelResult
             }
             // Snippet phrases are listed so the model keeps them as said:
             // they're expanded after cleanup (DictationSnippets.swift).

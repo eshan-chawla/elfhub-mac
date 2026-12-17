@@ -72,7 +72,8 @@ One entry per test file, with what it covers.
   characters, the Whisper prompt's order and limit; "Words to recognize" parsed and saved in a throwaway folder; a recited list dropped
   in either order, real speech and one multi-word term kept, a recited last sentence cut but not after an abbreviation)
 - `DictationTranscriptCleanerTests` (the fixed instructions first and unchanging, words → tone → transcript in tags → the rule, low effort
-  and the "Dictation" usage line, room and time growing with the take, tone by app or web host, and each answer check)
+  and the "Dictation" usage line, room and time growing with the take, tone by app or web host, and each answer check; at a spend
+  limit the words typed as heard with the limit's pill note, `resultAtSpendLimit`)
 - `OpenAITranscriptionRequestTests` (the `gpt-transcribe` preset, both request bodies, no language or keyterms, moving retired OpenAI
   models, the wait for long takes; `stream=true` only for OpenAI's own transcribe models, and reading the streamed events)
 - `OpenAILiveTranscriptionTests` (the transcription socket and its `session.update`, no words or language sent when there are none,
@@ -109,7 +110,8 @@ One entry per test file, with what it covers.
   while off, busy, not taking notes or too soon; on by default; Update now;
   a full memory makes no model call and leaves the chat unfolded; a batch stops once memory fills; one Undo of a rotation write;
   a service failure waits and doesn't count against the chat; a chat given up after five failures, Update now still tries it;
-  failures sorted into service and chat; a signed-out plan is the service, not the chat; a cancelled fold is not counted; a failing chat
+  failures sorted into service and chat; a signed-out plan is the service, not the chat; a cancelled fold is not counted, nor one a
+  spend limit held back (no failure, no backoff, the batch ends); a failing chat
   skipped for its wait, back with a new exchange; a deleted chat's failure
   dropped; lines that can't fit leave the chat unfolded and memory full until user.md changes; older state files load)
 - `MainElfMemoryEditorTests` (an addition with its source comment and recorded hash; a title can't break out of the comment; the keeper
@@ -380,7 +382,9 @@ One entry per test file, with what it covers.
   steps naming role, app and site while the report keeps the short ones, a step kept in memory until the record change after it writes both,
   a task's runs upserted by id and closed as interrupted when requeued)
 - `ElfTaskSchedulerTests` (one per elf and three overall, a full run with summary and files, a long summary kept whole, ask and answer,
-  budgets, cancel, no screen/task tools for workers, non-tool elf on main's model)
+  budgets, cancel, no screen/task tools for workers, non-tool elf on main's model; a run at a spend limit paused as needs-input with
+  `questionAtSpendLimit`, never failed or reported as an error, journalled as asking, and done once answered; a screen agent's
+  spend-limit reason asked about in whole sentences)
 - `ElfScheduleTests` (daily time kept across spring forward and fall back, skipped and repeated times, weekdays, once, weekly on a leap day,
   store round trip beside a run log and a stray file, run log kept to 100 with a damaged line skipped, delete, never exported, older files
   load; `aScheduleSavedBeforeThisChangeStillDecodes`: a file with the old `createdFromUserWords` loads with no allowed hosts and that
@@ -392,7 +396,9 @@ One entry per test file, with what it covers.
   previous run call the model; both texts fenced in `scheduledRunNote` while `instruction` stays the schedule's; links in watched text
   open nothing; the baseline moves only when the run ends done; an unreadable file is `.checkFailed`; a deleted schedule leaves no
   state file; a no-change check posts "Checked: no change." only with notify "After every check"; a file watch's run can't use the web
-  even for a host the user gave; a failed page read is offline when the fake network path is unsatisfied, else an ordinary failure)
+  even for a host the user gave; a failed page read is offline when the fake network path is unsatisfied, else an ordinary failure;
+  at a spend limit a changed watch is skipped with the reason, keeps its state and runs on the change once the limit is raised,
+  while a watch with no change still checks)
 - `ElfNotificationTests` (a route round trip through `userInfo`; a scheduled result posted, an ordinary or cancelled one not; a
   question only while elfhub isn't in front; the test host gets the silent poster)
 - `RecordingNotificationPoster` (test double, not a suite: keeps `postedNotifications` (what went through), `attemptedNotifications`,
@@ -435,7 +441,9 @@ One entry per test file, with what it covers.
 - `ElfScheduleFiringTests` (a reminder spoken and notified with no model call, late suffix, a task queued as its Elf's background task,
   a run whose schedule changed or was paused is cancelled and logged, no screen without request_screen, permission asked on the first
   save only, a run requeued at launch counts as active; `aScheduledRunReachesOnlyTheAddressesTheUserGave`: a run's fetch_page opens its
-  instruction's address on a host the user gave, never another, and an older schedule's none, with a recording page fetcher)
+  instruction's address on a host the user gave, never another, and an older schedule's none, with a recording page fetcher; at a
+  spend limit a task schedule is skipped with the reason, asked about by its Elf's identifier, queues nothing and is recorded
+  "couldn't start", while a reminder still fires and never asks)
 - `ElfTaskTests` (status moves, store round trip, requeue at launch, never exported, older files load, new budget fields default, a
   task without an origin is from a chat)
 - `ScreenAgentHandoverTests` (a hand-over returns the report and marks the turn screen-influenced, steps shared across sub-tasks, a
@@ -450,7 +458,9 @@ One entry per test file, with what it covers.
   request and the fixed reply, only the display sleeping keeping its round, the history note naming why the screen work stopped, the
   Elf's own pointer kept up after acting — and set again by the guidance rules when its hide came due while acting — while an action
   preview's goes, with hides fired by hand; a ChatGPT-plan limit before any step moving the sub-task to the fallback under a new record
-  and a fresh conversation, but not after a step (the pause still asked for), without a fallback, a second time, or once the screen locked)
+  and a fresh conversation, but not after a step (the pause still asked for), without a fallback, a second time, or once the screen locked;
+  a spend limit mid-run ending at the user's step with the short reason, closing screen work, never asking for the fallback; a screen
+  agent at a spend limit refused before any capture with the short reason, `ScreenWorkForTurn.unavailableAtSpendLimit`)
 - `ScreenAgentTests` (a sub-task needs a task and long fields are cut, the report is short and quoted so it can't break out, step names and
   reasons cut and stripped of quote marks, hand-overs left when known, which endings close screen work for the turn; the runner starts a
   fresh conversation without the Elf's name, counts as screen work, reports its steps and steps left, still reports when out of steps,
@@ -766,7 +776,8 @@ One entry per test file, with what it covers.
   harmless command or a note's word in backticks not), a downloaded file run by a later line or another command blocked (data run
   through the kit's own script only worth a look), the verdict read from the review's JSON and never from an unclear answer, the
   review's file boundaries, a blocking finding failing without the model, nothing saved without a verdict (a caller that joins gets
-  "could not check" too, without a review of its own), links and non-text files failing, a line too long to check blocking without
+  "could not check" too, without a review of its own; a review at a spend limit could not check, with the short reason), links and
+  non-text files failing, a line too long to check blocking without
   being matched, a kit too large to check failing before its files are scanned, a check joined while it runs passed on only for
   unchanged files (one review; files changed once or twice since are checked again, with `GatedReviewAnswers`), a command the shell
   starts after a `\` that doesn't run on read from its start (also after a here-document of any delimiter), a split command or extra

@@ -216,10 +216,11 @@ final class CompanionTurnPipeline {
         onTurnEnded: @escaping () -> Void = {},
         conversationHasReadOutsideContent: @escaping (UUID) -> Bool = { _ in false },
         onConversationReadOutsideContent: @escaping (UUID) -> Void = { _ in },
-        spendLimitGate: SpendLimitGate = .shared,
+        /// Nil for the shared gate (a default argument can't reach the main actor's `.shared`).
+        spendLimitGate: SpendLimitGate? = nil,
         onTurnAdmittedUnderSpendLimits: @escaping (ProviderConfiguration) -> Void = { _ in }
     ) {
-        self.spendLimitGate = spendLimitGate
+        self.spendLimitGate = spendLimitGate ?? .shared
         self.onTurnAdmittedUnderSpendLimits = onTurnAdmittedUnderSpendLimits
         self.kitsForTurnProvider = kitsForTurnProvider
         self.onTurnEnded = onTurnEnded
@@ -1021,6 +1022,7 @@ final class CompanionTurnPipeline {
         let runApproval = ComputerUseRunApproval()
         let providerConfigurationStore = providerConfigurationStore
         let screenActionCoordinator = screenActionCoordinator
+        let spendLimitGate = spendLimitGate
         let totalStepsForRequest = ComputerUseRunLimits.current().maximumSteps
         // The turn's screen agent model, until the ChatGPT plan fails in a
         // sub-task and the fallback takes over for the rest of the request.
@@ -1031,6 +1033,14 @@ final class CompanionTurnPipeline {
             deadline: ComputerUseRequestBudget.foregroundDeadline(startingAt: Date(), totalSteps: totalStepsForRequest),
             prepareScreenAgent: { userWordsForConsent in
                 let screenAgentConfiguration = screenAgentConfigurationInUse
+                // Checked before each sub-task's first screenshot: at a limit
+                // nothing is captured and no run on the screen begins (each
+                // step's request is checked again as it's sent).
+                if let spendLimitRefusal = ScreenWorkForTurn.unavailableAtSpendLimit(
+                    spendLimitGate.check(languageModel: screenAgentConfiguration)
+                ) {
+                    return .failure(spendLimitRefusal)
+                }
                 let screenAgentProvider: LanguageModelProvider
                 do {
                     screenAgentProvider = try providerConfigurationStore.makeProvider(for: screenAgentConfiguration)

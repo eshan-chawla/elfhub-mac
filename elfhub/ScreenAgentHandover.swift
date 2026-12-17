@@ -45,6 +45,14 @@ final class ScreenWorkForTurn {
     /// The same for an Elf that can look at the screen itself.
     static let noFreshScreenshotLookFirstNote = "no new screenshot came with this report; call look_at_screen before pointing."
 
+    /// A hand-over refused before its first screenshot because the screen
+    /// agent's model is at a spend limit, so nothing is captured and no run
+    /// on the screen begins; nil when the check let it through.
+    static func unavailableAtSpendLimit(_ screenAgentSpendLimitCheck: SpendLimitCheck) -> ScreenWorkUnavailable? {
+        guard case .stopped(let spendLimitReachedError) = screenAgentSpendLimitCheck else { return nil }
+        return ScreenWorkUnavailable(reasonForElf: spendLimitReachedError.shortReason)
+    }
+
     /// A hand-over refused because the screen can't be worked on right now.
     static func screenUnavailableReason(_ screenUnavailability: ComputerUseScreenUnavailability) -> String {
         "the screen can't be used right now: \(screenUnavailability.reason) tell the user."

@@ -174,9 +174,18 @@ nonisolated struct ScreenAgentReport: Equatable, Sendable {
         case .didNotReport: return "it stopped without reporting."
         case .outOfSteps(let reason): return "\(endingReasonCutShort(reason))."
         case .stoppedByUser: return "the user stopped it. don't hand over anything else this turn."
-        case .usersStep(let reason): return "the next step is the user's: \(endingReasonCutShort(reason)) don't hand over anything else this turn; tell them."
+        case .usersStep(let reason):
+            return "the next step is the user's: \(Self.reasonAsSentence(endingReasonCutShort(reason))) don't hand over anything else this turn; tell them."
         case .modelFailed(let reason): return "its model failed: \(endingReasonCutShort(reason))"
         }
+    }
+
+    /// A reason as a sentence of its own, since what follows it starts a new
+    /// one: the screen's reasons end in a full stop ("the screen locked."), a
+    /// spend limit's short reason doesn't.
+    static func reasonAsSentence(_ reason: String) -> String {
+        guard let lastCharacter = reason.last, !".?!…".contains(lastCharacter) else { return reason }
+        return reason + "."
     }
 
     private func endingReasonCutShort(_ reason: String) -> String {
@@ -423,6 +432,11 @@ enum ScreenAgentRunner {
             var chatGPTPlanFailure: ChatGPTPlanUsageError?
             if wasStoppedByUser {
                 ending = .stoppedByUser
+            } else if let spendLimitReachedError = error as? SpendLimitReachedError {
+                // The step's request wasn't sent: raising the limit is the
+                // user's step, the Elf tells them, and no other model takes
+                // over (it is never the ChatGPT plan's own failure).
+                ending = .usersStep(reason: spendLimitReachedError.shortReason)
             } else if let loopError = error as? ElfAgentLoopError, loopError == .budgetExceeded {
                 // The request's time is up: out of steps, not a failure.
                 ending = .outOfSteps(reason: Self.requestTimeRanOutReason)

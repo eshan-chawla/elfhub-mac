@@ -478,6 +478,10 @@ final class MainElfMemoryKeeper: ObservableObject {
             } catch is CancellationError {
                 // Stopped, not failed: nothing is counted against the chat or the service, and the batch ends.
                 return didChangeMemory
+            } catch is SpendLimitReachedError {
+                // The model is at a spend limit and nothing was sent: memory waits quietly, with no failure counted
+                // against the chat or the service and no backoff, so it goes on as soon as the limit allows.
+                return didChangeMemory
             } catch {
                 companionLogger.error("Memory update failed: \(error.localizedDescription, privacy: .public)")
                 switch MainElfMemoryPlanner.failureKind(of: error) {

@@ -206,6 +206,27 @@
   its provider, or on any paid provider for the total (the pipeline's `onTurnAdmittedUnderSpendLimits`,
   `SpendLimitNotice.isOutdated(byTurnAdmittedOn:countsTowardTotal:)`), and any notice about a limit whose value changed comes down when
   `SpendLimitStore.limits` changes (`stillHolds(underLimits:)`).
+  **Background work at a limit** (work the user asked for asks; automatic work waits quietly; none of it is a failure, a backoff, an
+  error report or a move to the ChatGPT plan's fallback): a background task's run (`ElfTaskScheduler.run`, a scheduled task once queued
+  too) that gets a `SpendLimitReachedError` pauses as needs-input with `questionAtSpendLimit` ("OpenAI's monthly spend limit is reached,
+  so i've paused. raise it in Settings › Usage & limits, then tell me to go on."), its notes kept and the run journalled as asking; the
+  user's answer runs it again. A due scheduled task, and a watch at the point it would call the model, is skipped with the reason
+  (`LiveElfScheduleFiring`'s `spendLimitStopReason`: CompanionManager checks the Elf's worker setup,
+  `workerConfigurationForBackgroundWork`; `.couldNotStart(reason:)`, "couldn't start: …" on the Scheduled card) and queues nothing; the
+  watch keeps no state, so the next check after the limit is raised still runs on the change, and a watch whose file or page didn't
+  change isn't held back; reminders never call a model and always fire. Memory (`MainElfMemoryKeeper.fold`) ends the batch as for a
+  cancel. Chat titles and the task classifier use `try?` and skip. A kit check returns `.couldNotCheck` with the error's `shortReason`
+  (`KitAuditor`). Kit repairs aren't queued: `CompanionManager.startKitRepair` checks the repairing Elf's worker setup first, the gate's
+  reached notice is the only word, and an automatic repair's mark for this code (`automaticRepairStartedForCodeSHA256`) is cleared, so
+  a later failure asks again. A side Elf called by name with something long isn't handed to a background task when its worker setup is
+  stopped (`turnResultIfHandedToBackgroundTask`, checked before the classifier): the turn answers, and its own check says why. Dictate
+  cleanup checks its setup before the provider is made and types the words as heard with the limit in the pill
+  (`DictationTranscriptCleaner.resultAtSpendLimit`, `dictationCleanupNote`); cleanup on this Mac is free. The screen agent is checked
+  before each sub-task's first screenshot, in a turn (`makeScreenWorkForTurn`) and a background task
+  (`screenAccessForBackgroundTask`), through `ScreenWorkForTurn.unavailableAtSpendLimit`: stopped, the hand-over fails with the short
+  reason, nothing is captured and no run begins. A step stopped mid-run ends the sub-task at the user's step (`ScreenAgentRunner`,
+  `.usersStep(reason: shortReason)`), closing screen work for the turn; the Elf's next round tells the user (a turn's later rounds
+  aren't checked), and a background task's next request pauses it, or it asks as after any user's step.
 - **Adding a language model** (`AddLanguageModelSheet` over the pure `AddLanguageModelDraft`, from "Add a model" and "Custom URL…" on the
   language model layer, in Settings and onboarding): Choose → Connect → Pick a model. Choose is one search box ("Search, or paste a URL or
   key", `LanguageModelAddSearch`): Custom URL pinned first, then Your ChatGPT plan / Cloud (your key) / On this Mac, with one-line summaries
@@ -622,7 +643,8 @@
   (`MainElfMemoryPlanner.failureKind`): a service failure (`URLError`, HTTP 401, 403, 404, 408, 429 or 5xx, a broken stream, no
   configuration, any `ChatGPTPlanUsageError` or `ChatGPTPlanSignInError`, a user.md save that failed, `MainElfMemorySaveError`) raises
   the failures in a row and sets `serviceRetryDate` 5 minutes ahead, doubled each time up to an hour, ends the batch and counts nothing
-  against the chat; a cancelled fold (`CancellationError`) counts nothing and ends the batch; any other failure is the chat's
+  against the chat; a cancelled fold (`CancellationError`), and one a spend limit held back (`SpendLimitReachedError`, nothing sent),
+  counts nothing and ends the batch, with no wait; any other failure is the chat's
   (`ChatFailure`: count, next attempt 30, 60, 120 or 240 minutes ahead, and the exchange it failed on) and the batch goes on. The
   background job skips a waiting chat and gives one up after five failures on the same last exchange (a new exchange starts it again at
   one); "Update memory now" ignores both waits and tries given-up chats. A fold that works clears the chat's failure, the wait and the

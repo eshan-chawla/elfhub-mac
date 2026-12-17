@@ -577,6 +577,64 @@ struct ScreenAgentHandoverTests {
         #expect(screenWork.savedRun?.subtasks.count == 1)
     }
 
+    // MARK: - A spend limit inside a hand-over
+
+    @Test func aSpendLimitMidRunEndsAtTheUsersStep() async throws {
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let providerStoppedAtTheLimit = ScriptedLanguageModelProvider(scriptedResponses: clickRounds(1))
+        providerStoppedAtTheLimit.errorToThrowOnRequestNumber = (requestNumber: 2, error: sampleSpendLimitReachedError())
+        let setupRecorder = ScreenAgentSetupRecorder(providersToHandOut: [
+            providerStoppedAtTheLimit,
+            ScriptedLanguageModelProvider(scriptedResponses: clickRounds(1) + [reportBack()]),
+        ])
+        var switchRequests: [ChatGPTPlanUsageError] = []
+        let screenWork = makeScreenWork(setupRecorder: setupRecorder, switchToFallbackAfterChatGPTPlanFailure: { failure in
+            switchRequests.append(failure)
+            return true
+        })
+        let outcome = try await handOver(#"{"task":"turn on dark mode in Settings"}"#, screenWork: screenWork, toolContext: toolContext)
+        #expect(screenWork.lastReport?.ending == .usersStep(reason: "OpenAI's monthly spend limit is reached"))
+        // A spend limit is never the ChatGPT plan failing: nothing moves to another model.
+        #expect(switchRequests.isEmpty)
+        #expect(setupRecorder.preparedCount == 1)
+        #expect(screenWork.performedStepDescriptions == ["click here"])
+        // The Elf gets its round to tell the user, and hands nothing else over this turn.
+        #expect(!outcome.endsTheRun)
+        #expect(screenWork.isClosedForThisTurn)
+        #expect(outcome.resultText.contains("the next step is the user's: OpenAI's monthly spend limit is reached. don't hand over anything else this turn"))
+        #expect(screenWork.savedRun?.subtasks.map(\.ending) == [.usersStep])
+    }
+
+    @Test func aScreenAgentAtASpendLimitIsRefusedBeforeAnyScreenshot() async throws {
+        #expect(ScreenWorkForTurn.unavailableAtSpendLimit(.allowed) == nil)
+        #expect(ScreenWorkForTurn.unavailableAtSpendLimit(.stopped(sampleSpendLimitReachedError()))
+            == ScreenWorkUnavailable(reasonForElf: "OpenAI's monthly spend limit is reached"))
+
+        // As the turn's and a background task's setup use it: checked before the first capture.
+        let (toolContext, home) = try makeToolContext()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        var captureCount = 0
+        let screenWork = ScreenWorkForTurn(
+            totalStepsForRequest: 15,
+            userWords: "turn on dark mode",
+            prepareScreenAgent: { _ in
+                if let spendLimitRefusal = ScreenWorkForTurn.unavailableAtSpendLimit(.stopped(sampleSpendLimitReachedError())) {
+                    return .failure(spendLimitRefusal)
+                }
+                captureCount += 1
+                return .failure(ScreenWorkUnavailable(reasonForElf: "unexpected"))
+            }
+        )
+        let outcome = try await handOver(#"{"task":"turn on dark mode in Settings"}"#, screenWork: screenWork, toolContext: toolContext)
+        #expect(outcome.isFailure)
+        #expect(outcome.resultText == "OpenAI's monthly spend limit is reached")
+        #expect(captureCount == 0)
+        #expect(screenWork.handoverCount == 0)
+        #expect(screenWork.savedRun == nil)
+        #expect(!toolContext.influencedBy.contains(.screen))
+    }
+
     @Test func withoutAFallbackAPlanLimitIsReportedAsToday() async throws {
         let (toolContext, home) = try makeToolContext()
         defer { try? FileManager.default.removeItem(at: home.directory) }

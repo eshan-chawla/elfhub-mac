@@ -528,6 +528,22 @@ struct MainElfMemoryTests {
         #expect(keeper.memoryState.foldedDateByConversationIdentifier[firstChat.id] == nil)
     }
 
+    @Test func aFoldStoppedAtASpendLimitIsNotCountedAndEndsTheBatch() async throws {
+        let fixture = try makeFixture()
+        defer { fixture.cleanUp() }
+        let firstChat = savedChat("I work on a Mac app called elfhub", "nice.", in: fixture.chatConversationStore)
+        _ = savedChat("I like trains a lot", "nice.", in: fixture.chatConversationStore)
+        let provider = ScriptedLanguageModelProvider(scriptedResponses: [ScriptedLanguageModelProvider.reply(Self.proposalReply)], supportsToolCalling: false)
+        provider.errorToThrowOnRequestNumber = (requestNumber: 1, error: sampleSpendLimitReachedError())
+        let keeper = makeKeeper(fixture, provider: provider)
+        #expect(await keeper.updateNow() == false)
+        #expect(provider.receivedRequests.count == 1, "the batch ends")
+        #expect(keeper.memoryState.failuresByConversationIdentifier.isEmpty)
+        #expect(keeper.memoryState.consecutiveFailureCount == 0)
+        #expect(keeper.memoryState.serviceRetryDate == nil)
+        #expect(keeper.memoryState.foldedDateByConversationIdentifier[firstChat.id] == nil)
+    }
+
     @Test func aFailingChatIsSkippedForItsWaitButComesBackWithANewExchange() {
         let now = Date()
         var failingChat = chat(titled: "failing", lastMessageDate: now.addingTimeInterval(-3 * 3600))

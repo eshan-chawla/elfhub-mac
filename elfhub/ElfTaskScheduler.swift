@@ -697,6 +697,13 @@ final class ElfTaskScheduler: ObservableObject {
             if taskIdentifiersBeingCancelled.remove(taskIdentifier) != nil {
                 runEndReason = .stopped
                 finish(&runningTask, as: .cancelled, failureReason: nil)
+            } else if let spendLimitError = error as? SpendLimitReachedError {
+                // Work the user asked for waits for them at a limit: its notes
+                // are kept, it asks, and the user's answer once they've raised
+                // the limit runs it again. Nothing was sent, so it isn't a
+                // failure and no error report is offered.
+                runEndReason = .askedAQuestion
+                parkForAnswer(&runningTask, question: Self.questionAtSpendLimit(spendLimitError), isAskingForTheScreen: false)
             } else {
                 if let agentLoopError = error as? ElfAgentLoopError, agentLoopError == .budgetExceeded {
                     runEndReason = .outOfBudget
@@ -714,6 +721,11 @@ final class ElfTaskScheduler: ObservableObject {
     /// What a worker is told when the user let it use the screen.
     static let screenGrantedNote = "the user said yes: you may use their screen now, through hand_to_screen_agent. hand over the part that needs the screen, read the report, then carry on or call finish_task. you only have it for this run."
 
+    /// What a task asks when its model is at a spend limit.
+    static func questionAtSpendLimit(_ spendLimitReachedError: SpendLimitReachedError) -> String {
+        spendLimitReachedError.shortReason + ", so i've paused. raise it in Settings › Usage & limits, then tell me to go on."
+    }
+
     /// What a task asks when its last hand-over ended with the user
     /// stopping it, or at a step only the user may take; nil otherwise.
     static func questionAfterScreenWorkStopped(screenAgentEnding: ScreenAgentReport.Ending?) -> String? {
@@ -721,7 +733,7 @@ final class ElfTaskScheduler: ObservableObject {
         case .stoppedByUser:
             return stoppedOnTheScreenQuestion
         case let .usersStep(reason):
-            return reason + " should i carry on another way, or leave it there?"
+            return ScreenAgentReport.reasonAsSentence(reason) + " should i carry on another way, or leave it there?"
         default:
             return nil
         }

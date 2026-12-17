@@ -109,6 +109,7 @@ import Testing
         pageFetcher pageFetcherOverride: ElfWebPageFetcher? = nil,
         isNetworkPathSatisfied: @escaping () -> Bool = { true },
         failOnRequestNumber: Int? = nil,
+        spendLimitStopReason: @escaping (String) -> String? = { _ in nil },
         rootDirectory: URL = FileManager.default.temporaryDirectory.appendingPathComponent("watchrun-\(UUID().uuidString)", isDirectory: true)
     ) throws -> Fixture {
         // Made here, not as a default argument: its initializer is main-actor isolated.
@@ -135,7 +136,8 @@ import Testing
         )
         let firing = LiveElfScheduleFiring(
             elfManager: elfManager, elfTaskScheduler: elfTaskScheduler, notificationPoster: poster,
-            presentReminder: { _ in }, watchReader: ElfScheduleWatchReader(pageFetcher: pageFetcher, isNetworkPathSatisfied: isNetworkPathSatisfied), now: { Self.checkTime }
+            presentReminder: { _ in }, watchReader: ElfScheduleWatchReader(pageFetcher: pageFetcher, isNetworkPathSatisfied: isNetworkPathSatisfied), now: { Self.checkTime },
+            spendLimitStopReason: spendLimitStopReason
         )
         let runner = ElfScheduleRunner(
             elfManager: elfManager, elfTaskScheduler: elfTaskScheduler, firing: firing, notificationPoster: poster,
@@ -412,6 +414,43 @@ import Testing
         #expect(failedState.baselineToken == "old-token")
         #expect(failedState.baselineText == "old text")
         #expect(failedState.pendingToken == nil && failedState.pendingText == nil && failedState.pendingTaskIdentifier == nil)
+    }
+
+    // MARK: Spend limits
+
+    @MainActor
+    private final class SpendLimitStopBox { var reason: String? = "OpenAI's monthly spend limit is reached" }
+
+    @Test func aChangedWatchAtASpendLimitIsSkippedAndChecksTheChangeAgainLater() async throws {
+        let spendLimitStop = SpendLimitStopBox()
+        let fixture = try makeFixture(scriptedResponses: [finishCall()], spendLimitStopReason: { _ in spendLimitStop.reason })
+        defer { fixture.cleanUp() }
+        try fixture.writeWatchedFile("new text")
+        let schedule = try fixture.addFileWatch()
+        let stateBefore = ElfScheduleWatchState(baselineToken: "old-token", baselineText: "old text")
+        try fixture.store.saveWatchState(stateBefore, scheduleIdentifier: schedule.id)
+        #expect(await fixture.firing.fire(schedule, dueAt: nil, secondsLate: nil) == .couldNotStart(reason: "OpenAI's monthly spend limit is reached"))
+        #expect(fixture.elfTaskScheduler.tasks.isEmpty)
+        #expect(fixture.provider.receivedRequests.isEmpty)
+        // Nothing of the change is taken as seen, so the next check after the limit is raised still runs on it.
+        #expect(fixture.store.watchState(scheduleIdentifier: schedule.id) == stateBefore)
+        spendLimitStop.reason = nil
+        guard case .taskStarted = await fixture.firing.fire(schedule, dueAt: nil, secondsLate: nil) else {
+            Issue.record("expected the change to start a task once the limit was raised")
+            return
+        }
+    }
+
+    @Test func aWatchWithNoChangeIsNotBlockedAtASpendLimit() async throws {
+        let fixture = try makeFixture(spendLimitStopReason: { _ in "OpenAI's monthly spend limit is reached" })
+        defer { fixture.cleanUp() }
+        try fixture.writeWatchedFile("one")
+        let schedule = try fixture.addFileWatch()
+        try fixture.store.saveWatchState(
+            ElfScheduleWatchState(baselineToken: try await fixture.currentFileToken(), baselineText: "one"), scheduleIdentifier: schedule.id
+        )
+        #expect(await fixture.firing.fire(schedule, dueAt: nil, secondsLate: nil) == .checkedNoChange)
+        #expect(fixture.provider.receivedRequests.isEmpty)
     }
 
     // MARK: Checks that can't read
