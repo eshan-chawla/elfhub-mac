@@ -108,6 +108,8 @@ struct OpenAILiveTranscriptionTests {
         items.recordCompleted(itemIdentifier: "b", transcript: "Still here.")
         #expect(items.areAllCommittedItemsCompleted)
         #expect(items.committedText == "Still here.")
+        #expect(items.hasFailedItems, "the take is then incomplete, so its recording is transcribed")
+        #expect(!OpenAILiveTranscriptItems().hasFailedItems)
     }
 
     @Test func itCommitsAtEachPauseAfterSpeech() {

@@ -303,6 +303,33 @@ struct RecordingFallbackTranscriptionTests {
         #expect(harness.recordingTranscriptionCount == 1, "sent once")
     }
 
+    @Test func aTakeWithAFailedOpenAIStretchIsTranscribedFromTheRecordingOnce() async throws {
+        let harness = LiveStreamFallbackHarness(service: .openAILive, recordingTranscription: .success("the whole take"))
+        await takeWithTheFirstStretchHeard(harness)
+        #expect(await harness.handFiredDeadline.waitUntilScheduled())
+        // The last stretch's commit is taken, but OpenAI couldn't transcribe it.
+        harness.fakeSocket.serverSends(#"{"type":"input_audio_buffer.committed","item_id":"item_2"}"#)
+        harness.fakeSocket.serverSends(
+            #"{"type":"conversation.item.input_audio_transcription.failed","item_id":"item_2","error":{"message":"x"}}"#
+        )
+        let outcome = await harness.waitForOutcome()
+        #expect(outcome == .transcript("the whole take"), "the failed stretch's words aren't lost")
+        #expect(harness.recordingTranscriptionCount == 1)
+    }
+
+    @Test func aCleanOpenAITakeSendsNoRecording() async throws {
+        let harness = LiveStreamFallbackHarness(service: .openAILive, recordingTranscription: .success("never sent"))
+        await takeWithTheFirstStretchHeard(harness)
+        #expect(await harness.handFiredDeadline.waitUntilScheduled())
+        harness.fakeSocket.serverSends(#"{"type":"input_audio_buffer.committed","item_id":"item_2"}"#)
+        harness.fakeSocket.serverSends(
+            #"{"type":"conversation.item.input_audio_transcription.completed","item_id":"item_2","transcript":"and the rest."}"#
+        )
+        let outcome = await harness.waitForOutcome()
+        #expect(outcome == .transcript("the first sentence and the rest."))
+        #expect(harness.recordingTranscriptionCount == 0)
+    }
+
     @Test func whenTheRecordingCantBeTranscribedTheStreamsWordsAreKept() async throws {
         let harness = LiveStreamFallbackHarness(
             service: .openAILive,

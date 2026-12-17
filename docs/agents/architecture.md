@@ -194,20 +194,19 @@
   buffer; the stream (`LiveTranscriptionStream`) opens beside it in a task of its own, and the audio heard meanwhile waits for it
   (`CaptureFirstAudioBuffer`, ≤ 30 s; more gives the stream up) and goes to it in order once it's open; a key-up meanwhile waits for it.
   Every live session (OpenAI live, Scribe, AssemblyAI) gives up on a service that isn't ready in 8 s
-  (`TranscriptionDeadline.streamOpenTimeoutSeconds`), a session that fails closes its socket, and a take cancelled before its
-  stream opens never opens one. When the stream fails, never opens,
-  answers nothing to at least 2 s of audible speech, or answers incompletely (the inner session's `onFinalTranscriptReady(_:isComplete:)`:
-  its grace deadline passed with a stretch still pending, or its socket broke after key-up), the wrapper sends the recording once at
-  key-up to the same service's file endpoint with the same key (Scribe's batch `scribe_v3`, `ElevenLabsScribeBatchTranscriber`; OpenAI's
-  gpt-transcribe; the one time it is sent twice is when ElevenLabs refuses the keyterms, and it goes again without them); if that
-  gives no words or the upload fails, an incomplete answer's own words are kept. Whenever the recording is
-  needed but the take ran past the cap, it says "That take was too long to keep (over 10 minutes)." instead, unless the stream's answer
-  has words (complete or not), which are used. "Dictate with Scribe v3" in the Scribe row's editor (off by default) sends Dictate takes
-  typed when let go only that way: one upload, no live words, billed once. "Language you speak" under the layer's list
-  (`SpeechRecognitionLanguagePicker`, `SpeechRecognitionLanguageSettings`: Automatic by default, or one ISO 639-1 language, read at each
-  recording's start) fixes the language for Scribe (`language_code`), Whisper endpoints (`language`; Automatic sends none, so they detect
-  it) and Apple's recognition (the chosen language's locale in the user's region, else its main region, else the Mac's language); AssemblyAI
-  and downloaded speech models pick their own.
+  (`TranscriptionDeadline.streamOpenTimeoutSeconds`), a session that fails closes its socket, and a take cancelled before its stream opens
+  never opens one. When the stream fails, never opens, answers nothing to at least 2 s of audible speech, or answers incompletely (the
+  inner session's `onFinalTranscriptReady(_:isComplete:)`: its grace deadline passed with a stretch still pending, its socket broke after
+  key-up, or OpenAI live failed a stretch), the wrapper sends the recording once at key-up to the same service's file endpoint with the
+  same key (Scribe's batch `scribe_v3`, `ElevenLabsScribeBatchTranscriber`; OpenAI's gpt-transcribe; the one time it is sent twice is when
+  ElevenLabs refuses the keyterms, and it goes again without them); if that gives no words or the upload fails, an incomplete answer's own
+  words are kept. Whenever the recording is needed but the take ran past the cap, it says "That take was too long to keep (over 10
+  minutes)." instead, unless the stream's answer has words (complete or not), which are used. "Dictate with Scribe v3" in the Scribe row's
+  editor (off by default) sends Dictate takes typed when let go only that way: one upload, no live words, billed once. "Language you
+  speak" under the layer's list (`SpeechRecognitionLanguagePicker`, `SpeechRecognitionLanguageSettings`: Automatic by default, or one ISO
+  639-1 language, read at each recording's start) fixes the language for Scribe (`language_code`), Whisper endpoints (`language`;
+  Automatic sends none, so they detect it) and Apple's recognition (the chosen language's locale in the user's region, else its main
+  region, else the Mac's language); AssemblyAI and downloaded speech models pick their own.
 - **Accounts (keys saved once)**: every API key is a `ServiceAccount` of its service (`ServiceAccountProvider`: Anthropic, OpenAI,
   Gemini, OpenRouter, Mistral, xAI, Groq, DeepSeek, Together, ElevenLabs, AssemblyAI, Firecrawl, Brave, Tavily, Exa, or a custom
   endpoint by host), with a name ("OpenRouter · Work"); the key is only in the Keychain (`service-account-<uuid>`), the rest in
