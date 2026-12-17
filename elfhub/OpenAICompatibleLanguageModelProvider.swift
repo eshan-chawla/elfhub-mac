@@ -156,7 +156,7 @@ final class OpenAICompatibleLanguageModelProvider: LanguageModelProvider {
         var body: [String: Any] = [
             "model": model,
             "stream": true,
-            "messages": mergingConsecutiveTextMessagesOfOneRole(messages),
+            "messages": insertingPlaceholderRepliesBetweenUserMessages(messages),
         ]
         body[usesMaxCompletionTokens ? "max_completion_tokens" : "max_tokens"] = request.maxOutputTokens
         if requestsUsageInStream {
@@ -177,35 +177,24 @@ final class OpenAICompatibleLanguageModelProvider: LanguageModelProvider {
         return body
     }
 
-    /// Separates the words of two messages merged into one.
-    private static let mergedMessageSeparator = "\n\n"
+    /// The reply put between two user messages in a row.
+    private static let placeholderAssistantReply = "…"
 
-    /// Joins user or assistant messages in a row that hold only text into
-    /// one, in order: a round left out of the conversation (one that said
-    /// nothing) can leave two user messages in a row, which servers that
-    /// want the roles to alternate refuse. A message with tool calls, a tool
-    /// result or an image is never merged. The same messages always merge
-    /// the same way, so the bytes sent don't change between rounds.
-    private static func mergingConsecutiveTextMessagesOfOneRole(_ messages: [[String: Any]]) -> [[String: Any]] {
-        func textOnlyContent(of message: [String: Any]) -> String? {
-            let role = message["role"] as? String
-            guard role == "user" || role == "assistant", message["tool_calls"] == nil else { return nil }
-            return message["content"] as? String
-        }
-
-        var mergedMessages: [[String: Any]] = []
+    /// Puts a placeholder assistant reply between any two user messages in
+    /// a row (text or images; a "tool" message isn't one): a round left out
+    /// of the conversation (one that said nothing) can leave two, which
+    /// servers that want the roles to alternate refuse. It only adds a
+    /// message after one already sent, so each request's messages start
+    /// with the previous request's, byte for byte.
+    private static func insertingPlaceholderRepliesBetweenUserMessages(_ messages: [[String: Any]]) -> [[String: Any]] {
+        var alternatingMessages: [[String: Any]] = []
         for message in messages {
-            if let previousMessage = mergedMessages.last,
-               previousMessage["role"] as? String == message["role"] as? String,
-               let previousText = textOnlyContent(of: previousMessage),
-               let text = textOnlyContent(of: message) {
-                let mergedText = [previousText, text].filter { !$0.isEmpty }.joined(separator: mergedMessageSeparator)
-                mergedMessages[mergedMessages.count - 1]["content"] = mergedText
-            } else {
-                mergedMessages.append(message)
+            if alternatingMessages.last?["role"] as? String == "user", message["role"] as? String == "user" {
+                alternatingMessages.append(["role": "assistant", "content": placeholderAssistantReply])
             }
+            alternatingMessages.append(message)
         }
-        return mergedMessages
+        return alternatingMessages
     }
 
     /// A user message, plus one "tool" message per tool result (OpenAI puts

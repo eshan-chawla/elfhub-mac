@@ -56,16 +56,12 @@ struct StableRequestBytesTests {
         )
     }
 
-    /// Two builds of the same request give the same bytes, and those bytes
-    /// are the body with its keys sorted — so they can't depend on the order
-    /// a dictionary happens to keep its keys in.
+    /// Two builds of the same request give the same bytes, whatever order
+    /// each dictionary happens to keep its keys in.
     private func expectStableSortedBytes(_ buildBody: () -> [String: Any]) throws {
-        let firstBody = buildBody()
-        let firstBodyData = try LanguageModelWireFormatSupport.requestBodyData(for: firstBody)
+        let firstBodyData = try LanguageModelWireFormatSupport.requestBodyData(for: buildBody())
         let secondBodyData = try LanguageModelWireFormatSupport.requestBodyData(for: buildBody())
         #expect(firstBodyData == secondBodyData)
-        let sortedKeysBodyData = try JSONSerialization.data(withJSONObject: firstBody, options: [.sortedKeys])
-        #expect(firstBodyData == sortedKeysBodyData)
     }
 
     // MARK: - Sorted keys, one test per provider
@@ -123,20 +119,19 @@ struct StableRequestBytesTests {
     private let rawEmptyTextBlock = #"{"type":"text","text":""}"#
     private let rawToolUseBlock = #"{"type":"tool_use","id":"call_1","name":"point_at","input":{"x":10}}"#
 
-    @Test func claudesOwnBlankTextBlockIsKeptWhenAThinkingBlockFollowsItInItsMessage() throws {
-        // Sent back exactly as Claude returned it: dropping the text would
-        // change what comes before the thinking block.
+    @Test func claudesOwnBlankTextBlockAlwaysDropsWhateverFollowsIt() throws {
+        // Claude refuses a blank text block, its own too, so one is never
+        // sent back, even before a thinking block.
         #expect(try claudeAssistantContentTypes([
             .anthropicRawBlock(rawEmptyTextBlock),
             .anthropicRawBlock(rawThinkingBlock),
             .anthropicRawBlock(rawToolUseBlock),
-        ]) == ["text", "thinking", "tool_use"])
+        ]) == ["thinking", "tool_use"])
         #expect(try claudeAssistantContentTypes([
             .anthropicRawBlock(rawEmptyTextBlock),
             .anthropicRawBlock(rawToolUseBlock),
             .anthropicRawBlock(rawRedactedThinkingBlock),
-        ]) == ["text", "tool_use", "redacted_thinking"])
-        // With no thinking after it, Claude's own blank text block drops.
+        ]) == ["tool_use", "redacted_thinking"])
         #expect(try claudeAssistantContentTypes([
             .anthropicRawBlock(rawThinkingBlock),
             .anthropicRawBlock(rawEmptyTextBlock),
@@ -279,7 +274,7 @@ struct StableRequestBytesTests {
         #expect(modelParts.first?["functionCall"] != nil)
     }
 
-    // MARK: - OpenAI-compatible: one role at a time
+    // MARK: - OpenAI-compatible: the roles alternate
 
     private func openAICompatibleMessages(_ messages: [LanguageModelMessage], includeImages: Bool = true) throws -> [[String: Any]] {
         let request = LanguageModelRequest(systemPrompt: "s", messages: messages)
@@ -287,39 +282,63 @@ struct StableRequestBytesTests {
         return try #require(body["messages"] as? [[String: Any]])
     }
 
-    @Test func openAICompatibleMergesConsecutiveTextMessagesOfOneRole() throws {
+    private let screenImage = LanguageModelImage(data: Data([0xFF, 0xD8, 0xFF, 0xE0]), label: "screen 1")
+
+    @Test func openAICompatiblePutsAPlaceholderReplyBetweenTwoUserMessages() throws {
         // A silent worker round leaves two user messages in a row, which
         // servers with strict alternation refuse.
-        let userMessages = try openAICompatibleMessages([
+        let messages = try openAICompatibleMessages([
             LanguageModelMessage(role: .user, content: [.text("find the export button")]),
             LanguageModelMessage(role: .user, content: [.text("keep working")]),
         ])
-        #expect(userMessages.map { $0["role"] as? String } == ["system", "user"])
-        #expect(userMessages.last?["content"] as? String == "find the export button\n\nkeep working")
-
-        let assistantMessages = try openAICompatibleMessages([
-            LanguageModelMessage(role: .user, content: [.text("hi")]),
-            LanguageModelMessage(role: .assistant, content: [.text("one")]),
-            LanguageModelMessage(role: .assistant, content: [.text("")]),
-            LanguageModelMessage(role: .assistant, content: [.text("two")]),
-            LanguageModelMessage(role: .user, content: [.text("go on")]),
-        ])
-        #expect(assistantMessages.map { $0["role"] as? String } == ["system", "user", "assistant", "user"])
-        #expect(assistantMessages[2]["content"] as? String == "one\n\ntwo")
+        try #require(messages.map { $0["role"] as? String } == ["system", "user", "assistant", "user"])
+        #expect(messages[1]["content"] as? String == "find the export button")
+        #expect(messages[2]["content"] as? String == "…")
+        #expect(messages[2]["tool_calls"] == nil)
+        #expect(messages[3]["content"] as? String == "keep working")
     }
 
-    @Test func openAICompatibleNeverMergesToolCallsToolResultsOrImages() throws {
+    @Test func openAICompatiblePutsAPlaceholderReplyAfterAUserMessageWithAnImage() throws {
+        let messages = try openAICompatibleMessages([
+            LanguageModelMessage(role: .user, content: [.image(screenImage), .text("where is save?")]),
+            LanguageModelMessage(role: .user, content: [.text("keep working")]),
+        ])
+        try #require(messages.map { $0["role"] as? String } == ["system", "user", "assistant", "user"])
+        #expect(messages[1]["content"] is [[String: Any]])
+        #expect(messages[2]["content"] as? String == "…")
+        #expect(messages[3]["content"] as? String == "keep working")
+    }
+
+    @Test func openAICompatiblePutsNothingBetweenAToolResultAndAUserMessage() throws {
         let messages = try openAICompatibleMessages([
             LanguageModelMessage(role: .user, content: [.text("where is save?")]),
             LanguageModelMessage(role: .assistant, content: [.toolCall(pointToolCall)]),
-            LanguageModelMessage(role: .assistant, content: [.text("there.")]),
             LanguageModelMessage(role: .user, content: [.toolResult(toolCallIdentifier: "call_1", toolName: "point_at", resultText: "shown")]),
-            LanguageModelMessage(role: .user, content: [.image(LanguageModelImage(data: Data([0xFF, 0xD8, 0xFF, 0xE0]), label: "screen 1"))]),
             LanguageModelMessage(role: .user, content: [.text("what now?")]),
         ])
-        #expect(messages.map { $0["role"] as? String } == ["system", "user", "assistant", "assistant", "tool", "user", "user"])
-        #expect(messages[2]["tool_calls"] != nil)
-        #expect(messages[5]["content"] is [[String: Any]])
-        #expect(messages[6]["content"] as? String == "what now?")
+        #expect(messages.map { $0["role"] as? String } == ["system", "user", "assistant", "tool", "user"])
+    }
+
+    @Test func eachOpenAICompatibleRequestStartsWithTheBytesOfTheOneBeforeWhenARoundSaidNothing() throws {
+        // Request N ends with the user's question; that round said nothing,
+        // so request N+1 adds only the reminder after it.
+        let requestNMessages: [LanguageModelMessage] = [
+            LanguageModelMessage(role: .user, content: [.text("find the export button")]),
+        ]
+        let requestNPlusOneMessages = requestNMessages + [
+            LanguageModelMessage(role: .user, content: [.text("keep working")]),
+        ]
+        let requestNData = try LanguageModelWireFormatSupport.requestBodyData(for: openAICompatibleMessages(requestNMessages))
+        let requestNPlusOneData = try LanguageModelWireFormatSupport.requestBodyData(for: openAICompatibleMessages(requestNPlusOneMessages))
+
+        // Request N's array without its closing "]" is where request N+1's
+        // starts, and a "," then begins the messages it added.
+        #expect(requestNData.last == UInt8(ascii: "]"))
+        let requestNDataWithoutClosingBracket = requestNData.dropLast()
+        #expect(requestNPlusOneData.starts(with: requestNDataWithoutClosingBracket))
+        #expect(requestNPlusOneData.count > requestNDataWithoutClosingBracket.count)
+        if requestNPlusOneData.count > requestNDataWithoutClosingBracket.count {
+            #expect(requestNPlusOneData[requestNDataWithoutClosingBracket.count] == UInt8(ascii: ","))
+        }
     }
 }

@@ -162,11 +162,11 @@
   reply never enters it: a turn with no words that pointed or annotated stores "(pointed at the screen without speaking)" (before any
   notepad or note), and one that left nothing at all (no words, notepad, note or pointing) isn't stored, question included, so the
   history stays in user/assistant pairs (`historyTurnToRecord`). `ClaudeAPI.buildRequestBody` drops empty or whitespace-only text blocks
-  (Claude's own streamed ones too, unless a thinking block follows in its message, since a turn goes back as Claude returned it) and
-  leaves out a message left with no content, the same way every round, so a message's bytes never differ between rounds; Gemini drops
-  blank text parts (`isBlankText`) the same way; the Responses API doesn't replay a turn whose raw items are only reasoning; the
-  OpenAI-compatible body joins user or assistant messages in a row that hold only text into one, separated by a blank line, for servers
-  that want the roles to alternate (never one with tool calls, a tool result or an image).
+  (Claude's own streamed ones too, whatever follows) and leaves out a message left with no content, the same way every round, so a
+  message's bytes never differ between rounds; Gemini drops blank text parts (`isBlankText`) the same way; the Responses API doesn't
+  replay a turn whose raw items are only reasoning; the OpenAI-compatible body puts a placeholder assistant reply ("…") between any
+  two user messages in a row (not after a "tool" message), for servers that want the roles to alternate — it only adds, so each
+  request's messages start with the previous request's.
 - **Turn Pipeline**: `CompanionTurnPipeline` runs capture → model (with the hand-over to the screen agent in action mode) → decode →
   normalize → placement → history for both voice and chat; `CompanionPromptBuilder` builds the prompt per coordinate convention, guidance
   encoding and whether the Elf hands screen work over (`screenAgentHandoverInstructions`). The Elf's own decoded actions are dropped — the

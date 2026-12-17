@@ -361,30 +361,16 @@ final class ClaudeAPI {
         return markedMessageJSON
     }
 
-    /// Whether this is one of Claude's own thinking blocks (plain or redacted).
-    nonisolated private static func isAnthropicThinkingBlock(_ contentBlock: LanguageModelContentBlock) -> Bool {
-        guard case let .anthropicRawBlock(rawBlockJSON) = contentBlock,
-              let rawBlock = try? JSONSerialization.jsonObject(with: Data(rawBlockJSON.utf8)) as? [String: Any] else { return false }
-        let blockType = rawBlock["type"] as? String
-        return blockType == "thinking" || blockType == "redacted_thinking"
-    }
-
     /// The message as Claude takes it, or nil when nothing is left to send.
     private static func messageJSON(_ message: LanguageModelMessage) -> [String: Any]? {
         let role = message.role == .user ? "user" : "assistant"
-        let contentBlocks: [[String: Any]] = message.content.enumerated().flatMap { contentBlockIndex, contentBlock -> [[String: Any]] in
+        let contentBlocks: [[String: Any]] = message.content.flatMap { contentBlock -> [[String: Any]] in
             // Claude refuses a text block with no words, its own streamed
             // ones too. Dropping one is the same every time a message is
             // serialized, so a message's bytes never differ between rounds
             // (the conversation only grows: Claude 5 models reject changed
-            // history). One of Claude's own is kept when a thinking block
-            // follows it: a turn goes back exactly as Claude returned it,
-            // and what comes before a thinking block mustn't change.
-            if contentBlock.isBlankText {
-                guard case .anthropicRawBlock = contentBlock else { return [] }
-                let thinkingBlockFollows = message.content[(contentBlockIndex + 1)...].contains(where: isAnthropicThinkingBlock)
-                guard thinkingBlockFollows else { return [] }
-            }
+            // history).
+            if contentBlock.isBlankText { return [] }
             switch contentBlock {
             case let .text(text):
                 return [["type": "text", "text": text]]
