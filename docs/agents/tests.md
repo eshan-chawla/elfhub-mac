@@ -156,10 +156,17 @@ One entry per test file, with what it covers.
   images after tool messages for other providers, Gemini's function responses before a result's screenshot, no fallback during a run)
 - `ComputerUseToolCallTranslatorTests` (toolset members and perform_screen_action to steps, in each coordinate convention, refusals, zoom
   size, read_page as its own command, click_element with its number and refused without a whole number ≥ 1)
-- `ServiceAccountTests` (one key used in several places becomes one account, numbered names for different keys, imports skip what's done and
-  don't bring back a removed row, legacy items collected per service and custom host, replacing updates and removing deletes the old copies,
-  the same key reused, which account a use picks, a model using its service's key, usages, kinds, what each service powers, fallbacks to
-  Apple's, older saved models, saving a model saves the account and removing it keeps the key)
+- `ServiceAccountTests` (one key used in several places becomes one account, numbered names for different keys, imports skip what's done
+  and don't bring back a removed row, legacy items collected per service and custom host, replacing updates and removing deletes the old
+  copies, the same key reused, which account a use picks, a model using its service's key, usages (a web-search key only while its search
+  is selected), kinds, what each service powers, fallbacks to Apple's, older saved models, saving a model saves the account and removing
+  it keeps the key)
+- `ServiceAccountKeychainFailureTests` (in `ServiceAccountTests.swift`; a Keychain that refuses a key: adding, replacing and removing
+  throw and change nothing, a refused replacement still tells the views, a removal refused part-way keeps the account and its key, a
+  refused import is retried next launch, a refused model save saves no model, the messages name no key)
+- `ServiceAccountKeyCheckTests` (Check key: OpenRouter checked with its key request, the key only in a header, ElevenLabs 401
+  `missing_permissions` named as speech-only, Gemini 400 `API_KEY_INVALID` as refused, an unreadable success never "works"; stubbed answers;
+  `ServiceAccountModelListKeyCheckTests`, same file: model-list services through the one stubbed request, HTML or `{}` never "works")
 - `SharedUserNotesTests` (only the main Elf has user.md, side Elfs read it in their prompt and with read_file (any case), no Elf's file tools
   or tag write it in any spelling or role (refusal text, rename onto it), tag models told the same per role, only the main Elf's export
   carries it, imports leave it out)
@@ -451,7 +458,7 @@ One entry per test file, with what it covers.
 - `ComputerUseAuditLogTests` (round trip, no typed text, off/delete, latency timeline, a Dictate take's own milestones)
 - `ChatGPTPlanSignInTests` (PKCE, authorize URL, callback checks, token bodies, credentials, ID-token validation)
 - `ChatGPTPlanAccountTests` (full sign-in through a simulated browser, consent re-prompt, renewal once for two callers, terminal vs
-  temporary refresh errors, sign-out, loopback listener)
+  temporary refresh errors, sign-out, loopback listener; the shared account is in memory under tests)
 - `ChatGPTPlanResponsesTests` (plan body rules, namespace tools, raw-item replay, stream events, plan errors, no retry on the limit, model
   list)
 - `LanguageModelFallbackTests` (next-turn routing, the hour rule, switch decision, notices, screenshot fit)

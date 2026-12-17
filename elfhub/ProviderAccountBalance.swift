@@ -104,6 +104,16 @@ enum ProviderAccountBalanceService: String, CaseIterable, Equatable {
         }
     }
 
+    /// As above, reading the answer's body too: ElevenLabs answers a key that
+    /// is real but lacks `user_read` with 401 and `missing_permissions`.
+    func explanation(forFailedStatusCode statusCode: Int, responseData: Data) -> String {
+        if self == .elevenLabs, statusCode == 401,
+           ProviderAccountBalanceParsing.elevenLabsAnswerSaysPermissionIsMissing(responseData) {
+            return explanation(forFailedStatusCode: 403)
+        }
+        return explanation(forFailedStatusCode: statusCode)
+    }
+
     /// What to say when the provider answered with an error status.
     func explanation(forFailedStatusCode statusCode: Int) -> String {
         switch statusCode {
@@ -149,6 +159,13 @@ enum ProviderAccountBalanceError: LocalizedError, Equatable {
 enum ProviderAccountBalanceParsing {
     /// Under a tenth of the limit left counts as running low.
     static let runningLowFraction = 0.1
+
+    /// ElevenLabs' `{"detail": {"status": "missing_permissions", ...}}`.
+    static func elevenLabsAnswerSaysPermissionIsMissing(_ responseData: Data) -> Bool {
+        guard let answer = (try? JSONSerialization.jsonObject(with: responseData)) as? [String: Any],
+              let detail = answer["detail"] as? [String: Any] else { return false }
+        return (detail["status"] as? String) == "missing_permissions"
+    }
 
     // MARK: OpenRouter
 
@@ -437,7 +454,7 @@ final class ProviderAccountBalanceChecker: ObservableObject {
             let (responseData, response) = try await URLSession.shared.data(for: account.service.balanceRequest(apiKey: account.apiKey))
             let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
             guard (200..<300).contains(statusCode) else {
-                return .failed(message: account.service.explanation(forFailedStatusCode: statusCode))
+                return .failed(message: account.service.explanation(forFailedStatusCode: statusCode, responseData: responseData))
             }
             return .checked(try account.service.balance(fromResponseData: responseData))
         } catch {

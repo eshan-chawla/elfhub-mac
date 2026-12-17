@@ -214,10 +214,26 @@
   (`ServiceAccountStore.slotSelections`); `ServiceAccountResolver` picks the chosen account, else the service's first, never another
   service's. A saved key alone never adds a row to a layer: Whisper and the OpenAI-compatible voice show once their endpoint is saved, the
   others once set up. Removing a model or a layer row keeps the key; only removing the account in Settings › Accounts deletes it (speech
-  recognition and a voice left without a key go back to Apple's, `ServiceAccountRemovalFallback`). Keys older builds saved per model, per
-  speech slot and per web search service are imported at every launch (`ServiceAccountMigration`, from `ProviderConfigurationStore.init`,
-  never in the unit-test host): the same key for the same service becomes one account, the old items are kept for a downgrade
-  (`legacyKeychainAccountNames`: replacing the key updates them, removing the account deletes them) and items already imported are skipped.
+  recognition and a voice left without a key go back to Apple's, `ServiceAccountRemovalFallback`). A web-search key shows "Web search" as
+  used exactly when its search is the selected one (`usages(of:)` reads `WebSearchSettings.selectedPreset`, not set-up). Keys older builds
+  saved per model, per speech slot and per web search service are imported at every launch (`ServiceAccountMigration`, from
+  `ProviderConfigurationStore.init`, never in the unit-test host): the same key for the same service becomes one account, the old items
+  are kept for a downgrade (`legacyKeychainAccountNames`: replacing the key updates them, removing the account deletes them) and items
+  already imported are skipped.
+  A Keychain that refuses a key (locked, access denied) is told and changes nothing: adding, replacing and removing throw
+  `ServiceAccountStoreError` (the editor, `AccountKeyPicker` and the model editor show it and stay open), a refused import is
+  skipped and retried next launch. The Accounts page shows a refusal at the row the user acted on and clears it when the Add picker
+  opens or the page appears again.
+  A model with no saved account (its migration mapping not stored yet) uses the account of its own service whose old names include
+  its own old key name (`account(forLanguageModel:)`), so two models on one service keep their own keys; never another service's.
+  Check key (`ServiceAccountKeyCheck`, the user's own press; every service goes through one request function, so tests stub it and
+  the unit-test host reaches no service) says what each service answered: OpenRouter is asked `GET /api/v1/key`
+  (its model list is public, so it says nothing about the key; 401 is "didn't accept the key"); ElevenLabs `GET /v1/user/subscription`,
+  where 401 with `detail.status == "missing_permissions"` (or 403) is "works for speech but can't read your account (it lacks the
+  user_read permission)", also in Check balances; Gemini's model list answers an unknown key with 400 and `API_KEY_INVALID` in
+  `error.details`, which is "didn't accept the key" (also in Detect models). A success whose body isn't the service's shape is
+  "Couldn't check", never "works": a model list counts only with its `data` (`models` for Gemini) array, an empty one included.
+  The key goes only in the service's header.
   `AccountKeyPicker` is the one key control (model, speech, voice and web search editors): a key field when the service has none, "Uses your
   OpenAI key (…a1b2)" with Change ▾ when it has one, a picker when it has several; Add grids say "key saved" on those services' tiles. The
   unit-test host's `ServiceAccountStore.shared` keeps keys in memory.

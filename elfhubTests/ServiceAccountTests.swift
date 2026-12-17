@@ -9,6 +9,7 @@
 //  touched.
 //
 
+import Combine
 import Foundation
 import Testing
 @testable import elfhub
@@ -17,11 +18,17 @@ import Testing
 struct ServiceAccountTests {
 
     private func makeIsolatedStore() -> (store: ServiceAccountStore, secretStorage: InMemoryServiceAccountSecretStorage) {
+        let (store, secretStorage, _) = makeIsolatedStoreExposingDefaults()
+        return (store, secretStorage)
+    }
+
+    /// The same isolated store, with its defaults so a test can pick the selected web search without touching the real selection.
+    private func makeIsolatedStoreExposingDefaults() -> (store: ServiceAccountStore, secretStorage: InMemoryServiceAccountSecretStorage, userDefaults: UserDefaults) {
         let suiteName = "elfhub.tests.service-accounts.\(UUID().uuidString)"
         let userDefaults = UserDefaults(suiteName: suiteName)!
         userDefaults.removePersistentDomain(forName: suiteName)
         let secretStorage = InMemoryServiceAccountSecretStorage()
-        return (ServiceAccountStore(userDefaults: userDefaults, secretStorage: secretStorage), secretStorage)
+        return (ServiceAccountStore(userDefaults: userDefaults, secretStorage: secretStorage), secretStorage, userDefaults)
     }
 
     private let openAIKind = ServiceAccountKind(provider: .openAI)
@@ -94,58 +101,58 @@ struct ServiceAccountTests {
 
     // MARK: - Keys
 
-    @Test func replacingAKeyUpdatesOlderBuildsCopiesAndRemovingDeletesThem() {
+    @Test func replacingAKeyUpdatesOlderBuildsCopiesAndRemovingDeletesThem() throws {
         let (store, secretStorage) = makeIsolatedStore()
         store.importLegacyKeys([
             ServiceAccountLegacyKeyItem(legacyKeychainAccountName: "service-key-assemblyai", key: "aai-old-key", kind: ServiceAccountKind(provider: .assemblyAI), use: .slot(.assemblyAITranscription)),
         ])
         let assemblyAIAccount = store.accounts[0]
-        store.replaceKey(ofAccountWithIdentifier: assemblyAIAccount.id, with: "aai-new-key")
+        try store.replaceKey(ofAccountWithIdentifier: assemblyAIAccount.id, with: "aai-new-key")
         #expect(store.key(for: assemblyAIAccount) == "aai-new-key")
         #expect(secretStorage.secret(forKeychainAccount: "service-key-assemblyai") == "aai-new-key")
 
-        store.removeAccount(withIdentifier: assemblyAIAccount.id)
+        try store.removeAccount(withIdentifier: assemblyAIAccount.id)
         #expect(store.accounts.isEmpty)
         #expect(secretStorage.secretsByKeychainAccountName.isEmpty)
         #expect(store.key(for: .assemblyAITranscription) == nil)
     }
 
-    @Test func addingTheSameKeyAgainReusesItsAccount() {
+    @Test func addingTheSameKeyAgainReusesItsAccount() throws {
         let (store, _) = makeIsolatedStore()
-        let firstAccount = store.addAccount(kind: openAIKind, key: "sk-same")
-        let secondAccount = store.addAccount(kind: openAIKind, key: "sk-same ")
+        let firstAccount = try store.addAccount(kind: openAIKind, key: "sk-same")
+        let secondAccount = try store.addAccount(kind: openAIKind, key: "sk-same ")
         #expect(firstAccount.id == secondAccount.id)
-        let workAccount = store.addAccount(kind: openAIKind, key: "sk-work", name: "OpenAI · Work")
+        let workAccount = try store.addAccount(kind: openAIKind, key: "sk-work", name: "OpenAI · Work")
         #expect(workAccount.name == "OpenAI · Work")
         #expect(store.accounts(of: openAIKind).count == 2)
     }
 
-    @Test func aUsePicksItsChosenAccountElseTheServicesFirstElseNone() {
+    @Test func aUsePicksItsChosenAccountElseTheServicesFirstElseNone() throws {
         let (store, _) = makeIsolatedStore()
         #expect(store.resolvedAccount(for: openRouterKind, chosenAccountIdentifier: nil) == nil)
-        let personalAccount = store.addAccount(kind: openRouterKind, key: "sk-or-personal")
-        let workAccount = store.addAccount(kind: openRouterKind, key: "sk-or-work")
+        let personalAccount = try store.addAccount(kind: openRouterKind, key: "sk-or-personal")
+        let workAccount = try store.addAccount(kind: openRouterKind, key: "sk-or-work")
         #expect(store.resolvedAccount(for: openRouterKind, chosenAccountIdentifier: nil)?.id == personalAccount.id)
         #expect(store.resolvedAccount(for: openRouterKind, chosenAccountIdentifier: workAccount.id)?.id == workAccount.id)
-        store.removeAccount(withIdentifier: workAccount.id)
+        try store.removeAccount(withIdentifier: workAccount.id)
         #expect(store.resolvedAccount(for: openRouterKind, chosenAccountIdentifier: workAccount.id)?.id == personalAccount.id,
                 "a removed choice falls back to the service's other key")
         #expect(store.resolvedAccount(for: openAIKind, chosenAccountIdentifier: personalAccount.id) == nil,
                 "a key is never used for another service")
     }
 
-    @Test func aModelUsesItsServicesKeyWithoutPastingIt() {
+    @Test func aModelUsesItsServicesKeyWithoutPastingIt() throws {
         let (store, _) = makeIsolatedStore()
         let gptModel = LanguageModelProviderCatalog.preset(withIdentifier: "openai")!.makeConfiguration()
         #expect(store.key(forLanguageModel: gptModel) == nil)
-        store.addAccount(kind: openAIKind, key: "sk-saved-once")
+        try store.addAccount(kind: openAIKind, key: "sk-saved-once")
         #expect(store.key(forLanguageModel: gptModel) == "sk-saved-once")
         #expect(store.key(forLanguageModel: ProviderConfiguration.localServer(.ollama)) == nil, "models on this Mac need no key")
     }
 
-    @Test func usagesListTheModelsAndTheUsesSetUp() {
+    @Test func usagesListTheModelsAndTheUsesSetUp() throws {
         let (store, _) = makeIsolatedStore()
-        let openAIAccount = store.addAccount(kind: openAIKind, key: "sk-openai-usages")
+        let openAIAccount = try store.addAccount(kind: openAIKind, key: "sk-openai-usages")
         var gptModel = LanguageModelProviderCatalog.preset(withIdentifier: "openai")!.makeConfiguration()
         gptModel.model = "gpt-5"
         let claudeModel = LanguageModelProviderCatalog.preset(withIdentifier: "anthropic")!.makeConfiguration()
@@ -153,6 +160,20 @@ struct ServiceAccountTests {
         store.markSetUp(.elevenLabsVoice, accountIdentifier: nil)
         #expect(store.usages(of: openAIAccount, languageModelConfigurations: [gptModel]) == ["gpt-5"],
                 "an ElevenLabs use never lists an OpenAI key")
+    }
+
+    @Test func aWebSearchKeyCountsAsUsedExactlyWhenItsSearchIsTheSelectedOne() throws {
+        let (store, _, userDefaults) = makeIsolatedStoreExposingDefaults()
+        let braveAccount = try store.addAccount(kind: ServiceAccountKind(provider: .brave), key: "brave-key")
+        WebSearchSettings.setSelectedPreset(.brave, in: userDefaults)
+        #expect(store.usages(of: braveAccount, languageModelConfigurations: []) == [ServiceAccountSlot.webSearch(.brave).usageName],
+                "the key web search is using shows as used although the use was never marked set up")
+        WebSearchSettings.setSelectedPreset(.duckDuckGo, in: userDefaults)
+        #expect(store.usages(of: braveAccount, languageModelConfigurations: []).isEmpty,
+                "switching to another search frees the key")
+        store.markSetUp(.webSearch(.brave), accountIdentifier: nil)
+        #expect(store.usages(of: braveAccount, languageModelConfigurations: []).isEmpty,
+                "a use marked set up long ago does not keep the key in use")
     }
 
     @Test func theKindAModelTakesItsKeyFrom() {
@@ -184,13 +205,13 @@ struct ServiceAccountTests {
 
     // MARK: - Removing a key that's in use
 
-    @Test func speechRecognitionAndTheVoiceGoBackToApplesWhenTheirKeyIsRemoved() {
+    @Test func speechRecognitionAndTheVoiceGoBackToApplesWhenTheirKeyIsRemoved() throws {
         let (store, _) = makeIsolatedStore()
         #expect(ServiceAccountRemovalFallback.transcriptionChoice(activeChoice: .assemblyAI, serviceAccountStore: store) == .appleOnDevice)
         #expect(ServiceAccountRemovalFallback.transcriptionChoice(activeChoice: .elevenLabsScribe, serviceAccountStore: store) == .appleOnDevice)
         #expect(ServiceAccountRemovalFallback.transcriptionChoice(activeChoice: .appleOnDevice, serviceAccountStore: store) == nil)
         #expect(ServiceAccountRemovalFallback.speechOutputMode(activeMode: .elevenLabs, serviceAccountStore: store) == .system)
-        store.addAccount(kind: ServiceAccountKind(provider: .elevenLabs), key: "xi-still-here")
+        try store.addAccount(kind: ServiceAccountKind(provider: .elevenLabs), key: "xi-still-here")
         #expect(ServiceAccountRemovalFallback.speechOutputMode(activeMode: .elevenLabs, serviceAccountStore: store) == nil,
                 "another ElevenLabs key keeps the voice")
         #expect(ServiceAccountRemovalFallback.transcriptionChoice(activeChoice: .elevenLabsScribe, serviceAccountStore: store) == nil)
@@ -211,12 +232,12 @@ struct ServiceAccountTests {
         #expect(roundTrippedModel.accountIdentifier == modelWithAccount.accountIdentifier)
     }
 
-    @Test func savingAModelWithAKeySavesTheAccountAndRemovingTheModelKeepsIt() {
+    @Test func savingAModelWithAKeySavesTheAccountAndRemovingTheModelKeepsIt() throws {
         let providerConfigurationStore = ProviderConfigurationStore()
         var mistralModel = LanguageModelProviderCatalog.preset(withIdentifier: "mistral")!.makeConfiguration()
         mistralModel.model = "mistral-test-\(UUID().uuidString.prefix(6))"
         let keyForThisTest = "mistral-key-\(UUID().uuidString)"
-        providerConfigurationStore.upsert(mistralModel, apiKey: keyForThisTest)
+        try providerConfigurationStore.upsert(mistralModel, apiKey: keyForThisTest)
         let savedModel = providerConfigurationStore.configurations.first { $0.id == mistralModel.id }
         #expect(savedModel?.accountIdentifier != nil)
         #expect(savedModel.map(providerConfigurationStore.isReady) == true)
@@ -225,7 +246,242 @@ struct ServiceAccountTests {
         let mistralAccount = ServiceAccountStore.shared.accounts.first { ServiceAccountStore.shared.key(for: $0) == keyForThisTest }
         #expect(mistralAccount != nil, "the key stays in Accounts for other models")
         if let mistralAccount {
-            ServiceAccountStore.shared.removeAccount(withIdentifier: mistralAccount.id)
+            try ServiceAccountStore.shared.removeAccount(withIdentifier: mistralAccount.id)
         }
+    }
+
+    // MARK: - A migrated model keeps its own key
+
+    private func makeOpenRouterModel(named modelName: String) -> ProviderConfiguration {
+        var configuration = LanguageModelProviderCatalog.preset(withIdentifier: "openrouter")!.makeConfiguration()
+        configuration.model = modelName
+        configuration.accountIdentifier = nil
+        return configuration
+    }
+
+    @Test func twoModelsOnOneServiceWithDifferentOldKeysEachResolveTheirOwnKeyWithoutASavedMapping() {
+        let (store, _) = makeIsolatedStore()
+        let workModel = makeOpenRouterModel(named: "work-model")
+        let homeModel = makeOpenRouterModel(named: "home-model")
+        // The import ran on an earlier launch, but the model-to-account mapping was never saved on the models.
+        store.importLegacyKeys([
+            ServiceAccountLegacyKeyItem(legacyKeychainAccountName: KeychainSecretStore.account(forProviderID: workModel.id), key: "sk-or-work", kind: openRouterKind, use: .languageModel(configurationIdentifier: workModel.id)),
+            ServiceAccountLegacyKeyItem(legacyKeychainAccountName: KeychainSecretStore.account(forProviderID: homeModel.id), key: "sk-or-home", kind: openRouterKind, use: .languageModel(configurationIdentifier: homeModel.id)),
+        ])
+        #expect(store.accounts.count == 2)
+        #expect(store.key(forLanguageModel: workModel) == "sk-or-work")
+        #expect(store.key(forLanguageModel: homeModel) == "sk-or-home")
+    }
+
+    @Test func theModelEditorIsGivenTheAccountOfTheModelsOwnOldKeyAndAnExplicitChoiceStaysAsPicked() throws {
+        let (store, _) = makeIsolatedStore()
+        let workModel = makeOpenRouterModel(named: "work-model")
+        let homeModel = makeOpenRouterModel(named: "home-model")
+        store.importLegacyKeys([
+            ServiceAccountLegacyKeyItem(legacyKeychainAccountName: KeychainSecretStore.account(forProviderID: workModel.id), key: "sk-or-work", kind: openRouterKind, use: .languageModel(configurationIdentifier: workModel.id)),
+            ServiceAccountLegacyKeyItem(legacyKeychainAccountName: KeychainSecretStore.account(forProviderID: homeModel.id), key: "sk-or-home", kind: openRouterKind, use: .languageModel(configurationIdentifier: homeModel.id)),
+        ])
+        let homeAccount = try #require(store.account(forLanguageModel: homeModel))
+        #expect(store.accountIdentifierShown(forLanguageModel: homeModel) == homeAccount.id)
+        var pickedModel = workModel
+        pickedModel.accountIdentifier = homeAccount.id
+        #expect(store.accountIdentifierShown(forLanguageModel: pickedModel) == homeAccount.id)
+    }
+
+    @Test func aModelWithAChosenAccountKeepsItEvenWhenAnotherAccountHoldsItsOldKeyName() {
+        let (store, _) = makeIsolatedStore()
+        var model = makeOpenRouterModel(named: "chosen-model")
+        store.importLegacyKeys([
+            ServiceAccountLegacyKeyItem(legacyKeychainAccountName: KeychainSecretStore.account(forProviderID: model.id), key: "sk-or-old", kind: openRouterKind, use: .languageModel(configurationIdentifier: model.id)),
+        ])
+        let chosenAccount = try! store.addAccount(kind: openRouterKind, key: "sk-or-chosen")
+        model.accountIdentifier = chosenAccount.id
+        #expect(store.key(forLanguageModel: model) == "sk-or-chosen")
+    }
+
+    @Test func aModelWithNoOldKeyNameInAnyAccountFallsBackToTheFirstAccountOfItsService() {
+        let (store, _) = makeIsolatedStore()
+        let firstAccount = try! store.addAccount(kind: openRouterKind, key: "sk-or-first")
+        _ = try! store.addAccount(kind: openRouterKind, key: "sk-or-second")
+        #expect(store.account(forLanguageModel: makeOpenRouterModel(named: "unknown-model"))?.id == firstAccount.id)
+    }
+
+    @Test func anOldKeyNameRecordedOnAnotherServicesAccountIsNeverUsed() {
+        let (store, _) = makeIsolatedStore()
+        let openRouterModel = makeOpenRouterModel(named: "router-model")
+        // An account of a different service that (wrongly) holds this model's old key name.
+        store.importLegacyKeys([
+            ServiceAccountLegacyKeyItem(legacyKeychainAccountName: KeychainSecretStore.account(forProviderID: openRouterModel.id), key: "sk-openai-other", kind: openAIKind, use: .languageModel(configurationIdentifier: openRouterModel.id)),
+        ])
+        #expect(store.account(forLanguageModel: openRouterModel) == nil)
+    }
+}
+
+// MARK: - A Keychain that refuses a key
+
+@MainActor
+struct ServiceAccountKeychainFailureTests {
+
+    private let openAIKind = ServiceAccountKind(provider: .openAI)
+
+    private func makeIsolatedStore() -> (
+        store: ServiceAccountStore,
+        secretStorage: InMemoryServiceAccountSecretStorage,
+        userDefaults: UserDefaults
+    ) {
+        let suiteName = "elfhub.tests.service-account-keychain-failures.\(UUID().uuidString)"
+        let userDefaults = UserDefaults(suiteName: suiteName)!
+        userDefaults.removePersistentDomain(forName: suiteName)
+        let secretStorage = InMemoryServiceAccountSecretStorage()
+        return (ServiceAccountStore(userDefaults: userDefaults, secretStorage: secretStorage), secretStorage, userDefaults)
+    }
+
+    @Test func addingAKeyTheKeychainRefusesThrowsAndSavesNoAccount() {
+        let (store, secretStorage, userDefaults) = makeIsolatedStore()
+        secretStorage.refusesAllWrites = true
+
+        #expect(throws: ServiceAccountStoreError.keychainWriteFailed) {
+            try store.addAccount(kind: openAIKind, key: "sk-refused-add")
+        }
+        #expect(store.accounts.isEmpty)
+        #expect(userDefaults.data(forKey: ServiceAccountStore.accountsDefaultsKey) == nil, "no account was recorded")
+        #expect(secretStorage.secretsByKeychainAccountName.isEmpty)
+    }
+
+    @Test func replacingAKeyTheKeychainRefusesThrowsAndKeepsTheOldKey() throws {
+        let (store, secretStorage, _) = makeIsolatedStore()
+        let account = try store.addAccount(kind: openAIKind, key: "sk-old-key")
+        secretStorage.refusesAllWrites = true
+
+        #expect(throws: ServiceAccountStoreError.keychainWriteFailed) {
+            try store.replaceKey(ofAccountWithIdentifier: account.id, with: "sk-new-key")
+        }
+        #expect(store.key(for: account) == "sk-old-key")
+    }
+
+    @Test func replacingAKeyWhoseOlderCopyIsRefusedPutsTheOldKeyBackEverywhere() throws {
+        let (store, secretStorage, _) = makeIsolatedStore()
+        store.importLegacyKeys([
+            ServiceAccountLegacyKeyItem(
+                legacyKeychainAccountName: "service-key-assemblyai",
+                key: "aai-old-key",
+                kind: ServiceAccountKind(provider: .assemblyAI),
+                use: .slot(.assemblyAITranscription)
+            ),
+        ])
+        let account = store.accounts[0]
+        secretStorage.setSecret("aai-old-key", forKeychainAccount: "service-key-assemblyai")
+        secretStorage.refusedKeychainAccountNames = ["service-key-assemblyai"]
+
+        #expect(throws: ServiceAccountStoreError.keychainWriteFailed) {
+            try store.replaceKey(ofAccountWithIdentifier: account.id, with: "aai-new-key")
+        }
+        #expect(store.key(for: account) == "aai-old-key")
+        secretStorage.refusedKeychainAccountNames = []
+        #expect(secretStorage.secret(forKeychainAccount: "service-key-assemblyai") == "aai-old-key")
+    }
+
+    @Test func aRefusedReplacementTellsWhoeverIsWatchingTheStoreSoTheShownKeyEndingMatchesWhatIsStored() throws {
+        let (store, secretStorage, _) = makeIsolatedStore()
+        let account = try store.addAccount(kind: openAIKind, key: "sk-old-key")
+        secretStorage.refusesAllWrites = true
+        var changeNotificationCount = 0
+        let changeSubscription = store.objectWillChange.sink { changeNotificationCount += 1 }
+
+        #expect(throws: ServiceAccountStoreError.keychainWriteFailed) {
+            try store.replaceKey(ofAccountWithIdentifier: account.id, with: "sk-new-key")
+        }
+        #expect(changeNotificationCount >= 1, "a refused replacement still asks the views to read the key again")
+        changeSubscription.cancel()
+    }
+
+    @Test func aRemovalRefusedPartWayKeepsTheAccountAndItsOwnKeyAndDropsTheOlderCopy() throws {
+        let (store, secretStorage, _) = makeIsolatedStore()
+        store.importLegacyKeys([
+            ServiceAccountLegacyKeyItem(
+                legacyKeychainAccountName: "service-key-assemblyai",
+                key: "aai-key",
+                kind: ServiceAccountKind(provider: .assemblyAI),
+                use: .slot(.assemblyAITranscription)
+            ),
+        ])
+        let account = store.accounts[0]
+        secretStorage.setSecret("aai-key", forKeychainAccount: "service-key-assemblyai")
+        secretStorage.refusedKeychainAccountNames = [account.keychainAccountName]
+
+        #expect(throws: ServiceAccountStoreError.keychainDeleteFailed) {
+            try store.removeAccount(withIdentifier: account.id)
+        }
+        #expect(store.accounts.map(\.id) == [account.id])
+        #expect(store.key(for: account) == "aai-key", "the account keeps the key it still uses")
+        #expect(secretStorage.secret(forKeychainAccount: "service-key-assemblyai") == nil, "the older copy went first")
+    }
+
+    @Test func removingAnAccountTheKeychainRefusesThrowsAndKeepsTheAccountAndItsKey() throws {
+        let (store, secretStorage, userDefaults) = makeIsolatedStore()
+        let account = try store.addAccount(kind: openAIKind, key: "sk-stays")
+        let accountsDataBeforeRemoval = userDefaults.data(forKey: ServiceAccountStore.accountsDefaultsKey)
+        secretStorage.refusesAllWrites = true
+
+        #expect(throws: ServiceAccountStoreError.keychainDeleteFailed) {
+            try store.removeAccount(withIdentifier: account.id)
+        }
+        #expect(store.accounts.map(\.id) == [account.id])
+        #expect(store.key(for: account) == "sk-stays")
+        #expect(userDefaults.data(forKey: ServiceAccountStore.accountsDefaultsKey) == accountsDataBeforeRemoval)
+    }
+
+    @Test func anImportTheKeychainRefusesSkipsTheKeyAndRetriesItOnTheNextLaunch() {
+        let (store, secretStorage, userDefaults) = makeIsolatedStore()
+        let legacyKeyItem = ServiceAccountLegacyKeyItem(
+            legacyKeychainAccountName: "service-key-elevenlabs",
+            key: "xi-legacy-key",
+            kind: ServiceAccountKind(provider: .elevenLabs),
+            use: .slot(.elevenLabsVoice)
+        )
+        secretStorage.refusesAllWrites = true
+
+        let refusedImport = store.importLegacyKeys([legacyKeyItem])
+        #expect(refusedImport.isEmpty)
+        #expect(store.accounts.isEmpty, "no account without a key, and the old name is not recorded")
+        #expect(userDefaults.data(forKey: ServiceAccountStore.accountsDefaultsKey) == nil)
+        #expect(!store.isSetUp(.elevenLabsVoice))
+
+        secretStorage.refusesAllWrites = false
+        let retriedImport = store.importLegacyKeys([legacyKeyItem])
+        #expect(retriedImport[.slot(.elevenLabsVoice)] != nil)
+        #expect(store.accounts.count == 1)
+        #expect(store.accounts[0].legacyKeychainAccountNames == ["service-key-elevenlabs"])
+        #expect(store.key(for: store.accounts[0]) == "xi-legacy-key")
+    }
+
+    @Test func savingAModelWithAKeyTheKeychainRefusesThrowsAndSavesNoModel() {
+        let providerConfigurationStore = ProviderConfigurationStore()
+        let refusingSecretStorage = InMemoryServiceAccountSecretStorage()
+        refusingSecretStorage.refusesAllWrites = true
+        let isolatedServiceAccountStore = ServiceAccountStore(
+            userDefaults: UserDefaults(suiteName: "elfhub.tests.service-account-keychain-failures.\(UUID().uuidString)")!,
+            secretStorage: refusingSecretStorage
+        )
+        var mistralModel = LanguageModelProviderCatalog.preset(withIdentifier: "mistral")!.makeConfiguration()
+        mistralModel.model = "mistral-refused-\(UUID().uuidString.prefix(6))"
+        let configurationCountBeforeSaving = providerConfigurationStore.configurations.count
+
+        #expect(throws: ServiceAccountStoreError.keychainWriteFailed) {
+            try providerConfigurationStore.upsert(
+                mistralModel,
+                apiKey: "mistral-refused-key",
+                serviceAccountStore: isolatedServiceAccountStore
+            )
+        }
+        #expect(providerConfigurationStore.configurations.count == configurationCountBeforeSaving)
+        #expect(isolatedServiceAccountStore.accounts.isEmpty)
+    }
+
+    @Test func theErrorMessagesTellTheUserWhatToDoAndNameNoKey() {
+        let writeMessage = ServiceAccountStoreError.keychainWriteFailed.localizedDescription
+        let deleteMessage = ServiceAccountStoreError.keychainDeleteFailed.localizedDescription
+        #expect(writeMessage == "Couldn't save the key to your Keychain. Unlock it or check Keychain Access, then try again.")
+        #expect(deleteMessage == "Couldn't remove the key from your Keychain, so the account is still here. Try again.")
     }
 }
