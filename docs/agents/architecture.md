@@ -133,7 +133,10 @@
   make one active; also pre-downloads Apple's SpeechTranscriber model (`AppleOnDeviceSpeechModelInstaller`, macOS 26+).
   Cloud models Ollama lists in `/api/tags` (non-empty `remote_host` or `remote_model`, or a name ending in `-cloud` or `:cloud`, any case)
   are left out of every "on this Mac" list (`OllamaWireFormat.parseInstalledModels`); a Dictate cleanup pick that is one is not used
-  (`DictationCleanupOnThisMac.providerConfigurationForSavedPick`: typed as heard, "no model on this Mac picked for cleanup").
+  (`DictationCleanupOnThisMac.providerConfigurationForSavedPick`). A saved cleanup pick is used, for cleanup and the key-down warm-up,
+  only when this session read `/api/tags` successfully (`OnDeviceModelAssistant.localModelNamesReadThisSession`; nil before a read and
+  after a failed one) and the pick is in that list; else the take is typed as heard ("no model on this Mac picked for cleanup"), and
+  the warm-up reads the list first if it hasn't been read, then sends nothing to a pick it can't clear.
 - **Guidance Encoding**: models with tool calling get the `point_at` / `annotate` function tools
   (`GuidanceToolDefinitions.toolDefinitions()`, `ToolCallGuidanceDecoder`) — never an acting tool; with action mode on they also get
   `hand_to_screen_agent` (see Point · Annotate · Act); others use text tags (`TagGuidanceDecoder`) and only point and annotate. Models with

@@ -2144,7 +2144,7 @@ final class CompanionManager: ObservableObject {
                 cleanupConfiguration = self.focusedFieldDictationController.cleanupOllamaModelName.flatMap {
                     DictationCleanupOnThisMac.providerConfigurationForSavedPick(
                         ollamaModelName: $0,
-                        cloudModelNames: self.onDeviceModelAssistant.cloudLanguageModelNames
+                        localModelNamesReadThisSession: self.onDeviceModelAssistant.localModelNamesReadThisSession
                     )
                 }
             } else {
@@ -2172,12 +2172,20 @@ final class CompanionManager: ObservableObject {
         focusedFieldDictationController.warmUpCleanupModel = { [weak self] in
             guard let self, !Self.isRunningUnitTests,
                   self.focusedFieldDictationController.cleanupModelChoice == .modelOnThisMac,
-                  let ollamaModelName = self.focusedFieldDictationController.cleanupOllamaModelName,
-                  !DictationCleanupOnThisMac.isCloudModel(
-                      ollamaModelName: ollamaModelName,
-                      cloudModelNames: self.onDeviceModelAssistant.cloudLanguageModelNames
-                  ) else { return }
-            DictationCleanupOnThisMac.warmUp(ollamaModelName: ollamaModelName)
+                  let ollamaModelName = self.focusedFieldDictationController.cleanupOllamaModelName else { return }
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                // The pick is cleared only by this session's list from Ollama on
+                // this Mac, so read it now if it hasn't been (or the read failed).
+                if self.onDeviceModelAssistant.localModelNamesReadThisSession == nil {
+                    await self.onDeviceModelAssistant.refreshInstalledLanguageModels()
+                }
+                guard DictationCleanupOnThisMac.providerConfigurationForSavedPick(
+                    ollamaModelName: ollamaModelName,
+                    localModelNamesReadThisSession: self.onDeviceModelAssistant.localModelNamesReadThisSession
+                ) != nil else { return }
+                DictationCleanupOnThisMac.warmUp(ollamaModelName: ollamaModelName)
+            }
         }
     }
 

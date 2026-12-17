@@ -330,10 +330,7 @@ struct DictationCleanupModelPicker: View {
         var modelNames = onDeviceModelAssistant.installedLanguageModels.map(\.name)
         if let savedModelName = focusedFieldDictationController.cleanupOllamaModelName,
            !modelNames.contains(where: { OllamaWireFormat.modelNamesMatch($0, savedModelName) }),
-           !DictationCleanupOnThisMac.isCloudModel(
-               ollamaModelName: savedModelName,
-               cloudModelNames: onDeviceModelAssistant.cloudLanguageModelNames
-           ) {
+           !OllamaWireFormat.isCloudModelName(savedModelName) {
             modelNames.append(savedModelName)
         }
         return modelNames

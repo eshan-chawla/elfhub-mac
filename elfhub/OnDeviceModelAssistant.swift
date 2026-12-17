@@ -189,8 +189,10 @@ enum OllamaWireFormat {
         for remoteKey in ["remote_host", "remote_model"] {
             if let remoteValue = modelEntry[remoteKey] as? String, !remoteValue.isEmpty { return true }
         }
-        guard let modelName = (modelEntry["name"] as? String) ?? (modelEntry["model"] as? String) else { return false }
-        return isCloudModelName(modelName)
+        // Either key may carry the cloud tag while the other is plain.
+        return ["name", "model"].contains { nameKey in
+            (modelEntry[nameKey] as? String).map(isCloudModelName) ?? false
+        }
     }
 
     static func isCloudModelName(_ modelName: String) -> Bool {
@@ -208,6 +210,17 @@ enum OllamaWireFormat {
             guard isCloudModelEntry(modelEntry) else { return nil }
             return (modelEntry["name"] as? String) ?? (modelEntry["model"] as? String)
         }
+    }
+
+    /// The local model names in a GET /api/tags answer, or nil when the answer
+    /// is missing or isn't a tags list: a failed read never counts as read.
+    static func localModelNamesIfRead(fromTagsResponse responseData: Data?) -> [String]? {
+        guard let responseData,
+              let json = try? JSONSerialization.jsonObject(with: responseData) as? [String: Any],
+              json["models"] is [[String: Any]] else {
+            return nil
+        }
+        return parseInstalledModels(fromTagsResponse: responseData).map(\.name)
     }
 
     /// Parses GET /api/tags.
@@ -253,8 +266,9 @@ enum OllamaWireFormat {
 final class OnDeviceModelAssistant: ObservableObject {
     @Published private(set) var ollamaServerStatus: OllamaServerStatus = .checking
     @Published private(set) var installedLanguageModels: [OllamaInstalledModel] = []
-    /// Cloud entries Ollama lists too; never offered as on this Mac.
-    @Published private(set) var cloudLanguageModelNames: [String] = []
+    /// The local model names from this session's last successful /api/tags
+    /// read; nil before any read, and after a failed one.
+    private(set) var localModelNamesReadThisSession: [String]?
     /// In-flight downloads keyed by model name.
     @Published private(set) var activeDownloadProgressByModelName: [String: OllamaDownloadProgress] = [:]
     @Published private(set) var lastProblemDescription: String?
@@ -283,7 +297,7 @@ final class OnDeviceModelAssistant: ObservableObject {
             await refreshInstalledLanguageModels()
         } else {
             installedLanguageModels = []
-            cloudLanguageModelNames = []
+            localModelNamesReadThisSession = nil
             ollamaServerStatus = Self.isOllamaApplicationInstalled ? .installedButNotRunning : .notInstalled
         }
     }
@@ -307,9 +321,11 @@ final class OnDeviceModelAssistant: ObservableObject {
     func refreshInstalledLanguageModels() async {
         var request = URLRequest(url: Self.ollamaBaseURL.appendingPathComponent("api/tags"))
         request.timeoutInterval = 4
-        guard let (responseData, _) = try? await URLSession.shared.data(for: request) else { return }
+        let responseData = (try? await URLSession.shared.data(for: request))
+            .flatMap { (data, response) in (response as? HTTPURLResponse)?.statusCode == 200 ? data : nil }
+        localModelNamesReadThisSession = OllamaWireFormat.localModelNamesIfRead(fromTagsResponse: responseData)
+        guard let responseData, localModelNamesReadThisSession != nil else { return }
         installedLanguageModels = OllamaWireFormat.parseInstalledModels(fromTagsResponse: responseData)
-        cloudLanguageModelNames = OllamaWireFormat.parseCloudModelNames(fromTagsResponse: responseData)
     }
 
     func isInstalled(modelName: String) -> Bool {

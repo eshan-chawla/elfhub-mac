@@ -50,15 +50,49 @@ struct DictationCleanupOnThisMacTests {
         #expect(!OllamaWireFormat.isCloudModelName("llama3.2:3b"))
     }
 
-    @Test func aSavedCloudPickIsNotUsedForCleanup() {
-        let cloudModelNames = OllamaWireFormat.parseCloudModelNames(fromTagsResponse: Data(Self.tagsResponseWithCloudEntries.utf8))
-        // Marked by the tags list only.
-        #expect(DictationCleanupOnThisMac.providerConfigurationForSavedPick(ollamaModelName: "hosted-a", cloudModelNames: cloudModelNames) == nil)
-        #expect(DictationCleanupOnThisMac.providerConfigurationForSavedPick(ollamaModelName: "hosted-a:latest", cloudModelNames: ["hosted-a"]) == nil)
-        // Marked by its name alone, with no list at all.
-        #expect(DictationCleanupOnThisMac.providerConfigurationForSavedPick(ollamaModelName: "Kimi-K2:CLOUD", cloudModelNames: []) == nil)
-        // An ordinary local model still gets its configuration.
-        #expect(DictationCleanupOnThisMac.providerConfigurationForSavedPick(ollamaModelName: "llama3.2:3b", cloudModelNames: cloudModelNames)?.model == "llama3.2:3b")
+    private static func localNamesRead(fromTags tagsJSON: String) -> [String]? {
+        OllamaWireFormat.localModelNamesIfRead(fromTagsResponse: Data(tagsJSON.utf8))
+    }
+
+    @Test func aSavedPickWithNoSuccessfulReadThisSessionIsNotUsed() {
+        // A host-marked cloud model with a plain name, before any list was read.
+        #expect(DictationCleanupOnThisMac.providerConfigurationForSavedPick(
+            ollamaModelName: "hosted-a", localModelNamesReadThisSession: nil) == nil)
+        #expect(DictationCleanupOnThisMac.providerConfigurationForSavedPick(
+            ollamaModelName: "llama3.2:3b", localModelNamesReadThisSession: nil) == nil)
+    }
+
+    @Test func aFailedReadNeverCountsAsRead() {
+        #expect(OllamaWireFormat.localModelNamesIfRead(fromTagsResponse: nil) == nil)
+        #expect(Self.localNamesRead(fromTags: "not json") == nil)
+        #expect(Self.localNamesRead(fromTags: #"{"error":"boom"}"#) == nil)
+        #expect(Self.localNamesRead(fromTags: #"{"models":[]}"#) == [])
+    }
+
+    @Test func aSavedPickListedAsCloudAfterASuccessfulReadIsNotUsed() {
+        let localNames = Self.localNamesRead(fromTags: Self.tagsResponseWithCloudEntries)
+        #expect(DictationCleanupOnThisMac.providerConfigurationForSavedPick(
+            ollamaModelName: "hosted-a", localModelNamesReadThisSession: localNames) == nil)
+        #expect(DictationCleanupOnThisMac.providerConfigurationForSavedPick(
+            ollamaModelName: "gpt-oss:120b", localModelNamesReadThisSession: localNames) == nil)
+        #expect(DictationCleanupOnThisMac.providerConfigurationForSavedPick(
+            ollamaModelName: "Kimi-K2:CLOUD", localModelNamesReadThisSession: localNames) == nil)
+        #expect(DictationCleanupOnThisMac.providerConfigurationForSavedPick(
+            ollamaModelName: "not-installed:7b", localModelNamesReadThisSession: localNames) == nil)
+    }
+
+    @Test func aSavedPickListedAsLocalAfterASuccessfulReadIsUsed() {
+        let localNames = Self.localNamesRead(fromTags: Self.tagsResponseWithCloudEntries)
+        #expect(DictationCleanupOnThisMac.providerConfigurationForSavedPick(
+            ollamaModelName: "llama3.2:3b", localModelNamesReadThisSession: localNames)?.model == "llama3.2:3b")
+        #expect(DictationCleanupOnThisMac.providerConfigurationForSavedPick(
+            ollamaModelName: "gemma3:4b", localModelNamesReadThisSession: localNames) != nil)
+    }
+
+    @Test func anEntryWhoseModelKeyEndsInCloudIsCloudEvenIfItsNameIsPlain() {
+        let tagsJSON = #"{"models":[{"name":"plain","model":"plain:cloud"},{"name":"fine","model":"fine:latest"}]}"#
+        #expect(Self.localNamesRead(fromTags: tagsJSON) == ["fine"])
+        #expect(OllamaWireFormat.parseCloudModelNames(fromTagsResponse: Data(tagsJSON.utf8)) == ["plain"])
     }
 
     @Test func aModelOnThisMacIsReachedThroughOllamaOnLocalhost() {
