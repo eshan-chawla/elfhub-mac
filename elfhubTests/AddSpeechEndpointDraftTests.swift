@@ -179,4 +179,108 @@ struct AddSpeechEndpointDraftTests {
         draft.chosenAccountIdentifier = secondGroqAccount.id
         #expect(draft.accountIdentifierForListing(in: serviceAccountStore) == secondGroqAccount.id)
     }
+
+    // MARK: - What the sheet shows and saves
+
+    @Test func eachLayerNamesItsSlotItsSheetAndItsEndpoint() {
+        #expect(SpeechEndpointLayer.speechToText.accountSlot == .whisperTranscription)
+        #expect(SpeechEndpointLayer.voice.accountSlot == .openAICompatibleVoice)
+        #expect(SpeechEndpointLayer.speechToText.addingTitle == "Add speech recognition")
+        #expect(SpeechEndpointLayer.voice.addingTitle == "Add a voice")
+        #expect(SpeechEndpointLayer.speechToText.endpointTitle(baseURL: WhisperTranscriptionEndpointPreset.groq.baseURL) == "Groq Whisper")
+        #expect(SpeechEndpointLayer.voice.endpointTitle(baseURL: SpeechSynthesisEndpointPreset.localKokoro.baseURL) == "Kokoro (on this Mac)")
+        #expect(SpeechEndpointLayer.voice.endpointTitle(baseURL: "https://speech.example.com/v1") == "Voice endpoint (speech.example.com)")
+    }
+
+    @Test func addingOverASetUpEndpointSaysWhichOneItReplaces() {
+        let groqDraft = AddSpeechEndpointDraft.adding(WhisperTranscriptionEndpointPreset.groq)
+        #expect(groqDraft.replacedEndpointNotice(isEndpointSlotSetUp: true, savedBaseURL: WhisperTranscriptionEndpointPreset.localFasterWhisper.baseURL)
+            == "Replaces Whisper server (this Mac).")
+        #expect(groqDraft.replacedEndpointNotice(isEndpointSlotSetUp: false, savedBaseURL: WhisperTranscriptionEndpointPreset.localFasterWhisper.baseURL) == nil)
+        let customVoiceDraft = AddSpeechEndpointDraft.addingCustomAddress(for: .voice)
+        #expect(customVoiceDraft.replacedEndpointNotice(isEndpointSlotSetUp: true, savedBaseURL: SpeechSynthesisEndpointPreset.openAI.baseURL)
+            == "Replaces OpenAI.")
+        let editingDraft = AddSpeechEndpointDraft.editing(layer: .voice, savedBaseURL: SpeechSynthesisEndpointPreset.openAI.baseURL,
+            savedModelName: "gpt-4o-mini-tts", savedVoiceName: "alloy", chosenAccountIdentifier: nil)
+        #expect(editingDraft.replacedEndpointNotice(isEndpointSlotSetUp: true, savedBaseURL: SpeechSynthesisEndpointPreset.openAI.baseURL) == nil,
+            "editing changes the saved endpoint, it doesn't replace it")
+    }
+
+    @Test func requestsUseTheTypedKeyElseTheListingAccountsKey() throws {
+        let (serviceAccountStore, _) = makeIsolatedStore()
+        var groqDraft = AddSpeechEndpointDraft.adding(WhisperTranscriptionEndpointPreset.groq)
+        #expect(groqDraft.keyForRequests(in: serviceAccountStore) == nil)
+        _ = try serviceAccountStore.addAccount(kind: ServiceAccountKind(provider: .groq), key: "gsk_saved_key_0001")
+        #expect(groqDraft.keyForRequests(in: serviceAccountStore) == "gsk_saved_key_0001")
+        groqDraft.keyInput = "  gsk_typed_key_0002\n"
+        #expect(groqDraft.keyForRequests(in: serviceAccountStore) == "gsk_typed_key_0002")
+        var customDraft = AddSpeechEndpointDraft.addingCustomAddress(for: .speechToText)
+        customDraft.addressInput = "https://speech.example.com/v1"
+        #expect(customDraft.keyForRequests(in: serviceAccountStore) == nil, "the Groq key never goes to another host")
+    }
+
+    @Test func aTypedKeyHiddenBehindASavedOneGetsANote() throws {
+        let (serviceAccountStore, _) = makeIsolatedStore()
+        var groqDraft = AddSpeechEndpointDraft.adding(WhisperTranscriptionEndpointPreset.groq)
+        groqDraft.keyInput = "gsk_typed_key_0009"
+        #expect(groqDraft.noteForTypedKeyHiddenBySavedKey(in: serviceAccountStore) == nil, "no saved key: the typed one is in view")
+        _ = try serviceAccountStore.addAccount(kind: ServiceAccountKind(provider: .groq), key: "gsk_saved_key_0001")
+        #expect(groqDraft.noteForTypedKeyHiddenBySavedKey(in: serviceAccountStore) == "Uses the key you entered (…0009).")
+        groqDraft.keyInput = "   "
+        #expect(groqDraft.noteForTypedKeyHiddenBySavedKey(in: serviceAccountStore) == nil)
+    }
+
+    @Test func savingWritesTheCleanedAddressAndTrimmedNames() {
+        var voiceDraft = AddSpeechEndpointDraft.addingCustomAddress(for: .voice)
+        voiceDraft.addressInput = " localhost:8880/v1/audio/speech "
+        voiceDraft.modelIdentifier = " kokoro "
+        voiceDraft.voiceName = "af_heart\n"
+        #expect(voiceDraft.endpointSettingsToSave
+            == SpeechEndpointSettingsToSave(baseURL: "http://localhost:8880/v1", modelName: "kokoro", voiceName: "af_heart"))
+        var speechToTextDraft = AddSpeechEndpointDraft.adding(WhisperTranscriptionEndpointPreset.groq)
+        speechToTextDraft.modelIdentifier = "whisper-large-v3-turbo "
+        #expect(speechToTextDraft.endpointSettingsToSave == SpeechEndpointSettingsToSave(
+            baseURL: WhisperTranscriptionEndpointPreset.groq.baseURL, modelName: "whisper-large-v3-turbo", voiceName: ""))
+    }
+
+    @Test func aModelTheListLacksStaysInTheTypedField() {
+        var draft = AddSpeechEndpointDraft.editing(layer: .speechToText, savedBaseURL: WhisperTranscriptionEndpointPreset.groq.baseURL,
+            savedModelName: "whisper-large-v3-turbo", savedVoiceName: "", chosenAccountIdentifier: nil)
+        draft.applyDetectedModels(["whisper-large-v3"], workingBaseURL: WhisperTranscriptionEndpointPreset.groq.baseURL)
+        #expect(draft.isTypingModelIdentifier && draft.modelIdentifier == "whisper-large-v3-turbo")
+        draft.applyDetectedModels(["whisper-large-v3-turbo", "whisper-large-v3"], workingBaseURL: WhisperTranscriptionEndpointPreset.groq.baseURL)
+        #expect(!draft.isTypingModelIdentifier, "a listed model is picked in the list")
+    }
+
+    @Test func onlyAnAddressOnThisMacRunsLocally() {
+        var draft = AddSpeechEndpointDraft.addingCustomAddress(for: .speechToText)
+        draft.addressInput = "localhost:8000/v1"
+        #expect(draft.runsLocally)
+        draft.addressInput = "http://192.168.1.20:8000/v1"
+        #expect(!draft.runsLocally)
+        draft.addressInput = WhisperTranscriptionEndpointPreset.groq.baseURL
+        #expect(!draft.runsLocally)
+    }
+
+    @Test func aCancelledLookupAsksNoFurtherAddress() async {
+        let askedBaseURLRecorder = AskedBaseURLRecorder()
+        let lookupTask = Task {
+            await SpeechEndpointModelLookup.lookUp(
+                candidateBaseURLs: ["https://speech.example.com", "https://speech.example.com/v1"], runsLocally: false
+            ) { candidateBaseURL in
+                askedBaseURLRecorder.askedBaseURLs.append(candidateBaseURL)
+                // What Cancel does to a request in flight: the task is cancelled and the request throws.
+                withUnsafeCurrentTask { currentTask in currentTask?.cancel() }
+                throw CancellationError()
+            }
+        }
+        _ = await lookupTask.value
+        #expect(askedBaseURLRecorder.askedBaseURLs == ["https://speech.example.com"])
+    }
+}
+
+/// A reference the lookup's closure can append to from inside its task.
+@MainActor
+private final class AskedBaseURLRecorder {
+    var askedBaseURLs: [String] = []
 }

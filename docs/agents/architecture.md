@@ -136,6 +136,19 @@
   endpoints, `isConfigured` of the Whisper provider and the removal fallback); a key saved for such a host is still sent, since the
   providers take it from the endpoint's account slot whatever the host. Rows say "on your network" for such an address. A chosen key
   account counts only for the address it belongs to (resolved by kind), never after the address moves to another host.
+  `AddSpeechEndpointSheet` (520 wide, like Add a model) is where both speech layers add and edit that endpoint: the add grid's endpoint
+  tiles (OpenAI, Groq, Whisper server; OpenAI, Kokoro server) open it on Connect with the preset filled in, "Custom URL…" beside each
+  layer's add button opens it empty, and the endpoint row's pencil opens it on Pick a model with the saved address, model, voice and the
+  slot's account, listing that address once in the background (silent on failure; applied only if the step and address are unchanged).
+  Connect: "Replaces <endpoint>." when adding over the layer's set-up slot, the local-server hint, the address, the key right under it
+  (`AccountKeyPicker` once the address has a host, a plain field before; a typed key a saved one hides gets "Uses the key you entered
+  (…a1b2)."); Continue lists models with the typed or listing account's key ("Looking for models…"; a failure in full and selectable
+  with "Type the model ID instead"). Pick a model: the address · key ending with Change, the layer's models as radio rows (a filter over
+  8), "Not listed? Type its ID" (a saved or preset model the list lacks stays in the field), and for a voice its name. Add / Save saves
+  a typed key first (a Keychain refusal shows inline and saves nothing), then the cleaned address and trimmed names, the slot's account
+  (`markSetUp` / `chooseAccount`), and makes a new endpoint the layer's choice (editing rebuilds the Whisper provider or redraws the
+  voice rows). Cancel and Esc stop the request themselves before closing; a cancelled lookup asks no further address and its outcome
+  is never shown. AssemblyAI, Scribe, OpenAI live, ElevenLabs, Apple and downloaded models keep their inline editors.
   The API format is guessed from a custom address's host until the user picks one in
   Advanced (`chooseAPIFormat`; a saved model's format counts as picked), and from then on the address is read in the picked format and
   never re-guessed, so changing a Claude-format proxy's address to rotate its key keeps its format and capabilities. Pick a model lists
@@ -244,7 +257,8 @@
   transcription socket, `gpt-live-transcribe`, 24 kHz PCM, no server turn detection, so `OpenAILiveCommitScheduler` commits at a 0.6 s
   pause after 1 s of speech or at 30 s; refused vocabulary or language is retried once without it), or any OpenAI-compatible
   `/audio/transcriptions` endpoint (`WhisperTranscriptionEndpointPreset`: OpenAI, Groq, local faster-whisper; OpenAI's own transcribe
-  models answer with `stream=true`, so the pill shows words while the upload is transcribed, `OpenAITranscriptionStreaming`).
+  models answer with `stream=true`, so the pill shows words while the upload is transcribed, `OpenAITranscriptionStreaming`), added
+  and edited in `AddSpeechEndpointSheet` (address and key first, then the model; see Adding a language model).
   ElevenLabs Scribe and OpenAI live keep the take's 16 kHz audio in memory (`TakeRecording`, ≤ 10 minutes, never on disk; the chat
   upload-model buffer has the same cap). `RecordingFallbackTranscriptionSession.start` returns at once and records from the first
   buffer; the stream (`LiveTranscriptionStream`) opens beside it in a task of its own, and the audio heard meanwhile waits for it
@@ -323,7 +337,8 @@
   Rachel counts as automatic —; each side Elf on ElevenLabs without a voice of its own gets one no other side Elf has, kept in its
   `ElfLocalSettings.automaticElevenLabsVoiceIdentifier` (`ElevenLabsVoiceAssignment`, `automaticElevenLabsVoiceIdentifier(for:)`), and
   its settings say which; samples with `previewElevenLabsVoice`), any OpenAI-compatible `/audio/speech` endpoint
-  (`SpeechSynthesisEndpointPreset`: OpenAI, local Kokoro), or off. Network voices play through `NetworkAudioSpeechSynthesisProvider`.
+  (`SpeechSynthesisEndpointPreset`: OpenAI, local Kokoro; added and edited in `AddSpeechEndpointSheet`, address and key first, then
+  the model and voice name), or off. Network voices play through `NetworkAudioSpeechSynthesisProvider`.
   Earcons (`CompanionEarcon`) mark accepted / needs-confirmation / failed. **Live captions** (off by default, Settings › Controls "Show
   live captions"): captions follow the voice, not the model stream —
   `SpeechSynthesisProvider.playPreparedSpeech(_:onPlaybackProgress:)` reports progress (Apple's voice through

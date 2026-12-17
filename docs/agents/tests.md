@@ -754,7 +754,10 @@ One entry per test file, with what it covers.
   retired OpenAI models; presets prefill; a bare host also tries `/v1`; a key is optional on this Mac and the user's network, not the
   internet; detected models never choose one; a voice needs a voice name; typing the model; editing keeps the key; a typed key is saved
   once; a key chosen for one host is never used for another address and a chosen account of the right kind wins; the lookup decision;
-  the speech key rule and the "on your network" label; a Whisper server on the network is configured without a key)
+  the speech key rule and the "on your network" label; a Whisper server on the network is configured without a key; for the sheet: each
+  layer's slot and titles, "Replaces <endpoint>." only when adding over a set-up slot, requests use the typed key else the listing
+  account's, the note when a saved key hides a typed one, what Save writes (cleaned address, trimmed names), a model the list lacks stays
+  in the typed field, only this Mac runs locally, and a cancelled lookup asks no further address)
 - `AddLanguageModelSearchTests` (keys recognised by prefix, a Cursor / Grok Build key included; a one-line note for a subscription,
   matched as whole words, with the providers that work here before Custom URL; only chat models listed; Grok and Groq told apart; a
   pasted address or key offers to use it, and "x.ai" / "claude.ai" also list their provider or note; a generic `sk-` key asks for its

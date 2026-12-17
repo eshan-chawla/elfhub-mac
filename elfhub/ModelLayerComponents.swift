@@ -9,6 +9,9 @@
 //      Mac; multimodal is optional).
 //   3. Text-to-speech — what talks back (on-device Apple voices, ElevenLabs,
 //      an OpenAI-compatible speech endpoint, or off).
+//  A speech or voice endpoint is added and edited in `AddSpeechEndpointSheet`
+//  (address and key first, then the model); the other choices keep an inline
+//  editor.
 //  Plus the on-device model assistant (download models to run locally) and
 //  the push-to-talk shortcut picker. Used by onboarding and the Models section.
 //
@@ -68,26 +71,6 @@ struct LayerFieldLabel: View {
         Text(text)
             .dsLabelStyle()
             .foregroundColor(DS.Colors.textTertiary)
-    }
-}
-
-/// Row of quick-fill buttons for an endpoint's presets.
-struct EndpointPresetButtons<Preset: Identifiable>: View {
-    let presets: [Preset]
-    let title: (Preset) -> String
-    let onSelect: (Preset) -> Void
-
-    var body: some View {
-        HStack(spacing: 6) {
-            Text("Quick fill:")
-                .font(DS.Typography.interface(size: 10))
-                .foregroundColor(DS.Colors.textTertiary)
-            ForEach(presets) { preset in
-                Button(title(preset)) { onSelect(preset) }
-                    .controlSize(.small)
-                    .pointerCursor()
-            }
-        }
     }
 }
 
@@ -308,6 +291,11 @@ struct RetiredTranscriptionModelNote: View {
     }
 }
 
+/// The speech-to-text layer: its rows (one in use), "Add speech recognition"
+/// and "Custom URL…". A Whisper / OpenAI-compatible endpoint — the add grid's
+/// OpenAI, Groq and Whisper server tiles, Custom URL… and its row's pencil —
+/// opens `AddSpeechEndpointSheet`; AssemblyAI, Scribe, OpenAI live, Apple's
+/// recognition and a downloaded model keep their inline editor.
 struct SpeechToTextLayerSection: View {
     @ObservedObject var companionManager: CompanionManager
     @ObservedObject var onDeviceModelAssistant: OnDeviceModelAssistant
@@ -315,10 +303,10 @@ struct SpeechToTextLayerSection: View {
     /// Keys are saved once per service (Settings › Providers & keys).
     @ObservedObject private var serviceAccountStore: ServiceAccountStore = .shared
 
-    @State private var whisperBaseURLInput = WhisperTranscriptionSettings.baseURL
-    @State private var whisperModelInput = WhisperTranscriptionSettings.modelName
-    /// The provider whose editor is open, or nil when just listing.
+    /// The provider whose inline editor is open, or nil when just listing.
     @State private var editingChoice: TranscriptionProviderChoice?
+    /// The endpoint sheet, when open: adding an endpoint, or editing the saved one.
+    @State private var speechEndpointSheetRequest: AddSpeechEndpointSheetRequest?
     /// True when the editor came from "Add": its button then makes it the
     /// one push-to-talk uses.
     @State private var isAddingNewChoice = false
@@ -339,7 +327,13 @@ struct SpeechToTextLayerSection: View {
                 if isShowingAddPicker {
                     addPicker
                 } else {
-                    ModelProviderAddButton(title: "Add speech recognition") { isShowingAddPicker = true }
+                    // "Custom URL…" sits beside the add button so a custom address and its key are one click away.
+                    HStack(spacing: 16) {
+                        ModelProviderAddButton(title: "Add speech recognition") { isShowingAddPicker = true }
+                        ModelProviderAddButton(title: "Custom URL…") {
+                            openSpeechEndpointSheet(with: AddSpeechEndpointDraft.addingCustomAddress(for: .speechToText))
+                        }
+                    }
                 }
                 SpeechRecognitionLanguagePicker(activeTranscriptionProviderChoice: companionManager.transcriptionProviderChoice)
                 TranscriptionVocabularyRow()
@@ -371,6 +365,13 @@ struct SpeechToTextLayerSection: View {
             Text(choicePendingRemoval == companionManager.transcriptionProviderChoice
                  ? "Push-to-talk switches to Apple's speech recognition. Its key stays in Settings › Providers & keys."
                  : "Its key stays in Settings › Providers & keys.")
+        }
+        .sheet(item: $speechEndpointSheetRequest) { openedSheetRequest in
+            AddSpeechEndpointSheet(
+                companionManager: companionManager,
+                initialDraft: openedSheetRequest.initialDraft,
+                onClose: { speechEndpointSheetRequest = nil }
+            )
         }
     }
 
@@ -472,35 +473,44 @@ struct SpeechToTextLayerSection: View {
     }
 
     private func startAdding(_ addChoice: SpeechToTextAddChoice) {
-        resetWhisperInputs()
-        if let endpointPreset = addChoice.endpointPreset {
-            whisperBaseURLInput = endpointPreset.baseURL
-            whisperModelInput = endpointPreset.modelName
-        }
         isShowingAddPicker = false
+        if let endpointPreset = addChoice.endpointPreset {
+            openSpeechEndpointSheet(with: AddSpeechEndpointDraft.adding(endpointPreset))
+            return
+        }
         isAddingNewChoice = true
         editingChoice = addChoice.transcriptionChoice
     }
 
     private func startEditing(_ transcriptionProviderChoice: TranscriptionProviderChoice) {
-        resetWhisperInputs()
+        if transcriptionProviderChoice == .openAICompatibleWhisper {
+            // Opens on Pick a model with what is saved and the key the slot uses now.
+            openSpeechEndpointSheet(with: AddSpeechEndpointDraft.editing(
+                layer: .speechToText,
+                savedBaseURL: WhisperTranscriptionSettings.baseURL,
+                savedModelName: WhisperTranscriptionSettings.modelName,
+                savedVoiceName: "",
+                chosenAccountIdentifier: serviceAccountStore.account(for: .whisperTranscription)?.id
+            ))
+            return
+        }
         isAddingNewChoice = false
         editingChoice = transcriptionProviderChoice
+    }
+
+    private func openSpeechEndpointSheet(with initialDraft: AddSpeechEndpointDraft) {
+        speechEndpointSheetRequest = AddSpeechEndpointSheetRequest(initialDraft: initialDraft)
     }
 
     // MARK: Editor
 
     private func editorPanel(for transcriptionProviderChoice: TranscriptionProviderChoice) -> some View {
-        let editorTitle = transcriptionProviderChoice == .openAICompatibleWhisper
-            ? SpeechToTextProviderList.whisperTitle(baseURL: whisperBaseURLInput)
-            : SpeechToTextProviderList.title(for: transcriptionProviderChoice, whisperBaseURL: whisperBaseURLInput)
         // Fields that save as they change (a key, a download) have nothing
-        // to cancel once set up; a new provider or an endpoint draft does.
-        let hasSomethingToCancel = isAddingNewChoice || transcriptionProviderChoice == .openAICompatibleWhisper
-        let cancelAction: (() -> Void)? = hasSomethingToCancel ? { cancelEditing() } : nil
+        // to cancel once set up; a new provider does.
+        let cancelAction: (() -> Void)? = isAddingNewChoice ? { cancelEditing() } : nil
         let primaryTitle: String = isAddingNewChoice ? "Use for speech recognition" : "Done"
         return ModelProviderEditorPanel(
-            title: editorTitle,
+            title: title(for: transcriptionProviderChoice),
             explanation: transcriptionProviderChoice.explanation,
             primaryTitle: primaryTitle,
             onPrimary: { finishEditing() },
@@ -538,7 +548,8 @@ struct SpeechToTextLayerSection: View {
                     }
                 )
             case .openAICompatibleWhisper:
-                whisperEndpointFields
+                // Never opened inline: the endpoint is added and edited in `AddSpeechEndpointSheet`.
+                EmptyView()
             case .onDeviceModel:
                 OnDeviceVoiceModelSection(kind: .speechToText, onActiveModelChanged: {
                     companionManager.applyTranscriptionProviderChoice()
@@ -548,9 +559,6 @@ struct SpeechToTextLayerSection: View {
     }
 
     private func finishEditing() {
-        if editingChoice == .openAICompatibleWhisper {
-            saveWhisperEndpoint()
-        }
         // The row stays in the list from now on, with the key it picked.
         if let editingSlot = editingChoice.flatMap(Self.accountSlot(for:)) {
             serviceAccountStore.markSetUp(editingSlot, accountIdentifier: serviceAccountStore.account(for: editingSlot)?.id)
@@ -574,7 +582,6 @@ struct SpeechToTextLayerSection: View {
     }
 
     private func cancelEditing() {
-        resetWhisperInputs()
         editingChoice = nil
         isAddingNewChoice = false
     }
@@ -591,7 +598,6 @@ struct SpeechToTextLayerSection: View {
         case .openAICompatibleWhisper:
             serviceAccountStore.clearSetUp(.whisperTranscription)
             WhisperTranscriptionSettings.resetEndpoint()
-            resetWhisperInputs()
         case .appleOnDevice, .onDeviceModel:
             return
         }
@@ -604,57 +610,6 @@ struct SpeechToTextLayerSection: View {
         } else {
             companionManager.applyTranscriptionProviderChoice()
         }
-    }
-
-    private var whisperEndpointFields: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            EndpointPresetButtons(
-                presets: WhisperTranscriptionEndpointPreset.allCases,
-                title: { $0.displayName },
-                onSelect: { whisperTranscriptionEndpointPreset in
-                    whisperBaseURLInput = whisperTranscriptionEndpointPreset.baseURL
-                    whisperModelInput = whisperTranscriptionEndpointPreset.modelName
-                }
-            )
-
-            LayerFieldLabel(text: "Endpoint and model")
-            HStack(spacing: 6) {
-                TextField(WhisperTranscriptionSettings.defaultBaseURL, text: $whisperBaseURLInput)
-                    .textFieldStyle(.roundedBorder)
-                TextField(WhisperTranscriptionSettings.defaultModelName, text: $whisperModelInput)
-                    .textFieldStyle(.roundedBorder)
-                    .frame(width: 170)
-            }
-            Text("A local server such as faster-whisper-server / Speaches at http://localhost:8000/v1 keeps your voice on this Mac and needs no key.")
-                .font(DS.Typography.interface(size: 10))
-                .foregroundColor(DS.Colors.textTertiary)
-                .fixedSize(horizontal: false, vertical: true)
-
-            // The key comes from the account of the address's service (an
-            // OpenAI key saved for a model works here too).
-            if let whisperAccountKind = ServiceAccountKind.forBaseURL(whisperBaseURLInput) {
-                AccountKeyPicker(
-                    kind: whisperAccountKind,
-                    chosenAccountIdentifier: serviceAccountStore.chosenAccountIdentifier(for: .whisperTranscription),
-                    isKeyOptional: ModelEndpointAddress.isKeyOptionalForSpeech(whisperBaseURLInput),
-                    onChooseAccount: { chosenAccountIdentifier in
-                        serviceAccountStore.chooseAccount(chosenAccountIdentifier, for: .whisperTranscription)
-                        companionManager.applyTranscriptionProviderChoice()
-                    }
-                )
-            }
-        }
-    }
-
-    private func resetWhisperInputs() {
-        whisperBaseURLInput = WhisperTranscriptionSettings.baseURL
-        whisperModelInput = WhisperTranscriptionSettings.modelName
-    }
-
-    private func saveWhisperEndpoint() {
-        WhisperTranscriptionSettings.baseURL = whisperBaseURLInput.trimmingCharacters(in: .whitespaces)
-        WhisperTranscriptionSettings.modelName = whisperModelInput.trimmingCharacters(in: .whitespaces)
-        companionManager.applyTranscriptionProviderChoice()
     }
 }
 
@@ -1005,19 +960,23 @@ struct OnDeviceLanguageModelAssistantView: View {
 
 // MARK: - 3. Text-to-speech
 
+/// The voice layer: its rows (one in use), "Add a voice" and "Custom URL…".
+/// An OpenAI-compatible voice endpoint — the add grid's OpenAI and Kokoro
+/// server tiles, Custom URL… and its row's pencil — opens
+/// `AddSpeechEndpointSheet`; Apple voices, ElevenLabs and a downloaded voice
+/// keep their inline editor.
 struct TextToSpeechLayerSection: View {
     @ObservedObject var companionManager: CompanionManager
     @ObservedObject private var onDeviceVoiceModelStore = OnDeviceVoiceModelLayers.shared.store
     /// Keys are saved once per service (Settings › Providers & keys).
     @ObservedObject private var serviceAccountStore: ServiceAccountStore = .shared
 
-    @State private var speechBaseURLInput = OpenAICompatibleSpeechSettings.baseURL
-    @State private var speechModelInput = OpenAICompatibleSpeechSettings.modelName
-    @State private var speechVoiceInput = OpenAICompatibleSpeechSettings.voiceName
     @State private var selectedSystemVoiceIdentifier = SystemVoiceSettings.selectedVoiceIdentifier ?? ""
     @State private var isShowingSystemVoiceChooser = false
-    /// The voice whose editor is open, or nil when just listing.
+    /// The voice whose inline editor is open, or nil when just listing.
     @State private var editingMode: SpeechOutputMode?
+    /// The endpoint sheet, when open: adding a voice endpoint, or editing the saved one.
+    @State private var speechEndpointSheetRequest: AddSpeechEndpointSheetRequest?
     /// True when the editor came from "Add": its button then makes it the
     /// voice in use.
     @State private var isAddingNewMode = false
@@ -1038,7 +997,13 @@ struct TextToSpeechLayerSection: View {
                 if isShowingAddPicker {
                     addPicker
                 } else {
-                    ModelProviderAddButton(title: "Add a voice") { isShowingAddPicker = true }
+                    // "Custom URL…" sits beside the add button so a custom address and its key are one click away.
+                    HStack(spacing: 16) {
+                        ModelProviderAddButton(title: "Add a voice") { isShowingAddPicker = true }
+                        ModelProviderAddButton(title: "Custom URL…") {
+                            openSpeechEndpointSheet(with: AddSpeechEndpointDraft.addingCustomAddress(for: .voice))
+                        }
+                    }
                 }
             }
 
@@ -1078,6 +1043,13 @@ struct TextToSpeechLayerSection: View {
             Text(modePendingRemoval == companionManager.speechOutputMode
                  ? "Your Elf switches to Apple's voices. Its key stays in Settings › Providers & keys."
                  : "Its key stays in Settings › Providers & keys.")
+        }
+        .sheet(item: $speechEndpointSheetRequest) { openedSheetRequest in
+            AddSpeechEndpointSheet(
+                companionManager: companionManager,
+                initialDraft: openedSheetRequest.initialDraft,
+                onClose: { speechEndpointSheetRequest = nil }
+            )
         }
     }
 
@@ -1176,36 +1148,44 @@ struct TextToSpeechLayerSection: View {
     }
 
     private func startAdding(_ addChoice: TextToSpeechAddChoice) {
-        resetOpenAICompatibleSpeechInputs()
-        if let endpointPreset = addChoice.endpointPreset {
-            speechBaseURLInput = endpointPreset.baseURL
-            speechModelInput = endpointPreset.modelName
-            speechVoiceInput = endpointPreset.voiceName
-        }
         isShowingAddPicker = false
+        if let endpointPreset = addChoice.endpointPreset {
+            openSpeechEndpointSheet(with: AddSpeechEndpointDraft.adding(endpointPreset))
+            return
+        }
         isAddingNewMode = true
         editingMode = addChoice.outputMode
     }
 
     private func startEditing(_ speechOutputMode: SpeechOutputMode) {
-        resetOpenAICompatibleSpeechInputs()
+        if speechOutputMode == .openAICompatibleSpeech {
+            // Opens on Pick a model with what is saved and the key the slot uses now.
+            openSpeechEndpointSheet(with: AddSpeechEndpointDraft.editing(
+                layer: .voice,
+                savedBaseURL: OpenAICompatibleSpeechSettings.baseURL,
+                savedModelName: OpenAICompatibleSpeechSettings.modelName,
+                savedVoiceName: OpenAICompatibleSpeechSettings.voiceName,
+                chosenAccountIdentifier: serviceAccountStore.account(for: .openAICompatibleVoice)?.id
+            ))
+            return
+        }
         isAddingNewMode = false
         editingMode = speechOutputMode
+    }
+
+    private func openSpeechEndpointSheet(with initialDraft: AddSpeechEndpointDraft) {
+        speechEndpointSheetRequest = AddSpeechEndpointSheetRequest(initialDraft: initialDraft)
     }
 
     // MARK: Editor
 
     private func editorPanel(for speechOutputMode: SpeechOutputMode) -> some View {
-        let editorTitle = speechOutputMode == .openAICompatibleSpeech
-            ? TextToSpeechProviderList.openAICompatibleTitle(baseURL: speechBaseURLInput)
-            : title(for: speechOutputMode)
         // Fields that save as they change (a key, a voice, a download) have
-        // nothing to cancel once set up; a new voice or an endpoint draft does.
-        let hasSomethingToCancel = isAddingNewMode || speechOutputMode == .openAICompatibleSpeech
-        let cancelAction: (() -> Void)? = hasSomethingToCancel ? { cancelEditing() } : nil
+        // nothing to cancel once set up; a new voice does.
+        let cancelAction: (() -> Void)? = isAddingNewMode ? { cancelEditing() } : nil
         let primaryTitle: String = isAddingNewMode ? "Use this voice" : "Done"
         return ModelProviderEditorPanel(
-            title: editorTitle,
+            title: title(for: speechOutputMode),
             explanation: speechOutputMode.explanation,
             primaryTitle: primaryTitle,
             onPrimary: { finishEditing() },
@@ -1217,7 +1197,8 @@ struct TextToSpeechLayerSection: View {
             case .elevenLabs:
                 elevenLabsFields
             case .openAICompatibleSpeech:
-                openAICompatibleSpeechFields
+                // Never opened inline: the endpoint is added and edited in `AddSpeechEndpointSheet`.
+                EmptyView()
             case .onDeviceModel:
                 OnDeviceVoiceModelSection(kind: .textToSpeech, onActiveModelChanged: {
                     companionManager.objectWillChange.send()
@@ -1229,9 +1210,6 @@ struct TextToSpeechLayerSection: View {
     }
 
     private func finishEditing() {
-        if editingMode == .openAICompatibleSpeech {
-            saveOpenAICompatibleSpeechSettings()
-        }
         // The row stays in the list from now on, with the key it picked.
         if let editingSlot = editingMode.flatMap(Self.accountSlot(for:)) {
             serviceAccountStore.markSetUp(editingSlot, accountIdentifier: serviceAccountStore.account(for: editingSlot)?.id)
@@ -1244,7 +1222,6 @@ struct TextToSpeechLayerSection: View {
     }
 
     private func cancelEditing() {
-        resetOpenAICompatibleSpeechInputs()
         editingMode = nil
         isAddingNewMode = false
     }
@@ -1266,7 +1243,6 @@ struct TextToSpeechLayerSection: View {
         case .openAICompatibleSpeech:
             serviceAccountStore.clearSetUp(.openAICompatibleVoice)
             OpenAICompatibleSpeechSettings.resetEndpoint()
-            resetOpenAICompatibleSpeechInputs()
         case .system, .onDeviceModel, .off:
             return
         }
@@ -1276,12 +1252,6 @@ struct TextToSpeechLayerSection: View {
         } else {
             companionManager.objectWillChange.send()
         }
-    }
-
-    private func resetOpenAICompatibleSpeechInputs() {
-        speechBaseURLInput = OpenAICompatibleSpeechSettings.baseURL
-        speechModelInput = OpenAICompatibleSpeechSettings.modelName
-        speechVoiceInput = OpenAICompatibleSpeechSettings.voiceName
     }
 
     /// The chosen voice (or the system default) with a button that opens the
@@ -1371,56 +1341,6 @@ struct TextToSpeechLayerSection: View {
                 onSelect: { companionManager.setElevenLabsVoiceIdentifier($0) }
             )
         }
-    }
-
-    private var openAICompatibleSpeechFields: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            EndpointPresetButtons(
-                presets: SpeechSynthesisEndpointPreset.allCases,
-                title: { $0.displayName },
-                onSelect: { speechSynthesisEndpointPreset in
-                    speechBaseURLInput = speechSynthesisEndpointPreset.baseURL
-                    speechModelInput = speechSynthesisEndpointPreset.modelName
-                    speechVoiceInput = speechSynthesisEndpointPreset.voiceName
-                }
-            )
-
-            LayerFieldLabel(text: "Endpoint, model and voice")
-            TextField(SpeechSynthesisEndpointPreset.openAI.baseURL, text: $speechBaseURLInput)
-                .textFieldStyle(.roundedBorder)
-            HStack(spacing: 6) {
-                TextField("model", text: $speechModelInput)
-                    .textFieldStyle(.roundedBorder)
-                TextField("voice", text: $speechVoiceInput)
-                    .textFieldStyle(.roundedBorder)
-                    .frame(width: 120)
-            }
-            Text("Kokoro-FastAPI runs a natural voice on this Mac at http://localhost:8880/v1 with no key.")
-                .font(DS.Typography.interface(size: 10))
-                .foregroundColor(DS.Colors.textTertiary)
-                .fixedSize(horizontal: false, vertical: true)
-
-            // The key comes from the account of the address's service (an
-            // OpenAI key saved for a model works here too).
-            if let voiceAccountKind = ServiceAccountKind.forBaseURL(speechBaseURLInput) {
-                AccountKeyPicker(
-                    kind: voiceAccountKind,
-                    chosenAccountIdentifier: serviceAccountStore.chosenAccountIdentifier(for: .openAICompatibleVoice),
-                    isKeyOptional: ModelEndpointAddress.isKeyOptionalForSpeech(speechBaseURLInput),
-                    onChooseAccount: { chosenAccountIdentifier in
-                        serviceAccountStore.chooseAccount(chosenAccountIdentifier, for: .openAICompatibleVoice)
-                        companionManager.objectWillChange.send()
-                    }
-                )
-            }
-        }
-    }
-
-    private func saveOpenAICompatibleSpeechSettings() {
-        OpenAICompatibleSpeechSettings.baseURL = speechBaseURLInput.trimmingCharacters(in: .whitespaces)
-        OpenAICompatibleSpeechSettings.modelName = speechModelInput.trimmingCharacters(in: .whitespaces)
-        OpenAICompatibleSpeechSettings.voiceName = speechVoiceInput.trimmingCharacters(in: .whitespaces)
-        companionManager.objectWillChange.send()
     }
 }
 

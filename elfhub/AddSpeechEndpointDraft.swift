@@ -14,6 +14,38 @@ import Foundation
 enum SpeechEndpointLayer: Equatable {
     case speechToText
     case voice
+
+    /// The one saved endpoint each layer has, and the key account it picked.
+    var accountSlot: ServiceAccountSlot {
+        switch self {
+        case .speechToText: return .whisperTranscription
+        case .voice: return .openAICompatibleVoice
+        }
+    }
+
+    /// The sheet's title when adding, the same words as the layer's add button.
+    var addingTitle: String {
+        switch self {
+        case .speechToText: return "Add speech recognition"
+        case .voice: return "Add a voice"
+        }
+    }
+
+    /// The endpoint's name as its row in the layer shows it.
+    func endpointTitle(baseURL: String) -> String {
+        switch self {
+        case .speechToText: return SpeechToTextProviderList.whisperTitle(baseURL: baseURL)
+        case .voice: return TextToSpeechProviderList.openAICompatibleTitle(baseURL: baseURL)
+        }
+    }
+}
+
+/// What saving an endpoint writes into its layer's settings.
+struct SpeechEndpointSettingsToSave: Equatable {
+    let baseURL: String
+    let modelName: String
+    /// Empty for speech-to-text, which has no voice.
+    let voiceName: String
 }
 
 enum AddSpeechEndpointStep: Equatable {
@@ -154,6 +186,18 @@ struct AddSpeechEndpointDraft: Equatable {
         ModelEndpointAddress.host(of: cleanedAddress) != nil
     }
 
+    /// A server on this Mac, so a failed connection asks whether it is running (as for a model on this Mac).
+    var runsLocally: Bool {
+        LocalModelServerPreset.isLocalBaseURL(cleanedAddress)
+    }
+
+    /// "Replaces Groq Whisper." when adding takes the place of the endpoint already set up in the
+    /// layer's one slot; nil when nothing is set up there, or when editing that endpoint itself.
+    func replacedEndpointNotice(isEndpointSlotSetUp: Bool, savedBaseURL: String) -> String? {
+        guard !isEditingExisting, isEndpointSlotSetUp else { return nil }
+        return "Replaces \(layer.endpointTitle(baseURL: savedBaseURL))."
+    }
+
     /// The address, and for a bare host `/v1` too, in the order Continue asks them.
     var listingBaseURLCandidates: [String] {
         ModelEndpointAddress.candidateBaseURLs(forNormalizedAddress: cleanedAddress, kind: .openAICompatible)
@@ -167,13 +211,26 @@ struct AddSpeechEndpointDraft: Equatable {
         return canContinueFromConnect && hasModel && (layer == .speechToText || hasVoice)
     }
 
+    /// The cleaned address and the names without the space or newline a paste often brings, which
+    /// the service would reject.
+    var endpointSettingsToSave: SpeechEndpointSettingsToSave {
+        SpeechEndpointSettingsToSave(
+            baseURL: cleanedAddress,
+            modelName: modelIdentifier.trimmingCharacters(in: .whitespacesAndNewlines),
+            voiceName: layer == .voice ? voiceName.trimmingCharacters(in: .whitespacesAndNewlines) : ""
+        )
+    }
+
     /// Moves to Pick a model with what the server listed. The model already set (a preset's or the
-    /// saved one) stays; a model is never chosen for the user.
+    /// saved one) stays; a model is never chosen for the user. One the list doesn't have stays in view
+    /// in the typed field rather than seeming lost.
     mutating func applyDetectedModels(_ modelIdentifiers: [String], workingBaseURL: String) {
         detectedModelIdentifiers = SpeechModelListFilter.models(from: modelIdentifiers, for: layer, baseURL: workingBaseURL)
         addressInput = workingBaseURL
         step = .pickModel
-        isTypingModelIdentifier = detectedModelIdentifiers.isEmpty
+        let currentModelIdentifier = modelIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
+        let isCurrentModelMissingFromList = !currentModelIdentifier.isEmpty && !detectedModelIdentifiers.contains(currentModelIdentifier)
+        isTypingModelIdentifier = detectedModelIdentifiers.isEmpty || isCurrentModelMissingFromList
     }
 
     mutating func skipToTypingModelIdentifier() {
@@ -192,6 +249,23 @@ struct AddSpeechEndpointDraft: Equatable {
     func accountIdentifierForListing(in serviceAccountStore: ServiceAccountStore) -> UUID? {
         guard let accountKind else { return nil }
         return serviceAccountStore.resolvedAccount(for: accountKind, chosenAccountIdentifier: chosenAccountIdentifier)?.id
+    }
+
+    /// What the sheet's model list request sends: the key typed here, else the listing account's key.
+    func keyForRequests(in serviceAccountStore: ServiceAccountStore) -> String? {
+        let trimmedTypedKey = keyInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedTypedKey.isEmpty { return trimmedTypedKey }
+        return accountIdentifierForListing(in: serviceAccountStore)
+            .flatMap { serviceAccountStore.account(withIdentifier: $0) }
+            .flatMap { serviceAccountStore.key(for: $0) }
+    }
+
+    /// The key picker shows a saved key of this service and hides a typed one, which is still the one
+    /// requests use and Save keeps; this line says so, with only its last four characters.
+    func noteForTypedKeyHiddenBySavedKey(in serviceAccountStore: ServiceAccountStore) -> String? {
+        let trimmedTypedKey = keyInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedTypedKey.isEmpty, let accountKind, !serviceAccountStore.accounts(of: accountKind).isEmpty else { return nil }
+        return "Uses the key you entered (\(ServiceAccountResolver.keyEnding(trimmedTypedKey)))."
     }
 
     /// Saves a typed key (the same key twice is one account) and returns its account; with no typed key,
@@ -215,6 +289,8 @@ enum SpeechEndpointModelLookup {
 
     /// Asks each candidate address in turn, stopping at the first list with models, then lets
     /// `ModelEndpointListing.decision` choose what to show (the same choice as Add a model).
+    /// A cancelled lookup (Cancel, Change, a newer Continue) asks no further address; its caller
+    /// checks for cancellation before using the outcome.
     static func lookUp(
         candidateBaseURLs: [String],
         runsLocally: Bool,
@@ -222,6 +298,7 @@ enum SpeechEndpointModelLookup {
     ) async -> Outcome {
         var listingAttempts: [ModelEndpointListingAttempt] = []
         for candidateBaseURL in candidateBaseURLs {
+            if Task.isCancelled { break }
             do {
                 let modelIdentifiers = try await listModels(candidateBaseURL)
                 listingAttempts.append(.listed(baseURL: candidateBaseURL, modelIdentifiers: modelIdentifiers))

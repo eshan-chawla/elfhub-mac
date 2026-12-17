@@ -1023,7 +1023,8 @@ private struct AddLanguageModelKeyField: View {
     }
 }
 
-private struct AddLanguageModelLabeledField<FieldContent: View>: View {
+/// A field under its label; shared with `AddSpeechEndpointSheet` so both sheets look alike.
+struct AddLanguageModelLabeledField<FieldContent: View>: View {
     let label: String
     @ViewBuilder let field: () -> FieldContent
 
@@ -1106,8 +1107,9 @@ private struct AddLanguageModelKeyNotice: View {
     }
 }
 
-/// One model in the Pick a model list, with the radio look of the model rows.
-private struct AddLanguageModelIdentifierRow: View {
+/// One model in the Pick a model list, with the radio look of the model rows;
+/// `AddSpeechEndpointSheet` lists speech and voice models with it too.
+struct AddLanguageModelIdentifierRow: View {
     static let rowHeight: CGFloat = 28
     static let rowSpacing: CGFloat = 2
     static let listPadding: CGFloat = 4

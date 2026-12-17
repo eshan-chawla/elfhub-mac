@@ -100,14 +100,15 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   — no model or voice settings and no Quit (those live in Settings, the Dock and ⌘Q); points to the main window until setup is complete.
 - **`CompanionPanelComponents.swift`** (~370 lines) — Shared rows for panel and main window: `InputModePicker`, `SoundCuesToggleRow`,
   `SettingsToggleRow`, `LaunchAtLoginToggleRow`, permission rows.
-- **`ModelLayerComponents.swift`** (~1550 lines) — The three model-layer sections, each a list + "Add" grid + inline editor (the language
-  model's add and edit are the Add a model sheet; keys through `AccountKeyPicker`; removing a row keeps its key): `SpeechToTextLayerSection`
-  (Apple, AssemblyAI, ElevenLabs Scribe with its model picker and "Dictate with Scribe v3", OpenAI live, a Whisper endpoint, a downloaded
-  speech model; the language picker and `TranscriptionVocabularyRow`, "Words to recognize"), `LanguageModelLayerSection`
-  (`ProviderSettingsView` + the text-only note + the ChatGPT sign-in finisher), `TextToSpeechLayerSection` (Apple voices, ElevenLabs, an
-  OpenAI-compatible voice, a downloaded voice, Don't speak; Preview voice); key fields and endpoint presets, the on-device model assistant
-  view (Ollama downloads, opened from the Add a model sheet's Ollama row), Apple speech model status, `PushToTalkShortcutPicker`,
-  `EscapeShortcutInfoRow`, `KeyCapsule`.
+- **`ModelLayerComponents.swift`** (~1480 lines) — The three model-layer sections, each a list + "Add" grid (the language model's add and
+  edit are the Add a model sheet; speech endpoints open `AddSpeechEndpointSheet` — the grid's endpoint tiles, "Custom URL…" beside each
+  speech layer's add button and the endpoint row's pencil; the other speech and voice choices keep an inline editor; keys through
+  `AccountKeyPicker`; removing a row keeps its key): `SpeechToTextLayerSection` (Apple, AssemblyAI, ElevenLabs Scribe with its model
+  picker and "Dictate with Scribe v3", OpenAI live, a Whisper endpoint, a downloaded speech model; the language picker,
+  `TranscriptionVocabularyRow`, "Words to recognize", and the retired-model note), `LanguageModelLayerSection` (`ProviderSettingsView` +
+  the text-only note + the ChatGPT sign-in finisher), `TextToSpeechLayerSection` (Apple voices, ElevenLabs, an OpenAI-compatible voice, a
+  downloaded voice, Don't speak; Preview voice); the on-device model assistant view (Ollama downloads, opened from the Add a model
+  sheet's Ollama row), Apple speech model status, `PushToTalkShortcutPicker`, `EscapeShortcutInfoRow`, `KeyCapsule`.
 - **`LanguageModelProviderCatalog.swift`** (~275 lines) — Language-model provider presets (cloud APIs with key pages, on-this-Mac servers)
   that build `ProviderConfiguration`s, each with a one-line setup hint for Connect, a one-line search summary (xAI: "Grok models, with an
   xAI API key"; Groq: "Fast open models … (not Grok)") and search aliases; `customOpenAICompatibleConfiguration` (text-only with tools
@@ -384,12 +385,24 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `keyToSave`, `showsKeyFieldOnPickModelStep`, `typedKeyNotice`), the base URLs to list, `applyDetectedModels` (keeps the address that
   answered, chat models only, never picks a model), `applyCapabilityCheckResult` (an inconclusive capability keeps its value), and whether
   Continue and Save are possible and Save runs the capability check (a new model, or a changed model or address).
-- **`AddSpeechEndpointDraft.swift`** (~245 lines) — Pure logic of adding a custom speech-to-text or voice endpoint: `SpeechEndpointAddress`
-  (the model-address cleanup minus a pasted `/audio/transcriptions|translations|speech`), `SpeechModelListFilter` (a layer's own models,
-  never OpenAI's retired ones), `AddSpeechEndpointDraft` (steps Connect → Pick a model, presets, editing, the key rule, saving a typed key
-  once) and `SpeechEndpointModelLookup` (asks each candidate address, then `ModelEndpointListing.decision`).
+- **`AddSpeechEndpointDraft.swift`** (~320 lines) — Pure logic of adding a custom speech-to-text or voice endpoint: `SpeechEndpointLayer`
+  (its account slot, the sheet's adding title, the endpoint's row title), `SpeechEndpointAddress` (the model-address cleanup minus a pasted
+  `/audio/transcriptions|translations|speech`), `SpeechModelListFilter` (a layer's own models, never OpenAI's retired ones),
+  `AddSpeechEndpointDraft` (steps Connect → Pick a model, presets, editing, the key rule, the key requests send and the note when a saved
+  key hides a typed one, "Replaces <endpoint>.", a model the list lacks kept in the typed field, saving a typed key once, and
+  `SpeechEndpointSettingsToSave`) and `SpeechEndpointModelLookup` (asks each candidate address, stops once cancelled, then
+  `ModelEndpointListing.decision`).
+- **`AddSpeechEndpointSheet.swift`** (~590 lines) — The speech and voice endpoint sheet (`AddSpeechEndpointSheetRequest`,
+  `AddSpeechEndpointSheet`: title "Add speech recognition" / "Add a voice" / "Edit <endpoint>", Cancel, footer, every request), as Add a
+  model: Connect (`AddSpeechEndpointConnectStepFields`: "Replaces <endpoint>." when adding over a set-up slot, the local-server hint, the
+  address, its key right under it — a plain field until the address has a host, then `AccountKeyPicker` —; Continue lists models through
+  `SpeechEndpointModelLookup`) → Pick a model (`AddSpeechEndpointPickModelStepFields`: address · key ending with Change, radio rows with a
+  filter over 8, "Not listed? Type its ID", a voice's name). Add / Save saves a typed key (a Keychain refusal shown, the sheet stays), the
+  settings and the slot's account, and makes a new endpoint the layer's choice. Network only on Continue and, when editing, one silent
+  listing on opening; Cancel and Esc stop the request before closing.
 - **`AddLanguageModelSheet.swift`** (~1160 lines) — The Add a model sheet (`AddLanguageModelSheetRequest`, `AddLanguageModelSheet`: state,
-  header with Back / Cancel, footer, every request), a step per private view. Choose (`AddLanguageModelChooseStep`): "Search, or paste a URL
+  header with Back / Cancel, footer, every request), a step per private view (its model row and labeled field are shared with
+  `AddSpeechEndpointSheet`). Choose (`AddLanguageModelChooseStep`): "Search, or paste a URL
   or key", Custom URL pinned first, then Your ChatGPT plan / Cloud / On this Mac with "key saved" badges; pasted address and key rows; a
   Cursor / Grok Build or ElevenLabs key says where it belongs. Connect (`AddLanguageModelConnectStepFields`): the preset's hint; a custom,
   on-this-Mac or moved address with its key right under it (`AddLanguageModelKeyField`: a plain key field until the address has a host,
