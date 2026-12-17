@@ -1078,7 +1078,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `LanguageModelUsageMigration` (version 1 model keys → provider identity, entries and user prices moved to their providers) and
   `LanguageModelUserPrices.migrateVersion1KeysIfNeeded`.
 - **`UsageProviderIdentity.swift`** (~200 lines) — `UsageProviderIdentity` (which provider served a request: a service, a custom host,
-  ChatGPT plan, on this Mac or other custom endpoints; one JSON string; `forLanguageModel`, `forSpeechEndpoint`, `customHostName`, `canBeMarkedFree`),
+  ChatGPT plan, on this Mac or other custom endpoints; one JSON string; `forLanguageModel`, `forSpeechEndpoint`, `customHostName`,
+  `canBeMarkedFree`),
   `ServiceAccountProvider.priceListName`, `UsageModelKey` (provider-scoped model keys), `UsageSpendItem` / `UsageSpendTotals` (what spend
   limits add up) and `PriceListModelMatching` (exact or dated/suffixed model ids, longest wins).
 - **`UsageLedgerFileStorage.swift`** (~195 lines) — How both usage files are read and written so nothing a newer build wrote is
@@ -1101,7 +1102,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `kindsOfWork`), `UsageChartModel` (bars per day, per month for
   all time, none for today, free providers left out) and `UsageChartColorSlots` (the top four all-time spenders keep a colour slot).
 - **`SpeechLayerUsageIdentity.swift`** (~115 lines) — `SpeechLayerUsageIdentity`: the one function for the provider a speech-to-text
-  choice is billed under and the two for the voice's (main mode, Elf choice) plus `paidVoice` (readiness included), the identities the speech senders record under;
+  choice is billed under and the two for the voice's (main mode, Elf choice) plus `paidVoice` (readiness included), the identities the
+  speech senders record under;
   `SpendLimitGate.checkSpeechToText` / `checkVoice` and `SpendLimitCheck`'s `speechToTextRefusalPillText` / `voiceSkippedPillText`.
 - **`SpendLimitGate.swift`** (~415 lines) — `SpendLimitGate` (`@MainActor`; `shared` on the shared store and ledgers): `monthSpend()`
   adds this month's spend from both ledgers (always-free and marked-free providers left out, unpriced items adding nothing, unknown
@@ -1139,9 +1141,10 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   use, usages, importing older builds' keys), `ServiceAccountMigration` and `ServiceAccountKeyCheck` ("Check key").
 - **`ServiceAccountViews.swift`** (~230 lines) — `AccountKeyPicker` (the key control every editor uses), `AccountAddGroup` (the groups of
   the Add a key grid), `ServiceAccountRemovalFallback`.
-- **`ProvidersAndKeysSettingsView.swift`** (~580 lines) — Settings › Providers & keys: `ProviderKeyRow` / `ProviderKeyRows` (keys grouped
-  one row per provider), `ProvidersAndKeysSettingsContent` (the ChatGPT sign-in, each provider's keys with what uses them, per-row
-  Check balance on press, Add another key, the key editor and removal flow, Add a key, the Add custom endpoint menu).
+- **`ProvidersAndKeysSettingsView.swift`** (~635 lines) — Settings › Providers & keys: `ProviderKeyRow` / `ProviderKeyRows` (keys grouped
+  one row per provider, each with its `usageProviderIdentity`), `ProviderMonthSpendLine` (the month's spend and limit line),
+  `ProvidersAndKeysSettingsContent` (the ChatGPT sign-in, each provider's keys with what uses them, its month spend and Set limit…,
+  per-row Check balance on press, Add another key, the key editor and removal flow, Add a key, the Add custom endpoint menu).
 - **`ElevenLabsScribeTranscriptionProvider.swift`** (~720 lines) — ElevenLabs Scribe realtime speech recognition:
   `ElevenLabsScribeProtocol` (pure: the model, v3 Live by default or v2 Realtime, chosen in the Scribe row's editor; address and
   keyterms within the budget, audio sent in chunks of at least 100 ms, the committing chunk ending in silence, `previous_text`

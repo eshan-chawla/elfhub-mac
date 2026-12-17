@@ -47,4 +47,34 @@ struct ProviderKeyRowsTests {
     @Test func noKeysNoRows() {
         #expect(ProviderKeyRows.rows(for: []).isEmpty)
     }
+
+    @Test func eachRowKnowsItsUsageProvider() {
+        let openAIRow = ProviderKeyRow(kind: ServiceAccountKind(provider: .openAI), accounts: [])
+        let customRow = ProviderKeyRow(kind: ServiceAccountKind(provider: .customEndpoint, customHost: "192.168.1.20"), accounts: [])
+        #expect(openAIRow.usageProviderIdentity == .service(.openAI))
+        #expect(customRow.usageProviderIdentity == .customHost("192.168.1.20"))
+    }
+
+    @Test func theMonthLineShowsSpendAndLimit() {
+        #expect(ProviderMonthSpendLine.text(monthDollars: 3.2, limitDollars: 10) == "$3.20 this month · limit $10.00")
+        #expect(ProviderMonthSpendLine.text(monthDollars: 3.2, limitDollars: nil) == "$3.20 this month · no limit")
+    }
+
+    @Test func aMonthWithUnreadableUsageSaysAtLeast() {
+        #expect(
+            ProviderMonthSpendLine.text(monthDollars: 3.2, limitDollars: 10, isMonthUnknown: true)
+                == "at least $3.20 this month · limit $10.00"
+        )
+        #expect(
+            ProviderMonthSpendLine.text(monthDollars: 3.2, limitDollars: nil, isMonthUnknown: true)
+                == "at least $3.20 this month · no limit"
+        )
+    }
+
+    @Test func aHostMarkedFreeShowsNoMonthLine() {
+        let customIdentity = UsageProviderIdentity.customHost("192.168.1.20")
+        #expect(ProviderMonthSpendLine.isShown(for: customIdentity, providerStorageKeysMarkedFree: []))
+        #expect(!ProviderMonthSpendLine.isShown(for: customIdentity, providerStorageKeysMarkedFree: [customIdentity.storageKey]))
+        #expect(!ProviderMonthSpendLine.isShown(for: .onThisMac, providerStorageKeysMarkedFree: []))
+    }
 }

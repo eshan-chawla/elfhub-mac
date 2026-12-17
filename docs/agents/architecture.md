@@ -146,7 +146,7 @@
   named service its provider, any other address its own host), and a price the user sets for an unpriced model
   (`SpeechServiceUserPrices`, keyed `UsageModelKey.speech`, per hour or per million characters) applies when shown. Both ledgers give
   `[UsageSpendItem]` (day, provider, model key, cost or nil when unpriced; `spendItems`), which `UsageSpendTotals.dollarsByProvider`
-  adds up for the days asked — what phase 4's spend limits sum. **Usage files a build can't read** (`UsageLedgerFileStorage`): spend
+  adds up for the days asked — what the spend limits sum. **Usage files a build can't read** (`UsageLedgerFileStorage`): spend
   limits rest on both files, so neither ledger may quietly empty itself and save over the user's history. Each entry is decoded on its
   own (as `ProviderConfigurationStore` reads saved setups); one this build can't read — a newer build's category, pricing source or layer
   — is kept as its JSON exactly as stored, uncounted, and written back after the readable ones. A file that isn't JSON, has no `entries`
@@ -196,8 +196,13 @@
   open it closes first and the editor opens after). Typed amounts, limits and prices alike, are read by `UsageAmountText` ("$", spaces
   and "'" ignored; a single "." or a "," not followed by exactly three digits is the decimal point; with both, the last one is).
   The add sheet's model lists and capability check aren't counted.
+  **Providers & keys** (`ProvidersAndKeysSettingsContent`) shows the same month beside each provider's key: `ProviderMonthSpendLine`
+  ("$3.20 this month · limit $10.00", "· no limit", "at least $3.20 …" while the month is unknown) from one `SpendLimitGate.monthSpend()`
+  read per render, passed to every card, and Set limit… (`SpendLimitEditorSheet`) for the row's `usageProviderIdentity`; a host marked
+  free shows no line, and the ChatGPT plan section shows none.
   **Spend limits, checked** (`SpendLimitGate`; model requests below, speech and voice in the next paragraph): `check(_:)` /
-  `check(languageModel:)` return `.allowed` without adding anything up when no limit applies to the provider or the total. Otherwise `monthSpend()` adds this local
+  `check(languageModel:)` return `.allowed` without adding anything up when no limit applies to the provider or the total. Otherwise
+  `monthSpend()` adds this local
   calendar month from both ledgers' `spendItems` (user prices read from `SpendLimitStore.userDefaults`), leaves out always-free and
   marked-free providers and unpriced items, and is unknown while either ledger `hasUnreadableUsage(inMonthKey:)` unless the user
   accepted that month; `SpendLimitPolicy` decides (stop at the limit, approaching from 80%). Spend is what the ledgers hold in memory,
@@ -769,7 +774,8 @@
   came due while paused is neither run nor logged. A one-time schedule that ran is forgotten 7 days after its time. Firing
   (`LiveElfScheduleFiring`, `ElfScheduleFiring.swift`): a reminder posts its notification and calls `CompanionManager.presentReminder`
   (earcon, pill line, spoken when idle even with spoken task reports off; no chat bubble, no language model call; the voice is the
-  user's chosen speech output, so a cloud voice receives the reminder's text; with that voice at a spend limit the free system voice reads it,
+  user's chosen speech output, so a cloud voice receives the reminder's text; with that voice at a spend limit the free system voice reads
+  it,
   as `CompanionManager.reminderVoice` decides); a task is queued with `ElfTaskScheduler.enqueue(origin:
   .schedule)`. The task scheduler asks the runner's start gate (`scheduledTaskMayStart`) for each queued scheduled task before starting
   any: a schedule that is gone, edited (other `revision`) or paused cancels the run (never reported) and logs

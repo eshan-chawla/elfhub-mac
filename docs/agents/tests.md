@@ -188,7 +188,9 @@ One entry per test file, with what it covers.
 - `SpeechCaptureTests` (audio heard while connecting goes in first, in order, as copies, at most 30 s, a buffer that can't wait
   reported; sessions that ignore the text before speech; the resampler's tail at the end of a take; a silent take never uploaded; M4A
   for OpenAI and WAV for other servers, both built without a file; the WAV header)
-- `ProviderKeyRowsTests` (keys grouped one row per provider in provider order with custom hosts last, which rows offer Check balance).
+- `ProviderKeyRowsTests` (keys grouped one row per provider in provider order with custom hosts last, which rows offer Check balance,
+  each row's usage identity, the month spend line with "at least" for an
+  unknown month, no line for a host marked free or an always-free provider).
 - `ProviderAccountBalanceTests` (which models have a balance to read, one account per key, each service's request, reading OpenRouter /
   DeepSeek / ElevenLabs answers, errors, never from the test host)
 - `LanguageModelUsageTests` (each provider's counts with cached input apart, OpenRouter's cost, only known servers asked, the bundled price
@@ -226,8 +228,10 @@ One entry per test file, with what it covers.
   `Int`, a limit up to $1,000,000 with its error words; a requested limit opening now or after the price sheet closes; Reset clearing
   both ledgers, lifting a suspension and forgetting the notices; Check balance only for a provider that reports one with a saved key;
   the chart's stacks (`dollarsBelow`, `isTopOfStack`, month buckets); the page and the gate agreeing on an unknown month)
-- `SpeechLayerUsageIdentityTests` (also `SpeechLayerUsageIdentityWiringTests`: a voice not set up unchecked, every Scribe stream model and the
-  OpenAI live resend counted where checked, a reminder read by the system voice at a limit; the speech-to-text and voice identities matching where the senders count, an Elf's own voice under its
+- `SpeechLayerUsageIdentityTests` (also `SpeechLayerUsageIdentityWiringTests`: a voice not set up unchecked, every Scribe stream model and
+  the
+  OpenAI live resend counted where checked, a reminder read by the system voice at a limit; the speech-to-text and voice identities
+  matching where the senders count, an Elf's own voice under its
   service, a paid speech service refused at its limit, on-device and localhost never refused, the pill lines)
 - `SpendLimitEnforcementTests` (a request checked before sending never reaching its provider, a turn admitted under the limit finishing
   every round, a burst crossing the limit only by what was already admitted and the next turn and background request stopping, a wrapper
@@ -242,7 +246,8 @@ One entry per test file, with what it covers.
   per million characters, this Mac free and unlisted models unpriced, speech addresses grouped by host, sends added up per day and model, a
   price the user set for an unpriced service, speech prices kept apart from model prices, saving, reading back and reset, the test host's
   own folder, a provider's spend over the days asked across models, speech and voice, unpriced items adding nothing)
-  — also holds `CapturedSpeechUsageReports`, `temporarySpeechLedger()` and `localNoon(year:month:day:)` for the speech and voice client tests, and
+  — also holds `CapturedSpeechUsageReports`, `temporarySpeechLedger()` and `localNoon(year:month:day:)` for the speech and voice client
+  tests, and
   `VoiceUsageCountingTests` (voice services under their provider and priced per character, Apple's voice counted free, an ElevenLabs or
   OpenAI-compatible sentence counted only when the service answers 2xx, one stopped after the answer still counted, a local server
   "On this Mac", characters counted as code points so non-Latin text isn't undercounted; every send through a canned sender,
