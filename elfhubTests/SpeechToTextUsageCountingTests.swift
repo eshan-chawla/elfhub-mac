@@ -410,15 +410,17 @@ private final class CannedUploadAnswers: @unchecked Sendable {
             SpeechServiceUsageTarget.speechToTextEndpoint(baseURL: "https://api.openai.com/v1", modelName: "gpt-transcribe")
         )
         let transcriptDelivered = CapturedTranscripts()
-        // An address nothing listens on: the silent take never gets that far.
+        // A stand-in for the network that fails: the silent take never gets that far.
+        let noOpenAIUploadAnswers = CannedUploadAnswers([])
         let uploadSession = OpenAIAudioTranscriptionSession(
-            transcriptionsEndpointURL: URL(string: "http://localhost:1/v1/audio/transcriptions")!,
+            transcriptionsEndpointURL: URL(string: "https://api.openai.com/v1/audio/transcriptions")!,
             apiKey: nil,
             modelName: "gpt-transcribe",
             keyterms: [],
             languageCode: nil,
             usageTarget: openAITranscribe,
             usageReporter: reports.reporter,
+            replacementRequestSender: noOpenAIUploadAnswers.send,
             onTranscriptUpdate: { _ in },
             onFinalTranscriptReady: { transcriptText in transcriptDelivered.record(transcriptText) },
             onError: { error in transcriptDelivered.record("error: \(error.localizedDescription)") }
@@ -427,6 +429,7 @@ private final class CannedUploadAnswers: @unchecked Sendable {
         uploadSession.requestFinalTranscript()
         #expect(await transcriptDelivered.waitForFirst() == "")
         uploadSession.cancel()
+        #expect(noOpenAIUploadAnswers.sentRequestCount == 0)
 
         // The upload goes to a stand-in that fails: nothing could be sent.
         let noUploadAnswers = CannedUploadAnswers([])
@@ -440,6 +443,75 @@ private final class CannedUploadAnswers: @unchecked Sendable {
         #expect(noUploadAnswers.sentRequestCount == 0)
 
         #expect(reports.all.isEmpty)
+    }
+
+    /// Uploads one audible take through a session whose sends go to `uploadAnswers`; returns the first transcript or error text.
+    private func uploadAudibleTake(
+        endpointAddress: String,
+        modelName: String,
+        uploadAnswers: CannedUploadAnswers,
+        reports: CapturedSpeechUsageReports
+    ) async throws -> String? {
+        let transcriptDelivered = CapturedTranscripts()
+        let uploadSession = OpenAIAudioTranscriptionSession(
+            transcriptionsEndpointURL: URL(string: "\(endpointAddress)/audio/transcriptions")!,
+            apiKey: "test-key",
+            modelName: modelName,
+            keyterms: [],
+            languageCode: nil,
+            usageTarget: SpeechServiceUsageTarget.speechToTextEndpoint(baseURL: endpointAddress, modelName: modelName),
+            usageReporter: reports.reporter,
+            replacementRequestSender: uploadAnswers.send,
+            onTranscriptUpdate: { _ in },
+            onFinalTranscriptReady: { transcriptText in transcriptDelivered.record(transcriptText) },
+            onError: { error in transcriptDelivered.record("error: \(error.localizedDescription)") }
+        )
+        uploadSession.startTranscribing(recordedPCM16AudioData: audiblePCM16Audio(seconds: 2))
+        let firstResult = await transcriptDelivered.waitForFirst()
+        uploadSession.cancel()
+        return firstResult
+    }
+
+    @Test func anAcceptedPlainUploadIsCountedUnderItsEndpointWithTheTakesSeconds() async throws {
+        let reports = CapturedSpeechUsageReports()
+        let uploadAnswers = CannedUploadAnswers([(statusCode: 200, responseBody: #"{"text":"hello there"}"#)])
+        let transcript = try await uploadAudibleTake(
+            endpointAddress: "https://stt.example.com/v1", modelName: "whisper-1", uploadAnswers: uploadAnswers, reports: reports
+        )
+        #expect(transcript == "hello there")
+        #expect(uploadAnswers.sentRequestCount == 1)
+        #expect(reports.all.map(\.audioSeconds) == [2])
+        #expect(reports.all.first?.target == SpeechServiceUsageTarget.speechToTextEndpoint(baseURL: "https://stt.example.com/v1", modelName: "whisper-1"))
+    }
+
+    @Test func aRefusedPlainUploadIsNotCounted() async throws {
+        let reports = CapturedSpeechUsageReports()
+        let uploadAnswers = CannedUploadAnswers([(statusCode: 401, responseBody: #"{"error":"bad key"}"#)])
+        let transcript = try await uploadAudibleTake(
+            endpointAddress: "https://stt.example.com/v1", modelName: "whisper-1", uploadAnswers: uploadAnswers, reports: reports
+        )
+        #expect(transcript?.hasPrefix("error:") == true)
+        #expect(uploadAnswers.sentRequestCount == 1)
+        #expect(reports.all.isEmpty)
+    }
+
+    @Test func anAcceptedStreamedUploadIsCountedOnce() async throws {
+        let reports = CapturedSpeechUsageReports()
+        let streamedBody = """
+        data: {"type":"transcript.text.delta","delta":"hello "}
+
+        data: {"type":"transcript.text.delta","delta":"there"}
+
+        data: {"type":"transcript.text.done","text":"hello there"}
+
+        """
+        let uploadAnswers = CannedUploadAnswers([(statusCode: 200, responseBody: streamedBody)])
+        let transcript = try await uploadAudibleTake(
+            endpointAddress: "https://api.openai.com/v1", modelName: "gpt-transcribe", uploadAnswers: uploadAnswers, reports: reports
+        )
+        #expect(transcript == "hello there")
+        #expect(reports.all.map(\.audioSeconds) == [2])
+        #expect(reports.all.first?.target == SpeechServiceUsageTarget.speechToTextEndpoint(baseURL: "https://api.openai.com/v1", modelName: "gpt-transcribe"))
     }
 
     @Test func aScribeBatchSendIsCountedOnlyWhenElevenLabsAcceptsIt() async throws {

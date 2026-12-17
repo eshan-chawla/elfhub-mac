@@ -40,12 +40,16 @@ final class OpenAIAudioTranscriptionProvider: BuddyTranscriptionProvider {
     /// Where accepted uploads are counted; nil when the address can't be read.
     private let usageTarget: SpeechServiceUsageTarget?
     private let usageReporter: SpeechServiceUsageReporter
+    /// Sends each upload in place of the session's own URL session. Nil in
+    /// the app; tests give one that never reaches the network.
+    private let replacementRequestSender: ((URLRequest) async throws -> (Data, URLResponse))?
 
     init(
         baseURL: String,
         apiKey: String?,
         modelName: String,
-        usageReporter: @escaping SpeechServiceUsageReporter = SpeechServiceUsageLedger.reportToSharedLedger
+        usageReporter: @escaping SpeechServiceUsageReporter = SpeechServiceUsageLedger.reportToSharedLedger,
+        replacementRequestSender: ((URLRequest) async throws -> (Data, URLResponse))? = nil
     ) {
         self.transcriptionsEndpointURL = LanguageModelWireFormatSupport.url(byAppending: "/audio/transcriptions", to: baseURL)
         self.apiKey = apiKey
@@ -53,6 +57,7 @@ final class OpenAIAudioTranscriptionProvider: BuddyTranscriptionProvider {
         self.isLocalServer = ModelEndpointAddress.isKeyOptionalForSpeech(baseURL)
         self.usageTarget = SpeechServiceUsageTarget.speechToTextEndpoint(baseURL: baseURL, modelName: modelName)
         self.usageReporter = usageReporter
+        self.replacementRequestSender = replacementRequestSender
     }
 
     let displayName = "Whisper / OpenAI-compatible"
@@ -87,6 +92,7 @@ final class OpenAIAudioTranscriptionProvider: BuddyTranscriptionProvider {
             languageCode: SpeechRecognitionLanguageSettings.chosenLanguageCode,
             usageTarget: usageTarget,
             usageReporter: usageReporter,
+            replacementRequestSender: replacementRequestSender,
             onTranscriptUpdate: onTranscriptUpdate,
             onFinalTranscriptReady: onFinalTranscriptReady,
             onError: onError
@@ -112,6 +118,7 @@ extension OpenAIAudioTranscriptionProvider {
                     languageCode: SpeechRecognitionLanguageSettings.chosenLanguageCode,
                     usageTarget: usageTarget,
                     usageReporter: usageReporter,
+                    replacementRequestSender: replacementRequestSender,
                     onTranscriptUpdate: { _ in },
                     onFinalTranscriptReady: { transcriptText in pendingResult.finish(with: .success(transcriptText)) },
                     onError: { error in pendingResult.finish(with: .failure(error)) }
@@ -348,6 +355,9 @@ final class OpenAIAudioTranscriptionSession: BuddyStreamingTranscriptionSession 
     /// Where an accepted upload is counted; nil counts nothing.
     private let usageTarget: SpeechServiceUsageTarget?
     private let usageReporter: SpeechServiceUsageReporter
+    /// Sends the upload in place of this session's URL session. Nil in the
+    /// app; tests give one that never reaches the network.
+    private let replacementRequestSender: ((URLRequest) async throws -> (Data, URLResponse))?
     private let onTranscriptUpdate: (String) -> Void
     private let onFinalTranscriptReady: (String) -> Void
     private let onError: (Error) -> Void
@@ -376,6 +386,7 @@ final class OpenAIAudioTranscriptionSession: BuddyStreamingTranscriptionSession 
         maximumRecordingSeconds: Double = TakeRecording.defaultMaximumSeconds,
         usageTarget: SpeechServiceUsageTarget? = nil,
         usageReporter: @escaping SpeechServiceUsageReporter = SpeechServiceUsageLedger.reportToSharedLedger,
+        replacementRequestSender: ((URLRequest) async throws -> (Data, URLResponse))? = nil,
         onTranscriptUpdate: @escaping (String) -> Void,
         onFinalTranscriptReady: @escaping (String) -> Void,
         onError: @escaping (Error) -> Void
@@ -388,6 +399,7 @@ final class OpenAIAudioTranscriptionSession: BuddyStreamingTranscriptionSession 
         self.languageCode = languageCode
         self.usageTarget = usageTarget
         self.usageReporter = usageReporter
+        self.replacementRequestSender = replacementRequestSender
         self.onTranscriptUpdate = onTranscriptUpdate
         self.onFinalTranscriptReady = onFinalTranscriptReady
         self.onError = onError
@@ -538,7 +550,13 @@ final class OpenAIAudioTranscriptionSession: BuddyStreamingTranscriptionSession 
             return try await requestStreamedTranscription(request, audioDurationSeconds: audioDurationSeconds)
         }
 
-        let (responseData, response) = try await urlSession.data(for: request)
+        let responseData: Data
+        let response: URLResponse
+        if let replacementRequestSender {
+            (responseData, response) = try await replacementRequestSender(request)
+        } else {
+            (responseData, response) = try await urlSession.data(for: request)
+        }
 
         guard let httpResponse = response as? HTTPURLResponse else {
             throw OpenAIAudioTranscriptionProviderError(
@@ -575,6 +593,22 @@ final class OpenAIAudioTranscriptionSession: BuddyStreamingTranscriptionSession 
 
     /// Reads the answer as it streams in, showing the words so far.
     private func requestStreamedTranscription(_ request: URLRequest, audioDurationSeconds: TimeInterval) async throws -> String {
+        if let replacementRequestSender {
+            let (answerData, answerResponse) = try await replacementRequestSender(request)
+            guard let httpResponse = answerResponse as? HTTPURLResponse else {
+                throw OpenAIAudioTranscriptionProviderError(message: "OpenAI transcription returned an invalid response.")
+            }
+            guard (200...299).contains(httpResponse.statusCode) else {
+                let responseText = String(data: answerData, encoding: .utf8) ?? "Unknown error"
+                throw OpenAIAudioTranscriptionProviderError(message: "OpenAI transcription failed: \(responseText)")
+            }
+            countAcceptedUpload(audioDurationSeconds: audioDurationSeconds)
+            let answerLines = String(decoding: answerData, as: UTF8.self).components(separatedBy: .newlines)
+            return try await readStreamedAnswer(lines: AsyncStream { continuation in
+                answerLines.forEach { continuation.yield($0) }
+                continuation.finish()
+            })
+        }
         let (responseBytes, response) = try await urlSession.bytes(for: request)
         guard let httpResponse = response as? HTTPURLResponse else {
             throw OpenAIAudioTranscriptionProviderError(message: "OpenAI transcription returned an invalid response.")
@@ -589,9 +623,13 @@ final class OpenAIAudioTranscriptionSession: BuddyStreamingTranscriptionSession 
             throw OpenAIAudioTranscriptionProviderError(message: "OpenAI transcription failed: \(responseText)")
         }
         countAcceptedUpload(audioDurationSeconds: audioDurationSeconds)
+        return try await readStreamedAnswer(lines: responseBytes.lines)
+    }
 
+    /// Reads a streamed answer's lines (the same for the real stream and a test's stand-in).
+    private func readStreamedAnswer<Lines: AsyncSequence>(lines: Lines) async throws -> String where Lines.Element == String {
         var streamedText = OpenAITranscriptionStreamedText()
-        for try await line in responseBytes.lines {
+        for try await line in lines {
             let textBeforeLine = streamedText.textSoFar
             streamedText.read(line: line)
             if let errorMessage = streamedText.errorMessage {

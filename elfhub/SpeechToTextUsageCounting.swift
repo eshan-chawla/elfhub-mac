@@ -39,7 +39,7 @@ nonisolated final class SpeechToTextSessionTally: @unchecked Sendable {
     private let billing: Billing
     private let reporter: SpeechServiceUsageReporter
     /// A clock for the connection's open time. The default is monotonic
-    /// (time since the Mac started), so a change to the wall clock while a
+    /// (the system's uptime, which doesn't count time asleep), so a change to the wall clock while a
     /// connection is open can't stretch, shrink or drop its count.
     private let now: @Sendable () -> Date
 
