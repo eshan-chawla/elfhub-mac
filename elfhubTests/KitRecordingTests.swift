@@ -456,7 +456,7 @@ struct KitRecordingTests {
 
     @Test func thePromptSaysToLearnWithoutBeingAskedOnlyWhileLearningIsOn() throws {
         var context = ElfPromptContext.starter
-        context.offersKitTools = true
+        context.offersKitSavingTools = true
         context.learnsKitCommandsAutomatically = true
         #expect(try #require(context.kitsSection).contains("without being asked"))
         #expect(try #require(context.kitsSection).contains("save_screen_steps"))
@@ -940,7 +940,7 @@ struct KitRecordingTests {
     @Test func theKitsSectionSaysHowToMakeCommandsWhenTheToolsAreOffered() {
         var context = ElfPromptContext.starter
         #expect(context.kitsSection == nil)
-        context.offersKitTools = true
+        context.offersKitSavingTools = true
         let kitsSection = context.kitsSection ?? ""
         #expect(kitsSection.hasPrefix("your kits — packaged commands shared by every Elf. there are none yet."))
         #expect(kitsSection.contains("with save_as"))

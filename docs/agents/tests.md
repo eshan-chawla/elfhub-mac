@@ -185,6 +185,11 @@ One entry per test file, with what it covers.
   host's own folder, every response recorded with its kind, an Elf turn that can hand over screen work still counts as chat, formatting)
 - `ConversationHistoryBudgetTests` (short chats unchanged, long messages keep start and end, oldest dropped first within the total, the
   newest always kept, the pipeline's history within the budget)
+- `StableRequestBytesTests` (the same request is the same bytes with sorted keys on Claude, OpenAI-compatible, Gemini and the
+  Responses API; Claude drops every blank text block, its own too, even before thinking, and sends a kept [thinking, empty text]
+  round as its thinking; each direct Claude request, cache breakpoints aside, starts with the bytes of the one before; a
+  reasoning-only Responses turn isn't replayed; Gemini leaves out whitespace-only text; OpenAI-compatible puts a "…" reply between
+  two user messages in a row (text or images, not after a tool message) and each request starts with the bytes of the one before)
 - `EmptyReplyHistoryTests` (a turn that only pointed or annotated is remembered as "(pointed at the screen without speaking)", words
   spoken with pointing are kept as they are, a turn with no words, notepad, note or pointing is left out question and all, a
   note or notepad without words is kept, and the Claude request after a point-only turn has no empty text block and valid roles)
@@ -239,6 +244,11 @@ One entry per test file, with what it covers.
 - `QuietScreenWorkMarksTests` (marks off: no pointer preview or 350 ms pause before a step, the approval card still shows its target,
   nothing placed after a hand-over, point_at / annotate answered "not shown: on-screen marks are off…", the prompt's no-pointing line;
   marks on: today's preview and prompt)
+- `SpeakableMarkdownFilterTests` (each markdown mark spoken as its text, links as labels, a fence spanning sentences said once and
+  skipped, a fresh filter per reply, table rows and separators, snake_case and a mid-sentence hyphen untouched,
+  a one-line fence, a year not a list mark)
+- `SpeakableMarkdownSpeechPathTests` (a task report as complete text, a streamed fence across sentences, an emptied sentence still runs
+  its notepad reveal)
 - `QuietScreenWorkSpeechTests` (updates off: approval prompts unsaid, one chime per card, also at turn end; a bare "yes" to a send
   chiming again each time; the takeover unsaid during a run but a timeout said, lines outside screen work said; the presenter leaving the
   line before each hand-over
@@ -626,6 +636,8 @@ One entry per test file, with what it covers.
   code carries the Elf's mark; `aHandWrittenCommandTheUserSaidWasWrongStillCountsAsAFailedRun`: fix_command on a hand-written page
   command is refused but counts a failed run, and a hand-written screen command still gets the kind's answer)
 - `KitPageCodeRunnerTests` (`anOutlinesPersonalNumbersAreHiddenWhileTheSettingIsOn`: the outline and title, only while the switch is on;
+  `theFirstOutlineOfATurnSaysHowToWriteAPageCommandAndSaveCommandNoLongerDoes`;
+  `theExtensionCountsAsConnectedOnlyWhileABrowserIsConnected`;
   `aCutOutlineLosesItsPartialLastLineSoASplitNumberCantShowThrough`: a cut outline's partial last line is dropped;
   `aPageOutlineCountsAsWebContent`: an inspect_page outline marks the turn `.web`, a refused address doesn't;
   a fake channel: kit sites with subdomains but not lookalikes, `page:` inputs URL-encoded and only web addresses, which browser,
@@ -662,6 +674,14 @@ One entry per test file, with what it covers.
   after, nothing learnt; only a real true; an extension older than 1.9.0 told to reload with nothing opened), a save checked out of
   sight refused as unknowable, an earlier "needsFront" read as nothing with the run counts kept, the completeness check and
   inspect_page's load_all shown apart, an inspected address in a background tab)
+- `KitToolOfferTests` (`aPlainTurnOffersOnlyTheseTools`: learning on, action mode off, no extension → kit, save_command, fix_command,
+  schedule, remember, forget, look_at_screen; `toolDefinitionsForAPlainTurnFitTheirBudget`: half the 83d3d6c sizes; one test per
+  gate row: kit with a kit in use, inspect_page with action mode and the extension, saving tools with learning on or the user's own
+  ask (negation and clauses), only a kit repair in the background, schedule in the foreground, remember and forget with notes on,
+  look_at_screen as before; the kit hint only with a saving tool and ≤ 600 characters; the same tools in every round of a turn;
+  `saveAsGetsTheSaverOnlyWhenTheSavingToolsAreOffered`: hand_to_screen_agent's save_as saves only with the saving tools (learning off
+  and no ask, or a background task that isn't a repair, get the reason instead); `aSaveAsWithLearningOffAndNoAskIsNotSavedAndSaysWhy`;
+  `askingToSaveSomethingAsAKitCountsAsAsking`)
 - `KitRecordingTests` (learning on by default and the switch read; the save reminder only while learning is on and for 2 steps or
   more; save_screen_steps' sub-tasks by number, in order, joined, refused when unfinished; the prompt's wording per setting; a
   clicked name that is an input's value found by that input; screen steps as kit steps — double, right and held-key clicks, hovers, drags

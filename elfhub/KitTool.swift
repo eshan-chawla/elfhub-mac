@@ -46,7 +46,167 @@ struct KitsForTurn {
     let commandSaver: KitCommandSaver?
     /// "Learn kit commands as Elfs work", as it was when the turn began.
     var learnsCommandsAutomatically = true
+    /// Action mode and the browser extension, as they were when the turn
+    /// began: inspect_page needs both.
+    var isActionModeEnabled = false
+    var isExtensionConnected = false
+    /// Every kit tool; the turn's KitToolOffer picks which go out.
     let makeTools: (_ screenWork: ScreenWorkForTurn?, _ reportKitActivity: ((SavedKitActivity) -> Void)?) -> [ElfTool]
+
+    /// Which kit tools go out, decided once when the turn or task begins.
+    func offer(for asker: KitToolAsker) -> KitToolOffer {
+        KitToolOffer.decided(
+            for: asker,
+            kits: kits,
+            learnsCommandsAutomatically: learnsCommandsAutomatically,
+            isActionModeEnabled: isActionModeEnabled,
+            isExtensionConnected: isExtensionConnected
+        )
+    }
+
+    /// Every kit tool for a turn or a background run, before its offer picks.
+    static func allKitTools(
+        library: KitLibrary,
+        runner: KitCommandRunner,
+        auditor: KitAuditor?,
+        commandSaver: KitCommandSaver?,
+        learnsCommandsAutomatically: Bool,
+        isActionModeEnabled: @escaping () -> Bool,
+        hasAccessibilityPermission: @escaping () -> Bool,
+        screenWork: ScreenWorkForTurn?,
+        reportKitActivity: ((SavedKitActivity) -> Void)?,
+        requestRepair: ((KitRepairRequest) -> Bool)?
+    ) -> [ElfTool] {
+        var kitTools: [ElfTool] = [
+            KitTool(
+                library: library,
+                runner: runner,
+                auditor: auditor,
+                commandSaver: commandSaver,
+                learnsCommandsAutomatically: learnsCommandsAutomatically,
+                isActionModeEnabled: isActionModeEnabled,
+                hasAccessibilityPermission: hasAccessibilityPermission,
+                screenWork: screenWork,
+                reportKitActivity: reportKitActivity,
+                requestRepair: requestRepair
+            ),
+        ]
+        if let commandSaver {
+            kitTools.append(SaveCommandTool(saver: commandSaver, runner: runner, reportKitActivity: reportKitActivity))
+        }
+        kitTools.append(FixCommandTool(library: library, requestRepair: requestRepair))
+        kitTools.append(InspectPageTool(
+            pageCodeRunner: runner.pageCodeRunner,
+            isActionModeEnabled: isActionModeEnabled,
+            // Only kits that may run count, so importing an unchecked
+            // kit doesn't widen what inspect_page opens.
+            kitWebsiteHosts: { [library] in
+                library.readKitsInUse()
+                    .filter { KitCommandRunner.reasonItCantRun(trust: library.trust(forKitSlug: $0.slug), kitSlug: $0.slug) == nil }
+                    .flatMap(\.websiteHosts)
+            },
+            reportKitActivity: reportKitActivity
+        ))
+        return kitTools
+    }
+}
+
+/// Who a turn's kit tools are for: it decides whether the tools that save
+/// kit commands go out.
+enum KitToolAsker: Equatable {
+    /// A turn with the user, started by their own message (never the
+    /// model's or an Elf's text).
+    case user(message: String)
+    /// A background task's run: only a kit repair saves commands.
+    case backgroundTask(isKitRepair: Bool)
+}
+
+/// Which kit tools a turn or a background run offers. Decided once when it
+/// begins and kept for all its rounds: adding or removing a tool between
+/// rounds would change the cached prefix of a request that only ever grows.
+struct KitToolOffer: Equatable {
+    /// kit: the Elf has at least one kit in use.
+    var offersKitTool: Bool
+    /// inspect_page: action mode on and the extension connected.
+    var offersInspectPage: Bool
+    /// save_command, save_screen_steps and fix_command: in the foreground
+    /// with learning on or when the user's message asks to save, make, fix
+    /// or correct a command; in the background only for a kit repair.
+    var offersSavingTools: Bool
+    /// Why save_as doesn't save when the saving tools aren't offered.
+    var reasonSavingIsNotOffered: String? = nil
+
+    static func decided(
+        for asker: KitToolAsker,
+        kits: [Kit],
+        learnsCommandsAutomatically: Bool,
+        isActionModeEnabled: Bool,
+        isExtensionConnected: Bool
+    ) -> KitToolOffer {
+        let offersSavingTools: Bool
+        let reasonSavingIsNotOffered: String
+        switch asker {
+        case let .user(message):
+            offersSavingTools = learnsCommandsAutomatically
+                || KitCommandRequest.userAskedToSaveOrFixACommand(userMessage: message, kits: kits)
+            reasonSavingIsNotOffered = Self.notAskedReason
+        case let .backgroundTask(isKitRepair):
+            offersSavingTools = isKitRepair
+            reasonSavingIsNotOffered = Self.backgroundTaskReason
+        }
+        return KitToolOffer(
+            offersKitTool: !kits.isEmpty,
+            offersInspectPage: isActionModeEnabled && isExtensionConnected,
+            offersSavingTools: offersSavingTools,
+            reasonSavingIsNotOffered: offersSavingTools ? nil : reasonSavingIsNotOffered
+        )
+    }
+
+    static let notAskedReason = "Not saved as a kit command: kit commands are saved only when the user asks (learning is off in Settings › Kits)."
+    static let backgroundTaskReason = "Not saved as a kit command: a background task saves kit commands only when it is repairing one."
+
+    static let savingToolNames: Set<String> = [SaveCommandTool.toolName, SaveScreenStepsTool.toolName, FixCommandTool.toolName]
+
+    /// The tools of `candidateTools` this offer lets go out; others pass.
+    func offeredTools(from candidateTools: [ElfTool]) -> [ElfTool] {
+        candidateTools.filter { candidateTool in
+            let toolName = candidateTool.definition.name
+            if toolName == KitTool.toolName { return offersKitTool }
+            if toolName == InspectPageTool.toolName { return offersInspectPage }
+            if Self.savingToolNames.contains(toolName) { return offersSavingTools }
+            return true
+        }
+    }
+}
+
+/// Did the user's own message ask to save, make, fix or correct a kit
+/// command? A saving verb and "command" or "kit" (or one of their commands' names)
+/// in the same clause, not negated. Never judged on the model's text.
+enum KitCommandRequest {
+    static let savingOrFixingVerbs: Set<String> = ["save", "make", "create", "write", "fix", "correct", "repair"]
+    static let commandWords: Set<String> = ["command", "commands", "kit", "kits"]
+
+    static func userAskedToSaveOrFixACommand(userMessage: String, kits: [Kit]) -> Bool {
+        // A command by its name ("list pending invitations") or its slug's words.
+        let commandNamePhrases = kits.flatMap(\.commands).flatMap { command in
+            [command.name, command.slug.replacingOccurrences(of: "-", with: " ")]
+        }
+        let clauses = userMessage
+            .replacingOccurrences(of: #"\bbut\b"#, with: ",", options: [.regularExpression, .caseInsensitive])
+            .components(separatedBy: CharacterSet(charactersIn: ",.;:!?\n"))
+        for clause in clauses {
+            let clauseWords = UtteranceWords.words(in: clause)
+            let namesACommand = clauseWords.contains(where: commandWords.contains)
+                || commandNamePhrases.contains { UtteranceWords.firstIndex(ofPhrase: $0, in: clauseWords) != nil }
+            guard namesACommand else { continue }
+            for (wordIndex, clauseWord) in clauseWords.enumerated() where savingOrFixingVerbs.contains(clauseWord) {
+                let negationWindowStart = max(0, wordIndex - ConsentPolicy.negationReachInWords)
+                let isNegated = clauseWords[negationWindowStart..<wordIndex].contains { ConsentPolicy.negationWords.contains($0) }
+                if !isNegated { return true }
+            }
+        }
+        return false
+    }
 }
 
 @MainActor
@@ -55,19 +215,15 @@ struct KitTool: ElfTool {
 
     static let toolDefinition = LanguageModelToolDefinition(
         name: toolName,
-        description: "Run a command from your kits: a packaged job (listed under \"your kits\") that runs on its own and reports back in a line. Prefer it to doing those steps yourself or handing them to the screen agent. Pass command as \"kit/command\" with its inputs; pass just a kit's name to list its commands.",
+        description: "Run a command from your kits (listed under \"your kits\"): a packaged job that runs on its own and reports back. Prefer it to doing its steps yourself.",
         inputSchema: [
             "type": "object",
             "properties": [
-                "command": ["type": "string", "description": "\"kit/command\", like \"chrome/load-extension\"; or a kit's name to list its commands"],
-                "inputs": [
-                    "type": "object",
-                    "description": "the command's inputs by name, as text",
-                    "additionalProperties": ["type": "string"],
-                ],
+                "command": ["type": "string", "description": "\"kit/command\", or a kit's name to list its commands"],
+                "inputs": ["type": "object", "description": "by name, as text", "additionalProperties": ["type": "string"]],
                 "show_page": [
                     "type": "boolean",
-                    "description": "a page command only, and only once the user said yes to it: shows its page in a small window in front for the run (a few seconds), then brings back what they were in. For a list that stayed incomplete because its page was out of sight.",
+                    "description": "page commands, only once the user said yes: shows the page in front for the run",
                 ],
             ],
             "required": ["command"],
@@ -677,15 +833,15 @@ extension ElfPromptContext {
     nonisolated static let kitsIndexCharacterBudget = 4_000
 
     /// Each kit on a line with its commands, within its budget.
-    /// How Elfs make kits, said whenever the kit tools are offered.
-    nonisolated static let kitMakingHint = "you learn as you work, without being asked (the user turned learning on, so never tell them they have to ask): whenever you do a job that could come back (the same steps, maybe with other values — another file, person or text), save it as a kit command in that same turn, so the next time is one call. hand it to the screen agent with save_as, or once it's done call save_screen_steps with the sub-tasks that did it (several become one command); use save_command for a job done with shell commands. when the user asks for information from a website they use (pending invitations, an order's status, a dashboard's numbers), write a page command that fetches it: inspect_page with the page's address to see how it's built, then save_command with kind page, page set to that address and code that returns the data (a list or object); its first run's result comes back to you, so use it to answer now. skip one-off fragments. when the user says a command's answer was wrong or incomplete, call fix_command: it's repaired in the background after you answer and the user is told, so answer with what you have meanwhile (a command whose own code failed or whose list came back short is repaired without it; one whose page was out of sight while it loaded isn't the code's fault, so never call fix_command for it). say a command was saved or fixed only when save_command said it was saved. never show the user a command's code or selectors unless they ask for it (they can see it in Settings › Kits, View code); say what it does and returns instead. the next time, call the command instead of doing the steps again."
+    /// How Elfs make kits, said only when a tool that saves them is offered.
+    nonisolated static let kitMakingHint = "you learn as you work, without being asked (learning is on, so never tell the user they have to ask): when you do a job that could come back, maybe with other values, save it as a kit command that same turn — hand it to the screen agent with save_as, or call save_screen_steps after; save_command for shell or page code. skip one-offs. say a command was saved only when the tool said so. call fix_command only when the user says a command's answer was wrong. never show the user a command's code or selectors unless they ask (Settings › Kits, View code). next time, call the command."
 
     /// With learning off: commands only when the user asks.
-    nonisolated static let kitMakingOnRequestHint = "save kit commands only when the user asks you to (learning is off in Settings › Kits): hand_to_screen_agent's save_as or save_screen_steps for the screen agent's steps, save_command for shell or page code (inspect_page shows a page's structure). call fix_command when the user says a command's answer was wrong. never show a command's code unless the user asks (Settings › Kits has View code). call an existing command instead of doing its steps again."
+    nonisolated static let kitMakingOnRequestHint = "save kit commands only when the user asks you to (learning is off in Settings › Kits): hand_to_screen_agent's save_as or save_screen_steps for the screen agent's steps, save_command for shell or page code. call fix_command only when the user says a command's answer was wrong. never show a command's code or selectors unless the user asks (Settings › Kits has View code). call an existing command instead of doing its steps again."
 
     nonisolated var kitsSection: String? {
         let kitsWithCommands = kits.filter { !$0.commands.isEmpty }
-        guard !kitsWithCommands.isEmpty || offersKitTools else { return nil }
+        guard !kitsWithCommands.isEmpty || offersKitSavingTools else { return nil }
         var sectionLines = [
             kitsWithCommands.isEmpty
                 ? "your kits — packaged commands shared by every Elf. there are none yet."
@@ -705,7 +861,7 @@ extension ElfPromptContext {
             sectionLines.append(indexLine)
             remainingIndexCharacterBudget -= indexLine.count
         }
-        if offersKitTools { sectionLines.append(learnsKitCommandsAutomatically ? Self.kitMakingHint : Self.kitMakingOnRequestHint) }
+        if offersKitSavingTools { sectionLines.append(learnsKitCommandsAutomatically ? Self.kitMakingHint : Self.kitMakingOnRequestHint) }
         return sectionLines.joined(separator: "\n")
     }
 }

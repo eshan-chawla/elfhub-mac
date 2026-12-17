@@ -93,8 +93,10 @@ enum MainElfMemoryTools {
 }
 
 private extension ElfTool {
-    func isAvailableToTheMainElfAnsweringTheUser(for role: ElfPromptRole) -> Bool {
-        role == .mainForeground
+    /// The main Elf answering the user, with notes switched on (with them
+    /// off, both tools would only refuse).
+    func isAvailableToTheMainElfAnsweringTheUser(for role: ElfPromptRole, configuration: ElfConfiguration) -> Bool {
+        role == .mainForeground && configuration.behaviour.takesNotes
     }
 }
 
@@ -108,13 +110,13 @@ private struct RememberTool: ElfTool {
     var definition: LanguageModelToolDefinition {
         LanguageModelToolDefinition(
             name: "remember",
-            description: "Remember something about the user in user.md, only when they ask you to in this message (\"remember that…\"). fact: one short line. quote: their words from this message that say it, copied exactly. Never keys, passwords, card or health numbers, emails or phone numbers.",
+            description: "Remember something about the user in user.md, only when they ask in this message (\"remember that…\"). Never keys, passwords, card or health numbers, emails or phone numbers.",
             inputSchema: [
                 "type": "object",
                 "properties": [
                     "fact": ["type": "string", "description": "one short line"],
-                    "quote": ["type": "string", "description": "their words from this message, copied exactly"],
-                    "section": ["type": "string", "enum": ["about_you", "talked_about"], "description": "default about_you"],
+                    "quote": ["type": "string", "description": "their words from this message saying it, copied exactly"],
+                    "section": ["type": "string", "enum": ["about_you", "talked_about"]],
                 ],
                 "required": ["fact", "quote"],
             ]
@@ -122,7 +124,7 @@ private struct RememberTool: ElfTool {
     }
 
     func isAvailable(for role: ElfPromptRole, configuration: ElfConfiguration) -> Bool {
-        isAvailableToTheMainElfAnsweringTheUser(for: role)
+        isAvailableToTheMainElfAnsweringTheUser(for: role, configuration: configuration)
     }
 
     func run(argumentsJSON: String, context: ElfToolContext) async throws -> ElfToolOutcome {
@@ -220,11 +222,11 @@ private struct ForgetTool: ElfTool {
     var definition: LanguageModelToolDefinition {
         LanguageModelToolDefinition(
             name: "forget",
-            description: "Forget lines in user.md, only when the user asks in this message. about: the words to match, copied from their message. Removes every matching line and says which.",
+            description: "Forget lines in user.md, only when the user asks in this message. Removes every line matching about and says which.",
             inputSchema: [
                 "type": "object",
                 "properties": [
-                    "about": ["type": "string", "description": "a few words copied from their message that also appear in the line to forget, e.g. \"aisle seats\" for \"forget that I prefer aisle seats\""],
+                    "about": ["type": "string", "description": "words copied from their message that are in the line (\"aisle seats\")"],
                 ],
                 "required": ["about"],
             ]
@@ -232,7 +234,7 @@ private struct ForgetTool: ElfTool {
     }
 
     func isAvailable(for role: ElfPromptRole, configuration: ElfConfiguration) -> Bool {
-        isAvailableToTheMainElfAnsweringTheUser(for: role)
+        isAvailableToTheMainElfAnsweringTheUser(for: role, configuration: configuration)
     }
 
     func run(argumentsJSON: String, context: ElfToolContext) async throws -> ElfToolOutcome {

@@ -558,6 +558,11 @@ final class KitPageCodeRunner {
         self.currentDate = currentDate
     }
 
+    /// Whether elfhub's extension is connected from any browser now.
+    var isExtensionConnected: Bool {
+        !channel.connectedBrowsers().isEmpty
+    }
+
     /// Whether the run should end: Stop was pressed, or the task running it
     /// was cancelled (the Elf's turn was).
     private func isStopped(_ stopSignal: KitRunStopSignal) -> Bool {

@@ -169,7 +169,10 @@ struct ElfScheduleWatchTests {
         let afterOpeningTag = try #require(toolResultText[openingRange.lowerBound...].firstIndex(of: "\n"))
         let insideFence = toolResultText[toolResultText.index(after: afterOpeningTag)...]
         let closingRange = try #require(insideFence.range(of: "\n</content-"))
-        #expect(reading.text == String(insideFence[..<closingRange.lowerBound]))
+        // The fence's first line is now the page's title (one line); the text after it is what a watch reads.
+        let fencedTextWithTitleLine = String(insideFence[..<closingRange.lowerBound])
+        #expect(fencedTextWithTitleLine.hasPrefix("title: Shop\n"))
+        #expect(reading.text == String(fencedTextWithTitleLine.dropFirst("title: Shop\n".count)))
         #expect(reading.token == ElfChangeLog.sha256(of: Data(reading.text.utf8)))
 
         fetcher.pagesByURL["https://example.com/go"] = ElfFetchedWebPage(

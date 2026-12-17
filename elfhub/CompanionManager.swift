@@ -194,7 +194,7 @@ final class CompanionManager: ObservableObject {
     }
 
     /// The kits and the `kit` tool for a turn or a background run: every
-    /// kit the user hasn't turned off.
+    /// kit the user hasn't turned off. Read once when the turn begins.
     func kitsForTurn() -> KitsForTurn {
         let commandSaver = kitCommandSaver
         let learnsCommandsAutomatically = KitLearningSettings.learnsCommandsAutomatically()
@@ -202,42 +202,24 @@ final class CompanionManager: ObservableObject {
             kits: kitLibrary.readKitsForPromptIndex(),
             commandSaver: commandSaver,
             learnsCommandsAutomatically: learnsCommandsAutomatically,
+            isActionModeEnabled: screenActionCoordinator.isActionModeEnabled,
+            isExtensionConnected: kitCommandRunner.pageCodeRunner?.isExtensionConnected ?? false,
             makeTools: { [weak self, kitLibrary] screenWork, reportKitActivity in
                 let runner = self?.kitCommandRunner ?? KitCommandRunner(
                     library: kitLibrary, sessionRegistry: nil, isActionModeEnabled: { false }, hasAccessibilityPermission: { false }
                 )
-                let isActionModeEnabled: () -> Bool = { [weak self] in self?.screenActionCoordinator.isActionModeEnabled ?? false }
-                let requestRepair: (KitRepairRequest) -> Bool = { [weak self] repairRequest in
-                    self?.kitRepairQueue.request(repairRequest) ?? false
-                }
-                return [
-                    KitTool(
-                        library: kitLibrary,
-                        runner: runner,
-                        auditor: self?.kitAuditor,
-                        commandSaver: commandSaver,
-                        learnsCommandsAutomatically: learnsCommandsAutomatically,
-                        isActionModeEnabled: isActionModeEnabled,
-                        hasAccessibilityPermission: { [weak self] in self?.hasAccessibilityPermission ?? false },
-                        screenWork: screenWork,
-                        reportKitActivity: reportKitActivity,
-                        requestRepair: requestRepair
-                    ),
-                    SaveCommandTool(saver: commandSaver, runner: runner, reportKitActivity: reportKitActivity),
-                    FixCommandTool(library: kitLibrary, requestRepair: requestRepair),
-                    InspectPageTool(
-                        pageCodeRunner: runner.pageCodeRunner,
-                        isActionModeEnabled: isActionModeEnabled,
-                        // Only kits that may run count, so importing an unchecked
-                        // kit doesn't widen what inspect_page opens.
-                        kitWebsiteHosts: { [kitLibrary] in
-                            kitLibrary.readKitsInUse()
-                                .filter { KitCommandRunner.reasonItCantRun(trust: kitLibrary.trust(forKitSlug: $0.slug), kitSlug: $0.slug) == nil }
-                                .flatMap(\.websiteHosts)
-                        },
-                        reportKitActivity: reportKitActivity
-                    ),
-                ]
+                return KitsForTurn.allKitTools(
+                    library: kitLibrary,
+                    runner: runner,
+                    auditor: self?.kitAuditor,
+                    commandSaver: commandSaver,
+                    learnsCommandsAutomatically: learnsCommandsAutomatically,
+                    isActionModeEnabled: { [weak self] in self?.screenActionCoordinator.isActionModeEnabled ?? false },
+                    hasAccessibilityPermission: { [weak self] in self?.hasAccessibilityPermission ?? false },
+                    screenWork: screenWork,
+                    reportKitActivity: reportKitActivity,
+                    requestRepair: { [weak self] repairRequest in self?.kitRepairQueue.request(repairRequest) ?? false }
+                )
             }
         )
     }
@@ -1239,7 +1221,10 @@ final class CompanionManager: ObservableObject {
         // prompts and action lines), which is main's unless a side elf acts.
         let screenHoldingElf = elfManager.elf(withIdentifier: elfScreenHolder.elfIdentifier)
         guard let speechProvider = speechProviderForTurn(answeredBy: screenHoldingElf) else {
-            companionEventBus.emit(.unspokenCaptionAvailable(trimmedText))
+            let captionText = SpeakableMarkdownFilter.captionText(fromMarkdown: trimmedText)
+            if !captionText.isEmpty {
+                companionEventBus.emit(.unspokenCaptionAvailable(captionText))
+            }
             return
         }
         streamingSpeechPlayer.speakAfterCurrentUtterance(trimmedText, using: speechProvider, isStillWanted: isStillWanted)

@@ -537,13 +537,13 @@ struct SaveCommandTool: ElfTool {
 
     static let toolDefinition = LanguageModelToolDefinition(
         name: toolName,
-        description: "Save code as a command in a kit, so you and every other Elf can run it later with kit. elfhub checks it and runs it once with test_inputs; it's kept only if both work, and the result says why not. kind terminal (the default): a shell script (sh; osascript works inside it) for a job done with commands; inputs reach it as $ELFHUB_INPUT_<NAME> (\"file-name\" → $ELFHUB_INPUT_FILE_NAME) and its last line of output is its result. kind page: the body of an async JavaScript function run inside a web page on one site (the browser's tab, through elfhub's extension), for a job on a website — reading data off it or pressing its buttons; it reads elfhub.inputs[\"name\"], can use elfhub.find(selector), elfhub.findAll(selector), elfhub.text(element), await elfhub.waitFor(selector, ms), await elfhub.sleep(ms), and returns its result: text, or a list or object (sent back as JSON) — that's how it reads data; it can't make network requests or eval. A list must be loaded whole first, and only the list: await elfhub.waitFor(\"<one item's selector>\"), then const { items, complete, shownCount } = await elfhub.loadAll(\"<one item's selector>\", { total }) brings the list's last item into view and presses its own Show more until nothing more comes (pass total when the page shows the list's count) — never scroll the page to its end yourself: many pages load other things below for ever. Pick an item selector that matches only that list's items (inspect_page lists the page's lists with the label above each). elfhub runs a page command that only reads a second time with the page loaded first, and doesn't keep it if that returns more; one whose list load didn't finish isn't kept either. Look at the page with inspect_page first to pick selectors. Give page (the address opened first; {input-name} stands for an input) or site (the host it runs on, for the page already open), and outputs when it returns data. The first run's result comes back to you. For steps on the screen, use hand_to_screen_agent's save_as instead.",
+        description: "Save code as a kit command any Elf can run with kit. elfhub checks it and runs it once with test_inputs; it's kept only if both work, and you get the first run's result. kind terminal: a shell script; inputs come as $ELFHUB_INPUT_<NAME> (\"file-name\" → $ELFHUB_INPUT_FILE_NAME); its last output line is its result. kind page: written after inspect_page, whose result says how. outputs: what it returns, if data. For screen steps, use hand_to_screen_agent's save_as.",
         inputSchema: [
             "type": "object",
             "properties": [
-                "kit": ["type": "string", "description": "the kit it belongs in, by what it's about (\"Files\", \"GitHub\")"],
-                "command": ["type": "string", "description": "the command's name, a few words"],
-                "description": ["type": "string", "description": "what it does, in a sentence"],
+                "kit": ["type": "string", "description": "by topic (\"Files\")"],
+                "command": ["type": "string", "description": "its name, a few words"],
+                "description": ["type": "string"],
                 "inputs": [
                     "type": "array",
                     "items": [
@@ -552,12 +552,12 @@ struct SaveCommandTool: ElfTool {
                         "required": ["name"],
                     ],
                 ],
-                "kind": ["type": "string", "enum": ["terminal", "page"], "description": "terminal (a shell script, the default) or page (JavaScript in a web page)"],
-                "script": ["type": "string", "description": "the run.sh (run with /bin/sh in a scratch folder; \"$ELFHUB_COMMAND_FOLDER\" is the command's own folder), or for a page command the JavaScript function body"],
-                "page": ["type": "string", "description": "page kind: the address it opens first, like https://www.example.com/search?q={query}"],
-                "site": ["type": "string", "description": "page kind without page: the site it runs on, like www.example.com"],
-                "outputs": ["type": "string", "description": "what it returns, when it returns data (\"the pending invitations: name, headline, profile link\")"],
-                "test_inputs": ["type": "object", "description": "the inputs for its first run", "additionalProperties": ["type": "string"]],
+                "kind": ["type": "string", "enum": ["terminal", "page"]],
+                "script": ["type": "string", "description": "run.sh (sh, in a scratch folder; \"$ELFHUB_COMMAND_FOLDER\" is its own folder), or a page command's function body"],
+                "page": ["type": "string", "description": "page kind: the address it opens ({input-name}: an input)"],
+                "site": ["type": "string", "description": "page kind without page: its host"],
+                "outputs": ["type": "string"],
+                "test_inputs": ["type": "object", "additionalProperties": ["type": "string"]],
             ],
             "required": ["kit", "command", "description", "script"],
         ]
@@ -803,7 +803,7 @@ struct SaveScreenStepsTool: ElfTool {
 
     static let toolDefinition = LanguageModelToolDefinition(
         name: toolName,
-        description: "Save what the screen agent did in this turn as a kit command, so next time it's one kit call that elfhub replays without the screen agent. subtasks: the numbers of the sub-tasks that did the job, in the order they ran (each must have reported done; the latest finished one when left out) — several become one command. Name it for the job (\"upload to drive and share\"), not this time's values, and list as inputs the values that change, each with its value this time (typed text, an address, or the exact name of something clicked, like a file or a person). Kept only if it passes elfhub's check.",
+        description: "Save what the screen agent did this turn as a kit command that elfhub replays next time without it. subtasks: the sub-tasks that did the job, in order (each reported done; default the latest) — several become one command. Name it for the job (\"upload to drive and share\"), not this time's values, and list as inputs the values that change, each with its value this time (typed text, an address, or the exact name of something clicked). Kept only if it passes elfhub's check.",
         inputSchema: [
             "type": "object",
             "properties": [

@@ -211,7 +211,7 @@ final class ClaudeAPI {
             body["fallbacks"] = "default"
         }
 
-        let bodyData = try JSONSerialization.data(withJSONObject: body)
+        let bodyData = try LanguageModelWireFormatSupport.requestBodyData(for: body)
         request.httpBody = bodyData
         let payloadMegabytes = Double(bodyData.count) / 1_048_576.0
         print("🌐 Claude streaming request: \(String(format: "%.1f", payloadMegabytes))MB, \(languageModelRequest.tools.count) tool(s)")
@@ -611,7 +611,7 @@ struct AnthropicStreamAccumulator {
               let toolCallIdentifier = contentBlock["id"] as? String,
               let toolName = contentBlock["name"] as? String else { return nil }
         let toolInput = contentBlock["input"] as? [String: Any] ?? [:]
-        let argumentsData = (try? JSONSerialization.data(withJSONObject: toolInput)) ?? Data("{}".utf8)
+        let argumentsData = (try? JSONSerialization.data(withJSONObject: toolInput, options: [.sortedKeys])) ?? Data("{}".utf8)
         return LanguageModelToolCall(
             toolCallIdentifier: toolCallIdentifier,
             toolName: toolName,
@@ -642,7 +642,7 @@ struct AnthropicStreamAccumulator {
     var assistantContentBlocks: [LanguageModelContentBlock] {
         contentBlockOrder.compactMap { blockIndex in
             guard let contentBlock = contentBlocksByIndex[blockIndex],
-                  let rawBlockData = try? JSONSerialization.data(withJSONObject: contentBlock) else { return nil }
+                  let rawBlockData = try? JSONSerialization.data(withJSONObject: contentBlock, options: [.sortedKeys]) else { return nil }
             return .anthropicRawBlock(String(decoding: rawBlockData, as: UTF8.self))
         }
     }

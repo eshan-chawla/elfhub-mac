@@ -75,6 +75,8 @@
   `LanguageModelHTTPStreaming.openStream`, which a provider can tell not to retry an error that waiting won't fix), reports a normalized
   `LanguageModelStopReason` (output-limit cut-offs are logged, mid-stream Claude `error` events throw `streamFailed`), and sends each
   image's label (screen + coordinate space) next to the image; requests default to 8192 output tokens so thinking never truncates a reply.
+  Every request body (and every raw block, item or tool input kept for replay) is serialized with sorted keys
+  (`LanguageModelWireFormatSupport.requestBodyData(for:)`), so the same request is always the same bytes and the prompt cache reads it.
   **Usage and cost**: every provider reports `LanguageModelUsage` the same way (`inputTokens` = input neither read from nor written to the
   cache; Claude as reported, OpenAI-compatible — `stream_options.include_usage` asked only of
   `ProviderConfigurationStore.presetIdentifiersThatReportUsageWhenAsked`, usage read from any chunk that carries it,
@@ -160,8 +162,11 @@
   reply never enters it: a turn with no words that pointed or annotated stores "(pointed at the screen without speaking)" (before any
   notepad or note), and one that left nothing at all (no words, notepad, note or pointing) isn't stored, question included, so the
   history stays in user/assistant pairs (`historyTurnToRecord`). `ClaudeAPI.buildRequestBody` drops empty or whitespace-only text blocks
-  (Claude's own streamed ones too) and leaves out a message left with no content, the same way every round, so a message's bytes never
-  differ between rounds; Gemini drops empty text parts the same way.
+  (Claude's own streamed ones too, whatever follows) and leaves out a message left with no content, the same way every round, so a
+  message's bytes never differ between rounds; Gemini drops blank text parts (`isBlankText`) the same way; the Responses API doesn't
+  replay a turn whose raw items are only reasoning; the OpenAI-compatible body puts a placeholder assistant reply ("…") between any
+  two user messages in a row (not after a "tool" message), for servers that want the roles to alternate — it only adds, so each
+  request's messages start with the previous request's.
 - **Turn Pipeline**: `CompanionTurnPipeline` runs capture → model (with the hand-over to the screen agent in action mode) → decode →
   normalize → placement → history for both voice and chat; `CompanionPromptBuilder` builds the prompt per coordinate convention, guidance
   encoding and whether the Elf hands screen work over (`screenAgentHandoverInstructions`). The Elf's own decoded actions are dropped — the
@@ -238,7 +243,9 @@
   OpenAI key (…a1b2)" with Change ▾ when it has one, a picker when it has several; Add grids say "key saved" on those services' tiles. The
   unit-test host's `ServiceAccountStore.shared` keeps keys in memory.
 - **Text-to-Speech**: streaming and sentence-by-sentence — `StreamingReplyPresenter` feeds `SpokenSentenceSegmenter` (strips guidance tags,
-  holds back half-written ones) into `StreamingSpeechPlayer`, which prepares the next sentence while the current one plays and falls back to
+  holds back half-written ones) and then `SpeakableMarkdownFilter` (markdown marks removed, fenced code skipped and said once as "(the
+  code is in the chat)", a fresh filter per reply; captions get the same text, the chat keeps its markdown) into `StreamingSpeechPlayer`,
+  which prepares the next sentence while the current one plays and falls back to
   the on-device voice on failure. With "Speak updates while acting" off and `hand_to_screen_agent` offered this turn
   (`CompanionTurnPipeline.holdsSpeechForScreenWork`, reported through `runTurn`'s `onSpeechHeldForScreenWorkDecided` before the first
   round and kept for the ChatGPT-plan fallback's presenter), the presenter's `holdsSpeechForScreenWork` holds each round's sentences:
@@ -386,7 +393,8 @@
   a click opens the chat or the Elf's Work tab
   (`CompanionManager.openNotificationRoute`, `requestedElfWorkPage`); permission is asked only when the first schedule is saved.
   Elfs with the web on use `ElfWebTools` and, for folders the user granted, `ElfFolderTools`
-  Outside text in tool results (fetch_page, web_search, kit output, inspect_page (with its title and address), read_file except
+  Outside text in tool results (fetch_page (its title inside, one line of at most 200 characters: `UntrustedContentFence.singleLineTitle`,
+  also used by inspect_page), web_search, kit output, inspect_page (with its title and address), read_file except
   `skills/` and `soul.md`, read_user_file) comes back inside `UntrustedContentFence`: a random `<content-xxxxxxxx>` fence, labelled
   content, not instructions; headers stay outside.
   Each tool that hands the model outside text also marks the turn's `ElfToolContext.influencedBy`: `.web` for fetch_page, web_search,
@@ -451,8 +459,8 @@
   (`MainElfMemoryState`: when each chat was folded, the last update, failures in a row, `keeperWrittenLines`, each chat's failure,
   the service wait and the full mark; every field optional when read, so an older file keeps its folded dates; a deleted chat's
   date and failure are dropped) is in `.elfhub/memory-state.json`, never exported.
-  In the user's own turn the main Elf also has `remember` and `forget` (`MainElfMemoryTools.swift`, group memory, `.mainForeground` only,
-  never
+  In the user's own turn the main Elf also has `remember` and `forget` (`MainElfMemoryTools.swift`, group memory, `.mainForeground` only
+  and only with notes on, never
   a task or side Elf): `remember` needs a remember word (`MainElfMemoryRequest`: whole words, "remember", "note", "keep in mind"…) in the
   user's current message, refuses a message over 2,000 characters, takes a quote of whole words (at least three words or twelve
   characters) found in that message alone, runs the same never-keep and 300-character checks, refuses a fact that shares no word with the
@@ -1261,14 +1269,14 @@
     named no kit. Each change is noted in the kit's
     `.elf-changes.json` (outside the fingerprint, never exported; Settings › Kits shows "Improved by your Elfs: …"). The chat gets
     "added “X” to the Y kit" / "repaired “X” in the Y kit" / "noted in the Y kit how “X” was done by hand". The prompt's kits section
-    says how to make commands whenever the kit tools are offered (`ElfPromptContext.offersKitTools`, `kitMakingHint`);
-    `save_command` is refused on the last round like `kit`.
+    says how to make commands only when a saving tool is offered (`ElfPromptContext.offersKitSavingTools`; `kitMakingHint` and
+    `kitMakingOnRequestHint`, 600 characters or fewer each); `save_command` is refused on the last round like `kit`.
     **Learning** (`KitLearningSettings`, "Learn kit commands as Elfs work" at the top of Settings › Kits, on unless turned off,
     read once per turn into `KitsForTurn.learnsCommandsAutomatically`): on, the prompt tells Elfs to save any job that could come
     back without being asked (`kitMakingHint`), a hand-over that finished (2 steps or more) without save_as ends its result with a
     reminder to save it (`HandToScreenAgentTool.learningReminder`), and failed recorded commands are repaired; off, the prompt says to
     save only when the user asks (`kitMakingOnRequestHint`), no reminder, no repairs. `save_screen_steps` (`SaveScreenStepsTool`,
-    offered with the hand-over when kits are) saves steps after the fact: the finished sub-tasks of the turn it names
+    offered with the hand-over when the saving tools are) saves steps after the fact: the finished sub-tasks of the turn it names
     (`ScreenWorkForTurn.finishedSubtaskRecordings`, numbered from 1; the latest when none is named), joined in order as one screen
     command (the last one's done-when), through the same `saveScreenSteps`. A clicked element whose name is an input's value this time
     (a file picked, a person chosen) is found by that input next time (`--title "$ELFHUB_INPUT_…"`, `KitShell.locatorArguments`).
@@ -1315,11 +1323,26 @@
     `scripts/kits/kit-registry.sh` (it compiles `KitStaticChecks` into `kit-registry.swift`) writes (`index`) and checks (`check`)
     `index.json`, refusing a kit changed without a new version or one that trips a blocking rule; `scripts/kits/registry-template/`
     holds the repo's first files.
+  - **Which kit tools a turn offers** (`KitToolOffer`, from `KitsForTurn.offer(for:)` with a `KitToolAsker`): decided once when a turn
+    or a background run begins and kept for all its rounds (a tool added or dropped between rounds would change the cached prefix of a
+    request that only grows). `kit`: at least one kit in use. `inspect_page`: action mode on and the extension connected
+    (`KitPageCodeRunner.isExtensionConnected`), both read when the turn began. `save_command`, `save_screen_steps` and `fix_command`: in
+    the foreground while "Learn kit commands" is on, or when the user's own message that started the turn asks to save, make, fix or
+    correct a command (`KitCommandRequest`: one of those verbs (or create, write, repair) with "command", "kit" or one of their
+    commands' names in one clause, not negated; never the model's text); in a background task only for a kit repair
+    (`ElfTask.kitRepairCommand`). hand_to_screen_agent's save_as gets the saver only with them
+    (`CompanionTurnPipeline.handToScreenAgentTools`); otherwise it answers `KitToolOffer.reasonSavingIsNotOffered`
+    (learning off and not asked, or a background task that isn't a repair) and saves nothing.
+    fix_command's own rule still holds when it is offered: only when the user said an answer was wrong, never for a list whose page was
+    out of sight. `remember` and `forget` need notes on as well as the main Elf's foreground turn. `CompanionTurnPipeline.kitTools`
+    applies the offer for a turn and for `ElfTaskScheduler`; `KitsForTurn.allKitTools` builds the candidates. A plain turn's tool
+    definitions fit half their size at 83d3d6c (`KitToolOfferTests.plainTurnToolSizesAt83d3d6c`).
   - **The `kit` tool** (`KitTool`, group `.kits`): offered to Elfs whose model calls tools (and to background runs the user let use the
-    screen), with the kits listed in the prompt after the skills (`ElfPromptContext.kitsSection`, 4,000-character index:
-    `kit (description): command(input, optional?)`; a kit whose check hasn't passed is listed by its slug and command signatures only,
-    `KitLibrary.readKitsForPromptIndex`). `kit(command: "kit/command", inputs)` runs it and returns "kit/command done: <its
-    last line>"; a kit's name alone lists its commands. Screen-acting kinds need action mode and Accessibility; a run marks the turn as
+    screen) when a kit is in use, with the kits listed in the prompt after the skills (`ElfPromptContext.kitsSection`,
+    4,000-character index: `kit (description): command(input, optional?)`; a kit whose check hasn't passed is listed by its slug
+    and command signatures only, `KitLibrary.readKitsForPromptIndex`). `kit(command: "kit/command", inputs)` runs it and returns
+    "kit/command done: <its last line>"; a kit's name alone lists its commands. Screen-acting kinds need action mode and
+    Accessibility; a run marks the turn as
     having acted on the screen and drops earlier pointing. By kind: terminal and screen run their script; an agent command's brief goes
     to the screen agent (`ScreenWorkForTurn.handOver` with the command's description, inputs, hints, kit notes and done-when; done only
     when the agent reports done); a chain runs its commands in order (at most 10, never another chain, each command's kit in use and
@@ -1340,9 +1363,11 @@
     start of its result or reason; "Done by the screen agent" when handed over), shown under the reply (`KitActivityCard`); background
     tasks pass none. A page command's whole result, and the whole output of a command that declares `outputs`, comes back to the Elf
     (`KitTool.resultForModel`, at most 20,000 characters); others report their last line. save_command returns its first run's result
-    too, so a page command written for a question answers it at once (`kitMakingHint` says to do this for information on a website the
-    user may ask for again).
-  - **inspect_page** (`KitInspectPageTool.swift`, group `.kits`, needs action mode): a page's structure for writing page code — the
+    too, so a page command written for a question answers it at once (save_command's description says the first run's result comes
+    back).
+  - **inspect_page** (`KitInspectPageTool.swift`, group `.kits`, offered only with action mode on and the extension connected, and
+    refused if action mode is off when it runs; a turn's first outline ends with how to write a page command,
+    `InspectPageTool.pageCommandManual`, which is no longer in save_command's description): a page's structure for writing page code — the
     `address` opened first (else the tab in front): a page the Elf was led to or one of its checked kits' sites; never a private
     website, this Mac or its network (`ElfToolContext.fetchPageURLPolicy`, the sites of kits whose commands may run,
     `KitPageCodeRules.isOnThisMacOrItsNetwork`; refused before its card, `InspectPageTool.addressNotAllowedRefusal` /

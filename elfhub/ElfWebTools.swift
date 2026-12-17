@@ -163,9 +163,12 @@ private struct FetchPageTool: ElfTool {
         let pageCount = max(1, Int((Double(pageText.count) / Double(ElfWebTools.maximumPageTextCharacters)).rounded(.up)))
         let requestedPage = min(max(arguments.integer("page") ?? 1, 1), pageCount)
         let shownText = String(pageText.dropFirst((requestedPage - 1) * ElfWebTools.maximumPageTextCharacters).prefix(ElfWebTools.maximumPageTextCharacters))
-        var header = (pageTitle.isEmpty ? "" : pageTitle + "\n") + (readPage.finalURL ?? httpsPageURL).absoluteString
+        // The page chooses its own title, so it goes inside the fence as one short line; only the address stays outside.
+        let singleLineTitle = UntrustedContentFence.singleLineTitle(pageTitle)
+        let fencedText = (singleLineTitle.isEmpty ? "" : "title: \(singleLineTitle)\n") + shownText
+        var header = (readPage.finalURL ?? httpsPageURL).absoluteString
         if pageCount > 1 { header += " (part \(requestedPage) of \(pageCount))" }
-        return ElfToolOutcome(resultText: header + "\n\n" + UntrustedContentFence.fenced(shownText, describedAs: "text of the web page"))
+        return ElfToolOutcome(resultText: header + "\n\n" + UntrustedContentFence.fenced(fencedText, describedAs: "text of the web page, with the page's own title"))
     }
 }
 

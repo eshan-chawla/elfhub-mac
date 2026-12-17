@@ -367,6 +367,14 @@ enum LanguageModelWireFormatSupport {
         let trimmedBaseURL = baseURL.hasSuffix("/") ? String(baseURL.dropLast()) : baseURL
         return URL(string: trimmedBaseURL + path)
     }
+
+    /// A request body's bytes, with its keys sorted. Swift doesn't keep a
+    /// dictionary's keys in any set order, so two builds of the same request
+    /// could differ by key order alone, and a provider's prompt cache only
+    /// reads back a prefix whose bytes are the same as before.
+    static func requestBodyData(for jsonObject: Any) throws -> Data {
+        try JSONSerialization.data(withJSONObject: jsonObject, options: [.sortedKeys])
+    }
 }
 
 // MARK: - Shared error

@@ -69,6 +69,10 @@ final class ElfToolContext {
     /// The web and the user's folders it used this turn or task — one or
     /// the other, unless the elf allows both.
     var usedResources: Set<ElfOutsideResource> = []
+    /// Whether inspect_page already told how to write a page command in
+    /// this conversation (it comes with the first outline only; a turn
+    /// restarted on the fallback model starts a new context and is told again).
+    var wasToldHowToWritePageCommands = false
 
     /// `addressHostsTheUserGave` is a scheduled run's: its `userUtterance` is
     /// an instruction the model wrote, so only its addresses on these hosts,

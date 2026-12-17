@@ -587,6 +587,9 @@ struct HandToScreenAgentTool: ElfTool {
     /// Saves the steps as a kit command when the Elf asks (save_as); nil
     /// where kits aren't offered.
     var commandSaver: KitCommandSaver? = nil
+    /// What save_as answers when there's no saver because the turn doesn't
+    /// offer the saving tools (nil: kits aren't offered at all).
+    var reasonSaveAsIsNotSaved: String? = nil
     /// Where save_as's record goes, for the reply's card (nil: nowhere).
     var reportKitActivity: ((SavedKitActivity) -> Void)? = nil
     /// "Learn kit commands as Elfs work" (on by default): a finished job
@@ -618,7 +621,7 @@ struct HandToScreenAgentTool: ElfTool {
             return handoverOutcome
         }
         guard let commandSaver else {
-            handoverOutcome.resultText += "\n\nNot saved as a kit command: kits aren't available here."
+            handoverOutcome.resultText += "\n\n" + (reasonSaveAsIsNotSaved ?? "Not saved as a kit command: kits aren't available here.")
             return handoverOutcome
         }
         let activityReport = KitActivityReport(

@@ -76,7 +76,7 @@ final class OpenAICompatibleLanguageModelProvider: LanguageModelProvider {
             requestsUsageInStream: requestsUsageInStream,
             usesMaxCompletionTokens: usesMaxCompletionTokens
         )
-        urlRequest.httpBody = try JSONSerialization.data(withJSONObject: body)
+        urlRequest.httpBody = try LanguageModelWireFormatSupport.requestBodyData(for: body)
 
         let byteStream = try await LanguageModelHTTPStreaming.openStream(urlRequest, using: session, providerName: displayName)
 
@@ -156,7 +156,7 @@ final class OpenAICompatibleLanguageModelProvider: LanguageModelProvider {
         var body: [String: Any] = [
             "model": model,
             "stream": true,
-            "messages": messages,
+            "messages": insertingPlaceholderRepliesBetweenUserMessages(messages),
         ]
         body[usesMaxCompletionTokens ? "max_completion_tokens" : "max_tokens"] = request.maxOutputTokens
         if requestsUsageInStream {
@@ -175,6 +175,26 @@ final class OpenAICompatibleLanguageModelProvider: LanguageModelProvider {
             }
         }
         return body
+    }
+
+    /// The reply put between two user messages in a row.
+    private static let placeholderAssistantReply = "…"
+
+    /// Puts a placeholder assistant reply between any two user messages in
+    /// a row (text or images; a "tool" message isn't one): a round left out
+    /// of the conversation (one that said nothing) can leave two, which
+    /// servers that want the roles to alternate refuse. It only adds a
+    /// message after one already sent, so each request's messages start
+    /// with the previous request's, byte for byte.
+    private static func insertingPlaceholderRepliesBetweenUserMessages(_ messages: [[String: Any]]) -> [[String: Any]] {
+        var alternatingMessages: [[String: Any]] = []
+        for message in messages {
+            if alternatingMessages.last?["role"] as? String == "user", message["role"] as? String == "user" {
+                alternatingMessages.append(["role": "assistant", "content": placeholderAssistantReply])
+            }
+            alternatingMessages.append(message)
+        }
+        return alternatingMessages
     }
 
     /// A user message, plus one "tool" message per tool result (OpenAI puts

@@ -538,6 +538,30 @@ struct KitPageCodeRunnerTests {
         #expect(!outcome.resultText.contains("4111"))
     }
 
+    @Test func theFirstOutlineOfATurnSaysHowToWriteAPageCommandAndSaveCommandNoLongerDoes() async throws {
+        let channel = FakeKitPageCodeChannel(clock: PageTestClock())
+        let (toolContext, cleanUpContext) = try Self.makeToolContext(userUtterance: "what's on this page?")
+        defer { cleanUpContext() }
+        let tool = Self.inspectPageTool(channel)
+
+        let firstOutcome = try await tool.run(argumentsJSON: "{}", context: toolContext)
+        let secondOutcome = try await tool.run(argumentsJSON: #"{"within":"main"}"#, context: toolContext)
+
+        #expect(InspectPageTool.pageCommandManual.contains("elfhub.loadAll"))
+        #expect(InspectPageTool.pageCommandManual.contains("save_command"))
+        #expect(firstOutcome.resultText.hasSuffix(InspectPageTool.pageCommandManual))
+        #expect(!secondOutcome.resultText.contains(InspectPageTool.pageCommandManual))
+        #expect(!SaveCommandTool.toolDefinition.description.contains("elfhub.loadAll"))
+    }
+
+    @Test func theExtensionCountsAsConnectedOnlyWhileABrowserIsConnected() {
+        let channel = FakeKitPageCodeChannel(clock: PageTestClock())
+        let runner = KitPageCodeRunner(channel: channel, currentDate: { channel.clock.now })
+        #expect(runner.isExtensionConnected)
+        channel.browsers = []
+        #expect(!runner.isExtensionConnected)
+    }
+
     @Test func inspectPageOpensOnlyAnAddressTheElfWasLedToOrOneOnItsKitsSites() async throws {
         let channel = FakeKitPageCodeChannel(clock: PageTestClock())
         let (toolContext, cleanUpContext) = try Self.makeToolContext(userUtterance: "look at https://shop.example.com/orders for me")
