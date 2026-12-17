@@ -117,9 +117,15 @@ final class ElfTaskScheduler: ObservableObject {
     func loadTasksAndResumeInterruptedOnes() {
         var loadedTasks: [ElfTask] = []
         var loadedTaskIdentifiers: Set<UUID> = []
+        var tasksParkedAtLaunch: [ElfTask] = []
         for elf in elfManager.elfs {
             let elfTaskStore = ElfTaskStore(home: elf.home)
+            let identifiersOfTasksRunningAtQuit = Set(elfTaskStore.tasks().filter { $0.status == .running }.map(\.id))
             _ = try? elfTaskStore.requeueInterruptedTasks()
+            // A task interrupted twice in a row is parked with a question instead of queued.
+            tasksParkedAtLaunch += elfTaskStore.tasks().filter {
+                identifiersOfTasksRunningAtQuit.contains($0.id) && $0.status == .needsInput
+            }
             // Only the elf's own tasks, each once — a folder duplicated in
             // Finder carries copies of the original's task files.
             for storedTask in elfTaskStore.tasks()
@@ -138,6 +144,9 @@ final class ElfTaskScheduler: ObservableObject {
         }
         tasks = loadedTasks.filter { !forgottenTaskIdentifiers.contains($0.id) }.sorted { $0.createdAt < $1.createdAt }
         startTasksThatHaveRoom()
+        for parkedTask in tasksParkedAtLaunch where tasks.contains(where: { $0.id == parkedTask.id }) {
+            onTaskNeedsInput?(parkedTask)
+        }
     }
 
     // MARK: Assigning, answering, cancelling

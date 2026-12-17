@@ -31,16 +31,17 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   checkbox), `NameYourElfCard`, the revoked-permissions checklist.
 - **`GuidedTutorialPane.swift`** (~140 lines) — The tutorial's page in the main window (steps, progress, the natural voice's download
   status).
-- **`MainElfMemory.swift`** (~380 lines) — The main Elf's memory: `MainElfMemorySettings` (on by default), `MainElfMemoryState` (per Mac),
-  `MainElfMemoryPlanner` (pure: which quiet chats to fold, the transcript, the request that asks for quoted additions) and
-  `MainElfMemoryKeeper` (the timer, the checks and the change-log write).
-- **`MainElfMemoryChanges.swift`** (~520 lines) — What the memory keeper may change in user.md, checked in code:
+- **`MainElfMemory.swift`** (~520 lines) — The main Elf's memory: `MainElfMemorySettings` (on by default), `MainElfMemoryState` (per Mac),
+  `MainElfMemoryPlanner` (pure: which quiet chats to fold, the transcript, the request that asks for quoted additions, how a failure
+  is sorted and how long it waits) and `MainElfMemoryKeeper` (the timer, the checks, the backoff and the change-log write).
+- **`MainElfMemoryChanges.swift`** (~590 lines) — What the memory keeper may change in user.md, checked in code:
   `MainElfMemorySection`, `MainElfMemoryProposal` (the model's quoted additions and removals, read leniently from its JSON) and
   `MainElfMemoryChangeValidator` (a quote must be in the user's own messages, never the Elf's replies; a fact is one line under 300
   characters, not already in user.md, and holds no key, token, password/PIN with its value, card/health or other long number, email or
   phone number), `MainElfMemoryLineRecord` and
   `MainElfMemoryEditor` (writes additions with
-  their source comment, removes only lines the keeper wrote and nobody changed, the 40-line cap and the character limit).
+  their source comment, removes only lines the keeper wrote and nobody changed, the 40-line cap and the character limit; its
+  `MainElfMemoryEditOutcome` tells a change from nothing to note and from no room).
 - **`MainElfMemoryTools.swift`** (~260 lines) — The main Elf's `remember` and `forget` tools (group memory, main Elf in the user's turn
   only):
   `MainElfMemoryRequest` (whole-word remember and forget wording), `MainElfMemoryForgetting` (which list lines `about` matches, at most 5)
@@ -368,7 +369,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   main/everyone, duplicates ignoring case and accents, whole-word prefix of another name = warning), `namesInUse` (every other elf's name
   and aliases), `cleanedAliases` (at most `maximumAliasCount` = 5), `normalizedEmoji` (first emoji only) and `uniqueIdentifier` (folder id
   from the name, `-2`, `-3`…, never `main`).
-- **`ElfHome.swift`** (~590 lines) — The elf's home folder: layout, starter soul/profile, reading and writing elf.json, soul, profile and
+- **`ElfHome.swift`** (~650 lines) — The elf's home folder: layout, starter soul/profile, reading and writing elf.json, soul, profile and
   skills, size caps, `resolvedURLInsideHome`.
 - **`ElfManager.swift`** (~215 lines) — The roster of Elfs (`Elfs`: main first, then by name; every visible folder in `Elfs/` is an elf;
   `reloadRoster`; `mainElf`), `createElf` / `renameElf` / `deleteElf` (names checked with `ElfNameRules`; main can't be deleted; deleted

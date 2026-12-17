@@ -321,6 +321,9 @@ nonisolated struct ElfTaskStore {
         try? FileManager.default.removeItem(at: journalURL(taskIdentifier: taskIdentifier))
     }
 
+    static let maximumInterruptedRunsInARow = 2
+    static let questionAfterRepeatedInterruptions = "elfhub closed twice while i was working on this, so i stopped. should i carry on?"
+
     /// Tasks that were running when elfhub quit go back in the queue, notes
     /// kept, so they pick up where they were.
     func requeueInterruptedTasks() throws -> [ElfTask] {
@@ -333,6 +336,19 @@ nonisolated struct ElfTaskStore {
                 try? interruptedTaskJournal.append(.runEnded(reason: .interrupted))
             }
             guard interruptedTask.status == .running else { continue }
+            // A task that keeps taking elfhub down with it must not restart itself on every launch.
+            let interruptedRunCount = ElfTaskJournal.interruptedRunsInARow(entries: interruptedTaskJournal.entries())
+            if interruptedRunCount >= Self.maximumInterruptedRunsInARow {
+                interruptedTask.status = .needsInput
+                interruptedTask.pendingQuestion = Self.questionAfterRepeatedInterruptions
+                interruptedTask.isWaitingForTheScreen = false
+                for runIndex in interruptedTask.screenAgentRuns.indices {
+                    interruptedTask.screenAgentRuns[runIndex].closeOpenSubtasks(as: .interrupted, at: Date())
+                }
+                try save(interruptedTask)
+                try? interruptedTaskJournal.append(.questionAsked(question: Self.questionAfterRepeatedInterruptions))
+                continue
+            }
             // Not a normal move (running → queued): the run it was in is gone.
             interruptedTask.status = .queued
             // Screen work that was going when elfhub quit never said how it

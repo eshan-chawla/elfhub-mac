@@ -75,7 +75,7 @@ struct ElfTaskJournalTests {
         defer { cleanUp() }
         let journal = ElfTaskJournal(store: store, taskIdentifier: UUID())
         try journal.append(.toolFinished(toolName: "fetch", succeeded: false, summary: "key sk-ant-api03-abcdefghijklmnop1234 leaked"))
-        try journal.append(.outsideEffect(kind: .fileChange, summary: String(repeating: "a", count: 500)))
+        try journal.append(.outsideEffect(kind: .screenWork, summary: String(repeating: "a", count: 500)))
         let storedEvents = journal.entries().map(\.event)
         guard case .toolFinished(_, _, let redactedSummary) = storedEvents[0] else {
             Issue.record("expected a tool event")
@@ -90,6 +90,25 @@ struct ElfTaskJournalTests {
         #expect(cutSummary.count == 200)
     }
 
+    @Test func aFileChangeKeepsItsWholePathAndStillLosesAKey() throws {
+        let (store, cleanUp) = try makeTemporaryStore()
+        defer { cleanUp() }
+        let journal = ElfTaskJournal(store: store, taskIdentifier: UUID())
+        let longPath = "files/2026-12-14-quarterly-competitor-pricing-analysis.md"
+        try journal.append(.outsideEffect(kind: .fileChange, summary: "create \(longPath)"))
+        try journal.append(.outsideEffect(kind: .fileChange, summary: "create files/sk-ant-api03-abcdefghijklmnop1234.md"))
+        try journal.append(.outsideEffect(kind: .fileChange, summary: "create files/" + String(repeating: "a", count: 2_000)))
+        try journal.append(.outsideEffect(kind: .screenWork, summary: "screen work: open \(longPath)"))
+        let storedSummaries = journal.entries().compactMap { journalEntry -> String? in
+            if case .outsideEffect(_, let summary) = journalEntry.event { return summary }
+            return nil
+        }
+        #expect(storedSummaries[0] == "create \(longPath)")
+        #expect(storedSummaries[1] == "create files/\(ErrorReportRedactor.Replacement.key).md")
+        #expect(storedSummaries[2].count == 1_024)
+        #expect(storedSummaries[3].contains(ErrorReportRedactor.Replacement.token))
+    }
+
     @Test func journalIsDeletedWithItsTask() throws {
         let (store, cleanUp) = try makeTemporaryStore()
         defer { cleanUp() }
@@ -100,6 +119,31 @@ struct ElfTaskJournalTests {
         store.delete(taskIdentifier: elfTask.id)
         #expect(!FileManager.default.fileExists(atPath: store.journalURL(taskIdentifier: elfTask.id).path))
         #expect(store.tasks().isEmpty)
+    }
+
+    @Test func aTaskInterruptedTwiceInARowAsksBeforeRunningAgain() throws {
+        let (store, cleanUp) = try makeTemporaryStore()
+        defer { cleanUp() }
+        var runningTask = ElfTask(elfIdentifier: "juniper", instruction: "x")
+        try runningTask.move(to: .running)
+        try store.save(runningTask)
+        let journal = ElfTaskJournal(store: store, taskIdentifier: runningTask.id)
+        try journal.append(.runStarted(runNumber: 1))
+        #expect(try store.requeueInterruptedTasks().map(\.id) == [runningTask.id])
+        #expect(ElfTaskJournal.interruptedRunsInARow(entries: journal.entries()) == 1)
+
+        var requeuedTask = try #require(store.tasks().first)
+        try requeuedTask.move(to: .running)
+        try store.save(requeuedTask)
+        try journal.append(.runStarted(runNumber: 2))
+        #expect(try store.requeueInterruptedTasks().isEmpty)
+        let parkedTask = try #require(store.tasks().first)
+        #expect(parkedTask.status == .needsInput)
+        #expect(parkedTask.pendingQuestion == ElfTaskStore.questionAfterRepeatedInterruptions)
+        #expect(journal.entries().last?.event == .questionAsked(question: ElfTaskStore.questionAfterRepeatedInterruptions))
+
+        #expect(ElfTaskJournal.interruptedRunsInARow(entries: journal.entries() + [entry(.answerReceived)]) == 0)
+        #expect(ElfTaskJournal.interruptedRunsInARow(entries: [entry(.runEnded(reason: .interrupted)), entry(.runEnded(reason: .finished))]) == 0)
     }
 
     private func entry(_ event: ElfTaskJournalEvent) -> ElfTaskJournalEntry {

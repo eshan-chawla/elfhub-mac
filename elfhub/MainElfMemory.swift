@@ -52,6 +52,21 @@ nonisolated struct MainElfMemoryState: Codable, Equatable, Sendable {
     /// trimmed line. It removes only a line that still hashes to one of these.
     var keeperWrittenLines: [String: MainElfMemoryLineRecord] = [:]
 
+    /// A chat whose fold failed for a reason of its own (the model declined it, or it is too large).
+    nonisolated struct ChatFailure: Codable, Equatable, Sendable {
+        var failureCount: Int
+        var nextAttemptDate: Date
+        /// The chat's last exchange when it failed: a newer exchange gives it a fresh start.
+        var lastExchangeDate: Date
+    }
+
+    var failuresByConversationIdentifier: [UUID: ChatFailure] = [:]
+    /// No background call before this date, after the model couldn't be reached.
+    var serviceRetryDate: Date?
+    /// The SHA-256 of user.md when a chat's lines found no room in it. Memory reads as full while the file is
+    /// unchanged, so no model call is made whose lines would be dropped again.
+    var hashOfUserNotesFoundFull: String?
+
     init() {}
 
     // Every field is optional on disk so a state file from before a field
@@ -62,6 +77,9 @@ nonisolated struct MainElfMemoryState: Codable, Equatable, Sendable {
         lastUpdate = try container.decodeIfPresent(LastUpdate.self, forKey: .lastUpdate)
         consecutiveFailureCount = try container.decodeIfPresent(Int.self, forKey: .consecutiveFailureCount) ?? 0
         keeperWrittenLines = try container.decodeIfPresent([String: MainElfMemoryLineRecord].self, forKey: .keeperWrittenLines) ?? [:]
+        failuresByConversationIdentifier = try container.decodeIfPresent([UUID: ChatFailure].self, forKey: .failuresByConversationIdentifier) ?? [:]
+        serviceRetryDate = try container.decodeIfPresent(Date.self, forKey: .serviceRetryDate)
+        hashOfUserNotesFoundFull = try container.decodeIfPresent(String.self, forKey: .hashOfUserNotesFoundFull)
     }
 
     static func fileURL(in home: ElfHome) -> URL {
@@ -84,6 +102,16 @@ nonisolated struct MainElfMemoryState: Codable, Equatable, Sendable {
 
 // MARK: - Rules (pure)
 
+/// The keeper couldn't save user.md (a full disk, or no permission): its own Mac, not the chat, is the problem.
+nonisolated struct MainElfMemorySaveError: Error {
+    let underlyingError: Error
+}
+
+/// Why a fold failed: the user's model couldn't be reached (whatever the chat), or something about this chat.
+nonisolated enum MainElfMemoryFailureKind {
+    case service, chat
+}
+
 nonisolated enum MainElfMemoryPlanner {
     /// A chat is folded in once nobody has written in it for this long.
     static let quietPeriod: TimeInterval = 30 * 60
@@ -97,19 +125,53 @@ nonisolated enum MainElfMemoryPlanner {
     static let maximumConversationAgeForAutomaticFolding: TimeInterval = 14 * 24 * 60 * 60
     /// The failures in a row after which the main Elf's page mentions it.
     static let failureCountWorthMentioning = 3
+    /// The failed tries after which the background job gives a chat up ("Update memory now" still tries it).
+    static let maximumChatFailureCount = 5
+
+    /// A service failure waits and counts nothing against the chat; any other failure is the chat's own.
+    static func failureKind(of error: Error) -> MainElfMemoryFailureKind {
+        // Signed out of the ChatGPT plan, or user.md couldn't be saved: no chat would get through either.
+        if error is URLError || error is ChatGPTPlanUsageError || error is ChatGPTPlanSignInError || error is MainElfMemorySaveError {
+            return .service
+        }
+        guard let providerError = error as? LanguageModelProviderError else { return .chat }
+        switch providerError {
+        case let .httpError(statusCode, _):
+            // 404 is the usual answer to a model name that doesn't exist.
+            let serviceStatusCodes: Set<Int> = [401, 403, 404, 408, 429]
+            return serviceStatusCodes.contains(statusCode) || statusCode >= 500 ? .service : .chat
+        case .streamFailed, .missingConfiguration:
+            return .service
+        case .invalidResponse, .declined:
+            return .chat
+        }
+    }
+
+    /// 5 minutes after the first failure in a row, doubled after each one, at most an hour.
+    static func serviceRetryDelay(afterConsecutiveFailureCount consecutiveFailureCount: Int) -> TimeInterval {
+        let doublingCount = min(max(consecutiveFailureCount - 1, 0), 4)
+        return min(5 * 60 * pow(2, Double(doublingCount)), 60 * 60)
+    }
+
+    /// 30 minutes after a chat's first failure, then 60, 120 and 240.
+    static func chatRetryDelay(afterFailureCount failureCount: Int) -> TimeInterval {
+        let doublingCount = min(max(failureCount - 1, 0), 3)
+        return 30 * 60 * pow(2, Double(doublingCount))
+    }
 
     static let aboutYouHeading = "## About you"
     static let talkedAboutHeading = "## What we've talked about"
 
     /// Main's chats (not side Elfs' threads) with a real exchange that changed
     /// since they were last folded in, oldest first. Quiet ones from the
-    /// last two weeks only, unless `requiresQuietPeriod` is false ("Update
-    /// memory now").
+    /// last two weeks only, and none that failed and is waiting or was given
+    /// up, unless `requiresQuietPeriod` is false ("Update memory now").
     static func conversationsToFold(
         conversations: [ChatConversation],
         foldedDateByConversationIdentifier: [UUID: Date],
         now: Date,
-        requiresQuietPeriod: Bool = true
+        requiresQuietPeriod: Bool = true,
+        failuresByConversationIdentifier: [UUID: MainElfMemoryState.ChatFailure] = [:]
     ) -> [ChatConversation] {
         conversations
             .filter { conversation in
@@ -122,6 +184,11 @@ nonisolated enum MainElfMemoryPlanner {
                 if requiresQuietPeriod && now.timeIntervalSince(lastExchangeDate) < quietPeriod { return false }
                 if requiresQuietPeriod && now.timeIntervalSince(lastExchangeDate) > maximumConversationAgeForAutomaticFolding { return false }
                 if let foldedDate = foldedDateByConversationIdentifier[conversation.id], foldedDate >= lastExchangeDate {
+                    return false
+                }
+                if requiresQuietPeriod, let failure = failuresByConversationIdentifier[conversation.id],
+                   failure.lastExchangeDate >= lastExchangeDate,
+                   failure.failureCount >= maximumChatFailureCount || failure.nextAttemptDate > now {
                     return false
                 }
                 return true
@@ -263,6 +330,21 @@ final class MainElfMemoryKeeper: ObservableObject {
         memoryState.consecutiveFailureCount >= MainElfMemoryPlanner.failureCountWorthMentioning
     }
 
+    /// True when the main Elf's user.md has no room for one more line and nothing of the keeper's to rotate out,
+    /// or a chat's lines found no room in it and it hasn't changed since.
+    var isMemoryFull: Bool {
+        let userNotes = elfManager.mainElf.home.readUserNotes()
+        if let hashOfUserNotesFoundFull = memoryState.hashOfUserNotesFoundFull,
+           hashOfUserNotesFoundFull == Self.hash(of: userNotes) {
+            return true
+        }
+        return MainElfMemoryEditor.isFull(
+            userNotes: userNotes,
+            keeperWrittenLines: memoryState.keeperWrittenLines,
+            characterLimit: ElfHome.userNotesCharacterLimit
+        )
+    }
+
     /// Starts looking every few minutes for a quiet chat to fold in.
     func start() {
         checkTimer?.invalidate()
@@ -281,6 +363,8 @@ final class MainElfMemoryKeeper: ObservableObject {
         if !isEnabled { return "switched off" }
         if !elfManager.mainElf.configuration.behaviour.takesNotes { return "the main Elf doesn't take notes" }
         if isUpdating { return "already updating" }
+        // No model call while nothing could be added, and the chat stays unfolded until the user makes room.
+        if isMemoryFull { return "memory is full" }
         return nil
     }
 
@@ -288,17 +372,21 @@ final class MainElfMemoryKeeper: ObservableObject {
     @discardableResult
     func foldNextQuietChatIfDue() async -> Bool {
         guard reasonNotToRun == nil, !isUserBusy() else { return false }
+        // The model couldn't be reached a moment ago: wait rather than call it every few minutes.
+        if let serviceRetryDate = memoryState.serviceRetryDate, now() < serviceRetryDate { return false }
         let conversationsToFold = MainElfMemoryPlanner.conversationsToFold(
             conversations: chatConversationStore.conversations,
             foldedDateByConversationIdentifier: memoryState.foldedDateByConversationIdentifier,
-            now: now()
+            now: now(),
+            failuresByConversationIdentifier: memoryState.failuresByConversationIdentifier
         )
         guard let conversationToFold = conversationsToFold.first else { return false }
         return await fold([conversationToFold])
     }
 
     /// "Update memory now": every chat not yet in memory, quiet or not (at
-    /// most ten, oldest first). Returns whether memory changed.
+    /// most ten, oldest first), with no wait after a failure and given-up
+    /// chats included, since the user asked. Returns whether memory changed.
     @discardableResult
     func updateNow() async -> Bool {
         guard reasonNotToRun == nil else { return false }
@@ -318,6 +406,8 @@ final class MainElfMemoryKeeper: ObservableObject {
 
         var didChangeMemory = false
         for conversation in conversations {
+            // Memory may have filled during this batch: the rest stay unfolded rather than be sent and lost.
+            if isMemoryFull { return didChangeMemory }
             let mainElf = elfManager.mainElf
             let elfName = mainElf.configuration.identity.name
             let currentUserNotes = mainElf.home.readUserNotes()
@@ -343,48 +433,100 @@ final class MainElfMemoryKeeper: ObservableObject {
                     return didChangeMemory
                 }
                 // An unreadable reply changes nothing; the chat still counts as folded.
+                var editOutcome = MainElfMemoryEditOutcome.nothingToChange
                 if let proposal = MainElfMemoryProposal.reading(modelReply: response.text) {
                     let checkedProposal = MainElfMemoryChangeValidator.validated(
                         proposal,
                         usersOwnMessages: MainElfMemoryPlanner.usersOwnMessages(in: conversation),
                         currentUserNotes: currentUserNotes
                     )
-                    if let applied = MainElfMemoryEditor.applying(
+                    editOutcome = MainElfMemoryEditor.applying(
                         checkedProposal,
                         to: currentUserNotes,
                         conversationTitle: conversation.title,
                         date: conversation.updatedAt,
                         keeperWrittenLines: memoryState.keeperWrittenLines,
                         characterLimit: ElfHome.userNotesCharacterLimit
-                    ) {
+                    )
+                }
+                if case let .changed(updatedUserNotes, updatedKeeperWrittenLines) = editOutcome {
+                    do {
                         try ElfChangeLog(home: mainElf.home).recordWrite(
                             path: ElfHome.userNotesFileName,
-                            newText: applied.userNotes,
+                            newText: updatedUserNotes,
                             origin: .memory(conversationIdentifier: conversation.id),
                             influencedBy: []
                         )
-                        memoryState.keeperWrittenLines = applied.keeperWrittenLines
-                        memoryState.lastUpdate = MainElfMemoryState.LastUpdate(date: now(), conversationTitle: conversation.title)
-                        didChangeMemory = true
+                    } catch {
+                        throw MainElfMemorySaveError(underlyingError: error)
                     }
+                    memoryState.keeperWrittenLines = updatedKeeperWrittenLines
+                    memoryState.lastUpdate = MainElfMemoryState.LastUpdate(date: now(), conversationTitle: conversation.title)
+                    didChangeMemory = true
                 }
-                memoryState.foldedDateByConversationIdentifier[conversation.id] = conversation.updatedAt
+                if editOutcome == .noRoom {
+                    // The chat had something to note but it couldn't fit: it stays unfolded rather than be lost,
+                    // and memory reads as full until user.md changes, so no call is made for lines that can't fit.
+                    memoryState.hashOfUserNotesFoundFull = Self.hash(of: currentUserNotes)
+                } else {
+                    memoryState.hashOfUserNotesFoundFull = nil
+                    memoryState.foldedDateByConversationIdentifier[conversation.id] = conversation.updatedAt
+                }
+                memoryState.failuresByConversationIdentifier[conversation.id] = nil
+                memoryState.serviceRetryDate = nil
                 memoryState.consecutiveFailureCount = 0
-            } catch {
-                memoryState.consecutiveFailureCount += 1
-                companionLogger.error("Memory update failed: \(error.localizedDescription, privacy: .public)")
-                saveState(in: mainElf.home)
+            } catch is CancellationError {
+                // Stopped, not failed: nothing is counted against the chat or the service, and the batch ends.
                 return didChangeMemory
+            } catch {
+                companionLogger.error("Memory update failed: \(error.localizedDescription, privacy: .public)")
+                switch MainElfMemoryPlanner.failureKind(of: error) {
+                case .service:
+                    // Whatever the chat, the model can't be reached: wait longer after each failure and end the batch.
+                    memoryState.consecutiveFailureCount += 1
+                    memoryState.serviceRetryDate = now().addingTimeInterval(
+                        MainElfMemoryPlanner.serviceRetryDelay(afterConsecutiveFailureCount: memoryState.consecutiveFailureCount)
+                    )
+                    saveState(in: mainElf.home)
+                    return didChangeMemory
+                case .chat:
+                    // Something about this chat: it waits (and is given up after five tries), and the batch goes on.
+                    recordChatFailure(of: conversation)
+                }
             }
             saveState(in: mainElf.home)
         }
         return didChangeMemory
     }
 
+    /// Counts one more failure for the chat, from 1 again when it has had a new exchange since it last failed.
+    private func recordChatFailure(of conversation: ChatConversation) {
+        let lastExchangeDate = MainElfMemoryPlanner.lastExchangeDate(of: conversation)
+        let previousFailure = memoryState.failuresByConversationIdentifier[conversation.id]
+        let previousFailureCount: Int
+        if let previousFailure, previousFailure.lastExchangeDate >= lastExchangeDate {
+            previousFailureCount = previousFailure.failureCount
+        } else {
+            previousFailureCount = 0
+        }
+        let failureCount = previousFailureCount + 1
+        memoryState.failuresByConversationIdentifier[conversation.id] = MainElfMemoryState.ChatFailure(
+            failureCount: failureCount,
+            nextAttemptDate: now().addingTimeInterval(MainElfMemoryPlanner.chatRetryDelay(afterFailureCount: failureCount)),
+            lastExchangeDate: lastExchangeDate
+        )
+    }
+
+    private static func hash(of userNotes: String) -> String {
+        ElfChangeLog.sha256(of: Data(userNotes.utf8))
+    }
+
     private func saveState(in home: ElfHome) {
         // Chats deleted since don't need remembering.
         let existingConversationIdentifiers = Set(chatConversationStore.conversations.map(\.id))
         memoryState.foldedDateByConversationIdentifier = memoryState.foldedDateByConversationIdentifier
+            .filter { existingConversationIdentifiers.contains($0.key) }
+        memoryState.failuresByConversationIdentifier = memoryState.failuresByConversationIdentifier
             .filter { existingConversationIdentifiers.contains($0.key) }
         try? memoryState.write(to: home)
     }

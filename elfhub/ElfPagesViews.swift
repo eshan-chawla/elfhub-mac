@@ -499,7 +499,7 @@ struct MainElfCaptainPage: View {
                         }
                     }
                     .dsSecondaryButtonStyle(size: .small)
-                    .disabled(mainElfMemoryKeeper.isUpdating)
+                    .disabled(mainElfMemoryKeeper.isUpdating || mainElfMemoryKeeper.isMemoryFull)
                 }
                 Button("Edit") { onOpenSettings() }
                     .dsGhostButtonStyle(size: .small)
@@ -516,8 +516,22 @@ struct MainElfCaptainPage: View {
                     Button("Turn on") { buildsMemoryFromChats = true }
                         .dsGhostButtonStyle(size: .small)
                 }
+            } else if mainElfMemoryKeeper.isMemoryFull {
+                VStack(alignment: .leading, spacing: 6) {
+                    DSStatusBadge(text: "Memory full", tone: .warning)
+                    Text("New chats aren't added. Press Edit and remove notes you no longer need.")
+                        .font(DS.Typography.small)
+                        .foregroundColor(DS.Colors.textTertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             } else if mainElfMemoryKeeper.hasRepeatedFailures {
-                DSStatusBadge(text: "Couldn't update. Check your model in Settings › Models.", tone: .warning)
+                VStack(alignment: .leading, spacing: 6) {
+                    DSStatusBadge(text: "Couldn't update", tone: .warning)
+                    Text("Check your model in Settings › Models.")
+                        .font(DS.Typography.small)
+                        .foregroundColor(DS.Colors.textTertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
 
             memorySection(title: "About you", lines: userNotesSections.aboutYouLines, keeperWrittenLines: keeperWrittenLines, emptyText: "Nothing yet. It notes what you tell it about yourself.")

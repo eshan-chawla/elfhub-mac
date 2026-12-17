@@ -56,6 +56,16 @@ nonisolated enum MainElfMemoryForgetting {
 }
 
 enum MainElfMemoryTools {
+    /// What `remember` answers when the editor wrote nothing; nil when it has a change to write.
+    static func rememberFailureText(for editOutcome: MainElfMemoryEditOutcome) -> String? {
+        switch editOutcome {
+        case .changed: return nil
+        // Nothing the editor could write (a fact with no text left once made line-safe).
+        case .nothingToChange: return "there was nothing to save, so nothing was added."
+        case .noRoom: return "user.md is full, so nothing was added. ask the user what to forget first."
+        }
+    }
+
     static func tools(
         conversationTitleProvider: @escaping (UUID) -> String?,
         now: @escaping () -> Date = Date.init
@@ -171,22 +181,23 @@ private struct RememberTool: ElfTool {
         }
         // Lines added here are never the keeper's, so no records are kept
         // (and none are dropped).
-        guard let appliedChange = MainElfMemoryEditor.applying(
+        let editOutcome = MainElfMemoryEditor.applying(
             validatedProposal,
             to: currentUserNotes,
             conversationTitle: conversationTitle,
             date: now(),
             keeperWrittenLines: [:],
             characterLimit: ElfHome.userNotesCharacterLimit
-        ) else {
-            return .failure("user.md is full, so nothing was added. ask the user what to forget first.")
+        )
+        guard case let .changed(updatedUserNotes, _) = editOutcome else {
+            return .failure(MainElfMemoryTools.rememberFailureText(for: editOutcome) ?? "nothing was added.")
         }
 
         let fileChange: ElfChangeLogEntry
         do {
             fileChange = try context.changeLog.recordWrite(
                 path: ElfHome.userNotesFileName,
-                newText: appliedChange.userNotes,
+                newText: updatedUserNotes,
                 origin: context.origin,
                 influencedBy: context.influencedBy
             )

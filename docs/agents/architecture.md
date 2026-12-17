@@ -286,7 +286,9 @@
   tools write it (`ElfFileTools.writablePath`). Side Elfs read the main Elf's (`ElfHome.mainElfHomeBesideThis`,
   `ElfPromptContext.reading(…, isMainElf: false)`; `read_file user.md` reads main's), get none when created or imported
   (`createIfNeeded(createsUserNotes: false)`), and their page shows `SharedUserNotesNotice` instead of an editor; an older side Elf's own
-  user.md is left on disk unused),
+  user.md moves once into its files (`ElfManager.moveSideElfUserNotesIntoFilesOnce`, at the roster load): a starter-only one is removed,
+  any other goes through `ElfChangeLog.recordRename` (origin `.hub`, so Undo puts it back and it stays) to `files/notes-about-you.md`
+  (or `-2` … `-99`, never overwriting a file); `.elfhub/side-elf-user-notes-moved` ends it and the notice names the new path),
   `skills/<slug>/SKILL.md` (`ElfSkill`, the agentskills.io / Hermes layout: YAML frontmatter `name`, `description`, other keys kept
   verbatim, then a markdown body — working knowledge; Hermes skill folders can be dropped in; the phase-1 single-file `skills/*.md` are
   moved into folders once per elf by `migrateLegacySkillFilesIfNeeded`, marked done in `.elfhub/legacy-skills-migrated`), `files/` (its own
@@ -320,7 +322,9 @@
   (`ElfAddressRouter.dictationKeyterms`). A side elf called by name with something long (`ElfTaskClassifier`: quick / long / screen) takes
   it on as a background task (`CompanionManager.turnResultIfHandedToBackgroundTask`, "on it…"); quick questions and screen work are answered
   in the foreground (step by step when action mode is on). Each task keeps a journal of its runs beside it (`ElfTaskJournal`,
-  `.elfhub/tasks/<id>.events.jsonl`, append-only, summaries redacted and cut to 200 characters, removed with the task, never exported).
+  `.elfhub/tasks/<id>.events.jsonl`, append-only, summaries redacted and cut to 200 characters,
+  except a changed file's path or a kit command's name, which only lose provider-key shapes and are cut to 1,024 so a resumed run
+  still sees the whole path; removed with the task, never exported).
   The scheduler journals each run: `runStarted` (numbered by the earlier starts), one `toolFinished` per tool result (`ElfAgentLoop`'s
   `onToolFinished`), one `usage` per model round, even one that ran over the budget (`onModelRoundUsage`, with the round's estimated cost
   when its price is known), `outsideEffect` for each kit command
@@ -330,7 +334,10 @@
   on every way out. Writes use `try?`: a failed entry never fails a run. A run cut off by a quit has no `runEnded`; relaunch
   (`requeueInterruptedTasks`, for a task of any status) closes it with `.interrupted`, and `ElfTaskJournal.lastRunWasCutOffAfterAnEffect`
   then returns the
-  effect it had made. A resumed run's first message ends with `ElfTaskResumeBrief` (read before the run's own `runStarted`): the fenced
+  effect it had made. A task whose last two runs were both interrupted (`ElfTaskJournal.interruptedRunsInARow`, reset by an answer or
+  any other run end) isn't queued again: it waits for input with "elfhub closed twice while i was working on this, so i stopped.
+  should i carry on?" and the user is told (`ElfTaskStore.maximumInterruptedRunsInARow`). A resumed run's first message ends with
+  `ElfTaskResumeBrief` (read before the run's own `runStarted`): the fenced
   "Earlier runs:" lines, and outside the fence a "stopped unexpectedly after: …, check whether that happened" sentence after a cut-off
   effect.
   A task row's "Details" (opened: the journal is read once) shows `ElfTaskBudgetLine` ("12 rounds so far · 31,200 of 80,000 output
@@ -395,9 +402,28 @@
   yyyy-MM-dd -->`, about you at the end of its section, talked about first — and removes only a line the keeper wrote that nobody has
   changed since: it records each line it writes by SHA-256 in `MainElfMemoryState.keeperWrittenLines` (title, date, quote), and lines
   the user or the Elf wrote are never its to remove. It keeps at most 40 of its own lines under `## What we've talked about` (the
-  bottom-most
-  go), puts both headings back if missing, leaves out additions that would pass the 12,000-character cap, and skips the write when
-  `user.md` changed while the model answered. The memory card (`UserNotesSections` → `UserNotesLine`) hides a trailing source comment and
+  bottom-most go), puts both headings back if missing, and at the 12,000-character cap first removes its own oldest talked-about
+  lines (never About you, never a line without a record, never one added in the same call), only for additions that are then kept:
+  an addition that still would not fit is taken back, the rotation is redone for the rest, and a proposal with nothing kept and no
+  removals writes nothing. With less than 160 characters of room and none of its lines left to rotate the memory is full
+  (`MainElfMemoryEditor.isFull`, `MainElfMemoryKeeper.isMemoryFull`): no model call, the chat stays unfolded, a batch stops there, the
+  card shows "Memory full" and "Update memory now" is disabled. The editor tells "nothing to note" from "no room"
+  (`MainElfMemoryEditOutcome`): when a chat's lines can't fit even after rotation, the chat stays unfolded, nothing is written and
+  memory is full until user.md changes (`MainElfMemoryState.hashOfUserNotesFoundFull`, its SHA-256 then); `remember` says
+  "user.md is full" only then. Undo restores user.md, but a restored keeper line no longer counts as
+  the keeper's. A failed fold waits (`MainElfMemoryPlanner.failureKind`): a service failure (`URLError`, HTTP 401, 403, 404, 408,
+  429 or 5xx, a broken stream, no configuration, any `ChatGPTPlanUsageError` or `ChatGPTPlanSignInError`, a user.md save that
+  failed, `MainElfMemorySaveError`) raises the failures in a row and sets
+  `serviceRetryDate` 5 minutes ahead, doubled each time up to an hour, ends the batch and counts nothing against the chat; a
+  cancelled fold (`CancellationError`) counts nothing and ends the batch; any other failure is the chat's (`ChatFailure`: count, next
+  attempt 30, 60, 120 or 240 minutes ahead, and the exchange it failed on) and the
+  batch goes on. The background job skips a waiting chat and gives one up after five failures on the same last exchange (a new
+  exchange starts it again at one); "Update memory now" ignores both waits and tries given-up chats. A fold that works clears the
+  chat's failure, the wait and the count. After three service failures in a row the card shows "Couldn't update" with "Check your
+  model in Settings › Models." below. A full memory is checked before the wait. The keeper skips the write when
+  `user.md` changed while the model answered. The prompt carries the notes without the keeper's source comments
+  (`MainElfMemoryEditor.textWithoutSourceComments`; a comment the user wrote stays), while `read_file user.md`, the card and the
+  keeper still see them. The memory card (`UserNotesSections` → `UserNotesLine`) hides a trailing source comment and
   shows
   it as a tooltip on the line (`MainElfCaptainPage.hoverText`): with the keeper's record (found by `MainElfMemoryEditor.lineHash` of the
   line as
@@ -406,8 +432,9 @@
   with `Origin.memory(conversationIdentifier:)` (listed with Undo). It waits while the user is talking, listening, a reply is streaming or
   actions run; it needs the setting (`MainElfMemorySettings`, "Build a memory from your chats", on by default, shown in onboarding's last
   step and Settings › Privacy) and the main Elf's "takes notes"; "Update memory now" folds every unfolded chat (up to ten). Per-Mac state
-  (`MainElfMemoryState`: when each chat was folded, the last update, failures in a row, `keeperWrittenLines`; every field optional when
-  read, so an older file keeps its folded dates) is in `.elfhub/memory-state.json`, never exported.
+  (`MainElfMemoryState`: when each chat was folded, the last update, failures in a row, `keeperWrittenLines`, each chat's failure,
+  the service wait and the full mark; every field optional when read, so an older file keeps its folded dates; a deleted chat's
+  date and failure are dropped) is in `.elfhub/memory-state.json`, never exported.
   In the user's own turn the main Elf also has `remember` and `forget` (`MainElfMemoryTools.swift`, group memory, `.mainForeground` only,
   never
   a task or side Elf): `remember` needs a remember word (`MainElfMemoryRequest`: whole words, "remember", "note", "keep in mind"…) in the

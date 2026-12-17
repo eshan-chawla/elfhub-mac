@@ -331,6 +331,21 @@ nonisolated struct MainElfMemoryLineRecord: Codable, Equatable, Sendable {
     let quote: String
 }
 
+/// What applying a proposal to user.md came to.
+nonisolated enum MainElfMemoryEditOutcome: Equatable, Sendable {
+    /// The new notes and the keeper's records to save.
+    case changed(userNotes: String, keeperWrittenLines: [String: MainElfMemoryLineRecord])
+    /// Nothing to note: the proposal was empty or changes nothing in the file.
+    case nothingToChange
+    /// Something was worth noting, but it couldn't fit within the character limit.
+    case noRoom
+
+    var changedNotes: (userNotes: String, keeperWrittenLines: [String: MainElfMemoryLineRecord])? {
+        guard case let .changed(userNotes, keeperWrittenLines) = self else { return nil }
+        return (userNotes, keeperWrittenLines)
+    }
+}
+
 /// Applies validated additions and removals to user.md. It only adds lines,
 /// each with a comment saying where it came from, and removes only a line it
 /// wrote itself (its hash is in `keeperWrittenLines`) that nobody has changed
@@ -357,8 +372,19 @@ nonisolated enum MainElfMemoryEditor {
         return "<!-- from a chat, \(dateText) -->"
     }
 
-    /// The notes with the changes applied, and the keeper's records to save;
-    /// nil when nothing would change or the additions can't fit.
+    /// Room the keeper wants free for one more line (a fact and its source comment).
+    static let roomNeededForOneLine = 160
+
+    /// True when one more line wouldn't fit and none of the keeper's own talked-about lines is left to make room
+    /// (lines from before records existed are never the keeper's to remove), so folding a chat could add nothing.
+    static func isFull(userNotes: String, keeperWrittenLines: [String: MainElfMemoryLineRecord], characterLimit: Int) -> Bool {
+        guard userNotes.count + roomNeededForOneLine > characterLimit else { return false }
+        let noteLines = userNotes.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+            .components(separatedBy: "\n")
+        return talkedAboutKeeperLineIndices(in: noteLines, records: keeperWrittenLines).isEmpty
+    }
+
+    /// The notes with the changes applied and the keeper's records to save, or why nothing is written.
     static func applying(
         _ changes: MainElfMemoryProposal,
         to userNotes: String,
@@ -367,7 +393,7 @@ nonisolated enum MainElfMemoryEditor {
         keeperWrittenLines: [String: MainElfMemoryLineRecord],
         characterLimit: Int,
         timeZone: TimeZone = .current
-    ) -> (userNotes: String, keeperWrittenLines: [String: MainElfMemoryLineRecord])? {
+    ) -> MainElfMemoryEditOutcome {
         // Windows line endings would leave a "\r" on every line, so headings wouldn't match and would be added again.
         let userNotes = userNotes.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
         var noteLines = userNotes.components(separatedBy: "\n")
@@ -418,35 +444,66 @@ nonisolated enum MainElfMemoryEditor {
             noteLines.remove(at: bottomLineIndex)
         }
 
-        // 5. Over the limit: take back the newest additions, talked-about first. A file that was already
-        // longer than the limit (edited outside the app) may stay as long as it is, so removals still go
-        // through; only a write that makes it longer is refused.
+        // 5. Over the limit: the newest additions are taken back one at a time (talked-about first), and for
+        // the additions that stay, the keeper's oldest talked-about lines (never ones added just now) make
+        // room. Rotation is redone from the same starting point after each take-back, so a line is only
+        // rotated out for an addition that is kept. A file that was already longer than the limit (edited
+        // outside the app) may stay as long as it is, so removals still go through; only a write that makes
+        // it longer is refused.
         let allowedCharacterCount = max(characterLimit, userNotes.count)
-        func joinedNotes() -> String {
-            var lines = noteLines
+        func joinedNotes(_ lines: [String]) -> String {
+            var lines = lines
             removeTrailingBlankLines(from: &lines)
             return lines.joined(separator: "\n") + "\n"
         }
-        let removalOrder = addedLines.filter { $0.section == .talkedAbout }.reversed()
-            + addedLines.filter { $0.section == .aboutYou }.reversed()
-        var remainingRemovalOrder = Array(removalOrder).makeIterator()
-        while joinedNotes().count > allowedCharacterCount {
-            guard let lineToTakeBack = remainingRemovalOrder.next() else { return nil }
-            if let lineIndex = noteLines.firstIndex(of: lineToTakeBack.line) {
-                noteLines.remove(at: lineIndex)
-                records[lineHash(lineToTakeBack.line)] = nil
+        let removalOrder = Array(addedLines.filter { $0.section == .talkedAbout }.reversed()
+            + addedLines.filter { $0.section == .aboutYou }.reversed())
+        let noteLinesBeforeRotation = noteLines
+        let recordsBeforeRotation = records
+        let hashesOfLinesAddedByThisCall = Set(addedLines.map { lineHash($0.line) })
+        var fittingResult: (noteLines: [String], records: [String: MainElfMemoryLineRecord])?
+        var keptAdditionCount = removalOrder.count
+        while fittingResult == nil {
+            var attemptLines = noteLinesBeforeRotation
+            var attemptRecords = recordsBeforeRotation
+            for lineToTakeBack in removalOrder.prefix(removalOrder.count - keptAdditionCount) {
+                if let lineIndex = attemptLines.firstIndex(of: lineToTakeBack.line) {
+                    attemptLines.remove(at: lineIndex)
+                }
+                attemptRecords[lineHash(lineToTakeBack.line)] = nil
+            }
+            // Room is made only for additions that stay; heading repair or removals alone never rotate.
+            while keptAdditionCount > 0, joinedNotes(attemptLines).count > allowedCharacterCount {
+                let oldestRotatableLineIndex = talkedAboutKeeperLineIndices(in: attemptLines, records: attemptRecords).last { lineIndex in
+                    !hashesOfLinesAddedByThisCall.contains(lineHash(attemptLines[lineIndex].trimmingCharacters(in: .whitespaces)))
+                }
+                guard let oldestRotatableLineIndex else { break }
+                attemptRecords[lineHash(attemptLines[oldestRotatableLineIndex].trimmingCharacters(in: .whitespaces))] = nil
+                attemptLines.remove(at: oldestRotatableLineIndex)
+            }
+            if joinedNotes(attemptLines).count <= allowedCharacterCount {
+                fittingResult = (attemptLines, attemptRecords)
+            } else if keptAdditionCount == 0 {
+                return .noRoom
+            } else {
+                keptAdditionCount -= 1
             }
         }
+        guard let fittingResult else { return .noRoom }
+        // Every addition taken back and nothing removed: nothing to write, and nothing to count as folded.
+        if keptAdditionCount == 0, !addedLines.isEmpty, changes.removals.isEmpty { return .noRoom }
+        noteLines = fittingResult.noteLines
+        records = fittingResult.records
 
         // 6. Records only for lines still in the file.
         let remainingLineHashes = Set(noteLines.map { lineHash($0.trimmingCharacters(in: .whitespaces)) })
         records = records.filter { remainingLineHashes.contains($0.key) }
 
-        let updatedUserNotes = joinedNotes()
+        let updatedUserNotes = joinedNotes(noteLines)
         let notesUnchanged = updatedUserNotes.trimmingCharacters(in: .whitespacesAndNewlines)
             == userNotes.trimmingCharacters(in: .whitespacesAndNewlines)
-        if notesUnchanged { return nil }
-        return (updatedUserNotes, records)
+        if notesUnchanged { return .nothingToChange }
+        return .changed(userNotes: updatedUserNotes, keeperWrittenLines: records)
     }
 
     // MARK: - Helpers
@@ -474,6 +531,23 @@ nonisolated enum MainElfMemoryEditor {
             text = String(text[..<commentStart.lowerBound])
         }
         return text.trimmingCharacters(in: .whitespaces)
+    }
+
+    /// The notes as the prompt carries them: the keeper's own trailing source comments
+    /// (`<!-- from “Title”, date -->` and `<!-- from a chat, date -->`) are left out, because
+    /// only the memory card reads them. A comment the user wrote stays.
+    static func textWithoutSourceComments(_ userNotes: String) -> String {
+        // Spaces and tabs only before the comment, so a comment alone on its own line never joins the line above.
+        let keeperSourceCommentAtLineEnd = #"[ \t]*<!-- from (?:a chat|\x{201C}[^\n]*?\x{201D}), \d{4}-\d{2}-\d{2} -->[ \t]*$"#
+        guard let sourceCommentPattern = try? NSRegularExpression(
+            pattern: keeperSourceCommentAtLineEnd,
+            options: [.anchorsMatchLines]
+        ) else { return userNotes }
+        return sourceCommentPattern.stringByReplacingMatches(
+            in: userNotes,
+            range: NSRange(userNotes.startIndex..., in: userNotes),
+            withTemplate: ""
+        )
     }
 
     private static func headingIndex(of heading: String, in noteLines: [String]) -> Int? {
