@@ -1387,11 +1387,11 @@
     in front). Never in the unit-test host.
   - **Code stays out of the chat**: Elfs say what a command does and returns, never its code, unless the user asks; Settings › Kits
     shows each command's code read only ("View code", `KitCommandCodeSheet`; COMMAND.md for kinds without code).
-  - **Reloading the extension** (`BrowserExtensionReloader`, a Reload button on each connected browser and beside the "reload"
-    notice in Settings › Browser extension): writes the files again, asks each connected extension of 1.6.0 or later to reload itself
-    ("reload" → `chrome.runtime.reload()`), else runs the Chrome kit's `reload-extension` (Chrome's Reload button, DOM id
-    `dev-reload-button`, only on unpacked extensions; the first one found when there are several), else says to reload it by hand,
-    and waits up to 15 s for it to connect again with the shipped version.
+  - **Reloading the extension** (`BrowserExtensionReloader`, a Reload button on each connected browser and beside the "reload" notice in
+    Settings › Tools & capabilities › Browser extension): writes the files again, asks each connected extension of 1.6.0 or later to
+    reload itself ("reload" → `chrome.runtime.reload()`), else runs the Chrome kit's `reload-extension` (Chrome's Reload button, DOM id
+    `dev-reload-button`, only on unpacked extensions; the first one found when there are several), else says to reload it by hand, and
+    waits up to 15 s for it to connect again with the shipped version.
   - **Running** (`KitCommandRunner`): `/bin/sh run.sh` in a scratch folder made for the run and removed after it (`ELFHUB_COMMAND_FOLDER` is the
     command's own folder) with a plain PATH, `ELFHUB_INPUT_<NAME>` per input, and
     for screen steps `ELFHUB_ACT` (the wrapper), `ELFHUB_RUN_TOKEN` and `ELFHUB_ACT_SOCKET`; `ELFHUB_EXTENSION_FOLDER` (elfhub's
