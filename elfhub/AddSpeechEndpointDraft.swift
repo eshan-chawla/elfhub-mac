@@ -1,0 +1,244 @@
+//
+//  AddSpeechEndpointDraft.swift
+//  elfhub
+//
+//  The pure logic behind adding a custom speech-to-text or voice endpoint, shaped like Add a model:
+//  the address and key come first (cleaned, with /v1 tried too, problems told in full sentences),
+//  then the model. A speech endpoint saves a base URL, a model and maybe a voice into settings plus a
+//  key account, so it is its own small draft rather than a language model's `ProviderConfiguration`.
+//  It reuses `ModelEndpointAddress`, `ModelEndpointListing` and `ModelConnectionProblem` as they are.
+//
+
+import Foundation
+
+enum SpeechEndpointLayer: Equatable {
+    case speechToText
+    case voice
+}
+
+enum AddSpeechEndpointStep: Equatable {
+    case connect
+    case pickModel
+}
+
+// MARK: - The pasted address
+
+enum SpeechEndpointAddress {
+    /// Path endings a pasted speech address may carry that the provider appends itself.
+    private static let speechEndpointSuffixes = ["/audio/transcriptions", "/audio/translations", "/audio/speech"]
+
+    /// The same cleanup as a language model's address, then without the speech path a person copied
+    /// along ("…/v1/audio/transcriptions"), in any case. Cleaning an already clean address changes nothing.
+    static func normalized(_ typedAddress: String) -> String {
+        var address = ModelEndpointAddress.normalized(typedAddress, kind: .openAICompatible)
+        while let suffix = speechEndpointSuffixes.first(where: { address.lowercased().hasSuffix($0) }) {
+            address = String(address.dropLast(suffix.count))
+            while address.hasSuffix("/") { address.removeLast() }
+        }
+        return address
+    }
+}
+
+// MARK: - The model list
+
+enum SpeechModelListFilter {
+    private static let speechToTextNameFragments = ["whisper", "transcribe", "stt", "parakeet", "canary", "scribe"]
+    private static let voiceNameFragments = ["tts", "speech", "kokoro", "orpheus", "piper", "playai", "voice"]
+
+    /// Keeps the models that look like this layer's (everything when none do, since a server may name
+    /// its models anything), in the server's order. Speech-to-text never offers OpenAI's retired models.
+    static func models(from modelIdentifiers: [String], for layer: SpeechEndpointLayer, baseURL: String) -> [String] {
+        let usableModelIdentifiers: [String]
+        switch layer {
+        case .speechToText:
+            usableModelIdentifiers = modelIdentifiers.filter {
+                WhisperTranscriptionSettings.replacementForRetiredOpenAIModel(baseURL: baseURL, modelName: $0) == nil
+            }
+        case .voice:
+            usableModelIdentifiers = modelIdentifiers
+        }
+        let nameFragments = layer == .speechToText ? speechToTextNameFragments : voiceNameFragments
+        let matchingModelIdentifiers = usableModelIdentifiers.filter { modelIdentifier in
+            let lowercasedModelIdentifier = modelIdentifier.lowercased()
+            return nameFragments.contains { lowercasedModelIdentifier.contains($0) }
+        }
+        return matchingModelIdentifiers.isEmpty ? usableModelIdentifiers : matchingModelIdentifiers
+    }
+}
+
+// MARK: - The draft
+
+struct AddSpeechEndpointDraft: Equatable {
+    let layer: SpeechEndpointLayer
+    var step: AddSpeechEndpointStep
+    var addressInput: String
+    var keyInput: String
+    var chosenAccountIdentifier: UUID?
+    var modelIdentifier: String
+    var voiceName: String
+    var detectedModelIdentifiers: [String]
+    var isTypingModelIdentifier: Bool
+    let isEditingExisting: Bool
+
+    private init(
+        layer: SpeechEndpointLayer,
+        step: AddSpeechEndpointStep = .connect,
+        addressInput: String = "",
+        modelIdentifier: String = "",
+        voiceName: String = "",
+        chosenAccountIdentifier: UUID? = nil,
+        isTypingModelIdentifier: Bool = false,
+        isEditingExisting: Bool = false
+    ) {
+        self.layer = layer
+        self.step = step
+        self.addressInput = addressInput
+        self.keyInput = ""
+        self.chosenAccountIdentifier = chosenAccountIdentifier
+        self.modelIdentifier = modelIdentifier
+        self.voiceName = voiceName
+        self.detectedModelIdentifiers = []
+        self.isTypingModelIdentifier = isTypingModelIdentifier
+        self.isEditingExisting = isEditingExisting
+    }
+
+    static func addingCustomAddress(for layer: SpeechEndpointLayer) -> AddSpeechEndpointDraft {
+        AddSpeechEndpointDraft(layer: layer)
+    }
+
+    static func adding(_ preset: WhisperTranscriptionEndpointPreset) -> AddSpeechEndpointDraft {
+        AddSpeechEndpointDraft(layer: .speechToText, addressInput: preset.baseURL, modelIdentifier: preset.modelName)
+    }
+
+    static func adding(_ preset: SpeechSynthesisEndpointPreset) -> AddSpeechEndpointDraft {
+        AddSpeechEndpointDraft(layer: .voice, addressInput: preset.baseURL, modelIdentifier: preset.modelName, voiceName: preset.voiceName)
+    }
+
+    /// Opens on Pick a model with what is saved; the model is typed until a list arrives.
+    static func editing(
+        layer: SpeechEndpointLayer,
+        savedBaseURL: String,
+        savedModelName: String,
+        savedVoiceName: String,
+        chosenAccountIdentifier: UUID?
+    ) -> AddSpeechEndpointDraft {
+        AddSpeechEndpointDraft(
+            layer: layer,
+            step: .pickModel,
+            addressInput: savedBaseURL,
+            modelIdentifier: savedModelName,
+            voiceName: savedVoiceName,
+            chosenAccountIdentifier: chosenAccountIdentifier,
+            isTypingModelIdentifier: true,
+            isEditingExisting: true
+        )
+    }
+
+    // MARK: Connect
+
+    var cleanedAddress: String {
+        SpeechEndpointAddress.normalized(addressInput)
+    }
+
+    /// The key's service (or the custom host); nil until the address has a host.
+    var accountKind: ServiceAccountKind? {
+        ServiceAccountKind.forBaseURL(cleanedAddress)
+    }
+
+    /// A server on this Mac or on the user's own network needs no key; a key typed for it is still saved and sent.
+    var isKeyOptional: Bool {
+        ModelEndpointAddress.isKeyOptionalForSpeech(cleanedAddress)
+    }
+
+    var canContinueFromConnect: Bool {
+        ModelEndpointAddress.host(of: cleanedAddress) != nil
+    }
+
+    /// The address, and for a bare host `/v1` too, in the order Continue asks them.
+    var listingBaseURLCandidates: [String] {
+        ModelEndpointAddress.candidateBaseURLs(forNormalizedAddress: cleanedAddress, kind: .openAICompatible)
+    }
+
+    // MARK: Pick a model
+
+    var canSave: Bool {
+        let hasModel = !modelIdentifier.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let hasVoice = !voiceName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return canContinueFromConnect && hasModel && (layer == .speechToText || hasVoice)
+    }
+
+    /// Moves to Pick a model with what the server listed. The model already set (a preset's or the
+    /// saved one) stays; a model is never chosen for the user.
+    mutating func applyDetectedModels(_ modelIdentifiers: [String], workingBaseURL: String) {
+        detectedModelIdentifiers = SpeechModelListFilter.models(from: modelIdentifiers, for: layer, baseURL: workingBaseURL)
+        addressInput = workingBaseURL
+        step = .pickModel
+        isTypingModelIdentifier = detectedModelIdentifiers.isEmpty
+    }
+
+    mutating func skipToTypingModelIdentifier() {
+        step = .pickModel
+        isTypingModelIdentifier = true
+    }
+
+    mutating func returnToConnect() {
+        step = .connect
+    }
+
+    // MARK: Keys
+
+    /// The key the listing request uses: the one chosen, else the first saved for this service or host.
+    func accountIdentifierForListing(in serviceAccountStore: ServiceAccountStore) -> UUID? {
+        if let chosenAccountIdentifier { return chosenAccountIdentifier }
+        guard let accountKind else { return nil }
+        return serviceAccountStore.accounts(of: accountKind).first?.id
+    }
+
+    /// Saves a typed key (the same key twice is one account) and returns its account; with no typed key,
+    /// the one the listing used.
+    func accountIdentifierAfterSavingTypedKey(in serviceAccountStore: ServiceAccountStore) throws -> UUID? {
+        let trimmedTypedKey = keyInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedTypedKey.isEmpty, let accountKind {
+            return try serviceAccountStore.addAccount(kind: accountKind, key: trimmedTypedKey).id
+        }
+        return accountIdentifierForListing(in: serviceAccountStore)
+    }
+}
+
+// MARK: - Looking models up
+
+enum SpeechEndpointModelLookup {
+    enum Outcome: Equatable {
+        case listed(modelIdentifiers: [String], workingBaseURL: String)
+        case failed(message: String)
+    }
+
+    /// Asks each candidate address in turn, stopping at the first list with models, then lets
+    /// `ModelEndpointListing.decision` choose what to show (the same choice as Add a model).
+    static func lookUp(
+        candidateBaseURLs: [String],
+        runsLocally: Bool,
+        listModels: (String) async throws -> [String]
+    ) async -> Outcome {
+        var listingAttempts: [ModelEndpointListingAttempt] = []
+        for candidateBaseURL in candidateBaseURLs {
+            do {
+                let modelIdentifiers = try await listModels(candidateBaseURL)
+                listingAttempts.append(.listed(baseURL: candidateBaseURL, modelIdentifiers: modelIdentifiers))
+                if !modelIdentifiers.isEmpty { break }
+            } catch {
+                listingAttempts.append(.failed(baseURL: candidateBaseURL, error: error))
+            }
+        }
+        switch ModelEndpointListing.decision(
+            for: listingAttempts,
+            fallbackBaseURL: candidateBaseURLs.first ?? "",
+            runsLocally: runsLocally
+        ) {
+        case let .showModels(modelIdentifiers, workingBaseURL):
+            return .listed(modelIdentifiers: modelIdentifiers, workingBaseURL: workingBaseURL)
+        case let .showProblem(message):
+            return .failed(message: message)
+        }
+    }
+}

@@ -197,7 +197,7 @@ enum TextToSpeechProviderList {
 
     static func isOpenAICompatibleSpeechSetUp(_ setupState: TextToSpeechSetupState) -> Bool {
         setupState.hasSavedOpenAICompatibleEndpoint
-            && (setupState.hasOpenAICompatibleKey || LocalModelServerPreset.isLocalBaseURL(setupState.openAICompatibleBaseURL))
+            && (setupState.hasOpenAICompatibleKey || ModelEndpointAddress.isKeyOptionalForSpeech(setupState.openAICompatibleBaseURL))
     }
 
     /// A tile's second line: the voice it would replace, else "key saved"
@@ -357,7 +357,7 @@ enum SpeechToTextProviderList {
 
     static func isWhisperEndpointSetUp(_ setupState: SpeechToTextSetupState) -> Bool {
         setupState.hasSavedWhisperEndpoint
-            && (setupState.hasWhisperKey || LocalModelServerPreset.isLocalBaseURL(setupState.whisperBaseURL))
+            && (setupState.hasWhisperKey || ModelEndpointAddress.isKeyOptionalForSpeech(setupState.whisperBaseURL))
     }
 
     /// A tile's second line: the endpoint it would replace, else "key

@@ -349,11 +349,11 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   and "Custom URL…" (both open `AddLanguageModelSheet`, the second at Connect), the pencil opening the sheet on the model step (the
   ChatGPT plan's opens its panel), and the inline ChatGPT plan (`ChatGPTPlanEditor`) and Ollama download panels the sheet's rows open
   (Ollama's "add a model you already have manually" opens the sheet for Ollama).
-- **`ModelEndpointAddress.swift`** (~255 lines) — Pure: `ModelEndpointAddress` cleans what's typed or pasted as a model address (quotes,
+- **`ModelEndpointAddress.swift`** (~340 lines) — Pure: `ModelEndpointAddress` cleans what's typed or pasted as a model address (quotes,
   spaces, a query, no scheme — http for localhost, `.local` and private-network IPs, else https —, a pasted `/chat/completions`,
   `/v1/messages` or Gemini `/models…`), the base URLs to try (`candidateBaseURLs`: a bare host also tries `/v1`), the likely format from the
   host, address or not (`looksLikeAddress`), the host, and whether it's on the user's own network (`isOnPrivateNetwork`,
-  `isPrivateNetworkIPv4Address`: 10/8, 172.16/12, 192.168/16); `ModelConnectionProblem` turns a failed request into a full sentence (a
+  `isPrivateNetworkIPv4Address`: 10/8, 172.16/12, 192.168/16; `isKeyOptionalForSpeech`: this Mac or that network; `whereAnEndpointRuns`: "on this Mac" / "on your network" / "cloud"); `ModelEndpointListing` (`ModelEndpointListingAttempt` → `ModelEndpointListingDecision`) decides what a sheet's model lists add up to; `ModelConnectionProblem` turns a failed request into a full sentence (a
   rejected key or 429 with the service's own message, a 404 with the service's JSON message or else "most end in /v1", a server not
   reached, an invalid address, "Add its API key." for a missing Claude or Gemini key).
 - **`AddLanguageModelSearch.swift`** (~295 lines) — Pure: Add a model's one search box. `ServiceKeyRecognizer` (a pasted key's service from
@@ -372,7 +372,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   4096 output tokens each, for reasoning models; a failed answer is thrown for the user to read, a failed tool or image probe means "no",
   a probe cut off at the token limit before it passed is inconclusive (nil in `ModelCapabilityCheckResult`), and a cancel always ends the
   check (`URLError.cancelled` included). Claude and Gemini are never checked. The provider factory and the colour are injected, for tests.
-- **`AddLanguageModelDraft.swift`** (~395 lines) — Pure state of the Add a model sheet: `AddLanguageModelStep` (Choose → Connect → Pick a
+- **`AddLanguageModelDraft.swift`** (~320 lines) — Pure state of the Add a model sheet: `AddLanguageModelStep` (Choose → Connect → Pick a
   model) and `AddLanguageModelDraft` — starting points (choosing, a preset with an optional pasted key, a custom address, a pasted address
   that opens its catalog provider, editing a saved model on the model step; `showsAddressField` decided at the start, true for a saved
   cloud provider moved to another host), `applyAddressInput` (a custom address takes its host as the name until the user names it, and
@@ -381,8 +381,10 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   `keyToSave`, `showsKeyFieldOnPickModelStep`, `typedKeyNotice`), the base URLs to list, `applyDetectedModels` (keeps the address that
   answered, chat models only, never picks a model), `applyCapabilityCheckResult` (an inconclusive capability keeps its value), and whether
   Continue and Save are possible and Save runs the capability check (a new model, or a changed model or address).
-  `AddLanguageModelListing` decides what Continue's model lists add up to (`AddLanguageModelListingAttempt` →
-  `AddLanguageModelListingDecision`).
+- **`AddSpeechEndpointDraft.swift`** (~245 lines) — Pure logic of adding a custom speech-to-text or voice endpoint: `SpeechEndpointAddress`
+  (the model-address cleanup minus a pasted `/audio/transcriptions|translations|speech`), `SpeechModelListFilter` (a layer's own models,
+  never OpenAI's retired ones), `AddSpeechEndpointDraft` (steps Connect → Pick a model, presets, editing, the key rule, saving a typed key
+  once) and `SpeechEndpointModelLookup` (asks each candidate address, then `ModelEndpointListing.decision`).
 - **`AddLanguageModelSheet.swift`** (~1160 lines) — The Add a model sheet (`AddLanguageModelSheetRequest`, `AddLanguageModelSheet`: state,
   header with Back / Cancel, footer, every request), a step per private view. Choose (`AddLanguageModelChooseStep`): "Search, or paste a URL
   or key", Custom URL pinned first, then Your ChatGPT plan / Cloud / On this Mac with "key saved" badges; pasted address and key rows; a
@@ -390,7 +392,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   on-this-Mac or moved address with its key right under it (`AddLanguageModelKeyField`: a plain key field until the address has a host,
   then `AccountKeyPicker` for its service or host, optional on the user's network; no key when the model takes none — `acceptsAPIKey`
   false, an OpenAI-compatible server on this Mac —, as in chats; one line on what a typed key is); a cloud provider's key; Continue lists
-  models at each candidate base URL with the typed or saved key and lets `AddLanguageModelListing` decide, else shows the full,
+  models at each candidate base URL with the typed or saved key and lets `ModelEndpointListing` decide, else shows the full,
   selectable problem and "Type the model ID instead". Pick a model (`AddLanguageModelPickModelStepFields`): "service · key …a1b2" with
   Change, the key field when the chosen format needs a key and none resolves, a filter over 8 models, radio rows (≤ 260 pt), "Not
   listed? Type its ID", Advanced (name, sees your screen, uses tools, API format, address, screen coordinates). Add model / Save runs the
@@ -851,7 +853,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   the user's turn), and `SaveCommandTool` (`save_command`: terminal scripts and page
   code, `pageCommandSite`), `KitLearningSettings` ("Learn kit commands as Elfs work", on by default) and `SaveScreenStepsTool`
   (`save_screen_steps`: the turn's finished sub-tasks saved after the fact as one command).
-- **`KitPackage.swift`** (~255 lines) — the .kit file: `KitPackageManifest` (`com.elfhub.kit` version 1), `KitPackage` (layout, limits,
+- **`KitPackage.swift`** (~310 lines) — the .kit file: `KitPackageManifest` (`com.elfhub.kit` version 1), `KitPackage` (layout, limits,
   `packageData`, `readAndValidate` / `validate` on `ElfImportValidator.validatedFiles`, the .elf reasons said about a .kit),
   `KitImportProblem`, `KitImportPreview` and `KitImporter` (preview under a free slug, marked third-party; install).
 - **`KitsSettingsView.swift`** (~515 lines) — Settings › Kits (`KitsSettingsContent`: every kit with its check, source, commands and run

@@ -649,7 +649,7 @@ enum ServiceAccountRemovalFallback {
         case .elevenLabsScribe: slotInUse = .elevenLabsTranscription
         case .openAILive: slotInUse = .openAILiveTranscription
         case .openAICompatibleWhisper:
-            guard !LocalModelServerPreset.isLocalBaseURL(WhisperTranscriptionSettings.baseURL) else { return nil }
+            guard !ModelEndpointAddress.isKeyOptionalForSpeech(WhisperTranscriptionSettings.baseURL) else { return nil }
             slotInUse = .whisperTranscription
         case .appleOnDevice, .onDeviceModel:
             return nil
@@ -666,7 +666,7 @@ enum ServiceAccountRemovalFallback {
         switch activeMode {
         case .elevenLabs: slotInUse = .elevenLabsVoice
         case .openAICompatibleSpeech:
-            guard !LocalModelServerPreset.isLocalBaseURL(OpenAICompatibleSpeechSettings.baseURL) else { return nil }
+            guard !ModelEndpointAddress.isKeyOptionalForSpeech(OpenAICompatibleSpeechSettings.baseURL) else { return nil }
             slotInUse = .openAICompatibleVoice
         case .system, .onDeviceModel, .off:
             return nil

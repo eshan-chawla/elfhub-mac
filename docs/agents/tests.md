@@ -745,7 +745,12 @@ One entry per test file, with what it covers.
   addresses keep their own shape and Gemini is cut only at `/models` in the path; private-network addresses get http; text that's only a
   query or fragment is empty; a bare host also tries `/v1`; the format guessed from the host; addresses told from other text; the host;
   connection problems explained in full; a 404 with the service's JSON message says it, an HTML or empty one points at the address; a
-  missing Claude or Gemini key asks for the key, not the address; the user's own network told from this Mac and the internet)
+  missing Claude or Gemini key asks for the key, not the address; the user's own network told from this Mac and the internet; what a sheet's model lists add up to — models first, a rejected key over
+  an empty list, `/v1` among empty lists, a 404 last; the speech key rule and the "on your network" label)
+- `AddSpeechEndpointDraftTests` (a pasted speech address is cleaned and idempotent; the speech model filter keeps order and never offers
+  retired OpenAI models; presets prefill; a bare host also tries `/v1`; a key is optional on this Mac and the user's network, not the
+  internet; detected models never choose one; a voice needs a voice name; typing the model; editing keeps the key; a typed key is saved
+  once; the lookup decision; a Whisper server on the network is configured without a key)
 - `AddLanguageModelSearchTests` (keys recognised by prefix, a Cursor / Grok Build key included; a one-line note for a subscription,
   matched as whole words, with the providers that work here before Custom URL; only chat models listed; Grok and Groq told apart; a
   pasted address or key offers to use it, and "x.ai" / "claude.ai" also list their provider or note; a generic `sk-` key asks for its
@@ -762,8 +767,7 @@ One entry per test file, with what it covers.
   list moves to typing the model; Claude and Gemini addresses see images and the custom defaults return; a saved or picked API format
   survives an address edit; a Claude-format proxy on this Mac gets its key on the model step; which key field shows and which key is
   sent and saved on this Mac, the user's network and the internet; a typed key's note; a cloud provider moved to a proxy shows its
-  address; an inconclusive capability keeps its value; what Continue's model lists add up to — models first, a rejected key over an empty
-  list, `/v1` among empty lists, a 404 last)
+  address; an inconclusive capability keeps its value)
 - `ScriptedLanguageModelProvider` (a helper, not a test: a language model that answers each request with the next scripted response and
   keeps every request it was sent)
 - `ModelsSettingsTabTests` (the Models page's tabs in layer order with their titles; `initialTab` opens on the first layer that

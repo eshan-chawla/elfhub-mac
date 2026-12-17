@@ -420,7 +420,7 @@ struct SpeechToTextLayerSection: View {
         case .openAILive:
             return "Cloud · live, with your OpenAI key"
         case .openAICompatibleWhisper:
-            let whereItRuns = LocalModelServerPreset.isLocalBaseURL(WhisperTranscriptionSettings.baseURL) ? "on this Mac" : "cloud"
+            let whereItRuns = ModelEndpointAddress.whereAnEndpointRuns(WhisperTranscriptionSettings.baseURL)
             return "\(WhisperTranscriptionSettings.modelName) · \(whereItRuns)"
         case .onDeviceModel:
             guard let activeModelIdentifier = onDeviceVoiceModelStore.activeSpeechToTextModelIdentifier else {
@@ -443,7 +443,7 @@ struct SpeechToTextLayerSection: View {
         case .openAILive:
             return serviceAccountStore.key(for: .openAILiveTranscription) != nil ? nil : "needs key"
         case .openAICompatibleWhisper:
-            return LocalModelServerPreset.isLocalBaseURL(WhisperTranscriptionSettings.baseURL) || setupState.hasWhisperKey ? nil : "needs key"
+            return ModelEndpointAddress.isKeyOptionalForSpeech(WhisperTranscriptionSettings.baseURL) || setupState.hasWhisperKey ? nil : "needs key"
         case .onDeviceModel:
             return OnDeviceVoiceModelLayers.shared.isReady(kind: .speechToText) ? nil : "pick a model"
         }
@@ -636,7 +636,7 @@ struct SpeechToTextLayerSection: View {
                 AccountKeyPicker(
                     kind: whisperAccountKind,
                     chosenAccountIdentifier: serviceAccountStore.chosenAccountIdentifier(for: .whisperTranscription),
-                    isKeyOptional: LocalModelServerPreset.isLocalBaseURL(whisperBaseURLInput),
+                    isKeyOptional: ModelEndpointAddress.isKeyOptionalForSpeech(whisperBaseURLInput),
                     onChooseAccount: { chosenAccountIdentifier in
                         serviceAccountStore.chooseAccount(chosenAccountIdentifier, for: .whisperTranscription)
                         companionManager.applyTranscriptionProviderChoice()
@@ -1123,7 +1123,7 @@ struct TextToSpeechLayerSection: View {
             let voiceName = ElevenLabsVoiceDirectory.shared.displayName(forVoiceIdentifier: companionManager.elevenLabsVoiceIdentifier) ?? "Chosen voice"
             return companionManager.chosenElevenLabsVoiceIdentifier == nil ? "Automatic (\(voiceName)) · cloud" : "\(voiceName) · cloud"
         case .openAICompatibleSpeech:
-            let whereItRuns = LocalModelServerPreset.isLocalBaseURL(OpenAICompatibleSpeechSettings.baseURL) ? "on this Mac" : "cloud"
+            let whereItRuns = ModelEndpointAddress.whereAnEndpointRuns(OpenAICompatibleSpeechSettings.baseURL)
             return "\(OpenAICompatibleSpeechSettings.modelName) · \(OpenAICompatibleSpeechSettings.voiceName) · \(whereItRuns)"
         case .onDeviceModel:
             guard let activeModelIdentifier = onDeviceVoiceModelStore.activeTextToSpeechModelIdentifier else {
@@ -1406,7 +1406,7 @@ struct TextToSpeechLayerSection: View {
                 AccountKeyPicker(
                     kind: voiceAccountKind,
                     chosenAccountIdentifier: serviceAccountStore.chosenAccountIdentifier(for: .openAICompatibleVoice),
-                    isKeyOptional: LocalModelServerPreset.isLocalBaseURL(speechBaseURLInput),
+                    isKeyOptional: ModelEndpointAddress.isKeyOptionalForSpeech(speechBaseURLInput),
                     onChooseAccount: { chosenAccountIdentifier in
                         serviceAccountStore.chooseAccount(chosenAccountIdentifier, for: .openAICompatibleVoice)
                         companionManager.objectWillChange.send()

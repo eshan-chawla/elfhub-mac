@@ -66,6 +66,18 @@ struct ModelProviderListTests {
         )
     }
 
+    @Test func aSavedVoiceNeedsNoKeyOnThisMacOrTheUsersNetworkButDoesOnThePublicInternet() {
+        for keylessBaseURL in ["http://localhost:8880/v1", "http://192.168.1.20:8880/v1", "http://10.0.0.5:8880/v1"] {
+            let keylessVoice = voiceSetup(openAICompatibleBaseURL: keylessBaseURL, hasSavedOpenAICompatibleEndpoint: true)
+            #expect(TextToSpeechProviderList.isOpenAICompatibleSpeechSetUp(keylessVoice), "\(keylessBaseURL)")
+        }
+        let publicVoiceWithoutKey = voiceSetup(openAICompatibleBaseURL: "https://speech.example.com/v1", hasSavedOpenAICompatibleEndpoint: true)
+        #expect(!TextToSpeechProviderList.isOpenAICompatibleSpeechSetUp(publicVoiceWithoutKey))
+        let privateVoiceWithKey = voiceSetup(openAICompatibleBaseURL: "http://192.168.1.20:8880/v1", hasOpenAICompatibleKey: true,
+                                             hasSavedOpenAICompatibleEndpoint: true)
+        #expect(TextToSpeechProviderList.isOpenAICompatibleSpeechSetUp(privateVoiceWithKey))
+    }
+
     @Test func appleVoicesAndDontSpeakAreAlwaysListedAndNothingElseUntilSetUp() {
         #expect(TextToSpeechProviderList.shownModes(for: voiceSetup()) == [.system, .off])
     }
@@ -157,6 +169,15 @@ struct ModelProviderListTests {
             isElevenLabsScribeSetUp: isElevenLabsScribeSetUp,
             providersWithSavedKeys: providersWithSavedKeys
         )
+    }
+
+    @Test func aSavedWhisperEndpointNeedsNoKeyOnThisMacOrTheUsersNetworkButDoesOnThePublicInternet() {
+        for keylessBaseURL in ["http://localhost:8000/v1", "http://192.168.1.20:8000/v1", "http://172.16.0.9:8000/v1"] {
+            let keylessEndpoint = hearingSetup(whisperBaseURL: keylessBaseURL, hasSavedWhisperEndpoint: true)
+            #expect(SpeechToTextProviderList.isWhisperEndpointSetUp(keylessEndpoint), "\(keylessBaseURL)")
+        }
+        let publicEndpointWithoutKey = hearingSetup(whisperBaseURL: "https://stt.example.com/v1", hasSavedWhisperEndpoint: true)
+        #expect(!SpeechToTextProviderList.isWhisperEndpointSetUp(publicEndpointWithoutKey))
     }
 
     @Test func appleRecognitionIsAlwaysListedAndNothingElseUntilSetUp() {

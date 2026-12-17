@@ -38,7 +38,7 @@ final class OpenAIAudioTranscriptionProvider: BuddyTranscriptionProvider {
         self.transcriptionsEndpointURL = LanguageModelWireFormatSupport.url(byAppending: "/audio/transcriptions", to: baseURL)
         self.apiKey = apiKey
         self.modelName = modelName
-        self.isLocalServer = LocalModelServerPreset.isLocalBaseURL(baseURL)
+        self.isLocalServer = ModelEndpointAddress.isKeyOptionalForSpeech(baseURL)
     }
 
     let displayName = "Whisper / OpenAI-compatible"

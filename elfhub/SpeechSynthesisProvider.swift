@@ -135,9 +135,9 @@ enum OpenAICompatibleSpeechSettings {
         UserDefaults.standard.removeObject(forKey: voiceKey)
     }
 
-    /// Local speech servers usually need no key; cloud ones always do.
+    /// Speech servers on this Mac or the user's network usually need no key; cloud ones always do.
     static var isReady: Bool {
-        LocalModelServerPreset.isLocalBaseURL(baseURL)
+        ModelEndpointAddress.isKeyOptionalForSpeech(baseURL)
             || ServiceAccountStore.shared.key(for: .openAICompatibleVoice)?.isEmpty == false
     }
 }
