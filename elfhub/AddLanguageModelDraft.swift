@@ -89,8 +89,10 @@ struct AddLanguageModelDraft: Equatable {
             addressInput: configuration.baseURL,
             keyInput: "",
             detectedModelIdentifiers: [],
-            // A changed model is checked again on save, so capabilities stay open to the check;
-            // the saved name is the user's, so the address never renames it.
+            // False on purpose: the saved toggles described the old model, so once the user changes
+            // the model or address the capability check on save re-decides tools and sees-screen
+            // (unless they flip a toggle themselves first). The saved name is the user's, so the
+            // address never renames it.
             hasUserSetCapabilities: false,
             hasUserNamedModel: true,
             isEditingExisting: true,
@@ -129,8 +131,11 @@ struct AddLanguageModelDraft: Equatable {
             if likelyKind != configuration.kind {
                 configuration.kind = likelyKind
                 if !hasUserSetCapabilities {
-                    // Claude and Gemini are known to call tools; an unknown endpoint starts with tools on.
-                    configuration.supportsToolCalling = likelyKind == .openAICompatible ? true : likelyKind.defaultSupportsToolCalling
+                    // Claude and Gemini are known to call tools and see images, and the capability check
+                    // never runs for them; an unknown endpoint starts text-only with tools on.
+                    let isKnownImageSeeingKind = likelyKind != .openAICompatible
+                    configuration.supportsToolCalling = isKnownImageSeeingKind ? likelyKind.defaultSupportsToolCalling : true
+                    configuration.supportsVision = isKnownImageSeeingKind
                     configuration.coordinateConvention = likelyKind.defaultCoordinateConvention
                 }
             }

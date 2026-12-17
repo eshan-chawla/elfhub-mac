@@ -20,14 +20,12 @@ struct AddLanguageModelDraftTests {
         var draft = AddLanguageModelDraft.addingCustomAddress(typedAddress: " api.example.com/v1/chat/completions ")
         #expect(draft.step == .connect && draft.isCustomAddress)
         #expect(draft.canContinueFromConnect, "the cleaned address has a host")
-        draft.applyAddressInput()
         #expect(draft.configuration.baseURL == "https://api.example.com/v1")
         #expect(draft.configuration.displayName == "api.example.com")
         #expect(draft.configuration.kind == .openAICompatible)
         #expect(!draft.configuration.supportsVision && draft.configuration.supportsToolCalling)
 
-        var anthropicProxy = AddLanguageModelDraft.addingCustomAddress(typedAddress: "https://api.anthropic.com/v1/messages")
-        anthropicProxy.applyAddressInput()
+        let anthropicProxy = AddLanguageModelDraft.addingCustomAddress(typedAddress: "https://api.anthropic.com/v1/messages")
         #expect(anthropicProxy.configuration.kind == .anthropic)
         #expect(anthropicProxy.configuration.baseURL == "https://api.anthropic.com")
     }
@@ -130,5 +128,76 @@ struct AddLanguageModelDraftTests {
         var draft = AddLanguageModelDraft.adding(preset("groq"))
         draft.skipToTypingModelIdentifier()
         #expect(draft.step == .pickModel && draft.detectedModelIdentifiers.isEmpty)
+    }
+
+    private func existingGatewayConfiguration() -> ProviderConfiguration {
+        ProviderConfiguration(
+            kind: .openAICompatible, displayName: "Gateway", baseURL: "https://gw.example.com/v1",
+            model: "m1", supportsVision: true, supportsToolCalling: true)
+    }
+
+    @Test func aChangedModelIsCheckedAgainAndTheCheckDecidesCapabilities() {
+        var draft = AddLanguageModelDraft.editing(existingGatewayConfiguration())
+        draft.configuration.model = "m2"
+        draft.applyCapabilityCheckResult(ModelCapabilityCheckResult(usesTools: false, seesImages: false))
+        #expect(!draft.configuration.supportsToolCalling && !draft.configuration.supportsVision)
+    }
+
+    @Test func capabilitiesTheUserToggledSurviveTheCheck() {
+        var draft = AddLanguageModelDraft.editing(existingGatewayConfiguration())
+        draft.configuration.model = "m2"
+        draft.hasUserSetCapabilities = true
+        draft.applyCapabilityCheckResult(ModelCapabilityCheckResult(usesTools: false, seesImages: false))
+        #expect(draft.configuration.supportsToolCalling && draft.configuration.supportsVision)
+    }
+
+    @Test func anUnchangedSavedModelIsNotChecked() {
+        #expect(!AddLanguageModelDraft.editing(existingGatewayConfiguration()).needsCapabilityCheckOnSave)
+    }
+
+    @Test func claudeAndGeminiAddressesSeeImagesAndTheCustomDefaultsReturn() {
+        var draft = AddLanguageModelDraft.addingCustomAddress(typedAddress: "https://api.anthropic.com")
+        #expect(draft.configuration.kind == .anthropic)
+        #expect(draft.configuration.supportsVision && draft.configuration.supportsToolCalling)
+        draft.addressInput = "https://gw.example.com/v1"
+        draft.applyAddressInput()
+        #expect(draft.configuration.kind == .openAICompatible)
+        #expect(!draft.configuration.supportsVision && draft.configuration.supportsToolCalling)
+        #expect(draft.configuration.coordinateConvention == LanguageModelProviderKind.openAICompatible.defaultCoordinateConvention)
+
+        var userSetDraft = AddLanguageModelDraft.addingCustomAddress(typedAddress: "https://gw.example.com/v1")
+        userSetDraft.hasUserSetCapabilities = true
+        userSetDraft.addressInput = "https://api.anthropic.com"
+        userSetDraft.applyAddressInput()
+        #expect(userSetDraft.configuration.kind == .anthropic)
+        #expect(!userSetDraft.configuration.supportsVision)
+    }
+
+    @Test func aGeminiAddressIsRecognised() {
+        let draft = AddLanguageModelDraft.addingCustomAddress(typedAddress: "https://generativelanguage.googleapis.com/v1beta")
+        #expect(draft.configuration.kind == .gemini && draft.configuration.supportsVision)
+    }
+
+    @Test func editingStartsAtPickingTheModel() {
+        let customDraft = AddLanguageModelDraft.editing(existingGatewayConfiguration())
+        #expect(customDraft.step == .pickModel)
+        #expect(customDraft.addressInput == "https://gw.example.com/v1")
+        #expect(customDraft.isCustomAddress && customDraft.hasUserNamedModel && customDraft.isEditingExisting)
+        let presetDraft = AddLanguageModelDraft.editing(preset("groq").makeConfiguration())
+        #expect(!presetDraft.isCustomAddress)
+    }
+
+    @Test func aLocalPresetStartsAtItsOwnAddress() {
+        let draft = AddLanguageModelDraft.adding(preset(LocalModelServerPreset.lmStudio.rawValue))
+        #expect(!draft.isCustomAddress)
+        #expect(draft.addressInput == preset(LocalModelServerPreset.lmStudio.rawValue).baseURL)
+    }
+
+    @Test func theNameFollowsTheHostUntilTheUserNamesIt() {
+        var draft = AddLanguageModelDraft.addingCustomAddress(typedAddress: "https://a.example.com/v1")
+        #expect(draft.configuration.displayName == "a.example.com")
+        draft.addressInput = "https://b.example.com/v1"
+        draft.applyAddressInput()
+        #expect(draft.configuration.displayName == "b.example.com")
     }
 }
