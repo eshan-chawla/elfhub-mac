@@ -42,7 +42,8 @@ struct DictationCorrectionWatchTargetTests {
                 isScreenUnavailable: { false },
                 waitForNextPoll: {
                     if parkBetweenPolls {
-                        try? await Task.sleep(nanoseconds: 60_000_000_000)
+                        // Suspends until the watch is cancelled (an AsyncStream wait ends on cancel).
+                        for await _ in AsyncStream<Void>.makeStream().stream { break }
                     } else {
                         await Task.yield()
                     }
@@ -78,7 +79,7 @@ struct DictationCorrectionWatchTargetTests {
         )
     }
 
-    @Test func theTypedFieldIsTheOneWatchedEvenWhenTheUserTabsToAnotherFieldFirst() async {
+    @Test func theWatchReadsOnlyTheElementItWasGiven() async {
         let fields = FakeFields()
         let correctionWatcher = DictationCorrectionWatcher(fieldAccess: fields.access())
         correctionWatcher.startWatching(
@@ -106,14 +107,102 @@ struct DictationCorrectionWatchTargetTests {
         #expect(fields.textReads.isEmpty)
     }
 
-    private func makeController(correctionWatcher: DictationCorrectionWatcher) -> FocusedFieldDictationController {
-        FocusedFieldDictationController(
+    private func makeController(
+        correctionWatcher: DictationCorrectionWatcher,
+        companionEventBus: CompanionEventBus? = nil
+    ) -> FocusedFieldDictationController {
+        let controller = FocusedFieldDictationController(
             buddyDictationManager: BuddyDictationManager(),
-            companionEventBus: CompanionEventBus(),
+            companionEventBus: companionEventBus ?? CompanionEventBus(),
             initialKeyBehavior: .holdToTalk,
             initialIsCleanupEnabled: false,
+            initialLearnsFromCorrections: true,
             correctionWatcher: correctionWatcher
         )
+        controller.recordActionLogEntry = { _ in }
+        return controller
+    }
+
+    /// A take typed as it was said, in the fake `fields.typedField`, ready to be delivered at key-up.
+    private func controllerWithAFinishedLiveTake(
+        fields: FakeFields,
+        correctionWatcher: DictationCorrectionWatcher
+    ) -> FocusedFieldDictationController {
+        let controller = makeController(correctionWatcher: correctionWatcher)
+        var ledger = DictationTypingLedger()
+        ledger.recordAppend(" zzqx", committedTextNowTyped: "zzqx", caretLocationBeforeAppend: 5)
+        let target = notesTarget()
+        let fieldAccess = LiveTypingFieldAccess(
+            readCircumstances: { _, _ in
+                LiveTypingCircumstances(
+                    isTargetApplicationStillFrontmost: true,
+                    isSameFocusedElement: true,
+                    caretLocation: 10,
+                    selectionLength: 0,
+                    isSecureEventInputEnabled: false,
+                    isFocusedElementSecure: false,
+                    isScreenLockedOrAway: false,
+                    isTargetApplicationPrivacyBlocked: false,
+                    takesAccessibilityInsert: true,
+                    takesText: true,
+                    areModifierKeysHeld: false,
+                    textBeforeCaret: nil
+                )
+            },
+            readText: { _, _ in nil },
+            replaceText: { _, _, _ in .notReplaced },
+            putText: { _, _, _, _ in true }
+        )
+        controller.liveTyper = FocusedFieldLiveTyper(
+            targetCaptureTask: nil,
+            lastTextInsertedIntoSameField: { _ in nil },
+            shouldContinue: { true },
+            initialLedger: ledger,
+            initialTarget: target,
+            initialTypedElementReference: fields.typedField,
+            fieldAccess: fieldAccess
+        )
+        controller.targetCaptureTask = Task { target }
+        return controller
+    }
+
+    @Test func aFinishedLiveTakeHandsTheElementItTypedIntoToTheWatch() async {
+        let fields = FakeFields()
+        let correctionWatcher = DictationCorrectionWatcher(fieldAccess: fields.access())
+        let controller = controllerWithAFinishedLiveTake(fields: fields, correctionWatcher: correctionWatcher)
+
+        await controller.deliver("zzqx")
+        #expect(correctionWatcher.isWatching, "a watch started for the typed take")
+        await correctionWatcher.waitUntilWatchEnds()
+
+        #expect(!fields.textReads.isEmpty, "the typed element was read")
+        #expect(fields.textReads.allSatisfy { $0 === fields.typedField })
+    }
+
+    @Test func noWatchStartsWhileAnElfIsUsingThePillOrARunIsActive() async {
+        let fields = FakeFields()
+        let correctionWatcher = DictationCorrectionWatcher(fieldAccess: fields.access())
+        let controller = controllerWithAFinishedLiveTake(fields: fields, correctionWatcher: correctionWatcher)
+        controller.isElfUsingThePill = { true }
+
+        await controller.deliver("zzqx")
+        #expect(!correctionWatcher.isWatching)
+        #expect(fields.factsReads.isEmpty && fields.textReads.isEmpty)
+    }
+
+    @Test func anElfTurnStartingEndsTheWatch() {
+        let fields = FakeFields()
+        let correctionWatcher = DictationCorrectionWatcher(fieldAccess: fields.access(parkBetweenPolls: true))
+        let companionEventBus = CompanionEventBus()
+        let controller = makeController(correctionWatcher: correctionWatcher, companionEventBus: companionEventBus)
+        correctionWatcher.startWatching(insertedText: "hello there", target: notesTarget(), typedElementReference: fields.typedField)
+        #expect(correctionWatcher.isWatching)
+
+        companionEventBus.emit(.processingStarted)
+        #expect(correctionWatcher.isWatching, "other events don't end it")
+        companionEventBus.emit(.turnStarted(primaryFocusScreenFrame: nil))
+        #expect(!correctionWatcher.isWatching, "a typed or spoken Elf turn started")
+        withExtendedLifetime(controller) {}
     }
 
     @Test func aPushToTalkPressEndsTheWatch() {

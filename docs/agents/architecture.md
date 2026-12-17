@@ -705,7 +705,9 @@
   `DictationPrivacyGate` judges both the field noted as the take began and the typed field again when the watch starts); the watched
   field is the element the words went into, kept at insert time (the inserter's or the live typer's own reference, never a fresh
   "focused now" read, so tabbing on never moves the watch; no kept element, no watch); a new take, a push-to-talk press
-  (`stopWatchingCorrections`) or a computer-use run starting ends the watch;
+  (`stopWatchingCorrections`), any Elf turn starting (`turnStarted`, spoken or typed, main or side Elf), a computer-use run
+  starting, or a kit command of kind screen or page starting (`KitCommandRunner`) ends the watch, and none starts while an Elf
+  is using the pill or a run is active;
   `DictationCorrectionLearner` (ported from OpenWhispr's correctionLearner.js) finds the words the user fixed and adds them to Words to
   recognize, with a note in the pill when no Elf is using it.
 - **Point · Annotate · Act**: An Elf embeds `[POINT:...]` and annotation (`[HIGHLIGHT|CIRCLE|ARROW|UNDERLINE|NOTE:...]`) tags, or calls

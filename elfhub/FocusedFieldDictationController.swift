@@ -79,7 +79,8 @@ final class FocusedFieldDictationController: ObservableObject {
     private(set) var currentTakeIdentifier = UUID()
     private var pendingStartTask: Task<Void, Never>?
     private var deliveryTask: Task<Void, Never>?
-    private var targetCaptureTask: Task<DictationTarget?, Never>?
+    /// Internal so tests can stand in the app and field the take began in.
+    var targetCaptureTask: Task<DictationTarget?, Never>?
     /// Type as I speak, for the take now running; nil when it types when
     /// let go.
     /// Internal so tests can stand in a typer that already typed.
@@ -87,6 +88,7 @@ final class FocusedFieldDictationController: ObservableObject {
     /// Learn from my corrections: reads the last take's field for 30 s.
     private let correctionWatcher: DictationCorrectionWatcher
     private var computerUseRunStartCancellable: AnyCancellable?
+    private var elfTurnStartCancellable: AnyCancellable?
     /// Waits for the Dictate key to have been held alone, then begins the
     /// take. Tests await its value.
     private(set) var takeStartGateTask: Task<Void, Never>?
@@ -152,6 +154,7 @@ final class FocusedFieldDictationController: ObservableObject {
         companionEventBus: CompanionEventBus,
         initialKeyBehavior: DictationKeyBehavior = DictationSettings.keyBehavior,
         initialIsCleanupEnabled: Bool = DictationSettings.isCleanupEnabled,
+        initialLearnsFromCorrections: Bool = DictationSettings.learnsFromCorrections,
         // Nil: the live watcher (tests pass one with a fake field).
         correctionWatcher: DictationCorrectionWatcher? = nil
     ) {
@@ -160,11 +163,16 @@ final class FocusedFieldDictationController: ObservableObject {
         self.companionEventBus = companionEventBus
         self.keyBehavior = initialKeyBehavior
         self.isCleanupEnabled = initialIsCleanupEnabled
+        self.learnsFromCorrections = initialLearnsFromCorrections
         self.correctionWatcher.onWordsLearned = { [weak self] addedWords in
             // Said in the pill only while nothing else is using it.
             guard let self, !self.isTakeActive, !self.buddyDictationManager.isDictationInProgress,
                   !self.isElfUsingThePill() else { return }
             self.companionEventBus.emit(.hintRequested("added to words to recognize: \(addedWords.joined(separator: ", "))"))
+        }
+        // Any Elf turn, spoken or typed, main or side, may edit the field.
+        elfTurnStartCancellable = companionEventBus.events.sink { [weak self] event in
+            if case .turnStarted = event { self?.correctionWatcher.stopWatching() }
         }
     }
 
@@ -539,7 +547,8 @@ final class FocusedFieldDictationController: ObservableObject {
 
     // MARK: Delivering
 
-    private func deliver(_ transcript: String) async {
+    /// Internal so tests can deliver a finished take without a microphone.
+    func deliver(_ transcript: String) async {
         var target: DictationTarget?
         if let targetCaptureTask {
             target = await targetCaptureTask.value
@@ -615,7 +624,8 @@ final class FocusedFieldDictationController: ObservableObject {
             dictationLatencyTimeline.mark(.textInserted)
             lastInsertion = (target.processIdentifier, focusedRole, insertedText)
             lastDictationWasNotTyped = false
-            if learnsFromCorrections {
+            // Not while an Elf is talking or using the screen: it may be editing the field.
+            if learnsFromCorrections, !isElfUsingThePill() {
                 correctionWatcher.startWatching(
                     insertedText: insertedText,
                     target: target,

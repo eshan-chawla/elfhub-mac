@@ -51,8 +51,8 @@ One entry per test file, with what it covers.
   its insert says it failed)
 - `CommittedTranscriptTests` (Scribe commits at each pause after speech when typing as you speak, never on silence alone or after a short
   word, not early otherwise; AssemblyAI's formatted turns once and in order)
-- `DictationCorrectionWatchTargetTests` (the typed field is the one watched even after a tab, no kept element means no watch,
-  push-to-talk and a computer-use run start end the watch; fake field access)
+- `DictationCorrectionWatchTargetTests` (the watch reads only the element it was given, a finished take hands its typed element over, no
+  element means no watch, push-to-talk, an Elf turn and a computer-use run end it, none starts while an Elf uses the pill)
 - `DictationCorrectionLearnerTests` (a fixed name learned, punctuation left off, known words, rewrites, short, unrelated and everyday
   words left out, the same fix learned once, the edit found in a long field; the watch: settle, 30 s, unreadable or too-long fields;
   learned words saved in a throwaway folder; off by default)

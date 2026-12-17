@@ -137,7 +137,8 @@ final class CompanionManager: ObservableObject {
         sessionRegistry: CompanionManager.isRunningUnitTests ? nil : KitActServer.shared,
         isActionModeEnabled: { [weak self] in self?.screenActionCoordinator.isActionModeEnabled ?? false },
         hasAccessibilityPermission: { [weak self] in self?.hasAccessibilityPermission ?? false },
-        pageCodeRunner: CompanionManager.isRunningUnitTests ? nil : KitPageCodeRunner(channel: LiveKitPageCodeChannel(bridge: .shared))
+        pageCodeRunner: CompanionManager.isRunningUnitTests ? nil : KitPageCodeRunner(channel: LiveKitPageCodeChannel(bridge: .shared)),
+        onScreenOrPageCommandStarting: { [weak self] in self?.focusedFieldDictationController.stopWatchingCorrections() }
     )
 
     /// Checks kits that aren't elfhub's own with the user's own language

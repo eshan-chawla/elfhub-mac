@@ -251,7 +251,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   and caret judged on that fresh read). `LiveTypingFieldAccess`: its key-up reads
   and writes and every addition's write, `live` or a test's fake field (the reads while speaking call
   `AccessibilityElementLocator.liveTypingFieldReading`).
-- **`DictationCorrectionLearner.swift`** (~330 lines) — Learn from my corrections (off by default): `DictationCorrectionLearner` (pure,
+- **`DictationCorrectionLearner.swift`** (~384 lines) — Learn from my corrections (off by default): `DictationCorrectionLearner` (pure,
   from OpenWhispr's correctionLearner.js, MIT: the edited region, word substitutions, the checks), `DictationCorrectionWatch` (pure: 30 s
   watch, 0.5 s poll, 1.5 s settle) and `DictationCorrectionWatcher` (reads only that field, never a secure one, private website,
   privacy-blocked app or locked screen; adds learned words to Words to recognize).
