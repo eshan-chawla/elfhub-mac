@@ -277,7 +277,7 @@ final class ProviderConfigurationStore: ObservableObject {
         switch configuration.kind {
         case .anthropic:
             guard let apiKey, !apiKey.isEmpty else {
-                throw LanguageModelProviderError.missingConfiguration("add your Anthropic API key in Settings, under Models")
+                throw LanguageModelProviderError.missingConfiguration(LanguageModelProviderError.missingAPIKeyDetail(serviceName: "Anthropic"))
             }
             guard let messagesEndpointURL = ClaudeAPI.directMessagesEndpointURL(forBaseURL: configuration.baseURL) else {
                 throw LanguageModelProviderError.missingConfiguration("invalid Anthropic base URL")
@@ -301,7 +301,7 @@ final class ProviderConfigurationStore: ObservableObject {
 
         case .gemini:
             guard let apiKey, !apiKey.isEmpty else {
-                throw LanguageModelProviderError.missingConfiguration("add your Gemini API key in Settings, under Models")
+                throw LanguageModelProviderError.missingConfiguration(LanguageModelProviderError.missingAPIKeyDetail(serviceName: "Gemini"))
             }
             return GeminiLanguageModelProvider(
                 displayName: configuration.displayName,
@@ -403,8 +403,8 @@ final class ProviderConfigurationStore: ObservableObject {
 
 // MARK: - Local server discovery
 
-/// Talks to providers outside a chat turn: listing models (for the "Detect
-/// models" button) and a minimal test request.
+/// Talks to providers outside a chat turn: listing models (Add a model's
+/// Continue, and "Check key" in Settings › Accounts).
 enum LocalModelServerDiscovery {
 
     /// The model-list request for a kind (its own route and auth header); nil

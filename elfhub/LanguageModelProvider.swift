@@ -404,6 +404,17 @@ enum LanguageModelProviderError: LocalizedError {
             return "\(providerName) declined this request."
         }
     }
+
+    /// The `missingConfiguration` detail for a Claude or Gemini model with no
+    /// key. Built in one place so `isMissingAPIKeyDetail` can tell it from a
+    /// bad address (Add a model says "Add its API key." instead).
+    static func missingAPIKeyDetail(serviceName: String) -> String {
+        "add your \(serviceName) API key in Settings, under Models"
+    }
+
+    static func isMissingAPIKeyDetail(_ detail: String) -> Bool {
+        detail.hasPrefix("add your ") && detail.hasSuffix(" API key in Settings, under Models")
+    }
 }
 
 // MARK: - Retrying a request before anything streams

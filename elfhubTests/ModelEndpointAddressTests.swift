@@ -9,6 +9,7 @@ import Foundation
 import Testing
 @testable import elfhub
 
+@MainActor
 struct ModelEndpointAddressTests {
     @Test func cleansWhatPeoplePaste() {
         #expect(ModelEndpointAddress.normalized("  api.groq.com/openai/v1/chat/completions \n", kind: .openAICompatible)
@@ -86,6 +87,10 @@ struct ModelEndpointAddressTests {
         let missing = LanguageModelProviderError.httpError(statusCode: 404, body: "<html>not found</html>")
         #expect(ModelConnectionProblem.message(for: missing, baseURL: "https://gw.example.com", runsLocally: false)
                 == "Nothing answered at this address (HTTP 404). Check it — most end in /v1.")
+        let unknownModel = LanguageModelProviderError.httpError(
+            statusCode: 404, body: "{\"error\":{\"message\":\"The model `grok-9` does not exist or you do not have access to it.\"}}")
+        #expect(ModelConnectionProblem.message(for: unknownModel, baseURL: "https://api.x.ai/v1", runsLocally: false)
+                == "The service answered HTTP 404: The model `grok-9` does not exist or you do not have access to it.")
         let limited = LanguageModelProviderError.httpError(statusCode: 429, body: "{\"message\":\"slow down\"}")
         #expect(ModelConnectionProblem.message(for: limited, baseURL: "https://x", runsLocally: false)
                 == "The service is rate-limiting this key (HTTP 429): slow down")
@@ -103,5 +108,45 @@ struct ModelEndpointAddressTests {
         #expect(ModelConnectionProblem.message(for: LanguageModelProviderError.missingConfiguration("invalid base URL"),
                                                baseURL: "", runsLocally: false)
                 == "That address isn't valid. It should look like https://api.example.com/v1.")
+    }
+
+    @Test func aNotFoundWithNothingReadableBlamesTheAddress() {
+        let emptyNotFound = LanguageModelProviderError.httpError(statusCode: 404, body: "")
+        #expect(ModelConnectionProblem.message(for: emptyNotFound, baseURL: "https://gw.example.com", runsLocally: false)
+                == "Nothing answered at this address (HTTP 404). Check it — most end in /v1.")
+        let htmlNotFound = LanguageModelProviderError.httpError(statusCode: 404, body: "<!doctype html><title>404</title>")
+        #expect(ModelConnectionProblem.message(for: htmlNotFound, baseURL: "https://gw.example.com", runsLocally: false)
+                == "Nothing answered at this address (HTTP 404). Check it — most end in /v1.")
+        let ollamaStyleNotFound = LanguageModelProviderError.httpError(statusCode: 404, body: "{\"error\":\"model 'llama9' not found\"}")
+        #expect(ModelConnectionProblem.message(for: ollamaStyleNotFound, baseURL: "http://localhost:11434/v1", runsLocally: true)
+                == "The service answered HTTP 404: model 'llama9' not found")
+    }
+
+    @Test func aMissingClaudeOrGeminiKeyAsksForTheKeyNotTheAddress() {
+        for configuration in [ProviderConfiguration.directAnthropic(),
+                              LanguageModelProviderCatalog.preset(withIdentifier: "gemini")!.makeConfiguration()] {
+            do {
+                _ = try ProviderConfigurationStore.makeProvider(for: configuration, apiKey: nil)
+                Issue.record("a provider was made without its key")
+            } catch {
+                #expect(ModelConnectionProblem.message(for: error, baseURL: configuration.baseURL, runsLocally: false)
+                        == "Add its API key.")
+            }
+        }
+    }
+
+    @Test func tellsTheUsersOwnNetworkFromThisMacAndTheInternet() {
+        #expect(ModelEndpointAddress.isPrivateNetworkIPv4Address("10.0.0.5"))
+        #expect(ModelEndpointAddress.isPrivateNetworkIPv4Address("172.16.4.2"))
+        #expect(ModelEndpointAddress.isPrivateNetworkIPv4Address("172.31.255.1"))
+        #expect(ModelEndpointAddress.isPrivateNetworkIPv4Address("192.168.1.20"))
+        #expect(!ModelEndpointAddress.isPrivateNetworkIPv4Address("172.32.0.1"))
+        #expect(!ModelEndpointAddress.isPrivateNetworkIPv4Address("172.15.0.1"))
+        #expect(!ModelEndpointAddress.isPrivateNetworkIPv4Address("8.8.8.8"))
+        #expect(!ModelEndpointAddress.isPrivateNetworkIPv4Address("127.0.0.1"))
+        #expect(!ModelEndpointAddress.isPrivateNetworkIPv4Address("api.x.ai"))
+        #expect(ModelEndpointAddress.isOnPrivateNetwork("http://192.168.1.20:1234/v1"))
+        #expect(!ModelEndpointAddress.isOnPrivateNetwork("https://api.x.ai/v1"))
+        #expect(!ModelEndpointAddress.isOnPrivateNetwork(""))
     }
 }

@@ -148,8 +148,14 @@ enum ModelEndpointAddress {
         return localHostNames.contains(lowercasedHostName) || lowercasedHostName.hasSuffix(".local")
     }
 
+    /// Whether an address's host is on the user's own network (see below), not this Mac or the internet.
+    static func isOnPrivateNetwork(_ address: String) -> Bool {
+        guard let hostName = host(of: address) else { return false }
+        return isPrivateNetworkIPv4Address(hostName)
+    }
+
     /// 10.0.0.0/8, 172.16.0.0/12 and 192.168.0.0/16 — addresses on the user's own network.
-    private static func isPrivateNetworkIPv4Address(_ hostName: String) -> Bool {
+    static func isPrivateNetworkIPv4Address(_ hostName: String) -> Bool {
         let octets = hostName.split(separator: ".", omittingEmptySubsequences: false).map { Int($0) }
         guard octets.count == 4, octets.allSatisfy({ $0 != nil && (0...255).contains($0!) }) else { return false }
         let firstOctet = octets[0]!
@@ -175,8 +181,10 @@ enum ModelConnectionProblem {
             switch providerError {
             case let .httpError(statusCode, body):
                 return message(forHTTPStatusCode: statusCode, body: body)
-            case .missingConfiguration:
-                return invalidAddressMessage
+            case let .missingConfiguration(detail):
+                // `makeProvider` reports a missing Claude or Gemini key this way too;
+                // that isn't the address's fault.
+                return LanguageModelProviderError.isMissingAPIKeyDetail(detail) ? missingKeyMessage : invalidAddressMessage
             default:
                 return error.localizedDescription
             }
@@ -201,12 +209,19 @@ enum ModelConnectionProblem {
     }
 
     private static let invalidAddressMessage = "That address isn't valid. It should look like https://api.example.com/v1."
+    private static let missingKeyMessage = "Add its API key."
 
     private static func message(forHTTPStatusCode statusCode: Int, body: String) -> String {
         switch statusCode {
         case 401, 403:
             return "The key was rejected (HTTP \(statusCode))" + detailSuffix(from: jsonDetail(inBody: body))
         case 404:
+            // OpenAI, Groq and Ollama answer an unknown model with 404 and say so in
+            // JSON; that sentence beats a guess about the address. An HTML or empty
+            // 404 means nothing is at this address.
+            if let detail = jsonDetail(inBody: body), !detail.isEmpty {
+                return "The service answered HTTP 404" + detailSuffix(from: detail)
+            }
             return "Nothing answered at this address (HTTP 404). Check it — most end in /v1."
         case 429:
             return "The service is rate-limiting this key (HTTP 429)" + detailSuffix(from: jsonDetail(inBody: body))
