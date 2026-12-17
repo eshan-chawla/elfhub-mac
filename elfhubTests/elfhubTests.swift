@@ -2,7 +2,6 @@
 //  elfhubTests.swift
 //  elfhubTests
 //
-//  Created by thorfinn on 3/2/26.
 //
 
 import Testing

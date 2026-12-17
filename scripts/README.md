@@ -31,6 +31,15 @@ lists, checking each against the size and SHA-256 in `index.json`. Kits aren't s
 elfhub within a day: review before adding. `index` refuses a kit that changed without a new version, since elfhub updates
 by version. `kits/registry-template/` holds the repo's first files and its README, which describes publishing and review.
 
+## `extension/embed-browser-extension.swift` — Embed the browser extension
+
+```bash
+swift scripts/extension/embed-browser-extension.swift           # rewrite elfhub/BrowserExtensionFiles.swift
+swift scripts/extension/embed-browser-extension.swift --check   # write nothing; exit 1 if it would change
+```
+
+`browser-extension/` is the source. Setup writes the extension's files to a folder from `elfhub/BrowserExtensionFiles.swift`, which this script generates from them: run it after every change to `browser-extension/` and commit both. Never edit the Swift file by hand; `BrowserExtensionFilesTests` fails when the two differ.
+
 ## `release.sh` — Ship a new version of elfhub
 
 Automates the full release pipeline: build → sign → DMG → notarize → Sparkle signature + appcast → GitHub Release.
@@ -48,7 +57,7 @@ contributor builds (other bundle ids) never update themselves.
 export ELFHUB_RELEASE_GITHUB_REPO=your-org/elfhub-releases
 
 # Markdown notes for the GitHub Release and the app's update window (optional)
-export ELFHUB_RELEASE_NOTES_FILE=~/release-notes/1.1.md
+export ELFHUB_RELEASE_NOTES_FILE=~/release-notes/0.3.0.md
 
 # Auto-bumps version and build number from the latest GitHub Release
 ./scripts/release.sh
@@ -61,14 +70,14 @@ in `Local.xcconfig`) never ends up in a release. Optional: `ELFHUB_RELEASE_APP_N
 (default `elfhub`), `ELFHUB_NOTARY_KEYCHAIN_PROFILE` (default `AC_PASSWORD`) and
 `ELFHUB_DEVELOPER_ID_IDENTITY` (default `Developer ID Application`, used to sign the DMG).
 
-The script checks GitHub for the latest release (e.g. `v1.5`, build 6 — read from its `appcast.xml`, because Sparkle only installs a higher build number) and automatically bumps to `v1.6`, build 7. You'll see a confirmation prompt before anything runs.
+The script checks GitHub for the latest release (e.g. `v0.2.0`, build 6 — read from its `appcast.xml`, because Sparkle only installs a higher build number) and automatically bumps to `v0.3.0`, build 7. You'll see a confirmation prompt before anything runs.
 
 ### Test the DMG before publishing
 
 ```bash
 # Builds, signs, notarizes and staples releases/elfhub.dmg, signs it for Sparkle and
 # writes releases/appcast.xml — publishes nothing
-./scripts/release.sh --local 1.0
+./scripts/release.sh --local 0.2.0
 ```
 
 When you're happy with it, the script prints a `git tag … && git push origin refs/tags/…` line for the
@@ -80,7 +89,7 @@ at it from this Mac, and point the installed app at it (it still checks the EdDS
 and the Developer ID):
 
 ```bash
-swift scripts/sparkle/make-appcast.swift --version 1.0.1 --build 2 \
+swift scripts/sparkle/make-appcast.swift --version 0.2.1 --build 4 \
     --download-url http://127.0.0.1:8000/elfhub.dmg \
     --ed-signature "$(build/SourcePackages/artifacts/sparkle/Sparkle/bin/sign_update -p <test>/elfhub.dmg)" \
     --length "$(stat -f%z <test>/elfhub.dmg)" --minimum-system-version 14.2.0 \
@@ -95,10 +104,10 @@ defaults delete com.elfhub.os ElfhubUpdateFeedURL
 
 ```bash
 # Set a specific marketing version (auto-bumps build)
-./scripts/release.sh 2.0
+./scripts/release.sh 1.0.0
 
 # Set both marketing version and build number
-./scripts/release.sh 2.0 10
+./scripts/release.sh 1.0.0 10
 ```
 
 ### Safety
