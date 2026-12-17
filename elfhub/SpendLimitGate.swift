@@ -311,7 +311,7 @@ final class SpendLimitGate {
         )
         return MonthSpend(
             dollarsByProvider: paidDollarsByProvider,
-            totalDollars: paidDollarsByProvider.values.reduce(0, +),
+            totalDollars: UsageSpendTotals.totalDollars(of: paidDollarsByProvider),
             isUnknown: Self.isMonthSpendUnknown(
                 hasUnreadableUsage: hasUnreadableUsage,
                 unreadableUsageAcknowledgedMonthKey: spendLimitStore.unreadableUsageAcknowledgedMonthKey,

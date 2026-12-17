@@ -314,7 +314,7 @@ struct UsagePageModel: Equatable {
         return UsagePageModel(
             monthHeader: UsageMonthHeader(
                 monthName: SpendLimitMonth.monthName(for: today, calendar: calendar, locale: locale),
-                spentDollars: monthDollarsByProvider.values.reduce(0, +),
+                spentDollars: UsageSpendTotals.totalDollars(of: monthDollarsByProvider),
                 totalLimitDollars: limits.totalDollars,
                 isUnknown: isMonthSpendUnknown
             ),

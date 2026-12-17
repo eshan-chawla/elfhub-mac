@@ -1080,14 +1080,16 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`UsageProviderIdentity.swift`** (~200 lines) — `UsageProviderIdentity` (which provider served a request: a service, a custom host,
   ChatGPT plan, on this Mac or other custom endpoints; one JSON string; `forLanguageModel`, `forSpeechEndpoint`, `customHostName`,
   `canBeMarkedFree`), `ServiceAccountProvider.priceListName`, `UsageModelKey` (provider-scoped model keys), `UsageSpendItem` /
-  `UsageSpendTotals` (what spend limits add up) and `PriceListModelMatching` (exact or dated/suffixed model ids, longest wins).
+  `UsageSpendTotals` (what spend limits add up; `totalDollars(of:)` in storage-key order) and `PriceListModelMatching` (exact or
+  dated/suffixed model ids, longest wins).
 - **`UsageLedgerFileStorage.swift`** (~195 lines) — How both usage files are read and written so nothing a newer build wrote is
   lost: `UsageLedgerFileReadResult` and `UsageLedgerFileStorage` (`read`: each entry decoded on its own, unreadable ones kept as their
   JSON with their day; a file that isn't JSON, has no `entries` or a newer `version` is wholly unreadable; `fileData`: readable entries,
   then the unreadable ones as read; `setAsideFileName` / `setAsideDays` / `setAsideUnreadableFile` / `removeSetAsideCopies` for
   `<name>.unreadable-<yyyy-MM-dd>.json`; `unreadableUsageMayBelong` / `monthKey(ofDay:)`, the month rule both ledgers share).
 - **`SpendLimitPolicy.swift`** (~170 lines) — The pure spend-limit decision: `SpendLimitScope`, `SpendLimits`, `MonthSpend`,
-  `SpendLimitStanding`, `SpendLimitDecision` (allow, approaching at 80%, stop) and `SpendLimitPolicy.decision` (free providers never
+  `SpendLimitStanding`, `SpendLimitDecision` (allow, approaching at 80%, stop), `SpendLimitPolicy.hasReached` / `isApproaching` (the
+  boundary, within a billionth of a dollar, shared with the page's meter) and `SpendLimitPolicy.decision` (free providers never
   limited; the provider's limit is reported before the total; an unreadable month stops only where a limit applies), plus
   `UsageDayRange` and `SpendLimitMonth` (local calendar months: key, day ranges, name).
 - **`SpendLimitStore.swift`** (~130 lines) — `SpendLimitStore` (`@MainActor`, UserDefaults on this Mac): the monthly limits (per provider

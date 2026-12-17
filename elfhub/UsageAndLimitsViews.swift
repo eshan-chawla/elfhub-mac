@@ -40,9 +40,9 @@ enum UsageLimitMeterState: Equatable {
 
     init(spentDollars: Double, limitDollars: Double) {
         let standing = SpendLimitStanding(scope: .total, spentDollars: spentDollars, limitDollars: limitDollars)
-        if spentDollars >= limitDollars {
+        if SpendLimitPolicy.hasReached(spent: spentDollars, limit: limitDollars) {
             self = .reached
-        } else if standing.fractionUsed >= SpendLimitPolicy.approachingFraction {
+        } else if SpendLimitPolicy.isApproaching(spent: spentDollars, limit: limitDollars) {
             self = .approaching(percentUsed: SpendLimitNotice.percentUsed(of: standing))
         } else {
             self = .underWay

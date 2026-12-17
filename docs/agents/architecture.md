@@ -205,35 +205,37 @@
   `check(languageModel:)` return `.allowed` without adding anything up when no limit applies to the provider or the total. Otherwise
   `monthSpend()` adds this local calendar month from both ledgers' `spendItems` (user prices read from `SpendLimitStore.userDefaults`),
   leaves out always-free and marked-free providers and unpriced items, and is unknown while either ledger `hasUnreadableUsage(inMonthKey:)`
-  unless the user accepted that month; `SpendLimitPolicy` decides (stop at the limit, approaching from 80%). Spend is what the ledgers
-  hold in memory, with no reservation, so what was already admitted (a turn under way, a request in flight) can take spend past a limit,
-  and speech reports reach the ledger on a main-actor hop, so a check can miss the last send by one run-loop turn (checks are at key-down
-  or reply start, never mid-reply). A stop is a `SpendLimitReachedError` carrying every line for chat, pill, voice, speech-to-text and
-  Dictate. Each notice (approaching, reached, unknown month) is raised once per key `<yyyy-MM>|<kind>|<scope>|<limit with 2 decimals>`, so
-  raising a limit re-arms it, through `onNotice`. `SpendLimitRouting.configurationForTurn` is the turn's seam: it returns the chosen setup
-  or throws; phase 5's fallback list goes there. **Where model requests are checked**: `UsageRecordingLanguageModelProvider` is the
-  backstop — `ProviderConfigurationStore.makeProvider(for:spendLimitEnforcement:)` wraps through the static
-  `usageRecordingProvider(wrapping:configuration:spendLimitEnforcement:)`, which passes the shared ledger and `SpendLimitGate.shared`, and
-  with the default `.beforeEveryRequest` a stopped check throws its `SpendLimitReachedError` before the wrapped provider is called
-  (nothing sent, nothing counted): the screen agent (stops at its next step), background tasks, memory, chat titles, the task classifier,
-  kit checks and Dictate cleanup. A foreground turn — typed chat, push-to-talk, a side Elf answering by name (same `runTurn`, role
-  `.sideElfForeground`, its own model) — is checked once in `CompanionTurnPipeline.runTurn`, right after `configurationForNextTurn` picks
-  the model and before the turn takes or sends a screenshot, through `SpendLimitRouting`; its provider is made with
-  `.checkedOnceByCaller`, so an admitted turn finishes every round (never stopped mid-reply) and the limit stops the next one.
-  Push-to-talk's key-up capture (`captureCursorScreenForActiveModel`) is skipped when the main model is at a limit, as for a text-only
-  model (`takesKeyUpScreenCapture`); the transcript hasn't named the Elf yet, so a side Elf on its own model takes its screenshot in the
-  turn when it needs one (`pendingHeldCaptureUse` captures again; its first look takes a fresh one). Before the ChatGPT plan's fallback
-  restart the fallback goes through the same call (its pause is still recorded; a stop ends the turn before the switch is announced). The
-  static `makeProvider(for:apiKey:)` (the add sheet's capability check) is never wrapped. A spend-limit error is never a stop by the user
-  (`ReplyStopDetection`), never moves a turn to the fallback (only `ChatGPTPlanUsageError` does) and is never offered as an error report
-  (`ErrorReportEligibility`). **What a stopped foreground turn shows**: the reply says which limit (`failExchange`, the error's
-  `errorDescription`); a voice turn says it in the system voice (`spokenErrorUtterance` → `spokenText`); on every stopped turn
-  (`CompanionManager.showSpendLimitStopIfALimitStoppedTheTurn`) the chat banner shows `SpendLimitNotice(stoppedBy:)` —
-  `SpendLimitNoticeBanner` above whichever chat is open (`TextChatViewModel.spendLimitNotice`, shared by the main window, an Elf's page
-  and the compact chat), gauge in the warning colour, Raise limit (or Open Usage & limits for an unreadable month) and Switch model,
-  closed by its xmark or by pressing a button — and its `pillText` shows at the next quiet moment. The gate's own notices (`onNotice`, set
-  in `CompanionManager.start` outside the test host) show the same way. Raise limit opens Settings › Usage & limits with
-  `requestedSpendLimitScopeToEdit`; Switch model opens Settings › Models, or — when a side Elf answered on its own model
+  unless the user accepted that month; `SpendLimitPolicy` decides (stop at the limit, approaching from 80%, both through `hasReached` /
+  `isApproaching`, which count a billionth of a dollar either side as the amount and which the page's meter asks too; the total is added
+  in storage-key order, `UsageSpendTotals.totalDollars`, by the gate and the page alike, so they agree to the last bit). Spend is what
+  the ledgers hold in memory, with no reservation, so what was already admitted (a turn under way, a request in flight) can take spend
+  past a limit, and speech reports reach the ledger on a main-actor hop, so a check can miss the last send by one run-loop turn (checks
+  are at key-down or reply start, never mid-reply). A stop is a `SpendLimitReachedError` carrying every line for chat, pill, voice,
+  speech-to-text and Dictate. Each notice (approaching, reached, unknown month) is raised once per key `<yyyy-MM>|<kind>|<scope>|<limit
+  with 2 decimals>`, so raising a limit re-arms it, through `onNotice`. `SpendLimitRouting.configurationForTurn` is the turn's seam: it
+  returns the chosen setup or throws; phase 5's fallback list goes there. **Where model requests are checked**:
+  `UsageRecordingLanguageModelProvider` is the backstop — `ProviderConfigurationStore.makeProvider(for:spendLimitEnforcement:)` wraps
+  through the static `usageRecordingProvider(wrapping:configuration:spendLimitEnforcement:)`, which passes the shared ledger and
+  `SpendLimitGate.shared`, and with the default `.beforeEveryRequest` a stopped check throws its `SpendLimitReachedError` before the
+  wrapped provider is called (nothing sent, nothing counted): the screen agent (stops at its next step), background tasks, memory, chat
+  titles, the task classifier, kit checks and Dictate cleanup. A foreground turn — typed chat, push-to-talk, a side Elf answering by
+  name (same `runTurn`, role `.sideElfForeground`, its own model) — is checked once in `CompanionTurnPipeline.runTurn`, right after
+  `configurationForNextTurn` picks the model and before the turn takes or sends a screenshot, through `SpendLimitRouting`; its provider
+  is made with `.checkedOnceByCaller`, so an admitted turn finishes every round (never stopped mid-reply) and the limit stops the next
+  one. Push-to-talk's key-up capture (`captureCursorScreenForActiveModel`) is skipped when the main model is at a limit, as for a
+  text-only model (`takesKeyUpScreenCapture`); the transcript hasn't named the Elf yet, so a side Elf on its own model takes its
+  screenshot in the turn when it needs one (`pendingHeldCaptureUse` captures again; its first look takes a fresh one). Before the
+  ChatGPT plan's fallback restart the fallback goes through the same call (its pause is still recorded; a stop ends the turn before the
+  switch is announced). The static `makeProvider(for:apiKey:)` (the add sheet's capability check) is never wrapped. A spend-limit error
+  is never a stop by the user (`ReplyStopDetection`), never moves a turn to the fallback (only `ChatGPTPlanUsageError` does) and is
+  never offered as an error report (`ErrorReportEligibility`). **What a stopped foreground turn shows**: the reply says which limit
+  (`failExchange`, the error's `errorDescription`); a voice turn says it in the system voice (`spokenErrorUtterance` → `spokenText`); on
+  every stopped turn (`CompanionManager.showSpendLimitStopIfALimitStoppedTheTurn`) the chat banner shows `SpendLimitNotice(stoppedBy:)`
+  — `SpendLimitNoticeBanner` above whichever chat is open (`TextChatViewModel.spendLimitNotice`, shared by the main window, an Elf's
+  page and the compact chat), gauge in the warning colour, Raise limit (or Open Usage & limits for an unreadable month) and Switch
+  model, closed by its xmark or by pressing a button — and its `pillText` shows at the next quiet moment. The gate's own notices
+  (`onNotice`, set in `CompanionManager.start` outside the test host) show the same way. Raise limit opens Settings › Usage & limits
+  with `requestedSpendLimitScopeToEdit`; Switch model opens Settings › Models, or — when a side Elf answered on its own model
   (`CompanionManager.elfIdentifierAnsweringOnItsOwnModel`, the model its turn chose) — that Elf's chat with its settings open, where its
   model is chosen (`.switchElfModel`, `requestedElfSettings`). The banner holds one notice: a heads-up (approaching) never replaces a stop
   (reached, a stopped turn, an unreadable month), which a newer one replaces; a stop comes down when a foreground turn is let through on

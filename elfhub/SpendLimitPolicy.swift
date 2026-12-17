@@ -77,6 +77,22 @@ enum SpendLimitPolicy {
     /// The share of a limit at which the user is told they're getting close.
     static let approachingFraction = 0.8
 
+    /// A billionth of a dollar. Spend is a sum of many small costs, so it can land a rounding error either side of an
+    /// amount the user would call equal ($2.40 of $3 is 79.999…% in binary); within this it counts as that amount.
+    static let boundaryToleranceDollars = 1e-9
+
+    /// At or past the limit, so requests under it stop. The gate and the Usage page's meter both ask this, so they
+    /// never disagree at exactly the limit.
+    static func hasReached(spent spentDollars: Double, limit limitDollars: Double) -> Bool {
+        spentDollars >= limitDollars - boundaryToleranceDollars
+    }
+
+    /// From 80% of the limit up to (not including) reaching it: the heads-up. Asked by the gate and the page's meter alike.
+    static func isApproaching(spent spentDollars: Double, limit limitDollars: Double) -> Bool {
+        guard !hasReached(spent: spentDollars, limit: limitDollars) else { return false }
+        return spentDollars >= limitDollars * approachingFraction - boundaryToleranceDollars
+    }
+
     static func decision(
         for providerIdentity: UsageProviderIdentity,
         limits: SpendLimits,
@@ -115,17 +131,20 @@ enum SpendLimitPolicy {
             ))
         }
 
-        if let reachedStanding = standings.first(where: { $0.spentDollars >= $0.limitDollars }) {
+        if let reachedStanding = standings.first(where: { hasReached(spent: $0.spentDollars, limit: $0.limitDollars) }) {
             return .stop(.limitReached(reachedStanding))
         }
 
-        // Only a strictly higher fraction replaces the leader, so a tie keeps the provider.
-        var mostUsedStanding: SpendLimitStanding?
-        for standing in standings where standing.fractionUsed > (mostUsedStanding?.fractionUsed ?? -1) {
-            mostUsedStanding = standing
+        // Of the limits being approached, the most used is named. Only a strictly higher fraction replaces the leader, so
+        // a tie keeps the provider.
+        var mostUsedApproachingStanding: SpendLimitStanding?
+        for standing in standings
+        where isApproaching(spent: standing.spentDollars, limit: standing.limitDollars)
+            && standing.fractionUsed > (mostUsedApproachingStanding?.fractionUsed ?? -1) {
+            mostUsedApproachingStanding = standing
         }
-        if let mostUsedStanding, mostUsedStanding.fractionUsed >= approachingFraction {
-            return .approaching(mostUsedStanding)
+        if let mostUsedApproachingStanding {
+            return .approaching(mostUsedApproachingStanding)
         }
         return .allow
     }

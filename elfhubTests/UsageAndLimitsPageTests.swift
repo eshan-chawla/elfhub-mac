@@ -87,6 +87,13 @@ struct UsageAndLimitsPageTests {
         #expect(UsageLimitMeterState(spentDollars: 4.999, limitDollars: 5) == .approaching(percentUsed: 99))
         #expect(UsageLimitMeterState(spentDollars: 5, limitDollars: 5) == .reached)
         #expect(UsageLimitMeterState(spentDollars: 7, limitDollars: 5) == .reached)
+        // The gate's own boundary, rounding included: $2.40 of $3 warns, a sum a rounding error under $5 of $5 is reached.
+        #expect(UsageLimitMeterState(spentDollars: 2.4, limitDollars: 3) == .approaching(percentUsed: 80))
+        #expect(UsageLimitMeterState(spentDollars: 4.999_999_999_999_999, limitDollars: 5) == .reached)
+        for (spentDollars, limitDollars) in [(2.4, 3.0), (5.0, 5.0), (4.999_999_999_999_999, 5.0), (3.9, 5.0)] {
+            let meterSaysReached = UsageLimitMeterState(spentDollars: spentDollars, limitDollars: limitDollars) == .reached
+            #expect(meterSaysReached == SpendLimitPolicy.hasReached(spent: spentDollars, limit: limitDollars))
+        }
         #expect(UsageLimitMeterState.underWay.statusText == nil)
         #expect(UsageLimitMeterState.approaching(percentUsed: 83).statusText == "83% used")
         #expect(UsageLimitMeterState.reached.statusText == "Limit reached")

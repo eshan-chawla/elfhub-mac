@@ -204,6 +204,7 @@ One entry per test file, with what it covers.
   their model and migrate once, the old usage file is left untouched and Reset removes both, a deleted custom endpoint's usage and price
   stay together)
 - `SpendLimitPolicyTests` (a provider or the total at its limit stops, 80% is the first approaching amount and 4.99 of 5 still allowed,
+  the boundary within a rounding error ($2.40 of $3 approaching, a hair under $5 of $5 reached), a month's total the same in any order,
   the provider's limit reported before the total and a tie going to the provider, free and marked-free providers never limited, an
   unreadable month stopping only where a limit applies, other custom endpoints limited like any paid provider, months following the
   local calendar, February's last day, January's last month being December, day ranges and month names)
@@ -222,7 +223,8 @@ One entry per test file, with what it covers.
   at the bottom of a stack and Other on top, the not-counted warning following this month whichever period is shown, a marked-free card
   without a limit, a $0 paid provider adding no Other, each card's chart series, a marked-free host's cost left out of the kinds of work)
 - `UsageAndLimitsPageTests` (the page's words: Reset, the footnote (a turn under way can go over; its ⓘ on how each request is
-  checked), the unreadable banner by whether a limit is set and its ⓘ with and without saving suspended, "at least" in the header, the period names, the limit meter from 80% and at the limit, requests without token
+  checked), the unreadable banner by whether a limit is set and its ⓘ with and without saving suspended, "at least" in the header, the
+  period names, the limit meter from 80% and at the limit (the gate's own boundary), requests without token
   counts; typed amounts read one way for limits and prices (decimals, thousands, comma decimals, refusals) and written back without
   `Int`, a limit up to $1,000,000 with its error words; a requested limit opening now or after the price sheet closes; Reset clearing
   both ledgers, lifting a suspension and forgetting the notices; Check balance only for a provider that reports one with a saved key;

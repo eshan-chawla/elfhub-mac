@@ -275,7 +275,8 @@ struct UsagePageModelTests {
         for card in model.providerCards where !card.isAlwaysFree {
             #expect(abs(card.monthDollars - gateMonthSpend.spentDollars(for: .provider(card.providerIdentity))) <= 1e-9)
         }
-        #expect(abs(model.monthHeader.spentDollars - gateMonthSpend.totalDollars) <= 1e-9)
+        // Both add the providers up in the same order, so the header and the gate agree to the last bit.
+        #expect(model.monthHeader.spentDollars == gateMonthSpend.totalDollars)
         #expect(model.providerCards.first { $0.providerIdentity == .onThisMac }?.monthDollars == 0)
     }
 

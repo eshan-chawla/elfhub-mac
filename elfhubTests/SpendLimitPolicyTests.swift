@@ -29,6 +29,41 @@ struct SpendLimitPolicyTests {
         }
     }
 
+    @Test func theLimitBoundaryToleratesRoundingOnBothSides() {
+        // 3 × 0.8 is 2.4000000000000004 in binary, so $2.40 of $3 once read as 79.999…% and wasn't approaching.
+        #expect(SpendLimitPolicy.isApproaching(spent: 2.4, limit: 3))
+        #expect(!SpendLimitPolicy.hasReached(spent: 2.4, limit: 3))
+        #expect(!SpendLimitPolicy.isApproaching(spent: 2.39, limit: 3))
+        #expect(SpendLimitPolicy.hasReached(spent: 5, limit: 5))
+        #expect(!SpendLimitPolicy.isApproaching(spent: 5, limit: 5))
+        // A sum that lands a rounding error under the limit is at it.
+        #expect(SpendLimitPolicy.hasReached(spent: 4.999_999_999_999_999, limit: 5))
+        #expect(!SpendLimitPolicy.hasReached(spent: 4.99, limit: 5))
+
+        let limits = SpendLimits(dollarsByProviderStorageKey: [openAI.storageKey: 3], totalDollars: nil)
+        #expect(SpendLimitPolicy.decision(for: openAI, limits: limits, monthSpend: spend([openAI: 2.4]), providerStorageKeysMarkedFree: [])
+            == .approaching(SpendLimitStanding(scope: .provider(openAI), spentDollars: 2.4, limitDollars: 3)))
+        let fiveDollarLimits = SpendLimits(dollarsByProviderStorageKey: [openAI.storageKey: 5], totalDollars: nil)
+        #expect(SpendLimitPolicy.decision(for: openAI, limits: fiveDollarLimits, monthSpend: spend([openAI: 4.999_999_999_999_999]),
+                                          providerStorageKeysMarkedFree: [])
+            == .stop(.limitReached(SpendLimitStanding(scope: .provider(openAI), spentDollars: 4.999_999_999_999_999, limitDollars: 5))))
+    }
+
+    @Test func aMonthsTotalIsTheSameWhateverOrderItsProvidersWereAddedIn() {
+        // At 1e16 one dollar is below a Double's step, so adding the big figure first or last gives different sums.
+        let bigSpender = UsageProviderIdentity.customHost("big.example.com")
+        let firstOrder: [UsageProviderIdentity: Double] = [bigSpender: 1e16, openAI: 1, anthropic: 1]
+        var secondOrder: [UsageProviderIdentity: Double] = [:]
+        secondOrder[anthropic] = 1
+        secondOrder[openAI] = 1
+        secondOrder[bigSpender] = 1e16
+        let sumInStorageKeyOrder = [anthropic, bigSpender, openAI]
+            .sorted { $0.storageKey < $1.storageKey }
+            .reduce(0.0) { runningTotal, providerIdentity in runningTotal + (firstOrder[providerIdentity] ?? 0) }
+        #expect(UsageSpendTotals.totalDollars(of: firstOrder) == sumInStorageKeyOrder)
+        #expect(UsageSpendTotals.totalDollars(of: secondOrder) == sumInStorageKeyOrder)
+    }
+
     @Test func theTotalLimitStopsEveryPaidProvider() {
         let limits = SpendLimits(dollarsByProviderStorageKey: [:], totalDollars: 10)
         #expect(SpendLimitPolicy.decision(for: xAI, limits: limits, monthSpend: spend([openAI: 2, anthropic: 8]), providerStorageKeysMarkedFree: [])

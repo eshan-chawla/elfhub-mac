@@ -169,6 +169,15 @@ enum UsageSpendTotals {
         }
         return dollarsByProvider
     }
+
+    /// Every provider's dollars together, added in storage-key order. A dictionary's own order differs from one instance to
+    /// the next, and a sum of doubles depends on its order, so the gate and the Usage page add the same way and get the
+    /// same total to the last bit.
+    static func totalDollars(of dollarsByProvider: [UsageProviderIdentity: Double]) -> Double {
+        dollarsByProvider
+            .sorted { firstEntry, secondEntry in firstEntry.key.storageKey < secondEntry.key.storageKey }
+            .reduce(0) { runningTotal, providerEntry in runningTotal + providerEntry.value }
+    }
 }
 
 /// How a model id is matched to a price list entry.
