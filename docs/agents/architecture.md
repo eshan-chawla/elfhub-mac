@@ -149,65 +149,69 @@
   adds up for the days asked — what the spend limits sum. **Usage files a build can't read** (`UsageLedgerFileStorage`): spend
   limits rest on both files, so neither ledger may quietly empty itself and save over the user's history. Each entry is decoded on its
   own (as `ProviderConfigurationStore` reads saved setups); one this build can't read — a newer build's category, pricing source or layer
-  — is kept as its JSON exactly as stored, uncounted, and written back after the readable ones. A file that isn't JSON, has no `entries`
+  — is kept as its JSON value for value (key order and spacing may change), uncounted, and written back after the readable ones. So that
+  an older build never miscounts a newer one's entries, a new field in an entry must be optional, its absence meaning "not recorded",
+  never zero, and anything that changes what an entry cost stays in `costInDollars`, or comes as a new enum case (which an older build
+  can't read, so it keeps the entry and the month is unknown), or raises the file's `version`. A file that isn't JSON, has no `entries`
   list or a `version` above the one this build writes is copied at load, before any save (debounced, migration or at quit) can run, to
   `<name>.unreadable-<yyyy-MM-dd>.json` (today, by `dayString`); a copy already under that name with the same bytes is enough, a
-  different one is never overwritten. When no copy can be made (`setAsideCopier` throws), the ledger sets `isSavingSuspended` and
-  writes nothing that session — `saveNow()` is its only write. A version 1 file that doesn't decode (no v2 file) is moved to its
-  set-aside name: it's never written, so nothing is lost, and the next launch can't pass over it. Such usage makes its month unknown:
-  `hasUnreadableUsage(inMonthKey:)` on each ledger is true for an unreadable entry dated in that month or with no day, a copy set aside in
-  that month (`setAsideDays`), or any month while saving is suspended. Reset usage also removes the set-aside copies, drops unreadable
-  entries and lifts a suspension. **Voice characters** are counted where speech is made, so replies, side
-  Elfs' own voices, reminders and voice previews all count: `ElevenLabsTTSClient` and `OpenAICompatibleSpeechClient` report the
-  sentence's characters (code points, so non-Latin text and emoji aren't undercounted) through
-  `NetworkSpeechAudioRequest.perform`'s `onAccepted`, which runs after the 2xx check and before the
-  cancellation check (a sentence the service made is billed even if playback was stopped; a refused one is not); Apple's voice
-  (`SystemSpeechSynthesisProvider.prepareSpeech`, "apple-on-device") and a downloaded voice model
-  (`OnDeviceVoiceModelLayers.makeSpeechProvider`, after each sentence is synthesized) report under "On this Mac", free. **The Usage &
-  limits page** (`UsageAndLimitsPage`, `UsageAndLimitsViews.swift`) builds `UsagePageModel` once per render from both ledgers, the
-  limits and the user's prices, and asks the gate's own rule whether this month is unknown (`SpendLimitGate.hasUnreadableUsage` and
-  `isMonthSpendUnknown`, read once, never per card). This month's total is said once, in the header: "December: $12.40 of $50.00"
-  (its ⓘ says what's counted) with a meter — ink below 80%, the warning colour with an icon and "N% used" from 80%
-  (`UsageLimitMeterState`, the gate's own thresholds), "Limit reached" at it — or "December: $12.40" with Set total limit…, the page's
-  one primary action; while the month is unknown it reads "at least $12.40" and no meter shows. Then a banner while this month couldn't
-  all be read ("Limits stop requests until you choose." with a limit set, else "these totals may be low"; "Count from what's readable" →
-  `acknowledgeUnreadableUsage`; its ⓘ names the usage folder and the `.unreadable-<date>.json` copies), and, whatever was chosen, a
-  one-line note while either ledger `isSavingSuspended` ("Usage isn't being saved this session. Reset usage starts saving again.").
-  With nothing readable recorded the page says "No usage yet…" unless the banner is up (`showsNoUsageYet`: not while the month is
-  unknown, so also after Count from what's readable).
-  The period (This month · Last month · 7 days · Today · All time, `@AppStorage("usageAndLimitsSelectedPeriod")` in the store's
-  defaults) sits above everything it scopes, with "Last month · $4.20" beside it for any period but This month; the spend chart
-  (`UsageSpendChart`, Swift Charts, alone in its card: each paid provider's dollars stacked per day — per month for All time — in fixed
-  colour order, slot 1 at the bottom and Other on top, square segments with a 2 pt surface gap and only the top one's upper corners
-  rounded (`DS.CornerRadius.chartBarCap`, clipped, no seam), free providers and $0 use left out, a dollar axis, the legend below, a
-  hover readout listing the day's providers top first); one card per provider (`UsageProviderCardView`, the chart's table): the
-  period's dollars (Free / Marked free, or "No price" when nothing it used is priced; on a limited card a period other than This month
-  is named beside them and "This month: $X" shows), its limit (Set limit… / the meter with "Limit $X · Change…"), Check balance
-  (OpenRouter, DeepSeek, ElevenLabs with a saved key; asked only on press; "Couldn't read this key." when no key could be read),
-  "Some use here has no price, so limits don't count it." (this month's unpriced use on a provider a limit applies to, whichever period
-  is shown), "N requests had no token counts, so they aren't in the estimate.", Mark free / Count its cost for a server on the user's
-  network (its badge says Marked free), and each model with its units, cost or "No price" and Set price…
-  (`LanguageModelPriceEditorSheet`, or `SpeechServicePriceEditorSheet` per hour of audio / per million characters); "What used the
-  models" (closed: requests, tokens and dollars by kind of work, marked-free hosts' cost left out); the footnote ("Estimates from the
-  price list. A turn under way can go over a limit.", its ⓘ on how the estimate is made and how a limit is checked: background requests
-  and screen steps before each one, a chat or voice turn once as it starts, so a turn under way finishes past it); Reset usage…, which
-  clears both ledgers (lifting a suspension) and forgets this month's notices shown (`SpendLimitStore.forgetNoticesShown`, so the 80%
-  heads-up comes again) ("…so this month's spend limits count from zero again. Prices and limits you set stay."). Text actions inside a
-  line (Change…, Set price…, Count its cost) are ink with a standing underline. A limit is set in `SpendLimitEditorSheet` (US dollars a
-  month, at most $1,000,000 — `SpendLimitStore.largestLimitDollars`, which the store also enforces —, the amount it read shown under the
-  field, Remove limit), opened from the header, a card, or `CompanionManager.requestedSpendLimitScopeToEdit` (then cleared; while a price
-  sheet is open it closes first and the editor opens after). Typed amounts, limits and prices alike, are read by `UsageAmountText` ("$",
-  spaces and "'" ignored; a single "." or a "," not followed by exactly three digits is the decimal point; with both, the last one is).
-  The add sheet's model lists and capability check aren't counted.
+  different one is never overwritten. A version 1 file that doesn't decode (no v2 file) is moved to its set-aside name: it's never
+  written, so nothing is lost, and the next launch can't pass over it. When the file can't be kept safely, the ledger sets
+  `isSavingSuspended` and writes nothing that session — `saveNow()` is its only write: the copy failed (`setAsideCopier` threw), a
+  different file (or one that couldn't be read) is already under today's set-aside name, or a version 1 file couldn't be set aside. Such
+  usage makes its month unknown: `hasUnreadableUsage(inMonthKey:)` on each ledger is true for an unreadable entry dated in that month or
+  with no day, a copy set aside in that month (`setAsideDays`), or any month while saving is suspended. Reset usage also removes the
+  set-aside copies, drops unreadable entries and lifts a suspension. **Voice characters** are counted where speech is made, so replies,
+  side Elfs' own voices, reminders and voice previews all count: `ElevenLabsTTSClient` and `OpenAICompatibleSpeechClient` report the
+  sentence's characters (code points, so non-Latin text and emoji aren't undercounted) through `NetworkSpeechAudioRequest.perform`'s
+  `onAccepted`, which runs after the 2xx check and before the cancellation check (a sentence the service made is billed even if playback
+  was stopped; a refused one is not); Apple's voice (`SystemSpeechSynthesisProvider.prepareSpeech`, "apple-on-device") and a downloaded
+  voice model (`OnDeviceVoiceModelLayers.makeSpeechProvider`, after each sentence is synthesized) report under "On this Mac", free.
+  **The Usage & limits page** (`UsageAndLimitsPage`, `UsageAndLimitsViews.swift`) builds `UsagePageModel` once per render from both
+  ledgers, the limits and the user's prices, and asks the gate's own rule whether this month is unknown
+  (`SpendLimitGate.hasUnreadableUsage` and `isMonthSpendUnknown`, read once, never per card). This month's total is said once, in the
+  header: "December: $12.40 of $50.00" (its ⓘ says what's counted) with a meter — ink below 80%, the warning colour with an icon and "N%
+  used" from 80% (`UsageLimitMeterState`, the gate's own thresholds), "Limit reached" at it — or "December: $12.40" with Set total
+  limit…, the page's one primary action; while the month is unknown it reads "at least $12.40" and no meter shows. Then a banner while
+  this month couldn't all be read ("Limits stop requests until you choose." with a limit set, else "these totals may be low"; "Count
+  from what's readable" → `acknowledgeUnreadableUsage`; its ⓘ names the usage folder and the `.unreadable-<date>.json` copies), and,
+  whatever was chosen, a one-line note while either ledger `isSavingSuspended` ("Usage isn't being saved this session. Reset usage
+  starts saving again."). With nothing readable recorded the page says "No usage yet…" unless the banner is up (`showsNoUsageYet`: not
+  while the month is unknown, so also after Count from what's readable). The period (This month · Last month · 7 days · Today · All
+  time, `@AppStorage("usageAndLimitsSelectedPeriod")` in the store's defaults) sits above everything it scopes, with "Last month ·
+  $4.20" beside it for any period but This month; the spend chart (`UsageSpendChart`, Swift Charts, alone in its card: each paid
+  provider's dollars stacked per day — per month for All time — in fixed colour order, slot 1 at the bottom and Other on top, square
+  segments with a 2 pt surface gap and only the top one's upper corners rounded (`DS.CornerRadius.chartBarCap`, clipped, no seam), free
+  providers and $0 use left out, a dollar axis, the legend below, a hover readout listing the day's providers top first); one card per
+  provider (`UsageProviderCardView`, the chart's table): the period's dollars (Free / Marked free, or "No price" when nothing it used is
+  priced; on a limited card a period other than This month is named beside them and "This month: $X" shows), its limit (Set limit… / the
+  meter with "Limit $X · Change…"), Check balance (OpenRouter, DeepSeek, ElevenLabs with a saved key; asked only on press; "Couldn't
+  read this key." when no key could be read), "Some use here has no price, so limits don't count it." (this month's unpriced use on a
+  provider a limit applies to, whichever period is shown), "N requests had no token counts, so they aren't in the estimate.", Mark free
+  / Count its cost for a server on the user's network (its badge says Marked free), and each model with its units, cost or "No price"
+  and Set price… (`LanguageModelPriceEditorSheet`, or `SpeechServicePriceEditorSheet` per hour of audio / per million characters); "What
+  used the models" (closed: requests, tokens and dollars by kind of work, marked-free hosts' cost left out); the footnote ("Estimates
+  from the price list. A turn under way can go over a limit.", its ⓘ on how the estimate is made and how a limit is checked: background
+  requests and screen steps before each one, a chat or voice turn once as it starts, so a turn under way finishes past it); Reset
+  usage…, which clears both ledgers (lifting a suspension) and forgets this month's notices shown (`SpendLimitStore.forgetNoticesShown`,
+  so the 80% heads-up comes again) ("…so this month's spend limits count from zero again. Prices and limits you set stay."). Text
+  actions inside a line (Change…, Set price…, Count its cost) are ink with a standing underline. A limit is set in
+  `SpendLimitEditorSheet` (US dollars a month, at most $1,000,000 — `SpendLimitStore.largestLimitDollars`, which the store also enforces
+  —, the amount it read shown under the field, Remove limit), opened from the header, a card, or
+  `CompanionManager.requestedSpendLimitScopeToEdit` (then cleared; while a price sheet is open it closes first and the editor opens
+  after). Typed amounts, limits and prices alike, are read by `UsageAmountText` ("$", spaces and "'" ignored; a single "." or a "," not
+  followed by exactly three digits is the decimal point; with both, the last one is). The add sheet's model lists and capability check
+  aren't counted.
   **Providers & keys** (`ProvidersAndKeysSettingsContent`) shows the same month beside each provider's key: `ProviderMonthSpendLine`
   ("$3.20 this month · limit $10.00", "· no limit", "at least $3.20 …" while the month is unknown, and "· total limit reached" on every
   paid row once the total is reached, by the gate's own `hasReached`, so a row never says only "no limit" while the total stops its
-  requests; `ProviderMonthSpendLine.text(for:monthSpend:limits:)`) from one `SpendLimitGate.monthSpend()` read per render, passed to
-  every card, and Set limit… (`SpendLimitEditorSheet`) for the row's `usageProviderIdentity`; a host marked
-  free shows no line, and the ChatGPT plan section shows none. A key for a host on this Mac (`LanguageModelPricing.isHostOnThisMac`,
-  the senders' own test: loopback or `.local`) is On this Mac, as an OpenAI-compatible model or a speech server there is counted, so
-  it shows no line and offers no limit that couldn't apply (nor a $0 card on Usage & limits); a Claude- or Gemini-format setup at
-  such an address is still counted under its host, and its card and limit are on Usage & limits.
+  requests; `ProviderMonthSpendLine.text(for:monthSpend:limits:)`) from one `SpendLimitGate.monthSpend()` snapshot
+  (`monthSpendSnapshot`), taken on appear and again when either ledger, the limits store or the account store changes, passed to every
+  card, and Set limit… (`SpendLimitEditorSheet`) for the row's `usageProviderIdentity`; a host marked free shows no line, and the
+  ChatGPT plan section shows none. A key for a host on this Mac (`LanguageModelPricing.isHostOnThisMac`, the senders' own test: loopback
+  or `.local`) is On this Mac, as an OpenAI-compatible model or a speech server there is counted, so it shows no line and offers no
+  limit that couldn't apply (nor a $0 card on Usage & limits); a Claude- or Gemini-format setup at such an address is still counted
+  under its host, and its card and limit are on Usage & limits.
   **Spend limits, checked** (`SpendLimitGate`; model requests below, speech and voice in the next paragraph): `check(_:)` /
   `check(languageModel:)` return `.allowed` without adding anything up when no limit applies to the provider or the total. Otherwise
   `monthSpend()` adds this local calendar month (`Calendar.current` read at each check, as the ledgers file entries and the page reads

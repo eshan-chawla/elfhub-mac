@@ -137,17 +137,20 @@ once the limit is reached. A stopped foreground turn shows its banner and pill l
 fires, so the way to raise the limit is always beside the reply that says nothing was sent; its Switch model leads to where the stopped
 model is chosen (a side Elf's own model in that Elf's settings), and the banner comes down once it no longer holds.
 
-Around that: the limit is a stop, not a fallback (a model fallback list is for a later phase; `SpendLimitRouting` is its seam), and
-free is never limited — the ChatGPT plan, On this Mac and a private-network host the user marked free pass every check, even with the
-total reached. Speech-to-text is refused at key-down and a reply's voice is decided once at its turn's start (shown, not spoken), for
-the same reason as turns: a take or a reply under way is never cut off. Background work asks or waits quietly instead of failing: a
-task pauses as needs-input, a scheduled run is skipped with its reason, memory, titles and kit repairs skip, and reminders (which never
-call a model) fall back to the system voice. Notices (80%, reached, unknown month) show once a month per limit and limit value, so
-raising a limit re-arms them, in the chat and the pill, never as a macOS notification, which would need a new permission. A usage file
-this build can't read is never written over: unreadable entries are kept exactly, an unreadable file is copied aside first, and that
-month is unknown, which stops limited requests until the user counts what's readable or resets — a guess either way would be wrong.
-Providers & keys shows each provider's month spend beside its key (and "at least" while the month is unknown) so a limit is found where
-the key is, but the page that explains and edits limits is Usage & limits.
+Around that: the limit is a stop, not a fallback (a model fallback list is for a later phase; `SpendLimitRouting` is its seam), and free
+is never limited — the ChatGPT plan, On this Mac and a private-network host the user marked free pass every check, even with the total
+reached. Speech-to-text is refused at key-down and a reply's voice is decided once at its turn's start (shown, not spoken), for the same
+reason as turns: a take or a reply under way is never cut off. A voice turn whose main model is at its limit still sends its audio to
+speech-to-text, since the transcript may call a side Elf that answers with its own model; the turn then stops before the model.
+Background work asks or waits quietly instead of failing: a task pauses as needs-input, a scheduled run is skipped with its reason,
+memory, titles and automatic kit repairs skip (a repair the user asked for is queued and pauses like a task, so the repair an Elf
+promised is never dropped), and reminders (which never call a model) fall back to the system voice. Notices (80%, reached, unknown
+month) show once a month per limit and limit value, so raising a limit re-arms them, in the chat and the pill, never as a macOS
+notification, which would need a new permission. A usage file this build can't read is never written over: unreadable entries are kept
+value for value, an unreadable file is copied aside first, and that month is unknown, which stops limited requests until the user counts
+what's readable or resets — a guess either way would be wrong. Providers & keys shows each provider's month spend beside its key (and
+"at least" while the month is unknown) so a limit is found where the key is, but the page that explains and edits limits is Usage &
+limits.
 
 **Screen Action Consent**: screen actions only execute through `ScreenActionCoordinator`'s per-turn consent gate — context alone is never
 consent; the user's own words must ask elfhub to *do* something (the screen agent's steps are judged against them, never the sub-task an Elf
