@@ -740,17 +740,21 @@ One entry per test file, with what it covers.
 - `FullScreenOverlayTests` (the overlay is a non-activating panel that joins every Space as a full-screen auxiliary and never takes focus
   or clicks)
 - `ModelProviderListTests` (Settings › Models in every layer: what's set up and in use, the "Add" grid grouped by where providers run, the
-  ChatGPT plan as an option among the language model's Add a model choices, Ollama's downloads from its row, rows built from what's saved)
+  ChatGPT plan as an option among the language model's Add a model choices, Ollama's downloads from its row,
+  rows built from what's saved; a saved speech or voice endpoint
+  needs no key on this Mac or the user's network but does on the internet)
 - `ModelEndpointAddressTests` (a pasted address is cleaned — quotes, spaces, no scheme, `/chat/completions` —; Anthropic and Gemini
   addresses keep their own shape and Gemini is cut only at `/models` in the path; private-network addresses get http; text that's only a
   query or fragment is empty; a bare host also tries `/v1`; the format guessed from the host; addresses told from other text; the host;
   connection problems explained in full; a 404 with the service's JSON message says it, an HTML or empty one points at the address; a
-  missing Claude or Gemini key asks for the key, not the address; the user's own network told from this Mac and the internet; what a sheet's model lists add up to — models first, a rejected key over
-  an empty list, `/v1` among empty lists, a 404 last; the speech key rule and the "on your network" label)
+  missing Claude or Gemini key asks for the key, not the address; the user's own network told from this Mac and the internet; what a
+  sheet's model lists add up to — models first, a rejected key
+  over an empty list, `/v1` among empty lists, a 404 last)
 - `AddSpeechEndpointDraftTests` (a pasted speech address is cleaned and idempotent; the speech model filter keeps order and never offers
   retired OpenAI models; presets prefill; a bare host also tries `/v1`; a key is optional on this Mac and the user's network, not the
   internet; detected models never choose one; a voice needs a voice name; typing the model; editing keeps the key; a typed key is saved
-  once; the lookup decision; a Whisper server on the network is configured without a key)
+  once; a key chosen for one host is never used for another address and a chosen account of the right kind wins; the lookup decision;
+  the speech key rule and the "on your network" label; a Whisper server on the network is configured without a key)
 - `AddLanguageModelSearchTests` (keys recognised by prefix, a Cursor / Grok Build key included; a one-line note for a subscription,
   matched as whole words, with the providers that work here before Custom URL; only chat models listed; Grok and Groq told apart; a
   pasted address or key offers to use it, and "x.ai" / "claude.ai" also list their provider or note; a generic `sk-` key asks for its

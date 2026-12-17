@@ -353,7 +353,10 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   spaces, a query, no scheme — http for localhost, `.local` and private-network IPs, else https —, a pasted `/chat/completions`,
   `/v1/messages` or Gemini `/models…`), the base URLs to try (`candidateBaseURLs`: a bare host also tries `/v1`), the likely format from the
   host, address or not (`looksLikeAddress`), the host, and whether it's on the user's own network (`isOnPrivateNetwork`,
-  `isPrivateNetworkIPv4Address`: 10/8, 172.16/12, 192.168/16; `isKeyOptionalForSpeech`: this Mac or that network; `whereAnEndpointRuns`: "on this Mac" / "on your network" / "cloud"); `ModelEndpointListing` (`ModelEndpointListingAttempt` → `ModelEndpointListingDecision`) decides what a sheet's model lists add up to; `ModelConnectionProblem` turns a failed request into a full sentence (a
+  `isPrivateNetworkIPv4Address`: 10/8, 172.16/12, 192.168/16; `isKeyOptionalForSpeech`: this Mac or that network;
+  `whereAnEndpointRuns`: "on this Mac" / "on your network" / "cloud"); `ModelEndpointListing` (`ModelEndpointListingAttempt` →
+  `ModelEndpointListingDecision`) decides what a sheet's model lists add up to;
+  `ModelConnectionProblem` turns a failed request into a full sentence (a
   rejected key or 429 with the service's own message, a 404 with the service's JSON message or else "most end in /v1", a server not
   reached, an invalid address, "Add its API key." for a missing Claude or Gemini key).
 - **`AddLanguageModelSearch.swift`** (~295 lines) — Pure: Add a model's one search box. `ServiceKeyRecognizer` (a pasted key's service from
@@ -853,7 +856,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   the user's turn), and `SaveCommandTool` (`save_command`: terminal scripts and page
   code, `pageCommandSite`), `KitLearningSettings` ("Learn kit commands as Elfs work", on by default) and `SaveScreenStepsTool`
   (`save_screen_steps`: the turn's finished sub-tasks saved after the fact as one command).
-- **`KitPackage.swift`** (~310 lines) — the .kit file: `KitPackageManifest` (`com.elfhub.kit` version 1), `KitPackage` (layout, limits,
+- **`KitPackage.swift`** (~255 lines) — the .kit file: `KitPackageManifest` (`com.elfhub.kit` version 1), `KitPackage` (layout, limits,
   `packageData`, `readAndValidate` / `validate` on `ElfImportValidator.validatedFiles`, the .elf reasons said about a .kit),
   `KitImportProblem`, `KitImportPreview` and `KitImporter` (preview under a free slug, marked third-party; install).
 - **`KitsSettingsView.swift`** (~515 lines) — Settings › Kits (`KitsSettingsContent`: every kit with its check, source, commands and run

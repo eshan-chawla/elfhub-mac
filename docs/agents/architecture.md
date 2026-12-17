@@ -125,15 +125,18 @@
   Build or ElevenLabs key's notice, or "This looks like an OpenRouter key." for another known service's key than the address's; never the
   key). Addresses are cleaned as typed (`ModelEndpointAddress`: no scheme, quotes, a pasted `/chat/completions`…), and Continue lists
   models (`LocalModelServerDiscovery`) at the address, then at `/v1` for a bare host, with the typed or saved key; what the answers add up
-  to is decided in the pure `ModelEndpointListing` (shared with the speech and voice sheet; the first list with models; else a rejected key, 401/403, beats an empty list;
-  among empty lists the `/v1` one; else the most useful failure, a 404 last), shown in full and selectable (`ModelConnectionProblem`: a
+  to is decided in the pure `ModelEndpointListing` (also used by the speech endpoint lookup; the first list with models; else a rejected
+  key, 401/403, beats an empty list; among empty lists the `/v1` one; else the most useful failure, a 404 last), shown in full and
+  selectable (`ModelConnectionProblem`: a
   404 with the service's own JSON message says it, an HTML or empty one points at the address; a missing Claude or Gemini key is "Add
   its API key.") with "Type the model ID instead".
   A custom speech-to-text or voice endpoint has the same shape in the pure `AddSpeechEndpointDraft` (address and key first, `/v1` tried,
   the same `ModelEndpointListing` choice through `SpeechEndpointModelLookup`, then the model and for a voice its name). Its key is optional
   on this Mac and on the user's network (`ModelEndpointAddress.isKeyOptionalForSpeech`; also the readiness of saved speech and voice
   endpoints, `isConfigured` of the Whisper provider and the removal fallback); a key saved for such a host is still sent, since the
-  providers take it from the endpoint's account slot whatever the host. Rows say "on your network" for such an address. The API format is guessed from a custom address's host until the user picks one in
+  providers take it from the endpoint's account slot whatever the host. Rows say "on your network" for such an address. A chosen key
+  account counts only for the address it belongs to (resolved by kind), never after the address moves to another host.
+  The API format is guessed from a custom address's host until the user picks one in
   Advanced (`chooseAPIFormat`; a saved model's format counts as picked), and from then on the address is read in the picked format and
   never re-guessed, so changing a Claude-format proxy's address to rotate its key keeps its format and capabilities. Pick a model lists
   chat models only (`ChatModelListFilter`), never picks one, filters past 8 and takes a typed ID; when the chosen format needs a key and

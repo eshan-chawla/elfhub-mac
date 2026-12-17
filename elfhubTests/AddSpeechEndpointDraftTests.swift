@@ -155,4 +155,28 @@ struct AddSpeechEndpointDraftTests {
         let privateServerWithKey = OpenAIAudioTranscriptionProvider(baseURL: "http://192.168.1.20:8000/v1", apiKey: "k", modelName: "m")
         #expect(privateServerWithKey.isConfigured)
     }
+
+    @Test func aKeyChosenForOneHostIsNeverUsedForAnotherAddress() throws {
+        let (serviceAccountStore, _) = makeIsolatedStore()
+        let groqAccount = try serviceAccountStore.addAccount(kind: ServiceAccountKind(provider: .groq), key: "gsk_chosen_key_0001")
+        var draft = AddSpeechEndpointDraft.editing(layer: .speechToText, savedBaseURL: WhisperTranscriptionEndpointPreset.groq.baseURL,
+            savedModelName: "whisper-large-v3-turbo", savedVoiceName: "", chosenAccountIdentifier: groqAccount.id)
+        #expect(draft.accountIdentifierForListing(in: serviceAccountStore) == groqAccount.id, "a chosen account of the right kind wins")
+        draft.addressInput = "https://speech.example.com/v1"
+        draft.returnToConnect()
+        #expect(draft.accountIdentifierForListing(in: serviceAccountStore) == nil, "the Groq key stays with Groq")
+        #expect(try draft.accountIdentifierAfterSavingTypedKey(in: serviceAccountStore) == nil)
+        draft.addressInput = ""
+        #expect(draft.accountIdentifierForListing(in: serviceAccountStore) == nil, "no host, no key")
+    }
+
+    @Test func aChosenAccountWinsOverTheFirstOfItsKind() throws {
+        let (serviceAccountStore, _) = makeIsolatedStore()
+        let firstGroqAccount = try serviceAccountStore.addAccount(kind: ServiceAccountKind(provider: .groq), key: "gsk_first_0001")
+        let secondGroqAccount = try serviceAccountStore.addAccount(kind: ServiceAccountKind(provider: .groq), key: "gsk_second_0002")
+        var draft = AddSpeechEndpointDraft.adding(WhisperTranscriptionEndpointPreset.groq)
+        #expect(draft.accountIdentifierForListing(in: serviceAccountStore) == firstGroqAccount.id)
+        draft.chosenAccountIdentifier = secondGroqAccount.id
+        #expect(draft.accountIdentifierForListing(in: serviceAccountStore) == secondGroqAccount.id)
+    }
 }

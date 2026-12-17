@@ -187,11 +187,11 @@ struct AddSpeechEndpointDraft: Equatable {
 
     // MARK: Keys
 
-    /// The key the listing request uses: the one chosen, else the first saved for this service or host.
+    /// The key the listing request uses: the one chosen when it belongs to this address's service or
+    /// host (a choice made for another address never travels with the edit), else the first saved for it.
     func accountIdentifierForListing(in serviceAccountStore: ServiceAccountStore) -> UUID? {
-        if let chosenAccountIdentifier { return chosenAccountIdentifier }
         guard let accountKind else { return nil }
-        return serviceAccountStore.accounts(of: accountKind).first?.id
+        return serviceAccountStore.resolvedAccount(for: accountKind, chosenAccountIdentifier: chosenAccountIdentifier)?.id
     }
 
     /// Saves a typed key (the same key twice is one account) and returns its account; with no typed key,
