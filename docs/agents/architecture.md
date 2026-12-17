@@ -97,21 +97,37 @@
   language model layer, in Settings and onboarding): Choose → Connect → Pick a model. Choose is one search box ("Search, or paste a URL or
   key", `LanguageModelAddSearch`): Custom URL pinned first, then Your ChatGPT plan / Cloud (your key) / On this Mac, with one-line summaries
   from `LanguageModelProviderCatalog` (Anthropic, OpenAI, Gemini, OpenRouter, Mistral, xAI — Grok —, Groq — fast open models, not Grok —,
-  DeepSeek, Together, Ollama, LM Studio, llama.cpp) and "key saved" where the service has an account; a subscription's name gets one line on
-  where it works (Cursor and Grok Build credits only inside Grok Build); a pasted address opens its catalog provider, else Custom; a pasted
-  key is recognised by its prefix only (`ServiceKeyRecognizer`, nothing sent) and opens its provider with the key filled in, while a Cursor
-  / Grok Build (`crsr_`) or ElevenLabs key says where it belongs. The ChatGPT plan and Ollama close the sheet and open their inline panels.
-  Connect: a custom or on-this-Mac address comes first with its key right under it — a plain key field until the address has a host, then
-  `AccountKeyPicker` for its service or host; none when the model takes no key (`requiresAPIKey` false: an OpenAI-compatible server on this
-  Mac; Claude and Gemini formats always take one), as in chats —; a cloud provider shows only its key. Addresses are cleaned as typed
-  (`ModelEndpointAddress`: no scheme, quotes, a pasted `/chat/completions`…), and Continue lists models (`LocalModelServerDiscovery`) at the
-  address, then at `/v1` for a bare host, with the typed or saved key, keeping the address that answered; a failure is shown in full and
-  selectable (`ModelConnectionProblem`) with "Type the model ID instead". Pick a model lists chat models only (`ChatModelListFilter`), never
-  picks one, filters past 8 and takes a typed ID; Advanced holds name, sees your screen, uses tools, API format, address and screen
-  coordinates. Saving a new OpenAI-compatible model, or one whose model or address changed, first runs `ModelCapabilityChecker` (three tiny
-  requests to that service: an answer, a tool call, a red square) to set tools and sees-screen unless the user set them; a failed check
-  offers "Save anyway". A custom endpoint starts text-only with tools until then, so a text-only model never gets a screenshot with every
-  message. Keys are saved only through `ProviderConfigurationStore.upsert(_:apiKey:)` or the picker (Keychain); a new model becomes the one
+  DeepSeek, Together, Ollama, LM Studio, llama.cpp) and "key saved" where the service has an account; a subscription's name (whole words,
+  so "codex subscription" isn't "x subscription") gets one line on where it works (Cursor and Grok Build credits only inside Grok Build)
+  with the providers that do work here listed under it, before Custom URL (`ModelSubscriptionAdvice`: xAI and OpenRouter; Anthropic;
+  Gemini; the ChatGPT plan; OpenAI, Anthropic and Gemini for Copilot); a pasted address opens its catalog provider, else Custom, and an
+  address that names a provider or plan ("x.ai", "claude.ai") also lists what it matches after the address row; a pasted key is
+  recognised by its prefix only (`ServiceKeyRecognizer`, nothing sent) and opens its provider with the key filled in, while a Cursor /
+  Grok Build (`crsr_`) or ElevenLabs key says where it belongs and a generic `sk-` key says "This looks like an API key — choose its
+  provider." over every choice (the key is never repeated). The ChatGPT plan and Ollama close the sheet and open their inline panels.
+  Connect: a custom or on-this-Mac address (or a saved cloud provider whose address was changed, a proxy) comes first with its key right
+  under it: a plain key field until the address has a host, then `AccountKeyPicker` for its service or host; none when the model takes
+  no key (`acceptsAPIKey` false: an OpenAI-compatible server on this Mac; Claude and Gemini formats always take one), as in chats; marked
+  optional, with "Leave empty if the server needs none.", only where it isn't needed (`requiresAPIKey` false: a server on the user's
+  network). A cloud provider shows only its key. Under the key one line says what a typed key is (`ServiceKeyNotice`: a Cursor / Grok
+  Build or ElevenLabs key's notice, or "This looks like an OpenRouter key." for another known service's key than the address's; never the
+  key). Addresses are cleaned as typed (`ModelEndpointAddress`: no scheme, quotes, a pasted `/chat/completions`…), and Continue lists
+  models (`LocalModelServerDiscovery`) at the address, then at `/v1` for a bare host, with the typed or saved key; what the answers add up
+  to is decided in the pure `AddLanguageModelListing` (the first list with models; else a rejected key, 401/403, beats an empty list;
+  among empty lists the `/v1` one; else the most useful failure, a 404 last), shown in full and selectable (`ModelConnectionProblem`: a
+  404 with the service's own JSON message says it, an HTML or empty one points at the address; a missing Claude or Gemini key is "Add
+  its API key.") with "Type the model ID instead". The API format is guessed from a custom address's host until the user picks one in
+  Advanced (`chooseAPIFormat`; a saved model's format counts as picked), and from then on the address is read in the picked format and
+  never re-guessed, so changing a Claude-format proxy's address to rotate its key keeps its format and capabilities. Pick a model lists
+  chat models only (`ChatModelListFilter`), never picks one, filters past 8 and takes a typed ID; when the chosen format needs a key and
+  none resolves (a Claude-format proxy on this Mac, which Connect asked no key for) the key field shows there too and stays while the
+  user types; Advanced holds name, sees your screen, uses tools, API format, address and screen coordinates. Saving a new
+  OpenAI-compatible model, or one whose model or address changed, first runs `ModelCapabilityChecker` (three tiny requests to that
+  service: an answer, a tool call, a square in a colour picked per check from six, whose name only counts) to set tools and sees-screen
+  unless the user set them; the probes allow 4096 output tokens for reasoning models, and a probe cut off at that limit before it passed
+  is inconclusive and leaves that capability as it was; a failed check offers "Save anyway". A custom endpoint starts text-only with
+  tools until then, so a text-only model never gets a screenshot with every message. Keys are saved only through
+  `ProviderConfigurationStore.upsert(_:apiKey:)` or the picker (Keychain); a new model becomes the one
   in use. Editing (a row's pencil) opens the sheet on the model step and lists its service once in the background. The sheet reaches the
   network only on Continue, Add model or Save (and that one listing), only to the service chosen; closing it cancels the request.
 - **ChatGPT plan ("Continue with ChatGPT")**: OpenAI's Sign in with ChatGPT for open-source local apps lets requests use the user's ChatGPT
@@ -231,7 +247,11 @@
   Gemini, OpenRouter, Mistral, xAI, Groq, DeepSeek, Together, ElevenLabs, AssemblyAI, Firecrawl, Brave, Tavily, Exa, or a custom
   endpoint by host), with a name ("OpenRouter · Work"); the key is only in the Keychain (`service-account-<uuid>`), the rest in
   UserDefaults (`serviceAccounts.v1`). Every layer the service can power uses it: a model through
-  `ProviderConfiguration.accountIdentifier` (nil = the service's first account), every other use through a `ServiceAccountSlot`
+  `ProviderConfiguration.accountIdentifier` (nil = the service's first account; `ServiceAccountKind.forLanguageModel` is nil only for
+  a model that takes no key — `acceptsAPIKey` false: the ChatGPT plan, an OpenAI-compatible server on this Mac —, while readiness, the
+  "needs key" badge and onboarding go by `requiresAPIKey`, also false for an OpenAI-compatible server on the user's own network, 10/8,
+  172.16/12 or 192.168/16, which still sends a key saved for its host; its row says "on your network"), every other use through a
+  `ServiceAccountSlot`
   (AssemblyAI, Whisper and Scribe recognition, the ElevenLabs and OpenAI-compatible voices, each web search service), which records
   that it's set up and which account it picked (`ServiceAccountStore.slotSelections`); `ServiceAccountResolver` picks the chosen
   account, else the service's first, never another service's. A saved key alone never adds a row to a layer: Whisper and the

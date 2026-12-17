@@ -304,8 +304,10 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   Ollama, LM Studio, llama.cpp, vLLM…) with tools; `OpenAIStreamAccumulator` stitches streamed tool calls.
 - **`GeminiLanguageModelProvider.swift`** (~270 lines) — Gemini `streamGenerateContent` provider with function declarations / calls /
   responses (a turn's function responses first, then the rest in order — a result's screenshot with its label among them).
-- **`ProviderConfiguration.swift`** (~204 lines) — One LLM endpoint (kind, base URL, model, vision, tool calling, coordinate convention,
-  preset id → `visionProfile` / capabilities); `LocalModelServerPreset`.
+- **`ProviderConfiguration.swift`** (~245 lines) — One LLM endpoint (kind, base URL, model, vision, tool calling, coordinate convention,
+  preset id → `visionProfile` / capabilities); the key rules: `acceptsAPIKey` (a key saved for it is sent; false only for the ChatGPT
+  plan and an OpenAI-compatible server on this Mac) and `requiresAPIKey` (readiness; also false on the user's own network,
+  `isOnPrivateNetwork`); `LocalModelServerPreset`.
 - **`ProviderConfigurationStore.swift`** (~480 lines) — The user's persisted model configs and the active one (read one entry at a time: an
   entry a newer build wrote is kept exactly as stored and nothing is written back until the user changes a model, so a downgrade never
   erases setups); builds providers (OpenAI's own API gets `max_completion_tokens`, `usesMaxCompletionTokens`); `LocalModelServerDiscovery`
@@ -336,42 +338,57 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ModelProviderListComponents.swift`** (~300 lines) — The shared look of every Models layer: `ModelProviderRow` (radio, In use with a
   blue edge, badges, edit, remove), `ModelProviderAddButton`, `ModelProviderPresetTile` / `ModelProviderPresetGroup` /
   `ModelProviderAddPicker` (the Add grid), `ModelProviderEditorPanel` (inline editor with header, Done / Cancel).
-- **`ProviderSettingsView.swift`** (~200 lines) — Language-model layer UI: configured models as `ModelProviderRow`s (in use / sees screen /
-  needs key or sign-in / the ChatGPT plan's usage limit) and their removal, "Add a model" and "Custom URL…" (both open
-  `AddLanguageModelSheet`, the second at Connect), the pencil opening the sheet on the model step (the ChatGPT plan's opens its panel), and
-  the inline ChatGPT plan (`ChatGPTPlanEditor`) and Ollama download panels the sheet's rows open (Ollama's "add a model you already have
-  manually" opens the sheet for Ollama).
-- **`ModelEndpointAddress.swift`** (~240 lines) — Pure: `ModelEndpointAddress` cleans what's typed or pasted as a model address (quotes,
+- **`ProviderSettingsView.swift`** (~210 lines) — Language-model layer UI: configured models as `ModelProviderRow`s (in use / sees screen /
+  needs key or sign-in / the ChatGPT plan's usage limit; "on this Mac", "on your network" or "cloud") and their removal, "Add a model"
+  and "Custom URL…" (both open `AddLanguageModelSheet`, the second at Connect), the pencil opening the sheet on the model step (the
+  ChatGPT plan's opens its panel), and the inline ChatGPT plan (`ChatGPTPlanEditor`) and Ollama download panels the sheet's rows open
+  (Ollama's "add a model you already have manually" opens the sheet for Ollama).
+- **`ModelEndpointAddress.swift`** (~255 lines) — Pure: `ModelEndpointAddress` cleans what's typed or pasted as a model address (quotes,
   spaces, a query, no scheme — http for localhost, `.local` and private-network IPs, else https —, a pasted `/chat/completions`,
   `/v1/messages` or Gemini `/models…`), the base URLs to try (`candidateBaseURLs`: a bare host also tries `/v1`), the likely format from the
-  host, address or not (`looksLikeAddress`) and the host; `ModelConnectionProblem` turns a failed request into a full sentence (a rejected
-  key or 429 with the service's own message, a 404 "most end in /v1", a server not reached, an invalid address).
-- **`AddLanguageModelSearch.swift`** (~180 lines) — Pure: Add a model's one search box. `ServiceKeyRecognizer` (a pasted key's service from
-  its prefix alone, longest first; `crsr_` is a Cursor / Grok Build agent key, not a model key; a bare `sk-` stays unknown),
-  `ModelSubscriptionNote` (one line when the search names a plan: Cursor / Grok Build, Claude Pro, Google AI, ChatGPT, Copilot),
+  host, address or not (`looksLikeAddress`), the host, and whether it's on the user's own network (`isOnPrivateNetwork`,
+  `isPrivateNetworkIPv4Address`: 10/8, 172.16/12, 192.168/16); `ModelConnectionProblem` turns a failed request into a full sentence (a
+  rejected key or 429 with the service's own message, a 404 with the service's JSON message or else "most end in /v1", a server not
+  reached, an invalid address, "Add its API key." for a missing Claude or Gemini key).
+- **`AddLanguageModelSearch.swift`** (~295 lines) — Pure: Add a model's one search box. `ServiceKeyRecognizer` (a pasted key's service from
+  its prefix alone, longest first; `crsr_` is a Cursor / Grok Build agent key, not a model key; a bare `sk-` stays unknown but
+  `looksLikeUnrecognizedKey`), `ServiceKeyNotice` (the one-line notes about a key, never containing it: where a non-model key belongs,
+  "This looks like an API key — choose its provider.", and under Connect's key field "This looks like a <service> key." for another
+  known service's key than the address's), `ModelSubscriptionNote` / `ModelSubscriptionAdvice` (one line when the search names a plan,
+  matched as whole words: Cursor / Grok Build, Claude Pro, Google AI, ChatGPT, Copilot, with the choices that work here),
   `ChatModelListFilter` (drops speech, image, embedding and safety models from a list, never down to nothing), `LanguageModelAddSearch`
-  (a pasted address or key → a "use this" row, never carrying the key in its id; a name → title, alias, then summary matches, Custom URL
-  first when it matches and last otherwise; Grok and Groq told apart).
-- **`ModelCapabilityCheck.swift`** (~170 lines) — `ModelCapabilityChecker`: when a new or changed OpenAI-compatible model is saved, three
-  tiny requests to the user's chosen service (a one-word answer, a `report_ready` tool call, a 64×64 red square) set "uses tools" and
-  "sees your screen"; a failed answer is thrown for the user to read, a failed tool or image probe means "no", and a cancel always ends the
-  check (`URLError.cancelled` included). Claude and Gemini are never checked. The provider factory is injected, for tests.
-- **`AddLanguageModelDraft.swift`** (~195 lines) — Pure state of the Add a model sheet: `AddLanguageModelStep` (Choose → Connect → Pick a
+  (a pasted address → a "use this" row then the choices it matches; a pasted key → a "use this" row, never carrying the key in its id; a
+  generic key → the note over every choice; a plan → its recommended choices, then other matches, then Custom URL; a name → title, alias,
+  then summary matches, Custom URL first when it matches and last otherwise; Grok and Groq told apart).
+- **`ModelCapabilityCheck.swift`** (~220 lines) — `ModelCapabilityChecker`: when a new or changed OpenAI-compatible model is saved, three
+  tiny requests to the user's chosen service (a one-word answer, a `report_ready` tool call, a 64×64 square in a colour picked per check,
+  `ModelCapabilityProbeColour`: red, green, blue, yellow, orange or purple, only its name counts) set "uses tools" and "sees your screen";
+  4096 output tokens each, for reasoning models; a failed answer is thrown for the user to read, a failed tool or image probe means "no",
+  a probe cut off at the token limit before it passed is inconclusive (nil in `ModelCapabilityCheckResult`), and a cancel always ends the
+  check (`URLError.cancelled` included). Claude and Gemini are never checked. The provider factory and the colour are injected, for tests.
+- **`AddLanguageModelDraft.swift`** (~395 lines) — Pure state of the Add a model sheet: `AddLanguageModelStep` (Choose → Connect → Pick a
   model) and `AddLanguageModelDraft` — starting points (choosing, a preset with an optional pasted key, a custom address, a pasted address
-  that opens its catalog provider, editing a saved model on the model step), `applyAddressInput` (a custom address takes its format and its
-  host as the name until the user names it; Claude and Gemini addresses see images, an unknown endpoint starts text-only with tools), the
-  base URLs to list, `applyDetectedModels` (keeps the address that answered, chat models only, never picks a model), and whether Continue
-  and Save are possible and Save runs the capability check (a new model, or a changed model or address).
-- **`AddLanguageModelSheet.swift`** (~1180 lines) — The Add a model sheet (`AddLanguageModelSheetRequest`, `AddLanguageModelSheet`: state,
+  that opens its catalog provider, editing a saved model on the model step; `showsAddressField` decided at the start, true for a saved
+  cloud provider moved to another host), `applyAddressInput` (a custom address takes its host as the name until the user names it, and
+  its format — with that format's capability defaults — only until one is chosen, `hasUserChosenAPIFormat`, true when editing),
+  `chooseAPIFormat`, the key rules (`showsKeyField`, `isKeyOptional`, `showsOptionalKeyCaption`, `keyAccountKind`, `keyForRequests`,
+  `keyToSave`, `showsKeyFieldOnPickModelStep`, `typedKeyNotice`), the base URLs to list, `applyDetectedModels` (keeps the address that
+  answered, chat models only, never picks a model), `applyCapabilityCheckResult` (an inconclusive capability keeps its value), and whether
+  Continue and Save are possible and Save runs the capability check (a new model, or a changed model or address).
+  `AddLanguageModelListing` decides what Continue's model lists add up to (`AddLanguageModelListingAttempt` →
+  `AddLanguageModelListingDecision`).
+- **`AddLanguageModelSheet.swift`** (~1160 lines) — The Add a model sheet (`AddLanguageModelSheetRequest`, `AddLanguageModelSheet`: state,
   header with Back / Cancel, footer, every request), a step per private view. Choose (`AddLanguageModelChooseStep`): "Search, or paste a URL
   or key", Custom URL pinned first, then Your ChatGPT plan / Cloud / On this Mac with "key saved" badges; pasted address and key rows; a
-  Cursor / Grok Build or ElevenLabs key says where it belongs. Connect (`AddLanguageModelConnectStepFields`): the preset's hint; a custom or
-  on-this-Mac address with its key right under it (a plain key field until the address has a host, then `AccountKeyPicker` for its service
-  or host; no key when the model takes none — `requiresAPIKey` false, an OpenAI-compatible server on this Mac —, as in chats); a cloud
-  provider's `AccountKeyPicker`; Continue lists models at each candidate base URL with the typed or saved key, else shows the full,
+  Cursor / Grok Build or ElevenLabs key says where it belongs. Connect (`AddLanguageModelConnectStepFields`): the preset's hint; a custom,
+  on-this-Mac or moved address with its key right under it (`AddLanguageModelKeyField`: a plain key field until the address has a host,
+  then `AccountKeyPicker` for its service or host, optional on the user's network; no key when the model takes none — `acceptsAPIKey`
+  false, an OpenAI-compatible server on this Mac —, as in chats; one line on what a typed key is); a cloud provider's key; Continue lists
+  models at each candidate base URL with the typed or saved key and lets `AddLanguageModelListing` decide, else shows the full,
   selectable problem and "Type the model ID instead". Pick a model (`AddLanguageModelPickModelStepFields`): "service · key …a1b2" with
-  Change, a filter over 8 models, radio rows (≤ 260 pt), "Not listed? Type its ID", Advanced (name, sees your screen, uses tools, API
-  format, address, screen coordinates). Add model / Save runs the capability check with its stage, saves through
+  Change, the key field when the chosen format needs a key and none resolves, a filter over 8 models, radio rows (≤ 260 pt), "Not
+  listed? Type its ID", Advanced (name, sees your screen, uses tools, API format, address, screen coordinates). Add model / Save runs the
+  capability check with its stage, saves through
   `ProviderConfigurationStore.upsert(_:apiKey:)` (a Keychain refusal shown, the sheet stays), makes a new model the one in use, shows "Works
   · uses tools · sees your screen" for a second and closes; a failed check offers "Save anyway". Network only on Continue / Add model / Save
   and, when editing, one silent model-list fetch on opening; closing the sheet cancels any request.
@@ -1022,9 +1039,9 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`LanguageModelUsageViews.swift`** (~390 lines) — Settings › General › Usage and cost (`LanguageModelUsageSettingsSection`), the price
   editor for a model without a price, number formatting.
 - **`ServiceAccounts.swift`** (~860 lines) — Keys saved once: `ServiceAccountProvider` (what each service's key powers, key pages, hosts and
-  presets), `ServiceAccountKind`, `ServiceAccount`, `ServiceAccountSlot`, `ServiceAccountResolver` (pure), the secret storages (Keychain; in
-  memory for tests), `ServiceAccountStore` (accounts, slots, keys per use, usages, importing older builds' keys), `ServiceAccountMigration`
-  and `ServiceAccountKeyCheck` ("Check key").
+  presets), `ServiceAccountKind` (`forLanguageModel`: nil only when the model takes no key), `ServiceAccount`, `ServiceAccountSlot`,
+  `ServiceAccountResolver` (pure), the secret storages (Keychain; in memory for tests), `ServiceAccountStore` (accounts, slots, keys per
+  use, usages, importing older builds' keys), `ServiceAccountMigration` and `ServiceAccountKeyCheck` ("Check key").
 - **`ServiceAccountViews.swift`** (~675 lines) — `AccountKeyPicker` (the key control every editor uses) and Settings › Accounts
   (`AccountsSettingsContent`: the ChatGPT sign-in, each key with what uses it, Add a key grouped Models / Speech and voice / Web search,
   rename / replace / check / remove, balances per key), `AccountAddGroup`, `ServiceAccountRemovalFallback`.

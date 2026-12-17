@@ -163,7 +163,8 @@ One entry per test file, with what it covers.
   and don't bring back a removed row, legacy items collected per service and custom host, replacing updates and removing deletes the old
   copies, the same key reused, which account a use picks, a model using its service's key, usages (a web-search key only while its search
   is selected), kinds, what each service powers, fallbacks to Apple's, older saved models, saving a model saves the account and removing
-  it keeps the key)
+  it keeps the key; a server on the user's network — 10.x, 172.16–31.x, 192.168.x, not 172.32.x or a public host — needs no key to be
+  ready but sends one saved for its host, one on this Mac takes none, Claude's format always needs one)
 - `ServiceAccountKeychainFailureTests` (in `ServiceAccountTests.swift`; a Keychain that refuses a key: adding, replacing and removing
   throw and change nothing, a refused replacement still tells the views, a removal refused part-way keeps the account and its key, a
   refused import is retried next launch, a refused model save saves no model, the messages name no key)
@@ -743,18 +744,26 @@ One entry per test file, with what it covers.
 - `ModelEndpointAddressTests` (a pasted address is cleaned — quotes, spaces, no scheme, `/chat/completions` —; Anthropic and Gemini
   addresses keep their own shape and Gemini is cut only at `/models` in the path; private-network addresses get http; text that's only a
   query or fragment is empty; a bare host also tries `/v1`; the format guessed from the host; addresses told from other text; the host;
-  connection problems explained in full)
-- `AddLanguageModelSearchTests` (keys recognised by prefix, a Cursor / Grok Build key included; a one-line note for a subscription; only
-  chat models listed; Grok and Groq told apart; a pasted address or key offers to use it; an empty search lists Custom URL first, then
-  every choice; a custom endpoint starts text-only with tools)
+  connection problems explained in full; a 404 with the service's JSON message says it, an HTML or empty one points at the address; a
+  missing Claude or Gemini key asks for the key, not the address; the user's own network told from this Mac and the internet)
+- `AddLanguageModelSearchTests` (keys recognised by prefix, a Cursor / Grok Build key included; a one-line note for a subscription,
+  matched as whole words, with the providers that work here before Custom URL; only chat models listed; Grok and Groq told apart; a
+  pasted address or key offers to use it, and "x.ai" / "claude.ai" also list their provider or note; a generic `sk-` key asks for its
+  provider over every choice; a typed key's note names its service when it isn't the address's; an empty search lists Custom URL first,
+  then every choice; a custom endpoint starts text-only with tools)
 - `ModelCapabilityCheckTests` (a model that answers, calls the tool and sees red passes everything; a tool or image error means "no", not a
-  failure; a failed answer is thrown; only OpenAI-compatible models are checked; the image answer is read as a whole word; stages come in
-  order; a cancelled request ends the check instead of counting as "no")
+  failure; a failed answer is thrown; only OpenAI-compatible models are checked; the image answer is read as a whole word; the square's
+  colour is picked per check from six and only its name counts; probes get 4096 tokens and one cut off at the limit is inconclusive;
+  stages come in order; a cancelled request ends the check instead of counting as "no")
 - `AddLanguageModelDraftTests` (a custom address is cleaned, named after its host and given its format; Continue needs a host; a bare host
   lists at `/v1` and keeps the address that worked; a model already chosen is kept; a pasted known address opens its provider; the check
   sets capabilities unless the user did; Save needs a model and an address; editing opens on the model step and an unchanged saved model
   isn't checked, a changed one is; the user's name stops the automatic one; local presets take their address from the input; skipping the
-  list moves to typing the model; Claude and Gemini addresses see images and the custom defaults return)
+  list moves to typing the model; Claude and Gemini addresses see images and the custom defaults return; a saved or picked API format
+  survives an address edit; a Claude-format proxy on this Mac gets its key on the model step; which key field shows and which key is
+  sent and saved on this Mac, the user's network and the internet; a typed key's note; a cloud provider moved to a proxy shows its
+  address; an inconclusive capability keeps its value; what Continue's model lists add up to — models first, a rejected key over an empty
+  list, `/v1` among empty lists, a 404 last)
 - `ScriptedLanguageModelProvider` (a helper, not a test: a language model that answers each request with the next scripted response and
   keeps every request it was sent)
 - `elfhubTests` (the Xcode template's placeholder test)
