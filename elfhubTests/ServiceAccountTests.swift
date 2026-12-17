@@ -25,6 +25,15 @@ struct ServiceAccountTests {
         return (ServiceAccountStore(userDefaults: userDefaults, secretStorage: secretStorage), secretStorage)
     }
 
+    /// The same isolated store, with its defaults so a test can pick the selected web search without touching the real selection.
+    private func makeIsolatedStoreExposingDefaults() -> (store: ServiceAccountStore, secretStorage: InMemoryServiceAccountSecretStorage, userDefaults: UserDefaults) {
+        let suiteName = "elfhub.tests.service-accounts.\(UUID().uuidString)"
+        let userDefaults = UserDefaults(suiteName: suiteName)!
+        userDefaults.removePersistentDomain(forName: suiteName)
+        let secretStorage = InMemoryServiceAccountSecretStorage()
+        return (ServiceAccountStore(userDefaults: userDefaults, secretStorage: secretStorage), secretStorage, userDefaults)
+    }
+
     private let openAIKind = ServiceAccountKind(provider: .openAI)
     private let openRouterKind = ServiceAccountKind(provider: .openRouter)
 
@@ -154,6 +163,20 @@ struct ServiceAccountTests {
         store.markSetUp(.elevenLabsVoice, accountIdentifier: nil)
         #expect(store.usages(of: openAIAccount, languageModelConfigurations: [gptModel]) == ["gpt-5"],
                 "an ElevenLabs use never lists an OpenAI key")
+    }
+
+    @Test func aWebSearchKeyCountsAsUsedExactlyWhenItsSearchIsTheSelectedOne() throws {
+        let (store, _, userDefaults) = makeIsolatedStoreExposingDefaults()
+        let braveAccount = try store.addAccount(kind: ServiceAccountKind(provider: .brave), key: "brave-key")
+        WebSearchSettings.setSelectedPreset(.brave, in: userDefaults)
+        #expect(store.usages(of: braveAccount, languageModelConfigurations: []) == [ServiceAccountSlot.webSearch(.brave).usageName],
+                "the key web search is using shows as used although the use was never marked set up")
+        WebSearchSettings.setSelectedPreset(.duckDuckGo, in: userDefaults)
+        #expect(store.usages(of: braveAccount, languageModelConfigurations: []).isEmpty,
+                "switching to another search frees the key")
+        store.markSetUp(.webSearch(.brave), accountIdentifier: nil)
+        #expect(store.usages(of: braveAccount, languageModelConfigurations: []).isEmpty,
+                "a use marked set up long ago does not keep the key in use")
     }
 
     @Test func theKindAModelTakesItsKeyFrom() {

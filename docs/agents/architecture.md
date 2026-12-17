@@ -214,7 +214,8 @@
   (`ServiceAccountStore.slotSelections`); `ServiceAccountResolver` picks the chosen account, else the service's first, never another
   service's. A saved key alone never adds a row to a layer: Whisper and the OpenAI-compatible voice show once their endpoint is saved, the
   others once set up. Removing a model or a layer row keeps the key; only removing the account in Settings › Accounts deletes it (speech
-  recognition and a voice left without a key go back to Apple's, `ServiceAccountRemovalFallback`). Keys older builds saved per model, per
+  recognition and a voice left without a key go back to Apple's, `ServiceAccountRemovalFallback`). A web-search key shows "Web search" as
+  used exactly when its search is the selected one (`usages(of:)` reads `WebSearchSettings.selectedPreset`, not set-up). Keys older builds saved per model, per
   speech slot and per web search service are imported at every launch (`ServiceAccountMigration`, from `ProviderConfigurationStore.init`,
   never in the unit-test host): the same key for the same service becomes one account, the old items are kept for a downgrade
   (`legacyKeychainAccountNames`: replacing the key updates them, removing the account deletes them) and items already imported are skipped.

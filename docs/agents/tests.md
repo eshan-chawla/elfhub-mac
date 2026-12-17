@@ -158,7 +158,8 @@ One entry per test file, with what it covers.
   size, read_page as its own command, click_element with its number and refused without a whole number ≥ 1)
 - `ServiceAccountTests` (one key used in several places becomes one account, numbered names for different keys, imports skip what's done and
   don't bring back a removed row, legacy items collected per service and custom host, replacing updates and removing deletes the old copies,
-  the same key reused, which account a use picks, a model using its service's key, usages, kinds, what each service powers, fallbacks to
+  the same key reused, which account a use picks, a model using its service's key, usages (a web-search key only while its search is
+  selected), kinds, what each service powers, fallbacks to
   Apple's, older saved models, saving a model saves the account and removing it keeps the key)
 - `ServiceAccountKeychainFailureTests` (in `ServiceAccountTests.swift`; a Keychain that refuses a key: adding, replacing and removing
   throw and change nothing, a refused replacement still tells the views, a removal refused part-way keeps the account and its key, a

@@ -617,10 +617,19 @@ final class ServiceAccountStore: ObservableObject {
         for configuration in languageModelConfigurations where self.account(forLanguageModel: configuration)?.id == account.id {
             usageNames.append(configuration.model.isEmpty ? configuration.displayName : configuration.model)
         }
-        for slot in ServiceAccountSlot.allCases where isSetUp(slot) && self.account(for: slot)?.id == account.id {
+        for slot in ServiceAccountSlot.allCases where isInUse(slot) && self.account(for: slot)?.id == account.id {
             if !usageNames.contains(slot.usageName) { usageNames.append(slot.usageName) }
         }
         return usageNames
+    }
+
+    /// A web-search key is never "set up" by a row (the key resolves without one), so it is in use exactly when its search is the
+    /// selected one; every other use is in use once it was set up.
+    private func isInUse(_ slot: ServiceAccountSlot) -> Bool {
+        if case let .webSearch(preset) = slot {
+            return WebSearchSettings.selectedPreset(in: userDefaults) == preset
+        }
+        return isSetUp(slot)
     }
 
     // MARK: Importing keys saved before accounts
