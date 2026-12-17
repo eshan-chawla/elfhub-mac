@@ -564,6 +564,8 @@ One entry per test file, with what it covers.
 - `ChatGPTPlanResponsesTests` (plan body rules, namespace tools, raw-item replay, stream events, plan errors, no retry on the limit, model
   list)
 - `LanguageModelFallbackTests` (next-turn routing, the hour rule, switch decision, notices, screenshot fit)
+- `LanguageModelFallbackTriggerTests` (failure → trigger table, no fallback for refusals and bad requests, restart rule, cooldown lengths
+  and clearing; helper `httpError` in `LanguageModelFallbackTestSupport`)
 - `LanguageModelReliabilityTests` (retry policy, cache breakpoints, effort gating, image labels, stop reasons, stream errors)
 - `BrowserExtensionFilesTests` (browser-extension/ files equal their embedded copies with none missing or extra, the extension ID is
   what Chrome derives from the manifest key, only the alarms / nativeMessaging / scripting / storage / tabGroups / tabs / userScripts

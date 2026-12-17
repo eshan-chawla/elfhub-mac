@@ -342,6 +342,9 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   raw-item replay, 401 → renew once), `ChatGPTPlanUsageError`, `OpenAIResponsesStreamAccumulator`.
 - **`LanguageModelFallbackPolicy.swift`** (~70 lines) — `LanguageModelTurnRouting` (an elf's own model when it has a ready one, else the
   active model; then which model answers the next turn when the ChatGPT plan is active) and `LanguageModelSwitchNotice`.
+- **`LanguageModelFallbackReason.swift`** (~190 lines) — `LanguageModelFallbackReason.forFailure` (which failures let a fallback answer),
+  `allowsRestart(afterSomethingStreamed:)`, `LanguageModelFallbackReasonKind`, `LanguageModelOutageKind`, `LanguageModelCooldown` and the
+  in-memory `LanguageModelCooldownBook` (5 minutes, an hour, or until the setup changes).
 - **`ChatGPTPlanViews.swift`** (~450 lines) — `ChatGPTPlanEditor` (the plan's editor, opened from the Add a model sheet or its row),
   `finishesChatGPTPlanSignIn` (finishes a sign-in and shows the welcome wherever the language model layer is), `ContinueWithChatGPTButton`,
   `ChatGPTPlanWelcomeSheet`.
