@@ -209,6 +209,11 @@ One entry per test file, with what it covers.
   marked-free providers left out of the total, an unreadable month stopping only limited providers until accepted, the unknown notice,
   the exact chat, pill and spoken copy, a turn stopping before anything is sent, nothing added up without limits); support in
   `SpendLimitTestSupport.swift`
+- `SpendLimitEnforcementTests` (a request checked before sending never reaching its provider, a turn admitted under the limit finishing
+  every round, a burst crossing the limit only by what was already admitted and the next turn and background request stopping, a wrapper
+  without a gate checking nothing, no error report for a spend limit, the spoken line naming the limit, a stop never taken for the
+  user's own stop or a move to the ChatGPT plan's fallback, a stopped turn's banner text and buttons, the chat's notice shown in any chat
+  until closed or a button is pressed)
 - `SpeechServiceUsageTests` (the bundled speech prices and only known services, Groq's 10-second minimum, speech priced per hour and voice
   per million characters, this Mac free and unlisted models unpriced, speech addresses grouped by host, sends added up per day and model, a
   price the user set for an unpriced service, speech prices kept apart from model prices, saving, reading back and reset, the test host's

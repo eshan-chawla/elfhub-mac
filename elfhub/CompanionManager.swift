@@ -785,6 +785,10 @@ final class CompanionManager: ObservableObject {
     /// asked to show; MainAppView switches to it and clears the request.
     @Published var requestedMainAppSection: MainAppSection?
 
+    /// The spend limit a "Raise limit" button asked to change; the Usage &
+    /// limits page opens that limit's editor and clears the request.
+    @Published var requestedSpendLimitScopeToEdit: SpendLimitScope?
+
     /// A language-model panel (ChatGPT plan, Ollama downloads) another page asked the Models page
     /// to open; ProviderSettingsView opens it once and clears the request.
     @Published var requestedLanguageModelPanel: LanguageModelPanelRequest?
@@ -855,6 +859,51 @@ final class CompanionManager: ObservableObject {
     /// Opens model setup (Settings › Models in the main window).
     func openProviderSettings() {
         showMainWindow(section: .settings(.models))
+    }
+
+    // MARK: - Spend Limits
+
+    /// Spend-limit notices (close to a limit, at it, or a month that couldn't
+    /// be read) show above the open chat and as a pill line at a quiet
+    /// moment; the banner's buttons open the page that fixes it.
+    private func bindSpendLimitNotices() {
+        textChatViewModel.onSpendLimitNoticeAction = { [weak self] spendLimitNoticeAction in
+            self?.openSettingsPage(for: spendLimitNoticeAction)
+        }
+        // Never in the test host: the shared gate's notices there are nobody's
+        // to see, and an unhandled notice stays unrecorded (SpendLimitGate).
+        guard !Self.isRunningUnitTests else { return }
+        SpendLimitGate.shared.onNotice = { [weak self] spendLimitNotice in
+            guard let self else { return }
+            self.textChatViewModel.showSpendLimitNotice(spendLimitNotice)
+            self.showTaskReportHintWhenIdle(spendLimitNotice.pillText)
+        }
+    }
+
+    /// Where a spend-limit banner button leads, in the main window.
+    func openSettingsPage(for spendLimitNoticeAction: SpendLimitNotice.Action) {
+        switch spendLimitNoticeAction {
+        case .raiseLimit(let spendLimitScope):
+            // Set before the page appears, so it opens on this limit.
+            requestedSpendLimitScopeToEdit = spendLimitScope
+            showMainWindow(section: .settings(.usageAndLimits))
+        case .switchModel:
+            showMainWindow(section: .settings(.models))
+        case .openUsageAndLimits:
+            showMainWindow(section: .settings(.usageAndLimits))
+        }
+    }
+
+    /// A foreground turn a spend limit stopped: its reply already says which
+    /// limit (and a voice turn says it aloud). The chat banner offers Raise
+    /// limit and Switch model, and the pill says it once the turn is quiet —
+    /// on every stopped turn, not only the first of the month that the
+    /// gate's own notice covers.
+    private func showSpendLimitStopIfALimitStoppedTheTurn(_ turnError: Error) {
+        guard let spendLimitReachedError = turnError as? SpendLimitReachedError else { return }
+        let stoppedTurnNotice = SpendLimitNotice(stoppedBy: spendLimitReachedError)
+        textChatViewModel.showSpendLimitNotice(stoppedTurnNotice)
+        showTaskReportHintWhenIdle(stoppedTurnNotice.pillText)
     }
 
     /// One chat for the whole app (main window and the standalone chat
@@ -1537,6 +1586,7 @@ final class CompanionManager: ObservableObject {
         wireScreenActionCoordinator()
         bindEscapeStop()
         bindElfNamesForDictation()
+        bindSpendLimitNotices()
         // Unit tests run inside the app: never pick up (and run, or fail)
         // the user's real background tasks there.
         if !Self.isRunningUnitTests {
@@ -2538,6 +2588,7 @@ final class CompanionManager: ObservableObject {
                 print("⚠️ Companion response error: \(error)")
                 textChatViewModel.failExchange(recordedVoiceExchange, with: error)
                 speakResponseErrorFallback(for: error)
+                showSpendLimitStopIfALimitStoppedTheTurn(error)
                 errorReportPresenter.offerReport(for: error, origin: .voiceTurn)
             }
 
@@ -2658,6 +2709,8 @@ final class CompanionManager: ObservableObject {
             return turnResult
         } catch {
             streamingReplyPresenter.abandon()
+            // The chat shows the reply's error; the banner and pill come from here.
+            showSpendLimitStopIfALimitStoppedTheTurn(error)
             throw error
         }
     }
@@ -2678,6 +2731,9 @@ final class CompanionManager: ObservableObject {
         } else if let planUsageError = error as? ChatGPTPlanUsageError {
             // No fallback model answered, so say what to do about the plan.
             return planUsageError.errorDescription ?? "Your ChatGPT plan couldn't answer."
+        } else if let spendLimitReachedError = error as? SpendLimitReachedError {
+            // Which limit stopped it; the chat banner says how to raise it.
+            return spendLimitReachedError.spokenText
         } else {
             return "Sorry, I couldn't get a response. Check your connection or model settings and try again."
         }

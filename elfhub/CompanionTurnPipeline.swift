@@ -191,6 +191,8 @@ final class CompanionTurnPipeline {
     private let conversationHasReadOutsideContent: (UUID) -> Bool
     /// A turn of the chat read outside content, so later ones count it too.
     private let onConversationReadOutsideContent: (UUID) -> Void
+    /// Checks the turn's model against the spend limits once, at the turn's start.
+    private let spendLimitGate: SpendLimitGate
 
     init(
         providerConfigurationStore: ProviderConfigurationStore,
@@ -209,8 +211,10 @@ final class CompanionTurnPipeline {
         kitsForTurnProvider: @escaping () -> KitsForTurn? = { nil },
         onTurnEnded: @escaping () -> Void = {},
         conversationHasReadOutsideContent: @escaping (UUID) -> Bool = { _ in false },
-        onConversationReadOutsideContent: @escaping (UUID) -> Void = { _ in }
+        onConversationReadOutsideContent: @escaping (UUID) -> Void = { _ in },
+        spendLimitGate: SpendLimitGate = .shared
     ) {
+        self.spendLimitGate = spendLimitGate
         self.kitsForTurnProvider = kitsForTurnProvider
         self.onTurnEnded = onTurnEnded
         self.conversationHasReadOutsideContent = conversationHasReadOutsideContent
@@ -336,11 +340,18 @@ final class CompanionTurnPipeline {
         let sideElfPreferredConfigurationIdentifier = elfTurnSetup.role == .sideElfForeground
             ? elfForTools?.home.readLocalSettings().languageModelConfigurationIdentifier
             : nil
-        guard let turnConfiguration = providerConfigurationStore.configurationForNextTurn(
+        guard let chosenTurnConfiguration = providerConfigurationStore.configurationForNextTurn(
             preferredConfigurationIdentifier: sideElfPreferredConfigurationIdentifier
         ) else {
             throw LanguageModelProviderError.missingConfiguration("add a model in Settings, under Models")
         }
+        // Checked once, here, before any screenshot: a turn at a spend limit
+        // ends with the error that names the limit. An admitted turn is never
+        // stopped mid-reply, so its provider doesn't check again.
+        let turnConfiguration = try SpendLimitRouting.configurationForTurn(
+            chosen: chosenTurnConfiguration,
+            check: spendLimitGate.check(languageModel:)
+        )
 
         var screenCaptures: [CompanionScreenCapture]
         // A voice turn's key-up screenshot is held, not sent: the Elf gets it
@@ -369,7 +380,10 @@ final class CompanionTurnPipeline {
         do {
             let turnResult = try await runModelPartOfTurn(
                 turnConfiguration: turnConfiguration,
-                languageModelProvider: try providerConfigurationStore.makeProvider(for: turnConfiguration),
+                languageModelProvider: try providerConfigurationStore.makeProvider(
+                    for: turnConfiguration,
+                    spendLimitEnforcement: .checkedOnceByCaller
+                ),
                 userText: userText,
                 screenCaptures: screenCaptures,
                 pendingHeldCaptureForFirstLook: pendingHeldCaptureForFirstLook,
@@ -402,7 +416,7 @@ final class CompanionTurnPipeline {
                 didActOnScreen: turnEffectLedger.didActOnScreen,
                 didRunKitCommand: turnEffectLedger.didRunKitCommand
             ),
-                  let fallbackConfigurationForThisTurn = Self.fallbackConfiguration(
+                  let chosenFallbackConfigurationForThisTurn = Self.fallbackConfiguration(
                 afterFailure: error,
                 of: turnConfiguration,
                 fallbackConfiguration: fallbackConfiguration,
@@ -416,6 +430,13 @@ final class CompanionTurnPipeline {
                 // again on a new turn an hour from now.
                 providerConfigurationStore.recordChatGPTPlanUnavailable(reason: pauseReason)
             }
+            // The fallback may be paid where the plan isn't, so it's checked
+            // like a turn's start, before the switch is announced or a
+            // screenshot retaken. At a limit, that error ends the turn.
+            let fallbackConfigurationForThisTurn = try SpendLimitRouting.configurationForTurn(
+                chosen: chosenFallbackConfigurationForThisTurn,
+                check: spendLimitGate.check(languageModel:)
+            )
             onLanguageModelSwitched(.switchedToFallback(
                 fallbackModelName: fallbackConfigurationForThisTurn.displayName,
                 reason: planUsageError
@@ -445,7 +466,10 @@ final class CompanionTurnPipeline {
             }
             return try await runModelPartOfTurn(
                 turnConfiguration: fallbackConfigurationForThisTurn,
-                languageModelProvider: try providerConfigurationStore.makeProvider(for: fallbackConfigurationForThisTurn),
+                languageModelProvider: try providerConfigurationStore.makeProvider(
+                    for: fallbackConfigurationForThisTurn,
+                    spendLimitEnforcement: .checkedOnceByCaller
+                ),
                 userText: userText,
                 screenCaptures: screenCaptures,
                 pendingHeldCaptureForFirstLook: pendingHeldCaptureForFirstLook,

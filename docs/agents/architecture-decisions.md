@@ -117,6 +117,19 @@ models a user-editable endpoint (optionally tagged with its catalog `presetIdent
 key: its provider asks `ChatGPTPlanAccount` for a fresh token per request, and its readiness is the sign-in (`ProviderConfigurationStore`
 re-publishes the account's changes). Saved choices from earlier builds keep loading (legacy raw values / ignored hosted fields).
 
+**Spend limits are checked before sending, from recorded spend**: a check reads what the usage ledgers have recorded in memory (a
+model request is recorded when its response or error returns, before the next request; the disk save comes later and doesn't matter),
+with no reservations. Reserving would need a reply's cost before it exists — output tokens, tool rounds and web searches are only known
+afterwards — so any reservation would be a guess that either stops requests the user could afford or still lets the limit be crossed.
+The cost is that a limit can be crossed by what was already admitted: an admitted turn's remaining rounds (at most 3 for the main Elf, 4
+for a side Elf), each running background task's current request, one screen-agent step, one memory request (the Usage & limits page
+is to say so: "One request can go slightly over"). A foreground turn (typed chat, push-to-talk, a side Elf answering) is checked once, at its start and before any
+screenshot, and never again mid-reply: stopping between rounds would leave a half-done answer — a tool already run, files already saved,
+screen work half handed over — with no reply to say what happened, which is worse than a small, bounded overrun. Everything else is
+checked before every request (the backstop in `UsageRecordingLanguageModelProvider`), so the next turn, every background request and the
+screen agent's next step stop once the limit is reached. A stopped foreground turn shows its banner and pill line every time, not only
+when the once-a-month notice fires, so the way to raise the limit is always beside the reply that says nothing was sent.
+
 **Screen Action Consent**: screen actions only execute through `ScreenActionCoordinator`'s per-turn consent gate — context alone is never
 consent; the user's own words must ask elfhub to *do* something (the screen agent's steps are judged against them, never the sub-task an Elf
 wrote; an Elf's own CLICK/KEY tags are dropped, and `handleParsedActions` is no longer reached from a turn). Parsing lives in pure,

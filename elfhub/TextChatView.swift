@@ -40,6 +40,11 @@ final class TextChatViewModel: ObservableObject {
     /// Shown above the chat whose turn the ChatGPT plan handed to the
     /// fallback model (or took over again), until the user dismisses it.
     @Published private(set) var languageModelSwitchChatNotice: LanguageModelSwitchChatNotice?
+    /// A spend limit's notice (close to it, at it, or this month unreadable) or the limit that stopped a turn, shown
+    /// above whichever chat is open until the user closes it or presses one of its buttons.
+    @Published private(set) var spendLimitNotice: SpendLimitNotice?
+    /// Where the spend-limit banner's buttons lead (CompanionManager opens the Settings page).
+    var onSpendLimitNoticeAction: ((SpendLimitNotice.Action) -> Void)?
     /// Set when a message typed in the main elf's chat went to a side elf:
     /// the main window opens that elf's page, where the reply is.
     @Published var elfThreadToShowForTypedMessage: String?
@@ -733,6 +738,22 @@ final class TextChatViewModel: ObservableObject {
         languageModelSwitchChatNotice = nil
     }
 
+    /// Replaces any spend-limit notice already shown: the newest says where spend stands now.
+    func showSpendLimitNotice(_ notice: SpendLimitNotice) {
+        spendLimitNotice = notice
+    }
+
+    func dismissSpendLimitNotice() {
+        spendLimitNotice = nil
+    }
+
+    /// A banner button: the page that fixes it opens, and the banner closes because the user went to deal with it
+    /// (a turn stopped again shows it again).
+    func takeSpendLimitNoticeAction(_ action: SpendLimitNotice.Action) {
+        onSpendLimitNoticeAction?(action)
+        spendLimitNotice = nil
+    }
+
     /// "Try again" under a failed reply: asks the same question again, as a
     /// new message, in the chat that's open.
     func retryQuestion(beforeFailedReplyWithIdentifier failedReplyIdentifier: UUID) {
@@ -855,6 +876,13 @@ struct TextChatView: View {
                 LanguageModelSwitchNoticeBanner(
                     switchNotice: visibleLanguageModelSwitchNotice,
                     onDismiss: viewModel.dismissLanguageModelSwitchNotice
+                )
+            }
+            if let spendLimitNotice = viewModel.spendLimitNotice {
+                SpendLimitNoticeBanner(
+                    notice: spendLimitNotice,
+                    onAction: viewModel.takeSpendLimitNoticeAction,
+                    onDismiss: viewModel.dismissSpendLimitNotice
                 )
             }
             // No rule above the composer: it's its own rounded box.
@@ -1665,6 +1693,119 @@ private struct LanguageModelSwitchNoticeBanner: View {
         }
         .foregroundColor(DS.Colors.textSecondary)
         .padding(.horizontal, 16)
+        .padding(.vertical, 9)
+        .background(DS.Colors.textSecondary.opacity(0.08))
+    }
+}
+
+// MARK: - Spend Limit Notice
+
+/// A spend limit's notice, or the limit that stopped a turn: which limit, where spend stands, and the way out. The
+/// first action ("Raise limit", or "Open Usage & limits" when this month couldn't be read) is the banner's one
+/// emphasized button; at a limit a plain "Switch model" follows. The gauge is in the warning colour, and the words
+/// carry the meaning. Stays until closed or a button is pressed.
+private struct SpendLimitNoticeBanner: View {
+    let notice: SpendLimitNotice
+    let onAction: (SpendLimitNotice.Action) -> Void
+    let onDismiss: () -> Void
+
+    @State private var isPrimaryActionButtonHovered = false
+    @State private var isSwitchModelButtonHovered = false
+    @State private var isCloseButtonHovered = false
+
+    private var primaryAction: SpendLimitNotice.Action? {
+        notice.actions.first
+    }
+
+    private var offersSwitchModelAfterThePrimaryAction: Bool {
+        notice.actions.dropFirst().contains(.switchModel)
+    }
+
+    private static func buttonTitle(for action: SpendLimitNotice.Action) -> String {
+        switch action {
+        case .raiseLimit: return "Raise limit"
+        case .switchModel: return "Switch model"
+        case .openUsageAndLimits: return "Open Usage & limits"
+        }
+    }
+
+    private static func buttonHelpText(for action: SpendLimitNotice.Action) -> String {
+        switch action {
+        case .raiseLimit: return "Change this limit in Settings › Usage & limits"
+        case .switchModel: return "Choose another model in Settings › Models"
+        case .openUsageAndLimits: return "Open Settings › Usage & limits"
+        }
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: DS.Spacing.sm) {
+            Image(systemName: "gauge.with.needle")
+                .font(DS.Typography.interface(size: 11, weight: .semibold))
+                .foregroundColor(DS.Colors.warning)
+                .padding(.top, 1)
+                .accessibilityHidden(true)
+            Text(notice.chatMessage)
+                .font(DS.Typography.interface(size: 12, weight: .medium))
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: DS.Spacing.sm)
+            if let primaryAction {
+                Button {
+                    onAction(primaryAction)
+                } label: {
+                    Text(Self.buttonTitle(for: primaryAction))
+                        .font(DS.Typography.interface(size: 11, weight: .semibold))
+                        .foregroundColor(DS.Colors.textPrimary)
+                        .padding(.horizontal, DS.Spacing.sm)
+                        .padding(.vertical, 3)
+                        .background(
+                            Capsule(style: .continuous)
+                                .fill(DS.Colors.textSecondary.opacity(isPrimaryActionButtonHovered ? 0.25 : 0.15))
+                        )
+                        .contentShape(Capsule(style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .help(Self.buttonHelpText(for: primaryAction))
+                .onHover { isPrimaryActionButtonHovered = $0 }
+                .pointerCursor()
+            }
+            if offersSwitchModelAfterThePrimaryAction {
+                Button {
+                    onAction(.switchModel)
+                } label: {
+                    Text(Self.buttonTitle(for: .switchModel))
+                        .font(DS.Typography.interface(size: 11, weight: .medium))
+                        .foregroundColor(isSwitchModelButtonHovered ? DS.Colors.textPrimary : DS.Colors.textSecondary)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 3)
+                        .background(
+                            Capsule(style: .continuous)
+                                .fill(DS.Colors.textSecondary.opacity(isSwitchModelButtonHovered ? 0.1 : 0))
+                        )
+                        .contentShape(Capsule(style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .help(Self.buttonHelpText(for: .switchModel))
+                .onHover { isSwitchModelButtonHovered = $0 }
+                .pointerCursor()
+            }
+            Button(action: onDismiss) {
+                Image(systemName: "xmark")
+                    .font(DS.Typography.interface(size: 10, weight: .semibold))
+                    .padding(DS.Spacing.xs)
+                    .background(
+                        RoundedRectangle(cornerRadius: DS.CornerRadius.small, style: .continuous)
+                            .fill(DS.Colors.textSecondary.opacity(isCloseButtonHovered ? 0.15 : 0))
+                    )
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Dismiss")
+            .accessibilityLabel("Dismiss")
+            .onHover { isCloseButtonHovered = $0 }
+            .pointerCursor()
+        }
+        .foregroundColor(DS.Colors.textSecondary)
+        .padding(.horizontal, DS.Spacing.lg)
         .padding(.vertical, 9)
         .background(DS.Colors.textSecondary.opacity(0.08))
     }

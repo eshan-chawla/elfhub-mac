@@ -172,6 +172,22 @@ struct SpendLimitNotice: Equatable, Identifiable {
     }
 }
 
+extension SpendLimitNotice {
+    /// The banner for a foreground turn a limit stopped. Unlike the gate's notices it shows on every stopped turn, not
+    /// once a month, so the way to raise the limit is always beside the reply that says nothing was sent.
+    init(stoppedBy spendLimitReachedError: SpendLimitReachedError) {
+        switch spendLimitReachedError.stopReason {
+        case .limitReached(let standing):
+            self.init(
+                kind: .reached(standing),
+                id: "stopped|" + standing.scope.storageKey + "|" + String(format: "%.2f", standing.limitDollars)
+            )
+        case .monthSpendUnknown(let scope):
+            self.init(kind: .monthSpendUnknown(scope: scope), id: "stopped|unknown|" + scope.storageKey)
+        }
+    }
+}
+
 /// Adds up this calendar month's spend from both usage ledgers and decides, before a paid request, whether it may go.
 ///
 /// Spend is what the ledgers have recorded in memory (a model request is recorded when its response or error returns; the

@@ -678,28 +678,47 @@ struct LanguageModelRequestPricing: Equatable {
     var source: LanguageModelPricingSource
 }
 
+/// When a provider's requests are checked against the user's spend limits.
+enum SpendLimitEnforcement {
+    /// Before each request is sent: background tasks, the screen agent (it stops at its next step), memory, chat titles,
+    /// the task classifier, kit checks and Dictate cleanup.
+    case beforeEveryRequest
+    /// The caller checked once, at the start of a foreground turn, so the turn's later rounds are never stopped
+    /// mid-reply: an admitted turn finishes, and the limit stops the next one.
+    case checkedOnceByCaller
+}
+
 /// Wraps a provider so each response's tokens go into the ledger. Behaves
 /// exactly like the provider it wraps. A request that ends without an answer
 /// (stopped, refused, broken mid-stream) records the usage its provider had
 /// reported (`.usageReported`), since the provider bills it; none reported
 /// but some output already forwarded, a request without token counts; neither,
-/// nothing recorded.
+/// nothing recorded. With a spend-limit gate and `.beforeEveryRequest`, a
+/// request a limit stops throws its `SpendLimitReachedError` before the
+/// wrapped provider is called, so nothing is sent or counted.
 final class UsageRecordingLanguageModelProvider: LanguageModelProvider {
     let wrappedProvider: LanguageModelProvider
     private let configuration: ProviderConfiguration
     private let usageLedger: LanguageModelUsageLedger
     private let userPricesByModelKey: () -> [String: LanguageModelTokenPrices]
+    /// Nil checks nothing: only tests that don't ask for limits build a wrapper without the gate.
+    private let spendLimitGate: SpendLimitGate?
+    private let spendLimitEnforcement: SpendLimitEnforcement
 
     init(
         wrapping wrappedProvider: LanguageModelProvider,
         configuration: ProviderConfiguration,
         usageLedger: LanguageModelUsageLedger,
-        userPricesByModelKey: @escaping () -> [String: LanguageModelTokenPrices] = { LanguageModelUserPrices.all() }
+        userPricesByModelKey: @escaping () -> [String: LanguageModelTokenPrices] = { LanguageModelUserPrices.all() },
+        spendLimitGate: SpendLimitGate? = nil,
+        spendLimitEnforcement: SpendLimitEnforcement = .beforeEveryRequest
     ) {
         self.wrappedProvider = wrappedProvider
         self.configuration = configuration
         self.usageLedger = usageLedger
         self.userPricesByModelKey = userPricesByModelKey
+        self.spendLimitGate = spendLimitGate
+        self.spendLimitEnforcement = spendLimitEnforcement
     }
 
     var displayName: String { wrappedProvider.displayName }
@@ -711,6 +730,12 @@ final class UsageRecordingLanguageModelProvider: LanguageModelProvider {
         _ request: LanguageModelRequest,
         onStreamEvent: @MainActor @Sendable (LanguageModelStreamEvent) -> Void
     ) async throws -> LanguageModelResponse {
+        // The backstop: checked from what's recorded so far, before anything is sent.
+        if spendLimitEnforcement == .beforeEveryRequest,
+           let spendLimitGate,
+           case .stopped(let spendLimitReachedError) = spendLimitGate.check(languageModel: configuration) {
+            throw spendLimitReachedError
+        }
         let latestReportedUsage = LatestReportedUsageBox()
         let response: LanguageModelResponse
         do {

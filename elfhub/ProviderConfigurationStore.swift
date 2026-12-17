@@ -249,12 +249,20 @@ final class ProviderConfigurationStore: ObservableObject {
 
     /// Builds a provider for one of the stored configurations, with its key.
     /// Every request it makes is counted in Settings › Usage & limits
-    /// (`UsageRecordingLanguageModelProvider`).
-    func makeProvider(for configuration: ProviderConfiguration) throws -> LanguageModelProvider {
+    /// (`UsageRecordingLanguageModelProvider`) and, by default, checked
+    /// against the spend limits before it is sent. A foreground turn passes
+    /// `.checkedOnceByCaller`: it checked at its start, and is never stopped
+    /// mid-reply.
+    func makeProvider(
+        for configuration: ProviderConfiguration,
+        spendLimitEnforcement: SpendLimitEnforcement = .beforeEveryRequest
+    ) throws -> LanguageModelProvider {
         UsageRecordingLanguageModelProvider(
             wrapping: try Self.makeProvider(for: configuration, apiKey: ServiceAccountStore.shared.key(forLanguageModel: configuration)),
             configuration: configuration,
-            usageLedger: LanguageModelUsageLedger.shared
+            usageLedger: LanguageModelUsageLedger.shared,
+            spendLimitGate: SpendLimitGate.shared,
+            spendLimitEnforcement: spendLimitEnforcement
         )
     }
 

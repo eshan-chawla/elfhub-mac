@@ -167,7 +167,7 @@
   page shows the model ledger (`LanguageModelUsageSettingsSection`: Today / 7 days / 30 days / All time, estimated cost, tokens,
   requests, new / cached / cache-write / output tokens and the cached share, by model with Set price…, by kind of work, the price list's
   date, Reset usage…, which clears both ledgers). The add sheet's model lists and capability check aren't counted.
-  **Spend limits, checked** (`SpendLimitGate`, not yet wired into the request sites): `check(_:)` / `check(languageModel:)` return
+  **Spend limits, checked** (`SpendLimitGate`; model requests below, speech and voice not yet): `check(_:)` / `check(languageModel:)` return
   `.allowed` without adding anything up when no limit applies to the provider or the total. Otherwise `monthSpend()` adds this local
   calendar month from both ledgers' `spendItems` (user prices read from `SpendLimitStore.userDefaults`), leaves out always-free and
   marked-free providers and unpriced items, and is unknown while either ledger `hasUnreadableUsage(inMonthKey:)` unless the user
@@ -177,7 +177,24 @@
   `SpendLimitReachedError` carrying every line for chat, pill, voice, speech-to-text and Dictate. Each notice (approaching, reached,
   unknown month) is raised once per key `<yyyy-MM>|<kind>|<scope>|<limit with 2 decimals>`, so raising a limit re-arms it, through
   `onNotice`. `SpendLimitRouting.configurationForTurn` is the turn's seam: it returns the chosen setup or throws; phase 5's fallback
-  list goes there.
+  list goes there. **Where model requests are checked**: `UsageRecordingLanguageModelProvider` is the backstop —
+  `ProviderConfigurationStore.makeProvider(for:spendLimitEnforcement:)` passes `SpendLimitGate.shared`, and with the default
+  `.beforeEveryRequest` a stopped check throws its `SpendLimitReachedError` before the wrapped provider is called (nothing sent, nothing
+  counted): the screen agent (stops at its next step), background tasks, memory, chat titles, the task classifier, kit checks and Dictate
+  cleanup. A foreground turn — typed chat, push-to-talk, a side Elf answering by name (same `runTurn`, role `.sideElfForeground`, its own
+  model) — is checked once in `CompanionTurnPipeline.runTurn`, right after `configurationForNextTurn` picks the model and before any
+  screenshot, through `SpendLimitRouting`; its provider is made with `.checkedOnceByCaller`, so an admitted turn finishes every round
+  (never stopped mid-reply) and the limit stops the next one. Before the ChatGPT plan's fallback restart the fallback goes through the same
+  call (its pause is still recorded; a stop ends the turn before the switch is announced). The static `makeProvider(for:apiKey:)` (the add
+  sheet's capability check) is never wrapped. A spend-limit error is never a stop by the user (`ReplyStopDetection`), never moves a turn to
+  the fallback (only `ChatGPTPlanUsageError` does) and is never offered as an error report (`ErrorReportEligibility`). **What a stopped
+  foreground turn shows**: the reply says which limit (`failExchange`, the error's `errorDescription`); a voice turn says it in the
+  system voice (`spokenErrorUtterance` → `spokenText`); on every stopped turn (`CompanionManager.showSpendLimitStopIfALimitStoppedTheTurn`)
+  the chat banner shows `SpendLimitNotice(stoppedBy:)` — `SpendLimitNoticeBanner` above whichever chat is open (`TextChatViewModel
+  .spendLimitNotice`, shared by the main window, an Elf's page and the compact chat), gauge in the warning colour, Raise limit (or Open
+  Usage & limits for an unreadable month) and Switch model, closed by its xmark or by pressing a button — and its `pillText` shows at
+  the next quiet moment. The gate's own notices (`onNotice`, set in `CompanionManager.start` outside the test host) show the same way.
+  Raise limit opens Settings › Usage & limits with `requestedSpendLimitScopeToEdit`; Switch model opens Settings › Models.
 - **Adding a language model** (`AddLanguageModelSheet` over the pure `AddLanguageModelDraft`, from "Add a model" and "Custom URL…" on the
   language model layer, in Settings and onboarding): Choose → Connect → Pick a model. Choose is one search box ("Search, or paste a URL or
   key", `LanguageModelAddSearch`): Custom URL pinned first, then Your ChatGPT plan / Cloud (your key) / On this Mac, with one-line summaries
