@@ -728,8 +728,14 @@ final class CompanionManager: ObservableObject {
             speaksReports: true
         )
         showTaskReportHintWhenIdle(reminderAnnouncement.spokenLine)
-        guard reminderDelivery == .speakNow, let speechProvider = speechProviderForCurrentSettings() else { return }
-        streamingSpeechPlayer.speakAfterCurrentUtterance(reminderAnnouncement.spokenLine, using: speechProvider)
+        guard reminderDelivery == .speakNow else { return }
+        let reminderSpeechProvider: SpeechSynthesisProvider?
+        switch Self.reminderVoice(whenVoiceCheck: voiceSpendLimitCheck(answeredBy: nil)) {
+        case .chosenVoice: reminderSpeechProvider = speechProviderForCurrentSettings()
+        case .systemVoice: reminderSpeechProvider = systemSpeechProvider
+        }
+        guard let reminderSpeechProvider else { return }
+        streamingSpeechPlayer.speakAfterCurrentUtterance(reminderAnnouncement.spokenLine, using: reminderSpeechProvider)
     }
 
     /// Idle for reports: no turn under way and nothing being said.
@@ -977,7 +983,11 @@ final class CompanionManager: ObservableObject {
         SpendLimitGate.shared.onNotice = { [weak self] spendLimitNotice in
             guard let self else { return }
             self.textChatViewModel.showSpendLimitNotice(spendLimitNotice)
-            self.showTaskReportHintWhenIdle(spendLimitNotice.pillText)
+            if self.isHoldingBackNoticePillLine {
+                self.heldBackNoticePillLine = spendLimitNotice.pillText
+            } else {
+                self.showTaskReportHintWhenIdle(spendLimitNotice.pillText)
+            }
         }
         spendLimitsChangeSubscription = SpendLimitStore.shared.$limits
             .dropFirst()
@@ -1294,43 +1304,113 @@ final class CompanionManager: ObservableObject {
         }
     }
 
-    /// The spend-limit check of the speech-to-text service a take would go to, asked at key-down by push-to-talk and Dictate.
-    private func speechToTextSpendLimitCheckForKeyDown() -> SpendLimitCheck {
-        SpendLimitGate.shared.checkSpeechToText(transcriptionProviderChoice, whisperBaseURL: WhisperTranscriptionSettings.baseURL)
+    /// While a speech check runs, a notice it raises keeps its banner but holds back its pill line here: if the check stops, the
+    /// caller's own refusal line is the pill's (so "speech-to-text is off" isn't replaced by the generic line); if it allows,
+    /// the held line is shown as usual.
+    private var isHoldingBackNoticePillLine = false
+    private var heldBackNoticePillLine: String?
+
+    private func checkHoldingBackNoticePillLine(_ check: () -> SpendLimitCheck) -> SpendLimitCheck {
+        isHoldingBackNoticePillLine = true
+        heldBackNoticePillLine = nil
+        let spendLimitCheck = check()
+        isHoldingBackNoticePillLine = false
+        if let heldBackNoticePillLine, spendLimitCheck == .allowed {
+            showTaskReportHintWhenIdle(heldBackNoticePillLine)
+        }
+        heldBackNoticePillLine = nil
+        return spendLimitCheck
     }
 
-    /// Who the voice of this turn is billed under: nil when nothing paid is sent (voice off, or a service that isn't set up
-    /// yet, which falls back to the on-device voice). `speakingElf` nil is the main Elf.
+    /// What the dictation manager's speech-to-text provider was built from. A change made during a take is deferred, so the
+    /// setting can differ from the provider that really sends; key-down checks (and rebuilds) against this.
+    private var transcriptionProviderBuiltFor: (choice: TranscriptionProviderChoice, whisperBaseURL: String)?
+
+    /// The spend-limit check of the speech-to-text service a take would go to, asked at key-down by push-to-talk and Dictate.
+    /// A setting changed during an earlier take is applied first (no take is under way at key-down), so the identity checked
+    /// is the one of the provider that will send.
+    private func speechToTextSpendLimitCheckForKeyDown() -> SpendLimitCheck {
+        let currentWhisperBaseURL = WhisperTranscriptionSettings.baseURL
+        if transcriptionProviderBuiltFor?.choice != transcriptionProviderChoice
+            || transcriptionProviderBuiltFor?.whisperBaseURL != currentWhisperBaseURL {
+            applyTranscriptionProviderChoice()
+        }
+        let choiceInUse = transcriptionProviderBuiltFor ?? (transcriptionProviderChoice, currentWhisperBaseURL)
+        return checkHoldingBackNoticePillLine {
+            SpendLimitGate.shared.checkSpeechToText(choiceInUse.choice, whisperBaseURL: choiceInUse.whisperBaseURL)
+        }
+    }
+
+    /// Who the voice of this turn is billed under: nil when nothing paid is sent. `speakingElf` nil is the main Elf.
     private func paidVoiceProviderIdentity(answeredBy speakingElf: Elf?) -> UsageProviderIdentity? {
         let elfSpeechChoice = speakingElf.map {
             ElfSpeechChoice.choice(for: $0.home.readLocalSettings(), isMainElf: $0.id == ElfManager.mainElfIdentifier)
         } ?? .sameAsMain
-        let voiceProviderIdentity = SpeechLayerUsageIdentity.voice(
-            elfSpeechChoice,
+        return SpeechLayerUsageIdentity.paidVoice(
+            elfSpeechChoice: elfSpeechChoice,
             mainMode: speechOutputMode,
-            openAICompatibleSpeechBaseURL: OpenAICompatibleSpeechSettings.baseURL
+            openAICompatibleSpeechBaseURL: OpenAICompatibleSpeechSettings.baseURL,
+            elevenLabsKeyIsSaved: ServiceAccountStore.shared.key(for: .elevenLabsVoice)?.isEmpty == false,
+            openAICompatibleSpeechIsReady: OpenAICompatibleSpeechSettings.isReady
         )
-        guard let voiceProviderIdentity, voiceProviderIdentity != .onThisMac else { return nil }
-        let isElevenLabsVoice = voiceProviderIdentity == SpeechServiceUsageTarget.elevenLabsVoice.providerIdentity
-        let elevenLabsKeyIsSaved = ServiceAccountStore.shared.key(for: .elevenLabsVoice)?.isEmpty == false
-        if isElevenLabsVoice, !elevenLabsKeyIsSaved { return nil }
-        if !isElevenLabsVoice, !OpenAICompatibleSpeechSettings.isReady { return nil }
-        return voiceProviderIdentity
     }
 
-    /// The spend-limit check of the voice a reply answered by `speakingElf` (nil: the main Elf) would speak with.
+    /// The voice check decided when the current turn began, reused for everything that turn says (reply, action lines,
+    /// consent prompts) so the voice is never re-judged mid-turn. Lines outside a turn check afresh.
+    private var voiceDecisionForCurrentTurn: (turnToken: UUID, speakingElfIdentifier: String?, check: SpendLimitCheck)?
+
+    /// Decides the voice for a turn that is starting and remembers it until `endVoiceDecision(forTurnToken:)`.
+    private func decideVoiceForTurn(withToken turnToken: UUID, answeredBy speakingElf: Elf?) -> SpendLimitCheck {
+        voiceDecisionForCurrentTurn = nil
+        let voiceCheck = voiceSpendLimitCheck(answeredBy: speakingElf)
+        voiceDecisionForCurrentTurn = (turnToken, normalizedSpeakingElfIdentifier(speakingElf), voiceCheck)
+        return voiceCheck
+    }
+
+    /// Only the turn that decided clears it, so an older turn finishing late can't clear a newer turn's decision.
+    private func endVoiceDecision(forTurnToken turnToken: UUID) {
+        if voiceDecisionForCurrentTurn?.turnToken == turnToken {
+            voiceDecisionForCurrentTurn = nil
+        }
+    }
+
+    /// The main Elf is nil whichever way it was named.
+    private func normalizedSpeakingElfIdentifier(_ speakingElf: Elf?) -> String? {
+        speakingElf.flatMap { $0.id == ElfManager.mainElfIdentifier ? nil : $0.id }
+    }
+
+    /// The spend-limit check of the voice a reply answered by `speakingElf` (nil: the main Elf) would speak with: this
+    /// turn's decision when one was made for that Elf, else a fresh check.
     private func voiceSpendLimitCheck(answeredBy speakingElf: Elf?) -> SpendLimitCheck {
-        SpendLimitGate.shared.checkVoice(paidVoiceProviderIdentity(answeredBy: speakingElf))
+        if let voiceDecisionForCurrentTurn,
+           voiceDecisionForCurrentTurn.speakingElfIdentifier == normalizedSpeakingElfIdentifier(speakingElf) {
+            return voiceDecisionForCurrentTurn.check
+        }
+        let providerIdentity = paidVoiceProviderIdentity(answeredBy: speakingElf)
+        return checkHoldingBackNoticePillLine { SpendLimitGate.shared.checkVoice(providerIdentity) }
+    }
+
+    /// How a reminder is spoken: a reminder isn't a reply, so when its chosen voice is at a limit the free system voice reads it
+    /// (as it does when a voice errors or isn't set up) instead of it going silent.
+    enum ReminderVoice: Equatable {
+        case chosenVoice
+        case systemVoice
+    }
+
+    static func reminderVoice(whenVoiceCheck voiceCheck: SpendLimitCheck) -> ReminderVoice {
+        voiceCheck == .allowed ? .chosenVoice : .systemVoice
     }
 
     /// The provider for the current voice setting, or nil when speech is off or its paid service is at a spend limit
-    /// (the reply is shown, not spoken). A voice that isn't set up yet falls back to the on-device voice.
+    /// (the reply is shown, not spoken; task reports then wait for the next reply). A voice that isn't set up yet falls back to
+    /// the on-device voice.
     private func speechProviderForCurrentSettings() -> SpeechSynthesisProvider? {
         guard voiceSpendLimitCheck(answeredBy: nil) == .allowed else { return nil }
         return speechProviderForCurrentSettingsWithoutSpendLimitCheck()
     }
 
-    /// The same voice, never stopped by a limit: Settings' own "Preview", which the user presses and which is still counted.
+    /// The same voice, never stopped by a limit: Settings' own "Preview" (the user presses it; it is still counted), and the
+    /// builders above once their check has passed.
     private func speechProviderForCurrentSettingsWithoutSpendLimitCheck() -> SpeechSynthesisProvider? {
         switch speechOutputMode {
         case .off:
@@ -1359,7 +1439,8 @@ final class CompanionManager: ObservableObject {
 
     /// The voice an elf speaks with: its own, set up on this Mac, or the
     /// voice in Settings › Models. A service that isn't ready falls back to
-    /// the on-device voice.
+    /// the on-device voice. Nil when its voice is off or its paid service is
+    /// at a spend limit (the reply is shown, not spoken).
     func speechProvider(for elf: Elf) -> SpeechSynthesisProvider? {
         guard voiceSpendLimitCheck(answeredBy: elf) == .allowed else { return nil }
         return speechProviderWithoutSpendLimitCheck(for: elf)
@@ -1542,7 +1623,9 @@ final class CompanionManager: ObservableObject {
     /// Call after keys or Whisper settings change too.
     func applyTranscriptionProviderChoice() {
         let transcriptionProvider = BuddyTranscriptionProviderFactory.makeProvider(for: transcriptionProviderChoice)
-        if !buddyDictationManager.replaceTranscriptionProvider(transcriptionProvider) {
+        if buddyDictationManager.replaceTranscriptionProvider(transcriptionProvider) {
+            transcriptionProviderBuiltFor = (transcriptionProviderChoice, WhisperTranscriptionSettings.baseURL)
+        } else {
             print("🎙️ Transcription: change deferred — a dictation is in progress")
         }
         objectWillChange.send()
@@ -2542,6 +2625,9 @@ final class CompanionManager: ObservableObject {
             guard interactionInputMode.isVoiceInputEnabled else { return }
             guard !buddyDictationManager.isDictationInProgress else { return }
 
+            // The last Dictate take's field is no longer watched for corrections (a refused press ends the watch too).
+            focusedFieldDictationController.stopWatchingCorrections()
+
             // A paid speech-to-text service at its spend limit is refused here, before anything is recorded, captured or
             // opened (a take already under way was let through by the guard above and is never asked again). The press
             // starts nothing, so push-to-talk stays idle.
@@ -2549,9 +2635,6 @@ final class CompanionManager: ObservableObject {
                 companionEventBus.emit(.hintRequested(speechToTextRefusalPillText))
                 return
             }
-
-            // The last Dictate take's field is no longer watched for corrections.
-            focusedFieldDictationController.stopWatchingCorrections()
 
             // Dismiss the menu bar panel so it doesn't cover the screen
             NotificationCenter.default.post(name: .dismissCompanionPanel, object: nil)
@@ -2699,16 +2782,14 @@ final class CompanionManager: ObservableObject {
                 companionEventBus.emit(.processingStarted)
             }
             voiceState = .processing
+            // Decided once, here: this turn's reply, action lines and consent prompts all follow it.
+            let voiceCheckForThisTurn = decideVoiceForTurn(withToken: responseIdentifier, answeredBy: speakingElf)
+            defer { endVoiceDecision(forTurnToken: responseIdentifier) }
             var streamingReplyPresenter = StreamingReplyPresenter(
                 companionEventBus: companionEventBus,
                 streamingSpeechPlayer: streamingSpeechPlayer,
                 speechProvider: speechProviderForTurn(answeredBy: speakingElf)
             )
-            // A spoken request whose paid voice is at a spend limit is answered in text only; the pill says why once the
-            // reply is done, so the silence isn't a mystery.
-            if let voiceSkippedPillText = voiceSpendLimitCheck(answeredBy: speakingElf).voiceSkippedPillText {
-                showTaskReportHintWhenIdle(voiceSkippedPillText)
-            }
             // Kept for the presenter a fallback model's answer gets.
             var holdsSpeechForScreenWork = false
             var rawReplyText = ""
@@ -2791,6 +2872,12 @@ final class CompanionManager: ObservableObject {
                     streamingReplyPresenter.abandon()
                 } else {
                     streamingReplyPresenter.finish(finalSpokenText: turnResult.spokenText)
+                    // A reply was shown that would have been spoken: say why it wasn't, once the pill is quiet. Never for a
+                    // turn a limit stopped (that has its own line) or one the user stopped.
+                    if let voiceSkippedPillText = voiceCheckForThisTurn.voiceSkippedPillText,
+                       !turnResult.spokenText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        showTaskReportHintWhenIdle(voiceSkippedPillText)
+                    }
                 }
                 textChatViewModel.completeExchange(recordedVoiceExchange, with: turnResult, wasStoppedByUser: wasStoppedByUser)
                 if turnResult.consentCardIsPending && !wasStoppedByUser {
@@ -2870,6 +2957,10 @@ final class CompanionManager: ObservableObject {
 
         let speakingElf = addressedElf(for: userText, chosenElfIdentifier: chosenElfIdentifier)
         handOverScreen(to: speakingElf)
+        // Decided once for this turn, like a spoken one.
+        let chatTurnVoiceDecisionToken = UUID()
+        _ = decideVoiceForTurn(withToken: chatTurnVoiceDecisionToken, answeredBy: speakingElf)
+        defer { endVoiceDecision(forTurnToken: chatTurnVoiceDecisionToken) }
         var streamingReplyPresenter = StreamingReplyPresenter(
             companionEventBus: companionEventBus,
             streamingSpeechPlayer: streamingSpeechPlayer,

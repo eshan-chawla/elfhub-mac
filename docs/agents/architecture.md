@@ -167,8 +167,8 @@
   page shows the model ledger (`LanguageModelUsageSettingsSection`: Today / 7 days / 30 days / All time, estimated cost, tokens,
   requests, new / cached / cache-write / output tokens and the cached share, by model with Set price…, by kind of work, the price list's
   date, Reset usage…, which clears both ledgers). The add sheet's model lists and capability check aren't counted.
-  **Spend limits, checked** (`SpendLimitGate`; model requests below, speech and voice in the next paragraph): `check(_:)` / `check(languageModel:)` return
-  `.allowed` without adding anything up when no limit applies to the provider or the total. Otherwise `monthSpend()` adds this local
+  **Spend limits, checked** (`SpendLimitGate`; model requests below, speech and voice in the next paragraph): `check(_:)` /
+  `check(languageModel:)` return `.allowed` without adding anything up when no limit applies to the provider or the total. Otherwise `monthSpend()` adds this local
   calendar month from both ledgers' `spendItems` (user prices read from `SpendLimitStore.userDefaults`), leaves out always-free and
   marked-free providers and unpriced items, and is unknown while either ledger `hasUnreadableUsage(inMonthKey:)` unless the user
   accepted that month; `SpendLimitPolicy` decides (stop at the limit, approaching from 80%). Spend is what the ledgers hold in memory,
@@ -243,12 +243,19 @@
   and one the voice's (the main mode, or an Elf's `ElfSpeechChoice`, whose "same as main" follows the main mode), each answering with the
   identity the senders record under (`SpeechServiceUsageTarget.providerIdentity`; localhost and on-device are `.onThisMac`, never
   limited). `SpendLimitGate.checkSpeechToText` / `checkVoice` ask `check(_:)`. Speech-to-text is asked only at key-down: push-to-talk's
-  `.pressed` (after the take-under-way guard, before anything is recorded, captured or opened; a refusal shows `speechToTextRefusal` in
-  the pill and leaves push-to-talk idle) and `reasonDictationCannotStart` for the Dictate key (the same line, nothing starts). A take
-  already under way, including its recording's resend, is never asked again. A reply's voice is asked when its provider is chosen
-  (`speechProviderForCurrentSettings`, `speechProvider(for:)`): a stopped check returns nil, so the reply is shown, not spoken, and a
-  push-to-talk reply adds `voiceSkippedPillText` once the pill is quiet. A voice that isn't set up (no key, no address) falls back to the
-  on-device voice and isn't checked. "Preview" and the add sheet's capability check build their providers directly, unchecked (still counted).
+  `.pressed` (after the take-under-way guard and after ending the corrections watch, before anything is recorded, captured or opened; a
+  refusal shows `speechToTextRefusal` in the pill and leaves push-to-talk idle) and `reasonDictationCannotStart` for the Dictate key (the
+  same line, nothing starts). The identity is that of the provider the dictation manager holds: a choice changed during a take is deferred,
+  so key-down applies it first (`transcriptionProviderBuiltFor`). A notice a speech check raises keeps its banner but holds back its pill
+  line, so a refusal's own line isn't replaced. A take already under way, including its recording's resend, is never asked again. A
+  reply's voice is decided once at the turn's start (`decideVoiceForTurn`; its action lines and consent prompts follow that decision, lines
+  outside a turn check afresh) through `speechProviderForCurrentSettings` / `speechProvider(for:)`: a stopped check returns nil, so the
+  reply is shown, not spoken, and a push-to-talk reply adds `voiceSkippedPillText` once it has finished (never after a limit stopped the
+  turn or the user pressed Esc). What else goes quiet at a voice limit: task reports (the pill line shows; they stay unreported, so the
+  main Elf mentions them in its next reply), consent prompts and action lines (shown as captions). A reminder is read by the system voice
+  instead. A voice that isn't set up (no key, no address) falls back to the on-device voice and isn't checked
+  (`SpeechLayerUsageIdentity.paidVoice`). "Preview" and the add sheet's capability check build their providers directly, unchecked
+  (still counted).
 - **Adding a language model** (`AddLanguageModelSheet` over the pure `AddLanguageModelDraft`, from "Add a model" and "Custom URL…" on the
   language model layer, in Settings and onboarding): Choose → Connect → Pick a model. Choose is one search box ("Search, or paste a URL or
   key", `LanguageModelAddSearch`): Custom URL pinned first, then Your ChatGPT plan / Cloud (your key) / On this Mac, with one-line summaries
@@ -733,7 +740,8 @@
   came due while paused is neither run nor logged. A one-time schedule that ran is forgotten 7 days after its time. Firing
   (`LiveElfScheduleFiring`, `ElfScheduleFiring.swift`): a reminder posts its notification and calls `CompanionManager.presentReminder`
   (earcon, pill line, spoken when idle even with spoken task reports off; no chat bubble, no language model call; the voice is the
-  user's chosen speech output, so a cloud voice receives the reminder's text); a task is queued with `ElfTaskScheduler.enqueue(origin:
+  user's chosen speech output, so a cloud voice receives the reminder's text; with that voice at a spend limit the free system voice reads it,
+  as `CompanionManager.reminderVoice` decides); a task is queued with `ElfTaskScheduler.enqueue(origin:
   .schedule)`. The task scheduler asks the runner's start gate (`scheduledTaskMayStart`) for each queued scheduled task before starting
   any: a schedule that is gone, edited (other `revision`) or paused cancels the run (never reported) and logs
   `.scheduleChangedBeforeStart` (only while the schedule file still exists; a deleted schedule logs nothing) or `.pausedBeforeStart`;

@@ -13,7 +13,7 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   Updates… (`CheckForUpdatesMenuItem`, published app only); `@NSApplicationDelegateAdaptor` with `CompanionAppDelegate` creates
   `MenuBarPanelManager` and starts `CompanionManager`. `MainWindowPresenter` brings the main window forward from AppKit.
   `LaunchAtLoginSetting` handles opt-in launch at login (`SMAppService`).
-- **`CompanionManager.swift`** (~2920 lines) — Central state machine and router. Owns dictation, the push-to-talk shortcut setting, overlay
+- **`CompanionManager.swift`** (~3060 lines) — Central state machine and router. Owns dictation, the push-to-talk shortcut setting, overlay
   mounting, the event bus, the model store, chat store + shared `TextChatViewModel`, `OnDeviceModelAssistant`, `GuidedTutorialController`,
   speech output (`StreamingSpeechPlayer`), the speech-recognition choice, and onboarding completion; delegates each turn to
   `CompanionTurnPipeline`; sets up a background task's screen work (`screenAccessForBackgroundTask`: the worker hands it to the screen
@@ -1093,8 +1093,8 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`SpendLimitStore.swift`** (~120 lines) — `SpendLimitStore` (`@MainActor`, UserDefaults on this Mac): the monthly limits (per provider
   and total), private-network hosts marked free, limit notices already shown (this month's only) and the month whose unreadable usage the
   user accepted; `shared` uses a throwaway suite in the test host.
-- **`SpeechLayerUsageIdentity.swift`** (~85 lines) — `SpeechLayerUsageIdentity`: the one function for the provider a speech-to-text
-  choice is billed under and the two for the voice's (main mode, Elf choice), the identities the speech senders record under;
+- **`SpeechLayerUsageIdentity.swift`** (~115 lines) — `SpeechLayerUsageIdentity`: the one function for the provider a speech-to-text
+  choice is billed under and the two for the voice's (main mode, Elf choice) plus `paidVoice` (readiness included), the identities the speech senders record under;
   `SpendLimitGate.checkSpeechToText` / `checkVoice` and `SpendLimitCheck`'s `speechToTextRefusalPillText` / `voiceSkippedPillText`.
 - **`SpendLimitGate.swift`** (~395 lines) — `SpendLimitGate` (`@MainActor`; `shared` on the shared store and ledgers): `monthSpend()` adds this
   month's spend from both ledgers (always-free and marked-free providers left out, unpriced items adding nothing, unknown while a ledger holds

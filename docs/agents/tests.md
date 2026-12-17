@@ -212,7 +212,8 @@ One entry per test file, with what it covers.
   marked-free providers left out of the total, an unreadable month stopping only limited providers until accepted, the unknown notice,
   the exact chat, pill and spoken copy, a turn stopping before anything is sent, nothing added up without limits); support in
   `SpendLimitTestSupport.swift`
-- `SpeechLayerUsageIdentityTests` (the speech-to-text and voice identities matching where the senders count, an Elf's own voice under its
+- `SpeechLayerUsageIdentityTests` (also `SpeechLayerUsageIdentityWiringTests`: a voice not set up unchecked, every Scribe stream model and the
+  OpenAI live resend counted where checked, a reminder read by the system voice at a limit; the speech-to-text and voice identities matching where the senders count, an Elf's own voice under its
   service, a paid speech service refused at its limit, on-device and localhost never refused, the pill lines)
 - `SpendLimitEnforcementTests` (a request checked before sending never reaching its provider, a turn admitted under the limit finishing
   every round, a burst crossing the limit only by what was already admitted and the next turn and background request stopping, a wrapper

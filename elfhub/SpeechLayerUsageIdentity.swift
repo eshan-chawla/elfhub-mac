@@ -55,6 +55,38 @@ enum SpeechLayerUsageIdentity {
             return voice(.openAICompatibleSpeech, openAICompatibleSpeechBaseURL: openAICompatibleSpeechBaseURL)
         }
     }
+
+    /// Who a reply's voice is billed under when it is really sent: nil when nothing paid goes out. That is the voice off, a voice on
+    /// this Mac, and a paid voice that isn't set up yet (it falls back to the on-device voice, which is free). Branches on the
+    /// choice, so readiness is judged by the setting that makes the voice ready.
+    static func paidVoice(
+        elfSpeechChoice: ElfSpeechChoice,
+        mainMode: SpeechOutputMode,
+        openAICompatibleSpeechBaseURL: String,
+        elevenLabsKeyIsSaved: Bool,
+        openAICompatibleSpeechIsReady: Bool
+    ) -> UsageProviderIdentity? {
+        let effectiveMode: SpeechOutputMode
+        switch elfSpeechChoice {
+        case .sameAsMain: effectiveMode = mainMode
+        case .off: effectiveMode = .off
+        case .system: effectiveMode = .system
+        case .onDeviceModel: effectiveMode = .onDeviceModel
+        case .elevenLabs: effectiveMode = .elevenLabs
+        case .openAICompatible: effectiveMode = .openAICompatibleSpeech
+        }
+        switch effectiveMode {
+        case .off, .system, .onDeviceModel:
+            return nil
+        case .elevenLabs:
+            guard elevenLabsKeyIsSaved else { return nil }
+        case .openAICompatibleSpeech:
+            guard openAICompatibleSpeechIsReady else { return nil }
+        }
+        guard let providerIdentity = voice(effectiveMode, openAICompatibleSpeechBaseURL: openAICompatibleSpeechBaseURL),
+              providerIdentity != .onThisMac else { return nil }
+        return providerIdentity
+    }
 }
 
 extension SpendLimitGate {

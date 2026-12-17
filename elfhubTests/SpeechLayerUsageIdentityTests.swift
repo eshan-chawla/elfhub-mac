@@ -90,3 +90,69 @@ struct SpeechLayerUsageIdentityTests {
         #expect(stoppedCheck.voiceSkippedPillText == "not spoken: ElevenLabs is at its spend limit")
     }
 }
+
+@MainActor
+struct SpeechLayerUsageIdentityWiringTests {
+    private func paidVoice(
+        _ elfSpeechChoice: ElfSpeechChoice,
+        mainMode: SpeechOutputMode,
+        elevenLabsKeyIsSaved: Bool = true,
+        openAICompatibleSpeechIsReady: Bool = true,
+        baseURL: String = "https://api.openai.com/v1"
+    ) -> UsageProviderIdentity? {
+        SpeechLayerUsageIdentity.paidVoice(
+            elfSpeechChoice: elfSpeechChoice,
+            mainMode: mainMode,
+            openAICompatibleSpeechBaseURL: baseURL,
+            elevenLabsKeyIsSaved: elevenLabsKeyIsSaved,
+            openAICompatibleSpeechIsReady: openAICompatibleSpeechIsReady
+        )
+    }
+
+    @Test func aPaidVoiceThatIsNotSetUpIsNotChecked() {
+        #expect(paidVoice(.sameAsMain, mainMode: .elevenLabs, elevenLabsKeyIsSaved: false) == nil)
+        #expect(paidVoice(.elevenLabs(voiceIdentifier: nil), mainMode: .system, elevenLabsKeyIsSaved: false) == nil)
+        #expect(paidVoice(.sameAsMain, mainMode: .openAICompatibleSpeech, openAICompatibleSpeechIsReady: false) == nil)
+        #expect(paidVoice(.openAICompatible(voiceName: nil), mainMode: .system, openAICompatibleSpeechIsReady: false) == nil)
+    }
+
+    @Test func aPaidVoiceThatIsSetUpIsCheckedUnderItsService() {
+        #expect(paidVoice(.sameAsMain, mainMode: .elevenLabs) == .service(.elevenLabs))
+        #expect(paidVoice(.elevenLabs(voiceIdentifier: nil), mainMode: .off) == .service(.elevenLabs))
+        #expect(paidVoice(.sameAsMain, mainMode: .openAICompatibleSpeech) == .service(.openAI))
+        #expect(paidVoice(.openAICompatible(voiceName: "alloy"), mainMode: .system) == .service(.openAI))
+    }
+
+    @Test func aVoiceOnThisMacOrOffIsNeverChecked() {
+        #expect(paidVoice(.sameAsMain, mainMode: .system) == nil)
+        #expect(paidVoice(.sameAsMain, mainMode: .off) == nil)
+        #expect(paidVoice(.off, mainMode: .elevenLabs) == nil)
+        #expect(paidVoice(.system(voiceIdentifier: nil), mainMode: .elevenLabs) == nil)
+        #expect(paidVoice(.onDeviceModel(voiceIdentifier: nil), mainMode: .elevenLabs) == nil)
+        #expect(paidVoice(.sameAsMain, mainMode: .openAICompatibleSpeech, baseURL: "http://localhost:8880/v1") == nil)
+    }
+
+    @Test func aSpeechAddressThatIsReadyIsJudgedBySpeechReadinessNotTheElevenLabsKey() {
+        #expect(paidVoice(.openAICompatible(voiceName: nil), mainMode: .system, elevenLabsKeyIsSaved: false) == .service(.openAI))
+    }
+
+    @Test func everyScribeStreamModelIsCheckedUnderTheServiceItIsCountedUnder() {
+        for scribeModel in ElevenLabsScribeProtocol.Model.allCases {
+            #expect(SpeechLayerUsageIdentity.speechToText(.elevenLabsScribe, whisperBaseURL: "")
+                == SpeechServiceUsageTarget.elevenLabsScribeStream(model: scribeModel).providerIdentity)
+        }
+    }
+
+    @Test func theOpenAILiveResendIsCountedUnderTheServiceItIsCheckedUnder() {
+        let resendTarget = SpeechServiceUsageTarget.speechToTextEndpoint(
+            baseURL: WhisperTranscriptionEndpointPreset.openAI.baseURL,
+            modelName: WhisperTranscriptionEndpointPreset.openAI.modelName
+        )
+        #expect(resendTarget?.providerIdentity == SpeechLayerUsageIdentity.speechToText(.openAILive, whisperBaseURL: ""))
+    }
+
+    @Test func aReminderWhoseVoiceIsAtALimitIsReadByTheSystemVoice() {
+        #expect(CompanionManager.reminderVoice(whenVoiceCheck: .allowed) == .chosenVoice)
+        #expect(CompanionManager.reminderVoice(whenVoiceCheck: .stopped(sampleSpendLimitReachedError())) == .systemVoice)
+    }
+}
