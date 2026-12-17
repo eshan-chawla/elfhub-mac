@@ -345,6 +345,11 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`LanguageModelFallbackReason.swift`** (~190 lines) — `LanguageModelFallbackReason.forFailure` (which failures let a fallback answer),
   `allowsRestart(afterSomethingStreamed:)`, `LanguageModelFallbackReasonKind`, `LanguageModelOutageKind`, `LanguageModelCooldown` and the
   in-memory `LanguageModelCooldownBook` (5 minutes, an hour, or until the setup changes).
+- **`LanguageModelFallbackChain.swift`** (~295 lines) — `LanguageModelFallbackChain.select` (pure: the primary, then the fallback list
+  in order; ready models before cooling ones and a signed-out plan primary; quiet spend-limit checks; the first stop stands when every
+  model left is at a limit), `LanguageModelFallbackEntry` (up to 3; the tick that lets a cloud model answer for one on this Mac or the
+  network), `LanguageModelWorkRequirement`, `LanguageModelPassOverReason`, `LanguageModelPassedOver`, `LanguageModelSelection` and
+  `ProviderConfiguration.keepsRequestsOffTheInternet`.
 - **`ChatGPTPlanViews.swift`** (~450 lines) — `ChatGPTPlanEditor` (the plan's editor, opened from the Add a model sheet or its row),
   `finishesChatGPTPlanSignIn` (finishes a sign-in and shows the welcome wherever the language model layer is), `ContinueWithChatGPTButton`,
   `ChatGPTPlanWelcomeSheet`.
@@ -1110,14 +1115,16 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   choice is billed under and the two for the voice's (main mode, Elf choice) plus `paidVoice` (readiness included), the identities the
   speech senders record under; `SpendLimitGate.checkSpeechToText` / `checkVoice` and `SpendLimitCheck`'s `speechToTextRefusalPillText` /
   `voiceSkippedPillText`.
-- **`SpendLimitGate.swift`** (~415 lines) — `SpendLimitGate` (`@MainActor`; `shared` on the shared store and ledgers): `monthSpend()`
+- **`SpendLimitGate.swift`** (~460 lines) — `SpendLimitGate` (`@MainActor`; `shared` on the shared store and ledgers): `monthSpend()`
   adds this month's spend from both ledgers (always-free and marked-free providers left out, unpriced items adding nothing, unknown
   while a ledger holds unreadable usage the user hasn't accepted — `hasUnreadableUsage` / `isMonthSpendUnknown`, the rule the Usage
   page reads too) and `check(_:)` / `check(languageModel:)` decide with `SpendLimitPolicy` (nothing added up
-  without a limit), raising each `SpendLimitNotice` once per month and limit value through `onNotice`; `SpendLimitReachedError` (every
-  chat, pill, spoken, speech-to-text, Dictate and voice line for a stop), `SpendLimitNotice(stoppedBy:elfIdentifierAnsweringOnItsOwnModel:)`
-  (a stopped turn's banner) and when a notice no longer holds, `countsTowardSpendLimits`,
-  `SpendLimitCheck` and `SpendLimitRouting` (the turn's seam where phase 5 tries the fallback list).
+  without a limit), raising each `SpendLimitNotice` once per month and limit value through `onNotice` (`raisingNotices: false` is the
+  fallback chain's quiet check: nothing raised or recorded); `SpendLimitReachedError` (every chat, pill, spoken, speech-to-text, Dictate
+  and voice line for a stop; `stoppedConfigurationIdentifier`, set only by `admitTurn`),
+  `SpendLimitNotice(stoppedBy:elfIdentifierAnsweringOnItsOwnModel:)` (a stopped turn's banner) and when a notice no longer holds,
+  `countsTowardSpendLimits`, `SpendLimitCheck` and `SpendLimitRouting` (`admitTurn`: the one notifying check on the chain's choice, and
+  phase 4's stop as the last resort; `configurationForTurn` until the pipeline moves to `admitTurn`).
 - **`SpeechServiceUsage.swift`** (~440 lines) — Speech and voice usage (an entry's `costApplyingUserPrice`, shared with the Usage
   page): `SpeechUsageLayer`, `SpeechServiceUsageTarget` / `Report` /
   `Reporter`, `SpeechServicePriceList` (the bundled `SpeechServicePrices.json`), `SpeechServicePricing` (billed seconds, minimum per send),

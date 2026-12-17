@@ -225,8 +225,10 @@
   can miss the last send by one run-loop turn (checks are at key-down or reply start, never mid-reply). A stop is a
   `SpendLimitReachedError` carrying every line for chat, pill, voice, speech-to-text and Dictate. Each notice (approaching, reached,
   unknown month) is raised once per key `<yyyy-MM>|<kind>|<scope>|<limit with 2 decimals>`, so raising a limit re-arms it, through
-  `onNotice`. `SpendLimitRouting.configurationForTurn` is the turn's seam: it returns the chosen setup or throws; phase 5's fallback
-  list goes there. **Where model requests are checked**: `UsageRecordingLanguageModelProvider` is the backstop —
+  `onNotice`; a quiet check (`raisingNotices: false`, the fallback chain's) raises and records none.
+  `SpendLimitRouting.configurationForTurn` is the turn's seam: it returns the chosen setup or throws; phase 5's `admitTurn` admits the
+  fallback chain's choice instead (see Fallback models). **Where model requests are checked**:
+  `UsageRecordingLanguageModelProvider` is the backstop —
   `ProviderConfigurationStore.makeProvider(for:spendLimitEnforcement:)` wraps through the static
   `usageRecordingProvider(wrapping:configuration:spendLimitEnforcement:)`, which passes the shared ledger and
   `SpendLimitGate.shared`, and with the default `.beforeEveryRequest` a stopped check throws its `SpendLimitReachedError` before the
@@ -412,7 +414,20 @@
   before anything streamed; the rest always. `LanguageModelCooldownBook` (memory only) skips a failed model: 5 minutes for a rate limit,
   an outage (not offline) or the plan briefly unavailable; an hour for the plan's usage limit or ineligibility; until the setup changes
   (`clearKeyRejectedCooldowns`, `clearChatGPTPlanCooldowns`, `clear`) for a rejected key or sign-in; nothing for offline, a spend limit or
-  `notReady`.
+  `notReady`. `LanguageModelFallbackChain.select` (pure; readiness, cooldowns and spend limits come in as closures) picks the model that
+  answers: the primary, then the list's `LanguageModelFallbackEntry`s in order (up to 3; a missing model, a repeat or the primary again
+  skipped). The first matching rule places each model: tried this turn (`alreadyTriedThisTurn`); a fallback that can't do the work
+  (`LanguageModelWorkRequirement`: background tasks need tools, the screen agent `canActOnScreen`; the primary is never judged on it); a
+  cloud fallback for a primary whose requests stay off the internet (`keepsRequestsOffTheInternet`: on this Mac or the user's network)
+  without its tick `answersForModelsOnThisMacOrNetwork` (off by default; cloud to local needs none); a fallback that isn't ready (never
+  used); then the last tier for a signed-out ChatGPT plan primary and cooling models, the first tier for the rest (a non-plan primary
+  without a key stays there, so its missing-key error says what to add). The first model, first tier then last, whose quiet spend-limit
+  check allows it answers; one stopped on the way is passed over at its limit; when every model left is stopped, the first of them is
+  chosen with its stop (phase 4's, the last resort); nothing left gives `answering` nil (`cloudFallbacksWereHeldBack` when an unticked
+  cloud entry was all there was). Quiet checks (`SpendLimitGate.check(languageModel:raisingNotices: false)`) neither raise nor record a
+  notice, so a model passed over gets no stale "reached" notice; `SpendLimitRouting.admitTurn` then makes the one notifying check on the
+  chosen model (its heads-up near the limit still shows) and throws its stop with `stoppedConfigurationIdentifier`, so Switch model leads
+  to the stopped model; with no model left it asks for one in Models.
 - **On-device models**: `OnDeviceModelAssistant` talks only to Ollama on localhost (`/api/version`, `/api/tags`, `/api/pull` NDJSON progress
   via `OllamaPullProgressAccumulator`, `/api/show` capabilities, `/api/delete`) to download recommended models (`OnDeviceModelCatalog`) and
   make one active; also pre-downloads Apple's SpeechTranscriber model (`AppleOnDeviceSpeechModelInstaller`, macOS 26+).

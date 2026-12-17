@@ -7,6 +7,9 @@ import Foundation
 /// here, so chat, pill, voice and Dictate say the same thing.
 struct SpendLimitReachedError: LocalizedError, Equatable {
     let stopReason: SpendLimitStopReason
+    /// The model a turn's stop is for, so Switch model leads to where that model is chosen. Only
+    /// `SpendLimitRouting.admitTurn` sets it; the gate never does, since it checks a provider, not a model.
+    var stoppedConfigurationIdentifier: UUID? = nil
 
     /// The provider's name for a provider limit; nil for the total or an unreadable month with no provider limit.
     private var providerName: String? {
@@ -345,11 +348,20 @@ final class SpendLimitGate {
         !providerIdentity.isAlwaysFree && !spendLimitStore.providerStorageKeysMarkedFree.contains(providerIdentity.storageKey)
     }
 
+    /// The check before a request is sent, which raises the month's notice when it's the first to find it. A separate
+    /// overload, not a defaulted parameter, so `gate.check(languageModel:)` still names it where a check is passed along.
     func check(languageModel configuration: ProviderConfiguration) -> SpendLimitCheck {
-        check(UsageProviderIdentity.forLanguageModel(configuration))
+        check(languageModel: configuration, raisingNotices: true)
     }
 
-    func check(_ providerIdentity: UsageProviderIdentity) -> SpendLimitCheck {
+    func check(languageModel configuration: ProviderConfiguration, raisingNotices: Bool) -> SpendLimitCheck {
+        check(UsageProviderIdentity.forLanguageModel(configuration), raisingNotices: raisingNotices)
+    }
+
+    /// With `raisingNotices` false the check is quiet: it only answers, and a notice it finds is neither raised nor
+    /// recorded as shown, so the next notifying check still raises it. The fallback chain checks quietly while it
+    /// chooses, so a model it passes over gets no stale "reached" notice, and the model it picks still gets its heads-up.
+    func check(_ providerIdentity: UsageProviderIdentity, raisingNotices: Bool = true) -> SpendLimitCheck {
         let limits = spendLimitStore.limits
         // Nothing is added up (and no usage folder listed) when no limit could apply to this provider.
         let isLimitedByProviderOrTotal = limits.limitDollars(for: .provider(providerIdentity)) != nil || limits.totalDollars != nil
@@ -366,30 +378,37 @@ final class SpendLimitGate {
             monthSpend: monthSpend(at: currentDate, calendar: calendar),
             providerStorageKeysMarkedFree: spendLimitStore.providerStorageKeysMarkedFree
         )
+        let noticeThisCheckFound: SpendLimitNotice
+        let spendLimitCheck: SpendLimitCheck
         switch decision {
         case .allow:
             return .allowed
         case .approaching(let standing):
-            raiseNoticeOnce(SpendLimitNotice(
+            noticeThisCheckFound = SpendLimitNotice(
                 kind: .approaching(standing),
                 id: Self.noticeKey(monthKey: monthKey, kindName: "approaching", standing: standing)
-            ), monthKey: monthKey)
-            return .allowed
+            )
+            spendLimitCheck = .allowed
         case .stop(let stopReason):
             switch stopReason {
             case .limitReached(let standing):
-                raiseNoticeOnce(SpendLimitNotice(
+                noticeThisCheckFound = SpendLimitNotice(
                     kind: .reached(standing),
                     id: Self.noticeKey(monthKey: monthKey, kindName: "reached", standing: standing)
-                ), monthKey: monthKey)
+                )
             case .monthSpendUnknown(let scope):
-                raiseNoticeOnce(SpendLimitNotice(
+                noticeThisCheckFound = SpendLimitNotice(
                     kind: .monthSpendUnknown(scope: scope),
                     id: "\(monthKey)|unknown"
-                ), monthKey: monthKey)
+                )
             }
-            return .stopped(SpendLimitReachedError(stopReason: stopReason))
+            spendLimitCheck = .stopped(SpendLimitReachedError(stopReason: stopReason))
         }
+        // A quiet check leaves the notice alone entirely: not raised, not recorded as shown.
+        if raisingNotices {
+            raiseNoticeOnce(noticeThisCheckFound, monthKey: monthKey)
+        }
+        return spendLimitCheck
     }
 
     private static func noticeKey(monthKey: String, kindName: String, standing: SpendLimitStanding) -> String {
@@ -407,6 +426,27 @@ final class SpendLimitGate {
 
 /// Where a turn picks the model it will be sent to.
 enum SpendLimitRouting {
+    /// Admits a turn on the model the fallback chain chose, with the one spend-limit check that may raise a notice: on
+    /// the model that answers (so its heads-up near the limit still shows), or, when every model left is at a limit, on
+    /// the first of them, whose stop is phase 4's and the last resort. Every stop it throws names the model it stopped.
+    static func admitTurn(
+        _ selection: LanguageModelSelection,
+        notifyingCheck: (ProviderConfiguration) -> SpendLimitCheck
+    ) throws -> ProviderConfiguration {
+        guard let answeringConfiguration = selection.answering else {
+            throw LanguageModelProviderError.missingConfiguration("add a model in Settings, under Models")
+        }
+        // The notifying check has the last word over the chain's quiet one: a request that landed in between can stop a
+        // model the chain found under its limit.
+        switch notifyingCheck(answeringConfiguration) {
+        case .allowed:
+            return answeringConfiguration
+        case .stopped(var spendLimitReachedError):
+            spendLimitReachedError.stoppedConfigurationIdentifier = answeringConfiguration.id
+            throw spendLimitReachedError
+        }
+    }
+
     /// Returns the chosen setup, or throws the error that says its limit stopped it.
     /// Phase 5 tries the user's fallback list here, in order, before stopping.
     static func configurationForTurn(

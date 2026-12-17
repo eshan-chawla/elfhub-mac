@@ -4,3 +4,92 @@ import Foundation
 func httpError(_ statusCode: Int, body: String = "") -> LanguageModelProviderError {
     .httpError(statusCode: statusCode, body: body)
 }
+
+// The fallback chain's models. Each sets vision and tool calling explicitly, since what a fallback can do decides
+// whether background and screen work may use it.
+
+@MainActor let fallbackTestClaude: ProviderConfiguration = {
+    var configuration = ProviderConfiguration.directAnthropic()
+    configuration.supportsVision = true
+    configuration.supportsToolCalling = true
+    return configuration
+}()
+
+@MainActor let fallbackTestPlan: ProviderConfiguration = {
+    var configuration = ProviderConfiguration.chatGPTPlan(model: "gpt-test")
+    configuration.supportsVision = true
+    configuration.supportsToolCalling = true
+    return configuration
+}()
+
+@MainActor let fallbackTestGemini = ProviderConfiguration(
+    kind: .gemini,
+    displayName: "Gemini",
+    baseURL: "https://generativelanguage.googleapis.com",
+    model: "gemini-test",
+    supportsVision: true,
+    supportsToolCalling: true
+)
+
+/// On this Mac: it can neither see the screen nor call tools.
+@MainActor let fallbackTestLlamaOnThisMac = ProviderConfiguration(
+    kind: .openAICompatible,
+    displayName: "Ollama",
+    baseURL: "http://localhost:11434/v1",
+    model: "llama3.2",
+    supportsVision: false,
+    supportsToolCalling: false
+)
+
+/// On the user's own network: it calls tools but can't see the screen.
+@MainActor let fallbackTestModelOnTheNetwork = ProviderConfiguration(
+    kind: .openAICompatible,
+    displayName: "Home server",
+    baseURL: "http://192.168.1.20:8000/v1",
+    model: "qwen",
+    supportsVision: false,
+    supportsToolCalling: true
+)
+
+/// Anthropic at $10.00 of its $10.00 limit.
+func sampleAnthropicSpendLimitReachedError() -> SpendLimitReachedError {
+    SpendLimitReachedError(stopReason: .limitReached(SpendLimitStanding(
+        scope: .provider(.service(.anthropic)),
+        spentDollars: 10,
+        limitDollars: 10
+    )))
+}
+
+/// Runs the chain over every fixture above. Models are ready, not cooling and under their limits unless named.
+@MainActor
+func selectForTest(
+    primary: ProviderConfiguration,
+    entries: [LanguageModelFallbackEntry],
+    requirement: LanguageModelWorkRequirement = .answersTurn,
+    excluding: Set<UUID> = [],
+    notReady: Set<UUID> = [],
+    cooling: [UUID: LanguageModelCooldown] = [:],
+    stopped: [UUID: SpendLimitReachedError] = [:]
+) -> LanguageModelSelection {
+    LanguageModelFallbackChain.select(
+        primary: primary,
+        fallbackEntries: entries,
+        configurations: [
+            fallbackTestClaude, fallbackTestPlan, fallbackTestGemini, fallbackTestLlamaOnThisMac, fallbackTestModelOnTheNetwork
+        ],
+        requirement: requirement,
+        excludingConfigurationIdentifiers: excluding,
+        isReady: { configuration in !notReady.contains(configuration.id) },
+        activeCooldown: { configuration in cooling[configuration.id] },
+        quietSpendLimitCheck: { configuration in
+            guard let spendLimitReachedError = stopped[configuration.id] else { return .allowed }
+            return .stopped(spendLimitReachedError)
+        }
+    )
+}
+
+/// Named so it can't be taken for the private `entry(_:)` helpers in the ElfTaskJournal suites.
+@MainActor
+func fallbackEntry(_ configuration: ProviderConfiguration, allowsCloud: Bool = false) -> LanguageModelFallbackEntry {
+    LanguageModelFallbackEntry(configurationIdentifier: configuration.id, answersForModelsOnThisMacOrNetwork: allowsCloud)
+}

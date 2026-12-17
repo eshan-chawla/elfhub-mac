@@ -79,6 +79,53 @@ struct SpendLimitGateTests {
         #expect(collector.notices.count == 2)
     }
 
+    @Test func aQuietCheckRaisesNoNoticeAndLeavesItUnshown() {
+        let fixture = makeSpendLimitTestGate(today: today)
+        defer { fixture.cleanUp() }
+        let collector = collectNotices(from: fixture.gate)
+        fixture.store.setLimit(2.5, for: openAIScope)
+        recordOneGPT54Request(into: fixture.languageModelLedger, on: today)
+        let reachedStanding = SpendLimitStanding(scope: openAIScope, spentDollars: 2.5, limitDollars: 2.5)
+
+        #expect(fixture.gate.check(languageModel: gpt54Configuration, raisingNotices: false)
+            == .stopped(SpendLimitReachedError(stopReason: .limitReached(reachedStanding))))
+        #expect(fixture.gate.check(.service(.openAI), raisingNotices: false)
+            == .stopped(SpendLimitReachedError(stopReason: .limitReached(reachedStanding))))
+        #expect(collector.notices.isEmpty)
+        #expect(!fixture.store.hasShownNotice(withKey: "2026-12|reached|provider:openAI|2.50"))
+
+        // The quiet checks didn't mark it shown, so the check that admits or stops the turn still raises it.
+        _ = fixture.gate.check(languageModel: gpt54Configuration)
+        #expect(collector.notices.map(\.kind) == [.reached(reachedStanding)])
+    }
+
+    @Test func aQuietCheckNearTheLimitLeavesTheHeadsUpForTheModelThatAnswers() {
+        let fixture = makeSpendLimitTestGate(today: today)
+        defer { fixture.cleanUp() }
+        let collector = collectNotices(from: fixture.gate)
+        fixture.store.setLimit(3, for: openAIScope)
+        recordOneGPT54Request(into: fixture.languageModelLedger, on: today)
+
+        #expect(fixture.gate.check(languageModel: gpt54Configuration, raisingNotices: false) == .allowed)
+        #expect(collector.notices.isEmpty)
+        #expect(fixture.gate.check(languageModel: gpt54Configuration) == .allowed)
+        #expect(collector.notices.map(\.id) == ["2026-12|approaching|provider:openAI|3.00"])
+    }
+
+    @Test func aQuietCheckOfAnUnreadableMonthRaisesNothing() {
+        let fixture = makeSpendLimitTestGate(today: today, languageModelUsageFileContents:
+            "{\"version\":2,\"entries\":[\(unreadableDecemberModelEntryJSON)]}")
+        defer { fixture.cleanUp() }
+        let collector = collectNotices(from: fixture.gate)
+        fixture.store.setLimit(5, for: openAIScope)
+
+        #expect(fixture.gate.check(.service(.openAI), raisingNotices: false)
+            == .stopped(SpendLimitReachedError(stopReason: .monthSpendUnknown(scope: openAIScope))))
+        #expect(collector.notices.isEmpty)
+        _ = fixture.gate.check(.service(.openAI))
+        #expect(collector.notices.map(\.id) == ["2026-12|unknown"])
+    }
+
     @Test func theTotalLimitsNoticeSpeaksForTheUser() {
         let notice = SpendLimitNotice(
             kind: .approaching(SpendLimitStanding(scope: .total, spentDollars: 8.5, limitDollars: 10)),
