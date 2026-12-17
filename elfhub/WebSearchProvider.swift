@@ -67,6 +67,27 @@ enum WebSearchServicePreset: String, CaseIterable, Identifiable {
         }
     }
 
+    /// The one-line version of `explanation` for Settings, which shows only
+    /// the chosen service; the full text sits behind the ⓘ.
+    var shortExplanation: String {
+        switch self {
+        case .duckDuckGo:
+            return "Free, no setup. Reads DuckDuckGo's plain results page."
+        case .modelsOwnSearch:
+            return "Claude elfs with your key search inside the model call."
+        case .firecrawl:
+            return "Firecrawl's search with your key, or your own server."
+        case .brave:
+            return "Brave's independent search index, with your key."
+        case .tavily:
+            return "A search service made for AI agents, with your key."
+        case .exa:
+            return "A search service made for AI agents, with your key."
+        case .searxng:
+            return "Free, open-source search you run yourself."
+        }
+    }
+
     /// Whether a key is needed (Firecrawl only on its own service).
     func needsKey(firecrawlBaseURL: URL?) -> Bool {
         switch self {

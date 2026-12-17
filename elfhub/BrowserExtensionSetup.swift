@@ -344,6 +344,9 @@ nonisolated enum BrowserExtensionSetupStatus: Equatable {
 nonisolated enum BrowserExtensionDescriptions {
     static let settingsRow = "Lets your Elf read the page in your browser straight from the page itself — faster and more complete than reading the screen. Clicks still ask as usual. Kits you add can also run their page commands on their own sites, in tabs the extension opens and closes."
 
+    /// The one-line version of `settingsRow`; the full text sits behind the ⓘ in Settings.
+    static let settingsRowShort = "Lets your Elf read pages straight from the page. Clicks still ask."
+
     static let onboardingStep = "Add elfhub's extension to your browsers so your Elf reads web pages straight from the page — faster and more complete than reading the screen. Clicks still ask you first. Kits you add can also run their page commands on their own sites."
 
     static let automaticSetupNote = "Set up for me lets elfhub load it for you in a few seconds (Chrome, Brave, Vivaldi): it turns on Developer mode and the extension's “Allow User Scripts” switch, which kits' page commands need. Or install it by hand: elfhub opens the browser on its extensions page and copies the folder's path for you to paste. You can do this later in Settings › Tools & capabilities."

@@ -160,35 +160,38 @@ private struct GeneralSettingsContent: View {
             SoundCuesToggleRow()
             SettingsRowDivider()
             ErrorReportSettingsRow()
-        }
 
-        SettingsSection(title: "Updates") {
-            AppUpdatesSettingsSection(appUpdateController: companionManager.appUpdateController)
-        }
-
-        // Last on the page: walking through elfhub again is occasional.
-        SettingsSection(title: "Tutorial and setup") {
-            SettingsLabeledRow(
-                title: "Tutorial",
-                detail: "Walk through talking, pointing, chatting and acting on your screen again."
-            ) {
-                // The pane's default secondary button, so it reads as a button.
-                Button("Replay the tutorial") { companionManager.startGuidedTutorial() }
-                    .pointerCursor()
-            }
+            // Walking through elfhub again is occasional, so it starts closed.
             SettingsRowDivider()
-            SettingsLabeledRow(
-                title: "Onboarding",
-                detail: "Go through every setup screen a new user sees, from the welcome, filled in with your current settings. Nothing is reset."
-            ) {
-                Button("Redo onboarding…") { isConfirmingRedoOnboarding = true }
-                    .pointerCursor()
+            SettingsMoreDisclosure {
+                SettingsRowDivider()
+                SettingsLabeledRow(
+                    title: "Tutorial",
+                    detail: "Walk through talking, pointing, chatting and acting on your screen again."
+                ) {
+                    // The pane's default secondary button, so it reads as a button.
+                    Button("Replay the tutorial") { companionManager.startGuidedTutorial() }
+                        .pointerCursor()
+                }
+                SettingsRowDivider()
+                SettingsLabeledRow(
+                    title: "Onboarding",
+                    detail: "Go through every setup screen again, filled in with your settings.",
+                    info: "Go through every setup screen a new user sees, from the welcome, filled in with your current settings. Nothing is reset."
+                ) {
+                    Button("Redo onboarding…") { isConfirmingRedoOnboarding = true }
+                        .pointerCursor()
+                }
             }
         }
         .confirmationDialog("Redo onboarding?", isPresented: $isConfirmingRedoOnboarding, titleVisibility: .visible) {
             Button("Redo onboarding") { companionManager.redoOnboarding() }
         } message: {
             Text("elfhub shows setup from the first screen until you press Finish. Your Elfs, models, voices, chats and settings stay as they are, and each screen opens with them filled in.")
+        }
+
+        SettingsSection(title: "Updates") {
+            AppUpdatesSettingsSection(appUpdateController: companionManager.appUpdateController)
         }
     }
 }
@@ -212,25 +215,17 @@ private struct ToolsAndCapabilitiesSettingsContent: View {
     var body: some View {
         SettingsSection(
             title: "Acting on your screen",
-            caption: "Your Elfs can work in your apps step by step, showing where they'll act first. Press Esc, or touch the mouse or keyboard, to stop at once."
+            caption: "Your Elfs work in your apps step by step. Esc stops them at once.",
+            info: "Your Elfs can work in your apps step by step, showing where they'll act first. Press Esc, or touch the mouse or keyboard, to stop at once."
         ) {
             ScreenActionModeControls(
                 coordinator: companionManager.screenActionCoordinator,
-                isAccessibilityGranted: companionManager.hasAccessibilityPermission,
-                explainsEveryMode: true
+                isAccessibilityGranted: companionManager.hasAccessibilityPermission
             )
-            SettingsRowDivider()
-            ComputerUseStepLimitSettingsRow()
             SettingsRowDivider()
             ScreenAgentModelSettingsRow(providerConfigurationStore: companionManager.providerConfigurationStore)
             SettingsRowDivider()
             SpokenStopSettingsRow()
-            SettingsRowDivider()
-            SpeakUpdatesWhileActingSettingsRow()
-            SettingsRowDivider()
-            ShowMarksWhileActingSettingsRow()
-            SettingsRowDivider()
-            RunTraceRecordingSettingsRow()
             SettingsRowDivider()
             BrowserExtensionSettingsRow()
 
@@ -240,6 +235,19 @@ private struct ToolsAndCapabilitiesSettingsContent: View {
                 elfName: companionManager.elfManager.mainElf.configuration.identity.name
             )
             .padding(.top, 8)
+
+            // Rarely changed, and none of them can show a warning or a setup step.
+            SettingsRowDivider()
+            SettingsMoreDisclosure {
+                SettingsRowDivider()
+                ComputerUseStepLimitSettingsRow()
+                SettingsRowDivider()
+                SpeakUpdatesWhileActingSettingsRow()
+                SettingsRowDivider()
+                ShowMarksWhileActingSettingsRow()
+                SettingsRowDivider()
+                RunTraceRecordingSettingsRow()
+            }
         }
 
         SettingsSection(
@@ -358,7 +366,8 @@ private struct AppUpdatesSettingsSection: View {
                 SettingsToggleRow(
                     iconName: "arrow.triangle.2.circlepath",
                     title: "Check for updates automatically",
-                    detail: "Once a day, elfhub asks GitHub whether a newer version exists. Only the app's version is sent.",
+                    detail: "Once a day, elfhub asks GitHub for a newer version.",
+                    info: "Once a day, elfhub asks GitHub whether a newer version exists. Only the app's version is sent.",
                     isOn: Binding(
                         get: { appUpdateController.automaticallyChecksForUpdates },
                         set: { appUpdateController.setAutomaticallyChecksForUpdates($0) }
@@ -654,10 +663,10 @@ private struct WebSearchSettingsCard: View {
                 .fixedSize()
                 .pointerCursor()
             }
-            Text(selectedPreset?.explanation ?? "Elfs can't search. They can still open addresses you give them.")
-                .font(DS.Typography.interface(size: 12))
-                .foregroundColor(DS.Colors.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
+            // One line for the chosen service; the full text sits behind the ⓘ.
+            SettingsInfoLine(info: selectedPreset?.explanation) {
+                SettingsRowDetail(text: selectedPreset?.shortExplanation ?? "Elfs can't search. They can still open addresses you give them.")
+            }
 
             if selectedPreset == .firecrawl {
                 TextField("Firecrawl address", text: $firecrawlBaseURLDraft)
@@ -712,18 +721,16 @@ private struct WebSearchSettingsCard: View {
 /// surprised that an elf on a web task contacts the web.
 private struct ElfsReachSettingsSection: View {
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Elfs with the web switched on (your other Elfs by default; your main Elf only if you turn it on) send their search words to the web search you picked above (DuckDuckGo unless you change it; with “the model's own search”, to your model's company inside the model call), and open web pages they were led to — search results and their links, or addresses you give them. Pages are fetched by this app straight from those sites over https, never through an elfhub server, and addresses on your own Mac or home network are refused.")
-                .font(DS.Typography.interface(size: 12))
-                .foregroundColor(DS.Colors.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-            Text("Elfs read and change only folders you grant them on their page (read only unless you allow changes), and every change they make is kept so you can undo it. What they read goes to your language model like the rest of the conversation.")
-                .font(DS.Typography.interface(size: 12))
-                .foregroundColor(DS.Colors.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
+        SettingsInfoLine(info: Self.webReachExplanation + "\n\n" + Self.folderReachExplanation) {
+            SettingsRowDetail(text: "Elfs search and open pages from this Mac, and use only folders you grant.")
         }
         .padding(.vertical, 6)
     }
+
+    /// The two paragraphs that used to be shown in full, word for word.
+    private static let webReachExplanation = "Elfs with the web switched on (your other Elfs by default; your main Elf only if you turn it on) send their search words to the web search you picked above (DuckDuckGo unless you change it; with “the model's own search”, to your model's company inside the model call), and open web pages they were led to — search results and their links, or addresses you give them. Pages are fetched by this app straight from those sites over https, never through an elfhub server, and addresses on your own Mac or home network are refused."
+
+    private static let folderReachExplanation = "Elfs read and change only folders you grant them on their page (read only unless you allow changes), and every change they make is kept so you can undo it. What they read goes to your language model like the rest of the conversation."
 }
 
 /// Settings › Privacy & permissions: black out personal numbers in screenshots (on by default).
@@ -753,7 +760,8 @@ struct SpokenStopSettingsRow: View {
             SettingsToggleRow(
                 iconName: "hand.raised",
                 title: "Listen for “stop” while acting",
-                detail: "While elfhub works on your screen step by step, you can say “stop”, “cancel”, “wait” or “hold on” instead of pressing Esc. The microphone is on only during those runs, and what it hears is recognized on this Mac and never sent anywhere. Bluetooth headsets may switch to their call microphone meanwhile.",
+                detail: "Say “stop” instead of pressing Esc. Heard and recognized on this Mac only.",
+                info: "While elfhub works on your screen step by step, you can say “stop”, “cancel”, “wait” or “hold on” instead of pressing Esc. The microphone is on only during those runs, and what it hears is recognized on this Mac and never sent anywhere. Bluetooth headsets may switch to their call microphone meanwhile.",
                 isOn: Binding(
                     get: { listensForSpokenStopWhileActing },
                     set: { isOn in
@@ -787,7 +795,10 @@ struct SpeakUpdatesWhileActingSettingsRow: View {
         SettingsToggleRow(
             iconName: "speaker.wave.2",
             title: "Speak updates while acting",
-            detail: "Off: the Elf works quietly and only says how it went at the end. Approval requests still appear on screen, with a chime when sound cues are on.",
+            detail: speaksUpdatesWhileActing
+                ? "The Elf says what it's doing as it works."
+                : "The Elf works quietly and says only how it went at the end.",
+            info: "Off: the Elf works quietly and only says how it went at the end. Approval requests still appear on screen, with a chime when sound cues are on.",
             isOn: $speaksUpdatesWhileActing
         )
     }
@@ -801,7 +812,10 @@ struct ShowMarksWhileActingSettingsRow: View {
         SettingsToggleRow(
             iconName: "cursorarrow.rays",
             title: "Show pointer and marks while acting",
-            detail: "Off: no pointer before each step and no drawing on the result. The status pill and approval cards still show.",
+            detail: showsMarksWhileActing
+                ? "The Elf points before each step and draws on the result."
+                : "No pointer or drawing. The status pill and approval cards still show.",
+            info: "Off: no pointer before each step and no drawing on the result. The status pill and approval cards still show.",
             isOn: $showsMarksWhileActing
         )
     }
@@ -815,7 +829,8 @@ struct RunTraceRecordingSettingsRow: View {
         SettingsToggleRow(
             iconName: "film.stack",
             title: "Record screen agent runs",
-            detail: "Saves every step with a screenshot before and after it, on this Mac only, so you can replay the run.",
+            detail: "Saves every step with before and after screenshots, on this Mac only.",
+            info: "Saves every step with a screenshot before and after it, on this Mac only, so you can replay the run.",
             isOn: $recordsRunTraces
         )
     }
@@ -857,11 +872,10 @@ struct ComputerUseStepLimitSettingsRow: View {
                 .fixedSize()
                 .pointerCursor()
             }
-            Text("Up to \(limits.maximumSteps) steps and \(limits.activeDurationDescription) of work on the screen per request, shared by every part an Elf hands over, plus up to \(Int(ComputerUseRunLimits.maximumTotalWaitInSeconds / 60)) minutes of waiting for things to load or finish (waiting uses no steps, and the model's thinking isn't counted). Press Esc to stop at any time. More steps can mean more model usage.")
-                .font(SettingsRowMetrics.detailFont(usesSettingsListStyle: usesSettingsListStyle))
-                .foregroundColor(SettingsRowMetrics.detailColor(usesSettingsListStyle: usesSettingsListStyle))
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.leading, usesSettingsListStyle ? 0 : 24)
+            SettingsInfoLine(info: "Up to \(limits.maximumSteps) steps and \(limits.activeDurationDescription) of work on the screen per request, shared by every part an Elf hands over, plus up to \(Int(ComputerUseRunLimits.maximumTotalWaitInSeconds / 60)) minutes of waiting for things to load or finish (waiting uses no steps, and the model's thinking isn't counted). Press Esc to stop at any time. More steps can mean more model usage.") {
+                SettingsRowDetail(text: "Up to \(limits.maximumSteps) steps and \(limits.activeDurationDescription) of work per request.")
+            }
+            .padding(.leading, usesSettingsListStyle ? 0 : 24)
         }
         .padding(.vertical, SettingsRowMetrics.verticalPadding(usesSettingsListStyle: usesSettingsListStyle))
     }
@@ -914,15 +928,24 @@ struct ScreenAgentModelSettingsRow: View {
                 .fixedSize()
                 .pointerCursor()
             }
-            Text(ScreenAgentSettings.settingsDetail(
+            let settingsDetail = ScreenAgentSettings.settingsDetail(
                 mainConfiguration: providerConfigurationStore.activeConfiguration,
                 chosenConfiguration: chosenModelThatCanAct,
                 modelsThatCanAct: modelsThatCanAct
-            ))
-                .font(SettingsRowMetrics.detailFont(usesSettingsListStyle: usesSettingsListStyle))
-                .foregroundColor(SettingsRowMetrics.detailColor(usesSettingsListStyle: usesSettingsListStyle))
-                .fixedSize(horizontal: false, vertical: true)
+            )
+            if settingsDetail == ScreenAgentSettings.screenAgentExplanationDetail {
+                SettingsInfoLine(info: ScreenAgentSettings.screenAgentExplanationDetail) {
+                    SettingsRowDetail(text: ScreenAgentSettings.screenAgentShortExplanationDetail)
+                }
                 .padding(.leading, usesSettingsListStyle ? 0 : 24)
+            } else {
+                // A warning: shown in full, with nothing behind an ⓘ.
+                Text(settingsDetail)
+                    .font(SettingsRowMetrics.detailFont(usesSettingsListStyle: usesSettingsListStyle))
+                    .foregroundColor(SettingsRowMetrics.detailColor(usesSettingsListStyle: usesSettingsListStyle))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.leading, usesSettingsListStyle ? 0 : 24)
+            }
         }
         .padding(.vertical, SettingsRowMetrics.verticalPadding(usesSettingsListStyle: usesSettingsListStyle))
     }
@@ -937,7 +960,8 @@ struct ErrorReportSettingsRow: View {
         SettingsToggleRow(
             iconName: "ladybug",
             title: "Offer to report problems",
-            detail: "When something unexpected goes wrong, elfhub offers to open a GitHub issue about it. You read and edit it first, with keys and personal details taken out, and nothing is sent unless you submit it on GitHub.",
+            detail: "You read and edit it first; nothing is sent unless you submit it.",
+            info: "When something unexpected goes wrong, elfhub offers to open a GitHub issue about it. You read and edit it first, with keys and personal details taken out, and nothing is sent unless you submit it on GitHub.",
             isOn: $offersErrorReports
         )
     }

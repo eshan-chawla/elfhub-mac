@@ -45,6 +45,12 @@
   `SettingsTextLengthTests` (with the test helper `SettingsTextScanner`) enforces 1 and 2 on the Swift sources (every `elfhub/*.swift` but
   onboarding and the Elf pages); a per-file ratchet (`overLongTextCountsAwaitingRewrite`) lists files whose long texts a later task rewrites
   — a file not on it must have none, and counts never grow — and `explanationsThatMustSurvive` pins every long explanation word for word.
+  General and Tools & capabilities follow it: Tutorial and Onboarding sit under General's More; Tools' Acting on your screen shows the chosen
+  "Before acting" mode's `ScreenActionModeControls.shortExplanation(for:)` (the menu bar panel keeps `explanation(for:)`; the ⓘ holds all
+  three, each after its mode name), the web search card the chosen service's `WebSearchServicePreset.shortExplanation` (ⓘ: `explanation`),
+  the browser extension row `BrowserExtensionDescriptions.settingsRowShort` (ⓘ: `settingsRow`), the screen-agent-model row
+  `ScreenAgentSettings.screenAgentShortExplanationDetail` (ⓘ: `screenAgentExplanationDetail`; its warnings stay in full), "What your Elfs
+  reach" one line with both paragraphs in its ⓘ; Steps per task, Speak updates, Show marks and Record runs are under More there.
 - **Framework**: SwiftUI (macOS native) with AppKit bridging for panels, overlay, and secondary windows
 - **Pattern**: MVVM with `@StateObject` / `@Published` state management
 - **Three Model Layers** (each configured independently in Settings › Models, and in onboarding step 2): speech-to-text
@@ -79,7 +85,7 @@
   (`ElfManager.renameElf`). The main Elf's name is used wherever elfhub speaks as itself (prompt, voice preview `ElfVoicePreview`, the
   action consent card). The optional `GuidedTutorialController` walkthrough (talk → point → Esc → chat → actions) advances itself from
   `CompanionEvent`s and voice/chat signals; every step is skippable; while it runs it has a Tutorial row in the sidebar; replay from
-  Settings › General › Tutorial and setup.
+  Settings › General › More › Tutorial.
 - **AI Chat**: Provider-agnostic `LanguageModelProvider` (capabilities: vision, tool calling, `ModelVisionProfile`; content-block messages;
   delta-only streaming; structured tool calls). Claude with your key (direct `/v1/messages`, `fallbacks: "default"` for refusals; on
   anthropic.com also prompt-cache breakpoints after tools + system and after the earlier conversation, and `output_config.effort` per turn —

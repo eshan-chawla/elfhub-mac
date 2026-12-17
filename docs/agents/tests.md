@@ -788,5 +788,6 @@ One entry per test file, with what it covers.
   characters, both ternary branches, look-alike names); over the real sources: the scan finds the pages, no file outside
   `overLongTextCountsAwaitingRewrite` has an over-long text and that file's count never grows, and every long explanation in
   `explanationsThatMustSurvive` is still a string literal of the app word for word; the Models page's short speech-recognition language
-  line is at most 14 words for every provider and language)
+  line is at most 14 words for every provider and language; so are the General and Tools short lines: each safety mode's, each web search
+  service's, the browser extension row's and the screen agent model's)
 - `elfhubTests` (the Xcode template's placeholder test)

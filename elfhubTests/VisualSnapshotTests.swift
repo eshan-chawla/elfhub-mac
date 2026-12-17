@@ -214,14 +214,14 @@ struct VisualSnapshotTests {
                 size: NSSize(width: 360, height: 470),
                 appearanceName: appearanceName
             )
-            // Settings › Tools & capabilities explains every "Before acting" mode at once.
+            // Settings › Tools & capabilities shows the chosen "Before acting" mode's short line.
             try await writeSnapshot(
                 of: VStack(alignment: .leading, spacing: 16) {
                     ScreenActionModeControls(
                         coordinator: screenActionCoordinatorForSnapshots,
-                        isAccessibilityGranted: true,
-                        explainsEveryMode: true
+                        isAccessibilityGranted: true
                     )
+                    .environment(\.usesSettingsListStyle, true)
                 }
                 .frame(width: 560)
                 .padding(20)

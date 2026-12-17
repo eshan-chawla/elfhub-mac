@@ -67,7 +67,7 @@ struct SettingsTextLengthTests {
     static let overLongTextCountsAwaitingRewrite: [String: Int] = [
         "DictationSettingsViews.swift": 4,
         "KitsSettingsView.swift": 2,
-        "MainAppSettingsViews.swift": 16,
+        "MainAppSettingsViews.swift": 8,
         "OfficialKitsSettingsView.swift": 2,
         "PrivateWebsiteList.swift": 1,
     ]
@@ -127,6 +127,17 @@ struct SettingsTextLengthTests {
                 #expect(SettingsTextScanner.wordCount(of: shortExplanation) <= 14, "\(shortExplanation)")
             }
         }
+    }
+
+    @Test func toolsAndGeneralComputedTextsStayShort() {
+        for executionMode in ScreenActionExecutionMode.allCases {
+            #expect(SettingsTextScanner.wordCount(of: ScreenActionModeControls.shortExplanation(for: executionMode)) <= 14)
+        }
+        for webSearchServicePreset in WebSearchServicePreset.allCases {
+            #expect(SettingsTextScanner.wordCount(of: webSearchServicePreset.shortExplanation) <= 14, "\(webSearchServicePreset)")
+        }
+        #expect(SettingsTextScanner.wordCount(of: BrowserExtensionDescriptions.settingsRowShort) <= 14)
+        #expect(SettingsTextScanner.wordCount(of: ScreenAgentSettings.screenAgentShortExplanationDetail) <= 14)
     }
 
     @Test func theScanFindsTheSettingsPages() throws {

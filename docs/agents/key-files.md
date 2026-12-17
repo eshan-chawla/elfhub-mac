@@ -74,11 +74,11 @@ One entry per source file: **file** (approximate line count) — purpose. The un
 - **`ModelsSettingsView.swift`** (~120 lines) — `ModelsSettingsTab` (Language model · Speech-to-text · Voice, with `initialTab`: the first
   layer that needs setup) and `ModelsSettingsContent`, the Models page: a segmented picker above one `ModelLayerCard`, set once on appear.
 - **`MainAppSettingsViews.swift`** (~980 lines) — `SettingsCategory` (eight pages, in order: General — startup, sounds, error reports,
-  updates, then Tutorial and setup last (Replay the tutorial, Redo onboarding…); Models (`ModelsSettingsContent`, ModelsSettingsView.swift); Providers & keys (`ProvidersAndKeysSettingsContent`);
+  updates, with Tutorial and setup (Replay the tutorial, Redo onboarding…) under More; Models (`ModelsSettingsContent`, ModelsSettingsView.swift); Providers & keys (`ProvidersAndKeysSettingsContent`);
   Usage & limits (`UsageAndLimitsSettingsContent`, hosting the usage section);
-  Tools & capabilities — acting on your screen (Take actions, every "Before acting" mode explained, `explainsEveryMode`, steps per task, the
-  model for screen work (`ScreenAgentModelSettingsRow`), spoken stop, "Record screen agent runs" (`RunTraceRecordingSettingsRow`), the
-  browser extension (`BrowserExtensionSettingsRow`), the pending consent card), web search and the Elfs' reach; Kits
+  Tools & capabilities — acting on your screen (Take actions with only the chosen "Before acting" mode's short line (all three behind its ⓘ),
+  the model for screen work (`ScreenAgentModelSettingsRow`), spoken stop, the browser extension (`BrowserExtensionSettingsRow`), the pending
+  consent card; under More: steps per task, speak updates, show marks, "Record screen agent runs" (`RunTraceRecordingSettingsRow`)), web search and the Elfs' reach; Kits
   (`KitsSettingsContent`, KitsSettingsView.swift); Controls —
   input mode, keys, live captions, task reports; Privacy & permissions — macOS permissions, chats (incl. "Name chats automatically") and
   memory, screenshots (personal numbers, private websites, blocked apps), action log, run traces (`RunTraceStorageSettingsSection`:
