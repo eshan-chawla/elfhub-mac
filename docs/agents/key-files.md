@@ -94,15 +94,18 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   — no model or voice settings and no Quit (those live in Settings, the Dock and ⌘Q); points to the main window until setup is complete.
 - **`CompanionPanelComponents.swift`** (~370 lines) — Shared rows for panel and main window: `InputModePicker`, `SoundCuesToggleRow`,
   `SettingsToggleRow`, `LaunchAtLoginToggleRow`, permission rows.
-- **`ModelLayerComponents.swift`** (~1550 lines) — The three model-layer sections, each a list + "Add" grid + inline editor (keys
-  through `AccountKeyPicker`; removing a row keeps its key): `SpeechToTextLayerSection` (Apple, AssemblyAI, ElevenLabs Scribe with its
-  model picker and "Dictate with Scribe v3", OpenAI live, a Whisper endpoint, a downloaded speech model; the language picker and
-  `TranscriptionVocabularyRow`, "Words to recognize"), `LanguageModelLayerSection` (`ProviderSettingsView` + the text-only note + the
-  ChatGPT sign-in finisher), `TextToSpeechLayerSection` (Apple voices, ElevenLabs, an OpenAI-compatible voice, a downloaded voice,
-  Don't speak; Preview voice); key fields and endpoint presets, the on-device model assistant view (Ollama downloads, opened from the
-  Ollama tile), Apple speech model status, `PushToTalkShortcutPicker`, `EscapeShortcutInfoRow`, `KeyCapsule`.
-- **`LanguageModelProviderCatalog.swift`** (~245 lines) — Language-model provider presets (cloud APIs with key pages, on-this-Mac servers)
-  that build `ProviderConfiguration`s.
+- **`ModelLayerComponents.swift`** (~1550 lines) — The three model-layer sections, each a list + "Add" grid + inline editor (the language
+  model's add and edit are the Add a model sheet; keys through `AccountKeyPicker`; removing a row keeps its key): `SpeechToTextLayerSection`
+  (Apple, AssemblyAI, ElevenLabs Scribe with its model picker and "Dictate with Scribe v3", OpenAI live, a Whisper endpoint, a downloaded
+  speech model; the language picker and `TranscriptionVocabularyRow`, "Words to recognize"), `LanguageModelLayerSection`
+  (`ProviderSettingsView` + the text-only note + the ChatGPT sign-in finisher), `TextToSpeechLayerSection` (Apple voices, ElevenLabs, an
+  OpenAI-compatible voice, a downloaded voice, Don't speak; Preview voice); key fields and endpoint presets, the on-device model assistant
+  view (Ollama downloads, opened from the Add a model sheet's Ollama row), Apple speech model status, `PushToTalkShortcutPicker`,
+  `EscapeShortcutInfoRow`, `KeyCapsule`.
+- **`LanguageModelProviderCatalog.swift`** (~275 lines) — Language-model provider presets (cloud APIs with key pages, on-this-Mac servers)
+  that build `ProviderConfiguration`s, each with a one-line setup hint for Connect, a one-line search summary (xAI: "Grok models, with an
+  xAI API key"; Groq: "Fast open models … (not Grok)") and search aliases; `customOpenAICompatibleConfiguration` (text-only with tools
+  until the capability check says otherwise).
 - **`OnDeviceModelAssistant.swift`** (~495 lines) — Ollama status / list / pull (with progress) / delete / use, `OnDeviceModelCatalog` of
   recommended models, Ollama wire-format parsing, and Apple speech-model pre-download.
 - **`ChatConversationStore.swift`** (~870 lines) — `ChatConversation` / `StoredChatMessage` (typed or spoken, optional screenshot;
@@ -322,21 +325,55 @@ One entry per source file: **file** (approximate line count) — purpose. The un
   raw-item replay, 401 → renew once), `ChatGPTPlanUsageError`, `OpenAIResponsesStreamAccumulator`.
 - **`LanguageModelFallbackPolicy.swift`** (~70 lines) — `LanguageModelTurnRouting` (an elf's own model when it has a ready one, else the
   active model; then which model answers the next turn when the ChatGPT plan is active) and `LanguageModelSwitchNotice`.
-- **`ChatGPTPlanViews.swift`** (~450 lines) — `ChatGPTPlanEditor` (the plan's editor, opened from the "Add a model" grid or its row),
+- **`ChatGPTPlanViews.swift`** (~450 lines) — `ChatGPTPlanEditor` (the plan's editor, opened from the Add a model sheet or its row),
   `finishesChatGPTPlanSignIn` (finishes a sign-in and shows the welcome wherever the language model layer is), `ContinueWithChatGPTButton`,
   `ChatGPTPlanWelcomeSheet`.
-- **`ModelProviderLists.swift`** (~400 lines) — Pure: what each Models layer lists and offers to add — `ModelProviderAddGroup` (ChatGPT plan
-  / cloud / this Mac), `LanguageModelAddChoices` (every option, Ollama opens downloads, the plan's usage-limit pause),
+- **`ModelProviderLists.swift`** (~420 lines) — Pure: what each Models layer lists and offers to add — `ModelProviderAddGroup` (ChatGPT plan
+  / cloud / this Mac), `LanguageModelAddChoice` (title, one-line summary and search aliases for the Add a model search; Ollama opens
+  downloads) and `LanguageModelAddChoices` (the groups, with Custom URL kept apart so the sheet pins it first; the plan's usage-limit pause),
   `TextToSpeechProviderList` / `SpeechToTextProviderList` (rows built from saved keys, endpoints and downloads — no new storage; names from
   the endpoint; removing the one in use falls back to Apple; which endpoint an Add replaces) and their `…AddChoice` tiles.
 - **`ModelProviderListComponents.swift`** (~300 lines) — The shared look of every Models layer: `ModelProviderRow` (radio, In use with a
   blue edge, badges, edit, remove), `ModelProviderAddButton`, `ModelProviderPresetTile` / `ModelProviderPresetGroup` /
   `ModelProviderAddPicker` (the Add grid), `ModelProviderEditorPanel` (inline editor with header, Done / Cancel).
-- **`ProviderSettingsView.swift`** (~545 lines) — Language-model layer UI: configured models as `ModelProviderRow`s (in use / sees screen /
-  needs key or sign-in / the ChatGPT plan's usage limit), the "Add a model" grid with every option (ChatGPT plan → `ChatGPTPlanEditor`,
-  cloud APIs, "Other endpoint…", Ollama → the download helper with "add a model you already have manually", LM Studio, llama.cpp), editor
-  (key + "Get an API key", model detection, multimodal toggle, Advanced: name, format, base URL, tool calling, coordinates), test
-  connection.
+- **`ProviderSettingsView.swift`** (~200 lines) — Language-model layer UI: configured models as `ModelProviderRow`s (in use / sees screen /
+  needs key or sign-in / the ChatGPT plan's usage limit) and their removal, "Add a model" and "Custom URL…" (both open
+  `AddLanguageModelSheet`, the second at Connect), the pencil opening the sheet on the model step (the ChatGPT plan's opens its panel), and
+  the inline ChatGPT plan (`ChatGPTPlanEditor`) and Ollama download panels the sheet's rows open (Ollama's "add a model you already have
+  manually" opens the sheet for Ollama).
+- **`ModelEndpointAddress.swift`** (~240 lines) — Pure: `ModelEndpointAddress` cleans what's typed or pasted as a model address (quotes,
+  spaces, a query, no scheme — http for localhost, `.local` and private-network IPs, else https —, a pasted `/chat/completions`,
+  `/v1/messages` or Gemini `/models…`), the base URLs to try (`candidateBaseURLs`: a bare host also tries `/v1`), the likely format from the
+  host, address or not (`looksLikeAddress`) and the host; `ModelConnectionProblem` turns a failed request into a full sentence (a rejected
+  key or 429 with the service's own message, a 404 "most end in /v1", a server not reached, an invalid address).
+- **`AddLanguageModelSearch.swift`** (~180 lines) — Pure: Add a model's one search box. `ServiceKeyRecognizer` (a pasted key's service from
+  its prefix alone, longest first; `crsr_` is a Cursor / Grok Build agent key, not a model key; a bare `sk-` stays unknown),
+  `ModelSubscriptionNote` (one line when the search names a plan: Cursor / Grok Build, Claude Pro, Google AI, ChatGPT, Copilot),
+  `ChatModelListFilter` (drops speech, image, embedding and safety models from a list, never down to nothing), `LanguageModelAddSearch`
+  (a pasted address or key → a "use this" row, never carrying the key in its id; a name → title, alias, then summary matches, Custom URL
+  first when it matches and last otherwise; Grok and Groq told apart).
+- **`ModelCapabilityCheck.swift`** (~170 lines) — `ModelCapabilityChecker`: when a new or changed OpenAI-compatible model is saved, three
+  tiny requests to the user's chosen service (a one-word answer, a `report_ready` tool call, a 64×64 red square) set "uses tools" and
+  "sees your screen"; a failed answer is thrown for the user to read, a failed tool or image probe means "no", and a cancel always ends the
+  check (`URLError.cancelled` included). Claude and Gemini are never checked. The provider factory is injected, for tests.
+- **`AddLanguageModelDraft.swift`** (~195 lines) — Pure state of the Add a model sheet: `AddLanguageModelStep` (Choose → Connect → Pick a
+  model) and `AddLanguageModelDraft` — starting points (choosing, a preset with an optional pasted key, a custom address, a pasted address
+  that opens its catalog provider, editing a saved model on the model step), `applyAddressInput` (a custom address takes its format and its
+  host as the name until the user names it; Claude and Gemini addresses see images, an unknown endpoint starts text-only with tools), the
+  base URLs to list, `applyDetectedModels` (keeps the address that answered, chat models only, never picks a model), and whether Continue
+  and Save are possible and Save runs the capability check (a new model, or a changed model or address).
+- **`AddLanguageModelSheet.swift`** (~1180 lines) — The Add a model sheet (`AddLanguageModelSheetRequest`, `AddLanguageModelSheet`: state,
+  header with Back / Cancel, footer, every request), a step per private view. Choose (`AddLanguageModelChooseStep`): "Search, or paste a
+  URL or key", Custom URL pinned first, then Your ChatGPT plan / Cloud / On this Mac with "key saved" badges; pasted address and key rows; a
+  Cursor / Grok Build or ElevenLabs key says where it belongs. Connect (`AddLanguageModelConnectStepFields`): the preset's hint; a custom or
+  on-this-Mac address with its key right under it (a plain key field until the address has a host, then `AccountKeyPicker` for its
+  service or host); a cloud provider's `AccountKeyPicker`; Continue lists models at each candidate base URL with the typed or saved key,
+  else shows the full, selectable problem and "Type the model ID instead". Pick a model (`AddLanguageModelPickModelStepFields`): "service ·
+  key …a1b2" with Change, a filter over 8 models, radio rows (≤ 260 pt), "Not listed? Type its ID", Advanced (name, sees your screen,
+  uses tools, API format, address, screen coordinates). Add model / Save runs the capability check with its stage, saves through
+  `ProviderConfigurationStore.upsert(_:apiKey:)` (a Keychain refusal shown, the sheet stays), makes a new model the one in use, shows
+  "Works · uses tools · sees your screen" for a second and closes; a failed check offers "Save anyway". Network only on Continue / Add
+  model / Save and, when editing, one silent model-list fetch on opening; closing the sheet cancels any request.
 - **`ChatScreenshotViews.swift`** (~260 lines) — Saved screenshots in chat: off-main image loading, `ScreenshotWithGuidanceView` (marks
   redrawn at display size, scaled to fit), `CollapsibleScreenshotRow`, `ScreenshotViewerSheet` (Original / With marks).
 - **`Notepad.swift`** (~245 lines) — Pure notepad model: `NotepadTagParser` (`[NOTEPAD:...]` / `[NOTEPAD_LINE:...]`), `SavedNotepad`

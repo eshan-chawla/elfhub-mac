@@ -45,9 +45,10 @@
   (a suggested name from `ElfNameSuggestions` with "Suggest another" — never the placeholder "elf" —, `ElfAvatar` preview (always Igloo
   Blue) and an optional picture (`ElfAvatarPictureButtons`), optional description, the Researcher / Writer starter Elfs under a
   collapsed "Add more Elfs (optional)", unchecked by default, added at Finish; "Import an .elf file…") → 3 Model (one card holding
-  `LanguageModelLayerSection`: with no model yet its "Add a model" grid is open and shows every option — the ChatGPT plan, every cloud
-  API, and On this Mac, where Ollama opens the download helper) → 4 Voice (how the Elf hears — Apple on-device by default, "Change how
-  it hears" — and the natural voice: `OnboardingNaturalVoice`, Kokoro 82M with its box ticked and a short voice list; when the user
+  `LanguageModelLayerSection`: "Add a model" opens the add sheet with every option — the ChatGPT plan, every cloud API, and On this
+  Mac, where Ollama opens the download helper — and "Custom URL…" opens it at the address) → 4 Voice (how the Elf hears — Apple
+  on-device by default, "Change how it hears" — and the natural voice: `OnboardingNaturalVoice`, Kokoro 82M with its box ticked and a
+  short voice list; when the user
   moves on with it ticked, `CompanionManager.startNaturalVoiceDownload` downloads it in the background and switches the voice to it
   once ready unless the user changed the voice meanwhile; `NaturalVoiceDownloadStatusRow` follows it on the later steps and in the
   tutorial) → 5 Shortcut and permissions → 6 Dictate (`OnboardingDictationControls`: the Dictate key, hold or tap, the fn-key warning,
@@ -90,10 +91,28 @@
   search per thousand; exact or dated/suffixed model ids, longest match), OpenRouter's reported cost, free on this Mac, nothing extra on the
   ChatGPT plan, else unknown — a price the user sets for such a model (`LanguageModelUserPrices`) applies when shown. Settings › General
   shows it (`LanguageModelUsageSettingsSection`: Today / 7 days / 30 days / All time, estimated cost, tokens, requests, new / cached /
-  cache-write / output tokens and the cached share, by model with Set price…, by kind of work, the price list's date, Reset usage…). "Test
-  connection" isn't counted. `LanguageModelProviderCatalog` presets (Anthropic, OpenAI, Gemini, OpenRouter, Mistral, xAI, Groq, DeepSeek,
-  Together, Ollama, LM Studio, llama.cpp, custom) fill in base URL / format / defaults; "Detect models" lists models per kind
-  (`LocalModelServerDiscovery`).
+  cache-write / output tokens and the cached share, by model with Set price…, by kind of work, the price list's date, Reset usage…). The
+  add sheet's model lists and capability check aren't counted.
+- **Adding a language model** (`AddLanguageModelSheet` over the pure `AddLanguageModelDraft`, from "Add a model" and "Custom URL…" on the
+  language model layer, in Settings and onboarding): Choose → Connect → Pick a model. Choose is one search box ("Search, or paste a URL or
+  key", `LanguageModelAddSearch`): Custom URL pinned first, then Your ChatGPT plan / Cloud (your key) / On this Mac, with one-line summaries
+  from `LanguageModelProviderCatalog` (Anthropic, OpenAI, Gemini, OpenRouter, Mistral, xAI — Grok —, Groq — fast open models, not Grok —,
+  DeepSeek, Together, Ollama, LM Studio, llama.cpp) and "key saved" where the service has an account; a subscription's name gets one line on
+  where it works (Cursor and Grok Build credits only inside Grok Build); a pasted address opens its catalog provider, else Custom; a pasted
+  key is recognised by its prefix only (`ServiceKeyRecognizer`, nothing sent) and opens its provider with the key filled in, while a Cursor
+  / Grok Build (`crsr_`) or ElevenLabs key says where it belongs. The ChatGPT plan and Ollama close the sheet and open their inline panels.
+  Connect: a custom or on-this-Mac address comes first with its key right under it — a plain key field until the address has a host, then
+  `AccountKeyPicker` for its service or host (optional on this Mac) —; a cloud provider shows only its key. Addresses are cleaned as typed
+  (`ModelEndpointAddress`: no scheme, quotes, a pasted `/chat/completions`…), and Continue lists models (`LocalModelServerDiscovery`) at the
+  address, then at `/v1` for a bare host, with the typed or saved key, keeping the address that answered; a failure is shown in full and
+  selectable (`ModelConnectionProblem`) with "Type the model ID instead". Pick a model lists chat models only (`ChatModelListFilter`), never
+  picks one, filters past 8 and takes a typed ID; Advanced holds name, sees your screen, uses tools, API format, address and screen
+  coordinates. Saving a new OpenAI-compatible model, or one whose model or address changed, first runs `ModelCapabilityChecker` (three tiny
+  requests to that service: an answer, a tool call, a red square) to set tools and sees-screen unless the user set them; a failed check
+  offers "Save anyway". A custom endpoint starts text-only with tools until then, so a text-only model never gets a screenshot with every
+  message. Keys are saved only through `ProviderConfigurationStore.upsert(_:apiKey:)` or the picker (Keychain); a new model becomes the one
+  in use. Editing (a row's pencil) opens the sheet on the model step and lists its service once in the background. The sheet reaches the
+  network only on Continue, Add model or Save (and that one listing), only to the service chosen; closing it cancels the request.
 - **ChatGPT plan ("Continue with ChatGPT")**: OpenAI's Sign in with ChatGPT for open-source local apps lets requests use the user's ChatGPT
   plan instead of a key. `ChatGPTPlanAccount.shared` signs in through the system browser (OIDC discovery, PKCE, dynamic client registration
   — `client_id=dynamic_agent_client` the first time, then the issued `oaiapp_…` id — a stable `urn:uuid:` host id, a one-shot
@@ -123,10 +142,10 @@
   (`makeScreenWorkForTurn`) pauses it the same way and moves the request's screen agent to the fallback when that can act on the screen;
   a sub-task that had done nothing yet runs once more there (`ScreenWorkForTurn.handOver`: a new record, a fresh conversation from a fresh
   first capture, one hand-over counted; the failed run is left as it was, and a second failure is reported, never run again). UI:
-  no card — the plan is the first tile in the language model's "Add a model" grid ("ChatGPT plan · Sign in · no API key"), a row in the
+  no card — the plan is the row under "Your ChatGPT plan" in the Add a model sheet ("ChatGPT plan · Sign in · no API key"), a row in the
   model list once set up (model and account; "needs sign-in", and a "usage limit · using <fallback>" badge during the hour's pause), and its
   editor `ChatGPTPlanEditor` (Continue with ChatGPT, model picker from `/v1/models`, "Using ChatGPT plan" + Manage usage, sees-screen
-  toggle, fallback picker) opened from the tile or the row's pencil; `finishesChatGPTPlanSignIn` (on `LanguageModelLayerSection`, so
+  toggle, fallback picker) opened from the sheet or the row's pencil; `finishesChatGPTPlanSignIn` (on `LanguageModelLayerSection`, so
   onboarding and Settings) creates the ChatGPT model and makes it active only right after a sign-in, via `consumeNewlyCompletedSignIn()`,
   even if the editor was closed meanwhile and the one-time `ChatGPTPlanWelcomeSheet`. Speech-to-text and voice are not covered by the plan.
   The button shows the ChatGPT logo when an approved `ChatGPTLogo` asset is added to `Assets.xcassets`.
@@ -232,11 +251,12 @@
   model list is public, so it says nothing about the key; 401 is "didn't accept the key"); ElevenLabs `GET /v1/user/subscription`,
   where 401 with `detail.status == "missing_permissions"` (or 403) is "works for speech but can't read your account (it lacks the
   user_read permission)", also in Check balances; Gemini's model list answers an unknown key with 400 and `API_KEY_INVALID` in
-  `error.details`, which is "didn't accept the key" (also in Detect models). A success whose body isn't the service's shape is
+  `error.details`, which is "didn't accept the key". A success whose body isn't the service's shape is
   "Couldn't check", never "works": a model list counts only with its `data` (`models` for Gemini) array, an empty one included. The key
   goes only in the service's header. `AccountKeyPicker` is the one key control (model, speech, voice and web search editors): a key
   field when the service has none, "Uses your OpenAI key (…a1b2)" with Change ▾ when it has one, a picker when it has several; Add
-  grids say "key saved" on those services' tiles. The unit-test host's `ServiceAccountStore.shared` keeps keys in memory.
+  grids and the Add a model sheet say "key saved" on those services' tiles and rows. The unit-test host's
+  `ServiceAccountStore.shared` keeps keys in memory.
 - **Text-to-Speech**: streaming and sentence-by-sentence — `StreamingReplyPresenter` feeds `SpokenSentenceSegmenter` (strips guidance
   tags, holds back half-written ones) and then `SpeakableMarkdownFilter` (markdown marks removed, fenced code skipped and said once as
   "(the code is in the chat)", a fresh filter per reply; captions get the same text, the chat keeps its markdown) into

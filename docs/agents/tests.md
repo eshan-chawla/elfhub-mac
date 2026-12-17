@@ -739,7 +739,22 @@ One entry per test file, with what it covers.
 - `FullScreenOverlayTests` (the overlay is a non-activating panel that joins every Space as a full-screen auxiliary and never takes focus
   or clicks)
 - `ModelProviderListTests` (Settings › Models in every layer: what's set up and in use, the "Add" grid grouped by where providers run, the
-  ChatGPT plan as an option in the language model grid, Ollama's downloads from its tile, rows built from what's saved)
+  ChatGPT plan as an option among the language model's Add a model choices, Ollama's downloads from its row, rows built from what's saved)
+- `ModelEndpointAddressTests` (a pasted address is cleaned — quotes, spaces, no scheme, `/chat/completions` —; Anthropic and Gemini
+  addresses keep their own shape and Gemini is cut only at `/models` in the path; private-network addresses get http; text that's only a
+  query or fragment is empty; a bare host also tries `/v1`; the format guessed from the host; addresses told from other text; the host;
+  connection problems explained in full)
+- `AddLanguageModelSearchTests` (keys recognised by prefix, a Cursor / Grok Build key included; a one-line note for a subscription; only
+  chat models listed; Grok and Groq told apart; a pasted address or key offers to use it; an empty search lists Custom URL first, then
+  every choice; a custom endpoint starts text-only with tools)
+- `ModelCapabilityCheckTests` (a model that answers, calls the tool and sees red passes everything; a tool or image error means "no", not a
+  failure; a failed answer is thrown; only OpenAI-compatible models are checked; the image answer is read as a whole word; stages come in
+  order; a cancelled request ends the check instead of counting as "no")
+- `AddLanguageModelDraftTests` (a custom address is cleaned, named after its host and given its format; Continue needs a host; a bare host
+  lists at `/v1` and keeps the address that worked; a model already chosen is kept; a pasted known address opens its provider; the check
+  sets capabilities unless the user did; Save needs a model and an address; editing opens on the model step and an unchanged saved model
+  isn't checked, a changed one is; the user's name stops the automatic one; local presets take their address from the input; skipping the
+  list moves to typing the model; Claude and Gemini addresses see images and the custom defaults return)
 - `ScriptedLanguageModelProvider` (a helper, not a test: a language model that answers each request with the next scripted response and
   keeps every request it was sent)
 - `elfhubTests` (the Xcode template's placeholder test)
