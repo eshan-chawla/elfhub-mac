@@ -31,6 +31,15 @@ lists, checking each against the size and SHA-256 in `index.json`. Kits aren't s
 elfhub within a day: review before adding. `index` refuses a kit that changed without a new version, since elfhub updates
 by version. `kits/registry-template/` holds the repo's first files and its README, which describes publishing and review.
 
+## `extension/embed-browser-extension.swift` — Embed the browser extension
+
+```bash
+swift scripts/extension/embed-browser-extension.swift           # rewrite elfhub/BrowserExtensionFiles.swift
+swift scripts/extension/embed-browser-extension.swift --check   # write nothing; exit 1 if it would change
+```
+
+`browser-extension/` is the source. Setup writes the extension's files to a folder from `elfhub/BrowserExtensionFiles.swift`, which this script generates from them: run it after every change to `browser-extension/` and commit both. Never edit the Swift file by hand; `BrowserExtensionFilesTests` fails when the two differ.
+
 ## `release.sh` — Ship a new version of elfhub
 
 Automates the full release pipeline: build → sign → DMG → notarize → Sparkle signature + appcast → GitHub Release.

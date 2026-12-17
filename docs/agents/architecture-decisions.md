@@ -1,6 +1,7 @@
 # elfhub key architecture decisions
 
-<!-- Moved verbatim out of AGENTS.md (which CLAUDE.md links to) to keep the always-loaded instructions small. Long lines are only re-wrapped. Keep this file current: see "Self-Update Instructions" in AGENTS.md. -->
+<!-- Moved verbatim out of AGENTS.md (which CLAUDE.md links to) to keep the always-loaded instructions small. Long lines are only
+     re-wrapped. Keep this file current: see "Self-Update Instructions" in AGENTS.md. -->
 
 **Desktop-first, no server**: Every request goes from the app straight to the user's chosen API (with their key from the Keychain, or their
 ChatGPT sign-in: `auth.openai.com` for sign-in, renewal, signing keys and sign-out, `api.openai.com` for models and replies) or to a server
@@ -19,10 +20,9 @@ the user presses Browse, Add or Update in Settings › Kits). "Get a key" / "Get
 fetches them. Scheduled tasks the user made send their work to that same model in the background; reminders never call a language model
 (a reminder's text goes only to the voice the user chose, which may be a cloud voice).
 
-**Schedules run inside the app, not in launchd**: they run only while elfhub is open and the Mac awake (the Scheduled card says so and links
-to Open at login). A launch agent would mean a second process holding keys and Elf data. After downtime there is one late run, not a
-catch-up
-of every missed time.
+**Schedules run inside the app, not in launchd**: they run only while elfhub is open and the Mac awake (the Scheduled card says so and
+links to Open at login). A launch agent would mean a second process holding keys and Elf data. After downtime there is one late run,
+not a catch-up of every missed time.
 
 **Updates (Sparkle)**: only the published app (`com.elfhub.os`, `AppUpdatePolicy.isSelfUpdatingBuild`) runs the updater; Xcode and
 contributor builds never update (a release would replace them with a different app). `Info.plist` sets `SUFeedURL`
@@ -266,30 +266,28 @@ decided before a kit's first run instead of per step. A built-in kit is trusted 
 (imported, or later written by an Elf) runs only after a check of its current files passes — automatic checks for what no kit may do,
 then a review by the user's own model asking whether the code and briefs do what the descriptions say — saved with a fingerprint of
 every file, so editing any file means a new check. The check is enforced where scripts start (`KitCommandRunner`), not only in the
-tool. A .kit never carries its check or run counts, and an import is always marked third-party whatever its KIT.md claims; the
-official registry is the one source that skips the review (below). Elfs improve their kits as they work: the screen
-agent's steps are recorded as a kit would find them (DOM id, else role and name) and turned into a command's script by a fixed
-conversion, not a model, so what gets saved is exactly what was done; typed values become inputs and are never written. Every
-pointer action the screen agent uses has an `elfhub act` step, and a control with no id or name is found by its spot in its window
-(checked against its role), so nearly any run can become a command. Elfs improve imported kits as well as their own — the point is
-better runs whatever a kit's origin — but never elfhub's built-in ones, which elfhub keeps as shipped and refreshes at launch, or official
-ones, which stay as published. A command
-is kept only if the whole kit then passes its check — otherwise the kit is restored from a backup — so no unchecked code slips in, and
-an imported kit's own description stays as written. A recorded command that later fails is handed to the screen agent, and when that
-works its steps become the next version (the old one kept) when they are the whole job: steps that took over where its script
-stopped are only the job's end, and a script of them would drop its start, so they are noted instead (opening the app first
-doesn't make a fresh start: it comes forward as it was), and a failure of the Mac's state (an app not in front, a locked screen,
-a hard line) changes nothing. A command someone wrote by hand isn't rewritten from one run's steps, which would flatten its logic
-into one path, but learns what worked by hand as a note the screen agent reads next time. Whose code it
-is is told by the code itself: an Elf's only while its SHA-256 equals the one kept when an Elf's save of it was kept
-(`KitCommandAuthorship`). A comment in recorded scripts survives the user's edit, and a kit's source says nothing about one command,
-so neither can decide; with the hash an edited, imported or hand-written command is never rewritten, nor repaired in the background,
-without any rule about each case, and a mark that can't be read fails towards "hand-written". Nothing in the main
-conversation is
-rewritten: the hand-over's result simply says it was saved. Clicks on web content are real pointer clicks at the
-element's centre after checking nothing covers it: `AXPress` on Chromium web content can report success without running the page's
-handlers, which is why the first "Set up for me" (an AXPress script) turned nothing on. Chrome lets no app add an extension silently
-(off-store installs are blocked on macOS without device management; `--load-extension` is gone from branded Chrome), so the built-in
-Chrome kit's `load-extension` does the user's own clicks: the page's controls by DOM id (`devMode`, `loadUnpacked`), which no language
-changes; the open panel by role (a sheet, dialog or modal window of the browser's other than the page's own — macOS draws the panel in
-its own service process, so its window may show neither buttons nor a nesting); Go to Folder (⌘⇧G), the path, Return, Return.
+tool. A .kit never carries its check or run counts, and an import is always marked third-party whatever its KIT.md claims; the official
+registry is the one source that skips the review (below). Elfs improve their kits as they work: the screen agent's steps are recorded
+as a kit would find them (DOM id, else role and name) and turned into a command's script by a fixed conversion, not a model, so what
+gets saved is exactly what was done; typed values become inputs and are never written. Every pointer action the screen agent uses has
+an `elfhub act` step, and a control with no id or name is found by its spot in its window (checked against its role), so nearly any run
+can become a command. Elfs improve imported kits as well as their own — the point is better runs whatever a kit's origin — but never
+elfhub's built-in ones, which elfhub keeps as shipped and refreshes at launch, or official ones, which stay as published. A command is
+kept only if the whole kit then passes its check — otherwise the kit is restored from a backup — so no unchecked code slips in, and an
+imported kit's own description stays as written. A recorded command that later fails is handed to the screen agent, and when that works
+its steps become the next version (the old one kept) when they are the whole job: steps that took over where its script stopped are
+only the job's end, and a script of them would drop its start, so they are noted instead (opening the app first doesn't make a fresh
+start: it comes forward as it was), and a failure of the Mac's state (an app not in front, a locked screen, a hard line) changes
+nothing. A command someone wrote by hand isn't rewritten from one run's steps, which would flatten its logic into one path, but learns
+what worked by hand as a note the screen agent reads next time. Whose code it is is told by the code itself: an Elf's only while its
+SHA-256 equals the one kept when an Elf's save of it was kept (`KitCommandAuthorship`). A comment in recorded scripts survives the
+user's edit, and a kit's source says nothing about one command, so neither can decide; with the hash an edited, imported or
+hand-written command is never rewritten, nor repaired in the background, without any rule about each case, and a mark that can't be
+read fails towards "hand-written". Nothing in the main conversation is rewritten: the hand-over's result simply says it was saved.
+Clicks on web content are real pointer clicks at the element's centre after checking nothing covers it: `AXPress` on Chromium web
+content can report success without running the page's handlers, which is why the first "Set up for me" (an AXPress script) turned
+nothing on. Chrome lets no app add an extension silently (off-store installs are blocked on macOS without device management;
+`--load-extension` is gone from branded Chrome), so the built-in Chrome kit's `load-extension` does the user's own clicks: the page's
+controls by DOM id (`devMode`, `loadUnpacked`), which no language changes; the open panel by role (a sheet, dialog or modal window of
+the browser's other than the page's own — macOS draws the panel in its own service process, so its window may show neither buttons nor
+a nesting); Go to Folder (⌘⇧G), the path, Return, Return.
